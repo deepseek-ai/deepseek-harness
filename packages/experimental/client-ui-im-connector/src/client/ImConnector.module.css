@@ -1,0 +1,28 @@
+/* The bot page shares the Plugins page's form tokens. */
+.page { display: flex; flex-direction: column; gap: 12px; }
+.pageHead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pageHead h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary); }
+.card, .add { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-md); }
+.cardHead { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.title { font-size: 14px; color: var(--dsw-alias-label-primary); }
+.state { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: auto; font-size: 13px; color: var(--dsw-alias-label-secondary); }
+.meta { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.panel, .fields, .dispatch { display: flex; flex-direction: column; gap: 8px; }
+.dispatch { padding-inline-start: 24px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { font-size: 13px; color: var(--dsw-alias-label-primary); }
+.text { min-height: 32px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); padding: 4px 8px; font: inherit; font-size: 13px; }
+textarea.text { resize: vertical; font-family: ui-monospace, monospace; }
+.hint { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.warning { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.ready { margin: 0; font-size: 13px; color: var(--dsw-alias-state-success-primary); }
+.error { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--dsw-alias-state-error-primary); }
+.error p { margin: 0; }
+.issues { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.issues li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.issues code { font-size: 12px; overflow-wrap: anywhere; }
+.scan { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.scanText { display: flex; flex-direction: column; gap: 6px; font-size: 13px; min-width: 180px; flex: 1; }
+.scanText p { margin: 0; }
+.qr { width: 184px; height: 184px; flex: none; border-radius: var(--dsw-radius-md); }

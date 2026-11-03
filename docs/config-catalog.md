@@ -1605,6 +1605,23 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-experimental-client-ui-forge -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-experimental-client-ui-im-connector -->
+<a id="deepseek-aidsh-experimental-client-ui-im-connector"></a>
+
+## `@deepseek-ai/dsh-experimental-client-ui-im-connector`
+
+- `inject`: `imConnector` · `im`
+- `source`: [`packages/experimental/client-ui-im-connector/src/index.ts:38`](../packages/experimental/client-ui-im-connector/src/index.ts)
+
+```ts config-catalog
+/** Configuration of the bot page's Remote. */
+export interface Config {
+  /** How often an open bot page reads the bots and their run states again, in milliseconds. */
+  refreshIntervalMs: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-experimental-client-ui-im-connector -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-experimental-computer-use-cua-driver-mcp -->
 <a id="deepseek-aidsh-experimental-computer-use-cua-driver-mcp"></a>
 

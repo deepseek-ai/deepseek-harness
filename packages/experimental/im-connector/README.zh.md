@@ -103,6 +103,7 @@ export function apply(ctx: Context): void {
 - [IM 宿主服务](../im/README.zh.md) — 接纳规则、`ctx.im.sources.provide` 与分派会话。
 - [IM 子系统](../../../docs/subsystems/im.zh.md) — 公开类型与 Cordis API 目录。
 - [凭据](../../credentials/credentials/README.zh.md) — 机器人密钥所在的记录存储。
+- [IM 机器人页面](../client-ui-im-connector/README.zh.md) — 在 IM Bundle 的插件页管理机器人。
 
 -----
 
@@ -121,7 +122,6 @@ export function apply(ctx: Context): void {
 
 以下约束适用于 `@deepseek-ai/dsh-experimental-im-connector`：
 
-- **没有 Web 页面** — 只能通过 `ctx.imConnector` 管理机器人。
 - **单进程独占** — 共用同一 `$DSH_HOME` 的两个进程都会运行每个已启用的机器人，平台会把事件分散到它们的连接上。
 - **冲突只在启动时检查** — 若某个静态适配器条目在接入服务的机器人启动之后才挂载相同的 Satori id，不会被检测到。
 

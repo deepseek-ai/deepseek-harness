@@ -150,7 +150,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'im',
     title: 'Persistent IM automation',
     mode: 'service',
-    consumers: ['im-session-commands', 'experimental-im-connector'],
+    consumers: ['im-session-commands', 'experimental-im-connector', 'experimental-client-ui-im-connector'],
     note: 'Owns durable intake, the hosted sessions of every admitted chat, and explicitly authorized reads and publications.',
   },
   {
@@ -158,8 +158,16 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'experimental-im-connector',
     title: 'Run-time IM bots',
     mode: 'service',
-    consumers: ['experimental-im-connector-lark', 'experimental-im-connector-qq'],
+    consumers: ['experimental-im-connector-lark', 'experimental-im-connector-qq', 'experimental-client-ui-im-connector'],
     note: 'Owns bot records and secrets, runs each enabled bot as an adapter under its platform plugin, and provides its admission rule.',
+  },
+  {
+    key: 'imConnectorController',
+    pkg: 'experimental-client-ui-im-connector',
+    title: 'IM bot page Remote',
+    mode: 'service',
+    consumers: [],
+    note: 'Serves the IM bundle\'s bot page: bots without their secrets, mutations, readiness checks and QR-code provisioning streams.',
   },
   {
     key: 'cotTranslation',

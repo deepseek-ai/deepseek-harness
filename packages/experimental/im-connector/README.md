@@ -103,6 +103,7 @@ Every mutation and every adapter start and stop runs in one queue, in call order
 - [IM host service](../im/README.md) — admission rules, `ctx.im.sources.provide`, and dispatchers.
 - [IM subsystem](../../../docs/subsystems/im.md) — public types and Cordis API catalog.
 - [Credentials](../../credentials/credentials/README.md) — the record store bot secrets live in.
+- [IM bot page](../client-ui-im-connector/README.md) — manage bots from the IM bundle's plugin page.
 
 -----
 
@@ -121,7 +122,6 @@ The connector adds no text of its own; the IM host and the dispatcher session it
 
 The following constraints apply to `@deepseek-ai/dsh-experimental-im-connector`:
 
-- **No Web page** — bots are managed through `ctx.imConnector` only.
 - **Single-process ownership** — two processes sharing one `$DSH_HOME` both run every enabled bot, and the platform splits events between their connections.
 - **Conflicts are checked at start** — a static adapter row that mounts the same Satori id after a connector bot started is not detected.
 

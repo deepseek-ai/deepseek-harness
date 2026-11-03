@@ -262,6 +262,86 @@ remove(id: ImBotId): Promise<void>
 
 Source: [`packages/experimental/im-connector/src/index.ts`](../../packages/experimental/im-connector/src/index.ts)
 
+<a id="ctximconnectorcontroller--imconnectorcontroller"></a>
+
+### `ctx.imConnectorController` — `ImConnectorController`
+
+Serves the IM bundle's bot page from `ctx.imConnector`.
+
+```ts cordis-catalog
+/**
+ * Read the registered platforms and every stored bot with its run state.
+ * @param signal - request cancellation.
+ * @returns the platforms, the bots without their secrets, whether a default dispatcher exists, and the refresh interval.
+ */
+@Remote snapshot(signal: AbortSignal): ImConnectorSnapshot
+
+/**
+ * Store a bot from credentials the user already has, and start it when it is enabled.
+ * @param request - the bot's fields and secret.
+ * @param signal - request cancellation before the bot is stored.
+ * @returns the stored bot.
+ * @throws `imConnector/configuration` for an empty field, a relative dispatcher directory or refused options,
+ *   `imConnector/conflict` for a second bot of the same application, `imConnector/unavailable` for an unregistered
+ *   platform.
+ */
+@Remote async create(request: ImBotCreateRequest, signal: AbortSignal): Promise<ImBotView>
+
+/**
+ * Replace fields of one bot. New options restart its adapter; a new label, `enabled` or access does not restart it.
+ * @param id - the bot id.
+ * @param patch - the fields to replace.
+ * @param signal - request cancellation before the update starts.
+ * @returns the stored bot.
+ * @throws `imConnector/not-found` for an unknown bot, `imConnector/configuration` for an empty label, a relative
+ *   dispatcher directory or refused options.
+ */
+@Remote async update(id: ImBotId, patch: ImBotUpdateRequest, signal: AbortSignal): Promise<ImBotView>
+
+/**
+ * Replace the secret of one bot and restart its adapter.
+ * @param id - the bot id.
+ * @param secret - the new application secret.
+ * @param signal - request cancellation before the secret is written.
+ * @throws `imConnector/not-found` for an unknown bot, `imConnector/configuration` for an empty secret.
+ */
+@Remote async setSecret(id: ImBotId, secret: string, signal: AbortSignal): Promise<void>
+
+/**
+ * Stop and delete one bot with its admission rule and secret; the platform application is left as it is.
+ * @param id - the bot id.
+ * @param signal - request cancellation before the removal starts.
+ * @throws `imConnector/not-found` for an unknown bot.
+ */
+@Remote async remove(id: ImBotId, signal: AbortSignal): Promise<void>
+
+/**
+ * Ask the platform whether one bot's application is set up to run it.
+ * @param id - the bot id.
+ * @param signal - aborts the inspection.
+ * @returns `ready`, `incomplete` with the platform's issues, or `unknown` with the reason.
+ * @throws `imConnector/not-found` for an unknown bot, `imConnector/unavailable` for an unregistered platform,
+ *   `imConnector/configuration` for refused options or a missing secret.
+ */
+@Remote async check(id: ImBotId, signal: AbortSignal): Promise<ImBotReadinessView>
+
+/**
+ * Create a platform application through the platform's QR code or link, then store and start a bot for it.
+ * Yields each notice the platform sends, where a later notice replaces an earlier one, then the stored bot.
+ * A question the platform asks is refused, which ends the run with `imConnector/provision-failed` (reason `prompt`).
+ * @param request - the bot's fields and whether the scanning user is admitted.
+ * @param signal - ends the run; cancelling or leaving the stream aborts it before the bot is stored.
+ * @returns notices, then one `created` frame.
+ * @throws `imConnector/unavailable` for an unregistered platform or one that cannot create applications,
+ *   `imConnector/configuration` for an empty label, a relative dispatcher directory or refused options,
+ *   `imConnector/conflict` for an application that already has a bot, `imConnector/provision-failed` when the
+ *   platform ends the run without an application.
+ */
+@Remote({ mode: 'stream' }) async* provision(request: ImProvisionStart, signal: AbortSignal): AsyncIterable<ImProvisionFrame>
+```
+
+Source: [`packages/experimental/client-ui-im-connector/src/index.ts`](../../packages/experimental/client-ui-im-connector/src/index.ts)
+
 <a id="im-events"></a>
 
 ### `im/*` events
