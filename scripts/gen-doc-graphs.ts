@@ -158,7 +158,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'experimental-im-connector',
     title: 'Run-time IM bots',
     mode: 'service',
-    consumers: [],
+    consumers: ['experimental-im-connector-lark'],
     note: 'Owns bot records and secrets, runs each enabled bot as an adapter under its platform plugin, and provides its admission rule.',
   },
   {

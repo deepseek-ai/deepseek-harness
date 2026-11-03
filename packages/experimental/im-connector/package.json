@@ -31,6 +31,7 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/cordis-plugin-im-core": "workspace:~",
+    "@deepseek-ai/dsh-authorization": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-experimental-im": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*"
@@ -38,6 +39,7 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/cordis-plugin-im-core": "workspace:~",
+    "@deepseek-ai/dsh-authorization": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-experimental-im": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*"

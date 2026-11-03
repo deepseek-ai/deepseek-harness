@@ -213,6 +213,28 @@ state(id: ImBotId): ImBotState
 create(input: ImBotInput): Promise<ImBot>
 
 /**
+ * Create a platform application through the platform's provisioning conversation with the human, then store and
+ * start a bot for it as {@link ImConnector.create} does. Other operations are not held back while the human answers.
+ * @param request - the bot's fields, the surface that talks to the human, and the cancellation signal.
+ * @returns the stored bot.
+ * @throws ImConnectorError `unavailable` when the platform is not registered, is withdrawn during the run or
+ *   provisions no applications, `configuration` for an empty label or options the platform refuses, and every
+ *   error of {@link ImConnector.create}; the platform's own failure, a declined prompt or the aborted signal's
+ *   reason otherwise.
+ */
+async provision(request: ImProvisionRequest): Promise<ImBot>
+
+/**
+ * Inspect whether one bot's platform application is set up to run it.
+ * @param id - the bot id.
+ * @param signal - aborts the inspection.
+ * @returns the platform's report, or `unknown` when the platform does not inspect applications.
+ * @throws ImConnectorError `not-found` for an unknown bot, `unavailable` when its platform is not registered,
+ *   `configuration` when its options are refused or its secret is missing.
+ */
+async check(id: ImBotId, signal?: AbortSignal): Promise<ImBotReadiness>
+
+/**
  * Replace fields of one stored bot. New options restart its adapter; a new label or access does not.
  * @param id - the bot id.
  * @param patch - the fields to replace.

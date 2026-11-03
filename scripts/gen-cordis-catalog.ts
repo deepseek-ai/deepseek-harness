@@ -765,6 +765,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ImBotPatch: 'im.md',
   ImBotState: 'im.md',
   ImConnectorPlatform: 'im.md',
+  ImBotReadiness: 'im.md',
+  ImProvisionRequest: 'im.md',
   ImConfig: 'im.md',
   ImDelivery: 'im.md',
   ImDeliveryMode: 'im.md',

@@ -342,6 +342,7 @@
     { "path": "./packages/experimental/im-bundle" },
     { "path": "./packages/experimental/im" },
     { "path": "./packages/experimental/im-connector" },
+    { "path": "./packages/experimental/im-connector-lark" },
     { "path": "./packages/experimental/im-session-commands" },
     { "path": "./packages/experimental/im-telegram-store" },
     { "path": "./vendor/im/core" },

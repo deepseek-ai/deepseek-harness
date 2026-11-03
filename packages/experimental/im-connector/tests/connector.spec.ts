@@ -14,6 +14,7 @@ import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/m
 import { boot, cleanRoots, COMPOSITION, type SessionsHarness } from '../../im/tests/support/sessions-harness.ts'
 import {
   botCredentialKey, botSourceId, ImConnector, ImConnectorError, type ImBotAccess, type ImBotInput, type ImConnectorPlatform,
+  type ImProvisioned, type ImProvisionInteraction, type ImProvisionRequest, type ImProvisionSession,
 } from '../src/index.ts'
 
 interface FakeOptions { selfId: string }
@@ -268,6 +269,128 @@ describe('states', () => {
     await expect(harness.connector.create(input())).rejects.toThrow('injected write failure')
     expect(harness.connector.list()).toEqual([])
     expect(await harness.ctx.credentials.listRecords()).toEqual([])
+  })
+})
+
+/** An interaction that records notices and answers every prompt with `answer`. */
+function interaction(notices: unknown[] = [], answer = 'yes'): ImProvisionInteraction {
+  return { notify: (notice) => { notices.push(notice) }, prompt: () => Promise.resolve(answer) }
+}
+
+function provisionRequest(patch: Partial<ImProvisionRequest> = {}): ImProvisionRequest {
+  return { platform: 'fake', label: 'Scanned bot', access: ACCESS, interaction: interaction(), ...patch }
+}
+
+/** A fake platform that provisions through `provision` and inspects through `check`. */
+function provisioningPlatform(
+  provision: (session: ImProvisionSession<FakeOptions>) => Promise<ImProvisioned>,
+): ImConnectorPlatform<FakeOptions> {
+  return {
+    ...fakePlatform(), provision,
+    check: (bot, options, secret) => Promise.resolve(secret === 'scanned'
+      ? { kind: 'ready' }
+      : { kind: 'incomplete', issues: [{ code: 'secret', message: `${bot.appId} ${options.selfId}` }] }),
+  }
+}
+
+describe('provisioning', () => {
+  it('stores the application a platform provisions, with the options and owner it learnt', async () => {
+    const harness = await mount()
+    const notices: unknown[] = []
+    let seen: ImProvisionSession<FakeOptions> | undefined
+    await harness.register(provisioningPlatform(async (session) => {
+      seen = session
+      session.notify({ message: 'scan', url: 'https://example.test/qr' })
+      expect(await session.prompt({ kind: 'text', message: 'name?' })).toBe('answer')
+      return { appId: 'scanned-app', secret: 'scanned', owner: 'user-9', options: { selfId: 'learnt' } }
+    }))
+    const bot = await harness.connector.provision(provisionRequest({
+      options: { selfId: 'asked' }, interaction: interaction(notices, 'answer'),
+    }))
+
+    expect(seen).toMatchObject({ label: 'Scanned bot', options: { selfId: 'asked' } })
+    expect(notices).toEqual([{ message: 'scan', url: 'https://example.test/qr' }])
+    expect(bot).toMatchObject({ appId: 'scanned-app', satoriId: 'fake:scanned-app', owner: 'user-9', options: { selfId: 'learnt' } })
+    expect(fakeBot(harness, 'fake:scanned-app')?.selfId).toBe('learnt')
+    expect(await harness.connector.check(bot.id)).toEqual({ kind: 'ready' })
+    await harness.connector.setSecret(bot.id, 'other')
+    expect(await harness.connector.check(bot.id)).toEqual({
+      kind: 'incomplete', issues: [{ code: 'secret', message: 'scanned-app learnt' }],
+    })
+  })
+
+  it('keeps running when the surface cannot render a notice', async () => {
+    const harness = await mount()
+    await harness.register(provisioningPlatform((session) => {
+      session.notify({ message: 'scan' })
+      return Promise.resolve({ appId: 'app1', secret: 'scanned' })
+    }))
+    const broken: ImProvisionInteraction = { notify: () => { throw new Error('closed') }, prompt: () => Promise.reject(new Error('closed')) }
+    const bot = await harness.connector.provision(provisionRequest({ interaction: broken, enabled: false }))
+    expect(harness.connector.state(bot.id)).toEqual({ kind: 'stopped' })
+  })
+
+  it('refuses a platform without provisioning, an empty label, invalid options or an aborted request', async () => {
+    const harness = await mount()
+    await expect(harness.connector.provision(provisionRequest())).rejects.toMatchObject({ code: 'unavailable' })
+    await harness.register(fakePlatform())
+    await expect(harness.connector.provision(provisionRequest())).rejects.toMatchObject({ code: 'unavailable' })
+    const bot = await harness.connector.create(input())
+    expect(await harness.connector.check(bot.id)).toEqual({
+      kind: 'unknown', error: 'IM connector platform fake does not inspect applications.',
+    })
+
+    await harness.register({ ...provisioningPlatform(() => Promise.reject(new Error('unused'))), id: 'scan' })
+    await expect(harness.connector.provision(provisionRequest({ platform: 'scan', label: ' ' }))).rejects.toMatchObject({ code: 'configuration' })
+    await expect(harness.connector.provision(provisionRequest({ platform: 'scan', options: { selfId: 3 } }))).rejects.toMatchObject({ code: 'configuration' })
+    const controller = new AbortController()
+    controller.abort(new Error('gave up'))
+    await expect(harness.connector.provision(provisionRequest({ platform: 'scan', signal: controller.signal }))).rejects.toThrow('gave up')
+    await expect(harness.connector.provision(provisionRequest({ platform: 'scan' }))).rejects.toThrow('unused')
+  })
+
+  it('aborts a run and stores nothing when the caller or the platform registration withdraws', async () => {
+    const harness = await mount()
+    const started = Promise.withResolvers<boolean>()
+    let release: (() => void) | undefined
+    const fiber = await harness.register(provisioningPlatform(session => new Promise((resolve, reject) => {
+      session.signal.addEventListener('abort', () => { reject(session.signal.reason as Error) }, { once: true })
+      release = () => { resolve({ appId: 'late', secret: 'scanned' }) }
+      started.resolve(true)
+    })))
+
+    const controller = new AbortController()
+    const withdrawn = harness.connector.provision(provisionRequest({ signal: controller.signal }))
+    await started.promise
+    controller.abort(new Error('closed the page'))
+    await expect(withdrawn).rejects.toThrow('closed the page')
+
+    const orphaned = harness.connector.provision(provisionRequest())
+    await fiber.dispose()
+    await expect(orphaned).rejects.toMatchObject({ code: 'unavailable' })
+    expect(harness.connector.list()).toEqual([])
+    expect(release).toBeDefined()
+  })
+
+  it('stores nothing when the run finishes after its signal was aborted', async () => {
+    const harness = await mount()
+    const controller = new AbortController()
+    await harness.register(provisioningPlatform(() => {
+      controller.abort(new Error('too late'))
+      return Promise.resolve({ appId: 'app1', secret: 'scanned' })
+    }))
+    await expect(harness.connector.provision(provisionRequest({ signal: controller.signal }))).rejects.toThrow('too late')
+    expect(harness.connector.list()).toEqual([])
+  })
+
+  it('refuses to check a bot whose platform is not registered', async () => {
+    const harness = await mount()
+    const fiber = await harness.register(provisioningPlatform(() => Promise.reject(new Error('unused'))))
+    const bot = await harness.connector.create(input())
+    const controller = new AbortController()
+    expect(await harness.connector.check(bot.id, controller.signal)).toMatchObject({ kind: 'incomplete' })
+    await fiber.dispose()
+    await expect(harness.connector.check(bot.id)).rejects.toMatchObject({ code: 'unavailable' })
   })
 })
 

@@ -52,12 +52,16 @@ export function apply(ctx: Context): void {
 
 该平台的每个已启用机器人都在注册插件的上下文中以 `ctx.plugin(platform.adapter, platform.adapterConfig(bot, options, secret))` 运行。平台 id 在当前生效的注册之间唯一。
 
+另有两个可选钩子。`provision(session)` 通过与用户的对话在平台上创建应用，并返回其凭据、创建者的用户 id 以及它得知的选项；`session` 携带解析后的选项、机器人名称、中止信号，以及与[授权流程](../../credentials/authorization/README.zh.md)相同的 `notify` / `prompt` 回调。`check(bot, options, secret, signal)` 报告应用是否已配置好以运行其机器人。[`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.zh.md) 实现了这两个钩子。
+
 ### 管理机器人
 
 | 方法 | 行为 |
 |---|---|
 | `create(input)` | 为已注册的平台保存一个机器人，包括名称、应用 id、密钥、选项、可选的创建者、`enabled`（默认 `true`）与 `access`；已启用时随即启动 |
 | `update(id, patch)` | 替换名称、选项、`enabled` 或 `access`；新的选项会重启适配器 |
+| `provision(request)` | 以请求的 `interaction` 与 `signal` 运行平台的 `provision` 钩子，再像 `create` 一样保存机器人；用户作答期间不阻塞其他操作 |
+| `check(id, signal?)` | 平台的就绪报告：`ready`、带问题列表（`code`、`message`，可选 `items` 与 `url`）的 `incomplete`，或带原因的 `unknown`（平台没有 `check` 钩子时也是如此） |
 | `setSecret(id, secret)` | 替换密钥并重启适配器 |
 | `remove(id)` | 停止机器人并删除其记录、接纳规则与密钥；平台上的应用保持不变 |
 | `list()` / `get(id)` | 读取已保存的机器人 |
@@ -66,7 +70,7 @@ export function apply(ctx: Context): void {
 
 机器人的 `access` 即其接纳规则：被接纳的 `chats` 与 `users`（为空表示不限）、托管会话能否向这些聊天发送消息（`writable`），以及可选的 `dispatch` 会话，用于接收该机器人收到、提及机器人且没有其他监听器处理的消息。`users` 与 `chats` 同时为空时会接纳所有能联系到该机器人的发送者，因此为某个人创建机器人的调用方应传入此人的用户 id。机器人启用期间，无论其平台是否已注册，接入服务都以 `im-connector:<bot id>` 向 `ctx.im.sources` 提供该规则。
 
-创建时会拒绝未注册的平台（`unavailable`）、空的名称、应用 id 或密钥、平台 schema 拒绝的选项（`configuration`），以及 Satori id 重复的第二个机器人（`conflict`）。所有失败都是带有对应 `code` 的 `ImConnectorError`。
+创建时会拒绝未注册的平台（`unavailable`）、空的名称、应用 id 或密钥、平台 schema 拒绝的选项（`configuration`），以及 Satori id 重复的第二个机器人（`conflict`）。所有失败都是带有对应 `code` 的 `ImConnectorError`。`provision` 还会拒绝没有 `provision` 钩子的平台（`unavailable`）；运行未完成时，以平台自身的错误、被拒绝的提问或中止原因结束；撤下平台注册会中止其运行。界面无法呈现的通知会被记录日志后丢弃。
 
 -----
 
@@ -117,7 +121,6 @@ export function apply(ctx: Context): void {
 
 以下约束适用于 `@deepseek-ai/dsh-experimental-im-connector`：
 
-- **凭据需手动填入，而非自动获取** — `create` 接收应用 id 与密钥；平台登录、在平台上创建机器人以及用户授权尚不属于本包。
 - **没有 Web 页面** — 只能通过 `ctx.imConnector` 管理机器人。
 - **单进程独占** — 共用同一 `$DSH_HOME` 的两个进程都会运行每个已启用的机器人，平台会把事件分散到它们的连接上。
 - **冲突只在启动时检查** — 若某个静态适配器条目在接入服务的机器人启动之后才挂载相同的 Satori id，不会被检测到。

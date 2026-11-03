@@ -13,7 +13,10 @@
  *   context of the plugin that registered the platform: withdrawing the registration stops every bot of the platform.
  *   Changing a bot's options or secret restarts its adapter; changing its label or access does not.
  * - **Conflicts.** A bot whose Satori id another plugin already mounts does not start and reports `conflict`.
- * - **Ordering.** Mutations and adapter starts and stops run one at a time, in call order.
+ * - **Provisioning.** A platform with a `provision` hook creates the platform application through a conversation with
+ *   the human; the connector then stores the bot as `create` does. Withdrawing the registration aborts its runs.
+ * - **Ordering.** Mutations and adapter starts and stops run one at a time, in call order; a provisioning run waits
+ *   for the human outside that order and enters it only to store its bot.
  */
 import { randomBytes } from 'node:crypto'
 import { type Context, type Fiber, Service } from '@deepseek-ai/cordis'
@@ -24,7 +27,9 @@ import type {} from '@deepseek-ai/dsh-storage-domain'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { ImConnectorError } from './error.ts'
 import { connectorDomain, type ConnectorDomain } from './state.ts'
-import type { ImBot, ImBotId, ImBotInput, ImBotPatch, ImBotState, ImConnectorPlatform } from './types.ts'
+import type {
+  ImBot, ImBotId, ImBotInput, ImBotPatch, ImBotReadiness, ImBotState, ImConnectorPlatform, ImProvisionRequest,
+} from './types.ts'
 
 export * from './types.ts'
 export { ImConnectorError } from './error.ts'
@@ -61,6 +66,8 @@ export function botCredentialKey(id: ImBotId): CredentialKey {
 interface Registration {
   platform: ImConnectorPlatform
   ctx: Context
+  /** Aborted when the registration is withdrawn; ends its provisioning runs and readiness checks. */
+  controller: AbortController
 }
 
 /** The adapter instance of one running bot. */
@@ -140,13 +147,14 @@ export class ImConnector extends Service {
     if (this.registrations.has(platform.id)) {
       throw new ImConnectorError('conflict', `IM connector platform ${platform.id} is already registered.`)
     }
-    const registration: Registration = { platform, ctx: this.ctx }
+    const registration: Registration = { platform, ctx: this.ctx, controller: new AbortController() }
     this.registrations.set(platform.id, registration)
     void this.enqueue(() => this.reconcilePlatform(platform.id))
     let withdrawn: Promise<void> | undefined
     return () => {
       if (withdrawn === undefined) {
         this.registrations.delete(platform.id)
+        registration.controller.abort(new ImConnectorError('unavailable', `IM connector platform ${platform.id} was withdrawn.`))
         withdrawn = this.enqueue(() => this.reconcilePlatform(platform.id))
       }
       return withdrawn
@@ -199,10 +207,7 @@ export class ImConnector extends Service {
    */
   create(input: ImBotInput): Promise<ImBot> {
     return this.enqueue(async () => {
-      const registration = this.registrations.get(input.platform)
-      if (registration === undefined) {
-        throw new ImConnectorError('unavailable', `IM connector platform ${input.platform} is not registered.`)
-      }
+      const registration = this.registrationOf(input.platform)
       if (!input.label.trim() || !input.appId.trim() || !input.secret) {
         throw new ImConnectorError('configuration', 'An IM connector bot requires a label, an application id and a secret.')
       }
@@ -233,6 +238,69 @@ export class ImConnector extends Service {
       await this.reconcile(entry)
       return bot
     })
+  }
+
+  /**
+   * Create a platform application through the platform's provisioning conversation with the human, then store and
+   * start a bot for it as {@link ImConnector.create} does. Other operations are not held back while the human answers.
+   * @param request - the bot's fields, the surface that talks to the human, and the cancellation signal.
+   * @returns the stored bot.
+   * @throws ImConnectorError `unavailable` when the platform is not registered, is withdrawn during the run or
+   *   provisions no applications, `configuration` for an empty label or options the platform refuses, and every
+   *   error of {@link ImConnector.create}; the platform's own failure, a declined prompt or the aborted signal's
+   *   reason otherwise.
+   */
+  async provision(request: ImProvisionRequest): Promise<ImBot> {
+    const registration = this.registrationOf(request.platform)
+    const { platform, controller } = registration
+    if (platform.provision === undefined) {
+      throw new ImConnectorError('unavailable', `IM connector platform ${platform.id} cannot create applications.`)
+    }
+    if (!request.label.trim()) throw new ImConnectorError('configuration', 'An IM connector bot requires a label.')
+    const requested = request.options ?? {}
+    const options = resolveOptions(platform, requested)
+    const signal = request.signal === undefined ? controller.signal : AbortSignal.any([request.signal, controller.signal])
+    signal.throwIfAborted()
+    const { interaction } = request
+    const logger = this.home.logger
+    const provisioned = await platform.provision({
+      options, label: request.label, signal,
+      notify(notice) {
+        try {
+          interaction.notify(notice)
+        } catch (error) {
+          // A surface that cannot render a notice (its connection closed) loses the notice, never the run.
+          logger.warn('im-connector: the interaction surface failed to render a notice: %s', messageOf(error))
+        }
+      },
+      prompt: prompt => interaction.prompt(prompt),
+    })
+    signal.throwIfAborted()
+    return await this.create({
+      platform: request.platform, label: request.label, appId: provisioned.appId, secret: provisioned.secret,
+      options: { ...requested, ...provisioned.options }, owner: provisioned.owner, enabled: request.enabled,
+      access: request.access,
+    })
+  }
+
+  /**
+   * Inspect whether one bot's platform application is set up to run it.
+   * @param id - the bot id.
+   * @param signal - aborts the inspection.
+   * @returns the platform's report, or `unknown` when the platform does not inspect applications.
+   * @throws ImConnectorError `not-found` for an unknown bot, `unavailable` when its platform is not registered,
+   *   `configuration` when its options are refused or its secret is missing.
+   */
+  async check(id: ImBotId, signal?: AbortSignal): Promise<ImBotReadiness> {
+    const { bot } = this.require(id)
+    const { platform, controller } = this.registrationOf(bot.platform)
+    if (platform.check === undefined) {
+      return { kind: 'unknown', error: `IM connector platform ${platform.id} does not inspect applications.` }
+    }
+    const options = resolveOptions(platform, bot.options)
+    const secret = await this.readSecret(id)
+    const checked = signal === undefined ? controller.signal : AbortSignal.any([signal, controller.signal])
+    return await platform.check(bot, options, secret, checked)
   }
 
   /**
@@ -310,6 +378,14 @@ export class ImConnector extends Service {
     const entry = this.entries.get(id)
     if (entry === undefined) throw new ImConnectorError('not-found', `No IM connector bot ${id} exists.`)
     return entry
+  }
+
+  private registrationOf(platform: string): Registration {
+    const registration = this.registrations.get(platform)
+    if (registration === undefined) {
+      throw new ImConnectorError('unavailable', `IM connector platform ${platform} is not registered.`)
+    }
+    return registration
   }
 
   private domainOf(): ConnectorDomain {

@@ -52,12 +52,16 @@ export function apply(ctx: Context): void {
 
 Each enabled bot of the platform runs as `ctx.plugin(platform.adapter, platform.adapterConfig(bot, options, secret))` in the registering plugin's context. A platform id is unique among active registrations.
 
+Two hooks are optional. `provision(session)` creates a platform application through a conversation with the human and returns its credentials, the creator's user id and any options it learnt; `session` carries the resolved options, the bot's label, an abort signal and the `notify` / `prompt` callbacks of [authorization flows](../../credentials/authorization/README.md). `check(bot, options, secret, signal)` reports whether the application is set up to run its bot. [`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.md) implements both.
+
 ### Manage bots
 
 | Method | Behavior |
 |---|---|
 | `create(input)` | Store a bot of a registered platform with its label, application id, secret, options, optional owner, `enabled` (default `true`) and `access`; start it when enabled |
 | `update(id, patch)` | Replace the label, options, `enabled` or `access`; new options restart the adapter |
+| `provision(request)` | Run the platform's `provision` hook with the request's `interaction` and `signal`, then store the bot as `create` does; other operations are not held back while the human answers |
+| `check(id, signal?)` | The platform's readiness report: `ready`, `incomplete` with issues (`code`, `message`, optional `items` and `url`), or `unknown` with its reason, also when the platform has no `check` hook |
 | `setSecret(id, secret)` | Replace the secret and restart the adapter |
 | `remove(id)` | Stop the bot and delete its record, admission rule and secret; the platform application is left as it is |
 | `list()` / `get(id)` | Read stored bots |
@@ -66,7 +70,7 @@ Each enabled bot of the platform runs as `ctx.plugin(platform.adapter, platform.
 
 A bot's `access` is its admission rule: the admitted `chats` and `users` (empty admits any), whether hosted sessions may publish into those chats (`writable`), and an optional `dispatch` session that receives the bot's addressed messages no other listener handled. An empty `users` list with an empty `chats` list admits every sender who reaches the bot, so a caller that creates a bot for one person passes that person's user id. The connector provides the rule as `im-connector:<bot id>` to `ctx.im.sources` while the bot is enabled, whether or not its platform is registered.
 
-Creation refuses an unregistered platform (`unavailable`), an empty label, application id or secret, options the platform's schema refuses (`configuration`), and a second bot of the same Satori id (`conflict`). Every failure is an `ImConnectorError` with that `code`.
+Creation refuses an unregistered platform (`unavailable`), an empty label, application id or secret, options the platform's schema refuses (`configuration`), and a second bot of the same Satori id (`conflict`). Every failure is an `ImConnectorError` with that `code`. `provision` also refuses a platform without a `provision` hook (`unavailable`), and ends with the platform's own error, a declined prompt or the abort reason when the run does not finish; withdrawing the platform registration aborts its runs. A notice the surface fails to render is logged and dropped.
 
 -----
 
@@ -117,7 +121,6 @@ The connector adds no text of its own; the IM host and the dispatcher session it
 
 The following constraints apply to `@deepseek-ai/dsh-experimental-im-connector`:
 
-- **Credentials are entered, not obtained** — `create` takes an application id and secret; platform sign-in, bot creation on the platform and user authorization are not part of this package yet.
 - **No Web page** — bots are managed through `ctx.imConnector` only.
 - **Single-process ownership** — two processes sharing one `$DSH_HOME` both run every enabled bot, and the platform splits events between their connections.
 - **Conflicts are checked at start** — a static adapter row that mounts the same Satori id after a connector bot started is not detected.

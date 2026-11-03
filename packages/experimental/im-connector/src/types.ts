@@ -4,6 +4,7 @@
  */
 import type { Plugin } from '@deepseek-ai/cordis'
 import type { Status } from '@deepseek-ai/cordis-plugin-im-core'
+import type { AuthorizationNotice, AuthorizationPrompt } from '@deepseek-ai/dsh-authorization/types'
 import type { ImSourceDispatchInput } from '@deepseek-ai/dsh-experimental-im'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type z from '@deepseek-ai/schemastery'
@@ -113,4 +114,97 @@ export interface ImConnectorPlatform<O = unknown> {
    * @returns the configuration passed to `adapter`.
    */
   adapterConfig(bot: ImBot, options: O, secret: string): unknown
+  /**
+   * Create a platform application through a conversation with the human, e.g. a QR code the human scans to create
+   * the application on the platform. Absent, bots of the platform are created only from credentials the human
+   * supplies.
+   * @param session - the requested options, label, cancellation and the interaction callbacks.
+   * @returns the new application's credentials.
+   * @throws when the platform refuses or the human declines; aborting `session.signal` rejects it.
+   */
+  provision?(session: ImProvisionSession<O>): Promise<ImProvisioned>
+  /**
+   * Inspect whether the platform application of one bot is set up to run it: published, granted the permissions and
+   * subscribed to the events its adapter needs. Absent, the readiness of the platform's bots is `unknown`.
+   * @param bot - the stored bot.
+   * @param options - its options as the `options` schema resolved them.
+   * @param secret - its application secret.
+   * @param signal - aborts the inspection.
+   * @returns the readiness of the application.
+   */
+  check?(bot: ImBot, options: O, secret: string, signal: AbortSignal): Promise<ImBotReadiness>
 }
+
+/** The surface that talks to the human during one provisioning run; the same vocabulary as authorization flows. */
+export interface ImProvisionInteraction {
+  /**
+   * Render a notice: what is happening, or a page the human must open. Never carries a secret.
+   * @param notice - the message, and any page or code it refers to.
+   */
+  notify(notice: AuthorizationNotice): void
+  /**
+   * Put a question to the human and wait.
+   * @param prompt - what to ask.
+   * @returns the typed text, or the chosen option's id.
+   * @throws when the human declines.
+   */
+  prompt(prompt: AuthorizationPrompt): Promise<string>
+}
+
+/** What a platform's {@link ImConnectorPlatform.provision} is given. */
+export interface ImProvisionSession<O = unknown> extends ImProvisionInteraction {
+  /** The requested options as the platform's `options` schema resolved them. */
+  options: O
+  /** The label the bot will carry; a platform may offer it as the application name. */
+  label: string
+  /** Aborted when the caller withdraws or the platform registration is withdrawn. */
+  signal: AbortSignal
+}
+
+/** The credentials a provisioning run obtained. */
+export interface ImProvisioned {
+  appId: string
+  secret: string
+  /** Platform user id of the person who created the application. */
+  owner?: string | undefined
+  /** Options the run learnt, merged over the requested ones, e.g. the product the application lives on. */
+  options?: Record<string, unknown> | undefined
+}
+
+/** What `ImConnector.provision` takes: the bot's fields without credentials, and the human's surface. */
+export interface ImProvisionRequest {
+  platform: string
+  label: string
+  options?: Record<string, unknown> | undefined
+  /** Defaults to true. */
+  enabled?: boolean | undefined
+  access: ImBotAccess
+  interaction: ImProvisionInteraction
+  /** Withdraws the run before the bot is stored. */
+  signal?: AbortSignal | undefined
+}
+
+/**
+ * One reason a platform application is not ready to run its bot. `code` is platform-owned and documented by the
+ * platform's package; `message` is an English description for surfaces that do not know the code.
+ */
+export interface ImBotIssue {
+  code: string
+  message: string
+  /** The platform names the issue is about, e.g. missing permission scopes. */
+  items?: string[] | undefined
+  /** A page where the human resolves the issue. */
+  url?: string | undefined
+}
+
+/**
+ * Readiness of one bot's platform application.
+ *
+ * - `ready` — nothing the platform can report is missing.
+ * - `incomplete` — `issues` lists what is missing.
+ * - `unknown` — the platform cannot inspect the application; `error` says why.
+ */
+export type ImBotReadiness =
+  | { kind: 'ready' }
+  | { kind: 'incomplete'; issues: ImBotIssue[] }
+  | { kind: 'unknown'; error: string }
