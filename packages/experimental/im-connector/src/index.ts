@@ -1,0 +1,415 @@
+/**
+ * `@deepseek-ai/dsh-experimental-im-connector` — IM bots created at run time. Platform plugins register how a bot of
+ * their platform runs; the connector stores each bot's record and secret, runs every enabled bot as one adapter
+ * instance in the context of its platform's plugin, and provides the bot's admission rule to `ctx.im.sources`.
+ *
+ * Contract:
+ * - **Records and secrets.** A bot record lives in the `im_connector` storage domain; its secret is the credential
+ *   record `im-connector/<bot id>` (`{ kind: 'grant', payload: { secret } }`). Creation writes the secret first and
+ *   removes it again when the record cannot be written; removal deletes the record first.
+ * - **Admission.** Every enabled bot provides one rule (`id: im-connector:<bot id>`, `bot: <satori id>`) from its
+ *   `access`, whether or not its platform is registered, so messages it admitted before a restart find their rule.
+ * - **Running.** A bot runs while it is enabled and its platform is registered. Its adapter instance belongs to the
+ *   context of the plugin that registered the platform: withdrawing the registration stops every bot of the platform.
+ *   Changing a bot's options or secret restarts its adapter; changing its label or access does not.
+ * - **Conflicts.** A bot whose Satori id another plugin already mounts does not start and reports `conflict`.
+ * - **Ordering.** Mutations and adapter starts and stops run one at a time, in call order.
+ */
+import { randomBytes } from 'node:crypto'
+import { type Context, type Fiber, Service } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/cordis-plugin-im-core'
+import { credentialKey, type CredentialKey } from '@deepseek-ai/dsh-credentials'
+import type {} from '@deepseek-ai/dsh-experimental-im'
+import type {} from '@deepseek-ai/dsh-storage-domain'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { ImConnectorError } from './error.ts'
+import { connectorDomain, type ConnectorDomain } from './state.ts'
+import type { ImBot, ImBotId, ImBotInput, ImBotPatch, ImBotState, ImConnectorPlatform } from './types.ts'
+
+export * from './types.ts'
+export { ImConnectorError } from './error.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Run-time IM bots: platform registrations, bot records and secrets, adapters and admission rules. */
+    imConnector: ImConnector
+  }
+}
+
+/** Credential scope of every bot secret. */
+const CREDENTIAL_SCOPE = 'im-connector'
+
+/**
+ * Admission rule id of one bot.
+ * @param id - the bot id.
+ * @returns `im-connector:<bot id>`.
+ */
+export function botSourceId(id: ImBotId): string {
+  return `${CREDENTIAL_SCOPE}:${id}`
+}
+
+/**
+ * Credential record key of one bot's secret.
+ * @param id - the bot id.
+ * @returns the key `im-connector/<bot id>`.
+ */
+export function botCredentialKey(id: ImBotId): CredentialKey {
+  return credentialKey(CREDENTIAL_SCOPE, id)
+}
+
+/** One active platform registration and the context its bots run in. */
+interface Registration {
+  platform: ImConnectorPlatform
+  ctx: Context
+}
+
+/** The adapter instance of one running bot. */
+interface Run {
+  fiber: Fiber
+  /** Revision of the bot's options and secret it started with. */
+  revision: number
+  registration: Registration
+}
+
+/** Everything the connector holds for one stored bot. */
+interface Entry {
+  bot: ImBot
+  state: ImBotState
+  /** Revision of the bot's options and secret; a run with an older revision restarts. */
+  revision: number
+  /** Withdraws the bot's admission rule; absent while the bot is disabled. */
+  withdraw?: (() => void) | undefined
+  run?: Run | undefined
+}
+
+/** Secret payload of a bot's credential record. */
+interface SecretPayload {
+  secret: string
+}
+
+/** Whether a credential payload is the one the connector writes. */
+function isSecretPayload(value: unknown): value is SecretPayload {
+  return typeof value === 'object' && value !== null && typeof (value as Record<string, unknown>).secret === 'string'
+}
+
+/** Run-time IM bots. */
+export class ImConnector extends Service {
+  static inject = ['im', 'satori', 'storageDomain', 'credentials']
+
+  /** The service's own context; `this.ctx` inside a method is the caller's. */
+  private readonly home: Context
+  private domain: ConnectorDomain | undefined
+  private readonly entries = new Map<ImBotId, Entry>()
+  private readonly registrations = new Map<string, Registration>()
+  private queue: Promise<unknown> = Promise.resolve()
+
+  constructor(ctx: Context) {
+    super(ctx, 'imConnector')
+    this.home = ctx
+  }
+
+  async* [Service.init](): AsyncGenerator<() => Promise<void>, void> {
+    const domain = await this.home.storageDomain.open(connectorDomain)
+    this.domain = domain
+    for (const [id, bot] of domain.table('bots').entries()) {
+      const entry: Entry = { bot, state: bot.enabled ? { kind: 'unavailable' } : { kind: 'stopped' }, revision: 0 }
+      this.entries.set(id, entry)
+      this.provideSource(entry)
+    }
+    yield async () => {
+      this.domain = undefined
+      await this.queue
+      // A platform registered from a context that does not depend on this service outlives it.
+      for (const entry of this.entries.values()) {
+        await this.stop(entry)
+        entry.withdraw?.()
+        entry.withdraw = undefined
+      }
+      await domain.close()
+    }
+  }
+
+  /**
+   * Register one platform until the returned function withdraws it. Its enabled bots start in the caller's context;
+   * withdrawing the registration stops them.
+   * @param platform - the platform; its id is unique among active registrations.
+   * @returns the function that withdraws the registration and resolves once its bots stopped.
+   * @throws ImConnectorError `conflict` when a registration with the same id is active.
+   */
+  registerPlatform<O>(platform: ImConnectorPlatform<O>): () => Promise<void> {
+    if (this.registrations.has(platform.id)) {
+      throw new ImConnectorError('conflict', `IM connector platform ${platform.id} is already registered.`)
+    }
+    const registration: Registration = { platform, ctx: this.ctx }
+    this.registrations.set(platform.id, registration)
+    void this.enqueue(() => this.reconcilePlatform(platform.id))
+    let withdrawn: Promise<void> | undefined
+    return () => {
+      if (withdrawn === undefined) {
+        this.registrations.delete(platform.id)
+        withdrawn = this.enqueue(() => this.reconcilePlatform(platform.id))
+      }
+      return withdrawn
+    }
+  }
+
+  /**
+   * Ids of the active platform registrations.
+   * @returns the platform ids, in registration order.
+   */
+  platforms(): string[] {
+    return [...this.registrations.keys()]
+  }
+
+  /**
+   * Every stored bot.
+   * @returns the bots, in creation order.
+   */
+  list(): ImBot[] {
+    return [...this.entries.values()].map(entry => entry.bot)
+  }
+
+  /**
+   * One stored bot.
+   * @param id - the bot id.
+   * @returns the bot, or undefined when none carries that id.
+   */
+  get(id: ImBotId): ImBot | undefined {
+    return this.entries.get(id)?.bot
+  }
+
+  /**
+   * Run state of one bot.
+   * @param id - the bot id.
+   * @returns its state; a running bot reports the current Satori status of its adapter.
+   * @throws ImConnectorError `not-found` for an unknown bot.
+   */
+  state(id: ImBotId): ImBotState {
+    const { bot, state } = this.require(id)
+    if (state.kind !== 'running') return state
+    return { kind: 'running', status: this.home.bots.find(candidate => candidate.id === bot.satoriId)?.status }
+  }
+
+  /**
+   * Create and store one bot, and start it when it is enabled and its platform is registered.
+   * @param input - the bot's fields and secret.
+   * @returns the stored bot.
+   * @throws ImConnectorError `unavailable` when the platform is not registered, `configuration` for an empty label,
+   *   application id or secret or options the platform refuses, `conflict` when a bot of the same Satori id exists.
+   */
+  create(input: ImBotInput): Promise<ImBot> {
+    return this.enqueue(async () => {
+      const registration = this.registrations.get(input.platform)
+      if (registration === undefined) {
+        throw new ImConnectorError('unavailable', `IM connector platform ${input.platform} is not registered.`)
+      }
+      if (!input.label.trim() || !input.appId.trim() || !input.secret) {
+        throw new ImConnectorError('configuration', 'An IM connector bot requires a label, an application id and a secret.')
+      }
+      const options = input.options ?? {}
+      resolveOptions(registration.platform, options)
+      const satoriId = registration.platform.satoriId(input.appId)
+      if (this.list().some(bot => bot.satoriId === satoriId)) {
+        throw new ImConnectorError('conflict', `An IM connector bot for ${satoriId} already exists.`)
+      }
+      const domain = this.domainOf()
+      const now = Date.now()
+      const id = brandString<ImBotId>(`bot-${randomBytes(6).toString('hex')}`)
+      const bot: ImBot = {
+        id, platform: input.platform, label: input.label, appId: input.appId, satoriId, options,
+        ...input.owner === undefined ? {} : { owner: input.owner },
+        enabled: input.enabled ?? true, access: input.access, createdAt: now, updatedAt: now,
+      }
+      await this.writeSecret(id, input.secret)
+      try {
+        await domain.table('bots').put(id, bot)
+      } catch (error) {
+        await this.deleteSecret(id)
+        throw error
+      }
+      const entry: Entry = { bot, state: { kind: 'stopped' }, revision: 0 }
+      this.entries.set(id, entry)
+      this.provideSource(entry)
+      await this.reconcile(entry)
+      return bot
+    })
+  }
+
+  /**
+   * Replace fields of one stored bot. New options restart its adapter; a new label or access does not.
+   * @param id - the bot id.
+   * @param patch - the fields to replace.
+   * @returns the stored bot.
+   * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label or options its
+   *   registered platform refuses.
+   */
+  update(id: ImBotId, patch: ImBotPatch): Promise<ImBot> {
+    return this.enqueue(async () => {
+      const entry = this.require(id)
+      const next: ImBot = {
+        ...entry.bot,
+        ...patch.label === undefined ? {} : { label: patch.label },
+        ...patch.options === undefined ? {} : { options: patch.options },
+        ...patch.enabled === undefined ? {} : { enabled: patch.enabled },
+        ...patch.access === undefined ? {} : { access: patch.access },
+        updatedAt: Date.now(),
+      }
+      if (!next.label.trim()) throw new ImConnectorError('configuration', 'An IM connector bot requires a label.')
+      const registration = this.registrations.get(next.platform)
+      if (patch.options !== undefined && registration !== undefined) resolveOptions(registration.platform, next.options)
+      await this.domainOf().table('bots').put(id, next)
+      entry.bot = next
+      if (patch.options !== undefined) entry.revision += 1
+      if (patch.access !== undefined || patch.enabled !== undefined) this.provideSource(entry)
+      await this.reconcile(entry)
+      return next
+    })
+  }
+
+  /**
+   * Replace the secret of one bot and restart its adapter.
+   * @param id - the bot id.
+   * @param secret - the new application secret.
+   * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty secret.
+   */
+  setSecret(id: ImBotId, secret: string): Promise<void> {
+    return this.enqueue(async () => {
+      const entry = this.require(id)
+      if (!secret) throw new ImConnectorError('configuration', 'An IM connector bot requires a secret.')
+      await this.writeSecret(id, secret)
+      entry.revision += 1
+      await this.reconcile(entry)
+    })
+  }
+
+  /**
+   * Stop and delete one bot, its admission rule and its secret. The platform application is left as it is.
+   * @param id - the bot id.
+   * @throws ImConnectorError `not-found` for an unknown bot.
+   */
+  remove(id: ImBotId): Promise<void> {
+    return this.enqueue(async () => {
+      const entry = this.require(id)
+      const domain = this.domainOf()
+      await this.stop(entry)
+      await domain.table('bots').delete(id)
+      this.entries.delete(id)
+      entry.withdraw?.()
+      await this.deleteSecret(id)
+    })
+  }
+
+  /** Run one operation after every earlier one settled. */
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(operation)
+    this.queue = next.catch(() => {})
+    return next
+  }
+
+  private require(id: ImBotId): Entry {
+    const entry = this.entries.get(id)
+    if (entry === undefined) throw new ImConnectorError('not-found', `No IM connector bot ${id} exists.`)
+    return entry
+  }
+
+  private domainOf(): ConnectorDomain {
+    const domain = this.domain
+    if (domain === undefined) throw new ImConnectorError('unavailable', 'The IM connector is stopped.')
+    return domain
+  }
+
+  /** Provide, replace or withdraw the admission rule of one bot from its current record. */
+  private provideSource(entry: Entry): void {
+    entry.withdraw?.()
+    entry.withdraw = undefined
+    const { bot } = entry
+    if (!bot.enabled) return
+    const { chats, users, writable, dispatch } = bot.access
+    entry.withdraw = this.home.im.sources.provide({
+      id: botSourceId(bot.id), bot: bot.satoriId, chats, users, writable,
+      ...dispatch === undefined ? {} : { dispatch },
+    })
+  }
+
+  private async reconcilePlatform(platform: string): Promise<void> {
+    for (const entry of [...this.entries.values()]) if (entry.bot.platform === platform) await this.reconcile(entry)
+  }
+
+  /** Start or stop the adapter of one bot so it matches the bot's record and its platform's registration. */
+  private async reconcile(entry: Entry): Promise<void> {
+    const { bot, run } = entry
+    const registration = this.registrations.get(bot.platform)
+    if (run !== undefined && (run.registration !== registration || run.revision !== entry.revision || !bot.enabled)) {
+      await this.stop(entry)
+    }
+    if (!bot.enabled) entry.state = { kind: 'stopped' }
+    else if (registration === undefined) entry.state = { kind: 'unavailable' }
+    else if (entry.run === undefined) await this.start(entry, registration)
+  }
+
+  private async start(entry: Entry, registration: Registration): Promise<void> {
+    const { bot } = entry
+    if (this.home.bots.some(candidate => candidate.id === bot.satoriId)) {
+      entry.state = { kind: 'conflict' }
+      return
+    }
+    let config: unknown
+    try {
+      const secret = await this.readSecret(bot.id)
+      config = registration.platform.adapterConfig(bot, resolveOptions(registration.platform, bot.options), secret)
+    } catch (error) {
+      entry.state = { kind: 'failed', error: messageOf(error) }
+      return
+    }
+    entry.state = { kind: 'starting' }
+    const fiber = registration.ctx.plugin(registration.platform.adapter, config)
+    entry.run = { fiber, revision: entry.revision, registration }
+    try {
+      await fiber.await()
+      entry.state = { kind: 'running', status: undefined }
+    } catch (error) {
+      entry.state = { kind: 'failed', error: messageOf(error) }
+    }
+  }
+
+  private async stop(entry: Entry): Promise<void> {
+    const run = entry.run
+    entry.run = undefined
+    await run?.fiber.dispose()
+  }
+
+  private async readSecret(id: ImBotId): Promise<string> {
+    const record = await this.home.credentials.readRecord(botCredentialKey(id))
+    if (record?.kind !== 'grant' || !isSecretPayload(record.payload)) {
+      throw new ImConnectorError('configuration', `The secret of IM connector bot ${id} is missing.`)
+    }
+    return record.payload.secret
+  }
+
+  private async writeSecret(id: ImBotId, secret: string): Promise<void> {
+    const payload: SecretPayload = { secret }
+    await this.home.credentials.modifyRecord(botCredentialKey(id), () => Promise.resolve({ kind: 'grant', payload }))
+  }
+
+  private async deleteSecret(id: ImBotId): Promise<void> {
+    await this.home.credentials.deleteRecord(botCredentialKey(id))
+  }
+}
+
+/**
+ * Resolve a bot's stored options with its platform's schema.
+ * @throws ImConnectorError `configuration` when the schema refuses them.
+ */
+function resolveOptions<O>(platform: ImConnectorPlatform<O>, options: Record<string, unknown>): O {
+  try {
+    return platform.options(options)
+  } catch (error) {
+    throw new ImConnectorError('configuration', `Invalid options for IM connector platform ${platform.id}: ${messageOf(error)}`, { cause: error })
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export default ImConnector

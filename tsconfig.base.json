@@ -50,6 +50,8 @@
       // The IM plugin tier. Their npm names carry the `im-` infix while
       // their directories do not, so the generated region below cannot map them and
       // these hand-written aliases are the only source-level resolution they get.
+      "@deepseek-ai/dsh-experimental-im-connector": ["./packages/experimental/im-connector/src/index.ts"],
+      "@deepseek-ai/dsh-experimental-im-connector/src/*": ["./packages/experimental/im-connector/src/*"],
       "@deepseek-ai/dsh-im-session-commands": ["./packages/experimental/im-session-commands/src/index.ts"],
       "@deepseek-ai/dsh-im-session-commands/src/*": ["./packages/experimental/im-session-commands/src/*"],
       "@deepseek-ai/dsh-im-telegram-store": ["./packages/experimental/im-telegram-store/src/index.ts"],

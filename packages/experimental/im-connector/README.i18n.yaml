@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/im-connector/README.md
+/:
+  en: 7d93a3d92ee06b47
+  zh: 7a50b8fab1133713
+/deepseek-ai-dsh-experimental-im-connector:
+  en: 51eae64046fea781
+  zh: 86cdd0a78aa1ad55
+/deepseek-ai-dsh-experimental-im-connector/summary:
+  en: daff7a574b98bf32
+  zh: bc0ae1ac6f249858
+/deepseek-ai-dsh-experimental-im-connector/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 4ebceb2533647b32
+/deepseek-ai-dsh-experimental-im-connector/use-this-package:
+  en: 7e2e21229bc4e505
+  zh: b16453f7f5c7eab5
+/deepseek-ai-dsh-experimental-im-connector/use-this-package/register-a-platform:
+  en: e0f70bb3dca64e29
+  zh: be17ac5b715b9c37
+/deepseek-ai-dsh-experimental-im-connector/use-this-package/manage-bots:
+  en: f29bb8e754328e58
+  zh: ef01c2855e70195d
+/deepseek-ai-dsh-experimental-im-connector/understand-the-implementation:
+  en: a2ee7a2ba2afd36d
+  zh: 198ffa739743a87c
+/deepseek-ai-dsh-experimental-im-connector/understand-the-implementation/source-map:
+  en: 2a08e1bf46a56cd2
+  zh: c83928aeff15bea9
+/deepseek-ai-dsh-experimental-im-connector/further-exploration:
+  en: 9acc29b6db4b81bf
+  zh: 43f7ea50141a8c57
+/deepseek-ai-dsh-experimental-im-connector/model-experience:
+  en: afe4a08d9fb852c0
+  zh: 6e62c26e9541a3a6
+/deepseek-ai-dsh-experimental-im-connector/model-experience/kv-cache-effect:
+  en: 976fbc5fd3b67e6b
+  zh: 33f501032c3ba505
+/deepseek-ai-dsh-experimental-im-connector/known-limitations-and-deferred-work:
+  en: 5a987258bf204b9f
+  zh: 91ff43816f037d50
+/deepseek-ai-dsh-experimental-im-connector/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 4f9f026b33f03db6

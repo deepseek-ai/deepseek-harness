@@ -2,7 +2,7 @@
 
 English | [中文](im.zh.md)
 
-IM stores every message accepted by an admission rule and dispatches it on the `im/message` waterfall. Mounted plugins may handle a message first: [`session-commands`](../../packages/experimental/im-session-commands/README.md) answers slash commands before any other listener. An addressed message that no plugin handles goes to the dispatcher session of its admission rule (`sources[].dispatch`), else to the host's default dispatcher session, shared by every chat, when `defaultDispatch` is configured, and is ignored otherwise. Plugins add admission rules at run time through `ctx.im.sources.provide`. The host manages session records, message storage, outbound publication with durable receipts, and per-turn activity for output renderers. See the [service README](../../packages/experimental/im/README.md) for host configuration and the [profile README](../../packages/experimental/im-bundle/README.md) for deployment.
+IM stores every message accepted by an admission rule and dispatches it on the `im/message` waterfall. Mounted plugins may handle a message first: [`session-commands`](../../packages/experimental/im-session-commands/README.md) answers slash commands before any other listener. An addressed message that no plugin handles goes to the dispatcher session of its admission rule (`sources[].dispatch`), else to the host's default dispatcher session, shared by every chat, when `defaultDispatch` is configured, and is ignored otherwise. Plugins add admission rules at run time through `ctx.im.sources.provide`; [`im-connector`](../../packages/experimental/im-connector/README.md) uses it for the bots it creates at run time. The host manages session records, message storage, outbound publication with durable receipts, and per-turn activity for output renderers. See the [service README](../../packages/experimental/im/README.md) for host configuration and the [profile README](../../packages/experimental/im-bundle/README.md) for deployment.
 
 ## References and results
 
@@ -159,6 +159,86 @@ status(): ImStatus
 Types: [UserMessage](session.md)
 
 Source: [`packages/experimental/im/src/index.ts`](../../packages/experimental/im/src/index.ts)
+
+<a id="ctximconnector--imconnector"></a>
+
+### `ctx.imConnector` — `ImConnector`
+
+Run-time IM bots.
+
+```ts cordis-catalog
+/**
+ * Register one platform until the returned function withdraws it. Its enabled bots start in the caller's context;
+ * withdrawing the registration stops them.
+ * @param platform - the platform; its id is unique among active registrations.
+ * @returns the function that withdraws the registration and resolves once its bots stopped.
+ * @throws ImConnectorError `conflict` when a registration with the same id is active.
+ */
+registerPlatform<O>(platform: ImConnectorPlatform<O>): () => Promise<void>
+
+/**
+ * Ids of the active platform registrations.
+ * @returns the platform ids, in registration order.
+ */
+platforms(): string[]
+
+/**
+ * Every stored bot.
+ * @returns the bots, in creation order.
+ */
+list(): ImBot[]
+
+/**
+ * One stored bot.
+ * @param id - the bot id.
+ * @returns the bot, or undefined when none carries that id.
+ */
+get(id: ImBotId): ImBot | undefined
+
+/**
+ * Run state of one bot.
+ * @param id - the bot id.
+ * @returns its state; a running bot reports the current Satori status of its adapter.
+ * @throws ImConnectorError `not-found` for an unknown bot.
+ */
+state(id: ImBotId): ImBotState
+
+/**
+ * Create and store one bot, and start it when it is enabled and its platform is registered.
+ * @param input - the bot's fields and secret.
+ * @returns the stored bot.
+ * @throws ImConnectorError `unavailable` when the platform is not registered, `configuration` for an empty label,
+ *   application id or secret or options the platform refuses, `conflict` when a bot of the same Satori id exists.
+ */
+create(input: ImBotInput): Promise<ImBot>
+
+/**
+ * Replace fields of one stored bot. New options restart its adapter; a new label or access does not.
+ * @param id - the bot id.
+ * @param patch - the fields to replace.
+ * @returns the stored bot.
+ * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label or options its
+ *   registered platform refuses.
+ */
+update(id: ImBotId, patch: ImBotPatch): Promise<ImBot>
+
+/**
+ * Replace the secret of one bot and restart its adapter.
+ * @param id - the bot id.
+ * @param secret - the new application secret.
+ * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty secret.
+ */
+setSecret(id: ImBotId, secret: string): Promise<void>
+
+/**
+ * Stop and delete one bot, its admission rule and its secret. The platform application is left as it is.
+ * @param id - the bot id.
+ * @throws ImConnectorError `not-found` for an unknown bot.
+ */
+remove(id: ImBotId): Promise<void>
+```
+
+Source: [`packages/experimental/im-connector/src/index.ts`](../../packages/experimental/im-connector/src/index.ts)
 
 <a id="im-events"></a>
 

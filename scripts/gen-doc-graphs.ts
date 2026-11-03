@@ -150,8 +150,16 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'im',
     title: 'Persistent IM automation',
     mode: 'service',
-    consumers: ['im-session-commands'],
+    consumers: ['im-session-commands', 'experimental-im-connector'],
     note: 'Owns durable intake, the hosted sessions of every admitted chat, and explicitly authorized reads and publications.',
+  },
+  {
+    key: 'imConnector',
+    pkg: 'experimental-im-connector',
+    title: 'Run-time IM bots',
+    mode: 'service',
+    consumers: [],
+    note: 'Owns bot records and secrets, runs each enabled bot as an adapter under its platform plugin, and provides its admission rule.',
   },
   {
     key: 'cotTranslation',
