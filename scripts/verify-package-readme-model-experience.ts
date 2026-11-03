@@ -302,6 +302,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/workflow/workflow': { kind: 'indirect', reason: 'The service delegates parent and child model rendering to its consumer and engine.' },
   'packages/experimental/im-connector': { kind: 'indirect', reason: 'A bot\'s access composes the dispatcher session of the IM host, which owns the model-visible content.' },
   'packages/experimental/im-connector-lark': { kind: 'none', reason: 'The platform plugin runs adapters and application setup; message content reaches models through the IM host.' },
+  'packages/experimental/im-connector-qq': { kind: 'none', reason: 'The platform plugin runs adapters and bot binding; message content reaches models through the IM host.' },
   'packages/experimental/im-session-commands': { kind: 'indirect', reason: 'Built-in commands answer in chat without calling a model; passthrough commands (default /compact) delegate through ctx.commands to the owning plugin.' },
   'packages/experimental/im-telegram-store': { kind: 'none', reason: 'The store keeps chat platform session state that no model request reads.' },
 }

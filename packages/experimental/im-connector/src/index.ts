@@ -276,10 +276,12 @@ export class ImConnector extends Service {
       prompt: prompt => interaction.prompt(prompt),
     })
     signal.throwIfAborted()
+    const { owner } = provisioned
+    const admitted = request.admitOwner === true && owner !== undefined && !request.access.users.includes(owner)
     return await this.create({
       platform: request.platform, label: request.label, appId: provisioned.appId, secret: provisioned.secret,
       options: { ...requested, ...provisioned.options }, owner: provisioned.owner, enabled: request.enabled,
-      access: request.access,
+      access: admitted ? { ...request.access, users: [...request.access.users, owner] } : request.access,
     })
   }
 

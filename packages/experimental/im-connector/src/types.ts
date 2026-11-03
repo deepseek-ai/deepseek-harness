@@ -179,6 +179,11 @@ export interface ImProvisionRequest {
   /** Defaults to true. */
   enabled?: boolean | undefined
   access: ImBotAccess
+  /**
+   * Add the owner the platform reports to `access.users`, so a bot created for one person admits that person. When
+   * the platform reports no owner, `access` is stored as given.
+   */
+  admitOwner?: boolean | undefined
   interaction: ImProvisionInteraction
   /** Withdraws the run before the bot is stored. */
   signal?: AbortSignal | undefined

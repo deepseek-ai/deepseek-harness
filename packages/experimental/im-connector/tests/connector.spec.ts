@@ -319,6 +319,20 @@ describe('provisioning', () => {
     })
   })
 
+  it('admits the owner the platform reports when asked, once', async () => {
+    const harness = await mount()
+    const owners = ['user-9', 'user-1', undefined]
+    await harness.register(provisioningPlatform(() => Promise.resolve({
+      appId: `app-${owners.length}`, secret: 'scanned', ...owners[0] === undefined ? {} : { owner: owners[0] },
+    }).finally(() => { owners.shift() })))
+    const admitted = []
+    for (let i = 0; i < 3; i++) {
+      const bot = await harness.connector.provision(provisionRequest({ admitOwner: true, enabled: false }))
+      admitted.push(bot.access.users)
+    }
+    expect(admitted).toEqual([['user-1', 'user-9'], ['user-1'], ['user-1']])
+  })
+
   it('keeps running when the surface cannot render a notice', async () => {
     const harness = await mount()
     await harness.register(provisioningPlatform((session) => {

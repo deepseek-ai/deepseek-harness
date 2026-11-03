@@ -47,7 +47,7 @@ kind: "package-reference"
 
 ### 扫码创建机器人
 
-`ctx.imConnector.provision({ platform: 'lark', label, options, access, interaction })` 开始平台的应用注册，并发送一条通知：其 `url` 是创建页面，`code` 是页面的用户码。界面把 URL 显示为链接和二维码。页面把机器人的名称作为应用名称预填，只允许创建新应用，并在平台默认模板之上追加 `requestedItems(options)` 的权限、事件和回调。用户确认后，IM 接入以该应用的凭据保存机器人，以创建者的 open id 作为 `owner`，以签发应用的产品作为其 `platform` 选项。用户在页面上拒绝时，本次运行以 `denied` 代码的 `LarkRegistrationError` 结束；用户码过期时以 `expired` 结束。
+`ctx.imConnector.provision({ platform: 'lark', label, options, access, interaction })` 开始平台的应用注册，并发送一条通知：其 `url` 是创建页面，`code` 是页面的用户码。界面把 URL 显示为链接和二维码。页面把机器人的名称作为应用名称预填，只允许创建新应用，并在平台默认模板之上追加 `requestedItems(options)` 的权限、事件和回调。用户确认后，IM 接入以该应用的凭据保存机器人，以创建者的 open id 作为 `owner`（传 `admitOwner: true` 时同时加入 `access.users`），以签发应用的产品作为其 `platform` 选项。用户在页面上拒绝时，本次运行以 `denied` 代码的 `LarkRegistrationError` 结束；用户码过期时以 `expired` 结束。
 
 已有应用的机器人通过 `ctx.imConnector.create` 以应用 ID 和密钥创建。
 
