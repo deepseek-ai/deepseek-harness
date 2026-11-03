@@ -2,7 +2,7 @@
 
 English | [中文](im.zh.md)
 
-IM stores every message accepted by an admission rule and dispatches it on the `im/message` waterfall. Mounted plugins may handle a message first: [`session-commands`](../../packages/experimental/im-session-commands/README.md) answers slash commands before any other listener. An addressed message that no plugin handles goes to the host's default dispatcher session, shared by every chat, when `defaultDispatch` is configured, and is ignored otherwise. The host manages session records, message storage, outbound publication with durable receipts, and per-turn activity for output renderers. See the [service README](../../packages/experimental/im/README.md) for host configuration and the [profile README](../../packages/experimental/im-bundle/README.md) for deployment.
+IM stores every message accepted by an admission rule and dispatches it on the `im/message` waterfall. Mounted plugins may handle a message first: [`session-commands`](../../packages/experimental/im-session-commands/README.md) answers slash commands before any other listener. An addressed message that no plugin handles goes to the dispatcher session of its admission rule (`sources[].dispatch`), else to the host's default dispatcher session, shared by every chat, when `defaultDispatch` is configured, and is ignored otherwise. Plugins add admission rules at run time through `ctx.im.sources.provide`. The host manages session records, message storage, outbound publication with durable receipts, and per-turn activity for output renderers. See the [service README](../../packages/experimental/im/README.md) for host configuration and the [profile README](../../packages/experimental/im-bundle/README.md) for deployment.
 
 ## References and results
 
@@ -83,8 +83,8 @@ Single-process IM host; module wiring only — behaviour lives in the per-concer
 
 ```ts cordis-catalog
 /**
- * Configured admission rule by id.
- * @param id - the operator id of the source.
+ * Admission rule by id, configured or provided.
+ * @param id - the id of the source.
  * @returns the source, or undefined when no source carries that id.
  */
 source(id: string): ImSourceConfig | undefined

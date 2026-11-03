@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/im.md
 /im-automation:
-  en: 9656d074b937f11e
-  zh: a8969c490d22d61a
+  en: 9492133634d0f190
+  zh: 4886a31ad4c6d4c2
 /im-automation/references-and-results:
   en: b6bf9c56e9c32f97
   zh: ca858bb9439f9662

@@ -16,6 +16,7 @@ import {
 import { Config as ImConfigSchema } from '@deepseek-ai/dsh-im/src/config.ts'
 import { ImError } from '@deepseek-ai/dsh-im/src/error.ts'
 import { ImIntake } from '@deepseek-ai/dsh-im/src/intake.ts'
+import { ImSourceRegistry } from '@deepseek-ai/dsh-im/src/sources.ts'
 import { ImStore } from '@deepseek-ai/dsh-im/src/store.ts'
 import {
   boot, cleanRoots, type BootOptions, type SessionsHarness,
@@ -70,7 +71,10 @@ export async function bootCommands(
   await store.start()
   const replies: Reply[] = []
   const seenReplyOps = new Map<string, string>()
+  const sources = new ImSourceRegistry(imConfig, { validate: () => {}, changed: () => {} })
+  sources.start(Date.now())
   const intake = new ImIntake(ctx, imConfig, store, {
+    sources,
     event: (message, source) => event(bot, message, source, replies, seenReplyOps),
   })
   ctx.on('satori/receive', session => intake.receive(session))

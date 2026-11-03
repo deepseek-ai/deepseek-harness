@@ -18,6 +18,7 @@ import { ImError } from '../src/error.ts'
 import { ImDispatcher } from '../src/dispatcher.ts'
 import { admit, DELIVERY_ENVELOPE_BYTES, draftOf, ImIntake, parseCommand } from '../src/intake.ts'
 import { sessionIdOf } from '../src/hosting.ts'
+import { ImSourceRegistry } from '../src/sources.ts'
 import { ImStore, inputBytes } from '../src/store.ts'
 
 const contexts: Context[] = []
@@ -31,6 +32,7 @@ interface Harness {
   bot: FakeAdapter
   store: ImStore
   intake: ImIntake
+  sources: ImSourceRegistry
   /** Messages the pump built a waterfall event for, in dispatch order. */
   dispatched: ImMessage[]
   pool: MemoryMediaPool
@@ -51,7 +53,11 @@ async function boot(options: { config?: Partial<ImConfig>; pool?: MemoryMediaPoo
   const store = new ImStore(ctx, config)
   await store.start()
   const dispatched: ImMessage[] = []
+  // `changed` runs only on a later provide, after `intake` is initialized.
+  const sources = new ImSourceRegistry(config, { validate: () => {}, changed: () => { intake.pump() } })
+  sources.start(Date.now())
   const intake = new ImIntake(ctx, config, store, {
+    sources,
     event: (message, source) => {
       dispatched.push(message)
       // The pump only hands the event to the waterfall; this harness publishes nothing through it.
@@ -66,7 +72,7 @@ async function boot(options: { config?: Partial<ImConfig>; pool?: MemoryMediaPoo
     },
   })
   ctx.on('satori/receive', session => intake.receive(session))
-  return { ctx, bot, store, intake, dispatched, pool }
+  return { ctx, bot, store, intake, sources, dispatched, pool }
 }
 
 function inbound(patch: Partial<InboundMessage> = {}): InboundMessage {
@@ -710,24 +716,37 @@ describe('ImIntake pump', () => {
     expect(dispatched.map(message => message.text)).toEqual(['a1', 'a1', 'a2'])
   })
 
-  it('settles a pending record whose admitting source was removed', async () => {
-    const harness = await boot()
-    const source = harness.intake.config.sources[0]!
-    const ghost = draftOf(harness.bot, inbound({ id: 'ghost' }), source, 'platform')
+  /** Store one pending record admitted by a source id the harness does not configure. */
+  async function ghost(harness: Harness, source: string): Promise<ImMessageKey> {
+    const draft = draftOf(harness.bot, inbound({ id: 'ghost' }), harness.intake.config.sources[0]!, 'platform')
     await harness.store.put({
-      ...ghost,
-      chat: {
-        ...ghost.chat,
-        key: ImChatKey('fake:bot', 'ghost'),
-        ref: { id: 'ghost', type: 'group' },
-        source: ImSourceId('gone'),
-      },
+      ...draft,
+      chat: { ...draft.chat, key: ImChatKey('fake:bot', 'ghost'), ref: { id: 'ghost', type: 'group' }, source: ImSourceId(source) },
     }, 'pending')
+    return draft.key
+  }
+
+  it('settles a pending record whose admitting source was removed once the start-up wait has passed', async () => {
+    const harness = await boot({ config: { sourceWaitMs: 0 } })
+    const key = await ghost(harness, 'gone')
     harness.intake.pump()
     await harness.intake.idle()
-    expect(harness.store.state(ImMessageKey('fake:bot', 'ghost'))?.outcome)
-      .toEqual({ kind: 'ignored', reason: 'source gone removed' })
+    expect(harness.store.state(key)?.outcome).toEqual({ kind: 'ignored', reason: 'source gone removed' })
     expect(harness.dispatched).toEqual([])
+  })
+
+  it('keeps a record of an unknown source pending during the start-up wait and dispatches it once provided', async () => {
+    const harness = await boot()
+    const key = await ghost(harness, 'late')
+    harness.intake.pump()
+    await harness.intake.idle()
+    expect(harness.store.state(key)?.dispatch).toBe('pending')
+    expect(harness.dispatched).toEqual([])
+
+    const withdraw = harness.sources.provide({ id: 'late', bot: 'fake:bot' })
+    await vi.waitFor(() => { expect(harness.store.state(key)?.dispatch).toBe('done') })
+    expect(harness.dispatched.map(message => message.chat.source)).toEqual(['late'])
+    withdraw()
   })
 
   it('re-dispatches records left pending by an earlier process', async () => {

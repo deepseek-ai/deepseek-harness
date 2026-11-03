@@ -305,6 +305,61 @@ export interface ImSourceConfig {
   writable: boolean
   /** `all` (default; history needs non-addressed messages) or only addressed messages. */
   store: 'all' | 'addressed'
+  /**
+   * The dispatcher session of this source's addressed, otherwise unhandled messages (key `im:dispatcher:<id>`).
+   * Absent, they reach the default dispatcher (`ImConfig.defaultDispatch`) or are ignored.
+   */
+  dispatch?: ImSourceDispatch | undefined
+}
+
+/**
+ * The dispatcher session of one source: the composition and delivery fields of {@link ImDispatcherConfig}, with the
+ * guidance text in place of its prompt section, which the host registers once for every dispatcher session.
+ */
+export interface ImSourceDispatch extends Omit<ImDispatcherConfig, 'prompt'> {
+  /** Guidance text rendered in the dispatcher prompt section for this source's session. */
+  prompt: string
+}
+
+/** {@link ImSourceDispatch} as a plugin provides it: the fields with a schema default may be omitted. */
+export type ImSourceDispatchInput =
+  & Pick<ImSourceDispatch, 'agentPreset' | 'provider' | 'model' | 'cwd' | 'restrict'>
+  & Partial<Pick<ImSourceDispatch, 'output' | 'delivery' | 'prompt'>>
+
+/**
+ * An admission rule as a plugin provides it (`ctx.im.sources.provide`): {@link ImSourceConfig} whose fields with a
+ * schema default may be omitted; the host resolves it with the same schema as a configured `sources` entry.
+ */
+export type ImSourceInput =
+  & Pick<ImSourceConfig, 'id' | 'bot' | 'chats' | 'users'>
+  & Partial<Pick<ImSourceConfig, 'writable' | 'store'>>
+  & { dispatch?: ImSourceDispatchInput | undefined }
+
+/**
+ * The admission rules of the host (`ctx.im.sources`): the configured `sources` in configuration order, followed by
+ * the rules plugins provide at run time, in the order they were provided. The first matching rule admits a chat.
+ */
+export interface ImSources {
+  /**
+   * Add one admission rule until the returned function withdraws it. A rule's id is unique among configured and
+   * provided rules. Withdrawing it stops admitting its chats; messages it already admitted that are still pending stay
+   * pending until a rule with the same id is provided again or the start-up wait (`sourceWaitMs`) has passed.
+   * @param source - the rule; omitted fields take the schema defaults of a configured source.
+   * @returns the function that withdraws the rule; calling it again does nothing.
+   * @throws ImError `configuration` for an empty id or bot, a duplicate id, or a dispatcher with a relative `cwd`.
+   */
+  provide(source: ImSourceInput): () => void
+  /**
+   * The rule with one id.
+   * @param id - the source id.
+   * @returns the rule, or undefined when none carries that id.
+   */
+  get(id: string): ImSourceConfig | undefined
+  /**
+   * Every rule in admission order.
+   * @returns configured rules first, then provided rules.
+   */
+  list(): ImSourceConfig[]
 }
 
 /**
@@ -329,6 +384,12 @@ export interface ImConfig {
    * recovery remain held (default 30 s).
    */
   compositionWarnMs: number
+  /**
+   * How long after start a pending message whose source is not registered stays pending, ms: plugins that provide
+   * sources start after the host, and a message they admitted before a restart waits for its rule instead of settling
+   * as `ignored`. Once the wait has passed, such a message settles as `ignored` with reason `source <id> removed`.
+   */
+  sourceWaitMs: number
   /** Inbound media admission: whether admitted images and files are downloaded for the model, and their bounds. */
   media: {
     /** Download admitted images and files so the model can read them; `false` keeps only their labels. */
@@ -658,6 +719,7 @@ export interface ImOutputs {
  * and status calls. Plugins and tools consume this interface rather than the concrete service.
  */
 export interface ImApi {
+  readonly sources: ImSources
   readonly sessions: ImSessions
   readonly history: ImHistory
   readonly outputs: ImOutputs
@@ -682,9 +744,10 @@ export interface ImApi {
   status(): ImStatus
 }
 
-/** Read-only snapshot of the deployment: mounted bots, configured sources, sessions and the work still pending. */
+/** Read-only snapshot of the deployment: mounted bots, admission rules, sessions and the work still pending. */
 export interface ImStatus {
   bots: { id: string; platform: string; sid: string; status: number }[]
+  /** Configured and provided rules, in admission order. */
   sources: ImSourceConfig[]
   sessions: ImSessionRecord[]
   pendingDeliveries: number

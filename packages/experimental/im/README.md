@@ -44,6 +44,8 @@ The [IM bundle](../im-bundle/README.md) adds `@deepseek-ai/dsh-im`, the Feishu/L
 
 Each entry in `sources` is an ordered admission rule. A rule specifies a unique `id`, a `bot` (`lark:cli_xxx`, `qq:102106848`, or `*`), optional `chats` and `users` allowlists, whether hosted sessions may publish into those chats (`writable`), and whether to store all messages or only messages that address the bot (`store`). The first matching rule admits the message, and its `id` is recorded as the `source` of the chat and message.
 
+Plugins add rules at run time with `ctx.im.sources.provide(source)`, which resolves the rule with the same schema and defaults as a `sources` entry and returns the function that withdraws it; register it as an effect (`ctx.effect(() => ctx.im.sources.provide(…))`) so the rule leaves with the plugin. Provided rules follow the configured ones in admission order, and every id is unique across both. `ctx.im.sources.list()` and `get(id)` read the effective rules.
+
 | Field | Default | Meaning |
 |---|---|---|
 | `sources[].id` | required | Unique rule id; stored on `ImChat.source` and `ImMessageEvent.source` |
@@ -132,11 +134,11 @@ The `tool:im` system prompt section (order 80) lists the session's readable and 
 
 When `defaultDispatch` is configured on `@deepseek-ai/dsh-im`, any addressed message that no earlier `im/message` listener handled is delivered to a single shared session (`key: 'im:dispatcher'`, `owner: 'dispatcher'`). Own messages and unaddressed group messages are still ignored. As the dispatcher receives messages from different chats, it adds each chat to its session bindings (with `writable` matching the admitting source and the first chat marked `home`). Each delivered message is prefixed with `<im-chat key="…" source="…" type="…" />` so the model can identify the source chat and reply using `im_reply` or `im_send` with that `chat` key.
 
-The dispatcher session also receives the `im:dispatcher` system prompt section (order 81 by default), which renders only for `im:dispatcher` and is empty for all other agents.
+The dispatcher sessions also receive the `im:dispatcher` system prompt section (order 81 by default), which renders the guidance of the dispatcher whose session the agent runs and is empty for all other agents.
 
 ### The plugin layer
 
-`im/message` is a Cordis waterfall. Plugins registered with `{ prepend: true }`—such as [`session-commands`](../im-session-commands/README.md)—run before other listeners so commands like `/stop` and `/clear` are handled immediately instead of becoming model input. A deployment's own routing plugins run in registration order and call `next()` when a message does not match their rules; if no listener claims the message, the waterfall falls back to the default dispatcher (if configured) or returns `{ kind: 'ignored' }`.
+`im/message` is a Cordis waterfall. Plugins registered with `{ prepend: true }`—such as [`session-commands`](../im-session-commands/README.md)—run before other listeners so commands like `/stop` and `/clear` are handled immediately instead of becoming model input. A deployment's own routing plugins run in registration order and call `next()` when a message does not match their rules; if no listener claims the message, the waterfall falls back to the dispatcher of its rule or the default dispatcher (if configured), or returns `{ kind: 'ignored' }`.
 
 Below `@deepseek-ai/dsh-im`, `@deepseek-ai/cordis-plugin-im-core` and `@deepseek-ai/satori-element` implement the element model, the `<fallback>` alternatives a renderer uses to adapt content, mode selection, degradation scoring, resource preparation, and stream scheduling, while the Lark and QQ adapters implement the platform modes.
 
@@ -154,7 +156,8 @@ Below `@deepseek-ai/dsh-im`, `@deepseek-ai/cordis-plugin-im-core` and `@deepseek
 |---|---|
 | [`api.ts`](src/api.ts) | Public types: identities, `ImChat`/`ImMessage`, `im/*` events, configuration, `ImSessions`, `ImApi`, activity, and renderer interfaces |
 | [`intake.ts`](src/intake.ts) | Event deduplication, source admission, durable message storage before ACK, and per-chat serialized waterfall dispatch |
-| [`dispatcher.ts`](src/dispatcher.ts) | Default dispatcher session (`im:dispatcher`), cumulative chat bindings, `<im-chat>` header formatting, and prompt guidance |
+| [`sources.ts`](src/sources.ts) | Configured and provided admission rules (`ctx.im.sources`) and the start-up wait for rules not provided yet |
+| [`dispatcher.ts`](src/dispatcher.ts) | Default and per-source dispatcher sessions (`im:dispatcher`, `im:dispatcher:<source id>`), cumulative chat bindings, `<im-chat>` header formatting, and prompt guidance |
 | [`store.ts`](src/store.ts) | `im_messages` domain, per-chat monotonic `seq` assignment, record eviction, retention sweep, and `ctx.im.history` |
 | [`sessions.ts`](src/sessions.ts) | `im_sessions` domain, session records, bindings, durable delivery intents with session-log deduplication, reset, and stop |
 | [`hosting.ts`](src/hosting.ts) | Live `Agent` creation, resumption, disposal, and deterministic `sessionId` derivation |
@@ -232,7 +235,7 @@ Prefix-stable as long as the session's chat bindings do not change. Updating bin
 
 #### What the model sees
 
-When `defaultDispatch` is configured, a system prompt section named `im:dispatcher` (at order 81 by default) renders only for the `im:dispatcher` session and is empty for all other agents.
+A system prompt section named `im:dispatcher` (at order 81, or the `defaultDispatch.prompt` name and order when configured) renders the guidance of the dispatcher whose session the agent runs, and is empty for all other agents.
 
 ##### Default text
 
@@ -242,7 +245,7 @@ You are the default IM session: you receive every message that addresses the bot
 
 #### Token effect
 
-One fixed paragraph on requests of the `im:dispatcher` session; zero tokens for all other agents.
+One fixed paragraph on requests of a dispatcher session; zero tokens for all other agents.
 
 #### KV Cache effect
 
@@ -275,7 +278,7 @@ Append-only, like standard tool results.
 The following constraints apply to `@deepseek-ai/dsh-im`:
 
 - **Single process per storage directory** — `im_messages`, `im_sessions`, and `im_receipts` are owned by one process in memory and on disk; concurrent processes cannot share the same storage domains.
-- **No replies without a routing plugin or `defaultDispatch`** — if no `im/message` listener claims an admitted message and `defaultDispatch` is not configured, the message is stored and settled as `ignored`.
+- **No replies without a routing plugin or a dispatcher** — if no `im/message` listener claims an admitted message and neither its rule's `dispatch` nor `defaultDispatch` is configured, the message is stored and settled as `ignored`.
 - **Multiple routing plugins resolve by listener order** — the first listener that returns `handled` ends the waterfall; mounting two overlapping strategies does not raise a configuration error.
 - **`sources[].writable` gates session publications only** — a publication without a session (an event's `reply`/`send`, the session command plugin's answers) is gated by the chat's admission, not by a binding, so a read-only chat still receives command replies.
 - **The shared dispatcher serves every admitted chat from one history** — a command from any admitted sender acts on that shared session, and its tool results are common to all its chats; restrict `users` per source, and pass `defaultDispatch.restrict` to withdraw tools that must not act for every chat at once.

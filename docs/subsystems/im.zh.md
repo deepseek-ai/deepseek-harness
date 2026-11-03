@@ -2,7 +2,7 @@
 
 [English](im.md) | 中文
 
-IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链派发给已挂载的插件。已挂载的插件可以先处理消息：[`session-commands`](../../packages/experimental/im-session-commands/README.zh.md) 在其他监听器之前响应斜杠命令。没有任何插件接手且提及了机器人的消息，在配置了 `defaultDispatch` 时会交给宿主内置、所有聊天共享的默认分派会话处理，未配置时则忽略。宿主负责管理会话记录、消息存储、带持久化回执的消息发送，以及供输出渲染器使用的轮次活动状态。宿主配置见[服务 README](../../packages/experimental/im/README.zh.md)，部署方式见 [profile README](../../packages/experimental/im-bundle/README.zh.md)。
+IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链派发给已挂载的插件。已挂载的插件可以先处理消息：[`session-commands`](../../packages/experimental/im-session-commands/README.zh.md) 在其他监听器之前响应斜杠命令。没有任何插件接手且提及了机器人的消息，会交给其接纳规则的分派会话（`sources[].dispatch`）处理；规则未配置分派会话时，在配置了 `defaultDispatch` 的情况下交给宿主内置、所有聊天共享的默认分派会话处理，否则忽略。插件可在运行时通过 `ctx.im.sources.provide` 添加接纳规则。宿主负责管理会话记录、消息存储、带持久化回执的消息发送，以及供输出渲染器使用的轮次活动状态。宿主配置见[服务 README](../../packages/experimental/im/README.zh.md)，部署方式见 [profile README](../../packages/experimental/im-bundle/README.zh.md)。
 
 ## 引用与结果
 
@@ -83,8 +83,8 @@ Single-process IM host; module wiring only — behaviour lives in the per-concer
 
 ```ts cordis-catalog
 /**
- * Configured admission rule by id.
- * @param id - the operator id of the source.
+ * Admission rule by id, configured or provided.
+ * @param id - the id of the source.
  * @returns the source, or undefined when no source carries that id.
  */
 source(id: string): ImSourceConfig | undefined
