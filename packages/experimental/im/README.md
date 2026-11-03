@@ -177,7 +177,7 @@ Below `@deepseek-ai/dsh-im`, `@deepseek-ai/cordis-plugin-im-core` and `@deepseek
 ## Further Exploration
 
 - [IM subsystem](../../../docs/subsystems/im.md) — public types, storage domains, and Cordis API catalog.
-- [IM bundle](../im-bundle/README.md) — installation, Feishu configuration, and bundle patch rows.
+- [IM bundle](../im-bundle/README.md) — installation, bot creation, and bundle patch rows.
 - [Architecture](../../../docs/architecture.md) — profile composition and agent lifecycle.
 
 -----

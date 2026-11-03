@@ -177,7 +177,7 @@ kind: "package-reference"
 ## 进一步阅读
 
 - [IM 子系统](../../../docs/subsystems/im.zh.md) — 公开类型、存储域与 Cordis API 目录。
-- [IM 组合包](../im-bundle/README.zh.md) — 安装方式、飞书应用设置与组合包条目。
+- [IM 组合包](../im-bundle/README.zh.md) — 安装方式、创建机器人与组合包条目。
 - [系统架构](../../../docs/architecture.zh.md) — profile 组装与 agent 生命周期。
 
 -----
