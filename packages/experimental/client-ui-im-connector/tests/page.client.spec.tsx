@@ -10,7 +10,8 @@ import { BotsIcon } from '../src/client/BotsIcon.tsx'
 import { BundleSummary, type BundleSummaryProps } from '../src/client/BundleSummary.tsx'
 import { en } from '../src/client/locales.ts'
 import { ImBotsModel } from '../src/client/model.ts'
-import type { ImBotView } from '../src/types.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ImBotId, ImBotView } from '../src/types.ts'
 import { bot, fakeRemote, snapshot, streamOf, workspaceStore } from './fixtures.client.ts'
 
 afterEach(cleanup)
@@ -62,7 +63,7 @@ it('shows the skeleton, then each bot with its platform, state, access and answe
   page({ bots: [bot, failed] })
   expect(screen.getByRole('status', { name: en.loading })).toBeTruthy()
   const item = await row()
-  expect(within(item).getByText('Feishu / Lark')).toBeTruthy()
+  expect(within(item).getByText(en.productFeishu)).toBeTruthy()
   expect(within(item).getByText(en.stateOnline)).toBeTruthy()
   expect(within(item).getByText(en.accessOwner)).toBeTruthy()
   expect(within(item).getByText('im answers with deepseek/v4')).toBeTruthy()
@@ -192,6 +193,14 @@ it('checks a bot from the menu and shows each readiness', async () => {
   remote.check.mockResolvedValueOnce({ ok: false, error: new RemoteError('imConnector/unavailable', 'Platform qq is not registered.', {}) })
   fireEvent.click(within(dialog).getByRole('button', { name: en.retry }))
   await within(dialog).findByText(`The setup could not be checked: ${en.errorUnavailable}`)
+  remote.check.mockResolvedValueOnce({ ok: true, value: { kind: 'incomplete', issues: [
+    { code: 'review', message: 'x', url: 'https://open.feishu.cn/app/cli_1' }, { code: 'unreadable', message: 'x' },
+  ] } })
+  fireEvent.click(within(dialog).getByRole('button', { name: en.retry }))
+  await within(dialog).findByText(en.awaitingApproval)
+  expect(within(dialog).getByText(en.issueReview)).toBeTruthy()
+  expect(within(dialog).getByText(en.issueUnreadable)).toBeTruthy()
+  expect(within(dialog).getByRole('link', { name: en.viewOnPlatform }).getAttribute('href')).toBe('https://open.feishu.cn/app/cli_1')
   fireEvent.click(within(dialog).getByRole('button', { name: en.retry }))
   await within(dialog).findByText(en.ready)
   const slow = Promise.withResolvers<never>()
@@ -337,4 +346,21 @@ it('summarizes the bots on the bundle page and opens the IM bots page', async ()
 it('draws the sidebar glyph at the requested size', () => {
   const { container } = render(<BotsIcon {...{ size: 18, active: false } as Parameters<typeof BotsIcon>[0]} />)
   expect(container.querySelector('svg')?.getAttribute('width')).toBe('18')
+})
+
+it('shows a running bot\'s avatar, and its platform mark while it has none or the image fails', async () => {
+  const qq: ImBotView = { ...bot, id: brandString<ImBotId>('bot-2'), platform: 'qq', label: 'QQ bot', state: { kind: 'stopped' } }
+  const other: ImBotView = { ...bot, id: brandString<ImBotId>('bot-3'), platform: 'slack', label: 'Other bot', state: { kind: 'stopped' } }
+  const avatar: ImBotView = { ...bot, state: { kind: 'running', status: 'online', avatar: 'https://example.test/a.png' } }
+  page({ bots: [avatar, qq, other] })
+  const item = await row()
+  const image = item.querySelector('img')!
+  expect(image.getAttribute('src')).toBe('https://example.test/a.png')
+  expect(image.getAttribute('referrerpolicy')).toBe('no-referrer')
+  fireEvent.error(image)
+  await waitFor(() => { expect(item.querySelector('img')).toBeNull() })
+  expect(item.querySelector('svg path')).toBeTruthy()
+  expect((await row('QQ bot')).querySelector('svg path')).toBeTruthy()
+  expect((await row('Other bot')).querySelector('[data-icon="dsw-icon-paper-plane-outline-regular"]')).toBeTruthy()
+  expect(within(await row('QQ bot')).getByText(en.platformQq)).toBeTruthy()
 })

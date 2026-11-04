@@ -63,7 +63,7 @@ it('walks a Feishu scan: platform, basics, the QR code that a later notice repla
   d.provision.mockImplementation(scan.start)
   expect(current().getAttribute('aria-label')).toBe(en.addTitle)
   expect(within(current()).getByRole('radio', { name: /Feishu \/ Lark/ }).getAttribute('aria-checked')).toBe('true')
-  expect(within(current()).getByText(en.platformQqDescription)).toBeTruthy()
+  expect(within(current()).getByRole('radio', { name: en.platformQq }).querySelector('svg')).toBeTruthy()
   fireEvent.click(within(current()).getByRole('button', { name: en.next }))
 
   expect(current().getAttribute('aria-label')).toBe('Set up the Feishu / Lark bot')

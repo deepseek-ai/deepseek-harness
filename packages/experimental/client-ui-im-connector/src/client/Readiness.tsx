@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ImBotId, ImBotReadinessView } from '../types.ts'
-import { failureText, issueText, type Translate } from './copy.ts'
+import { failureText, isAwaitingIssue, issueText, type Translate } from './copy.ts'
 import css from './Dialog.module.css'
 
 /** One readiness check as a dialog holds it. */
@@ -36,7 +36,8 @@ export function useReadinessCheck(
 }
 
 /**
- * Render one readiness check: checking, ready, the issues with their fix links, or why it could not be checked.
+ * Render one readiness check: checking, ready, the issues with their fix links, or why it could not be checked. Issues
+ * that all wait on an approval are headed as waiting.
  * @param props.check - the check.
  * @param props.t - the page's translator.
  * @returns the readiness block.
@@ -53,15 +54,21 @@ export function Readiness({ check, t }: { readonly check: ReadinessCheck; readon
       if (readiness.kind === 'unknown') {
         return <p className={css.readinessLine} role="status"><StateDot state="warning" />{t('readinessUnknown', { error: readiness.error })}</p>
       }
+      // Issues that only wait on an approval are headed as waiting, not as changes the app still needs.
+      const awaiting = readiness.issues.every(isAwaitingIssue)
       return (
         <div className={css.readiness}>
-          <p className={css.readinessLine} role="status"><StateDot state="warning" />{t('issues')}</p>
+          <p className={css.readinessLine} role="status">
+            <StateDot state={awaiting ? 'ongoing' : 'warning'} />{t(awaiting ? 'awaitingApproval' : 'issues')}
+          </p>
           <ul className={css.issues} aria-label={t('issues')}>
             {readiness.issues.map(issue => (
               <li key={issue.code} className={css.issue}>
                 <span>{issueText(issue, t)}</span>
                 {issue.items !== undefined && issue.items.length > 0 ? <span className={css.issueItems}>{issue.items.join(', ')}</span> : null}
-                {issue.url === undefined ? null : <a className={css.issueLink} href={issue.url} target="_blank" rel="noreferrer">{t('resolve')}</a>}
+                {issue.url === undefined ? null : <a className={css.issueLink} href={issue.url} target="_blank" rel="noreferrer">
+                  {t(isAwaitingIssue(issue) ? 'viewOnPlatform' : 'resolve')}
+                </a>}
               </li>
             ))}
           </ul>

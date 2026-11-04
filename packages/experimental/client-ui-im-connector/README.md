@@ -1,5 +1,5 @@
 ---
-description: "Manage IM bots on the IM bots page in the sidebar: add Feishu/Lark or QQ bots by QR code or credentials in a dialog, edit who they admit and which agent answers, and check their setup."
+description: "Manage IM bots on the Bots page in the sidebar: add Feishu/Lark or QQ bots by QR code or credentials in a dialog, edit who they admit and which agent answers, and check their setup."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add, edit, check and remove the run-time bots of the [IM connector](../im-connector/README.md) on the IM bots page, opened from its sidebar entry. A bot is created in the Add bot dialog by scanning a QR code on the platform or from an application ID and secret the user already has. The page edits who may talk to each bot, whether agents may publish into its chats, and which agent preset, model and working directory answer its messages. Secrets go to the Host's credential store and never come back to the browser.
+Add, edit, check and remove the run-time bots of the [IM connector](../im-connector/README.md) on the Bots page, opened from its sidebar entry. A bot is created in the Add bot dialog by scanning a QR code on the platform or from an application ID and secret the user already has. The page edits who may talk to each bot, whether agents may publish into its chats, and which agent preset, model and working directory answer its messages. Secrets go to the Host's credential store and never come back to the browser.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Add, edit, check and remove the run-time bots of the [IM connector](../im-connec
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin after [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.md) and the IM host. Its browser half registers the IM bots entry in `sidebar.panellist` and its page under the same key (`im-bots`) of the `main` slot, one outcome notice in `shell.overlay`, and, under the key `@deepseek-ai/dsh-experimental-im-bundle` of `plugins.bundle.config`, a summary on that bundle's detail page with the bot count and a button that opens the IM bots page through `ctx.layout.selectPanel`.
+Mount the plugin after [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.md) and the IM host. Its browser half registers the Bots entry in `sidebar.panellist` and its page under the same key (`im-bots`) of the `main` slot, one outcome notice in `shell.overlay`, and, under the key `@deepseek-ai/dsh-experimental-im-bundle` of `plugins.bundle.config`, a summary on that bundle's detail page with the bot count and a button that opens the Bots page through `ctx.layout.selectPanel`.
 
 ```yaml
 - id: im-connector-ui

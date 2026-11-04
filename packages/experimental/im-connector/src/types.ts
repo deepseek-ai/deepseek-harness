@@ -78,7 +78,8 @@ export interface ImBotPatch {
  * - `unavailable` — no registration of its platform is active.
  * - `conflict` — another plugin already mounts a bot with the same Satori id, so this one does not start.
  * - `starting` — its adapter is loading.
- * - `running` — its adapter is active; `status` is the Satori connection status of the bot.
+ * - `running` — its adapter is active; `status` is the Satori connection status of the bot and `avatar` the avatar URL
+ *   its platform reported for the bot's own user, if any.
  * - `failed` — its options, secret or adapter failed; `error` says why.
  */
 export type ImBotState =
@@ -86,7 +87,7 @@ export type ImBotState =
   | { kind: 'unavailable' }
   | { kind: 'conflict' }
   | { kind: 'starting' }
-  | { kind: 'running'; status: Status | undefined }
+  | { kind: 'running'; status: Status | undefined; avatar?: string | undefined }
   | { kind: 'failed'; error: string }
 
 /**

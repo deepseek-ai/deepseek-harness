@@ -1,5 +1,5 @@
 ---
-description: "在侧边栏的 IM 机器人页面管理 IM 机器人：在对话框中扫码或填写凭据添加飞书 / Lark 或 QQ 机器人，编辑允许的对象和回复的 Agent，并检查配置。"
+description: "在侧边栏的 机器人页面管理 IM 机器人：在对话框中扫码或填写凭据添加飞书 / Lark 或 QQ 机器人，编辑允许的对象和回复的 Agent，并检查配置。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在从侧边栏入口打开的 IM 机器人页面中添加、编辑、检查和移除 [IM connector](../im-connector/README.zh.md) 的运行时机器人。机器人在添加机器人对话框中通过在平台上扫码创建，也可用用户已有的应用 ID 和密钥创建。页面可编辑谁能与每个机器人对话、Agent 能否向其会话发送消息，以及由哪个 Agent 预设、模型和工作目录回复其消息。密钥写入 Host 的凭据存储，永远不会回到浏览器。
+在从侧边栏入口打开的 机器人页面中添加、编辑、检查和移除 [IM connector](../im-connector/README.zh.md) 的运行时机器人。机器人在添加机器人对话框中通过在平台上扫码创建，也可用用户已有的应用 ID 和密钥创建。页面可编辑谁能与每个机器人对话、Agent 能否向其会话发送消息，以及由哪个 Agent 预设、模型和工作目录回复其消息。密钥写入 Host 的凭据存储，永远不会回到浏览器。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 和 IM host 之后挂载本插件。其浏览器端在 `sidebar.panellist` 中注册 IM 机器人入口，在 `main` 槽位的同一键（`im-bots`）下注册页面，在 `shell.overlay` 中注册一个结果提示，并在 `plugins.bundle.config` 的 `@deepseek-ai/dsh-experimental-im-bundle` 键下，于该 Bundle 的详情页注册一个摘要：显示机器人数量，以及通过 `ctx.layout.selectPanel` 打开 IM 机器人页面的按钮。
+在 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 和 IM host 之后挂载本插件。其浏览器端在 `sidebar.panellist` 中注册 机器人入口，在 `main` 槽位的同一键（`im-bots`）下注册页面，在 `shell.overlay` 中注册一个结果提示，并在 `plugins.bundle.config` 的 `@deepseek-ai/dsh-experimental-im-bundle` 键下，于该 Bundle 的详情页注册一个摘要：显示机器人数量，以及通过 `ctx.layout.selectPanel` 打开 机器人页面的按钮。
 
 ```yaml
 - id: im-connector-ui

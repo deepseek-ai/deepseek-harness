@@ -48,7 +48,8 @@ export type ImBotStatus = 'offline' | 'online' | 'connect' | 'disconnect' | 'rec
  * - `unavailable` — no registration of its platform is active.
  * - `conflict` — another plugin already mounts a bot with the same Satori id.
  * - `starting` — its adapter is loading.
- * - `running` — its adapter is active; `status` is its connection status.
+ * - `running` — its adapter is active; `status` is its connection status and `avatar` the bot's avatar URL when its
+ *   platform reported one.
  * - `failed` — its options, secret or adapter failed; `error` says why.
  */
 export type ImBotStateView =
@@ -56,7 +57,7 @@ export type ImBotStateView =
   | { kind: 'unavailable' }
   | { kind: 'conflict' }
   | { kind: 'starting' }
-  | { kind: 'running'; status: ImBotStatus }
+  | { kind: 'running'; status: ImBotStatus; avatar?: string | undefined }
   | { kind: 'failed'; error: string }
 
 /** One stored bot as the page reads it; its secret never leaves the Host. */

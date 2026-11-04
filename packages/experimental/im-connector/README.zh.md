@@ -65,7 +65,7 @@ export function apply(ctx: Context): void {
 | `setSecret(id, secret)` | 替换密钥并重启适配器 |
 | `remove(id)` | 停止机器人并删除其记录、接纳规则与密钥；平台上的应用保持不变 |
 | `list()` / `get(id)` | 读取已保存的机器人 |
-| `state(id)` | `stopped`、`unavailable`、`conflict`、`starting`、带 Satori 连接状态的 `running`，或带原因的 `failed` |
+| `state(id)` | `stopped`、`unavailable`、`conflict`、`starting`、带 Satori 连接状态（以及平台报告的机器人头像 URL）的 `running`，或带原因的 `failed` |
 | `platforms()` | 当前生效的平台注册的 id |
 
 机器人的 `access` 即其接纳规则：被接纳的 `chats` 与 `users`（为空表示不限）、托管会话能否向这些聊天发送消息（`writable`），以及可选的 `dispatch` 会话，用于接收该机器人收到、提及机器人且没有其他监听器处理的消息。`users` 与 `chats` 同时为空时会接纳所有能联系到该机器人的发送者，因此为某个人创建机器人的调用方应传入此人的用户 id。机器人启用期间，无论其平台是否已注册，接入服务都以 `im-connector:<bot id>` 向 `ctx.im.sources` 提供该规则。
@@ -103,7 +103,7 @@ export function apply(ctx: Context): void {
 - [IM 宿主服务](../im/README.zh.md) — 接纳规则、`ctx.im.sources.provide` 与分派会话。
 - [IM 子系统](../../../docs/subsystems/im.zh.md) — 公开类型与 Cordis API 目录。
 - [凭据](../../credentials/credentials/README.zh.md) — 机器人密钥所在的记录存储。
-- [IM 机器人页面](../client-ui-im-connector/README.zh.md) — 在 IM Bundle 的插件页管理机器人。
+- [机器人页面](../client-ui-im-connector/README.zh.md) — 在 IM Bundle 的插件页管理机器人。
 
 -----
 

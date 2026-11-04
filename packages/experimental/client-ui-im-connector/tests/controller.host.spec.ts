@@ -134,6 +134,8 @@ it('reports run states, the default dispatcher and an unknown adapter status', a
   const state = ctx.imConnector.state.bind(ctx.imConnector)
   ctx.imConnector.state = (id: ImBotId) => id === bot.id ? { kind: 'running', status: undefined } : state(id)
   expect(controller.snapshot(live()).bots[0]?.state).toEqual({ kind: 'running', status: 'unknown' })
+  ctx.imConnector.state = (id: ImBotId) => id === bot.id ? { kind: 'running', status: undefined, avatar: 'https://example.test/a.png' } : state(id)
+  expect(controller.snapshot(live()).bots[0]?.state).toEqual({ kind: 'running', status: 'unknown', avatar: 'https://example.test/a.png' })
   ctx.imConnector.state = state
   await registration.dispose()
   expect(controller.snapshot(live()).bots[0]?.state).toEqual({ kind: 'unavailable' })

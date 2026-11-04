@@ -59,6 +59,8 @@ A bot whose application already exists is created with `ctx.imConnector.create` 
 |---|---|---|
 | `credentials` | The platform refuses the application id or secret | — |
 | `unpublished` | The application has no published version | The application's console page |
+| `review` | No version is published and the latest one awaits the administrator's review | The application's console page |
+| `unreadable` | The platform refuses the check's own reads for a missing scope (`99991672`), as it does while the requested scopes await approval | The application's permission page |
 | `scopes` | Required tenant scopes are missing; `items` names them | The launcher page that adds them |
 | `events` | `im.message.receive_v1` is not subscribed | The launcher page |
 | `callbacks` | `card.action.trigger` is not subscribed while `callbacks` is on | The launcher page |

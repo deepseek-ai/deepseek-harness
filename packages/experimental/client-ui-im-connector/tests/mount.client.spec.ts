@@ -72,7 +72,7 @@ it('registers the sidebar entry, its page, the notices and the bundle summary, r
     const [panel] = b.ctx.slots.entries('sidebar.panellist')
     expect(panel?.options).toMatchObject({ id: PANEL_ID, order: 20 })
     const label = panel?.options.label
-    expect(typeof label === 'function' ? label() : label).toBe('IM bots')
+    expect(typeof label === 'function' ? label() : label).toBe('Bots')
     const [overlay] = b.ctx.slots.entries('shell.overlay')
     expect(overlay?.options).toMatchObject({ id: 'im-connector.toast' })
     const toast = overlay?.inject?.()

@@ -9,10 +9,11 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ImBotOptions, ImBotView } from '../types.ts'
 import type { BotsActions, ProvisionNotice } from './actions.ts'
-import { platformDescription, platformName, provisionReason, scanInstruction, type Translate } from './copy.ts'
+import { botPlatformName, platformName, provisionReason, scanInstruction, type Translate } from './copy.ts'
 import { ChoiceCards, DialogFrame, Failure, PrimaryButton, SecondaryButton, TextField } from './DialogParts.tsx'
 import { DispatchFields, dispatchDraft, dispatchOf, dispatchProblem, type DispatchDraft, type WorkspaceChoice } from './DispatchFields.tsx'
 import type { ProvisionRun } from './model.ts'
+import { PlatformMark } from './PlatformIcon.tsx'
 import { QrCode } from './QrCode.tsx'
 import { Readiness, useReadinessCheck } from './Readiness.tsx'
 import css from './Dialog.module.css'
@@ -170,7 +171,7 @@ export function AddBotDialog({ t, actions, platforms, defaultDispatch, workspace
             </>
           )}>
           <ChoiceCards label={t('platform')} value={platform} onChange={setPlatform} autofocus
-            cards={platforms.map(id => ({ value: id, title: platformName(id, t), description: platformDescription(id, t) }))} />
+            cards={platforms.map(id => ({ value: id, title: platformName(id, t), icon: <PlatformMark platform={id} size={24} /> }))} />
         </DialogFrame>
       )
     case 'basics': {
@@ -254,7 +255,7 @@ export function AddBotDialog({ t, actions, platforms, defaultDispatch, workspace
           <div className={css.botCard}>
             <span className={css.botTitle}>
               {created.label}
-              <Tag tone="neutral" className={css.platformTag}>{platformName(created.platform, t)}</Tag>
+              <Tag tone="neutral" className={css.platformTag}>{botPlatformName(created, t)}</Tag>
             </span>
             <span className={css.botMeta}>{t('appIdValue', { appId: created.appId })}</span>
           </div>

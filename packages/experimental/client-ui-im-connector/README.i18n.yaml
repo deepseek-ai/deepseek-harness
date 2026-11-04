@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/client-ui-im-connector/README.md
 /:
-  en: 704823ba7e7c80b2
-  zh: 73238df9589a6adf
+  en: dc4132861c7229dd
+  zh: 91b199bdecdbbca6
 /deepseek-ai-dsh-experimental-client-ui-im-connector:
   en: 547786b0a77ecea9
   zh: 5f26488b5bcc0ba8
 /deepseek-ai-dsh-experimental-client-ui-im-connector/summary:
-  en: 0582ae84d0642e14
-  zh: 8a30cde396939f6f
+  en: 2f349971a13c5d75
+  zh: b440ed580913eeb2
 /deepseek-ai-dsh-experimental-client-ui-im-connector/table-of-contents:
   en: d152484eb41ac6b4
   zh: ce40cab8e7534137
 /deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package:
-  en: d08c4e430ae9d4e9
-  zh: 11abdda862b23ba4
+  en: 26095272fdea43e2
+  zh: 8c46df893dbff639
 /deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package/the-page:
   en: e7a80652ca0a157e
   zh: f3403ecdc48eba2e

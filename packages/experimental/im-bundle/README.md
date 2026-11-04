@@ -1,5 +1,5 @@
 ---
-description: "Connect Feishu/Lark and QQ chats to agent sessions through bots created on the IM bots page, with chat slash commands."
+description: "Connect Feishu/Lark and QQ chats to agent sessions through bots created on the Bots page, with chat slash commands."
 kind: "package-bundle"
 ---
 
@@ -29,7 +29,7 @@ Switch the bundle on in the plugin manager, or run `dsh plugin --profile web add
 
 ### Create bots
 
-Create, edit, check and remove bots on the IM bots page in the sidebar, which this bundle's page in the plugin manager also links to, served by [`@deepseek-ai/dsh-experimental-client-ui-im-connector`](../client-ui-im-connector/README.md), or through `ctx.imConnector`. With [`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.md), scanning a QR code with the Feishu or Lark app creates a new application; with [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.md), scanning with mobile QQ binds a QQ bot. A bot whose credentials already exist is created from its application id and secret. The secret is stored in the profile's credential store.
+Create, edit, check and remove bots on the Bots page in the sidebar, which this bundle's page in the plugin manager also links to, served by [`@deepseek-ai/dsh-experimental-client-ui-im-connector`](../client-ui-im-connector/README.md), or through `ctx.imConnector`. With [`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.md), scanning a QR code with the Feishu or Lark app creates a new application; with [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.md), scanning with mobile QQ binds a QQ bot. A bot whose credentials already exist is created from its application id and secret. The secret is stored in the profile's credential store.
 
 A bot's `access` decides which chats and senders it admits, whether hosted sessions may publish into those chats, and which dispatcher session its messages reach (`dispatch`: agent preset, model route and absolute working directory). A bot without `dispatch` hands its messages to the IM host's `defaultDispatch`, which this bundle leaves unset, so such a bot's messages reach no agent. After a bot is created, `ctx.imConnector.check(id)` reports what its platform application still lacks.
 
@@ -51,7 +51,7 @@ An operator patch may still add static admission rules (`sources`) and a shared 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The [bundle patch](cordis.patch.yml) inserts HTTP (`im-http`), Satori core (`im-core`), the plugin that renders the `<markdown>` element every answer is written as (`im-markdown`), the IM host (`im`), slash commands (`im-session-commands`), the connector (`im-connector`), its IM bots page (`im-connector-ui`) and its platforms (`im-connector-lark`, `im-connector-qq`). `im-http`, the IM rows, the connector and its platforms isolate `http` under `isolate: { http: im }`, so the bundle's transport does not collide with another `http` service on the profile, and every adapter a platform starts uses it. It declares no application entry and overrides no row of the profile. A platform runs no adapter until a bot of it exists; the connector runs one adapter per enabled bot under the platform's row. Because `dsh-im` registers the `im_*` tools globally, a dispatcher session's preset needs no plugin rows of its own.
+The [bundle patch](cordis.patch.yml) inserts HTTP (`im-http`), Satori core (`im-core`), the plugin that renders the `<markdown>` element every answer is written as (`im-markdown`), the IM host (`im`), slash commands (`im-session-commands`), the connector (`im-connector`), its Bots page (`im-connector-ui`) and its platforms (`im-connector-lark`, `im-connector-qq`). `im-http`, the IM rows, the connector and its platforms isolate `http` under `isolate: { http: im }`, so the bundle's transport does not collide with another `http` service on the profile, and every adapter a platform starts uses it. It declares no application entry and overrides no row of the profile. A platform runs no adapter until a bot of it exists; the connector runs one adapter per enabled bot under the platform's row. Because `dsh-im` registers the `im_*` tools globally, a dispatcher session's preset needs no plugin rows of its own.
 
 </details>
 

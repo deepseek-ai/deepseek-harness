@@ -23,7 +23,7 @@ import { checkApp } from './readiness.ts'
 import { registerApp } from './registration.ts'
 import { httpTransport, type LarkTransport } from './transport.ts'
 
-export { LarkBotOptions, launcherUrl, consoleUrl, encodeAddons, requestedItems, requiredItems, type LarkRequirements } from './manifest.ts'
+export { LarkBotOptions, launcherUrl, consoleUrl, permissionUrl, encodeAddons, requestedItems, requiredItems, type LarkRequirements } from './manifest.ts'
 export { LarkRegistrationError, type LarkRegistrationErrorCode } from './registration.ts'
 export type { LarkTransport } from './transport.ts'
 

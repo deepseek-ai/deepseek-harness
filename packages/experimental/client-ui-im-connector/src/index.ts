@@ -232,7 +232,8 @@ export default class ImConnectorController extends TypertRemoteService {
   private stateOf(id: ImBotId): ImBotStateView {
     const state = this.ctx.imConnector.state(id)
     if (state.kind !== 'running') return state
-    return { kind: 'running', status: state.status === undefined ? 'unknown' : STATUS_NAMES[state.status] }
+    const status = state.status === undefined ? 'unknown' : STATUS_NAMES[state.status]
+    return { kind: 'running', status, ...state.avatar === undefined ? {} : { avatar: state.avatar } }
   }
 }
 

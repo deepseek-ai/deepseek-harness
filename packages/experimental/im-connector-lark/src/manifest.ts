@@ -51,8 +51,9 @@ const REQUIRED_SCOPES = [
   'im:resource',
 ]
 
-/** Scopes of the adapter's optional operations: history, chat details, reactions. */
+/** Scopes of the adapter's optional operations (history, chat details, reactions) and of the readiness check. */
 const OPTIONAL_SCOPES = [
+  'application:application.app_version:readonly',
   'im:message:readonly',
   'im:chat:read',
   'im:message.reactions:read',
@@ -134,4 +135,14 @@ export function launcherUrl(platform: LarkPlatform, appId: string, items: LarkRe
  */
 export function consoleUrl(platform: LarkPlatform, appId: string): string {
   return new URL(`/app/${encodeURIComponent(appId)}`, LARK_HOSTS[platform].open).href
+}
+
+/**
+ * The permission page of one application, where its scopes and their approval are listed.
+ * @param platform - the product the application lives on.
+ * @param appId - the application id.
+ * @returns the permission page URL.
+ */
+export function permissionUrl(platform: LarkPlatform, appId: string): string {
+  return new URL(`/app/${encodeURIComponent(appId)}/auth`, LARK_HOSTS[platform].open).href
 }

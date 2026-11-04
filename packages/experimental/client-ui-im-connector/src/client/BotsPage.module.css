@@ -150,7 +150,11 @@
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-lg);
   color: var(--dsw-alias-label-secondary);
+  overflow: hidden;
 }
+
+/* A bot's own avatar fills the icon tile; a platform mark sits centered in it. */
+.avatar { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 .cardMain {
   display: flex;

@@ -7,6 +7,10 @@
  *
  * - `credentials` — the platform refuses the application id or secret.
  * - `unpublished` — the application has no published version; `url` is its console page.
+ * - `review` — no version is published and the latest one awaits the tenant administrator's review; `url` is its
+ *   console page.
+ * - `unreadable` — the platform refuses the reads for a missing scope of the application's own (`99991672`), as it
+ *   does while the scopes the application requested still await approval; `url` is its permission page.
  * - `scopes` / `events` / `callbacks` — required items are missing from the published version; `items` names them
  *   and `url` is the launcher page that adds them.
  */
@@ -14,11 +18,25 @@ import { AccessToken, LarkApiError, resolveBaseUrl } from '@deepseek-ai/cordis-p
 import type { TenantAccessTokenResult } from '@deepseek-ai/cordis-plugin-im-adapter-lark'
 import type { ImBotIssue, ImBotReadiness } from '@deepseek-ai/dsh-experimental-im-connector'
 import { z } from 'zod'
-import { consoleUrl, launcherUrl, type LarkBotOptions, type LarkRequirements, requiredItems } from './manifest.ts'
+import { consoleUrl, launcherUrl, type LarkBotOptions, type LarkRequirements, permissionUrl, requiredItems } from './manifest.ts'
 import type { LarkTransport } from './transport.ts'
 
 /** Status of a published version in `app_versions`. */
 const PUBLISHED = 1
+
+/** Status of a version that awaits the administrator's review in `app_versions`. */
+const UNDER_REVIEW = 3
+
+/** Platform error code of a call the application lacks a scope for. */
+const SCOPE_MISSING = 99991672
+
+/** A read the platform answered with an error code. */
+class ReadRefused extends Error {
+  constructor(url: string, readonly code: number, msg: string | undefined) {
+    super(`${url} answered ${code}: ${msg ?? 'no message'}`)
+    this.name = 'ReadRefused'
+  }
+}
 
 /** What {@link checkApp} inspects. */
 export interface ReadinessRequest {
@@ -54,7 +72,7 @@ async function read<T>(schema: z.ZodType<T>, request: ReadinessRequest, url: str
   const body = await request.transport.get(url, token, request.signal)
   const envelope = Envelope.safeParse(body)
   if (!envelope.success) throw new Error(`unexpected answer from ${url}`)
-  if (envelope.data.code !== 0) throw new Error(`${url} answered ${envelope.data.code}: ${envelope.data.msg ?? 'no message'}`)
+  if (envelope.data.code !== 0) throw new ReadRefused(url, envelope.data.code, envelope.data.msg)
   const parsed = schema.safeParse(body)
   if (!parsed.success) throw new Error(`unexpected answer from ${url}`)
   return parsed.data
@@ -88,12 +106,14 @@ export async function checkApp(request: ReadinessRequest): Promise<ImBotReadines
     }
     const root = `${base}application/v6/applications/${encodeURIComponent(appId)}`
     const versions = await read(Versions, request, `${root}/app_versions?lang=zh_cn&page_size=2`, token)
-    const published = (versions.data.items ?? []).find(item => item.status === PUBLISHED && item.publish_time != null && item.publish_time !== '')
+    const items = versions.data.items ?? []
+    const published = items.find(item => item.status === PUBLISHED && item.publish_time != null && item.publish_time !== '')
     if (published === undefined) {
-      return {
-        kind: 'incomplete',
-        issues: [{ code: 'unpublished', message: 'The application has no published version.', url: consoleUrl(options.platform, appId) }],
-      }
+      const url = consoleUrl(options.platform, appId)
+      const issue: ImBotIssue = items[0]?.status === UNDER_REVIEW
+        ? { code: 'review', message: 'The latest application version awaits the administrator\'s review.', url }
+        : { code: 'unpublished', message: 'The application has no published version.', url }
+      return { kind: 'incomplete', issues: [issue] }
     }
     const application = await read(Application, request, `${root}?lang=zh_cn`, token)
     const required = requiredItems(options)
@@ -114,6 +134,16 @@ export async function checkApp(request: ReadinessRequest): Promise<ImBotReadines
     return issues.length === 0 ? { kind: 'ready' } : { kind: 'incomplete', issues }
   } catch (error) {
     signal.throwIfAborted()
+    if (error instanceof ReadRefused && error.code === SCOPE_MISSING) {
+      return {
+        kind: 'incomplete',
+        issues: [{
+          code: 'unreadable',
+          message: `The application cannot read its own setup; its requested scopes may still await approval. ${error.message}`,
+          url: permissionUrl(options.platform, appId),
+        }],
+      }
+    }
     return { kind: 'unknown', error: error instanceof Error ? error.message : String(error) }
   }
 }

@@ -214,11 +214,14 @@ export function ChoiceField({ label, value, groups, placeholder, onChange, disab
 export interface ChoiceCard<Value extends string> {
   readonly value: Value
   readonly title: string
-  readonly description: string
+  /** The line under the title; absent, the card shows its title alone. */
+  readonly description?: string | undefined
+  /** A mark drawn before the title. */
+  readonly icon?: ReactNode
 }
 
 /**
- * Mutually exclusive choices drawn as stacked cards, each a title over one line.
+ * Mutually exclusive choices drawn as stacked cards, each an optional mark before a title over an optional line.
  * @param props.label - accessible name of the group.
  * @param props.value - the chosen card.
  * @param props.cards - the cards in display order.
@@ -239,8 +242,11 @@ export function ChoiceCards<Value extends string>({ label, value, cards, onChang
         <button key={card.value} type="button" role="radio" className={css.choice} aria-checked={card.value === value}
           {...autofocus && card.value === value ? { 'data-modal-autofocus': '' } : {}}
           onClick={() => { onChange(card.value) }}>
-          <span className={css.choiceTitle}>{card.title}</span>
-          <span className={css.choiceDescription}>{card.description}</span>
+          {card.icon === undefined ? null : <span className={css.choiceIcon} aria-hidden="true">{card.icon}</span>}
+          <span className={css.choiceText}>
+            <span className={css.choiceTitle}>{card.title}</span>
+            {card.description === undefined ? null : <span className={css.choiceDescription}>{card.description}</span>}
+          </span>
         </button>
       ))}
     </div>

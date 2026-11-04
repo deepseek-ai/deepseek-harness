@@ -11,9 +11,10 @@ import type { ImBotId, ImBotView } from '../types.ts'
 import type { BotsPageInjected } from './actions.ts'
 import { AddBotDialog } from './AddBotDialog.tsx'
 import { CheckBotDialog, EditBotDialog, RemoveBotDialog, SecretDialog } from './BotDialogs.tsx'
-import { accessText, agentText, platformName, stateText, type Translate } from './copy.ts'
+import { accessText, agentText, botPlatformName, stateText, type Translate } from './copy.ts'
 import type { WorkspaceChoice } from './DispatchFields.tsx'
 import type { NS } from './locales.ts'
+import { BotAvatar } from './PlatformIcon.tsx'
 import { useReadinessCheck } from './Readiness.tsx'
 import css from './BotsPage.module.css'
 
@@ -43,7 +44,7 @@ const ROW_ACTIONS: readonly RowActionItem[] = [
   { action: 'remove', labelKey: 'remove', icon: <IconTrashOutlineRegular size={14} /> },
 ]
 
-/** One stored bot as a list row: name, platform, state and summary, its switch and its overflow menu. */
+/** One stored bot as a list row: its avatar or platform mark, name, product, state and summary, switch and overflow menu. */
 function BotRow({ t, bot, defaultDispatch, onAction, setEnabled }: {
   readonly t: Translate
   readonly bot: ImBotView
@@ -57,12 +58,15 @@ function BotRow({ t, bot, defaultDispatch, onAction, setEnabled }: {
   return (
     <li className={css.card} data-bot-id={bot.id}>
       <div className={css.cardHead}>
-        <span className={css.cardIcon} aria-hidden="true"><IconPaperPlaneOutlineRegular size={20} /></span>
+        <span className={css.cardIcon} aria-hidden="true">
+          <BotAvatar platform={bot.platform} avatar={bot.state.kind === 'running' ? bot.state.avatar : undefined} size={28}
+            className={css.avatar} />
+        </span>
         <div className={css.cardMain}>
           <div className={css.titleRow}>
             <button type="button" className={css.cardOpen} aria-label={t('openEdit', { name: bot.label })}
               onClick={() => { onAction('edit') }}>{bot.label}</button>
-            <Tag tone="neutral" className={css.statusTag}>{platformName(bot.platform, t)}</Tag>
+            <Tag tone="neutral" className={css.statusTag}>{botPlatformName(bot, t)}</Tag>
           </div>
           <span className={css.cardDesc}>
             <span className={css.state}><StateDot state={state.dot} />{state.label}</span>

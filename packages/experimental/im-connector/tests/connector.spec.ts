@@ -115,6 +115,8 @@ describe('bots', () => {
       .toEqual({ kind: 'grant', payload: { secret: 's3cret' } })
     expect(configs).toEqual([expect.objectContaining({ id: 'fake:app1', selfId: 'bot-user', secret: 's3cret' })])
     expect(harness.connector.state(bot.id)).toEqual({ kind: 'running', status: fakeBot(harness, 'fake:app1')!.status })
+    fakeBot(harness, 'fake:app1')!.user = { id: 'bot-user', avatar: 'https://example.test/bot.png' }
+    expect(harness.connector.state(bot.id)).toMatchObject({ kind: 'running', avatar: 'https://example.test/bot.png' })
     expect(harness.ctx.im.sources.get(botSourceId(bot.id))).toMatchObject({ bot: 'fake:app1', users: ['user-1'], writable: true })
 
     const adapter = fakeBot(harness, 'fake:app1')!

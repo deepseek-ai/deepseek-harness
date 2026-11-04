@@ -32,17 +32,14 @@ export function platformName(platform: string, t: Translate): string {
 }
 
 /**
- * One-line description of a platform on its choice card.
- * @param platform - the platform id.
+ * Name of the product one stored bot runs on: a Feishu / Lark bot names the product its application lives on.
+ * @param bot - the bot's platform and options.
  * @param t - the page's translator.
- * @returns who the platform suits.
+ * @returns `Feishu` or `Lark` for a Feishu / Lark bot, else the platform's name.
  */
-export function platformDescription(platform: string, t: Translate): string {
-  switch (platform) {
-    case 'lark': return t('platformLarkDescription')
-    case 'qq': return t('platformQqDescription')
-    default: return t('platformOtherDescription')
-  }
+export function botPlatformName(bot: Pick<ImBotView, 'platform' | 'options'>, t: Translate): string {
+  if (bot.platform !== 'lark') return platformName(bot.platform, t)
+  return t(bot.options['platform'] === 'lark' ? 'productLark' : 'productFeishu')
 }
 
 /**
@@ -108,6 +105,18 @@ export function agentText(bot: ImBotView, defaultDispatch: boolean, t: Translate
   return t(defaultDispatch ? 'agentDefault' : 'agentNone')
 }
 
+/** Readiness issue codes that wait on someone else's approval instead of asking the user to change the app. */
+const AWAITING_CODES: ReadonlySet<string> = new Set(['review', 'unreadable'])
+
+/**
+ * Whether a readiness issue waits on an approval rather than on a change the user makes.
+ * @param issue - the platform's issue.
+ * @returns true for the Feishu / Lark `review` and `unreadable` codes.
+ */
+export function isAwaitingIssue(issue: ImBotIssueView): boolean {
+  return AWAITING_CODES.has(issue.code)
+}
+
 /**
  * Title of one readiness issue.
  * @param issue - the platform's issue.
@@ -121,6 +130,8 @@ export function issueText(issue: ImBotIssueView, t: Translate): string {
     case 'scopes': return t('issueScopes')
     case 'events': return t('issueEvents')
     case 'callbacks': return t('issueCallbacks')
+    case 'review': return t('issueReview')
+    case 'unreadable': return t('issueUnreadable')
     default: return issue.message
   }
 }

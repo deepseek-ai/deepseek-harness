@@ -1,7 +1,7 @@
 /** Localized names of platforms and run states, and the summaries of Remote failures. */
 import { expect, it } from 'vitest'
 import { makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import { failureText, platformDescription, platformName, provisionReason, scanInstruction, stateText } from '../src/client/copy.ts'
+import { botPlatformName, failureText, isAwaitingIssue, issueText, platformName, provisionReason, scanInstruction, stateText } from '../src/client/copy.ts'
 import { en } from '../src/client/locales.ts'
 
 const t = makeTranslate(en)
@@ -38,8 +38,19 @@ it('reads a provisioning reason only from a provisioning failure with string det
   expect(failureText(new RemoteError('imConnector/configuration', 'x', {}), t).summary).toBe(en.errorConfiguration)
 })
 
-it('describes and instructs for known platforms and falls back for others', () => {
-  expect(['lark', 'qq', 'slack'].map(id => platformDescription(id, t)))
-    .toEqual([en.platformLarkDescription, en.platformQqDescription, en.platformOtherDescription])
+it('names the product of a stored bot and instructs for known platforms, falling back for others', () => {
+  expect([
+    botPlatformName({ platform: 'lark', options: { platform: 'lark' } }, t),
+    botPlatformName({ platform: 'lark', options: { platform: 'feishu' } }, t),
+    botPlatformName({ platform: 'lark', options: {} }, t),
+    botPlatformName({ platform: 'qq', options: {} }, t),
+  ]).toEqual([en.productLark, en.productFeishu, en.productFeishu, en.platformQq])
   expect(['lark', 'qq', 'slack'].map(id => scanInstruction(id, t))).toEqual([en.scanLark, en.scanQq, en.scanOther])
+})
+
+it('titles the approval issues and tells them from changes the user makes', () => {
+  const review = { code: 'review', message: 'x' }
+  const unreadable = { code: 'unreadable', message: 'x' }
+  expect([issueText(review, t), issueText(unreadable, t)]).toEqual([en.issueReview, en.issueUnreadable])
+  expect([review, unreadable, { code: 'scopes', message: 'x' }].map(isAwaitingIssue)).toEqual([true, true, false])
 })

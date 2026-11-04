@@ -105,13 +105,13 @@
 .workspaceItem { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 320px; }
 .workspacePath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 
-/* Two or three stacked choices drawn as cards: a 500 title over a tertiary line. */
+/* Two or three stacked choices drawn as cards: an optional mark, then a 500 title over an optional tertiary line. */
 .choices { display: flex; flex-direction: column; gap: 8px; }
 .choice {
   box-sizing: border-box;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  gap: 12px;
   width: 100%;
   padding: 12px 14px;
   border: 0.5px solid var(--dsw-alias-border-l4);
@@ -130,6 +130,8 @@
   box-shadow: inset 0 0 0 0.5px var(--dsw-alias-state-business-primary);
 }
 .choice:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.choiceIcon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; }
+.choiceText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .choiceTitle { font-size: 14px; line-height: 20px; font-weight: 500; }
 .choiceDescription { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 
@@ -175,7 +177,7 @@
 .botMeta { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
 .platformTag { height: 18px; padding: 0 7px; font-size: 10px; line-height: 1; }
 .readiness { display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 20px; }
-.readinessLine { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--dsw-alias-label-secondary); }
+.readinessLine { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
 .readinessLine > :first-child { flex: none; }
 .issues { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .issue { display: flex; flex-direction: column; gap: 2px; padding-left: 18px; }

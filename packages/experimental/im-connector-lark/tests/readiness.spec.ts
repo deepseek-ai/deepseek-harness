@@ -3,7 +3,7 @@
  */
 import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { consoleUrl, encodeAddons, LarkBotOptions, launcherUrl, requiredItems } from '../src/manifest.ts'
+import { consoleUrl, encodeAddons, LarkBotOptions, launcherUrl, permissionUrl, requiredItems } from '../src/manifest.ts'
 import { checkApp } from '../src/readiness.ts'
 import type { LarkTransport } from '../src/transport.ts'
 
@@ -88,6 +88,27 @@ describe('checkApp', () => {
     expect(await check({ [`${BASE}/app_versions?lang=zh_cn&page_size=2`]: { code: 0, data: {} } })).toMatchObject({ kind: 'incomplete' })
   })
 
+  it('reports a version awaiting review with its console page', async () => {
+    const reads = { [`${BASE}/app_versions?lang=zh_cn&page_size=2`]: versions({ status: 3, publish_time: null }) }
+    expect(await check(reads)).toEqual({
+      kind: 'incomplete',
+      issues: [{ code: 'review', message: 'The latest application version awaits the administrator\'s review.', url: 'https://open.feishu.cn/app/cli_1' }],
+    })
+  })
+
+  it('reports reads refused for a missing scope of its own as unreadable, with the permission page', async () => {
+    const path = `${BASE}/app_versions?lang=zh_cn&page_size=2`
+    expect(await check({ [path]: { code: 99991672, msg: 'no permission' } })).toEqual({
+      kind: 'incomplete',
+      issues: [{
+        code: 'unreadable',
+        message: `The application cannot read its own setup; its requested scopes may still await approval. ${path} answered 99991672: no permission`,
+        url: 'https://open.feishu.cn/app/cli_1/auth',
+      }],
+    })
+    expect(permissionUrl('lark', 'cli_1')).toBe('https://open.larksuite.com/app/cli_1/auth')
+  })
+
   it('reports refused credentials', async () => {
     expect(await check({}, {}, { code: 10014, msg: 'app secret invalid' })).toEqual({
       kind: 'incomplete',
@@ -98,7 +119,6 @@ describe('checkApp', () => {
   it('is unknown when a read fails, answers an error or answers something else', async () => {
     const path = `${BASE}/app_versions?lang=zh_cn&page_size=2`
     expect(await check({})).toEqual({ kind: 'unknown', error: `no route ${path}` })
-    expect(await check({ [path]: { code: 99991672, msg: 'no permission' } })).toEqual({ kind: 'unknown', error: `${path} answered 99991672: no permission` })
     expect(await check({ [path]: { code: 1 } })).toEqual({ kind: 'unknown', error: `${path} answered 1: no message` })
     expect(await check({ [path]: 'oops' })).toEqual({ kind: 'unknown', error: `unexpected answer from ${path}` })
     expect(await check({ [path]: { code: 0 } })).toEqual({ kind: 'unknown', error: `unexpected answer from ${path}` })

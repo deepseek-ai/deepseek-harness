@@ -189,13 +189,15 @@ export class ImConnector extends Service {
   /**
    * Run state of one bot.
    * @param id - the bot id.
-   * @returns its state; a running bot reports the current Satori status of its adapter.
+   * @returns its state; a running bot reports the current Satori status of its adapter and its own user's avatar.
    * @throws ImConnectorError `not-found` for an unknown bot.
    */
   state(id: ImBotId): ImBotState {
     const { bot, state } = this.require(id)
     if (state.kind !== 'running') return state
-    return { kind: 'running', status: this.home.bots.find(candidate => candidate.id === bot.satoriId)?.status }
+    const running = this.home.bots.find(candidate => candidate.id === bot.satoriId)
+    const avatar = running?.user?.avatar
+    return { kind: 'running', status: running?.status, ...avatar === undefined ? {} : { avatar } }
   }
 
   /**

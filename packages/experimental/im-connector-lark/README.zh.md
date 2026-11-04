@@ -59,6 +59,8 @@ kind: "package-reference"
 |---|---|---|
 | `credentials` | 平台拒绝应用 ID 或密钥 | — |
 | `unpublished` | 应用没有已发布版本 | 应用的开发者后台页面 |
+| `review` | 没有已发布版本，且最新版本正在等待管理员审核 | 应用的开发者后台页面 |
+| `unreadable` | 平台以缺少权限（`99991672`）拒绝检查本身的读取；所申请的权限仍在等待审批时就是这样 | 应用的权限管理页面 |
 | `scopes` | 缺少必需的租户权限；`items` 列出它们 | 追加它们的启动页面 |
 | `events` | 未订阅 `im.message.receive_v1` | 启动页面 |
 | `callbacks` | 开启 `callbacks` 时未订阅 `card.action.trigger` | 启动页面 |
