@@ -78,6 +78,11 @@ describe('qqPlatform', () => {
     expect(QQBot.Config(config as QQConfig)).toMatchObject({ transport: 'ws', baseUrl: 'https://api.sgroup.qq.com/' })
   })
 
+  it('derives a user avatar from the application id and the user openid', () => {
+    expect(plugin.qqPlatform(() => Promise.resolve({})).userAvatar!(BOT, 'EE27/88'))
+      .toBe(`https://thirdqq.qlogo.cn/qqapp/${BOT.appId}/EE27%2F88/100`)
+  })
+
   it('reports whether the token endpoint accepts the credentials', async () => {
     const answers: unknown[] = [
       { access_token: 'tok', expires_in: 7200 }, { code: 100016, message: 'invalid appid or secret' }, { code: 11 }, {}, 'oops',

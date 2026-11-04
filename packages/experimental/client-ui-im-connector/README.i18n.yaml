@@ -4,25 +4,25 @@
 #   pnpm run verify-translation-pairing --write packages/experimental/client-ui-im-connector/README.md
 /:
   en: dc4132861c7229dd
-  zh: 91b199bdecdbbca6
+  zh: de1496e505e9a3ca
 /deepseek-ai-dsh-experimental-client-ui-im-connector:
   en: 547786b0a77ecea9
   zh: 5f26488b5bcc0ba8
 /deepseek-ai-dsh-experimental-client-ui-im-connector/summary:
-  en: 2f349971a13c5d75
-  zh: b440ed580913eeb2
+  en: 9dd6b3d2f5baad1c
+  zh: 33ff8b3a965a5ea9
 /deepseek-ai-dsh-experimental-client-ui-im-connector/table-of-contents:
   en: d152484eb41ac6b4
   zh: ce40cab8e7534137
 /deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package:
   en: 26095272fdea43e2
-  zh: 8c46df893dbff639
+  zh: a065951d6100b202
 /deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package/the-page:
-  en: e7a80652ca0a157e
-  zh: f3403ecdc48eba2e
+  en: 71208f3396029d16
+  zh: 0184d10251d696b9
 /deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package/remote-imconnector:
-  en: af12ccc3bae18f94
-  zh: 0452d5d1c72fd9e1
+  en: 3b0bbff8e2705dcb
+  zh: a28d3a7593310186
 /deepseek-ai-dsh-experimental-client-ui-im-connector/understand-the-implementation:
   en: cedf570e5a31f539
   zh: 013fc1260f87f67b

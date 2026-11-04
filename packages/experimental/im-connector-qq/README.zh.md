@@ -51,6 +51,8 @@ kind: "package-reference"
 
 用户已有凭据的机器人通过 `ctx.imConnector.create` 以 AppID 和 AppSecret 创建。
 
+`ctx.imConnector.userAvatar(id, openId)` 返回 `https://thirdqq.qlogo.cn/qqapp/<AppID>/<openid>/100`：平台按机器人的 AppID 和用户对该应用的 openid 提供的 100 像素用户头像，例如机器人的 `owner`。
+
 ### 检查就绪状态
 
 `ctx.imConnector.check(id)` 用机器人的凭据向令牌接口申请访问令牌。签发令牌时结果为 `ready`；平台拒绝 AppID 或 AppSecret 时为带 `credentials` 问题的 `incomplete`；请求失败或回答无法读取时为带错误的 `unknown`。

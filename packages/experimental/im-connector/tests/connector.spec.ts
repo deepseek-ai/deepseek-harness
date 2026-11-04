@@ -117,6 +117,7 @@ describe('bots', () => {
     expect(harness.connector.state(bot.id)).toEqual({ kind: 'running', status: fakeBot(harness, 'fake:app1')!.status })
     fakeBot(harness, 'fake:app1')!.user = { id: 'bot-user', avatar: 'https://example.test/bot.png' }
     expect(harness.connector.state(bot.id)).toMatchObject({ kind: 'running', avatar: 'https://example.test/bot.png' })
+    expect(harness.connector.userAvatar(bot.id, 'user-1')).toBeUndefined()
     expect(harness.ctx.im.sources.get(botSourceId(bot.id))).toMatchObject({ bot: 'fake:app1', users: ['user-1'], writable: true })
 
     const adapter = fakeBot(harness, 'fake:app1')!
@@ -212,6 +213,7 @@ describe('platforms', () => {
     await settled(harness)
     expect(harness.connector.platforms()).toEqual([])
     expect(harness.connector.state(bot.id)).toEqual({ kind: 'unavailable' })
+    expect(harness.connector.userAvatar(bot.id, 'user-1')).toBeUndefined()
     expect(fakeBot(harness, 'fake:app1')).toBeUndefined()
     // The rule stays, so messages the bot admitted before keep their source.
     expect(harness.ctx.im.sources.get(botSourceId(bot.id))).toBeDefined()
@@ -289,6 +291,7 @@ function provisioningPlatform(
 ): ImConnectorPlatform<FakeOptions> {
   return {
     ...fakePlatform(), provision,
+    userAvatar: (bot, userId) => `https://example.test/${bot.appId}/${userId}`,
     check: (bot, options, secret) => Promise.resolve(secret === 'scanned'
       ? { kind: 'ready' }
       : { kind: 'incomplete', issues: [{ code: 'secret', message: `${bot.appId} ${options.selfId}` }] }),
@@ -315,6 +318,7 @@ describe('provisioning', () => {
     expect(bot).toMatchObject({ appId: 'scanned-app', satoriId: 'fake:scanned-app', owner: 'user-9', options: { selfId: 'learnt' } })
     expect(fakeBot(harness, 'fake:scanned-app')?.selfId).toBe('learnt')
     expect(await harness.connector.check(bot.id)).toEqual({ kind: 'ready' })
+    expect(harness.connector.userAvatar(bot.id, 'user-9')).toBe('https://example.test/scanned-app/user-9')
     await harness.connector.setSecret(bot.id, 'other')
     expect(await harness.connector.check(bot.id)).toEqual({
       kind: 'incomplete', issues: [{ code: 'secret', message: 'scanned-app learnt' }],

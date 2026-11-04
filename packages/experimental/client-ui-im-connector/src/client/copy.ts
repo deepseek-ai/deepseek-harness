@@ -79,17 +79,33 @@ export function stateText(state: ImBotStateView, t: Translate): { label: string;
   }
 }
 
+/** Who may talk to a bot: everyone, only its owner, or a list of users and chats. */
+export type AccessKind = 'anyone' | 'owner' | 'limited'
+
 /**
  * Who may talk to one bot.
+ * @param bot - the bot's access and owner.
+ * @returns `anyone` without allowlists, `owner` when its owner is the only allowed user, else `limited`.
+ */
+export function accessKind(bot: Pick<ImBotView, 'access' | 'owner'>): AccessKind {
+  const { users, chats } = bot.access
+  if (users.length === 0 && chats.length === 0) return 'anyone'
+  if (chats.length === 0 && users.length === 1 && bot.owner !== undefined && users[0] === bot.owner) return 'owner'
+  return 'limited'
+}
+
+/**
+ * Who may talk to one bot, as its row says it.
  * @param bot - the bot.
  * @param t - the page's translator.
  * @returns anyone, only its creator, or only the allowed users and chats.
  */
 export function accessText(bot: ImBotView, t: Translate): string {
-  const { users, chats } = bot.access
-  if (users.length === 0 && chats.length === 0) return t('accessAnyone')
-  if (chats.length === 0 && users.length === 1 && bot.owner !== undefined && users[0] === bot.owner) return t('accessOwner')
-  return t('accessLimited')
+  switch (accessKind(bot)) {
+    case 'anyone': return t('accessAnyone')
+    case 'owner': return t('accessOwner')
+    case 'limited': return t('accessLimited')
+  }
 }
 
 /**

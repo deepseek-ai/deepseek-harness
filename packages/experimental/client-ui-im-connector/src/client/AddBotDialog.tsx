@@ -99,7 +99,6 @@ export function AddBotDialog({ t, actions, platforms, defaultDispatch, workspace
   const [attempted, setAttempted] = useState(false)
   const [appId, setAppId] = useState('')
   const [secret, setSecret] = useState('')
-  const [users, setUsers] = useState('')
   const [notice, setNotice] = useState<ProvisionNotice | undefined>()
   const [scanError, setScanError] = useState<unknown>()
   const [creating, setCreating] = useState(false)
@@ -147,7 +146,7 @@ export function AddBotDialog({ t, actions, platforms, defaultDispatch, workspace
     try {
       finish(await actions.create({
         platform, label: name.trim(), appId: appId.trim(), secret, options,
-        access: { users: users.split(/[\s,]+/).filter(id => id !== ''), chats: [], writable: true, dispatch: dispatchOf(dispatch) },
+        access: { users: [], chats: [], writable: true, dispatch: dispatchOf(dispatch) },
       }))
     } catch (error) {
       setCreateError(error)
@@ -242,7 +241,7 @@ export function AddBotDialog({ t, actions, platforms, defaultDispatch, workspace
           )}>
           <TextField label={t('appIdField')} value={appId} onChange={setAppId} disabled={creating} autofocus />
           <TextField label={t('secretField')} value={secret} onChange={setSecret} disabled={creating} secret />
-          <TextField label={t('users')} value={users} onChange={setUsers} disabled={creating} multiline hint={t('usersHint')} />
+          <p className={css.hint}>{t('accessChoiceAnyoneDescription')}</p>
           {createError === undefined ? null : <Failure error={createError} t={t} />}
         </DialogFrame>
       )

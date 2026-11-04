@@ -51,6 +51,8 @@ The Satori bot id of a bot is `qq:<appId>`.
 
 A bot whose credentials the human already has is created with `ctx.imConnector.create` from its AppID and AppSecret.
 
+`ctx.imConnector.userAvatar(id, openId)` answers `https://thirdqq.qlogo.cn/qqapp/<AppID>/<openid>/100`, the platform's 100-pixel avatar of a user by the bot's AppID and the user's openid for it, such as the bot's `owner`.
+
 ### Check readiness
 
 `ctx.imConnector.check(id)` asks the token endpoint for an access token with the bot's credentials. It answers `ready` when a token is issued, `incomplete` with a `credentials` issue when the platform refuses the AppID or AppSecret, and `unknown` with the error when the request fails or the answer is unreadable.

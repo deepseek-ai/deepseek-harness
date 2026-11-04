@@ -52,7 +52,7 @@ export function apply(ctx: Context): void {
 
 Each enabled bot of the platform runs as `ctx.plugin(platform.adapter, platform.adapterConfig(bot, options, secret))` in the registering plugin's context. A platform id is unique among active registrations.
 
-Two hooks are optional. `provision(session)` creates a platform application through a conversation with the human and returns its credentials, the creator's user id and any options it learnt; `session` carries the resolved options, the bot's label, an abort signal and the `notify` / `prompt` callbacks of [authorization flows](../../credentials/authorization/README.md). `check(bot, options, secret, signal)` reports whether the application is set up to run its bot. [`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.md) and [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.md) implement both.
+Two hooks are optional. `provision(session)` creates a platform application through a conversation with the human and returns its credentials, the creator's user id and any options it learnt; `session` carries the resolved options, the bot's label, an abort signal and the `notify` / `prompt` callbacks of [authorization flows](../../credentials/authorization/README.md). `check(bot, options, secret, signal)` reports whether the application is set up to run its bot. [`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.md) and [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.md) implement both. A third optional hook, `userAvatar(bot, userId)`, derives the image URL of a platform user as the application sees them without a request; the QQ platform implements it.
 
 ### Manage bots
 
@@ -61,6 +61,7 @@ Two hooks are optional. `provision(session)` creates a platform application thro
 | `create(input)` | Store a bot of a registered platform with its label, application id, secret, options, optional owner, `enabled` (default `true`) and `access`; start it when enabled |
 | `update(id, patch)` | Replace the label, options, `enabled` or `access`; new options restart the adapter |
 | `provision(request)` | Run the platform's `provision` hook with the request's `interaction` and `signal`, then store the bot as `create` does, adding the reported owner to `access.users` when `admitOwner` is set; other operations are not held back while the human answers |
+| `userAvatar(id, userId)` | The platform's avatar URL of one user for the bot's application, or undefined when the platform is not registered or has no `userAvatar` hook |
 | `check(id, signal?)` | The platform's readiness report: `ready`, `incomplete` with issues (`code`, `message`, optional `items` and `url`), or `unknown` with its reason, also when the platform has no `check` hook |
 | `setSecret(id, secret)` | Replace the secret and restart the adapter |
 | `remove(id)` | Stop the bot and delete its record, admission rule and secret; the platform application is left as it is |

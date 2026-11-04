@@ -30,6 +30,7 @@ function fakePlatform(provision?: Provision): ImConnectorPlatform<FakeOptions> {
     adapterConfig: (bot, options) => ({ id: bot.satoriId, selfId: options.selfId, modes: { text: createTextMode() } }),
     ...provision === undefined ? {} : { provision },
     check: () => Promise.resolve({ kind: 'incomplete', issues: [{ code: 'scopes', message: 'Missing scopes', items: ['a'] }] }),
+    userAvatar: (bot, userId) => userId === 'owner-1' ? `https://example.test/${bot.appId}/${userId}.png` : undefined,
   }
 }
 
@@ -184,7 +185,7 @@ it('streams provisioning notices, then the stored bot with its owner admitted', 
   ])
   expect(frames[2]).toMatchObject({
     kind: 'created',
-    bot: { appId: 'scanned', owner: 'owner-1', enabled: false, options: { selfId: 'scanner' }, access: { users: ['owner-1'] } },
+    bot: { appId: 'scanned', owner: 'owner-1', ownerAvatar: 'https://example.test/scanned/owner-1.png', enabled: false, options: { selfId: 'scanner' }, access: { users: ['owner-1'] } },
   })
   expect(JSON.stringify(frames)).not.toContain('hidden')
 })

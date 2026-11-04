@@ -288,6 +288,18 @@ export class ImConnector extends Service {
   }
 
   /**
+   * Avatar of one platform user as a bot's application sees them.
+   * @param id - the bot id.
+   * @param userId - the user's platform id.
+   * @returns the platform's image URL, or undefined when the platform is not registered or offers none.
+   * @throws ImConnectorError `not-found` for an unknown bot.
+   */
+  userAvatar(id: ImBotId, userId: string): string | undefined {
+    const { bot } = this.require(id)
+    return this.registrations.get(bot.platform)?.platform.userAvatar?.(bot, userId)
+  }
+
+  /**
    * Inspect whether one bot's platform application is set up to run it.
    * @param id - the bot id.
    * @param signal - aborts the inspection.

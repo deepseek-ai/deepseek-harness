@@ -167,7 +167,7 @@ it('adds a bot from existing credentials, showing a refused attempt in the dialo
   const d = dialog({ platforms: ['qq'], defaultDispatch: true })
   fireEvent.click(within(current()).getByRole('button', { name: en.next }))
   fireEvent.change(within(current()).getByLabelText(en.name), { target: { value: ' QQ bot ' } })
-  fireEvent.click(within(current()).getByLabelText(en.ownDispatch))
+  fireEvent.click(within(current()).getByRole('tab', { name: en.dispatchDefault }))
   expect(within(current()).getByText(en.noDispatchDefault)).toBeTruthy()
   fireEvent.click(within(current()).getByRole('radio', { name: /Use existing credentials/ }))
   expect(within(current()).queryByLabelText(en.admitOwner)).toBeNull()
@@ -179,13 +179,13 @@ it('adds a bot from existing credentials, showing a refused attempt in the dialo
   expect(add.hasAttribute('disabled')).toBe(true)
   fireEvent.change(within(current()).getByLabelText(en.appIdField), { target: { value: ' 1029 ' } })
   fireEvent.change(within(current()).getByLabelText(en.secretField), { target: { value: 'secret' } })
-  fireEvent.change(within(current()).getByLabelText(en.users), { target: { value: 'u1, u2' } })
+  expect(within(current()).getByText(en.accessChoiceAnyoneDescription)).toBeTruthy()
   d.create.mockRejectedValueOnce(new RemoteError('imConnector/conflict', 'exists', {}))
   fireEvent.click(add)
   await within(current()).findByText(en.errorConflict)
   expect(d.create).toHaveBeenCalledWith({
     platform: 'qq', label: 'QQ bot', appId: '1029', secret: 'secret', options: {},
-    access: { users: ['u1', 'u2'], chats: [], writable: true, dispatch: undefined },
+    access: { users: [], chats: [], writable: true, dispatch: undefined },
   })
   d.check.mockResolvedValueOnce({ kind: 'unknown', error: 'timeout' })
   fireEvent.click(within(current()).getByRole('button', { name: en.addBot }))

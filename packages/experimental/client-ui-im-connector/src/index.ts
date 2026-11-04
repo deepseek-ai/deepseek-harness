@@ -221,9 +221,11 @@ export default class ImConnectorController extends TypertRemoteService {
   }
 
   private view(bot: ImBot): ImBotView {
+    const ownerAvatar = bot.owner === undefined ? undefined : this.ctx.imConnector.userAvatar(bot.id, bot.owner)
     return {
       id: bot.id, platform: bot.platform, label: bot.label, appId: bot.appId,
       ...bot.owner === undefined ? {} : { owner: bot.owner },
+      ...ownerAvatar === undefined ? {} : { ownerAvatar },
       enabled: bot.enabled, options: optionsView(bot.options), access: accessView(bot.access),
       state: this.stateOf(bot.id), createdAt: bot.createdAt, updatedAt: bot.updatedAt,
     }

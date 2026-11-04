@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add, edit, check and remove the run-time bots of the [IM connector](../im-connector/README.md) on the Bots page, opened from its sidebar entry. A bot is created in the Add bot dialog by scanning a QR code on the platform or from an application ID and secret the user already has. The page edits who may talk to each bot, whether agents may publish into its chats, and which agent preset, model and working directory answer its messages. Secrets go to the Host's credential store and never come back to the browser.
+Add, edit, check and remove the run-time bots of the [IM connector](../im-connector/README.md) on the Bots page, opened from its sidebar entry. A bot is created in the Add bot dialog by scanning a QR code on the platform or from an application ID and secret the user already has. The page edits who may talk to each bot and which agent preset, model and working directory answer its messages. Secrets go to the Host's credential store and never come back to the browser.
 
 ## Table of Contents
 
@@ -36,22 +36,22 @@ The only configuration field is `refreshIntervalMs` (default 5000, at least 1000
 
 ### The page
 
-The page lists each bot with its name, platform, run state, who may talk to it and which agent answers; a failed bot also shows its reason. Its switch turns the bot on or off, and the name or Edit opens the Edit dialog. The overflow menu holds Edit, Check setup, Replace secret and Remove. Check setup asks the platform whether the application is ready and lists the missing steps with a link to fix each one; the Feishu / Lark and QQ issue codes have localized titles. Edit changes the name, whether the bot runs, the allowed user and chat IDs (one per line, empty admits anyone), publishing, and the answering agent. Replace secret writes a new secret and restarts the bot. Remove asks for confirmation, then deletes the bot and its secret and keeps the platform application. Saves, replacements, removals and failed switches are reported as app-wide notices; a failed save keeps its dialog open.
+The page lists each bot with its name, platform, run state, who may talk to it and which agent answers; a failed bot also shows its reason. Its switch turns the bot on or off, and the name or Edit opens the Edit dialog. The overflow menu holds Edit, Check setup, Replace secret and Remove. Check setup asks the platform whether the application is ready and lists the missing steps with a link to fix each one; the Feishu / Lark and QQ issue codes have localized titles. Edit changes the name, whether the bot runs, who may talk to it and the answering agent. Who may talk to it is Only me (its owner, with the avatar the platform derives for them) when the bot has an owner, Everyone, or, for a bot whose stored lists match neither, Keep the current list with its user and chat counts; the page shows no platform IDs. Every save lets agents publish into the admitted chats, since the bot's agent answers through that right. Replace secret writes a new secret and restarts the bot. Remove asks for confirmation, then deletes the bot and its secret and keeps the platform application. Saves, replacements, removals and failed switches are reported as app-wide notices; a failed save keeps its dialog open.
 
 Add bot opens a dialog with these steps:
 
 1. Choose one of the registered platforms.
 2. Name the bot, choose the Feishu or Lark product for Feishu / Lark, choose the agent that answers, and choose how to connect: Scan QR code (recommended), where by default only the person who scans may talk to the bot, or Use existing credentials.
-3. Scan shows the platform's page as a QR code with its user code, Open link and Copy link, and replaces the code when the platform sends a new page. The instruction text is the page's own per platform; the platform's English notice text is not shown. An expired code offers a new QR code and another failure offers Retry; Back or closing the dialog aborts the run without a notice. Credentials take the application ID, the secret and optional allowed user IDs.
+3. Scan shows the platform's page as a QR code with its user code, Open link and Copy link, and replaces the code when the platform sends a new page. The instruction text is the page's own per platform; the platform's English notice text is not shown. An expired code offers a new QR code and another failure offers Retry; Back or closing the dialog aborts the run without a notice. Credentials take the application ID and the secret; such a bot has no owner, so everyone who can reach it may talk to it.
 4. Done shows the created bot and runs Check setup.
 
-A bot answers through its own dispatcher session when the dialog sets an agent preset, a model and an absolute working directory. The preset and model lists come from the Host's preset roster and model catalog; a list the Host cannot report becomes typed text. The working directory is typed or taken from a known Workspace. Without a dispatcher, the dialog states whether the IM host's default dispatcher receives the bot's messages or whether they are ignored.
+A bot answers through its own dispatcher session, for which the dialog requires an agent preset, a model and an absolute working directory. Only when the IM host configures a default dispatcher does the dialog also offer Default agent, which hands the bot's messages to that dispatcher. The preset and model lists come from the Host's preset roster and model catalog; a list the Host cannot report becomes typed text. The working directory is typed or taken from a known Workspace.
 
 ### Remote `imConnector`
 
 | Method | Behavior |
 |---|---|
-| `snapshot()` | Registered platforms, every bot with its run state and scalar options, whether a default dispatcher exists, and `refreshIntervalMs` |
+| `snapshot()` | Registered platforms, every bot with its run state (with the bot's avatar while it runs), its owner's avatar when the platform derives one and its scalar options, whether a default dispatcher exists, and `refreshIntervalMs` |
 | `create(request)` | Store a bot from an application ID and secret |
 | `update(id, patch)` | Replace the label, options, `enabled` or access; a new dispatcher keeps the guidance text, output renderer, delivery mode and tool restrictions of the current one, and access without `dispatch` removes it |
 | `setSecret(id, secret)` / `removeBot(id)` | Replace the secret / delete the bot |

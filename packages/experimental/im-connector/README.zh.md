@@ -52,7 +52,7 @@ export function apply(ctx: Context): void {
 
 该平台的每个已启用机器人都在注册插件的上下文中以 `ctx.plugin(platform.adapter, platform.adapterConfig(bot, options, secret))` 运行。平台 id 在当前生效的注册之间唯一。
 
-另有两个可选钩子。`provision(session)` 通过与用户的对话在平台上创建应用，并返回其凭据、创建者的用户 id 以及它得知的选项；`session` 携带解析后的选项、机器人名称、中止信号，以及与[授权流程](../../credentials/authorization/README.zh.md)相同的 `notify` / `prompt` 回调。`check(bot, options, secret, signal)` 报告应用是否已配置好以运行其机器人。[`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.zh.md) 与 [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.zh.md) 实现了这两个钩子。
+另有两个可选钩子。`provision(session)` 通过与用户的对话在平台上创建应用，并返回其凭据、创建者的用户 id 以及它得知的选项；`session` 携带解析后的选项、机器人名称、中止信号，以及与[授权流程](../../credentials/authorization/README.zh.md)相同的 `notify` / `prompt` 回调。`check(bot, options, secret, signal)` 报告应用是否已配置好以运行其机器人。[`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.zh.md) 与 [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.zh.md) 实现了这两个钩子。第三个可选钩子 `userAvatar(bot, userId)` 无需请求即可得出应用所见的平台用户头像 URL；QQ 平台实现了它。
 
 ### 管理机器人
 
@@ -61,6 +61,7 @@ export function apply(ctx: Context): void {
 | `create(input)` | 为已注册的平台保存一个机器人，包括名称、应用 id、密钥、选项、可选的创建者、`enabled`（默认 `true`）与 `access`；已启用时随即启动 |
 | `update(id, patch)` | 替换名称、选项、`enabled` 或 `access`；新的选项会重启适配器 |
 | `provision(request)` | 以请求的 `interaction` 与 `signal` 运行平台的 `provision` 钩子，再像 `create` 一样保存机器人；设置 `admitOwner` 时把平台报告的创建者加入 `access.users`；用户作答期间不阻塞其他操作 |
+| `userAvatar(id, userId)` | 平台为该机器人应用给出的某个用户的头像 URL；平台未注册或没有 `userAvatar` 钩子时为 undefined |
 | `check(id, signal?)` | 平台的就绪报告：`ready`、带问题列表（`code`、`message`，可选 `items` 与 `url`）的 `incomplete`，或带原因的 `unknown`（平台没有 `check` 钩子时也是如此） |
 | `setSecret(id, secret)` | 替换密钥并重启适配器 |
 | `remove(id)` | 停止机器人并删除其记录、接纳规则与密钥；平台上的应用保持不变 |

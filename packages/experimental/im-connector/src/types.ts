@@ -134,6 +134,14 @@ export interface ImConnectorPlatform<O = unknown> {
    * @returns the readiness of the application.
    */
   check?(bot: ImBot, options: O, secret: string, signal: AbortSignal): Promise<ImBotReadiness>
+  /**
+   * Avatar of one platform user as a bot's application sees them, derived without a request. Absent, or answering
+   * undefined, the platform offers no such image.
+   * @param bot - the stored bot.
+   * @param userId - the user's platform id, e.g. the bot's `owner`.
+   * @returns the image URL.
+   */
+  userAvatar?(bot: ImBot, userId: string): string | undefined
 }
 
 /** The surface that talks to the human during one provisioning run; the same vocabulary as authorization flows. */

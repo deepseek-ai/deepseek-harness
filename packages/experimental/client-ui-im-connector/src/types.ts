@@ -71,6 +71,8 @@ export interface ImBotView {
   appId: string
   /** Platform user id of the person who created the bot, when the platform reported one. */
   owner?: string | undefined
+  /** Avatar URL of the owner as the bot's platform derives it, when it does. */
+  ownerAvatar?: string | undefined
   /** Whether the bot runs while its platform is registered. */
   enabled: boolean
   /** Scalar platform options as stored. */

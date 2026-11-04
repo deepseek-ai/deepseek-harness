@@ -54,6 +54,17 @@ export function httpPoster(http: Http): BindingPoster {
 }
 
 /**
+ * The avatar of one QQ user as a bot's application sees them: the platform serves it by application id and the
+ * user's openid for that application, at 100 pixels.
+ * @param appId - the bot's application id.
+ * @param openId - the user's openid for that application, e.g. the bot's owner.
+ * @returns the image URL.
+ */
+export function userAvatarUrl(appId: string, openId: string): string {
+  return `https://thirdqq.qlogo.cn/qqapp/${encodeURIComponent(appId)}/${encodeURIComponent(openId)}/100`
+}
+
+/**
  * The `qq` platform registration.
  * @param post - the platform requests of binding and readiness checks.
  * @param delay - the wait between bind polls; defaults to the system timer.
@@ -79,6 +90,7 @@ export function qqPlatform(post: BindingPoster, delay: QqDelay = systemDelay): I
       return { appId: bot.appId, secret: bot.secret, owner: bot.openId }
     },
     check: (bot, _options, secret, signal) => checkApp({ appId: bot.appId, secret, signal, post }),
+    userAvatar: (bot, userId) => userAvatarUrl(bot.appId, userId),
   }
 }
 

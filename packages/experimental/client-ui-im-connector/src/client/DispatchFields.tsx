@@ -1,6 +1,6 @@
-/** The agent that answers a bot: its own dispatcher's preset, model and working directory, or none. */
-import { useEffect, useState } from 'react'
-import { Button, Checkbox, IconFolderOpenOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+/** The agent that answers a bot: its own dispatcher's preset, model and working directory, or the IM host's default. */
+import { useEffect, useId, useState } from 'react'
+import { Button, IconFolderOpenOutlineRegular, Menu, SegmentedControl, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ImBotDispatchView } from '../types.ts'
 import type { Translate } from './copy.ts'
 import { ChoiceField, TextField, type ChoiceGroup } from './DialogParts.tsx'
@@ -9,7 +9,7 @@ import css from './Dialog.module.css'
 
 /** The dispatcher as a dialog holds it. */
 export interface DispatchDraft {
-  /** Whether the bot has its own dispatcher session. */
+  /** Whether the bot has its own dispatcher session; false only while the IM host has a default dispatcher. */
   readonly own: boolean
   readonly agentPreset: string
   readonly provider: string
@@ -29,7 +29,8 @@ export interface WorkspaceChoice {
 /**
  * Draft of a stored dispatcher.
  * @param dispatch - the bot's dispatcher, if it has one.
- * @param own - whether a draft without a stored dispatcher starts with its own agent on.
+ * @param own - whether a draft without a stored dispatcher starts with its own agent; pass true when the IM host has no
+ *   default dispatcher, since such a bot is answered only by its own.
  * @returns the dialog fields.
  */
 export function dispatchDraft(dispatch: ImBotDispatchView | undefined, own: boolean): DispatchDraft {
@@ -82,9 +83,9 @@ function offered(groups: readonly ChoiceGroup[] | undefined): ChoiceGroup[] | un
 const MODEL_KEY_SEPARATOR = '\u001f'
 
 /**
- * Edit whether a bot answers with its own agent, and that agent's preset, model and working directory. The preset
- * and model lists come from the Host; a list it cannot report becomes typed text. The working directory can be taken
- * from a known Workspace.
+ * Edit the agent that answers a bot: its preset, model and working directory. Only while the IM host has a default
+ * dispatcher does the user also choose between that default and the bot's own agent. The preset and model lists come
+ * from the Host; a list it cannot report becomes typed text. The working directory can be taken from a known Workspace.
  * @param props - the draft, its change callback, the choice reader and the known Workspaces.
  * @returns the agent fields.
  */
@@ -99,6 +100,7 @@ export function DispatchFields({ t, draft, onChange, defaultDispatch, loadChoice
   /** Whether to state an incomplete draft's problem; the dialog sets it once the user tried to continue. */
   readonly showProblem: boolean
 }) {
+  const modeId = useId()
   const [choices, setChoices] = useState<DispatchChoices | undefined>()
   const [workspaceMenu, setWorkspaceMenu] = useState(false)
   useEffect(() => {
@@ -118,7 +120,13 @@ export function DispatchFields({ t, draft, onChange, defaultDispatch, loadChoice
   return (
     <section className={css.section} aria-label={t('agent')}>
       <h3 className={css.sectionTitle}>{t('agent')}</h3>
-      <Checkbox label={t('ownDispatch')} checked={draft.own} onChange={(own) => { set({ own }) }} />
+      {defaultDispatch
+        ? (
+          <SegmentedControl id={modeId} label={t('agent')} value={draft.own ? 'own' : 'default'}
+            onChange={(mode) => { set({ own: mode === 'own' }) }}
+            options={[{ value: 'default', label: t('dispatchDefault') }, { value: 'own', label: t('dispatchOwn') }]} />
+        )
+        : null}
       {draft.own
         ? (
           <div className={css.group}>
@@ -166,7 +174,7 @@ export function DispatchFields({ t, draft, onChange, defaultDispatch, loadChoice
               )} />
           </div>
         )
-        : <p className={css.hint}>{t(defaultDispatch ? 'noDispatchDefault' : 'noDispatchIgnored')}</p>}
+        : <p className={css.hint}>{t('noDispatchDefault')}</p>}
     </section>
   )
 }

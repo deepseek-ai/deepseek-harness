@@ -106,9 +106,7 @@ export function Failure({ error, t }: { readonly error: unknown; readonly t: Tra
  * @param props.label - the label.
  * @param props.value - the text.
  * @param props.onChange - receives the new text.
- * @param props.hint - the line under the field.
- * @param props.problem - a validation problem, shown in place of the hint.
- * @param props.multiline - a textarea for one id per line.
+ * @param props.problem - a validation problem, shown under the field.
  * @param props.secret - a password field that requests no autofill.
  * @param props.placeholder - the placeholder.
  * @param props.disabled - whether the field is locked.
@@ -117,14 +115,12 @@ export function Failure({ error, t }: { readonly error: unknown; readonly t: Tra
  * @returns the field.
  */
 export function TextField({
-  label, value, onChange, hint, problem, multiline = false, secret = false, placeholder, disabled = false, autofocus = false, end,
+  label, value, onChange, problem, secret = false, placeholder, disabled = false, autofocus = false, end,
 }: {
   readonly label: string
   readonly value: string
   readonly onChange: (value: string) => void
-  readonly hint?: string | undefined
   readonly problem?: string | undefined
-  readonly multiline?: boolean
   readonly secret?: boolean
   readonly placeholder?: string | undefined
   readonly disabled?: boolean
@@ -133,22 +129,21 @@ export function TextField({
 }) {
   const id = useId()
   const noteId = `${id}-note`
-  const note = problem ?? hint
   const shared = {
     id, value, disabled, placeholder,
     'aria-invalid': problem === undefined ? undefined : true,
-    'aria-describedby': note === undefined ? undefined : noteId,
+    'aria-describedby': problem === undefined ? undefined : noteId,
     ...autofocus ? { 'data-modal-autofocus': '' } : {},
   }
-  const control = multiline
-    ? <textarea {...shared} className={css.textarea} rows={2} spellCheck={false} onChange={(event) => { onChange(event.target.value) }} />
-    : <input {...shared} className={css.input} type={secret ? 'password' : 'text'} autoComplete={secret ? 'new-password' : 'off'}
+  const control = (
+    <input {...shared} className={css.input} type={secret ? 'password' : 'text'} autoComplete={secret ? 'new-password' : 'off'}
       spellCheck={false} onChange={(event) => { onChange(event.target.value) }} />
+  )
   return (
     <div className={css.field}>
       <label className={css.label} htmlFor={id}>{label}</label>
       {end === undefined ? control : <div className={css.pathRow}>{control}{end}</div>}
-      {note === undefined ? null : <p id={noteId} className={problem === undefined ? css.hint : css.problem}>{note}</p>}
+      {problem === undefined ? null : <p id={noteId} className={css.problem}>{problem}</p>}
     </div>
   )
 }
