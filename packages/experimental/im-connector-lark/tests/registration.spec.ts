@@ -36,7 +36,10 @@ function scripted(answers: unknown[], patch: Partial<RegistrationOptions> = {}) 
   return { options, calls, waits, pages }
 }
 
-const BEGIN = { device_code: 'dev', user_code: 'ABCD', interval: 2, expire_in: 60 }
+const BEGIN = {
+  device_code: 'dev', user_code: 'ABCD', interval: 2, expire_in: 60,
+  verification_uri_complete: 'https://open.feishu.cn/page/launcher?user_code=ABCD&lang=zh',
+}
 const ISSUED = { client_id: 'cli_1', client_secret: 'sec', user_info: { open_id: 'ou_1', tenant_brand: 'feishu' } }
 
 describe('registerApp', () => {
@@ -51,8 +54,10 @@ describe('registerApp', () => {
     expect(calls[1]!.form).toEqual({ action: 'poll', device_code: 'dev' })
     expect(waits).toEqual([2000])
     const page = new URL(pages[0]!.url)
-    expect(page.origin + page.pathname).toBe('https://open.feishu.cn/page/cli')
-    expect(Object.fromEntries(page.searchParams)).toMatchObject({ user_code: 'ABCD', name: 'Team bot', createOnly: 'true' })
+    expect(page.origin + page.pathname).toBe('https://open.feishu.cn/page/launcher')
+    expect(Object.fromEntries(page.searchParams)).toMatchObject({
+      user_code: 'ABCD', lang: 'zh', from: 'sdk', tp: 'sdk', source: 'deepseek-harness', name: 'Team bot', createOnly: 'true',
+    })
     expect(page.searchParams.get('addons')).toMatch(/^[\w-]+$/)
     expect(pages[0]).toMatchObject({ userCode: 'ABCD', expiresAt: 61_000 })
   })
@@ -65,7 +70,7 @@ describe('registerApp', () => {
       { ...ISSUED, user_info: { tenant_brand: 'lark' } },
     ], { platform: 'lark' })
     expect(await registerApp(options)).toEqual({ appId: 'cli_1', secret: 'sec', openId: undefined, platform: 'lark' })
-    expect(pages[0]!.url).toMatch(/^https:\/\/open\.larksuite\.com\/page\/cli\?/)
+    expect(pages[0]!.url).toMatch(/^https:\/\/open\.larksuite\.com\/page\/launcher\?user_code=ABCD&lang=zh&/)
     expect(calls.slice(1).map(call => new URL(call.url).host)).toEqual(['accounts.feishu.cn', 'accounts.larksuite.com', 'accounts.larksuite.com'])
     // The switch polls again at once.
     expect(waits).toEqual([2000])
@@ -74,6 +79,14 @@ describe('registerApp', () => {
   it('refuses credentials issued for a tenant of the other product after the switch', async () => {
     const { options } = scripted([BEGIN, { error: 'authorization_pending', user_info: { tenant_brand: 'lark' } }, { ...ISSUED, user_info: { tenant_brand: 'feishu' } }])
     await expect(registerApp(options)).rejects.toMatchObject({ code: 'protocol' })
+  })
+
+  it('opens the launcher page when the begin answer names no page or an unreadable one', async () => {
+    for (const verification of [{}, { verification_uri_complete: 'not a url' }]) {
+      const { options, pages } = scripted([{ device_code: 'dev', user_code: 'ABCD', ...verification }, ISSUED])
+      await registerApp(options)
+      expect(pages[0]!.url).toMatch(/^https:\/\/open\.feishu\.cn\/page\/launcher\?user_code=ABCD&from=sdk&/)
+    }
   })
 
   it('slows down on request, retries failed or unreadable polls and keeps polling an incomplete answer', async () => {

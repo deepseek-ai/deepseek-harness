@@ -4,14 +4,18 @@
  *
  * `POST {accounts}/oauth/v1/app/registration` (form-encoded) with `action=begin` answers a device code, a user code,
  * a poll interval and an expiry; registration always begins on the Feishu accounts host. The human opens
- * `{open}/page/cli?user_code=…` on the chosen product. Polling with `action=poll` answers RFC 8628 errors
- * (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`) until it carries `client_id` and
- * `client_secret`. A poll whose `user_info.tenant_brand` names the other product moves polling to that product's
- * accounts host once, immediately; the credentials belong to the product they were issued on.
+ * the `verification_uri_complete` page of the answer (`/page/launcher?user_code=…`) on the chosen product's open host,
+ * with the official SDK's presets: `from=sdk`, `tp=sdk`, `source`, `name`, `createOnly` and `addons`. Polling with
+ * `action=poll` answers RFC 8628 errors (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`)
+ * until it carries `client_id` and `client_secret`. A poll whose `user_info.tenant_brand` names the other product
+ * moves polling to that product's accounts host once, immediately; the credentials belong to the product they were issued on.
  */
 import type { LarkPlatform } from '@deepseek-ai/cordis-plugin-im-adapter-lark'
 import { z } from 'zod'
 import { encodeAddons, LARK_HOSTS, type LarkRequirements } from './manifest.ts'
+
+/** The `source` the creation page records for this integration. */
+export const REGISTRATION_SOURCE = 'deepseek-harness'
 
 /** Route of the registration endpoint below an accounts host. */
 const REGISTRATION_PATH = '/oauth/v1/app/registration'
@@ -96,6 +100,7 @@ const UserInfo = z.object({
 const BeginAnswer = z.object({
   device_code: z.string().optional(),
   user_code: z.string().optional(),
+  verification_uri_complete: z.string().optional(),
   interval: z.number().optional(),
   expire_in: z.number().optional(),
   expires_in: z.number().optional(),
@@ -144,8 +149,14 @@ export async function registerApp(options: RegistrationOptions): Promise<Registe
   }
   const { device_code: deviceCode, user_code: userCode } = begin.data
   const expiresAt = options.now() + positive(begin.data.expire_in ?? begin.data.expires_in, DEFAULT_EXPIRY_S) * 1000
-  const page = new URL('/page/cli', LARK_HOSTS[options.platform].open)
+  // Only the path and query of the answer are used: the page always opens on the chosen product's own host.
+  const complete = begin.data.verification_uri_complete
+  const answered = complete === undefined ? null : URL.parse(complete)
+  const page = new URL(answered === null ? '/page/launcher' : answered.pathname + answered.search, LARK_HOSTS[options.platform].open)
   page.searchParams.set('user_code', userCode)
+  page.searchParams.set('from', 'sdk')
+  page.searchParams.set('tp', 'sdk')
+  page.searchParams.set('source', REGISTRATION_SOURCE)
   page.searchParams.set('name', options.name)
   page.searchParams.set('createOnly', 'true')
   page.searchParams.set('addons', encodeAddons(options.items))

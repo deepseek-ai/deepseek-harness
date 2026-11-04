@@ -124,7 +124,8 @@ describe('plugin', () => {
     expect(bot).toMatchObject({ appId: 'cli_9', satoriId: 'lark:cli_9', owner: 'ou_1', options: { platform: 'lark' } })
     expect(notices).toHaveLength(1)
     expect(notices[0]).toMatchObject({ code: 'ABCD' })
-    expect(notices[0]!.url).toMatch(/^https:\/\/open\.feishu\.cn\/page\/cli\?user_code=ABCD&name=Scanned/)
+    expect(notices[0]!.url)
+      .toMatch(/^https:\/\/open\.feishu\.cn\/page\/launcher\?user_code=ABCD&from=sdk&tp=sdk&source=deepseek-harness&name=Scanned/)
     expect(requests.every(request => request.config.validateStatus?.(500) === true && request.config.responseType === 'json')).toBe(true)
 
     expect(await ctx.imConnector.check(bot.id)).toEqual({

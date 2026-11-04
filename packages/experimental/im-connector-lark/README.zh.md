@@ -73,7 +73,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-注册沿用飞书官方 SDK 和 CLI 的设备流。它以 `POST https://accounts.feishu.cn/oauth/v1/app/registration`（`action=begin`、`archetype=PersonalAgent`、`auth_method=client_secret`）开始，并以 `action=poll` 轮询，直到用户码过期：间隔取平台给出的值，`slow_down` 后加 5 秒，每次轮询失败后加 1 秒，最多一分钟。轮询报告另一产品的租户时，轮询改到该产品的 accounts 主机，只切换一次。创建页面和启动页面的 `addons` 参数是各项的 JSON，经 gzip 压缩后编码为无填充的 base64url。
+注册沿用飞书官方 SDK 和 CLI 的设备流。它以 `POST https://accounts.feishu.cn/oauth/v1/app/registration`（`action=begin`、`archetype=PersonalAgent`、`auth_method=client_secret`）开始，并以 `action=poll` 轮询，直到用户码过期：间隔取平台给出的值，`slow_down` 后加 5 秒，每次轮询失败后加 1 秒，最多一分钟。创建页面是开始回答中的 `verification_uri_complete` 页面，换到所选产品的开放平台主机上打开，并带上官方 SDK 的预设参数（`from=sdk`、`tp=sdk`、`source=deepseek-harness`、`name`、`createOnly`、`addons`）。轮询报告另一产品的租户时，轮询改到该产品的 accounts 主机，只切换一次。创建页面和启动页面的 `addons` 参数是各项的 JSON，经 gzip 压缩后编码为无填充的 base64url。
 
 就绪检查用适配器的令牌读取器获取租户访问令牌，再读取 `application/v6/applications/{id}/app_versions` 和 `application/v6/applications/{id}`。所有请求都经过 `ctx.http`，无论 HTTP 状态如何都读取 JSON 正文。
 
