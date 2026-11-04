@@ -14,14 +14,18 @@ const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-expe
 
 async function fixture(options: { failChoices?: boolean } = {}) {
   const ctx = new Context(), unmount = vi.fn(async () => {})
+  const remote = fakeRemote()
+  // Like the Gateway, mounting the contribution is what provides the namespace.
   class TestRemote extends Service {
     constructor() { super(ctx, 'remote') }
-    async $mount(value: TypertRemoteContribution) { expect(value).toBe(contribution); return unmount }
+    async $mount(value: TypertRemoteContribution) {
+      expect(value).toBe(contribution)
+      const withdraw = ctx.provide('remote.imConnector', remote.face as never)
+      return async () => { withdraw(); await unmount() }
+    }
   }
   new TestRemote()
-  const remote = fakeRemote()
   const failure = { ok: false as const, error: new RemoteError('imConnector/unavailable', 'absent', {}) }
-  ctx.provide('remote.imConnector', remote.face as never)
   ctx.provide('remote.agentPresets', {
     list: async () => options.failChoices === true ? failure : {
       ok: true, value: { presets: [{ id: 'im', isDefault: false }, { id: 'named', isDefault: true, name: 'Named' }, { id: 'bad', isDefault: false, broken: 'x' }] },

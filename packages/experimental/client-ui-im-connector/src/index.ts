@@ -142,7 +142,7 @@ export default class ImConnectorController extends TypertRemoteService {
    * @throws `imConnector/not-found` for an unknown bot.
    */
   @Remote
-  async remove(id: ImBotId, signal: AbortSignal): Promise<void> {
+  async removeBot(id: ImBotId, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     await connectorCall(this.ctx.imConnector.remove(id))
   }

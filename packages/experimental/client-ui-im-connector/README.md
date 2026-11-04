@@ -49,7 +49,7 @@ A bot answers through its own dispatcher session when the form sets an agent pre
 | `snapshot()` | Registered platforms, every bot with its run state and scalar options, whether a default dispatcher exists, and `refreshIntervalMs` |
 | `create(request)` | Store a bot from an application ID and secret |
 | `update(id, patch)` | Replace the label, options, `enabled` or access; a new dispatcher keeps the guidance text, output renderer, delivery mode and tool restrictions of the current one, and access without `dispatch` removes it |
-| `setSecret(id, secret)` / `remove(id)` | Replace the secret / delete the bot |
+| `setSecret(id, secret)` / `removeBot(id)` | Replace the secret / delete the bot |
 | `check(id)` | The platform's readiness report |
 | `provision(request)` | Stream: the platform's notices (`message`, `url`, `code`), then `created` with the stored bot; cancelling the stream aborts the run |
 

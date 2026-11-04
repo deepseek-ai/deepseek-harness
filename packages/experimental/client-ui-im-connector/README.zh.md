@@ -49,7 +49,7 @@ kind: "package-reference"
 | `snapshot()` | 已注册的平台、每个机器人及其运行状态和标量选项、是否存在默认调度会话，以及 `refreshIntervalMs` |
 | `create(request)` | 用应用 ID 和密钥保存机器人 |
 | `update(id, patch)` | 替换名称、选项、`enabled` 或 access；新的调度会话保留当前调度会话的引导文本、输出渲染器、投递方式和工具限制，不带 `dispatch` 的 access 会移除调度会话 |
-| `setSecret(id, secret)` / `remove(id)` | 更换密钥 / 删除机器人 |
+| `setSecret(id, secret)` / `removeBot(id)` | 更换密钥 / 删除机器人 |
 | `check(id)` | 平台的就绪报告 |
 | `provision(request)` | 流：平台的提示（`message`、`url`、`code`），最后是带已保存机器人的 `created`；取消流会中止流程 |
 

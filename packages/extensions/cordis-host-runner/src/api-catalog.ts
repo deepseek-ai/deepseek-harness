@@ -2692,7 +2692,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['`imConnector/not-found` for an unknown bot, `imConnector/configuration` for an empty secret.'],
       },
       {
-        signature: '@Remote async remove(id: ImBotId, signal: AbortSignal): Promise<void>',
+        signature: '@Remote async removeBot(id: ImBotId, signal: AbortSignal): Promise<void>',
         description: 'Stop and delete one bot with its admission rule and secret; the platform application is left as it is.',
         parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'signal', description: 'request cancellation before the removal starts.' }],
         throws: ['`imConnector/not-found` for an unknown bot.'],

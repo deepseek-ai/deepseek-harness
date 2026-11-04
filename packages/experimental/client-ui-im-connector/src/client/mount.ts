@@ -10,8 +10,14 @@ import { BotsPage, type BotsPageInjected } from './BotsPage.tsx'
 import { ImBotsModel, type DispatchChoiceReaders } from './model.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 
-/** Services the page needs; the preset roster and model catalog fill the dispatcher choices. */
-export const inject = ['remote', 'remote.imConnector', 'remote.agentPresets', 'remote.session', 'slots', 'locale']
+/**
+ * Services the plugin needs before it mounts its Remote. `remote.imConnector` is absent here: mounting the generated
+ * contribution is what provides it.
+ */
+export const inject = ['remote', 'slots', 'locale']
+
+/** Services the page needs once the Remote is mounted; the preset roster and model catalog fill the dispatcher choices. */
+export const PAGE_INJECT = ['remote.imConnector', 'remote.agentPresets', 'remote.session', 'slots', 'locale']
 
 /** Package name of the IM bundle whose plugin page shows the bots. */
 export const IM_BUNDLE = '@deepseek-ai/dsh-experimental-im-bundle'
@@ -52,7 +58,7 @@ function registerUi(ctx: Context): void {
  */
 export async function mountImConnector(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(inject.slice(1), registerUi)
+  const ui = ctx.inject(PAGE_INJECT, registerUi)
   try { await ui } catch (error) { await ui.dispose(); await unmountRemote(); throw error }
   return async () => { await ui.dispose(); await unmountRemote() }
 }

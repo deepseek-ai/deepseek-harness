@@ -313,7 +313,7 @@ Serves the IM bundle's bot page from `ctx.imConnector`.
  * @param signal - request cancellation before the removal starts.
  * @throws `imConnector/not-found` for an unknown bot.
  */
-@Remote async remove(id: ImBotId, signal: AbortSignal): Promise<void>
+@Remote async removeBot(id: ImBotId, signal: AbortSignal): Promise<void>
 
 /**
  * Ask the platform whether one bot's application is set up to run it.

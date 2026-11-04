@@ -118,7 +118,7 @@ it('creates, lists, updates, rotates and removes bots without returning their se
     kind: 'incomplete', issues: [{ code: 'scopes', message: 'Missing scopes', items: ['a'] }],
   })
 
-  await controller.remove(created.id, live())
+  await controller.removeBot(created.id, live())
   expect(controller.snapshot(live()).bots).toEqual([])
 })
 
@@ -155,7 +155,7 @@ it('maps connector failures and refuses invalid access before storing anything',
   expect(await failure(controller.create(input, live()))).toMatchObject({ code: 'imConnector/conflict' })
   expect(await failure(controller.update(id, {}, live()))).toMatchObject({ code: 'imConnector/not-found' })
   expect(await failure(controller.setSecret(id, 's', live()))).toMatchObject({ code: 'imConnector/not-found' })
-  expect(await failure(controller.remove(id, live()))).toMatchObject({ code: 'imConnector/not-found' })
+  expect(await failure(controller.removeBot(id, live()))).toMatchObject({ code: 'imConnector/not-found' })
   expect(await failure(controller.check(id, live()))).toMatchObject({ code: 'imConnector/not-found' })
   await expect(controller.create(input, AbortSignal.abort(new Error('gone')))).rejects.toThrow('gone')
   const broken = controller.snapshot(live()).bots[0]!.id

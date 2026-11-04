@@ -144,7 +144,7 @@ export class ImBotsModel {
    * @throws the Remote failure.
    */
   async remove(id: ImBotId): Promise<void> {
-    await this.mutate(this.remote.remove(id, this.lifetime.signal))
+    await this.mutate(this.remote.removeBot(id, this.lifetime.signal))
   }
 
   /**

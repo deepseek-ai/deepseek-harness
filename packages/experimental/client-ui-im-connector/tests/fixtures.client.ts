@@ -44,7 +44,7 @@ export function fakeRemote() {
   const remove = vi.fn((_id: ImBotId, _signal?: AbortSignal) => ok(undefined))
   const check = vi.fn((_id: ImBotId, _signal?: AbortSignal): Promise<RemoteResult<ImBotReadinessView>> => ok({ kind: 'ready' }))
   const provision = vi.fn((_request: ImProvisionStart, _signal?: AbortSignal) => streamOf([{ kind: 'created', bot }]))
-  const face: ImConnectorRemote = { snapshot: snapshotRead, create, update, setSecret, remove, check, provision }
+  const face: ImConnectorRemote = { snapshot: snapshotRead, create, update, setSecret, removeBot: remove, check, provision }
   const presets = vi.fn<DispatchChoiceReaders['presets']>(async () => [{ id: 'im', name: 'IM' }])
   const providers = vi.fn<DispatchChoiceReaders['providers']>(async () => [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'v4', name: 'V4' }] }])
   const choices: DispatchChoiceReaders = { presets, providers }
