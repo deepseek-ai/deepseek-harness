@@ -19,15 +19,18 @@
 }
 .description { margin: 0; padding: 0 24px; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-secondary); }
 
-/* The step body scrolls inside the card so the footer stays reachable on short windows. */
+/* The step body scrolls inside the card so the footer stays reachable on short windows. The theme's WebKit bar
+   takes layout space, so the gutter is always reserved and the measured width (--dialog-scrollbar-space, set by
+   DialogFrame) comes off the right padding: the content keeps the header's and footer's 24px edge either way. */
 .body {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
   gap: 16px;
   min-height: 0;
-  padding: 0 24px;
+  padding: 0 max(0px, calc(24px - var(--dialog-scrollbar-space, 0px))) 0 24px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);

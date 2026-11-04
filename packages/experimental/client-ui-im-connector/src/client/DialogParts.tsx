@@ -1,5 +1,5 @@
 /** Shared parts of the bot dialogs: the headless card chrome, footer buttons, fields, choice menus and cards. */
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconChevronDownOutlineRegular, IconCloseOutlineRegular, IconLoadingOutlineRegular, Menu, Modal,
@@ -10,7 +10,8 @@ import css from './Dialog.module.css'
 
 /**
  * Render a bot dialog: the sign-in dialog's header with its title and close button, an optional description, the
- * scrolling body and the footer actions.
+ * scrolling body and the footer actions. The body reserves its scrollbar's gutter and gives that width back from its
+ * right padding, so its content ends at the close button and the footer whether or not it scrolls.
  * @param props.title - the dialog's heading and accessible name.
  * @param props.description - the sentence under the title.
  * @param props.closeLabel - accessible name of the close button.
@@ -27,6 +28,17 @@ export function DialogFrame({ title, description, closeLabel, onClose, footer, c
   readonly footer: ReactNode
   readonly children?: ReactNode
 }) {
+  const body = useRef<HTMLDivElement>(null)
+  const hasBody = children !== undefined
+  useLayoutEffect(() => {
+    const scroll = body.current
+    if (scroll === null) return
+    const measure = (): void => { scroll.style.setProperty('--dialog-scrollbar-space', `${scroll.offsetWidth - scroll.clientWidth}px`) }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(scroll)
+    return () => { observer.disconnect() }
+  }, [hasBody])
   return (
     <Modal open headless title={title} onClose={onClose} className={css.dialog as string}>
       <div className={css.content}>
@@ -38,7 +50,7 @@ export function DialogFrame({ title, description, closeLabel, onClose, footer, c
         </div>
         {description === undefined ? null : <p className={css.description}>{description}</p>}
       </div>
-      {children === undefined ? null : <div className={css.body}>{children}</div>}
+      {hasBody ? <div ref={body} className={css.body}>{children}</div> : null}
       <div className={css.actions}>{footer}</div>
     </Modal>
   )
