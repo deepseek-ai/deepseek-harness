@@ -1,20 +1,33 @@
 // @vitest-environment jsdom
-/** The bot page as a user drives it: list, switch, check, edit, replace the secret, remove, and add by scan or credentials. */
-import { afterEach, expect, it } from 'vitest'
+/** The IM bots page as a user drives it: list states, the row switch and menu, the row dialogs and the notices. */
+import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { bindSnapshotSelector, makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import { AddBot } from '../src/client/AddBot.tsx'
+import { botsActions } from '../src/client/actions.ts'
 import { BotsPage, type BotsPageProps } from '../src/client/BotsPage.tsx'
+import { BotsToast, createBotToastSource, type BotsToastProps } from '../src/client/BotsToast.tsx'
+import { BotsIcon } from '../src/client/BotsIcon.tsx'
+import { BundleSummary, type BundleSummaryProps } from '../src/client/BundleSummary.tsx'
 import { en } from '../src/client/locales.ts'
 import { ImBotsModel } from '../src/client/model.ts'
 import type { ImBotView } from '../src/types.ts'
-import { bot, fakeRemote, snapshot, streamOf } from './fixtures.client.ts'
+import { bot, fakeRemote, snapshot, streamOf, workspaceStore } from './fixtures.client.ts'
 
 afterEach(cleanup)
 
 const t = makeTranslate(en)
 
-function page(options: { bots?: ImBotView[]; platforms?: string[]; defaultDispatch?: boolean } = {}) {
+const down = () => ({ ok: false as const, error: new RemoteError('gateway/internal', 'down', {}) })
+
+interface PageOptions {
+  bots?: ImBotView[]
+  platforms?: string[]
+  defaultDispatch?: boolean
+  workspaces?: { path: string; title: string }[]
+  failFirst?: boolean
+}
+
+function page(options: PageOptions = {}) {
   const remote = fakeRemote()
   remote.snapshot.mockImplementation(async () => ({
     ok: true, value: {
@@ -22,273 +35,306 @@ function page(options: { bots?: ImBotView[]; platforms?: string[]; defaultDispat
       defaultDispatch: options.defaultDispatch ?? false,
     },
   }))
+  if (options.failFirst === true) remote.snapshot.mockResolvedValueOnce(down())
   const model = new ImBotsModel(remote.face, remote.choices)
-  const props = { view: 'page', t, useImBots: bindSnapshotSelector(model.store), model } as BotsPageProps
-  const view = render(<BotsPage {...props} />)
-  return { remote, model, view }
+  const toasts = createBotToastSource()
+  const props = {
+    t, useImBots: bindSnapshotSelector(model.store), useWorkspaces: bindSnapshotSelector(workspaceStore(options.workspaces)),
+    ...botsActions(model, toasts),
+  } as BotsPageProps
+  const toastProps = { t, useToast: bindSnapshotSelector(toasts.store), dismiss: toasts.dismiss } as BotsToastProps
+  const view = render(<><BotsPage {...props} /><BotsToast {...toastProps} /></>)
+  return { remote, model, toasts, view }
 }
 
-async function card(label = bot.label): Promise<HTMLElement> {
-  const title = await screen.findByText(label, { selector: 'strong' })
-  return title.closest('article')!
+async function row(label = bot.label): Promise<HTMLElement> {
+  const name = await screen.findByRole('button', { name: `Edit ${label}` })
+  return name.closest('li')!
 }
 
-it('loads the bots, describes their state and dispatcher, and retries a failed read', async () => {
-  const { remote, model } = page()
-  expect(screen.getByRole('status').textContent).toBe(en.loading)
-  const item = await card()
+function openMenu(item: HTMLElement, action: string): void {
+  fireEvent.click(within(item).getByRole('button', { name: `More actions for ${bot.label}` }))
+  fireEvent.click(screen.getByRole('menuitem', { name: action }))
+}
+
+it('shows the skeleton, then each bot with its platform, state, access and answering agent', async () => {
+  const failed: ImBotView = { ...bot, id: 'bot-2' as ImBotView['id'], label: 'Broken', state: { kind: 'failed', error: 'bad secret' } }
+  page({ bots: [bot, failed] })
+  expect(screen.getByRole('status', { name: en.loading })).toBeTruthy()
+  const item = await row()
   expect(within(item).getByText('Feishu / Lark')).toBeTruthy()
   expect(within(item).getByText(en.stateOnline)).toBeTruthy()
-  expect(within(item).getByText('Application ID: cli_1')).toBeTruthy()
-  expect(within(item).getByText('Allowed users: 1; allowed chats: 0 (0 means any)')).toBeTruthy()
-  expect(within(item).getByText('Answered by im with deepseek/v4 in /work')).toBeTruthy()
-  remote.snapshot.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'down', {}) })
-  await act(async () => { await model.refresh() })
-  fireEvent.click(screen.getByRole('button', { name: en.retry }))
-  await waitFor(() => { expect(screen.queryByText(en.loadFailed)).toBeNull() })
-  model.dispose()
+  expect(within(item).getByText(en.accessOwner)).toBeTruthy()
+  expect(within(item).getByText('im answers with deepseek/v4')).toBeTruthy()
+  const broken = await row('Broken')
+  expect(within(broken).getByText(en.stateFailed)).toBeTruthy()
+  expect(within(broken).getByText('Reason: bad secret')).toBeTruthy()
+  expect(screen.getByRole('list', { name: en.list }).children).toHaveLength(2)
 })
 
-it('shows an empty list, missing platforms, an open bot and where messages without a dispatcher go', async () => {
-  const open: ImBotView = { ...bot, access: { chats: [], users: [], writable: false }, state: { kind: 'stopped' }, enabled: false }
-  const first = page({ bots: [], platforms: [] })
-  await screen.findByText(en.noPlatforms)
-  expect(screen.getByText(en.empty)).toBeTruthy()
-  expect(screen.getByRole('button', { name: en.addBot }).hasAttribute('disabled')).toBe(true)
-  first.view.unmount()
-  page({ bots: [open], defaultDispatch: true })
-  const item = await card()
-  expect(within(item).getByText(en.openAccess)).toBeTruthy()
-  expect(within(item).getByText(en.noDispatchDefault)).toBeTruthy()
-  expect(within(item).getByRole('switch').getAttribute('aria-checked')).toBe('false')
+it('summarizes open, limited and unanswered bots', async () => {
+  const open: ImBotView = { ...bot, access: { chats: [], users: [], writable: false }, owner: undefined }
+  const limited: ImBotView = { ...bot, id: 'bot-3' as ImBotView['id'], label: 'Limited', access: { chats: ['oc_1'], users: ['ou_1'], writable: true } }
+  page({ bots: [open, limited], defaultDispatch: true })
+  const first = await row()
+  expect(within(first).getByText(en.accessAnyone)).toBeTruthy()
+  expect(within(first).getByText(en.agentDefault)).toBeTruthy()
+  expect(within(await row('Limited')).getByText(en.accessLimited)).toBeTruthy()
   cleanup()
   page({ bots: [open] })
-  expect(within(await card()).getByText(en.noDispatchIgnored)).toBeTruthy()
+  expect(within(await row()).getByText(en.agentNone)).toBeTruthy()
 })
 
-it('switches a bot, checks its setup and reports each readiness and failure', async () => {
-  const { remote } = page()
-  const item = await card()
-  fireEvent.click(within(item).getByRole('switch'))
-  await waitFor(() => { expect(remote.update).toHaveBeenCalledWith(bot.id, { enabled: false }, expect.any(AbortSignal)) })
+it('centers the empty state with its Add bot action, and says when no platform is on', async () => {
+  page({ bots: [] })
+  const empty = (await screen.findByText(en.emptyTitle)).parentElement!
+  expect(within(empty).getByText(en.emptyDescription)).toBeTruthy()
+  fireEvent.click(within(empty).getByRole('button', { name: en.addBot }))
+  expect(screen.getByRole('dialog', { name: en.addTitle })).toBeTruthy()
+  cleanup()
+  page({ bots: [], platforms: [] })
+  await screen.findByText(en.noPlatforms)
+  for (const button of screen.getAllByRole('button', { name: en.addBot })) expect(button.hasAttribute('disabled')).toBe(true)
+})
 
-  const check = within(item).getByRole('button', { name: en.check })
-  fireEvent.click(check)
-  await within(item).findByText(en.ready)
+it('shows a centered failure with Retry before the first read, and a compact notice beside retained rows', async () => {
+  const { remote, model } = page({ failFirst: true })
+  const alert = await screen.findByRole('alert')
+  expect(within(alert).getByText(en.loadFailed)).toBeTruthy()
+  fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
+  await row()
+  remote.snapshot.mockResolvedValueOnce(down())
+  await act(async () => { await model.refresh() })
+  const notice = screen.getByRole('alert')
+  expect(screen.getByRole('list', { name: en.list })).toBeTruthy()
+  fireEvent.click(within(notice).getByRole('button', { name: en.retry }))
+  await waitFor(() => { expect(screen.queryByRole('alert')).toBeNull() })
+})
+
+it('switches a bot and reports a failed switch as a notice', async () => {
+  const { remote } = page()
+  const item = await row()
+  const toggle = within(item).getByRole('switch', { name: `Turn on ${bot.label}` })
+  fireEvent.click(toggle)
+  await waitFor(() => { expect(remote.update).toHaveBeenCalledWith(bot.id, { enabled: false }, expect.any(AbortSignal)) })
+  await waitFor(() => { expect(toggle.hasAttribute('disabled')).toBe(false) })
+  remote.update.mockResolvedValueOnce({ ok: false, error: new RemoteError('imConnector/not-found', 'gone', {}) })
+  fireEvent.click(toggle)
+  await screen.findByText(`The bot was not switched. ${en.errorNotFound}`)
+})
+
+it('edits a bot from its name or the menu, keeps the dialog on a failed save, and closes after a save', async () => {
+  const { remote } = page({ workspaces: [{ path: '/repo', title: 'Repo' }] })
+  const item = await row()
+  fireEvent.click(within(item).getByRole('button', { name: `Edit ${bot.label}` }))
+  let dialog = screen.getByRole('dialog', { name: en.editTitle })
+  fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+
+  openMenu(item, en.edit)
+  dialog = screen.getByRole('dialog', { name: en.editTitle })
+  fireEvent.change(within(dialog).getByLabelText(en.name), { target: { value: ' Renamed ' } })
+  fireEvent.change(within(dialog).getByLabelText(en.users), { target: { value: '' } })
+  fireEvent.change(within(dialog).getByLabelText(en.chats), { target: { value: '' } })
+  expect(within(dialog).getByText(en.openAccess)).toBeTruthy()
+  fireEvent.change(within(dialog).getByLabelText(en.chats), { target: { value: 'oc_1, oc_2\n' } })
+  fireEvent.click(within(dialog).getByLabelText(en.writable))
+  fireEvent.click(within(dialog).getByRole('switch', { name: en.enabled }))
+  fireEvent.click(within(dialog).getByRole('button', { name: en.cwdWorkspaces }))
+  fireEvent.click(screen.getByRole('menuitem', { name: /Repo/ }))
+  expect(within(dialog).getByLabelText<HTMLInputElement>(en.cwd).value).toBe('/repo')
+  remote.update.mockResolvedValueOnce({ ok: false, error: new RemoteError('imConnector/configuration', 'Bad', {}) })
+  fireEvent.click(within(dialog).getByRole('button', { name: en.save }))
+  await screen.findByText(`Not saved. ${en.errorConfiguration}`)
+  expect(screen.getByRole('dialog', { name: en.editTitle })).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: en.save }))
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+  expect(remote.update).toHaveBeenLastCalledWith(bot.id, {
+    label: 'Renamed', enabled: false,
+    access: { users: [], chats: ['oc_1', 'oc_2'], writable: false, dispatch: { ...bot.access.dispatch, cwd: '/repo' } },
+  }, expect.any(AbortSignal))
+  await screen.findByText(en.toastSaved)
+})
+
+it('refuses an incomplete dispatcher in Edit, and drops it when the bot stops using its own agent', async () => {
+  const { remote } = page({ workspaces: [] })
+  openMenu(await row(), en.edit)
+  const dialog = screen.getByRole('dialog', { name: en.editTitle })
+  expect(within(dialog).queryByRole('button', { name: en.cwdWorkspaces })).toBeNull()
+  fireEvent.change(within(dialog).getByLabelText(en.cwd), { target: { value: 'relative' } })
+  fireEvent.click(within(dialog).getByRole('button', { name: en.save }))
+  expect(within(dialog).getByText(en.cwdRelative)).toBeTruthy()
+  expect(remote.update).not.toHaveBeenCalled()
+  fireEvent.click(within(dialog).getByLabelText(en.ownDispatch))
+  expect(within(dialog).getByText(en.noDispatchIgnored)).toBeTruthy()
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+})
+
+it('checks a bot from the menu and shows each readiness', async () => {
+  const { remote } = page()
+  const item = await row()
   remote.check.mockResolvedValueOnce({ ok: true, value: { kind: 'incomplete', issues: [
     { code: 'scopes', message: 'Missing scopes', items: ['im:resource'], url: 'https://open.feishu.cn/fix' },
     { code: 'credentials', message: 'x' }, { code: 'unpublished', message: 'x', items: [] }, { code: 'events', message: 'x' },
     { code: 'callbacks', message: 'x' }, { code: 'other', message: 'Something else' },
   ] } })
-  fireEvent.click(check)
-  const issues = await within(item).findByRole('list', { name: en.issues })
+  openMenu(item, en.check)
+  const dialog = screen.getByRole('dialog', { name: `Setup of ${bot.label}` })
+  const issues = await within(dialog).findByRole('list', { name: en.issues })
   for (const text of [en.issueScopes, en.issueCredentials, en.issueUnpublished, en.issueEvents, en.issueCallbacks, 'Something else', 'im:resource']) {
     expect(within(issues).getByText(text)).toBeTruthy()
   }
   expect(within(issues).getByRole('link', { name: en.resolve }).getAttribute('href')).toBe('https://open.feishu.cn/fix')
   remote.check.mockResolvedValueOnce({ ok: true, value: { kind: 'unknown', error: 'timeout' } })
-  fireEvent.click(check)
-  await within(item).findByText('The application could not be checked: timeout')
+  fireEvent.click(within(dialog).getByRole('button', { name: en.retry }))
+  await within(dialog).findByText('The setup could not be checked: timeout')
   remote.check.mockResolvedValueOnce({ ok: false, error: new RemoteError('imConnector/unavailable', 'Platform qq is not registered.', {}) })
-  fireEvent.click(check)
-  await within(item).findByText(en.errorUnavailable)
-  expect(within(item).getByText('Platform qq is not registered.')).toBeTruthy()
-
+  fireEvent.click(within(dialog).getByRole('button', { name: en.retry }))
+  await within(dialog).findByText(`The setup could not be checked: ${en.errorUnavailable}`)
+  fireEvent.click(within(dialog).getByRole('button', { name: en.retry }))
+  await within(dialog).findByText(en.ready)
   const slow = Promise.withResolvers<never>()
   remote.check.mockReturnValueOnce(slow.promise)
-  fireEvent.click(check)
-  expect(within(item).getByText(en.checking)).toBeTruthy()
-  cleanup()
+  fireEvent.click(within(dialog).getByRole('button', { name: en.retry }))
+  expect(within(dialog).getByText(en.checking)).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: en.done }))
   slow.reject(new Error('late'))
   await Promise.resolve()
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('edits the label and access, replaces the secret, and removes after confirmation', async () => {
+it('replaces the secret, keeping the dialog when the replacement fails', async () => {
   const { remote } = page()
-  const item = await card()
-  fireEvent.click(within(item).getByRole('button', { name: en.edit }))
-  fireEvent.change(within(item).getByLabelText(en.label), { target: { value: ' Renamed ' } })
-  fireEvent.change(within(item).getByLabelText(en.chats), { target: { value: 'oc_1, oc_2\n' } })
-  fireEvent.click(within(item).getByRole('button', { name: en.save }))
-  await waitFor(() => {
-    expect(remote.update).toHaveBeenCalledWith(bot.id, {
-      label: 'Renamed', access: { users: ['ou_1'], chats: ['oc_1', 'oc_2'], writable: true, dispatch: bot.access.dispatch },
-    }, expect.any(AbortSignal))
-  })
-  await waitFor(() => { expect(within(item).queryByLabelText(en.label)).toBeNull() })
-
-  remote.update.mockResolvedValueOnce({ ok: false, error: new RemoteError('imConnector/configuration', 'Bad options', {}) })
-  fireEvent.click(within(item).getByRole('button', { name: en.edit }))
-  fireEvent.click(within(item).getByRole('button', { name: en.save }))
-  await within(item).findByText(en.errorConfiguration)
-  expect(within(item).getByLabelText(en.label)).toBeTruthy()
-  fireEvent.click(within(item).getByRole('button', { name: en.cancel }))
-
-  fireEvent.click(within(item).getByRole('button', { name: en.replaceSecret }))
-  const save = within(item).getByRole('button', { name: en.save })
+  const item = await row()
+  openMenu(item, en.replaceSecret)
+  let dialog = screen.getByRole('dialog', { name: en.secretTitle })
+  const save = within(dialog).getByRole('button', { name: en.save })
   expect(save.hasAttribute('disabled')).toBe(true)
-  fireEvent.change(within(item).getByLabelText(en.secretField), { target: { value: 'n3w' } })
-  fireEvent.click(save)
-  await waitFor(() => { expect(remote.setSecret).toHaveBeenCalledWith(bot.id, 'n3w', expect.any(AbortSignal)) })
-  await waitFor(() => { expect(within(item).queryByLabelText(en.secretField)).toBeNull() })
+  fireEvent.change(within(dialog).getByLabelText(en.secretField), { target: { value: 'n3w' } })
   remote.setSecret.mockResolvedValueOnce({ ok: false, error: new RemoteError('imConnector/not-found', 'gone', {}) })
-  fireEvent.click(within(item).getByRole('button', { name: en.replaceSecret }))
-  fireEvent.change(within(item).getByLabelText(en.secretField), { target: { value: 'x' } })
-  fireEvent.click(within(item).getByRole('button', { name: en.save }))
-  await within(item).findByText(en.errorNotFound)
-  fireEvent.click(within(item).getByRole('button', { name: en.cancel }))
-
-  fireEvent.click(within(item).getByRole('button', { name: en.remove }))
-  let dialog = screen.getByRole('dialog', { name: 'Remove Team bot?' })
-  expect(within(dialog).getByText(en.removeDescription)).toBeTruthy()
-  fireEvent.click(within(dialog).getAllByRole('button', { name: en.cancel }).at(-1)!)
+  fireEvent.click(save)
+  await screen.findByText(`Secret not replaced. ${en.errorNotFound}`)
+  dialog = screen.getByRole('dialog', { name: en.secretTitle })
+  fireEvent.click(within(dialog).getByRole('button', { name: en.save }))
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+  expect(remote.setSecret).toHaveBeenLastCalledWith(bot.id, 'n3w', expect.any(AbortSignal))
+  await screen.findByText(en.toastSecretReplaced)
+  openMenu(item, en.replaceSecret)
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.cancel }))
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('removes a bot after confirmation and reports a failed removal', async () => {
+  const { remote } = page()
+  const item = await row()
+  openMenu(item, en.remove)
+  let dialog = screen.getByRole('dialog', { name: `Remove ${bot.label}?` })
+  expect(within(dialog).getByText(en.removeDescription)).toBeTruthy()
+  fireEvent.click(within(dialog).getByRole('button', { name: en.cancel }))
   expect(remote.remove).not.toHaveBeenCalled()
-  fireEvent.click(within(item).getByRole('button', { name: en.remove }))
+  openMenu(item, en.remove)
   dialog = screen.getByRole('dialog')
   fireEvent.click(within(dialog).getByRole('button', { name: en.remove }))
   await waitFor(() => { expect(remote.remove).toHaveBeenCalledWith(bot.id, expect.any(AbortSignal)) })
-  fireEvent.click(within(item).getByRole('button', { name: en.remove }))
-  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+  await screen.findByText(en.toastRemoved)
+  remote.remove.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'lost', {}) })
+  openMenu(item, en.remove)
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.remove }))
+  await screen.findByText(`Not removed. ${en.errorGeneric}`)
+  expect(screen.getByRole('list', { name: en.list })).toBeTruthy()
 })
 
-it('adds a QQ bot from credentials with its own dispatcher chosen from the Host lists', async () => {
-  const { remote } = page({ defaultDispatch: true })
-  fireEvent.click(await screen.findByRole('button', { name: en.addBot }))
-  const form = screen.getByRole('region', { name: en.addBot })
-  fireEvent.change(within(form).getByLabelText(en.platform), { target: { value: 'qq' } })
-  expect(within(form).queryByRole('tablist', { name: en.product })).toBeNull()
-  fireEvent.change(within(form).getByLabelText(en.label), { target: { value: 'QQ bot' } })
-  fireEvent.click(within(form).getByRole('tab', { name: en.methodCredentials }))
-  fireEvent.change(within(form).getByLabelText(en.appIdField), { target: { value: ' 1029 ' } })
-  fireEvent.change(within(form).getByLabelText(en.secretField), { target: { value: 'secret' } })
-  expect(within(form).getByText(en.openAccess)).toBeTruthy()
-  expect(within(form).getByText(en.noDispatchDefault)).toBeTruthy()
-  fireEvent.click(within(form).getByLabelText(en.writable))
-  fireEvent.click(within(form).getByLabelText(en.ownDispatch))
-  const add = within(form).getByRole('button', { name: en.create })
-  expect(within(form).getByText(en.dispatchIncomplete)).toBeTruthy()
-  expect(add.hasAttribute('disabled')).toBe(true)
-  const preset = await within(form).findByRole('combobox', { name: en.agentPreset })
-  fireEvent.change(preset, { target: { value: 'im' } })
-  fireEvent.change(within(form).getByRole('combobox', { name: en.provider }), { target: { value: 'deepseek' } })
-  fireEvent.change(within(form).getByRole('combobox', { name: en.model }), { target: { value: 'v4' } })
-  fireEvent.change(within(form).getByLabelText(en.cwd), { target: { value: 'relative' } })
-  expect(within(form).getByText(en.cwdRelative)).toBeTruthy()
-  fireEvent.change(within(form).getByLabelText(en.cwd), { target: { value: 'C:\\work' } })
-  fireEvent.change(within(form).getByLabelText(en.users), { target: { value: 'u1 u2' } })
-  fireEvent.click(add)
-  await waitFor(() => {
-    expect(remote.create).toHaveBeenCalledWith({
-      platform: 'qq', label: 'QQ bot', appId: '1029', secret: 'secret', options: {},
-      access: { users: ['u1', 'u2'], chats: [], writable: false, dispatch: { agentPreset: 'im', provider: 'deepseek', model: 'v4', cwd: 'C:\\work' } },
-    }, expect.any(AbortSignal))
-  })
-  await waitFor(() => { expect(screen.queryByRole('region', { name: en.addBot })).toBeNull() })
+it('closes a row dialog whose bot disappears, and clears a notice after it fades', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const { remote, model, toasts } = page()
+    openMenu(await row(), en.edit)
+    remote.snapshot.mockResolvedValue({ ok: true, value: { ...snapshot, bots: [] } })
+    await act(async () => { await model.refresh() })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => { toasts.report({ kind: 'saved' }) })
+    expect(screen.getByText(en.toastSaved)).toBeTruthy()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(screen.queryByText(en.toastSaved)).toBeNull()
+  } finally { vi.useRealTimers() }
 })
 
-it('keeps a typed dispatcher when the Host lists nothing, and an unknown value it does not list', async () => {
+it('adds a bot through the page from credentials, and starts and abandons a scan', async () => {
   const { remote } = page()
-  remote.presets.mockResolvedValueOnce(undefined)
-  const item = await card()
-  fireEvent.click(within(item).getByRole('button', { name: en.edit }))
-  const preset = await within(item).findByRole<HTMLInputElement>('textbox', { name: en.agentPreset })
-  expect(preset.value).toBe('im')
-  fireEvent.change(preset, { target: { value: 'custom' } })
-  const provider = within(item).getByRole('combobox', { name: en.provider })
-  fireEvent.change(provider, { target: { value: 'deepseek' } })
-  expect(within(item).getByRole<HTMLSelectElement>('combobox', { name: en.model }).value).toBe('v4')
-  cleanup()
-
-  const other = page({ bots: [{ ...bot, access: { ...bot.access, dispatch: { agentPreset: 'gone', provider: 'old', model: 'm', cwd: '\\\\server\\share' } } }] })
-  other.remote.providers.mockResolvedValueOnce(undefined)
-  const second = await card()
-  fireEvent.click(within(second).getByRole('button', { name: en.edit }))
-  const choice = await within(second).findByRole('combobox', { name: en.agentPreset })
-  expect(within(choice).getByRole('option', { name: 'gone' })).toBeTruthy()
-  expect(within(second).getByRole('textbox', { name: en.model })).toBeTruthy()
-  fireEvent.change(within(second).getByRole('textbox', { name: en.provider }), { target: { value: 'new' } })
-  expect(within(second).getByRole<HTMLInputElement>('textbox', { name: en.model }).value).toBe('')
-  fireEvent.click(within(second).getByLabelText(en.ownDispatch))
-  fireEvent.click(within(second).getByLabelText(en.ownDispatch))
-  cleanup()
-
-  const third = page({ bots: [{ ...bot, access: { ...bot.access, dispatch: { ...bot.access.dispatch!, provider: 'absent' } } }] })
-  const late = Promise.withResolvers<undefined>()
-  third.remote.presets.mockReturnValueOnce(late.promise)
-  const fourth = await card()
-  fireEvent.click(within(fourth).getByRole('button', { name: en.edit }))
-  fireEvent.click(within(fourth).getByRole('button', { name: en.cancel }))
-  late.resolve(undefined)
-  fireEvent.click(within(fourth).getByRole('button', { name: en.edit }))
-  expect((await within(fourth).findByRole('combobox', { name: en.model })).children).toHaveLength(2)
-})
-
-it('shows the QR code of a Feishu scan, the latest notice, and cancels without a failure', async () => {
-  const { remote } = page()
-  remote.provision.mockImplementationOnce(() => streamOf([
-    { kind: 'notice', message: 'Preparing' },
-    { kind: 'notice', message: 'Scan the code', url: 'https://open.larksuite.com/page/cli?user_code=AB', code: 'AB-CD' },
-  ], { hold: true }))
-  fireEvent.click(await screen.findByRole('button', { name: en.addBot }))
-  const form = screen.getByRole('region', { name: en.addBot })
-  fireEvent.change(within(form).getByLabelText(en.label), { target: { value: 'Scanned' } })
-  fireEvent.click(within(form).getByRole('tab', { name: en.productLark }))
-  expect(within(form).queryByLabelText(en.users)).toBeNull()
-  fireEvent.click(within(form).getByRole('button', { name: en.startScan }))
-  const qr = await screen.findByRole('img', { name: en.qrCode })
-  expect(qr.querySelector('path')?.getAttribute('d')).toMatch(/^M\d+ \d+h1v1h-1z/)
-  expect(screen.getByRole('link', { name: en.openLink }).getAttribute('href')).toContain('user_code=AB')
-  expect(screen.getByText('Code: AB-CD')).toBeTruthy()
-  expect(screen.getByText('Scan with the Feishu / Lark app on your phone, or open the link, then confirm.')).toBeTruthy()
-  expect(remote.provision).toHaveBeenCalledWith({
-    platform: 'lark', label: 'Scanned', options: { platform: 'lark' }, access: { users: [], chats: [], writable: true }, admitOwner: true,
-  }, expect.any(AbortSignal))
-  fireEvent.click(screen.getByRole('button', { name: en.cancel }))
-  const back = await screen.findByRole('region', { name: en.addBot })
-  expect(within(back).queryByRole('alert')).toBeNull()
-  fireEvent.click(within(back).getByRole('button', { name: en.cancel }))
-  expect(screen.queryByRole('region', { name: en.addBot })).toBeNull()
-})
-
-it('offers a new QR code after expiry and names a refused or failed scan', async () => {
-  const { remote } = page()
-  const failed = (reason?: string, message = 'Platform said no') => streamOf([], {
-    fail: new RemoteError('imConnector/provision-failed', message, reason === undefined ? {} : { reason }),
-  })
-  remote.provision.mockImplementationOnce(() => failed('expired'))
-  fireEvent.click(await screen.findByRole('button', { name: en.addBot }))
-  const form = screen.getByRole('region', { name: en.addBot })
-  fireEvent.change(within(form).getByLabelText(en.label), { target: { value: 'Scanned' } })
-  fireEvent.click(within(form).getByLabelText(en.admitOwner))
-  expect(within(form).getByLabelText(en.users)).toBeTruthy()
-  fireEvent.click(within(form).getByRole('button', { name: en.startScan }))
-  await screen.findByText(en.errorExpired)
-  remote.provision.mockImplementationOnce(() => failed('denied'))
-  fireEvent.click(screen.getByRole('button', { name: en.newCode }))
-  await screen.findByText(en.errorDenied)
-  remote.provision.mockImplementationOnce(() => failed())
-  fireEvent.click(screen.getByRole('button', { name: en.startScan }))
-  await screen.findByText(en.errorProvision)
-  expect(screen.getByText('Platform said no')).toBeTruthy()
-  remote.provision.mockImplementationOnce(() => streamOf([], { fail: new RemoteError('imConnector/conflict', 'exists', {}) }))
-  fireEvent.click(screen.getByRole('button', { name: en.startScan }))
-  await screen.findByText(en.errorConflict)
-  remote.provision.mockImplementationOnce(() => streamOf([], { fail: new Error('') }))
-  fireEvent.click(screen.getByRole('button', { name: en.startScan }))
-  await screen.findByText(en.errorGeneric)
-  remote.provision.mockImplementationOnce(() => streamOf([], { fail: 'odd' }))
-  fireEvent.click(screen.getByRole('button', { name: en.startScan }))
-  await waitFor(() => { expect(remote.provision).toHaveBeenCalledTimes(6) })
-  await screen.findByText(en.errorGeneric)
   remote.provision.mockImplementationOnce(() => streamOf([], { hold: true }))
-  fireEvent.click(screen.getByRole('button', { name: en.startScan }))
-  await screen.findByText(en.waitingForCode)
-  cleanup()
+  await row()
+  fireEvent.click(screen.getAllByRole('button', { name: en.addBot })[0]!)
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.next }))
+  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText(en.name), { target: { value: 'Second' } })
+  fireEvent.click(within(screen.getByRole('dialog')).getByLabelText(en.ownDispatch))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.showQr }))
+  await waitFor(() => { expect(remote.provision).toHaveBeenCalledOnce() })
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.back }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('radio', { name: /Use existing credentials/ }))
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.next }))
+  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText(en.appIdField), { target: { value: 'cli_2' } })
+  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText(en.secretField), { target: { value: 's' } })
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.addBot }))
+  await screen.findByText(en.ready)
+  expect(remote.create).toHaveBeenCalledOnce()
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.done }))
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
 
-it('renders an empty platform choice when no platform is registered', () => {
+it('dismisses open menus with Escape and keeps a saving dialog open', async () => {
+  const { remote } = page({ bots: [{ ...bot, access: { ...bot.access, dispatch: { ...bot.access.dispatch!, agentPreset: 'gone' } } }] })
+  const item = await row()
+  fireEvent.click(within(item).getByRole('button', { name: `More actions for ${bot.label}` }))
+  fireEvent.keyDown(screen.getByRole('menuitem', { name: en.edit }), { key: 'Escape' })
+  await waitFor(() => { expect(screen.queryByRole('menuitem')).toBeNull() })
+
+  openMenu(item, en.edit)
+  const dialog = screen.getByRole('dialog', { name: en.editTitle })
+  const preset = await within(dialog).findByRole('button', { name: `${en.agentPreset} gone` })
+  fireEvent.click(preset)
+  fireEvent.keyDown(screen.getByRole('menuitem', { name: 'IM' }), { key: 'Escape' })
+  await waitFor(() => { expect(screen.queryByRole('menuitem')).toBeNull() })
+  fireEvent.click(within(dialog).getByRole('button', { name: en.cwdWorkspaces }))
+  fireEvent.keyDown(screen.getByRole('menuitem', { name: /Repo/ }), { key: 'Escape' })
+  await waitFor(() => { expect(screen.queryByRole('menuitem')).toBeNull() })
+
+  const slow = Promise.withResolvers<{ ok: true; value: ImBotView }>()
+  remote.update.mockReturnValueOnce(slow.promise)
+  fireEvent.click(within(dialog).getByRole('button', { name: en.save }))
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(screen.getByRole('dialog', { name: en.editTitle })).toBeTruthy()
+  slow.resolve({ ok: true, value: bot })
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+
+  openMenu(item, en.replaceSecret)
+  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText(en.secretField), { target: { value: 'x' } })
+  const pending = Promise.withResolvers<{ ok: true; value: undefined }>()
+  remote.setSecret.mockReturnValueOnce(pending.promise)
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.save }))
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(screen.getByRole('dialog', { name: en.secretTitle })).toBeTruthy()
+  pending.resolve({ ok: true, value: undefined })
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+  openMenu(item, en.replaceSecret)
+  fireEvent.keyDown(document, { key: 'Escape' })
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+})
+
+it('summarizes the bots on the bundle page and opens the IM bots page', async () => {
   const remote = fakeRemote()
-  render(<AddBot t={t} model={new ImBotsModel(remote.face, remote.choices)} platforms={[]} defaultDispatch={false} onClose={() => {}} />)
-  expect(screen.getByRole('button', { name: en.startScan }).hasAttribute('disabled')).toBe(true)
+  const model = new ImBotsModel(remote.face, remote.choices)
+  const openPage = vi.fn()
+  const props = { t, view: 'page', useImBots: bindSnapshotSelector(model.store), watch: () => model.watch(), openPage } as BundleSummaryProps
+  render(<BundleSummary {...props} />)
+  expect(screen.queryByText(/^Bots:/)).toBeNull()
+  await screen.findByText('Bots: 1')
+  fireEvent.click(screen.getByRole('button', { name: en.openPage }))
+  expect(openPage).toHaveBeenCalledOnce()
+  model.dispose()
+})
+
+it('draws the sidebar glyph at the requested size', () => {
+  const { container } = render(<BotsIcon {...{ size: 18, active: false } as Parameters<typeof BotsIcon>[0]} />)
+  expect(container.querySelector('svg')?.getAttribute('width')).toBe('18')
 })

@@ -1,4 +1,4 @@
-/** Bot list state of the bot page and the Remote actions it takes. */
+/** Bot list state of the IM bots page and the Remote actions it takes. */
 import type { TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
@@ -112,10 +112,11 @@ export class ImBotsModel {
   /**
    * Store a bot from credentials.
    * @param request - the bot's fields and secret.
+   * @returns the stored bot.
    * @throws the Remote failure.
    */
-  async create(request: ImBotCreateRequest): Promise<void> {
-    await this.mutate(this.remote.create(request, this.lifetime.signal))
+  async create(request: ImBotCreateRequest): Promise<ImBotView> {
+    return await this.mutate(this.remote.create(request, this.lifetime.signal))
   }
 
   /**
@@ -215,9 +216,10 @@ export class ImBotsModel {
     this.timer = setTimeout(() => { void this.refresh() }, snapshot.refreshIntervalMs)
   }
 
-  private async mutate(operation: Promise<{ ok: true } | { ok: false; error: Error }>): Promise<void> {
+  private async mutate<T>(operation: Promise<{ ok: true; value: T } | { ok: false; error: Error }>): Promise<T> {
     const result = await operation
     if (!result.ok) throw result.error
     await this.refresh()
+    return result.value
   }
 }

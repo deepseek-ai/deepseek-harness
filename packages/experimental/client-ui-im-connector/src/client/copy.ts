@@ -1,14 +1,17 @@
-/** Localized text of bot states, platforms, readiness issues and Remote failures. */
+/** Localized text of bot states, platforms, access, answering agents, readiness issues and Remote failures. */
 import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
-import type { ImBotIssueView, ImBotStateView } from '../types.ts'
-import type { NS } from './locales.ts'
+import type { ImBotIssueView, ImBotStateView, ImBotView } from '../types.ts'
+import type { ImConnectorKey, NS } from './locales.ts'
 
 /** The page's translator. */
 export type Translate = TranslateNS<typeof NS>
 
-/** A failure as the page shows it: a localized summary and the Host's own description, when it has one. */
+/** Dictionary key of one failure summary. */
+export type FailureKey = Extract<ImConnectorKey, `error${string}`>
+
+/** A failure as a dialog shows it: a localized summary and, for an unrecognized failure, the Host's description. */
 export interface FailureText {
   readonly summary: string
   readonly detail: string | undefined
@@ -29,10 +32,39 @@ export function platformName(platform: string, t: Translate): string {
 }
 
 /**
+ * One-line description of a platform on its choice card.
+ * @param platform - the platform id.
+ * @param t - the page's translator.
+ * @returns who the platform suits.
+ */
+export function platformDescription(platform: string, t: Translate): string {
+  switch (platform) {
+    case 'lark': return t('platformLarkDescription')
+    case 'qq': return t('platformQqDescription')
+    default: return t('platformOtherDescription')
+  }
+}
+
+/**
+ * What the user does with the platform's QR code. The page writes these itself instead of showing the platform's
+ * English notice.
+ * @param platform - the platform id.
+ * @param t - the page's translator.
+ * @returns the scan instruction.
+ */
+export function scanInstruction(platform: string, t: Translate): string {
+  switch (platform) {
+    case 'lark': return t('scanLark')
+    case 'qq': return t('scanQq')
+    default: return t('scanOther')
+  }
+}
+
+/**
  * Text and dot of one run state.
  * @param state - the bot's run state.
  * @param t - the page's translator.
- * @returns the state's label and the dot that marks it.
+ * @returns the state's label and the dot that marks it; a failure's reason is shown separately.
  */
 export function stateText(state: ImBotStateView, t: Translate): { label: string; dot: StateDotState } {
   switch (state.kind) {
@@ -40,7 +72,7 @@ export function stateText(state: ImBotStateView, t: Translate): { label: string;
     case 'unavailable': return { label: t('stateUnavailable'), dot: 'warning' }
     case 'conflict': return { label: t('stateConflict'), dot: 'error' }
     case 'starting': return { label: t('stateStarting'), dot: 'ongoing' }
-    case 'failed': return { label: t('stateFailed', { error: state.error }), dot: 'error' }
+    case 'failed': return { label: t('stateFailed'), dot: 'error' }
     case 'running':
       if (state.status === 'online') return { label: t('stateOnline'), dot: 'done' }
       if (state.status === 'offline') return { label: t('stateOffline'), dot: 'warning' }
@@ -48,6 +80,32 @@ export function stateText(state: ImBotStateView, t: Translate): { label: string;
     /* v8 ignore next -- the switch covers every state kind */
     default: return assertNever(state, 'IM bot state')
   }
+}
+
+/**
+ * Who may talk to one bot.
+ * @param bot - the bot.
+ * @param t - the page's translator.
+ * @returns anyone, only its creator, or only the allowed users and chats.
+ */
+export function accessText(bot: ImBotView, t: Translate): string {
+  const { users, chats } = bot.access
+  if (users.length === 0 && chats.length === 0) return t('accessAnyone')
+  if (chats.length === 0 && users.length === 1 && bot.owner !== undefined && users[0] === bot.owner) return t('accessOwner')
+  return t('accessLimited')
+}
+
+/**
+ * Which agent answers one bot.
+ * @param bot - the bot.
+ * @param defaultDispatch - whether the IM host has a default dispatcher.
+ * @param t - the page's translator.
+ * @returns the bot's own preset and model, the default IM agent, or none.
+ */
+export function agentText(bot: ImBotView, defaultDispatch: boolean, t: Translate): string {
+  const { dispatch } = bot.access
+  if (dispatch !== undefined) return t('agentOwn', { preset: dispatch.agentPreset, model: `${dispatch.provider}/${dispatch.model}` })
+  return t(defaultDispatch ? 'agentDefault' : 'agentNone')
 }
 
 /**
@@ -84,24 +142,34 @@ export function provisionReason(error: unknown): string | undefined {
 }
 
 /**
+ * Summary key of one failed action.
+ * @param error - what the action threw.
+ * @returns the key of the failure code's summary, or the generic one.
+ */
+export function failureKey(error: unknown): FailureKey {
+  switch (codeOf(error)) {
+    case 'imConnector/configuration': return 'errorConfiguration'
+    case 'imConnector/conflict': return 'errorConflict'
+    case 'imConnector/not-found': return 'errorNotFound'
+    case 'imConnector/unavailable': return 'errorUnavailable'
+    case 'imConnector/provision-failed': {
+      const reason = provisionReason(error)
+      if (reason === 'expired') return 'errorExpired'
+      if (reason === 'denied') return 'errorDenied'
+      return 'errorProvision'
+    }
+    default: return 'errorGeneric'
+  }
+}
+
+/**
  * Text of one failed action.
  * @param error - what the action threw.
  * @param t - the page's translator.
- * @returns the localized summary of the failure code and the Host's description.
+ * @returns the localized summary, with the Host's description only when the failure code is not recognized.
  */
 export function failureText(error: unknown, t: Translate): FailureText {
-  const detail = error instanceof Error && error.message !== '' ? error.message : undefined
-  switch (codeOf(error)) {
-    case 'imConnector/configuration': return { summary: t('errorConfiguration'), detail }
-    case 'imConnector/conflict': return { summary: t('errorConflict'), detail }
-    case 'imConnector/not-found': return { summary: t('errorNotFound'), detail }
-    case 'imConnector/unavailable': return { summary: t('errorUnavailable'), detail }
-    case 'imConnector/provision-failed': {
-      const reason = provisionReason(error)
-      if (reason === 'expired') return { summary: t('errorExpired'), detail: undefined }
-      if (reason === 'denied') return { summary: t('errorDenied'), detail: undefined }
-      return { summary: t('errorProvision'), detail }
-    }
-    default: return { summary: t('errorGeneric'), detail }
-  }
+  const key = failureKey(error)
+  const detail = key === 'errorGeneric' && error instanceof Error && error.message !== '' ? error.message : undefined
+  return { summary: t(key), detail }
 }

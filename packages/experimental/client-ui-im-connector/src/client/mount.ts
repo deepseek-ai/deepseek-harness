@@ -1,12 +1,21 @@
-/** Remote contribution, dictionaries and the IM bundle's bot page, mounted and withdrawn together. */
+/**
+ * Remote contribution, dictionaries and the IM bots surfaces, mounted and withdrawn together: the sidebar entry and
+ * its `main` page, the outcome notices in `shell.overlay`, and the summary on the IM bundle's Plugins page.
+ */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-experimental-client-ui-im-connector/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import { BotsPage, type BotsPageInjected } from './BotsPage.tsx'
+import { botsActions, type BotsPageInjected } from './actions.ts'
+import { BotsIcon } from './BotsIcon.tsx'
+import { BotsPage } from './BotsPage.tsx'
+import { BotsToast, createBotToastSource, type BotsToastInjected } from './BotsToast.tsx'
+import { BundleSummary, type BundleSummaryInjected } from './BundleSummary.tsx'
 import { ImBotsModel, type DispatchChoiceReaders } from './model.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 
@@ -16,11 +25,14 @@ import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
  */
 export const inject = ['remote', 'slots', 'locale']
 
-/** Services the page needs once the Remote is mounted; the preset roster and model catalog fill the dispatcher choices. */
-export const PAGE_INJECT = ['remote.imConnector', 'remote.agentPresets', 'remote.session', 'slots', 'locale']
+/** Services the surfaces need once the Remote is mounted; the preset roster and model catalog fill the dispatcher choices. */
+export const PAGE_INJECT = ['remote.imConnector', 'remote.agentPresets', 'remote.session', 'slots', 'locale', 'layout']
 
-/** Package name of the IM bundle whose plugin page shows the bots. */
+/** Package name of the IM bundle whose Plugins page shows the summary. */
 export const IM_BUNDLE = '@deepseek-ai/dsh-experimental-im-bundle'
+
+/** Identity shared by the sidebar entry and its `main` page. */
+export const PANEL_ID = 'im-bots' as MainPanelId
 
 function choiceReaders(ctx: Context): DispatchChoiceReaders {
   return {
@@ -40,18 +52,33 @@ function choiceReaders(ctx: Context): DispatchChoiceReaders {
 }
 
 function registerUi(ctx: Context): void {
-  ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }))
+  ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }), 'im-connector-ui: dictionaries')
+  const t = ctx.locale.bind(NS)
   const model = new ImBotsModel(ctx.remote.imConnector, choiceReaders(ctx))
   ctx.effect(() => () => { model.dispose() }, 'im-connector-ui: bot model')
   ctx.on('connection/reset', () => { void model.refresh() })
-  const face: BotsPageInjected = { hooks: { imBots: model.store }, model }
-  ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
-    name: 'plugins.bundle.config', key: IM_BUNDLE, locale: NS, inject: () => face,
+  const toasts = createBotToastSource()
+  const page: BotsPageInjected = { hooks: { imBots: model.store }, ...botsActions(model, toasts) }
+  const toast: BotsToastInjected = { hooks: { toast: toasts.store }, dismiss: toasts.dismiss }
+  const summary: BundleSummaryInjected = {
+    hooks: { imBots: model.store }, watch: page.watch, openPage: () => { ctx.layout.selectPanel(PANEL_ID) },
+  }
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay', id: 'im-connector.toast', locale: NS, inject: () => toast,
+  }, BotsToast))
+  ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main', key: PANEL_ID, locale: NS, inject: () => page,
   }, BotsPage))
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+    name: 'sidebar.panellist', id: PANEL_ID, order: 20, locale: NS, label: () => t('panel'),
+  }, BotsIcon))
+  ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+    name: 'plugins.bundle.config', key: IM_BUNDLE, locale: NS, inject: () => summary,
+  }, BundleSummary))
 }
 
 /**
- * Mount the `imConnector` Remote, then the bot page; withdraw the page before the Remote.
+ * Mount the `imConnector` Remote, then the IM bots surfaces; withdraw the surfaces before the Remote.
  * @param ctx - Client plugin lifetime.
  * @param contribution - generated `imConnector` Remote definitions.
  * @returns disposer that removes both contributions.

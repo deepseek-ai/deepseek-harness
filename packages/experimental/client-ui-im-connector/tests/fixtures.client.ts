@@ -2,6 +2,8 @@
 import { vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { DispatchChoiceReaders, ImConnectorRemote } from '../src/client/model.ts'
 import type {
   ImBotId, ImBotReadinessView, ImBotView, ImConnectorSnapshot, ImProvisionFrame, ImProvisionStart,
@@ -49,4 +51,16 @@ export function fakeRemote() {
   const providers = vi.fn<DispatchChoiceReaders['providers']>(async () => [{ id: 'deepseek', name: 'DeepSeek', models: [{ id: 'v4', name: 'V4' }] }])
   const choices: DispatchChoiceReaders = { presets, providers }
   return { face, choices, presets, providers, snapshot: snapshotRead, create, update, setSecret, remove, check, provision }
+}
+
+/** The Workspace snapshot the page reads its working-directory choices from: one known Workspace. */
+export function workspaceStore(items: readonly { path: string; title: string }[] = [{ path: '/repo', title: 'Repo' }]) {
+  const snapshot: WorkspaceSnapshot = {
+    items: items.map((item, index) => ({
+      workspaceId: brandString<WorkspaceId>(`ws-${String(index)}`), path: item.path, title: item.title, sessionIds: [],
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    })),
+    archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+  }
+  return createSnapshotStore(snapshot)
 }

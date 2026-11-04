@@ -1,5 +1,5 @@
 ---
-description: "Manage IM bots from the IM bundle's plugin page: create Feishu/Lark or QQ bots by QR code or credentials, edit who they admit and which agent answers, and check their setup."
+description: "Manage IM bots on the IM bots page in the sidebar: add Feishu/Lark or QQ bots by QR code or credentials in a dialog, edit who they admit and which agent answers, and check their setup."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add, edit, check and remove the run-time bots of the [IM connector](../im-connector/README.md) from the IM bundle's page in Plugins. A bot is created by scanning a QR code on the platform or from an application ID and secret the user already has. The page edits who may talk to each bot, whether agents may publish into its chats, and which agent preset, model and working directory answer its messages. Secrets go to the Host's credential store and never come back to the browser.
+Add, edit, check and remove the run-time bots of the [IM connector](../im-connector/README.md) on the IM bots page, opened from its sidebar entry. A bot is created in the Add bot dialog by scanning a QR code on the platform or from an application ID and secret the user already has. The page edits who may talk to each bot, whether agents may publish into its chats, and which agent preset, model and working directory answer its messages. Secrets go to the Host's credential store and never come back to the browser.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Add, edit, check and remove the run-time bots of the [IM connector](../im-connec
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin after [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.md) and the IM host. Its browser half registers the page under the key `@deepseek-ai/dsh-experimental-im-bundle` of the `plugins.bundle.config` slot, so the page appears on that bundle's detail page.
+Mount the plugin after [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.md) and the IM host. Its browser half registers the IM bots entry in `sidebar.panellist` and its page under the same key (`im-bots`) of the `main` slot, one outcome notice in `shell.overlay`, and, under the key `@deepseek-ai/dsh-experimental-im-bundle` of `plugins.bundle.config`, a summary on that bundle's detail page with the bot count and a button that opens the IM bots page through `ctx.layout.selectPanel`.
 
 ```yaml
 - id: im-connector-ui
@@ -36,11 +36,16 @@ The only configuration field is `refreshIntervalMs` (default 5000, at least 1000
 
 ### The page
 
-Each bot shows its name, platform, run state, application ID, how many users and chats it admits, and where its messages go. Its switch enables or disables it. Check setup asks the platform whether the application is ready and lists the missing steps with a link to fix each one; the Feishu / Lark and QQ issue codes have localized titles. Edit changes the name, the allowed user and chat IDs (one per line, empty admits anyone), publishing, and the dispatcher. Replace secret writes a new secret and restarts the bot. Remove asks for confirmation, then deletes the bot and its secret and keeps the platform application.
+The page lists each bot with its name, platform, run state, who may talk to it and which agent answers; a failed bot also shows its reason. Its switch turns the bot on or off, and the name or Edit opens the Edit dialog. The overflow menu holds Edit, Check setup, Replace secret and Remove. Check setup asks the platform whether the application is ready and lists the missing steps with a link to fix each one; the Feishu / Lark and QQ issue codes have localized titles. Edit changes the name, whether the bot runs, the allowed user and chat IDs (one per line, empty admits anyone), publishing, and the answering agent. Replace secret writes a new secret and restarts the bot. Remove asks for confirmation, then deletes the bot and its secret and keeps the platform application. Saves, replacements, removals and failed switches are reported as app-wide notices; a failed save keeps its dialog open.
 
-Add bot offers the registered platforms, a name and, for Feishu / Lark, the product (Feishu or Lark). Scan QR code starts the platform's creation flow: the page shows the platform's page as a QR code, a link and the user code, and replaces it when the platform sends a new one. By default only the person who scans may talk to the bot. When a Feishu / Lark code expires the page offers a new QR code; Cancel aborts the flow. Enter credentials takes the application ID and secret instead.
+Add bot opens a dialog with these steps:
 
-A bot answers through its own dispatcher session when the form sets an agent preset, a provider, a model and an absolute working directory. The preset and model lists come from the Host's preset roster and model catalog; a list the Host cannot report becomes a text field. Without a dispatcher, the page states whether the IM host's default dispatcher receives the bot's messages or whether they are ignored.
+1. Choose one of the registered platforms.
+2. Name the bot, choose the Feishu or Lark product for Feishu / Lark, choose the agent that answers, and choose how to connect: Scan QR code (recommended), where by default only the person who scans may talk to the bot, or Use existing credentials.
+3. Scan shows the platform's page as a QR code with its user code, Open link and Copy link, and replaces the code when the platform sends a new page. The instruction text is the page's own per platform; the platform's English notice text is not shown. An expired code offers a new QR code and another failure offers Retry; Back or closing the dialog aborts the run without a notice. Credentials take the application ID, the secret and optional allowed user IDs.
+4. Done shows the created bot and runs Check setup.
+
+A bot answers through its own dispatcher session when the dialog sets an agent preset, a model and an absolute working directory. The preset and model lists come from the Host's preset roster and model catalog; a list the Host cannot report becomes typed text. The working directory is typed or taken from a known Workspace. Without a dispatcher, the dialog states whether the IM host's default dispatcher receives the bot's messages or whether they are ignored.
 
 ### Remote `imConnector`
 
@@ -65,7 +70,7 @@ Failures are `imConnector/configuration`, `imConnector/conflict`, `imConnector/n
 
 The Host controller `ImConnectorController` (service key `imConnectorController`) injects `imConnector` and `im` and projects connector bots into browser-safe values: secrets are omitted, options keep only string, number and boolean values, and a dispatcher keeps only the four fields the page edits. `provision` bridges the connector's `notify` callback into the stream's items and refuses `prompt` with reason `prompt`; its `finally` aborts the run and waits for it, so an abandoned stream never leaves a run waiting.
 
-The browser mounts the generated contribution, then one `ImBotsModel` that owns the page state: it reads the snapshot when a page starts watching, after each successful mutation, on `connection/reset`, and every `refreshIntervalMs` while a page is open; refreshes requested during a read coalesce into one more read.
+The browser mounts the generated contribution, then one `ImBotsModel` that owns the bot list: it reads the snapshot when the page or the bundle summary starts watching, after each successful mutation, on `connection/reset`, and every `refreshIntervalMs` while one of them is shown; refreshes requested during a read coalesce into one more read. The page receives plain callbacks over that model; the ones that save, replace, remove or switch report their outcome into one notice store that the `shell.overlay` entry renders, so a notice outlives the dialog that started it.
 
 ### Source map
 
@@ -74,10 +79,14 @@ The browser mounts the generated contribution, then one `ImBotsModel` that owns 
 | [`src/index.ts`](src/index.ts) | Host controller and its Remote methods |
 | [`src/types.ts`](src/types.ts) | Browser-safe values and the `imConnector/*` failure codes |
 | [`src/client/model.ts`](src/client/model.ts) | Shared page state, refreshes and Remote actions |
-| [`src/client/BotsPage.tsx`](src/client/BotsPage.tsx) | Bot list and Add bot entry |
-| [`src/client/BotCard.tsx`](src/client/BotCard.tsx) | One bot's state, check, edit, secret and removal |
-| [`src/client/AddBot.tsx`](src/client/AddBot.tsx) | Scan and credentials flows |
-| [`src/client/AccessFields.tsx`](src/client/AccessFields.tsx) | Admitted IDs, publishing and dispatcher fields |
+| [`src/client/mount.ts`](src/client/mount.ts) | Registrations of the sidebar entry, the page, the notice and the bundle summary |
+| [`src/client/actions.ts`](src/client/actions.ts) | The page's callbacks and their notices |
+| [`src/client/BotsPage.tsx`](src/client/BotsPage.tsx) | Bot list, row menu and the dialogs it opens |
+| [`src/client/AddBotDialog.tsx`](src/client/AddBotDialog.tsx) | Add bot steps, scan and credentials flows |
+| [`src/client/BotDialogs.tsx`](src/client/BotDialogs.tsx) | Edit, Check setup, Replace secret and Remove dialogs |
+| [`src/client/DispatchFields.tsx`](src/client/DispatchFields.tsx) | The answering agent's fields |
+| [`src/client/BotsToast.tsx`](src/client/BotsToast.tsx) | Outcome notices |
+| [`src/client/BundleSummary.tsx`](src/client/BundleSummary.tsx) | Summary on the IM bundle's detail page |
 | [`src/client/QrCode.tsx`](src/client/QrCode.tsx) | QR code rendering with [`uqr`](https://github.com/unjs/uqr) |
 
 </details>
@@ -107,7 +116,7 @@ The page adds no model input. Changing a bot's dispatcher changes the compositio
 <a id="known-limitations-and-deferred-work"></a>
 
 - A platform question during provisioning is refused and ends the run; neither the Feishu / Lark nor the QQ platform asks one.
-- The working directory is typed text; the page offers no directory picker.
+- The working directory is typed or taken from a known Workspace; the dialog does not open the Host's directory picker, which fills only the Workspace flows.
 - Run states reach the page by polling every `refreshIntervalMs`; the connector emits no change events.
 - Only the Feishu / Lark product is chosen on the page, at creation; other platform options keep their defaults.
 

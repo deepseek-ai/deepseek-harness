@@ -1,5 +1,5 @@
 ---
-description: "在 IM Bundle 的插件页管理 IM 机器人：扫码或填写凭据创建飞书 / Lark 或 QQ 机器人，编辑允许的对象和回复的 Agent，并检查配置。"
+description: "在侧边栏的 IM 机器人页面管理 IM 机器人：在对话框中扫码或填写凭据添加飞书 / Lark 或 QQ 机器人，编辑允许的对象和回复的 Agent，并检查配置。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在插件页的 IM Bundle 页面中添加、编辑、检查和移除 [IM connector](../im-connector/README.zh.md) 的运行时机器人。机器人可通过在平台上扫码创建，也可用用户已有的应用 ID 和密钥创建。页面可编辑谁能与每个机器人对话、Agent 能否向其会话发送消息，以及由哪个 Agent 预设、模型和工作目录回复其消息。密钥写入 Host 的凭据存储，永远不会回到浏览器。
+在从侧边栏入口打开的 IM 机器人页面中添加、编辑、检查和移除 [IM connector](../im-connector/README.zh.md) 的运行时机器人。机器人在添加机器人对话框中通过在平台上扫码创建，也可用用户已有的应用 ID 和密钥创建。页面可编辑谁能与每个机器人对话、Agent 能否向其会话发送消息，以及由哪个 Agent 预设、模型和工作目录回复其消息。密钥写入 Host 的凭据存储，永远不会回到浏览器。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 和 IM host 之后挂载本插件。其浏览器端在 `plugins.bundle.config` 槽位的 `@deepseek-ai/dsh-experimental-im-bundle` 键下注册页面，因此页面出现在该 Bundle 的详情页上。
+在 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 和 IM host 之后挂载本插件。其浏览器端在 `sidebar.panellist` 中注册 IM 机器人入口，在 `main` 槽位的同一键（`im-bots`）下注册页面，在 `shell.overlay` 中注册一个结果提示，并在 `plugins.bundle.config` 的 `@deepseek-ai/dsh-experimental-im-bundle` 键下，于该 Bundle 的详情页注册一个摘要：显示机器人数量，以及通过 `ctx.layout.selectPanel` 打开 IM 机器人页面的按钮。
 
 ```yaml
 - id: im-connector-ui
@@ -36,11 +36,16 @@ kind: "package-reference"
 
 ### 页面
 
-每个机器人显示名称、平台、运行状态、应用 ID、允许的用户和会话数量，以及消息去向。开关用于启用或停用。检查配置会询问平台应用是否就绪，并列出缺少的步骤及各自的处理链接；飞书 / Lark 和 QQ 的问题代码有本地化标题。编辑可修改名称、允许的用户和会话 ID（每行一个，留空表示不限）、发送权限和调度会话。更换密钥写入新密钥并重启机器人。移除需确认，随后删除机器人及其密钥，保留平台上的应用。
+页面列出每个机器人的名称、平台、运行状态、谁可以与它对话以及由哪个 Agent 回复；失败的机器人还会显示原因。开关用于开启或关闭机器人，点击名称或编辑会打开编辑对话框。更多菜单包含编辑、检查配置、更换密钥和移除。检查配置会询问平台应用是否就绪，并列出缺少的步骤及各自的处理链接；飞书 / Lark 和 QQ 的问题代码有本地化标题。编辑可修改名称、机器人是否运行、允许的用户和会话 ID（每行一个，留空表示不限）、发送权限和回复的 Agent。更换密钥写入新密钥并重启机器人。移除需确认，随后删除机器人及其密钥，保留平台上的应用。保存、更换、移除以及失败的开关切换以应用级提示报告；保存失败时对话框保持打开。
 
-添加机器人提供已注册的平台、名称，以及飞书 / Lark 的产品（飞书或 Lark）。扫码创建会启动平台的创建流程：页面将平台页面显示为二维码、链接和验证码，平台发送新页面时随之替换。默认只有扫码者能与机器人对话。飞书 / Lark 的验证码过期后，页面提供获取新二维码；取消会中止流程。填写凭据则改为输入应用 ID 和密钥。
+添加机器人会打开包含以下步骤的对话框：
 
-表单设置了 Agent 预设、服务商、模型和绝对工作目录时，机器人通过自己的调度会话回复。预设和模型列表来自 Host 的预设名册和模型目录；Host 无法提供的列表会改为文本框。没有调度会话时，页面会说明机器人的消息交给 IM host 的默认调度会话，还是被忽略。
+1. 从已注册的平台中选择一个。
+2. 为机器人命名，飞书 / Lark 还需选择飞书或 Lark 产品，然后选择回复的 Agent 和连接方式：扫码创建（推荐），默认仅扫码者可以与机器人对话；或使用已有凭据。
+3. 扫码步骤将平台页面显示为二维码，并附带验证码、打开链接和复制链接；平台发送新页面时替换二维码。说明文字由页面按平台自行提供，不显示平台的英文提示文本。二维码过期时提供获取新二维码，其他失败提供重试；上一步或关闭对话框会中止流程且不显示提示。凭据方式填写应用 ID、密钥和可选的允许用户 ID。
+4. 完成步骤显示已创建的机器人并运行检查配置。
+
+对话框设置了 Agent 预设、模型和绝对工作目录时，机器人通过自己的调度会话回复。预设和模型列表来自 Host 的预设名册和模型目录；Host 无法提供的列表会改为文本框。工作目录可手动输入，也可从已知的工作区中选择。没有调度会话时，对话框会说明机器人的消息交给 IM host 的默认调度会话，还是被忽略。
 
 ### Remote `imConnector`
 
@@ -65,7 +70,7 @@ kind: "package-reference"
 
 Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注入 `imConnector` 和 `im`，并把 connector 的机器人投影为浏览器安全的值：省略密钥，选项只保留字符串、数字和布尔值，调度会话只保留页面编辑的四个字段。`provision` 把 connector 的 `notify` 回调转为流的条目，并以 reason `prompt` 拒绝 `prompt`；其 `finally` 中止流程并等待其结束，因此被放弃的流不会留下等待中的流程。
 
-浏览器挂载生成的 contribution，然后由一个 `ImBotsModel` 持有页面状态：页面开始关注时、每次成功修改后、`connection/reset` 时，以及页面打开期间每隔 `refreshIntervalMs` 读取快照；读取期间请求的刷新合并为再读一次。
+浏览器挂载生成的 contribution，然后由一个 `ImBotsModel` 持有机器人列表：页面或 Bundle 摘要开始关注时、每次成功修改后、`connection/reset` 时，以及其中之一显示期间每隔 `refreshIntervalMs` 读取快照；读取期间请求的刷新合并为再读一次。页面通过该模型上的普通回调操作；保存、更换、移除和开关切换的回调把结果报告到一个提示存储，由 `shell.overlay` 条目渲染，因此提示在发起它的对话框关闭后仍会显示。
 
 ### 源码地图
 
@@ -74,10 +79,14 @@ Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注
 | [`src/index.ts`](src/index.ts) | Host 控制器及其 Remote 方法 |
 | [`src/types.ts`](src/types.ts) | 浏览器安全的值和 `imConnector/*` 失败代码 |
 | [`src/client/model.ts`](src/client/model.ts) | 共享的页面状态、刷新和 Remote 操作 |
-| [`src/client/BotsPage.tsx`](src/client/BotsPage.tsx) | 机器人列表和添加入口 |
-| [`src/client/BotCard.tsx`](src/client/BotCard.tsx) | 单个机器人的状态、检查、编辑、密钥和移除 |
-| [`src/client/AddBot.tsx`](src/client/AddBot.tsx) | 扫码与凭据流程 |
-| [`src/client/AccessFields.tsx`](src/client/AccessFields.tsx) | 允许的 ID、发送权限和调度会话字段 |
+| [`src/client/mount.ts`](src/client/mount.ts) | 侧边栏入口、页面、提示和 Bundle 摘要的注册 |
+| [`src/client/actions.ts`](src/client/actions.ts) | 页面的回调及其提示 |
+| [`src/client/BotsPage.tsx`](src/client/BotsPage.tsx) | 机器人列表、行菜单及其打开的对话框 |
+| [`src/client/AddBotDialog.tsx`](src/client/AddBotDialog.tsx) | 添加机器人的步骤、扫码与凭据流程 |
+| [`src/client/BotDialogs.tsx`](src/client/BotDialogs.tsx) | 编辑、检查配置、更换密钥和移除对话框 |
+| [`src/client/DispatchFields.tsx`](src/client/DispatchFields.tsx) | 回复 Agent 的字段 |
+| [`src/client/BotsToast.tsx`](src/client/BotsToast.tsx) | 结果提示 |
+| [`src/client/BundleSummary.tsx`](src/client/BundleSummary.tsx) | IM Bundle 详情页上的摘要 |
 | [`src/client/QrCode.tsx`](src/client/QrCode.tsx) | 使用 [`uqr`](https://github.com/unjs/uqr) 渲染二维码 |
 
 </details>
@@ -107,7 +116,7 @@ Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注
 <a id="known-limitations-and-deferred-work"></a>
 
 - 创建流程中平台提出的问题会被拒绝并结束流程；飞书 / Lark 和 QQ 平台都不会提问。
-- 工作目录为手动输入的文本；页面不提供目录选择器。
+- 工作目录可手动输入或从已知工作区中选择；对话框不会打开 Host 的目录选择器，它只服务于工作区流程。
 - 运行状态通过每 `refreshIntervalMs` 一次的轮询到达页面；connector 不发出变更事件。
 - 页面只在创建时选择飞书 / Lark 的产品；其他平台选项保持默认值。
 

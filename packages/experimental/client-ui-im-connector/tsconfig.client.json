@@ -24,6 +24,9 @@
       "path": "../../client/store"
     },
     {
+      "path": "../../client/ui-layout"
+    },
+    {
       "path": "../../client/ui-plugin-manager/tsconfig.client.json"
     },
     {
@@ -33,7 +36,13 @@
       "path": "../../client/ui-renderer"
     },
     {
+      "path": "../../client/ui-sidebar"
+    },
+    {
       "path": "../../client/ui-slots"
+    },
+    {
+      "path": "../../client/ui-workspace"
     },
     {
       "path": "../../typert/protocol"

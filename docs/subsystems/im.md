@@ -266,7 +266,7 @@ Source: [`packages/experimental/im-connector/src/index.ts`](../../packages/exper
 
 ### `ctx.imConnectorController` — `ImConnectorController`
 
-Serves the IM bundle's bot page from `ctx.imConnector`.
+Serves the IM bots page from `ctx.imConnector`.
 
 ```ts cordis-catalog
 /**

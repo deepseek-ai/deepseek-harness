@@ -1,4 +1,4 @@
-/** The Remote contribution, dictionaries and the bundle page mount and leave together, and the page reads dispatcher choices. */
+/** The Remote contribution, dictionaries, the sidebar entry, its page, the notices and the bundle summary mount and leave together. */
 import assert from 'node:assert/strict'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { expect, it, vi } from 'vitest'
@@ -6,8 +6,9 @@ import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import type { BotsPageInjected } from '../src/client/BotsPage.tsx'
-import { IM_BUNDLE, inject, mountImConnector } from '../src/client/mount.ts'
+import type { BotsPageInjected } from '../src/client/actions.ts'
+import type { BundleSummaryInjected } from '../src/client/BundleSummary.tsx'
+import { IM_BUNDLE, inject, mountImConnector, PANEL_ID } from '../src/client/mount.ts'
 import { fakeRemote } from './fixtures.client.ts'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-experimental-client-ui-im-connector', descriptors: [] }
@@ -38,34 +39,61 @@ async function fixture(options: { failChoices?: boolean } = {}) {
     },
   } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
+  const selectPanel = vi.fn()
+  ctx.provide('layout', { selectPanel } as never)
   await ctx.plugin(SlotRegistry)
-  ctx.slots.register({ name: 'root', children: { 'plugins.bundle.config': { kind: 'keyed', scope: 'root' } } } as never, () => null)
-  return { ctx, unmount, remote }
+  ctx.slots.register({
+    name: 'root', children: {
+      'plugins.bundle.config': { kind: 'keyed', scope: 'root' }, 'main': { kind: 'keyed', scope: 'root' },
+      'sidebar.panellist': { kind: 'list', scope: 'root' }, 'shell.overlay': { kind: 'list', scope: 'root' },
+    },
+  } as never, () => null)
+  return { ctx, unmount, remote, selectPanel }
 }
 
 function pageFace(value: unknown): asserts value is BotsPageInjected {
-  assert(typeof value === 'object' && value !== null && 'model' in value && 'hooks' in value)
+  assert(typeof value === 'object' && value !== null && 'dispatchChoices' in value && 'hooks' in value)
 }
 
-it('registers the bot page under the IM bundle, refreshes on reconnect, and withdraws the page before the Remote', async () => {
+function summaryFace(value: unknown): asserts value is BundleSummaryInjected {
+  assert(typeof value === 'object' && value !== null && 'openPage' in value)
+}
+
+const SLOTS = ['plugins.bundle.config', 'main', 'sidebar.panellist', 'shell.overlay'] as const
+
+it('registers the sidebar entry, its page, the notices and the bundle summary, refreshes on reconnect, and withdraws them before the Remote', async () => {
   const b = await fixture()
   try {
     const fiber = b.ctx.plugin({ inject: [...inject], apply: ctx => mountImConnector(ctx, contribution) })
     await fiber
-    const [entry] = b.ctx.slots.entries('plugins.bundle.config')
-    expect(entry?.options).toMatchObject({ key: IM_BUNDLE })
-    expect(entry?.locale).toBe('imConnector')
-    const face = entry!.inject!()
+    const [main] = b.ctx.slots.entries('main')
+    expect(main?.options).toMatchObject({ key: PANEL_ID })
+    expect(main?.locale).toBe('imConnector')
+    const [panel] = b.ctx.slots.entries('sidebar.panellist')
+    expect(panel?.options).toMatchObject({ id: PANEL_ID, order: 20 })
+    const label = panel?.options.label
+    expect(typeof label === 'function' ? label() : label).toBe('IM bots')
+    const [overlay] = b.ctx.slots.entries('shell.overlay')
+    expect(overlay?.options).toMatchObject({ id: 'im-connector.toast' })
+    const toast = overlay?.inject?.()
+    assert(typeof toast === 'object' && toast !== null && 'dismiss' in toast && typeof toast.dismiss === 'function')
+    const face = main!.inject!()
     pageFace(face)
-    expect(face.hooks.imBots).toBe(face.model.store)
-    expect(await face.model.dispatchChoices()).toEqual({
+    expect(await face.dispatchChoices()).toEqual({
       presets: [{ id: 'im', name: 'im' }, { id: 'named', name: 'Named' }],
       providers: [{ id: 'p', name: 'Provider', models: [{ id: 'm', name: 'Model' }] }],
     })
+    const [config] = b.ctx.slots.entries('plugins.bundle.config')
+    expect(config?.options).toMatchObject({ key: IM_BUNDLE })
+    const summary = config!.inject!()
+    summaryFace(summary)
+    expect(summary.hooks.imBots).toBe(face.hooks.imBots)
+    summary.openPage()
+    expect(b.selectPanel).toHaveBeenCalledWith(PANEL_ID)
     b.ctx.emit('connection/reset')
     await vi.waitFor(() => { expect(b.remote.snapshot).toHaveBeenCalledOnce() })
     await fiber.dispose()
-    expect(b.ctx.slots.entries('plugins.bundle.config')).toHaveLength(0)
+    for (const slot of SLOTS) expect(b.ctx.slots.entries(slot)).toHaveLength(0)
     expect(b.unmount).toHaveBeenCalledOnce()
   } finally { await b.ctx.fiber.dispose() }
 })
@@ -74,9 +102,9 @@ it('leaves dispatcher choices as typed text when the Host cannot list them', asy
   const b = await fixture({ failChoices: true })
   try {
     const dispose = await mountImConnector(b.ctx, contribution)
-    const face = b.ctx.slots.entries('plugins.bundle.config')[0]!.inject!()
+    const face = b.ctx.slots.entries('main')[0]!.inject!()
     pageFace(face)
-    expect(await face.model.dispatchChoices()).toEqual({ presets: undefined, providers: undefined })
+    expect(await face.dispatchChoices()).toEqual({ presets: undefined, providers: undefined })
     await dispose()
     expect(b.unmount).toHaveBeenCalledOnce()
   } finally { await b.ctx.fiber.dispose() }
@@ -99,7 +127,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
     expect(browser.inject).toEqual(inject)
     const fiber = b.ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
     await fiber
-    expect(b.ctx.slots.entries('plugins.bundle.config')).toHaveLength(1)
+    for (const slot of SLOTS) expect(b.ctx.slots.entries(slot)).toHaveLength(1)
     await fiber.dispose()
     expect(b.unmount).toHaveBeenCalledOnce()
   } finally {

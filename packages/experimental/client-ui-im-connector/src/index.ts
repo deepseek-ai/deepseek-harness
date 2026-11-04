@@ -1,6 +1,6 @@
 /**
  * `@deepseek-ai/dsh-experimental-client-ui-im-connector` Host face: the `imConnector` Remote over `ctx.imConnector`,
- * which the IM bundle's plugin page uses to list, create, provision, edit, check and remove bots.
+ * which the IM bots page uses to list, create, provision, edit, check and remove bots.
  *
  * Contract:
  * - **Secrets stay on the Host.** No method returns a bot secret; `create` and `setSecret` only accept one.
@@ -29,7 +29,7 @@ export type * from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** Remote of the IM bundle's bot page. */
+    /** Remote of the IM bots page. */
     imConnectorController: ImConnectorController
   }
 }
@@ -48,7 +48,7 @@ const STATUS_NAMES: Record<Status, ImBotStatus> = {
   [Status.RECONNECT]: 'reconnect',
 }
 
-/** Serves the IM bundle's bot page from `ctx.imConnector`. */
+/** Serves the IM bots page from `ctx.imConnector`. */
 export default class ImConnectorController extends TypertRemoteService {
   static inject = ['imConnector', 'im']
 

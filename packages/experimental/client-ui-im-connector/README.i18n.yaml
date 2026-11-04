@@ -3,32 +3,32 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/client-ui-im-connector/README.md
 /:
-  en: 0ed16738e609d81e
-  zh: 7b7b73b77c3d4bea
+  en: 704823ba7e7c80b2
+  zh: 73238df9589a6adf
 /deepseek-ai-dsh-experimental-client-ui-im-connector:
   en: 547786b0a77ecea9
   zh: 5f26488b5bcc0ba8
 /deepseek-ai-dsh-experimental-client-ui-im-connector/summary:
-  en: 3cc5fc30f9122a3e
-  zh: 0de7796b19e04755
+  en: 0582ae84d0642e14
+  zh: 8a30cde396939f6f
 /deepseek-ai-dsh-experimental-client-ui-im-connector/table-of-contents:
   en: d152484eb41ac6b4
   zh: ce40cab8e7534137
 /deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package:
-  en: 11156dd1bcfdb9e9
-  zh: 3fe48611d64c4a24
+  en: d08c4e430ae9d4e9
+  zh: 11abdda862b23ba4
 /deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package/the-page:
-  en: f50a7369108ed3da
-  zh: 1eccdbfe336b56a4
+  en: e7a80652ca0a157e
+  zh: f3403ecdc48eba2e
 /deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package/remote-imconnector:
   en: af12ccc3bae18f94
   zh: 0452d5d1c72fd9e1
 /deepseek-ai-dsh-experimental-client-ui-im-connector/understand-the-implementation:
-  en: dc7084ad87263086
-  zh: 84d212ea21b29878
+  en: cedf570e5a31f539
+  zh: 013fc1260f87f67b
 /deepseek-ai-dsh-experimental-client-ui-im-connector/understand-the-implementation/source-map:
-  en: f070cc2f70fc9b2f
-  zh: a6ff08d8676d0c4d
+  en: 48327bca8a18f13f
+  zh: 73cfdb6e366e1fd5
 /deepseek-ai-dsh-experimental-client-ui-im-connector/further-exploration:
   en: 1ea864d953297d0b
   zh: 3b0e59019673ae26
@@ -39,8 +39,8 @@
   en: af7aa08af0cfad38
   zh: 94846c8d8ef6dd91
 /deepseek-ai-dsh-experimental-client-ui-im-connector/known-limitations-and-deferred-work:
-  en: 5bcf51e61caeadde
-  zh: 06b8f066166e071c
+  en: 5d58a3c3ec38763c
+  zh: 99373624ca79fb86
 /deepseek-ai-dsh-experimental-client-ui-im-connector/known-limitations-and-deferred-work/dev-note:
   en: 0225ba087c5266f3
   zh: 0400e21a2683a23c

@@ -1,7 +1,7 @@
 /** A link rendered as a scannable QR code. */
 import { useMemo } from 'react'
 import { encode } from 'uqr'
-import css from './ImConnector.module.css'
+import css from './Dialog.module.css'
 
 /** Light modules around the code, as the QR specification asks for. */
 const QUIET_ZONE = 4

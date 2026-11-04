@@ -2662,8 +2662,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'imConnectorController',
-    summary: 'Serves the IM bundle\'s bot page from `ctx.imConnector`.',
-    description: 'Serves the IM bundle\'s bot page from `ctx.imConnector`.',
+    summary: 'Serves the IM bots page from `ctx.imConnector`.',
+    description: 'Serves the IM bots page from `ctx.imConnector`.',
     methods: [
       {
         signature: '@Remote snapshot(signal: AbortSignal): ImConnectorSnapshot',

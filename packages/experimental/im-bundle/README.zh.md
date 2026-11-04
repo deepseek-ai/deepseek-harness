@@ -1,5 +1,5 @@
 ---
-description: "通过插件页面创建的机器人，把飞书/Lark 与 QQ 聊天接入 agent 会话，并提供聊天斜杠命令。"
+description: "通过 IM 机器人页面创建的机器人，把飞书/Lark 与 QQ 聊天接入 agent 会话，并提供聊天斜杠命令。"
 kind: "package-bundle"
 ---
 
@@ -29,7 +29,7 @@ kind: "package-bundle"
 
 ### 创建机器人
 
-在插件管理器中本组合包的页面上创建、编辑、检查和移除机器人（由 [`@deepseek-ai/dsh-experimental-client-ui-im-connector`](../client-ui-im-connector/README.zh.md) 提供），或通过 `ctx.imConnector` 操作。借助 [`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.zh.md)，用飞书或 Lark App 扫码即可创建新应用；借助 [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.zh.md)，用手机 QQ 扫码即可绑定 QQ 机器人。已有凭据的机器人通过应用 ID 与密钥创建。密钥保存在该 profile 的凭据存储中。
+在侧边栏的 IM 机器人页面上创建、编辑、检查和移除机器人（插件管理器中本组合包的页面也链接到该页面；由 [`@deepseek-ai/dsh-experimental-client-ui-im-connector`](../client-ui-im-connector/README.zh.md) 提供），或通过 `ctx.imConnector` 操作。借助 [`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.zh.md)，用飞书或 Lark App 扫码即可创建新应用；借助 [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.zh.md)，用手机 QQ 扫码即可绑定 QQ 机器人。已有凭据的机器人通过应用 ID 与密钥创建。密钥保存在该 profile 的凭据存储中。
 
 机器人的 `access` 决定它接纳哪些聊天与发送者、托管会话能否向这些聊天发送消息，以及它的消息交给哪个分派会话（`dispatch`：agent 预设、模型路由与绝对工作目录）。没有 `dispatch` 的机器人会把消息交给 IM 宿主的 `defaultDispatch`，而本组合包不设置它，因此这类机器人的消息不会到达任何 agent。机器人创建后，`ctx.imConnector.check(id)` 会报告其平台应用还缺少什么。
 
@@ -51,7 +51,7 @@ kind: "package-bundle"
 <details>
 <summary>实现细节——点击展开</summary>
 
-[组合包补丁](cordis.patch.yml)依次插入 HTTP（`im-http`）、Satori 核心（`im-core`）、渲染每条回答所用 `<markdown>` 元素的插件（`im-markdown`）、IM 宿主（`im`）、斜杠命令（`im-session-commands`）、IM 接入（`im-connector`）、其插件页面（`im-connector-ui`）及其平台（`im-connector-lark`、`im-connector-qq`）。`im-http`、各 IM 条目、IM 接入及其平台都以 `isolate: { http: im }` 隔离 `http`，因此组合包的传输层不会与 profile 上的其他 `http` 服务冲突，平台启动的每个适配器也使用它。它不声明应用入口，也不覆盖 profile 的任何条目。某个平台在有机器人之前不运行任何适配器；IM 接入在平台条目之下为每个已启用的机器人运行一个适配器。由于 `dsh-im` 在全局注册 `im_*` 工具，分派会话的预设无需额外的插件条目。
+[组合包补丁](cordis.patch.yml)依次插入 HTTP（`im-http`）、Satori 核心（`im-core`）、渲染每条回答所用 `<markdown>` 元素的插件（`im-markdown`）、IM 宿主（`im`）、斜杠命令（`im-session-commands`）、IM 接入（`im-connector`）、其 IM 机器人页面（`im-connector-ui`）及其平台（`im-connector-lark`、`im-connector-qq`）。`im-http`、各 IM 条目、IM 接入及其平台都以 `isolate: { http: im }` 隔离 `http`，因此组合包的传输层不会与 profile 上的其他 `http` 服务冲突，平台启动的每个适配器也使用它。它不声明应用入口，也不覆盖 profile 的任何条目。某个平台在有机器人之前不运行任何适配器；IM 接入在平台条目之下为每个已启用的机器人运行一个适配器。由于 `dsh-im` 在全局注册 `im_*` 工具，分派会话的预设无需额外的插件条目。
 
 </details>
 
