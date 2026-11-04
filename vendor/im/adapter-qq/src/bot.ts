@@ -295,8 +295,20 @@ export class QQBot extends Adapter<QQConfig, QQModes> {
  */
   async ensureIdentity(signal?: AbortSignal): Promise<void> {
     if (this.unionOpenid) return
+    await this.loadProfile(signal)
+  }
+
+  /**
+ * Read the bot's own profile (`GET /users/@me`): its {@link QQBot.unionOpenid} when the platform reports one, and its
+ * avatar on {@link user} once `READY` has set the user. The platform answers the avatar over `http:`; the same image
+ * host serves it over `https:`, which is what the user carries, so a page served over TLS can show it.
+ *
+ * @param signal - caller cancellation.
+ */
+  async loadProfile(signal?: AbortSignal): Promise<void> {
     const self = await this.api.getSelf(signal)
     if (self.union_openid) this.unionOpenid = self.union_openid
+    if (self.avatar && this.user?.id === self.id) this.user = { ...this.user, avatar: self.avatar.replace(/^http:\/\//, 'https://') }
   }
 
   /**
