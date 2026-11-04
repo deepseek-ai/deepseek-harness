@@ -138,7 +138,7 @@ it('edits a bot from its name or the menu, keeps the dialog on a failed save, an
   expect(within(dialog).getByRole('radio', { name: /Only me/ }).getAttribute('aria-checked')).toBe('true')
   expect(within(dialog).queryByRole('radio', { name: /Keep the current list/ })).toBeNull()
   fireEvent.click(within(dialog).getByRole('radio', { name: /Everyone/ }))
-  fireEvent.click(within(dialog).getByRole('switch', { name: en.enabled }))
+  expect(within(dialog).queryByRole('switch')).toBeNull()
   fireEvent.click(within(dialog).getByRole('button', { name: en.cwdWorkspaces }))
   fireEvent.click(screen.getByRole('menuitem', { name: /Repo/ }))
   expect(within(dialog).getByLabelText<HTMLInputElement>(en.cwd).value).toBe('/repo')
@@ -149,7 +149,7 @@ it('edits a bot from its name or the menu, keeps the dialog on a failed save, an
   fireEvent.click(within(dialog).getByRole('button', { name: en.save }))
   await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
   expect(remote.update).toHaveBeenLastCalledWith(bot.id, {
-    label: 'Renamed', enabled: false,
+    label: 'Renamed',
     access: { users: [], chats: [], writable: true, dispatch: { ...bot.access.dispatch, cwd: '/repo' } },
   }, expect.any(AbortSignal))
   await screen.findByText(en.toastSaved)
@@ -388,7 +388,7 @@ it('offers the owner with its avatar, everyone, and a list it keeps, and asks fo
   fireEvent.click(within(dialog).getByRole('button', { name: en.save }))
   await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
   expect(remote.update).toHaveBeenLastCalledWith(bot.id, {
-    label: bot.label, enabled: true,
+    label: bot.label,
     access: { users: ['u1', 'u2'], chats: ['oc_1'], writable: true, dispatch: bot.access.dispatch },
   }, expect.any(AbortSignal))
 

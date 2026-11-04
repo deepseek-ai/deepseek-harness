@@ -138,9 +138,6 @@
 .section { display: flex; flex-direction: column; gap: 12px; }
 .sectionTitle { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--dsw-alias-label-primary); }
 
-/* A settings-style row: label and line at the start, the switch at the end. */
-.switchRow { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.switchText { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 14px; line-height: 20px; }
 
 /* The scan step: the code centered with the instruction and actions under it. */
 .scan { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px 0; text-align: center; }

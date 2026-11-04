@@ -1,6 +1,6 @@
 /** The dialogs one stored bot opens from its row: Edit, Check setup, Replace secret and Remove. */
 import { useState } from 'react'
-import { IconUsersOutlineRegular, IconUserOutlineRegular, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconUsersOutlineRegular, IconUserOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ImBotAccessView, ImBotId, ImBotUpdateRequest, ImBotView } from '../types.ts'
 import type { BotsActions } from './actions.ts'
 import { accessKind, type AccessKind, type Translate } from './copy.ts'
@@ -62,7 +62,7 @@ interface RowDialogProps {
 }
 
 /**
- * Edit one bot's name, who may talk to it, its answering agent and whether it runs. A failed save keeps the dialog
+ * Edit one bot's name, who may talk to it and its answering agent; its row's switch turns it on or off. A failed save keeps the dialog
  * open; the outcome is reported as an app-wide notice either way.
  * @param props - the bot, the save callback, the choice reader, the known Workspaces and the close callback.
  * @returns the open dialog.
@@ -75,7 +75,6 @@ export function EditBotDialog({ t, bot, onClose, save, loadChoices, defaultDispa
 }) {
   const [name, setName] = useState(bot.label)
   const [access, setAccess] = useState<AccessKind>(() => accessKind(bot))
-  const [enabled, setEnabled] = useState(bot.enabled)
   const [dispatch, setDispatch] = useState<DispatchDraft>(() => dispatchDraft(bot.access.dispatch, !defaultDispatch))
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -84,7 +83,7 @@ export function EditBotDialog({ t, bot, onClose, save, loadChoices, defaultDispa
     if (dispatchProblem(dispatch) !== undefined) return
     setSaving(true)
     const saved = await save(bot.id, {
-      label: name.trim(), enabled,
+      label: name.trim(),
       access: { ...accessOf(bot, access), dispatch: dispatchOf(dispatch) },
     })
     setSaving(false)
@@ -101,13 +100,6 @@ export function EditBotDialog({ t, bot, onClose, save, loadChoices, defaultDispa
         </>
       )}>
       <TextField label={t('name')} value={name} onChange={setName} autofocus />
-      <div className={css.switchRow}>
-        <span className={css.switchText}>
-          <span>{t('enabled')}</span>
-          <span className={css.hint}>{t('enabledDescription')}</span>
-        </span>
-        <Switch label={t('enabled')} checked={enabled} onChange={setEnabled} />
-      </div>
       <section className={css.section} aria-label={t('access')}>
         <h3 className={css.sectionTitle}>{t('access')}</h3>
         <ChoiceCards label={t('access')} value={access} onChange={setAccess} cards={accessCards(bot, t)} />
