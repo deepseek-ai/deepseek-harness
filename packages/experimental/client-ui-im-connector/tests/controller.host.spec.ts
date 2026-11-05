@@ -6,7 +6,8 @@ import { afterAll, afterEach, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import { Satori } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
-import { Config as ImConfig, ImService } from '@deepseek-ai/dsh-experimental-im'
+import { ImService } from '@deepseek-ai/dsh-im'
+import { Config as ImConfig } from '@deepseek-ai/dsh-im/src/config.ts'
 import {
   botCredentialKey, ImConnector, type ImConnectorPlatform, type ImProvisioned, type ImProvisionSession,
 } from '@deepseek-ai/dsh-experimental-im-connector'
@@ -42,13 +43,13 @@ afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.di
 afterAll(cleanRoots)
 
 async function mount(options: { provision?: Provision } = {}) {
-  const base = await boot({ withoutStart: true, config: { sources: [] } })
+  const base = await boot({ withoutStart: true, config: {} })
   const ctx = base.ctx
   contexts.push(ctx)
   await ctx.plugin(Satori)
   await ctx.plugin(MemoryCredentials)
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, ImConfig({ sources: [], retryIntervalMs: 60_000 }))
+  await ctx.plugin(ImService, ImConfig({ retryIntervalMs: 60_000 }))
   await ctx.plugin(ImConnector)
   const platform = fakePlatform(options.provision)
   const registration = ctx.plugin({

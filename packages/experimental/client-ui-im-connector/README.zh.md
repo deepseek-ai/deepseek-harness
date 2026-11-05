@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 和 IM host 之后挂载本插件。其浏览器端在 `sidebar.panellist` 中注册机器人入口，在 `main` 槽位的同一键（`im-bots`）下注册页面，在 `shell.overlay` 中注册一个结果提示，并在 `plugins.bundle.config` 的 `@deepseek-ai/dsh-experimental-im-bundle` 键下，于该 Bundle 的详情页注册一个摘要：显示机器人数量，以及通过 `ctx.layout.selectPanel` 打开机器人页面的按钮。
+在 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 和 IM host 之后挂载本插件。其浏览器端在 `sidebar.panellist` 中注册机器人入口，在 `main` 槽位的同一键（`im-bots`）下注册页面，在 `shell.overlay` 中注册一个结果提示，并在 `plugins.bundle.config` 的 `@deepseek-ai/dsh-im-bundle` 键下，于该 Bundle 的详情页注册一个摘要：显示机器人数量，以及通过 `ctx.layout.selectPanel` 打开机器人页面的按钮。
 
 ```yaml
 - id: im-connector-ui

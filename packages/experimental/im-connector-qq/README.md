@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Run QQ official bots through [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.md). The plugin registers the `qq` platform: each bot runs one [`@deepseek-ai/cordis-plugin-im-adapter-qq`](../../../vendor/plugin-im-adapter-qq/src/index.ts) instance with the bot's own application. A human binds a bot by scanning a QR code with mobile QQ, and a readiness check reports whether the platform accepts the bot's credentials.
+Run QQ official bots through [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.md). The plugin registers the `qq` platform: each bot runs one [`@deepseek-ai/cordis-plugin-im-adapter-qq`](../../../vendor/im/adapter-qq/src/index.ts) instance with the bot's own application. A human binds a bot by scanning a QR code with mobile QQ, and a readiness check reports whether the platform accepts the bot's credentials.
 
 ## Table of Contents
 
@@ -84,7 +84,7 @@ Binding generates a random 32-byte key for each task and sends it with `POST htt
 ## Further Exploration
 
 - [IM connector](../im-connector/README.md) — bot records, provisioning and readiness through `ctx.imConnector`.
-- [QQ adapter](../../../vendor/plugin-im-adapter-qq/src/index.ts) — what a running bot does on the platform.
+- [QQ adapter](../../../vendor/im/adapter-qq/src/index.ts) — what a running bot does on the platform.
 - [IM subsystem](../../../docs/subsystems/im.md) — the IM host and its admission rules.
 
 -----

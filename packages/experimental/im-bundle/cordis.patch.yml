@@ -32,14 +32,11 @@
 
     # Durable intake, the `im/message` waterfall, hosted sessions and outbound
     # publication; the IM tools (`im_read`, `im_send`, …) are mounted globally.
-    # A connector bot provides its own admission rule and dispatcher session, so
-    # `sources` stays empty unless an operator patch adds static rules.
+    # Each connector bot provides its own admission rule and dispatcher session.
     - id: im
       name: '@deepseek-ai/dsh-im'
       isolate:
         http: im
-      config:
-        sources: []
 
     # `/stop`, `/clear`, `/new`, `/status`, `/help` and passthrough commands
     # (`/compact`). First in the waterfall, so a command never reaches a

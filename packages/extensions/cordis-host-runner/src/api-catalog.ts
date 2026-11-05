@@ -2517,7 +2517,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'readonly sources: ImSourceRegistry',
-        description: '`ctx.im.sources`: the configured admission rules and the ones plugins provide.',
+        description: '`ctx.im.sources`: the admission rules plugins provide.',
         parameters: [],
       },
       {
@@ -9370,7 +9370,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImSourceRegistry',
-    declaration: 'export class ImSourceRegistry implements ImSources {\n    constructor(private readonly config: ImConfig, private readonly host: ImSourceRegistryHost);\n    start(now: number): void;\n    waiting(now: number): boolean;\n    provide(source: ImSourceInput): () => void;\n    get(id: string): ImSourceConfig | undefined;\n    list(): ImSourceConfig[];\n}',
+    declaration: 'export class ImSourceRegistry implements ImSources {\n    constructor(private readonly config: Pick<ImConfig, \'sourceWaitMs\'>, private readonly host: ImSourceRegistryHost);\n    start(now: number): void;\n    waiting(now: number): boolean;\n    provide(input: ImSourceInput): () => void;\n    get(id: string): ImSourceConfig | undefined;\n    list(): ImSourceConfig[];\n}',
   },
   {
     name: 'ImSourceRegistryHost',

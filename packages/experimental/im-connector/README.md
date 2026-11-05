@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Run any number of IM bots, of one platform or several, without a profile row or an environment variable per bot. A platform plugin registers how a bot of its platform runs. The connector (`ctx.imConnector`) stores each bot with its secret in the credential store, runs every enabled bot as one adapter instance under the platform plugin, and provides the bot's admission rule to [`@deepseek-ai/dsh-experimental-im`](../im/README.md). A platform that no bot uses runs nothing.
+Run any number of IM bots, of one platform or several, without a profile row or an environment variable per bot. A platform plugin registers how a bot of its platform runs. The connector (`ctx.imConnector`) stores each bot with its secret in the credential store, runs every enabled bot as one adapter instance under the platform plugin, and provides the bot's admission rule to [`@deepseek-ai/dsh-im`](../im/README.md). A platform that no bot uses runs nothing.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Run any number of IM bots, of one platform or several, without a profile row or 
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount `@deepseek-ai/dsh-experimental-im-connector` after `@deepseek-ai/dsh-experimental-im`, together with a credential store and the plugins of the platforms to offer. The connector has no configuration.
+Mount `@deepseek-ai/dsh-experimental-im-connector` after `@deepseek-ai/dsh-im`, together with a credential store and the plugins of the platforms to offer. The connector has no configuration.
 
 ```yaml
 - id: im-connector

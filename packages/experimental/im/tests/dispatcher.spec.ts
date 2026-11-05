@@ -9,20 +9,19 @@ import type { InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import {
-  ImChatKey, ImMessageKey, ImSourceId, type ImConfig, type ImMessageEvent, type ImOutcome,
+  ImChatKey, ImMessageKey, ImSourceId, type ImMessageEvent, type ImOutcome, type ImSourceDispatchInput, type ImSourceInput,
 } from '../src/api.ts'
-import { Config, DEFAULT_DISPATCHER_PROMPT } from '../src/config.ts'
+import { Config, DEFAULT_DISPATCHER_PROMPT, SourceConfig } from '../src/config.ts'
 import { chatHeader, DISPATCHER_OWNER, ImDispatcher, sourceDispatcherKey } from '../src/dispatcher.ts'
 import { ImError } from '../src/error.ts'
 import { ImService } from '../src/index.ts'
-import { ImSourceRegistry } from '../src/sources.ts'
 import { boot, cleanRoots, COMPOSITION, insertions, type SessionsHarness } from './support/sessions-harness.ts'
 
 const GROUP = ImChatKey('fake:bot', 'chat')
 const DIRECT = ImChatKey('fake:bot', 'dm')
-const SOURCES: ImConfig['sources'] = [
-  { id: 'team', bot: 'fake:bot', chats: ['chat'], writable: true, store: 'all' },
-  { id: 'readers', bot: 'fake:bot', writable: false, store: 'all' },
+const SOURCES: ImSourceInput[] = [
+  { id: 'team', bot: 'fake:bot', chats: ['chat'], writable: true },
+  { id: 'readers', bot: 'fake:bot', writable: false },
 ]
 const DISPATCHER = {
   agentPreset: COMPOSITION.agentPreset, provider: COMPOSITION.provider, model: COMPOSITION.model, cwd: COMPOSITION.cwd,
@@ -36,14 +35,15 @@ interface Harness {
 
 const booted: Harness[] = []
 
-/** Boot the real IM service over the sessions harness with the given sources. */
-async function mount(sources: NonNullable<Parameters<typeof Config>[0]>['sources'] = SOURCES): Promise<Harness> {
-  const base = await boot({ withoutStart: true, config: { sources: SOURCES, retryIntervalMs: 60_000 } })
+/** Boot the real IM service over the sessions harness and provide the given sources. */
+async function mount(sources: readonly ImSourceInput[] = SOURCES): Promise<Harness> {
+  const base = await boot({ withoutStart: true, config: { retryIntervalMs: 60_000 } })
   const ctx = base.ctx
   await ctx.plugin(Satori)
   await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, Config({ sources, retryIntervalMs: 60_000 }))
+  await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000 }))
+  for (const source of sources) ctx.im.sources.provide(source)
   const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
   const harness: Harness = { base, service: ctx.im, bot }
   booted.push(harness)
@@ -84,15 +84,15 @@ afterAll(cleanRoots)
 
 describe('source dispatcher configuration', () => {
   it('is absent by default and fills its defaults when configured', () => {
-    expect(Config({ sources: SOURCES }).sources[0]!.dispatch).toBeUndefined()
-    expect(Config({ sources: [{ ...SOURCES[0]!, dispatch: DISPATCHER }] }).sources[0]!.dispatch).toEqual({
+    expect(SourceConfig(SOURCES[0]).dispatch).toBeUndefined()
+    expect(SourceConfig({ ...SOURCES[0]!, dispatch: DISPATCHER }).dispatch).toEqual({
       ...DISPATCHER, output: 'none', delivery: 'steer', prompt: DEFAULT_DISPATCHER_PROMPT,
     })
   })
 
   it('refuses a dispatcher without a composition field or with a relative cwd', () => {
-    expect(() => Config({ sources: [{ ...SOURCES[0]!, dispatch: { agentPreset: 'im' } }] })).toThrow()
-    const source = Config({ sources: [{ ...SOURCES[0]!, dispatch: { ...DISPATCHER, cwd: 'relative/dir' } }] }).sources[0]!
+    expect(() => SourceConfig({ ...SOURCES[0]!, dispatch: { agentPreset: 'im' } })).toThrow()
+    const source = SourceConfig({ ...SOURCES[0]!, dispatch: { ...DISPATCHER, cwd: 'relative/dir' } })
     const sessions = { ensure: vi.fn(), get: vi.fn(), of: vi.fn(), deliveredTo: vi.fn() }
     expect(() => new ImDispatcher(sourceDispatcherKey(source.id), source.dispatch!, sessions)).toThrow(ImError)
   })
@@ -101,7 +101,7 @@ describe('source dispatcher configuration', () => {
 describe('source dispatchers', () => {
   const teamDispatch = { ...DISPATCHER, output: 'none', delivery: 'steer' as const, prompt: 'team guidance' }
   /** One source admitting both chats of the bot, with its own dispatcher. */
-  const ALL = (dispatch: Record<string, unknown> = DISPATCHER) => [{ id: 'all', bot: 'fake:bot', writable: true, dispatch }]
+  const ALL = (dispatch: ImSourceDispatchInput = DISPATCHER): ImSourceInput[] => [{ id: 'all', bot: 'fake:bot', writable: true, dispatch }]
 
   it('ignores an unhandled message when its source has no dispatcher', async () => {
     const { service, bot } = await mount()
@@ -253,11 +253,6 @@ describe('source dispatchers', () => {
     expect(() => service.sources.provide({ id: 'other', bot: 'fake:bot', dispatch: { ...DISPATCHER, cwd: 'relative' } }))
       .toThrow(/must be an absolute path/)
     expect(service.sources.list().map(source => source.id)).toEqual(['team', 'readers'])
-  })
-
-  it('refuses configured sources with duplicate ids', () => {
-    const host = { validate: vi.fn(), changed: vi.fn() }
-    expect(() => new ImSourceRegistry(Config({ sources: [SOURCES[0]!, SOURCES[0]!] }), host)).toThrow(ImError)
   })
 
   it('does not re-deliver an already admitted message into a newer generation after reset', async () => {

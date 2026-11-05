@@ -26,6 +26,7 @@ import CommandRuntime from '@deepseek-ai/dsh-commands'
 import ImService, { type ImMessageEvent } from '@deepseek-ai/dsh-im'
 import { ImChatKey, ImMessageKey, ImSourceId, type ImChat } from '@deepseek-ai/dsh-im/src/api.ts'
 import { Config as ImConfig } from '@deepseek-ai/dsh-im/src/config.ts'
+import { sourceDispatcherKey } from '@deepseek-ai/dsh-im/src/dispatcher.ts'
 import { sessionIdOf } from '@deepseek-ai/dsh-im/src/hosting.ts'
 import { imSessionsDomain } from '@deepseek-ai/dsh-im/src/sessions.ts'
 import { ImStore } from '@deepseek-ai/dsh-im/src/store.ts'
@@ -143,8 +144,8 @@ describe('IM bundle rows', () => {
     }
   })
 
-  it('admits nothing and dispatches nothing until an operator adds sources and the default dispatch', () => {
-    expect(rows().find(row => row.id === 'im')?.config).toEqual({ sources: [] })
+  it('leaves admission to the connector bots: the `im` row configures no rules', () => {
+    expect(rows().find(row => row.id === 'im')?.config).toBeUndefined()
   })
 
   it('gives every platform request a transport deadline and isolates im-http to the IM plane', () => {
@@ -331,7 +332,6 @@ describe('IM bundle Loader composition', () => {
     const model = new BundleModel()
     ctx.llm.registerAdapter(['mock'], model)
 
-    const sources = [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' as const }]
     const composition = { agentPreset: 'im', cwd: root, provider: 'mock', model: 'mock' }
     const cmdChatKey = ImChatKey('fake:bot', 'chat-cmd')
     const turnChatKey = ImChatKey('fake:bot', 'chat-turn')
@@ -340,7 +340,7 @@ describe('IM bundle Loader composition', () => {
     }
 
     // Seed a pending `/clear` message and a persisted delivery intent before the Loader composes the IM rows.
-    const seededStore = new ImStore(ctx, ImConfig({ sources }))
+    const seededStore = new ImStore(ctx, ImConfig({}))
     await seededStore.start()
     await seededStore.touchChat(cmdChat)
     await seededStore.put({
@@ -357,12 +357,13 @@ describe('IM bundle Loader composition', () => {
     }, 'pending')
     await seededStore.dispose()
 
-    const dispatcherGen0 = sessionIdOf('im:dispatcher', 0)
+    const dispatcherKey = sourceDispatcherKey('team')
+    const dispatcherGen0 = sessionIdOf(dispatcherKey, 0)
     const turnKey = `conv:${turnChatKey}`
     const turnSessionId = sessionIdOf(turnKey, 0)
     const sessionsDomain = await ctx.storageDomain.open(imSessionsDomain)
-    await sessionsDomain.table('sessions').put('im:dispatcher', {
-      key: 'im:dispatcher',
+    await sessionsDomain.table('sessions').put(dispatcherKey, {
+      key: dispatcherKey,
       owner: 'dispatcher',
       sessionId: dispatcherGen0,
       generation: 0,
@@ -405,6 +406,8 @@ describe('IM bundle Loader composition', () => {
         inject: ['satori'],
         apply: async (child: Context) => {
           imReadyAtAdapterConnect = child.get('im') !== undefined
+          // Like a connector bot, the fixture provides its admission rule with its dispatcher before it connects.
+          child.effect(() => child.im.sources.provide({ id: 'team', bot: 'fake:bot', writable: true, dispatch: composition }))
           await child.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'cli_fake' })
           const connectedBot = child.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
           await connectedBot.receive(connectedBot.session({
@@ -445,18 +448,13 @@ describe('IM bundle Loader composition', () => {
     const list = patches()
     // A platform adapter in the IM plane, gated on the IM host like a bot the connector starts.
     list[0]!.insert = [...list[0]!.insert ?? [], { id: 'im-feishu', name: 'fixture:fake-adapter', inject: ['im'], isolate: { http: 'im' } }]
-    for (const row of list.flatMap(patch => (patch.insert ?? []) as Row[])) {
-      if (row.id === 'im') {
-        row.config = { sources, defaultDispatch: composition }
-      }
-    }
     await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href, patches: list } })
     await ctx.loader.await()
 
-    // `/clear` reached `session-commands` (advancing `im:dispatcher` to generation 1 without invoking the model), and
+    // `/clear` reached `session-commands` (advancing the bot's dispatcher session to generation 1 without invoking the model), and
     // the persisted turn recovered only after the IM tools (`im_send`, `im_read_file`) were registered.
     await vi.waitFor(() => {
-      expect(ctx.im.sessions.get('im:dispatcher')?.generation).toBe(1)
+      expect(ctx.im.sessions.get(dispatcherKey)?.generation).toBe(1)
       expect(model.requests).toHaveLength(1)
     })
     const agent = await ctx.im.sessions.agent(turnSessionId)

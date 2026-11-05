@@ -29,7 +29,7 @@ export const inject = ['remote', 'slots', 'locale']
 export const PAGE_INJECT = ['remote.imConnector', 'remote.agentPresets', 'remote.session', 'slots', 'locale', 'layout']
 
 /** Package name of the IM bundle whose Plugins page shows the summary. */
-export const IM_BUNDLE = '@deepseek-ai/dsh-experimental-im-bundle'
+export const IM_BUNDLE = '@deepseek-ai/dsh-im-bundle'
 
 /** Identity shared by the sidebar entry and its `main` page. */
 export const PANEL_ID = 'im-bots' as MainPanelId

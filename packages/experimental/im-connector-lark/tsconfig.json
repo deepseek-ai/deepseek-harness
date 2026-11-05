@@ -15,7 +15,7 @@
       "path": "../../../vendor/http"
     },
     {
-      "path": "../../../vendor/plugin-im-adapter-lark"
+      "path": "../../../vendor/im/adapter-lark"
     },
     {
       "path": "../../../vendor/schemastery"

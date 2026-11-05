@@ -24,8 +24,8 @@ export type ImChatKey = Branded<'ImChatKey'>
 export type ImMessageKey = Branded<'ImMessageKey'>
 
 /**
- * Brand a configured source id, so an operator-configured `sources[].id` becomes the value `ImChat.source` carries.
- * @param value - the configured source id.
+ * Brand a source id, so the `id` of a provided admission rule becomes the value `ImChat.source` carries.
+ * @param value - the source id.
  * @returns the same text, branded as an {@link ImSourceId}.
  */
 export function ImSourceId(value: string): ImSourceId { return brandString<ImSourceId>(value) }
@@ -125,8 +125,8 @@ export interface ImMessageEvent {
    * Send into the chat quoting this message (and in its thread, if any); its adapter referrer rides on the target.
    * `quote` is attached only while this message remains stored in `im_messages`: if `maxRecords` or `retentionMs`
    * removed it, the reply still publishes into the same chat (and thread) without a quote instead of failing.
-   * The publication carries no session, so the chat's admission is its only gate (`sources[].writable` governs the
-   * publications a session claims).
+   * The publication carries no session, so the chat's admission is its only gate (the source's `writable` governs
+   * the publications a session claims).
    */
   reply(content: Fragment, options?: ImSendOptions): Promise<ImSendResult>
   /** Send into the same chat without quote, under the same gates as {@link reply}. */
@@ -350,7 +350,7 @@ export type ImSourceDispatchInput =
 
 /**
  * An admission rule as a plugin provides it (`ctx.im.sources.provide`): {@link ImSourceConfig} whose fields with a
- * schema default may be omitted; the host resolves it with the same schema as a configured `sources` entry.
+ * schema default may be omitted; the host resolves it with the schema `SourceConfig`.
  */
 export type ImSourceInput =
   & Pick<ImSourceConfig, 'id' | 'bot' | 'chats' | 'users'>
@@ -358,15 +358,15 @@ export type ImSourceInput =
   & { dispatch?: ImSourceDispatchInput | undefined }
 
 /**
- * The admission rules of the host (`ctx.im.sources`): the configured `sources` in configuration order, followed by
- * the rules plugins provide at run time, in the order they were provided. The first matching rule admits a chat.
+ * The admission rules of the host (`ctx.im.sources`): the rules plugins provide at run time, in the order they were
+ * provided. The first matching rule admits a chat; a chat no rule matches is neither stored nor emitted.
  */
 export interface ImSources {
   /**
-   * Add one admission rule until the returned function withdraws it. A rule's id is unique among configured and
-   * provided rules. Withdrawing it stops admitting its chats; messages it already admitted that are still pending stay
+   * Add one admission rule until the returned function withdraws it. A rule's id is unique among the provided
+   * rules. Withdrawing it stops admitting its chats; messages it already admitted that are still pending stay
    * pending until a rule with the same id is provided again or the start-up wait (`sourceWaitMs`) has passed.
-   * @param source - the rule; omitted fields take the schema defaults of a configured source.
+   * @param source - the rule; omitted fields take the schema defaults of `SourceConfig`.
    * @returns the function that withdraws the rule; calling it again does nothing.
    * @throws ImError `configuration` for an empty id or bot, a duplicate id, or a dispatcher with a relative `cwd`.
    */
@@ -379,18 +379,17 @@ export interface ImSources {
   get(id: string): ImSourceConfig | undefined
   /**
    * Every rule in admission order.
-   * @returns configured rules first, then provided rules.
+   * @returns the provided rules, in the order they were provided.
    */
   list(): ImSourceConfig[]
 }
 
 /**
- * Deployment configuration of the IM host: the admission rules plus the limits the store, the send pipeline and the
- * `im_*` tools enforce. The schemastery value with the field defaults lives in `config.ts`.
+ * Deployment configuration of the IM host: the limits the store, the send pipeline and the `im_*` tools enforce.
+ * Admission rules are not configured here; plugins provide them through `ctx.im.sources.provide`. The schemastery
+ * value with the field defaults lives in `config.ts`.
  */
 export interface ImConfig {
-  /** Ordered admission rules; the first match admits. Chats matched by no source are neither stored nor emitted. */
-  sources: ImSourceConfig[]
   /** Minimum age before settled records may expire, ms. */
   retentionMs: number
   /** Maximum retained message records per chat. */
@@ -726,7 +725,7 @@ export interface ImApi {
 /** Read-only snapshot of the deployment: mounted bots, admission rules, sessions and the work still pending. */
 export interface ImStatus {
   bots: { id: string; platform: string; sid: string; status: number }[]
-  /** Configured and provided rules, in admission order. */
+  /** The provided rules, in admission order. */
   sources: ImSourceConfig[]
   sessions: ImSessionRecord[]
   pendingDeliveries: number

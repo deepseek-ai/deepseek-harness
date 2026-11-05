@@ -8,7 +8,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Http } from '@deepseek-ai/cordis-plugin-http'
 import { Satori } from '@deepseek-ai/cordis-plugin-im-core'
 import QQBot, { type QQConfig } from '@deepseek-ai/cordis-plugin-im-adapter-qq'
-import { Config, ImService } from '@deepseek-ai/dsh-experimental-im'
+import { ImService } from '@deepseek-ai/dsh-im'
+import { Config } from '@deepseek-ai/dsh-im/src/config.ts'
 import { ImConnector, type ImBot, type ImBotAccess } from '@deepseek-ai/dsh-experimental-im-connector'
 import type { AuthorizationNotice } from '@deepseek-ai/dsh-authorization/types'
 import { MemoryCredentials } from '../../../credentials/credentials/tests/memory.ts'
@@ -42,13 +43,13 @@ function fakeHttp(answer: (request: Request) => unknown): { http: Http; requests
 const contexts: Context[] = []
 
 async function mount(answer: (request: Request) => unknown) {
-  const base = await boot({ withoutStart: true, config: { sources: [] } })
+  const base = await boot({ withoutStart: true, config: {} })
   const ctx = base.ctx
   contexts.push(ctx)
   await ctx.plugin(Satori)
   await ctx.plugin(MemoryCredentials)
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, Config({ sources: [], retryIntervalMs: 60_000 }))
+  await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000 }))
   await ctx.plugin(ImConnector)
   const fake = fakeHttp(answer)
   ctx.provide('http', fake.http as never)

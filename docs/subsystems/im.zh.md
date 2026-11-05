@@ -2,7 +2,7 @@
 
 [English](im.md) | 中文
 
-IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链派发给已挂载的插件。已挂载的插件可以先处理消息：[`session-commands`](../../packages/experimental/im-session-commands/README.zh.md) 在其他监听器之前响应斜杠命令。没有任何插件接手且提及了机器人的消息，会交给其接纳规则的分派会话（`sources[].dispatch`）处理；规则未配置分派会话时忽略。插件可在运行时通过 `ctx.im.sources.provide` 添加接纳规则；[`im-connector`](../../packages/experimental/im-connector/README.zh.md) 以此为其在运行时创建的机器人提供规则。宿主负责管理会话记录、消息存储、带持久化回执的消息发送，以及供输出渲染器使用的轮次活动状态。宿主配置见[服务 README](../../packages/experimental/im/README.zh.md)，部署方式见 [profile README](../../packages/experimental/im-bundle/README.zh.md)。
+IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链派发给已挂载的插件。已挂载的插件可以先处理消息：[`session-commands`](../../packages/experimental/im-session-commands/README.zh.md) 在其他监听器之前响应斜杠命令。没有任何插件接手且提及了机器人的消息，会交给其接纳规则的分派会话（`dispatch`）处理；规则未配置分派会话时忽略。所有接纳规则都由插件在运行时通过 `ctx.im.sources.provide` 提供；[`im-connector`](../../packages/experimental/im-connector/README.zh.md) 以此为其在运行时创建的机器人提供规则。宿主负责管理会话记录、消息存储、带持久化回执的消息发送，以及供输出渲染器使用的轮次活动状态。宿主配置见[服务 README](../../packages/experimental/im/README.zh.md)，部署方式见 [profile README](../../packages/experimental/im-bundle/README.zh.md)。
 
 ## 引用与结果
 
@@ -34,7 +34,7 @@ IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链
 | `ImHistory` | 按聊天内 `seq` 读取历史的接口：`after`、`before`、`get` 与 `latest` |
 | `ImFormatOptions` | 消息格式化选项：`xml` 或 `line` 格式、是否附带媒体图片块、可选头部文本与取消信号 |
 | `ImApi` | `ctx.im` 服务接口：`sessions`、`history`、`outputs`、`send`、`stream`、`readMessage`、`format`、`bot`、`chat` 与 `status` |
-| `ImStatus` | 诊断状态快照：已挂载机器人、已配置来源规则、托管会话、待完成投递数、待派发消息数以及最近的处理结果 |
+| `ImStatus` | 诊断状态快照：已挂载机器人、插件提供的来源规则、托管会话、待完成投递数、待派发消息数以及最近的处理结果 |
 | `ImSegment` | 单轮活动中的一个片段：累积的助手文本、累积的思考内容，或带有限长度参数与结果预览及状态的工具调用 |
 | `ImActivity` | 托管会话单轮活动的快照：会话记录、轮次号、运行状态、当前所有片段、触发消息、错误信息与时间戳 |
 | `ImActivityChange` | 活动更新类型：`start`、`delta`、`tool` 或 `end` |

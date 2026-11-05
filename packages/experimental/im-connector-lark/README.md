@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Run Feishu and Lark bots through [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.md). The plugin registers the `lark` platform: each bot runs one [`@deepseek-ai/cordis-plugin-im-adapter-lark`](../../../vendor/plugin-im-adapter-lark/README.md) instance with the bot's own application. A human creates the application by scanning a QR code with the Feishu or Lark app, and a readiness check reports what the application still lacks before its bot can receive messages.
+Run Feishu and Lark bots through [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.md). The plugin registers the `lark` platform: each bot runs one [`@deepseek-ai/cordis-plugin-im-adapter-lark`](../../../vendor/im/adapter-lark/README.md) instance with the bot's own application. A human creates the application by scanning a QR code with the Feishu or Lark app, and a readiness check reports what the application still lacks before its bot can receive messages.
 
 ## Table of Contents
 
@@ -97,7 +97,7 @@ The readiness check obtains a tenant access token with the adapter's token reade
 ## Further Exploration
 
 - [IM connector](../im-connector/README.md) — bot records, provisioning and readiness through `ctx.imConnector`.
-- [Lark adapter](../../../vendor/plugin-im-adapter-lark/README.md) — what a running bot does on the platform.
+- [Lark adapter](../../../vendor/im/adapter-lark/README.md) — what a running bot does on the platform.
 - [IM subsystem](../../../docs/subsystems/im.md) — the IM host and its admission rules.
 
 -----

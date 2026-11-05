@@ -7,7 +7,10 @@ import type { Context, Fiber } from '@deepseek-ai/cordis'
 import { Satori, h } from '@deepseek-ai/cordis-plugin-im-core'
 import type { InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
-import { Config, ImMessageKey, ImService, sourceDispatcherKey } from '@deepseek-ai/dsh-experimental-im'
+import { ImService } from '@deepseek-ai/dsh-im'
+import { ImMessageKey } from '@deepseek-ai/dsh-im/src/api.ts'
+import { Config } from '@deepseek-ai/dsh-im/src/config.ts'
+import { sourceDispatcherKey } from '@deepseek-ai/dsh-im/src/dispatcher.ts'
 import z from '@deepseek-ai/schemastery'
 import { MemoryCredentials } from '../../../credentials/credentials/tests/memory.ts'
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
@@ -53,12 +56,12 @@ interface Harness {
 const booted: Harness[] = []
 
 async function mount(pool?: MemoryMediaPool): Promise<Harness> {
-  const base = await boot({ withoutStart: true, ...pool === undefined ? {} : { pool }, config: { sources: [] } })
+  const base = await boot({ withoutStart: true, ...pool === undefined ? {} : { pool } })
   const ctx = base.ctx
   await ctx.plugin(Satori)
   await ctx.plugin(MemoryCredentials)
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, Config({ sources: [], retryIntervalMs: 60_000 }))
+  await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000 }))
   const fiber = await ctx.plugin(ImConnector)
   const harness: Harness = {
     base, ctx, connector: ctx.imConnector, fiber,

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-运行任意数量、属于一个或多个平台的 IM 机器人，无需为每个机器人编写 profile 条目或环境变量。平台插件注册其平台机器人的运行方式。接入服务（`ctx.imConnector`）把每个机器人及其密钥保存到凭据存储中，在平台插件下把每个已启用的机器人作为一个适配器实例运行，并向 [`@deepseek-ai/dsh-experimental-im`](../im/README.zh.md) 提供该机器人的接纳规则。没有机器人使用的平台不运行任何内容。
+运行任意数量、属于一个或多个平台的 IM 机器人，无需为每个机器人编写 profile 条目或环境变量。平台插件注册其平台机器人的运行方式。接入服务（`ctx.imConnector`）把每个机器人及其密钥保存到凭据存储中，在平台插件下把每个已启用的机器人作为一个适配器实例运行，并向 [`@deepseek-ai/dsh-im`](../im/README.zh.md) 提供该机器人的接纳规则。没有机器人使用的平台不运行任何内容。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用方式
 
-在 `@deepseek-ai/dsh-experimental-im` 之后挂载 `@deepseek-ai/dsh-experimental-im-connector`，同时挂载凭据存储以及要提供的平台插件。接入服务没有配置项。
+在 `@deepseek-ai/dsh-im` 之后挂载 `@deepseek-ai/dsh-experimental-im-connector`，同时挂载凭据存储以及要提供的平台插件。接入服务没有配置项。
 
 ```yaml
 - id: im-connector

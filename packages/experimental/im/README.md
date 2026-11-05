@@ -25,7 +25,7 @@ Admit IM chats by rule, store every admitted message with a per-chat sequence nu
 <a id="use-this-package"></a>
 ## Use this package
 
-The [IM bundle](../im-bundle/README.md) adds `@deepseek-ai/dsh-im`, the Feishu/Lark adapter, and [`session-commands`](../im-session-commands/README.md) to an existing profile, whose base layer supplies persistence, agent presets, and compaction; the operator's patch configures `defaultDispatch`. In a custom composition, mount `@deepseek-ai/dsh-im` with explicit `sources` and either mount a plugin that listens on `im/message` or configure `defaultDispatch`; without one of those, admitted messages are stored and marked `ignored` without reaching any agent.
+The [IM bundle](../im-bundle/README.md) adds `@deepseek-ai/dsh-im`, [`session-commands`](../im-session-commands/README.md) and the [IM connector](../im-connector/README.md) with its Feishu/Lark and QQ platforms to an existing profile, whose base layer supplies persistence, agent presets, and compaction; each connector bot provides its own admission rule and dispatcher session. In a custom composition, mount `@deepseek-ai/dsh-im` together with a plugin that provides admission rules through `ctx.im.sources.provide`, and either mount a plugin that listens on `im/message` or give the rules a dispatcher (`dispatch`); without one of those, admitted messages are stored and marked `ignored` without reaching any agent.
 
 ### Responsibilities across packages
 
@@ -33,7 +33,7 @@ The [IM bundle](../im-bundle/README.md) adds `@deepseek-ai/dsh-im`, the Feishu/L
 
 | Responsibility | Owner |
 |---|---|
-| Message admission, `im_messages` store, `im/message` waterfall, default dispatcher | `@deepseek-ai/dsh-im` |
+| Message admission (`ctx.im.sources`), `im_messages` store, `im/message` waterfall, dispatchers | `@deepseek-ai/dsh-im` |
 | Hosted sessions (`im_sessions`), outbound publication (`im_receipts`), formatting, history | `@deepseek-ai/dsh-im` |
 | Turn activity tracking (`im/activity`) and output renderer registry (`ctx.im.outputs`) | `@deepseek-ai/dsh-im` |
 | `im_read`, `im_history`, `im_members`, `im_read_image`, `im_read_file`, `im_send`, `im_reply`, `im_send_file` | `@deepseek-ai/dsh-im` (when `tools` and `systemPrompt` are present) |
@@ -42,29 +42,35 @@ The [IM bundle](../im-bundle/README.md) adds `@deepseek-ai/dsh-im`, the Feishu/L
 
 ### Sources and admission
 
-Each entry in `sources` is an ordered admission rule. A rule specifies a unique `id`, a `bot` (`lark:cli_xxx`, `qq:102106848`, or `*`), optional `chats` and `users` allowlists, whether hosted sessions may publish into those chats (`writable`), and whether to store all messages or only messages that address the bot (`store`). The first matching rule admits the message, and its `id` is recorded as the `source` of the chat and message.
+Admission rules are provided by plugins at run time; the host configuration has none. A rule specifies a unique `id`, a `bot` (`lark:cli_xxx`, `qq:102106848`, or `*`), optional `chats` and `users` allowlists, whether hosted sessions may publish into those chats (`writable`), and whether to store all messages or only messages that address the bot (`store`). The first matching rule admits the message, and its `id` is recorded as the `source` of the chat and message.
 
-Plugins add rules at run time with `ctx.im.sources.provide(source)`, which resolves the rule with the same schema and defaults as a `sources` entry and returns the function that withdraws it; register it as an effect (`ctx.effect(() => ctx.im.sources.provide(…))`) so the rule leaves with the plugin. Provided rules follow the configured ones in admission order, and every id is unique across both. `ctx.im.sources.list()` and `get(id)` read the effective rules.
+A plugin adds a rule with `ctx.im.sources.provide(source)`, which resolves the rule with the defaults below and returns the function that withdraws it; register it as an effect (`ctx.effect(() => ctx.im.sources.provide(…))`) so the rule leaves with the plugin. Rules apply in the order they were provided, and every id is unique. `ctx.im.sources.list()` and `get(id)` read the current rules.
+
+| Rule field | Default | Meaning |
+|---|---|---|
+| `id` | required | Unique rule id; stored on `ImChat.source` and `ImMessageEvent.source` |
+| `bot` | required | Bot id, or `*` to match any mounted bot |
+| `chats` | any chat | Allowed platform chat ids |
+| `users` | any sender | Allowed sender user ids |
+| `writable` | `false` | Whether hosted sessions may publish into chats admitted by this rule |
+| `store` | `'all'` | `'all'` stores every message; `'addressed'` stores only messages that address the bot |
+| `dispatch` | absent | Optional [dispatcher session](#dispatcher-sessions) of this rule's messages: `agentPreset`, `provider`, `model`, and absolute `cwd` (required), plus `output` (`'none'`), `delivery` (`'steer'`), `restrict` (no tool restriction), and the guidance text `prompt` |
+
+The host configuration holds only limits:
 
 | Field | Default | Meaning |
 |---|---|---|
-| `sources[].id` | required | Unique rule id; stored on `ImChat.source` and `ImMessageEvent.source` |
-| `sources[].bot` | required | Bot id, or `*` to match any mounted bot |
-| `sources[].chats` | any chat | Allowed platform chat ids |
-| `sources[].users` | any sender | Allowed sender user ids |
-| `sources[].writable` | `false` | Whether hosted sessions may publish into chats admitted by this rule |
-| `sources[].store` | `'all'` | `'all'` stores every message; `'addressed'` stores only messages that address the bot |
 | `retentionMs` | 30 days | Minimum age before settled messages, event digests, delivery records, and reset receipts expire |
 | `maxRecords` | `10000` | Maximum retained message records per chat and maximum retained send receipts |
 | `maxInputBytes` | 256 KiB | Maximum UTF-8 byte size of one stored inbound message or delivery record |
 | `retryIntervalMs` | 5 s | Interval for re-dispatching pending messages, retrying pending deliveries, and sweeping expired records |
+| `sourceWaitMs` | 60 s | How long after start a pending message of an unregistered rule waits for a plugin to provide it |
 | `compositionWarnMs` | 30 s | Warning threshold while intake dispatch and session recovery wait for Loader composition to settle |
 | `platformTimeoutMs` | 30 s | Deadline of one platform request: the re-read of a card or a merged forward, and the text of a quoted reply |
 | `media.download` / `media.maxBytes` / `media.maxItems` / `media.timeoutMs` | `true` / 10 MiB / 9 / 30 s | Whether to download inbound images and files into attachments, the per-item and per-message limits, and the deadline of one inbound fetch |
 | `media.source.file` / `media.source.internal` | `false` / `false` | Whether a received message may make this host fetch a `file:` source, and an `http(s)` source whose host is, or resolves to, a loopback, private, link-local or multicast address |
 | `send.maxMediaBytes` / `send.operationTimeoutMs` | 10 MiB / 30 s | Size limit of the bytes inlined for a file of another execution world, and the per-send timeout |
 | `tools.readOnly` / `tools.maxReadBytes` / `tools.maxHistoryItems` / `tools.maxMembers` / `tools.maxMemberPages` / `tools.fileDir` | `false` / 64 KiB / 50 / 200 / 10 / `.dsh/im` | Whether to register only read tools, maximum tool output bytes, maximum `im_history` page size, maximum members and platform pages one `im_members` call reads, and the session-relative directory `im_read_file` stages a downloaded file in |
-| `defaultDispatch` | absent | Optional [default dispatcher](#the-default-dispatcher): `agentPreset`, `provider`, `model`, and absolute `cwd` (required), plus `output` (`'none'`), `delivery` (`'steer'`), `restrict` (no tool restriction), and `prompt` (`im:dispatcher` at order 81) |
 
 Messages from chats that match no rule are neither stored nor emitted. See the generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-im) for the complete schema.
 
@@ -74,11 +80,11 @@ Inbound intake (`satori/receive`) resolves only after both the message record an
 
 A message whose event carries less than a reader needs is re-read once at intake. A card arrives as the projection the platform is willing to describe, and a merged forward arrives as its container alone; for both, the stored content is what the platform read returns — the card JSON, and the container together with its entries. A read that would push the message past `maxInputBytes` is not used: a message over that bound is refused whole, so the reference the event carried is stored instead.
 
-The dispatch loop runs the `im/message` waterfall for each pending message: different chats dispatch concurrently, while messages within the same chat dispatch sequentially in `seq` order. When the waterfall finishes, the store records `handled` (with the plugin name and optional session ids) or `ignored`. If a listener throws, the message remains `pending` and is retried on the next `retryIntervalMs` tick or after a restart. Listeners must therefore be idempotent: session deliveries deduplicate by delivery `id`, session resets deduplicate by `operationId`, and outbound sends deduplicate by `operationId`. Retention sweeps delete only expired settled records; pending messages and pending receipts never expire automatically. `ctx.im.status()` returns a diagnostic snapshot of mounted bots, sources, sessions, pending counts, and recent outcomes.
+The dispatch loop runs the `im/message` waterfall for each pending message: different chats dispatch concurrently, while messages within the same chat dispatch sequentially in `seq` order. When the waterfall finishes, the store records `handled` (with the plugin name and optional session ids) or `ignored`. If a listener throws, the message remains `pending` and is retried on the next `retryIntervalMs` tick or after a restart. A pending message whose rule is not registered stays `pending` for `sourceWaitMs` after start, because plugins that provide rules start after the host, and then settles as `ignored` with reason `source <id> removed`; providing the rule dispatches it. Listeners must therefore be idempotent: session deliveries deduplicate by delivery `id`, session resets deduplicate by `operationId`, and outbound sends deduplicate by `operationId`. Retention sweeps delete only expired settled records; pending messages and pending receipts never expire automatically. `ctx.im.status()` returns a diagnostic snapshot of mounted bots, sources, sessions, pending counts, and recent outcomes.
 
 ### Hosted sessions
 
-`ctx.im.sessions` manages one active session per owner-defined key (such as `conversation:<chatKey>`, `im:dispatcher`, `task:<id>`, or `oneshot:<messageKey>`). Each `ImSessionRecord` stores the agent composition (`agentPreset`, `cwd`, `provider`, `model`, optional `restrict`), chat `bindings`, `output` renderer id, optional `parent` session id, `ephemeral` flag, and owner `meta`. The `sessionId` is derived deterministically from `key` and `generation`: calling `reset` cancels and disposes the active agent, increments `generation`, and issues a new `sessionId`.
+`ctx.im.sessions` manages one active session per owner-defined key (such as `conversation:<chatKey>`, `im:dispatcher:<source id>`, `task:<id>`, or `oneshot:<messageKey>`). Each `ImSessionRecord` stores the agent composition (`agentPreset`, `cwd`, `provider`, `model`, optional `restrict`), chat `bindings`, `output` renderer id, optional `parent` session id, `ephemeral` flag, and owner `meta`. The `sessionId` is derived deterministically from `key` and `generation`: calling `reset` cancels and disposes the active agent, increments `generation`, and issues a new `sessionId`.
 
 | Method | Behavior |
 |---|---|
@@ -131,7 +137,7 @@ The `tool:im` system prompt section (order 80) lists the session's readable and 
 
 ### Dispatcher sessions
 
-When `defaultDispatch` is configured on `@deepseek-ai/dsh-im`, any addressed message that no earlier `im/message` listener handled is delivered to a single shared session (`key: 'im:dispatcher'`, `owner: 'dispatcher'`). Own messages and unaddressed group messages are still ignored. As the dispatcher receives messages from different chats, it adds each chat to its session bindings (with `writable` matching the admitting source and the first chat marked `home`). Each delivered message is prefixed with `<im-chat key="…" source="…" type="…" />` so the model can identify the source chat and reply using `im_reply` or `im_send` with that `chat` key.
+A rule with `dispatch` delivers every addressed message that no earlier `im/message` listener handled to its own session (`key: 'im:dispatcher:<source id>'`, `owner: 'dispatcher'`), composed from that field; the messages of a rule without one are ignored. Own messages and unaddressed group messages are always ignored. As the dispatcher receives messages from different chats, it adds each chat to its session bindings (with `writable` matching the admitting source and the first chat marked `home`). Each delivered message is prefixed with `<im-chat key="…" source="…" type="…" />` so the model can identify the source chat and reply using `im_reply` or `im_send` with that `chat` key.
 
 The dispatcher sessions also receive the `im:dispatcher` system prompt section (order 81), which renders the guidance of the dispatcher whose session the agent runs and is empty for all other agents.
 
@@ -155,8 +161,8 @@ Below `@deepseek-ai/dsh-im`, `@deepseek-ai/cordis-plugin-im-core` and `@deepseek
 |---|---|
 | [`api.ts`](src/api.ts) | Public types: identities, `ImChat`/`ImMessage`, `im/*` events, configuration, `ImSessions`, `ImApi`, activity, and renderer interfaces |
 | [`intake.ts`](src/intake.ts) | Event deduplication, source admission, durable message storage before ACK, and per-chat serialized waterfall dispatch |
-| [`sources.ts`](src/sources.ts) | Configured and provided admission rules (`ctx.im.sources`) and the start-up wait for rules not provided yet |
-| [`dispatcher.ts`](src/dispatcher.ts) | Default and per-source dispatcher sessions (`im:dispatcher`, `im:dispatcher:<source id>`), cumulative chat bindings, `<im-chat>` header formatting, and prompt guidance |
+| [`sources.ts`](src/sources.ts) | Provided admission rules (`ctx.im.sources`) and the start-up wait for rules not provided yet |
+| [`dispatcher.ts`](src/dispatcher.ts) | Per-source dispatcher sessions (`im:dispatcher:<source id>`), cumulative chat bindings, `<im-chat>` header formatting, and prompt guidance |
 | [`store.ts`](src/store.ts) | `im_messages` domain, per-chat monotonic `seq` assignment, record eviction, retention sweep, and `ctx.im.history` |
 | [`sessions.ts`](src/sessions.ts) | `im_sessions` domain, session records, bindings, durable delivery intents with session-log deduplication, reset, and stop |
 | [`hosting.ts`](src/hosting.ts) | Live `Agent` creation, resumption, disposal, and deterministic `sessionId` derivation |
@@ -188,7 +194,7 @@ Below `@deepseek-ai/dsh-im`, `@deepseek-ai/cordis-plugin-im-core` and `@deepseek
 
 #### What the model sees
 
-Each delivered message arrives as a user message formatted at admission time: an optional header (such as `<im-chat …/>` from the default dispatcher), followed by one `<im-message>` element per message containing the per-chat `seq`, sender name, local `HH:MM` timestamp, optional `quote` reference, and text body with media labels. When `media: true` is enabled on the delivery, downloaded images are appended as `image` content blocks after the text block, and downloaded files (any non-image element) as `file` content blocks that the request carries as a read-only saved path.
+Each delivered message arrives as a user message formatted at admission time: an optional header (such as `<im-chat …/>` from a dispatcher), followed by one `<im-message>` element per message containing the per-chat `seq`, sender name, local `HH:MM` timestamp, optional `quote` reference, and text body with media labels. When `media: true` is enabled on the delivery, downloaded images are appended as `image` content blocks after the text block, and downloaded files (any non-image element) as `file` content blocks that the request carries as a read-only saved path.
 
 ##### Delivered envelope
 
@@ -198,7 +204,7 @@ Each delivered message arrives as a user message formatted at admission time: an
 
 #### Token effect
 
-Proportional to the formatted message text (bounded by `maxInputBytes`), plus one image or file block per admitted element (up to `media.maxItems`). The default dispatcher adds one `<im-chat …/>` line per message.
+Proportional to the formatted message text (bounded by `maxInputBytes`), plus one image or file block per admitted element (up to `media.maxItems`). A dispatcher adds one `<im-chat …/>` line per message.
 
 #### KV Cache effect
 
@@ -208,7 +214,7 @@ Append-only. Messages are formatted once when admitted into the session inbox, k
 
 #### What the model sees
 
-A system prompt section named `tool:im` at order 80. It renders as an empty string for agents not hosted by `ctx.im.sessions`. For hosted sessions, it lists the session's readable and writable chats, explains when to use `im_send`, `im_reply`, and `im_send_file`, defines the send statuses (`confirmed`, `failed`, `uncertain`, `partial`), and explains how to read `[图片 #12.1]` labels with `im_read_image` and `[文件 #12.2 report.pdf]` labels with `im_read_file`. Whether it tells the model to answer in its reply text depends on the session's `output`: only a session naming a registered renderer gets that sentence, because only then does a renderer publish the turn's text into the chat. The default dispatcher names `none`, so it gets the first block below.
+A system prompt section named `tool:im` at order 80. It renders as an empty string for agents not hosted by `ctx.im.sessions`. For hosted sessions, it lists the session's readable and writable chats, explains when to use `im_send`, `im_reply`, and `im_send_file`, defines the send statuses (`confirmed`, `failed`, `uncertain`, `partial`), and explains how to read `[图片 #12.1]` labels with `im_read_image` and `[文件 #12.2 report.pdf]` labels with `im_read_file`. Whether it tells the model to answer in its reply text depends on the session's `output`: only a session naming a registered renderer gets that sentence, because only then does a renderer publish the turn's text into the chat. A dispatcher names `none` by default, so its session gets the first block below.
 
 ##### Sentences of the section, with the chat lists substituted
 
@@ -279,7 +285,7 @@ The following constraints apply to `@deepseek-ai/dsh-im`:
 - **Single process per storage directory** — `im_messages`, `im_sessions`, and `im_receipts` are owned by one process in memory and on disk; concurrent processes cannot share the same storage domains.
 - **No replies without a routing plugin or a dispatcher** — if no `im/message` listener claims an admitted message and its rule configures no `dispatch`, the message is stored and settled as `ignored`.
 - **Multiple routing plugins resolve by listener order** — the first listener that returns `handled` ends the waterfall; mounting two overlapping strategies does not raise a configuration error.
-- **`sources[].writable` gates session publications only** — a publication without a session (an event's `reply`/`send`, the session command plugin's answers) is gated by the chat's admission, not by a binding, so a read-only chat still receives command replies.
+- **A rule's `writable` gates session publications only** — a publication without a session (an event's `reply`/`send`, the session command plugin's answers) is gated by the chat's admission, not by a binding, so a read-only chat still receives command replies.
 - **A dispatcher serves every chat of its rule from one history** — a command from any sender the rule admits acts on that shared session, and its tool results are common to all its chats; restrict the rule's `users`, and pass `dispatch.restrict` to withdraw tools that must not act for every chat at once.
 - **Listeners must supply idempotency keys** — a throwing listener leaves the message `pending` for re-dispatch; plugins must pass deterministic delivery ids and `operationId` values to avoid duplicate actions on retry.
 - **Platform ACK precedes model execution** — intake acknowledges the platform event as soon as the message record is persisted; model turns and tool calls run asynchronously afterwards.

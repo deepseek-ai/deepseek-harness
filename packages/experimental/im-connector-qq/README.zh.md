@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-通过 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 运行 QQ 官方机器人。插件注册 `qq` 平台：每个机器人以自己的应用运行一个 [`@deepseek-ai/cordis-plugin-im-adapter-qq`](../../../vendor/plugin-im-adapter-qq/src/index.ts) 实例。用户用手机 QQ 扫码即可绑定机器人；就绪检查报告平台是否接受机器人的凭据。
+通过 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 运行 QQ 官方机器人。插件注册 `qq` 平台：每个机器人以自己的应用运行一个 [`@deepseek-ai/cordis-plugin-im-adapter-qq`](../../../vendor/im/adapter-qq/src/index.ts) 实例。用户用手机 QQ 扫码即可绑定机器人；就绪检查报告平台是否接受机器人的凭据。
 
 ## 目录
 
@@ -84,7 +84,7 @@ kind: "package-reference"
 ## 进一步阅读
 
 - [IM 接入](../im-connector/README.zh.md) — 通过 `ctx.imConnector` 管理机器人记录、创建应用和检查就绪状态。
-- [QQ 适配器](../../../vendor/plugin-im-adapter-qq/src/index.ts) — 运行中的机器人在平台上做什么。
+- [QQ 适配器](../../../vendor/im/adapter-qq/src/index.ts) — 运行中的机器人在平台上做什么。
 - [IM 子系统](../../../docs/subsystems/im.zh.md) — IM 宿主及其接纳规则。
 
 -----

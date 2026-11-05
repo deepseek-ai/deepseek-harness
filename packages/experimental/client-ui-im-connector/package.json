@@ -83,7 +83,7 @@
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-client-ui-workspace": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
-    "@deepseek-ai/dsh-experimental-im": "workspace:*",
+    "@deepseek-ai/dsh-im": "workspace:*",
     "@deepseek-ai/dsh-experimental-im-connector": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@testing-library/react": "^16.3.3",

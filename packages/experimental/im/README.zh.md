@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用方式
 
-[IM 组合包](../im-bundle/README.zh.md) 把 `@deepseek-ai/dsh-im`、飞书/Lark 适配器与 [`session-commands`](../im-session-commands/README.zh.md) 加入已有的 profile，持久化、agent 预设与上下文压缩由该 profile 的 base 层提供；运维 patch 负责配置 `defaultDispatch`。在自定义组合中挂载 `@deepseek-ai/dsh-im` 时，需配置 `sources` 并挂载至少一个监听 `im/message` 的插件或配置 `defaultDispatch`；若两者都未配置，被接纳的消息只会入库并标记为 `ignored`，不会触发任何 agent。
+[IM 组合包](../im-bundle/README.zh.md) 把 `@deepseek-ai/dsh-im`、[`session-commands`](../im-session-commands/README.zh.md) 以及 [IM 接入](../im-connector/README.zh.md)和它的飞书/Lark 与 QQ 平台加入已有的 profile，持久化、agent 预设与上下文压缩由该 profile 的 base 层提供；每个 IM 接入机器人都提供自己的接纳规则与分派会话。在自定义组合中挂载 `@deepseek-ai/dsh-im` 时，需同时挂载通过 `ctx.im.sources.provide` 提供接纳规则的插件，并挂载至少一个监听 `im/message` 的插件或为规则指定分派会话（`dispatch`）；若两者都未配置，被接纳的消息只会入库并标记为 `ignored`，不会触发任何 agent。
 
 ### 各包职责划分
 
@@ -33,7 +33,7 @@ kind: "package-reference"
 
 | 职责 | 所属包 |
 |---|---|
-| 消息接纳、`im_messages` 存储、`im/message` 事件链、默认分派会话 | `@deepseek-ai/dsh-im` |
+| 消息接纳（`ctx.im.sources`）、`im_messages` 存储、`im/message` 事件链、分派会话 | `@deepseek-ai/dsh-im` |
 | 托管会话（`im_sessions`）、消息发送（`im_receipts`）、格式化、历史查询 | `@deepseek-ai/dsh-im` |
 | 轮次活动跟踪（`im/activity`）与输出渲染器注册表（`ctx.im.outputs`） | `@deepseek-ai/dsh-im` |
 | `im_read`、`im_history`、`im_members`、`im_read_image`、`im_read_file`、`im_send`、`im_reply`、`im_send_file` | `@deepseek-ai/dsh-im`（当 `tools` 与 `systemPrompt` 存在时注册） |
@@ -42,29 +42,35 @@ kind: "package-reference"
 
 ### 来源与接纳规则
 
-`sources` 中的每一项是一条有序的接纳规则。规则指定唯一的 `id`、所属 `bot`（如 `lark:cli_xxx`、`qq:102106848` 或 `*`）、可选的聊天白名单 `chats` 与发送者白名单 `users`、托管会话是否允许向这些聊天发送消息（`writable`），以及存储全部消息还是仅存储提及机器人的消息（`store`）。消息由第一条匹配的规则接纳，该规则的 `id` 会记录在聊天和消息的 `source` 字段中。
+接纳规则由插件在运行时提供，宿主配置中没有接纳规则。规则指定唯一的 `id`、所属 `bot`（如 `lark:cli_xxx`、`qq:102106848` 或 `*`）、可选的聊天白名单 `chats` 与发送者白名单 `users`、托管会话是否允许向这些聊天发送消息（`writable`），以及存储全部消息还是仅存储提及机器人的消息（`store`）。消息由第一条匹配的规则接纳，该规则的 `id` 会记录在聊天和消息的 `source` 字段中。
 
-插件可在运行时通过 `ctx.im.sources.provide(source)` 添加规则：它按与 `sources` 条目相同的 schema 和默认值解析规则，并返回撤销该规则的函数；请将其注册为 effect（`ctx.effect(() => ctx.im.sources.provide(…))`），使规则随插件一同移除。插件提供的规则在接纳顺序上排在配置的规则之后，所有 `id` 在两者之间唯一。`ctx.im.sources.list()` 与 `get(id)` 读取当前生效的规则。
+插件通过 `ctx.im.sources.provide(source)` 添加规则：它按下表的默认值解析规则，并返回撤销该规则的函数；请将其注册为 effect（`ctx.effect(() => ctx.im.sources.provide(…))`），使规则随插件一同移除。规则按提供顺序生效，所有 `id` 唯一。`ctx.im.sources.list()` 与 `get(id)` 读取当前的规则。
+
+| 规则字段 | 默认值 | 含义 |
+|---|---|---|
+| `id` | 必填 | 唯一规则 id，记录在 `ImChat.source` 与 `ImMessageEvent.source` 中 |
+| `bot` | 必填 | 机器人 id，或 `*` 表示匹配任意已挂载机器人 |
+| `chats` | 任意聊天 | 允许接纳的平台聊天 id 列表 |
+| `users` | 任意发送者 | 允许接纳的平台用户 id 白名单 |
+| `writable` | `false` | 托管会话是否可以向该规则接纳的聊天发送消息 |
+| `store` | `'all'` | `'all'` 保存所有消息；`'addressed'` 仅保存提及机器人的消息 |
+| `dispatch` | 不配置 | 可选，该规则所接纳消息的[分派会话](#dispatcher-sessions)：必填 `agentPreset`、`provider`、`model` 与绝对路径 `cwd`，可选 `output`（`'none'`）、`delivery`（`'steer'`）、`restrict`（不限制工具）与指引文本 `prompt` |
+
+宿主配置只包含各项上限：
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `sources[].id` | 必填 | 唯一规则 id，记录在 `ImChat.source` 与 `ImMessageEvent.source` 中 |
-| `sources[].bot` | 必填 | 机器人 id，或 `*` 表示匹配任意已挂载机器人 |
-| `sources[].chats` | 任意聊天 | 允许接纳的平台聊天 id 列表 |
-| `sources[].users` | 任意发送者 | 允许接纳的平台用户 id 白名单 |
-| `sources[].writable` | `false` | 托管会话是否可以向该规则接纳的聊天发送消息 |
-| `sources[].store` | `'all'` | `'all'` 保存所有消息；`'addressed'` 仅保存提及机器人的消息 |
 | `retentionMs` | 30 天 | 已处理完成的消息、事件摘要、投递记录与重置回执的最短保留时间 |
 | `maxRecords` | `10000` | 每个聊天保留的最大消息记录数，以及保留的最大发送回执数 |
 | `maxInputBytes` | 256 KiB | 单条入库消息或投递记录的最大 UTF-8 字节数 |
 | `retryIntervalMs` | 5 秒 | 重新派发待处理消息、重试待完成投递以及清理过期记录的定时间隔 |
+| `sourceWaitMs` | 60 秒 | 启动后，规则尚未注册的待处理消息等待插件提供该规则的时长 |
 | `compositionWarnMs` | 30 秒 | 入站派发与会话恢复等待 Loader 组装稳定期间输出告警日志的阈值 |
 | `platformTimeoutMs` | 30 秒 | 单次平台请求的截止时间：卡片或合并转发的回读，以及引用回复的原文 |
 | `media.download` / `media.maxBytes` / `media.maxItems` / `media.timeoutMs` | `true` / 10 MiB / 9 / 30 秒 | 是否将入站图片与文件下载为附件、单条字节上限、单条消息下载数量上限，以及单次入站抓取的截止时间 |
 | `media.source.file` / `media.source.internal` | `false` / `false` | 收到的消息是否可让本机抓取 `file:` 源，以及是否可抓取主机为（或解析到）回环、私有、链路本地或组播地址的 `http(s)` 源 |
 | `send.maxMediaBytes` / `send.operationTimeoutMs` | 10 MiB / 30 秒 | 为另一执行世界的文件内联字节时的大小上限，以及单次发送超时时间 |
 | `tools.readOnly` / `tools.maxReadBytes` / `tools.maxHistoryItems` / `tools.maxMembers` / `tools.maxMemberPages` / `tools.fileDir` | `false` / 64 KiB / 50 / 200 / 10 / `.dsh/im` | 是否仅注册只读工具、单次工具返回最大字节数、`im_history` 单页最大条数、单次 `im_members` 最多列出的成员数与最多读取的平台页数，以及 `im_read_file` 暂存下载文件的会话内相对目录 |
-| `defaultDispatch` | 不配置 | 可选[默认分派会话](#the-default-dispatcher)：必填 `agentPreset`、`provider`、`model` 与绝对路径 `cwd`，可选 `output`（`'none'`）、`delivery`（`'steer'`）、`restrict`（不限制工具）与 `prompt`（`im:dispatcher`，order 81） |
 
 不匹配任何规则的聊天消息既不会入库也不会发出事件。完整字段定义见生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-im)。
 
@@ -74,11 +80,11 @@ kind: "package-reference"
 
 事件里带的信息不够读时，入站会再读一次：卡片到达时只是平台愿意描述的那层投影，合并转发到达时只有容器本身；这两种情况都改用平台读回的内容——卡片的 JSON，以及容器和它携带的转发条目。读回来会把消息推过 `maxInputBytes` 时不采用它：超过该上限的消息整条都不会入库，事件里那个引用比丢掉这条消息更有价值。
 
-派发循环对每条待处理消息触发一次 `im/message` 事件链：不同聊天之间并行派发，同一聊天内部按 `seq` 顺序逐条派发。事件链结束后，存储层记录 `handled`（含处理插件名与可选会话 id 列表）或 `ignored`。如果监听器抛出异常，消息保持 `pending` 状态，并在下一个 `retryIntervalMs` 周期或进程重启后重新派发。因此监听器必须保证幂等：会话投递按投递 `id` 去重，会话重置按 `operationId` 去重，消息发送按 `operationId` 去重。过期清理只删除已完成的消息与回执；处于 `pending` 的消息和未决回执不会自动过期。`ctx.im.status()` 返回已挂载机器人、来源规则、托管会话、待处理计数与最近处理结果的诊断快照。
+派发循环对每条待处理消息触发一次 `im/message` 事件链：不同聊天之间并行派发，同一聊天内部按 `seq` 顺序逐条派发。事件链结束后，存储层记录 `handled`（含处理插件名与可选会话 id 列表）或 `ignored`。如果监听器抛出异常，消息保持 `pending` 状态，并在下一个 `retryIntervalMs` 周期或进程重启后重新派发。规则尚未注册的待处理消息在启动后的 `sourceWaitMs` 内保持 `pending`，因为提供规则的插件在宿主之后启动；之后以原因 `source <id> removed` 标记为 `ignored`；提供该规则即会派发它。因此监听器必须保证幂等：会话投递按投递 `id` 去重，会话重置按 `operationId` 去重，消息发送按 `operationId` 去重。过期清理只删除已完成的消息与回执；处于 `pending` 的消息和未决回执不会自动过期。`ctx.im.status()` 返回已挂载机器人、来源规则、托管会话、待处理计数与最近处理结果的诊断快照。
 
 ### 托管会话
 
-`ctx.im.sessions` 按插件定义的稳定键（如 `conversation:<chatKey>`、`im:dispatcher`、`task:<id>` 或 `oneshot:<messageKey>`）管理活动会话。每条 `ImSessionRecord` 保存打开 agent 所需的全部信息：组合配置（`agentPreset`、`cwd`、`provider`、`model`、可选工具限制 `restrict`）、聊天绑定 `bindings`、输出渲染器 `output`、可选父会话 `parent`、临时标记 `ephemeral` 以及插件自定义 `meta`。`sessionId` 由 `key` 与 `generation` 确定性派生；调用 `reset` 会取消并释放当前 agent、递增 `generation`，并在下次 `ensure` 时生成新的 `sessionId`。
+`ctx.im.sessions` 按插件定义的稳定键（如 `conversation:<chatKey>`、`im:dispatcher:<source id>`、`task:<id>` 或 `oneshot:<messageKey>`）管理活动会话。每条 `ImSessionRecord` 保存打开 agent 所需的全部信息：组合配置（`agentPreset`、`cwd`、`provider`、`model`、可选工具限制 `restrict`）、聊天绑定 `bindings`、输出渲染器 `output`、可选父会话 `parent`、临时标记 `ephemeral` 以及插件自定义 `meta`。`sessionId` 由 `key` 与 `generation` 确定性派生；调用 `reset` 会取消并释放当前 agent、递增 `generation`，并在下次 `ensure` 时生成新的 `sessionId`。
 
 | 方法 | 行为 |
 |---|---|
@@ -132,7 +138,7 @@ kind: "package-reference"
 <a id="dispatcher-sessions"></a>
 ### 分派会话
 
-在 `@deepseek-ai/dsh-im` 上配置 `defaultDispatch` 后，任何未被前置 `im/message` 监听器处理、且提及了机器人的消息，都会投递给一个全局共享的托管会话（`key: 'im:dispatcher'`，`owner: 'dispatcher'`）。机器人自身的消息以及未提及机器人的群消息仍会被忽略。随着该会话收到不同聊天的消息，它会把每个聊天依次加入自己的绑定列表（`writable` 取决于接纳该聊天的来源规则，首个聊天标记为 `home`）。每条投递给它的消息前都会加上一行 `<im-chat key="…" source="…" type="…" />` 头部，以便模型识别消息来自哪个聊天，并在调用 `im_reply` 或 `im_send` 时传入对应的 `chat` 键。
+配置了 `dispatch` 的规则会把未被前置 `im/message` 监听器处理、且提及了机器人的消息，投递给按该字段组合的专属托管会话（`key: 'im:dispatcher:<source id>'`，`owner: 'dispatcher'`）；未配置 `dispatch` 的规则，其消息被忽略。机器人自身的消息以及未提及机器人的群消息始终被忽略。随着该会话收到不同聊天的消息，它会把每个聊天依次加入自己的绑定列表（`writable` 取决于接纳该聊天的来源规则，首个聊天标记为 `home`）。每条投递给它的消息前都会加上一行 `<im-chat key="…" source="…" type="…" />` 头部，以便模型识别消息来自哪个聊天，并在调用 `im_reply` 或 `im_send` 时传入对应的 `chat` 键。
 
 分派会话还会获得 `im:dispatcher` 系统提示词段落（order 81），该段落渲染 agent 所在分派会话的指引文本，对其他所有 agent 均渲染为空字符串。
 
@@ -156,8 +162,8 @@ kind: "package-reference"
 |---|---|
 | [`api.ts`](src/api.ts) | 公开接口定义：身份标识、`ImChat`/`ImMessage`、`im/*` 事件、配置类型、`ImSessions`、`ImApi`、活动模型与渲染器接口 |
 | [`intake.ts`](src/intake.ts) | 事件去重、来源接纳、ACK 前持久化入库，以及按聊天串行化的事件链派发循环 |
-| [`sources.ts`](src/sources.ts) | 配置的与插件提供的接纳规则（`ctx.im.sources`），以及对尚未提供的规则的启动等待 |
-| [`dispatcher.ts`](src/dispatcher.ts) | 默认与按规则的分派会话（`im:dispatcher`、`im:dispatcher:<source id>`）、增量聊天绑定、`<im-chat>` 头部构造与提示词指引 |
+| [`sources.ts`](src/sources.ts) | 插件提供的接纳规则（`ctx.im.sources`），以及对尚未提供的规则的启动等待 |
+| [`dispatcher.ts`](src/dispatcher.ts) | 按规则的分派会话（`im:dispatcher:<source id>`）、增量聊天绑定、`<im-chat>` 头部构造与提示词指引 |
 | [`store.ts`](src/store.ts) | `im_messages` 存储域、聊天内单调递增 `seq` 分配、容量淘汰、过期清理与 `ctx.im.history` |
 | [`sessions.ts`](src/sessions.ts) | `im_sessions` 存储域、会话记录、绑定管理、带会话日志核对去重的持久化投递、重置与停止 |
 | [`hosting.ts`](src/hosting.ts) | 活动 `Agent` 的创建、恢复、释放以及 `sessionId` 的确定性派生 |
@@ -189,7 +195,7 @@ kind: "package-reference"
 
 #### 模型可见内容
 
-每条投递的消息在进入收件箱时由宿主格式化为一条用户消息：先是可选的头部（如默认分派会话添加的 `<im-chat …/>`），随后每条消息对应一个 `<im-message>` 元素，包含聊天内 `seq`、发送者名称、本地 `HH:MM` 时间、可选的被引用消息 `quote` 以及带媒体标签的正文。当投递启用了 `media: true` 时，已下载的图片会作为 `image` 内容块追加在文本块之后，已下载的文件（任何非图片元素）作为 `file` 内容块，请求中以只读保存路径呈现。
+每条投递的消息在进入收件箱时由宿主格式化为一条用户消息：先是可选的头部（如分派会话添加的 `<im-chat …/>`），随后每条消息对应一个 `<im-message>` 元素，包含聊天内 `seq`、发送者名称、本地 `HH:MM` 时间、可选的被引用消息 `quote` 以及带媒体标签的正文。当投递启用了 `media: true` 时，已下载的图片会作为 `image` 内容块追加在文本块之后，已下载的文件（任何非图片元素）作为 `file` 内容块，请求中以只读保存路径呈现。
 
 ##### 投递信封
 
@@ -199,7 +205,7 @@ kind: "package-reference"
 
 #### Token 影响
 
-与格式化后的文本长度（受 `maxInputBytes` 限制）成正比；每个下载的元素（最多 `media.maxItems` 个）增加一个图片块或文件块。默认分派会话会为每条消息额外增加一行 `<im-chat …/>` 头部。
+与格式化后的文本长度（受 `maxInputBytes` 限制）成正比；每个下载的元素（最多 `media.maxItems` 个）增加一个图片块或文件块。分派会话会为每条消息额外增加一行 `<im-chat …/>` 头部。
 
 #### KV Cache 影响
 
@@ -209,7 +215,7 @@ kind: "package-reference"
 
 #### 模型可见内容
 
-名为 `tool:im`、order 为 80 的系统提示词段落。对非 `ctx.im.sessions` 托管的 agent，该段落渲染为空字符串；对托管会话，它列出当前可读和可写的聊天，说明 `im_send`、`im_reply` 与 `im_send_file` 的用途、`confirmed`/`failed`/`uncertain`/`partial` 四种发送状态的含义，以及如何用 `im_read_image` 读取 `[图片 #12.1]` 标签对应的图片、用 `im_read_file` 读取 `[文件 #12.2 report.pdf]` 标签对应的文件。该段落是否让模型直接用自己的回复文本作答，取决于会话的 `output`：只有 `output` 指向已注册渲染器的会话才会收到这句话，因为只有这时渲染器才会把本轮文本发布到聊天里。默认分派会话的 `output` 是 `none`，因此它看到的是下面第一段。
+名为 `tool:im`、order 为 80 的系统提示词段落。对非 `ctx.im.sessions` 托管的 agent，该段落渲染为空字符串；对托管会话，它列出当前可读和可写的聊天，说明 `im_send`、`im_reply` 与 `im_send_file` 的用途、`confirmed`/`failed`/`uncertain`/`partial` 四种发送状态的含义，以及如何用 `im_read_image` 读取 `[图片 #12.1]` 标签对应的图片、用 `im_read_file` 读取 `[文件 #12.2 report.pdf]` 标签对应的文件。该段落是否让模型直接用自己的回复文本作答，取决于会话的 `output`：只有 `output` 指向已注册渲染器的会话才会收到这句话，因为只有这时渲染器才会把本轮文本发布到聊天里。分派会话的 `output` 默认是 `none`，因此它看到的是下面第一段。
 
 ##### 提示词段落文本（聊天列表按会话代入）
 
@@ -280,7 +286,7 @@ You are the IM session of a bot: you receive every message that addresses the bo
 - **单个存储目录仅限单进程使用** — `im_messages`、`im_sessions` 与 `im_receipts` 在内存和磁盘上均由单个进程独占维护，不支持多进程并发共享同一存储。
 - **未挂载路由插件且没有分派会话时不会回复** — 若没有任何 `im/message` 监听器认领消息，且其规则未配置 `dispatch`，被接纳的消息只会入库并标记为 `ignored`。
 - **多个路由插件按注册顺序生效** — 第一个返回 `handled` 的监听器会终止事件链；同时挂载两个规则重叠的路由插件不会在启动时报错。
-- **`sources[].writable` 只约束会话发起的发送** — 不携带会话的发送（事件的 `reply`/`send`、会话命令插件的应答）只受聊天是否被接纳约束，不受绑定约束，因此只读聊天仍会收到命令回复。
+- **规则的 `writable` 只约束会话发起的发送** — 不携带会话的发送（事件的 `reply`/`send`、会话命令插件的应答）只受聊天是否被接纳约束，不受绑定约束，因此只读聊天仍会收到命令回复。
 - **分派会话用同一份历史服务其规则的所有聊天** — 该规则接纳的任一发送者的命令都会作用于该共享会话，其工具结果对所有聊天可见；请限制规则的 `users`，并通过 `dispatch.restrict` 收回不应跨聊天生效的工具。
 - **监听器必须自行保证幂等键** — 监听器抛错会让消息保持 `pending` 并在后续重试；插件在投递或发送时必须传入稳定的幂等 id，否则重试时会重复执行。
 - **平台 ACK 不代表模型处理完成** — 接收层在消息记录持久化后立即向平台返回 ACK，模型的轮次推理与工具调用在后台异步进行。

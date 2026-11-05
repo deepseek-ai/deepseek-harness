@@ -1,4 +1,4 @@
-/** Operator configuration of dsh-im: admission sources and deployment limits. */
+/** Operator configuration of dsh-im: deployment limits, and the schema of a provided admission rule. */
 import z from '@deepseek-ai/schemastery'
 import type { ImConfig } from './api.ts'
 
@@ -29,7 +29,7 @@ const SourceDispatch = z.object({
   prompt: z.string().default(DEFAULT_DISPATCHER_PROMPT),
 })
 
-/** One admission rule, configured in `sources` or provided through `ctx.im.sources.provide`. */
+/** One admission rule, provided through `ctx.im.sources.provide`. */
 export const SourceConfig = z.object({
   id: z.string().required(),
   bot: z.string().required(),
@@ -42,7 +42,6 @@ export const SourceConfig = z.object({
 
 /** Validated operator configuration. */
 export const Config = z.object({
-  sources: z.array(SourceConfig).default([]),
   retentionMs: z.natural().min(3600000).default(30 * 86400000),
   maxRecords: z.natural().min(1).default(10000),
   maxInputBytes: z.natural().min(1).default(262144),

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-通过 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 运行飞书和 Lark 机器人。插件注册 `lark` 平台：每个机器人以自己的应用运行一个 [`@deepseek-ai/cordis-plugin-im-adapter-lark`](../../../vendor/plugin-im-adapter-lark/README.md) 实例。用户用飞书或 Lark App 扫码即可创建应用；就绪检查报告应用在机器人能收到消息之前还缺少什么。
+通过 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 运行飞书和 Lark 机器人。插件注册 `lark` 平台：每个机器人以自己的应用运行一个 [`@deepseek-ai/cordis-plugin-im-adapter-lark`](../../../vendor/im/adapter-lark/README.md) 实例。用户用飞书或 Lark App 扫码即可创建应用；就绪检查报告应用在机器人能收到消息之前还缺少什么。
 
 ## 目录
 
@@ -97,7 +97,7 @@ kind: "package-reference"
 ## 进一步阅读
 
 - [IM 接入](../im-connector/README.zh.md) — 通过 `ctx.imConnector` 管理机器人记录、创建应用和检查就绪状态。
-- [飞书适配器](../../../vendor/plugin-im-adapter-lark/README.md) — 运行中的机器人在平台上做什么。
+- [飞书适配器](../../../vendor/im/adapter-lark/README.md) — 运行中的机器人在平台上做什么。
 - [IM 子系统](../../../docs/subsystems/im.zh.md) — IM 宿主及其接纳规则。
 
 -----

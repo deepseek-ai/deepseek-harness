@@ -125,7 +125,7 @@ describe('checkApp', () => {
     expect(await check({}, {}, {})).toMatchObject({ kind: 'unknown' })
     const failing: LarkTransport = { post: () => Promise.reject(new Error('down')), get: () => Promise.reject(new Error('unused')) }
     expect(await checkApp({ appId: 'cli_1', secret: 's', options: LarkBotOptions({}), signal: new AbortController().signal, transport: failing }))
-      .toEqual({ kind: 'unknown', error: 'failed to obtain a Lark tenant access token' })
+      .toEqual({ kind: 'unknown', error: 'down' })
     const odd: LarkTransport = { post: () => Promise.resolve(TOKEN), get: () => { throw 'down' } }
     expect(await checkApp({ appId: 'cli_1', secret: 's', options: LarkBotOptions({}), signal: new AbortController().signal, transport: odd }))
       .toEqual({ kind: 'unknown', error: 'down' })

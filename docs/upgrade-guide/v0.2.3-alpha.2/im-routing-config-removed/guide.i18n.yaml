@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.2-alpha.2/im-routing-config-removed/guide.md
+/:
+  en: d1f0fd4852c616cb
+  zh: 2770c287c5868b18
+/the-im-host-no-longer-configures-admission-rules-or-a-shared-default-dispatcher:
+  en: 35fd396bea91ee7e
+  zh: 61e00824a1f8dfaa
+/the-im-host-no-longer-configures-admission-rules-or-a-shared-default-dispatcher/change:
+  en: dd7235fc6b642724
+  zh: 0359d1db42f4ca00
+/the-im-host-no-longer-configures-admission-rules-or-a-shared-default-dispatcher/migration:
+  en: bab73907bb33240c
+  zh: bec7585cb694482f

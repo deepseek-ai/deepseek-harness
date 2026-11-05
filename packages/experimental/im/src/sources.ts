@@ -1,12 +1,12 @@
 /**
- * Admission rules of the host (`ctx.im.sources`): the configured `sources`, then the rules plugins provide at run time.
+ * Admission rules of the host (`ctx.im.sources`): the rules plugins provide at run time.
  *
  * Contract:
- * - **Order.** {@link ImSourceRegistry.list} returns configured rules in configuration order, then provided rules in
- *   the order they were provided; the first matching rule admits a chat.
- * - **Identity.** Ids are unique across both kinds; a configured duplicate fails construction and a provided one throws.
- * - **Resolution.** A provided rule is resolved with the schema of a configured `sources` entry, so both carry the same
- *   defaults. Its dispatcher is validated by the `validate` callback before the rule becomes visible.
+ * - **Order.** {@link ImSourceRegistry.list} returns the rules in the order they were provided; the first matching rule
+ *   admits a chat.
+ * - **Identity.** Ids are unique; providing a duplicate throws.
+ * - **Resolution.** A provided rule is resolved with the schema {@link SourceConfig}, which fills its defaults. Its
+ *   dispatcher is validated by the `validate` callback before the rule becomes visible.
  * - **Start-up wait.** {@link ImSourceRegistry.waiting} is true from construction until `sourceWaitMs` after
  *   {@link ImSourceRegistry.start}; the intake keeps a message of an unknown source pending while it is true.
  * - **Change.** `changed` runs after every provide and withdrawal, so pending messages of the rule are dispatched.
@@ -23,26 +23,16 @@ export interface ImSourceRegistryHost {
   changed(source: ImSourceConfig, present: boolean): void
 }
 
-/** The configured and provided admission rules. */
+/** The provided admission rules. */
 export class ImSourceRegistry implements ImSources {
-  private readonly configured: ImSourceConfig[]
   private readonly provided = new Map<string, ImSourceConfig>()
   private waitUntil = Number.POSITIVE_INFINITY
 
   /**
-   * @param config - the resolved host configuration; its `sources` are the configured rules.
+   * @param config - the resolved host configuration; its `sourceWaitMs` bounds the start-up wait.
    * @param host - validation and change callbacks.
-   * @throws ImError `configuration` when a configured rule has an empty id or bot, or a duplicate id.
    */
-  constructor(private readonly config: ImConfig, private readonly host: ImSourceRegistryHost) {
-    const seen = new Set<string>()
-    for (const source of config.sources) {
-      checkIdentity(source, seen.has(source.id))
-      host.validate(source)
-      seen.add(source.id)
-    }
-    this.configured = config.sources
-  }
+  constructor(private readonly config: Pick<ImConfig, 'sourceWaitMs'>, private readonly host: ImSourceRegistryHost) {}
 
   /**
    * Begin the start-up wait for rules that are not provided yet.
@@ -61,14 +51,9 @@ export class ImSourceRegistry implements ImSources {
     return now < this.waitUntil
   }
 
-  provide(source: ImSourceInput): () => void {
-    const resolved: ImSourceConfig = SourceConfig(source)
-    return this.add(resolved)
-  }
-
-  /** Register one resolved rule; the returned function withdraws it once. */
-  private add(source: ImSourceConfig): () => void {
-    checkIdentity(source, this.get(source.id) !== undefined)
+  provide(input: ImSourceInput): () => void {
+    const source: ImSourceConfig = SourceConfig(input)
+    checkIdentity(source, this.provided.has(source.id))
     this.host.validate(source)
     this.provided.set(source.id, source)
     this.host.changed(source, true)
@@ -82,11 +67,11 @@ export class ImSourceRegistry implements ImSources {
   }
 
   get(id: string): ImSourceConfig | undefined {
-    return this.configured.find(source => source.id === id) ?? this.provided.get(id)
+    return this.provided.get(id)
   }
 
   list(): ImSourceConfig[] {
-    return [...this.configured, ...this.provided.values()]
+    return [...this.provided.values()]
   }
 }
 

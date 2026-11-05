@@ -42,12 +42,12 @@
     "@deepseek-ai/cordis-plugin-im-core": "workspace:~",
     "@deepseek-ai/dsh-authorization": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
-    "@deepseek-ai/dsh-experimental-im": "workspace:*",
+    "@deepseek-ai/dsh-im": "workspace:*",
     "@deepseek-ai/dsh-experimental-im-connector": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "workspace:~",
-    "zod": "4.4.3"
+    "zod": "4.6.6"
   }
 }

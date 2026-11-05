@@ -39,10 +39,6 @@ Each message delivered to a dispatcher session carries an `<im-chat key="…" />
 
 Keep `$DSH_HOME` on persistent storage across restarts so Session logs, bot records and the `im_*` storage domains recover together. The profile's sandbox and approval policies apply to every dispatcher session; an approval request waits for the profile's own approval surface. When the `im` row activates, it recovers pending deliveries from its storage domains before it admits new messages. Disposing the profile shuts down the adapters, agents, and storage domains.
 
-### Add static rules
-
-An operator patch may still add static admission rules (`sources`), each with its own optional dispatcher session, to the `im` row, as described in the [IM host README](../im/README.md); they apply to bots of any origin.
-
 -----
 
 <a id="understand-the-implementation"></a>

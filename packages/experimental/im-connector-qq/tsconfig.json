@@ -15,7 +15,7 @@
       "path": "../../../vendor/http"
     },
     {
-      "path": "../../../vendor/plugin-im-adapter-qq"
+      "path": "../../../vendor/im/adapter-qq"
     },
     {
       "path": "../../../vendor/schemastery"

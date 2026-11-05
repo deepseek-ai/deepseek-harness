@@ -2,7 +2,7 @@
  * `@deepseek-ai/dsh-im` — platform-neutral IM host. The core stores admitted messages, runs the `im/message`
  * waterfall, hosts sessions, publishes outbound messages with durable receipts, tracks session turn activity, and
  * drives output renderers. It never renders platform output itself: routing strategies, session commands, and output
- * renderers are separate plugins; the dispatchers (`sources[].dispatch`) only receive what
+ * renderers are separate plugins; the dispatchers (a rule's `dispatch`) only receive what
  * every routing listener passed on. Plugins add admission rules at run time through `ctx.im.sources.provide`.
  */
 import { Service, type Context } from '@deepseek-ai/cordis'
@@ -82,7 +82,7 @@ export class ImService extends Service implements ImApi {
   readonly intake: ImIntake
   /** The dispatchers of the sources, behind every other `im/message` listener. */
   readonly dispatchers: ImDispatchers
-  /** `ctx.im.sources`: the configured admission rules and the ones plugins provide. */
+  /** `ctx.im.sources`: the admission rules plugins provide. */
   readonly sources: ImSourceRegistry
   /** Per-turn activity of hosted sessions, emitted as `im/activity`. */
   readonly activity: ImActivityTracker
@@ -110,6 +110,8 @@ export class ImService extends Service implements ImApi {
     this.sender = new ImSender(ctx, config, {
       store: this.store,
       sessions: this.sessions,
+      // `this.sources` is created right after; the lookup only runs once a publication is targeted.
+      source: id => this.sources.get(id),
       announced: key => this.intake.announced(key),
       onResult: (bot, result) => { if (this.closing) this.recordOutbound(bot, result) },
     })
@@ -122,7 +124,6 @@ export class ImService extends Service implements ImApi {
         this.intake.pump()
       },
     })
-    for (const source of config.sources) dispatchers.update(source, true)
     this.intake = new ImIntake(ctx, config, this.store, {
       sources: this.sources,
       event: (message, source) => this.event(message, source),

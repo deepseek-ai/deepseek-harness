@@ -39,10 +39,6 @@ kind: "package-bundle"
 
 重启时请把 `$DSH_HOME` 保持在持久存储上，使会话日志、机器人记录与 `im_*` 存储域能够一致恢复。每个分派会话都沿用该 profile 的沙箱与审批策略；审批请求由该 profile 自身的审批界面处理。`im` 条目激活时，会先从存储域恢复待处理的投递，再接纳新消息。释放该 profile 时会关闭适配器连接、活动 agent 与存储域。
 
-### 添加静态规则
-
-运维补丁仍可以按 [IM 宿主 README](../im/README.zh.md) 的说明，为 `im` 条目添加静态接纳规则（`sources`），每条规则可以有自己的分派会话；它们对任何来源的机器人都生效。
-
 -----
 
 <a id="understand-the-implementation"></a>

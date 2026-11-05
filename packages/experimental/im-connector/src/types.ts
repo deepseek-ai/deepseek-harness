@@ -5,7 +5,7 @@
 import type { Plugin } from '@deepseek-ai/cordis'
 import type { Status } from '@deepseek-ai/cordis-plugin-im-core'
 import type { AuthorizationNotice, AuthorizationPrompt } from '@deepseek-ai/dsh-authorization/types'
-import type { ImSourceDispatchInput } from '@deepseek-ai/dsh-experimental-im'
+import type { ImSourceDispatchInput } from '@deepseek-ai/dsh-im'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type z from '@deepseek-ai/schemastery'
 
