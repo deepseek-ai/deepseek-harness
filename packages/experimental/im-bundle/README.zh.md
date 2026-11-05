@@ -31,7 +31,7 @@ kind: "package-bundle"
 
 在侧边栏的机器人页面上创建、编辑、检查和移除机器人（插件管理器中本组合包的页面也链接到该页面；由 [`@deepseek-ai/dsh-experimental-client-ui-im-connector`](../client-ui-im-connector/README.zh.md) 提供），或通过 `ctx.imConnector` 操作。借助 [`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.zh.md)，用飞书或 Lark App 扫码即可创建新应用；借助 [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.zh.md)，用手机 QQ 扫码即可绑定 QQ 机器人。已有凭据的机器人通过应用 ID 与密钥创建。密钥保存在该 profile 的凭据存储中。
 
-机器人的 `access` 决定它接纳哪些聊天与发送者、托管会话能否向这些聊天发送消息，以及它的消息交给哪个分派会话（`dispatch`：agent 预设、模型路由与绝对工作目录）。没有 `dispatch` 的机器人会把消息交给 IM 宿主的 `defaultDispatch`，而本组合包不设置它，因此这类机器人的消息不会到达任何 agent。机器人创建后，`ctx.imConnector.check(id)` 会报告其平台应用还缺少什么。
+机器人的 `access` 决定它接纳哪些聊天与发送者、托管会话能否向这些聊天发送消息，以及它的消息交给哪个分派会话（`dispatch`：agent 预设、模型路由与绝对工作目录）。没有 `dispatch` 的机器人仍会接纳并保存消息，但在设置 agent 之前不会把消息交给任何 agent。机器人创建后，`ctx.imConnector.check(id)` 会报告其平台应用还缺少什么。
 
 ### 在聊天中对话
 
@@ -41,7 +41,7 @@ kind: "package-bundle"
 
 ### 添加静态规则
 
-运维补丁仍可以按 [IM 宿主 README](../im/README.zh.md) 的说明，为 `im` 条目添加静态接纳规则（`sources`）与共享的默认会话（`defaultDispatch`）；它们对任何来源的机器人都生效。
+运维补丁仍可以按 [IM 宿主 README](../im/README.zh.md) 的说明，为 `im` 条目添加静态接纳规则（`sources`），每条规则可以有自己的分派会话；它们对任何来源的机器人都生效。
 
 -----
 

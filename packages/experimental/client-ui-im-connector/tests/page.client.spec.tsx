@@ -23,7 +23,6 @@ const down = () => ({ ok: false as const, error: new RemoteError('gateway/intern
 interface PageOptions {
   bots?: ImBotView[]
   platforms?: string[]
-  defaultDispatch?: boolean
   workspaces?: { path: string; title: string }[]
   failFirst?: boolean
 }
@@ -33,7 +32,6 @@ function page(options: PageOptions = {}) {
   remote.snapshot.mockImplementation(async () => ({
     ok: true, value: {
       ...snapshot, bots: options.bots ?? snapshot.bots, platforms: options.platforms ?? snapshot.platforms,
-      defaultDispatch: options.defaultDispatch ?? false,
     },
   }))
   if (options.failFirst === true) remote.snapshot.mockResolvedValueOnce(down())
@@ -76,14 +74,11 @@ it('shows the skeleton, then each bot with its platform, state, access and answe
 it('summarizes open, limited and unanswered bots', async () => {
   const open: ImBotView = { ...bot, access: { chats: [], users: [], writable: false }, owner: undefined }
   const limited: ImBotView = { ...bot, id: 'bot-3' as ImBotView['id'], label: 'Limited', access: { chats: ['oc_1'], users: ['ou_1'], writable: true } }
-  page({ bots: [open, limited], defaultDispatch: true })
+  page({ bots: [open, limited] })
   const first = await row()
   expect(within(first).getByText(en.accessAnyone)).toBeTruthy()
-  expect(within(first).getByText(en.agentDefault)).toBeTruthy()
+  expect(within(first).getByText(en.agentNone)).toBeTruthy()
   expect(within(await row('Limited')).getByText(en.accessLimited)).toBeTruthy()
-  cleanup()
-  page({ bots: [open] })
-  expect(within(await row()).getByText(en.agentNone)).toBeTruthy()
 })
 
 it('centers the empty state with its Add bot action, and says when no platform is on', async () => {
@@ -155,8 +150,8 @@ it('edits a bot from its name or the menu, keeps the dialog on a failed save, an
   await screen.findByText(en.toastSaved)
 })
 
-it('refuses an incomplete dispatcher in Edit, and drops it when the bot switches to the default agent', async () => {
-  const { remote } = page({ workspaces: [], defaultDispatch: true })
+it('refuses an incomplete dispatcher in Edit', async () => {
+  const { remote } = page({ workspaces: [] })
   openMenu(await row(), en.edit)
   const dialog = screen.getByRole('dialog', { name: en.editTitle })
   expect(within(dialog).queryByRole('button', { name: en.cwdWorkspaces })).toBeNull()
@@ -164,8 +159,6 @@ it('refuses an incomplete dispatcher in Edit, and drops it when the bot switches
   fireEvent.click(within(dialog).getByRole('button', { name: en.save }))
   expect(within(dialog).getByText(en.cwdRelative)).toBeTruthy()
   expect(remote.update).not.toHaveBeenCalled()
-  fireEvent.click(within(dialog).getByRole('tab', { name: en.dispatchDefault }))
-  expect(within(dialog).getByText(en.noDispatchDefault)).toBeTruthy()
   fireEvent.keyDown(document, { key: 'Escape' })
   await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
 })
@@ -268,13 +261,12 @@ it('closes a row dialog whose bot disappears, and clears a notice after it fades
 })
 
 it('adds a bot through the page from credentials, and starts and abandons a scan', async () => {
-  const { remote } = page({ defaultDispatch: true })
+  const { remote } = page()
   remote.provision.mockImplementationOnce(() => streamOf([], { hold: true }))
   await row()
   fireEvent.click(screen.getAllByRole('button', { name: en.addBot })[0]!)
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.next }))
   fireEvent.change(within(screen.getByRole('dialog')).getByLabelText(en.name), { target: { value: 'Second' } })
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('tab', { name: en.dispatchDefault }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.showQr }))
   await waitFor(() => { expect(remote.provision).toHaveBeenCalledOnce() })
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.back }))
@@ -363,7 +355,7 @@ it('shows a running bot\'s avatar, and its platform mark while it has none or th
   expect(within(await row('QQ bot')).getByText(en.platformQq)).toBeTruthy()
 })
 
-it('offers the owner with its avatar, everyone, and a list it keeps, and asks for an agent when there is no default', async () => {
+it('offers the owner with its avatar, everyone, and a list it keeps, and saves a bot without an agent', async () => {
   const limited: ImBotView = {
     ...bot, ownerAvatar: 'https://example.test/owner.png',
     access: { ...bot.access, users: ['u1', 'u2'], chats: ['oc_1'], writable: false },
@@ -382,7 +374,6 @@ it('offers the owner with its avatar, everyone, and a list it keeps, and asks fo
   const keep = within(dialog).getByRole('radio', { name: /Keep the current list/ })
   expect(keep.getAttribute('aria-checked')).toBe('true')
   expect(within(keep).getByText('2 users and 1 chats can talk to it.')).toBeTruthy()
-  expect(within(dialog).queryByRole('tab', { name: en.dispatchDefault })).toBeNull()
   fireEvent.click(within(dialog).getByRole('radio', { name: /Only me/ }))
   fireEvent.click(within(dialog).getByRole('radio', { name: /Keep the current list/ }))
   fireEvent.click(within(dialog).getByRole('button', { name: en.save }))
@@ -396,7 +387,10 @@ it('offers the owner with its avatar, everyone, and a list it keeps, and asks fo
   dialog = screen.getByRole('dialog', { name: en.editTitle })
   expect(within(dialog).queryByRole('radio', { name: /Only me/ })).toBeNull()
   expect(within(dialog).getByRole('radio', { name: /Everyone/ }).getAttribute('aria-checked')).toBe('true')
+  expect(within(dialog).getByText(en.dispatchLater)).toBeTruthy()
   fireEvent.click(within(dialog).getByRole('button', { name: en.save }))
-  expect(within(dialog).getByText(en.dispatchIncomplete)).toBeTruthy()
-  expect(remote.update).toHaveBeenCalledOnce()
+  await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+  expect(remote.update).toHaveBeenLastCalledWith(ownerless.id, {
+    label: 'Plain bot', access: { users: [], chats: [], writable: true, dispatch: undefined },
+  }, expect.any(AbortSignal))
 })

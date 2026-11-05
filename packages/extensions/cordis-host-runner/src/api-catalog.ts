@@ -2512,7 +2512,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'readonly dispatchers: ImDispatchers',
-        description: 'The dispatchers behind every other `im/message` listener: the default one and those of the sources.',
+        description: 'The dispatchers of the sources, behind every other `im/message` listener.',
         parameters: [],
       },
       {
@@ -2615,7 +2615,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'state(id: ImBotId): ImBotState',
         description: 'Run state of one bot.',
         parameters: [{ name: 'id', description: 'the bot id.' }],
-        returns: 'its state; a running bot reports the current Satori status of its adapter.',
+        returns: 'its state; a running bot reports the current Satori status of its adapter and its own user\'s avatar.',
         throws: ['ImConnectorError `not-found` for an unknown bot.'],
       },
       {
@@ -2631,6 +2631,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'the bot\'s fields, the surface that talks to the human, and the cancellation signal.' }],
         returns: 'the stored bot.',
         throws: ['ImConnectorError `unavailable` when the platform is not registered, is withdrawn during the run or provisions no applications, `configuration` for an empty label or options the platform refuses, and every error of {@link ImConnector.create}; the platform\'s own failure, a declined prompt or the aborted signal\'s reason otherwise.'],
+      },
+      {
+        signature: 'userAvatar(id: ImBotId, userId: string): string | undefined',
+        description: 'Avatar of one platform user as a bot\'s application sees them.',
+        parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'userId', description: 'the user\'s platform id.' }],
+        returns: 'the platform\'s image URL, or undefined when the platform is not registered or offers none.',
+        throws: ['ImConnectorError `not-found` for an unknown bot.'],
       },
       {
         signature: 'async check(id: ImBotId, signal?: AbortSignal): Promise<ImBotReadiness>',
@@ -2669,7 +2676,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote snapshot(signal: AbortSignal): ImConnectorSnapshot',
         description: 'Read the registered platforms and every stored bot with its run state.',
         parameters: [{ name: 'signal', description: 'request cancellation.' }],
-        returns: 'the platforms, the bots without their secrets, whether a default dispatcher exists, and the refresh interval.',
+        returns: 'the platforms, the bots without their secrets, and the refresh interval.',
       },
       {
         signature: '@Remote async create(request: ImBotCreateRequest, signal: AbortSignal): Promise<ImBotView>',
@@ -9127,11 +9134,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImBotState',
-    declaration: 'export type ImBotState = {\n    kind: \'stopped\';\n} | {\n    kind: \'unavailable\';\n} | {\n    kind: \'conflict\';\n} | {\n    kind: \'starting\';\n} | {\n    kind: \'running\';\n    status: Status | undefined;\n} | {\n    kind: \'failed\';\n    error: string;\n};',
+    declaration: 'export type ImBotState = {\n    kind: \'stopped\';\n} | {\n    kind: \'unavailable\';\n} | {\n    kind: \'conflict\';\n} | {\n    kind: \'starting\';\n} | {\n    kind: \'running\';\n    status: Status | undefined;\n    avatar?: string | undefined;\n} | {\n    kind: \'failed\';\n    error: string;\n};',
   },
   {
     name: 'ImBotStateView',
-    declaration: 'export type ImBotStateView = {\n    kind: \'stopped\';\n} | {\n    kind: \'unavailable\';\n} | {\n    kind: \'conflict\';\n} | {\n    kind: \'starting\';\n} | {\n    kind: \'running\';\n    status: ImBotStatus;\n} | {\n    kind: \'failed\';\n    error: string;\n};',
+    declaration: 'export type ImBotStateView = {\n    kind: \'stopped\';\n} | {\n    kind: \'unavailable\';\n} | {\n    kind: \'conflict\';\n} | {\n    kind: \'starting\';\n} | {\n    kind: \'running\';\n    status: ImBotStatus;\n    avatar?: string | undefined;\n} | {\n    kind: \'failed\';\n    error: string;\n};',
   },
   {
     name: 'ImBotStatus',
@@ -9143,7 +9150,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImBotView',
-    declaration: 'export interface ImBotView {\n    id: ImBotId;\n    platform: string;\n    label: string;\n    appId: string;\n    owner?: string | undefined;\n    enabled: boolean;\n    options: ImBotOptions;\n    access: ImBotAccessView;\n    state: ImBotStateView;\n    createdAt: number;\n    updatedAt: number;\n}',
+    declaration: 'export interface ImBotView {\n    id: ImBotId;\n    platform: string;\n    label: string;\n    appId: string;\n    owner?: string | undefined;\n    ownerAvatar?: string | undefined;\n    enabled: boolean;\n    options: ImBotOptions;\n    access: ImBotAccessView;\n    state: ImBotStateView;\n    createdAt: number;\n    updatedAt: number;\n}',
   },
   {
     name: 'ImButtonEvent',
@@ -9175,11 +9182,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImConnectorPlatform',
-    declaration: 'export interface ImConnectorPlatform<O = unknown> {\n    id: string;\n    options: z<Record<string, unknown>, O>;\n    adapter: Plugin;\n    satoriId(appId: string): string;\n    adapterConfig(bot: ImBot, options: O, secret: string): unknown;\n    provision?(session: ImProvisionSession<O>): Promise<ImProvisioned>;\n    check?(bot: ImBot, options: O, secret: string, signal: AbortSignal): Promise<ImBotReadiness>;\n}',
+    declaration: 'export interface ImConnectorPlatform<O = unknown> {\n    id: string;\n    options: z<Record<string, unknown>, O>;\n    adapter: Plugin;\n    satoriId(appId: string): string;\n    adapterConfig(bot: ImBot, options: O, secret: string): unknown;\n    provision?(session: ImProvisionSession<O>): Promise<ImProvisioned>;\n    check?(bot: ImBot, options: O, secret: string, signal: AbortSignal): Promise<ImBotReadiness>;\n    userAvatar?(bot: ImBot, userId: string): string | undefined;\n}',
   },
   {
     name: 'ImConnectorSnapshot',
-    declaration: 'export interface ImConnectorSnapshot {\n    platforms: string[];\n    bots: ImBotView[];\n    defaultDispatch: boolean;\n    refreshIntervalMs: number;\n}',
+    declaration: 'export interface ImConnectorSnapshot {\n    platforms: string[];\n    bots: ImBotView[];\n    refreshIntervalMs: number;\n}',
   },
   {
     name: 'ImDelivery',
@@ -9194,12 +9201,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export class ImDispatcher {\n    constructor(readonly config: ImDispatcherConfig, readonly sessions: Pick<ImSessions, \'ensure\' | \'get\' | \'of\' | \'deliveredTo\'>);\n    async handle(event: ImMessageEvent): Promise<ImOutcome>;\n    guidance(agent: Agent | undefined): string;\n}',
   },
   {
-    name: 'ImDispatcherConfig',
-    declaration: 'export interface ImDispatcherConfig {\n    agentPreset: string;\n    provider: string;\n    model: string;\n    cwd: string;\n    output: string;\n    delivery: ImDeliveryMode;\n    restrict?: {\n        allow?: string[];\n        deny?: string[];\n    } | undefined;\n    prompt: {\n        name: string;\n        order: number;\n        text: string;\n    };\n}',
-  },
-  {
     name: 'ImDispatchers',
-    declaration: 'export class ImDispatchers {\n    readonly fallback: ImDispatcher | undefined;\n    constructor(config: ImConfig, private readonly sessions: ImDispatcherSessions);\n    build(source: ImSourceConfig): ImDispatcher | undefined;\n    update(source: ImSourceConfig, present: boolean): void;\n    handle(event: ImMessageEvent): Promise<ImOutcome>;\n    guidance(agent: Agent | undefined): string;\n}',
+    declaration: 'export class ImDispatchers {\n    constructor(private readonly sessions: ImDispatcherSessions);\n    build(source: ImSourceConfig): ImDispatcher | undefined;\n    update(source: ImSourceConfig, present: boolean): void;\n    handle(event: ImMessageEvent): Promise<ImOutcome>;\n    guidance(agent: Agent | undefined): string;\n}',
   },
   {
     name: 'ImDispatcherSessions',
@@ -9351,7 +9354,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImSourceDispatch',
-    declaration: 'export interface ImSourceDispatch extends Omit<ImDispatcherConfig, \'prompt\'> {\n    prompt: string;\n}',
+    declaration: 'export interface ImSourceDispatch {\n    agentPreset: string;\n    provider: string;\n    model: string;\n    cwd: string;\n    output: string;\n    delivery: ImDeliveryMode;\n    restrict?: {\n        allow?: string[];\n        deny?: string[];\n    } | undefined;\n    prompt: string;\n}',
   },
   {
     name: 'ImSourceDispatchInput',

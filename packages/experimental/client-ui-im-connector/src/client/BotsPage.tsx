@@ -45,10 +45,9 @@ const ROW_ACTIONS: readonly RowActionItem[] = [
 ]
 
 /** One stored bot as a list row: its avatar or platform mark, name, product, state and summary, switch and overflow menu. */
-function BotRow({ t, bot, defaultDispatch, onAction, setEnabled }: {
+function BotRow({ t, bot, onAction, setEnabled }: {
   readonly t: Translate
   readonly bot: ImBotView
-  readonly defaultDispatch: boolean
   readonly onAction: (action: RowAction) => void
   readonly setEnabled: (enabled: boolean) => Promise<void>
 }) {
@@ -71,7 +70,7 @@ function BotRow({ t, bot, defaultDispatch, onAction, setEnabled }: {
           <span className={css.cardDesc}>
             <span className={css.state}><StateDot state={state.dot} />{state.label}</span>
             <span className={css.metadata}>{accessText(bot, t)}</span>
-            <span className={css.metadata}>{agentText(bot, defaultDispatch, t)}</span>
+            <span className={css.metadata}>{agentText(bot, t)}</span>
           </span>
           {bot.state.kind === 'failed' ? <p className={css.reason}>{t('failedReason', { error: bot.state.error })}</p> : null}
         </div>
@@ -140,7 +139,6 @@ export function BotsPage(props: BotsPageProps) {
   useEffect(() => watch(), [watch])
   const platforms = snapshot?.platforms ?? []
   const bots = snapshot?.bots ?? []
-  const defaultDispatch = snapshot?.defaultDispatch ?? false
   const target = dialog === undefined || dialog.kind === 'add' ? undefined : bots.find(bot => bot.id === dialog.id)
   const close = (): void => { setDialog(undefined) }
   const addBot = (): void => { setDialog({ kind: 'add' }) }
@@ -169,7 +167,7 @@ export function BotsPage(props: BotsPageProps) {
     return (
       <ul className={css.cards} aria-label={t('list')}>
         {bots.map(bot => (
-          <BotRow key={bot.id} t={t} bot={bot} defaultDispatch={defaultDispatch}
+          <BotRow key={bot.id} t={t} bot={bot}
             setEnabled={enabled => setEnabled(bot.id, enabled)}
             onAction={(action) => {
               if (action === 'check') startCheck(bot.id)
@@ -206,11 +204,11 @@ export function BotsPage(props: BotsPageProps) {
       </div>
       {dialog?.kind === 'add'
         ? <AddBotDialog t={t} actions={{ create, provision, check, dispatchChoices }} platforms={platforms}
-          defaultDispatch={defaultDispatch} workspaces={workspaces} onClose={close} />
+          workspaces={workspaces} onClose={close} />
         : null}
       {target !== undefined && dialog?.kind === 'edit'
         ? <EditBotDialog key={target.id} t={t} bot={target} onClose={close} save={save} loadChoices={dispatchChoices}
-          defaultDispatch={defaultDispatch} workspaces={workspaces} />
+          workspaces={workspaces} />
         : null}
       {target !== undefined && dialog?.kind === 'check' && readiness !== undefined
         ? <CheckBotDialog t={t} bot={target} onClose={close} check={readiness} onRetry={() => { startCheck(target.id) }} />

@@ -45,13 +45,13 @@ Add bot opens a dialog with these steps:
 3. Scan shows the platform's page as a QR code with its user code, Open link and Copy link, and replaces the code when the platform sends a new page. The instruction text is the page's own per platform; the platform's English notice text is not shown. An expired code offers a new QR code and another failure offers Retry; Back or closing the dialog aborts the run without a notice. Credentials take the application ID and the secret; such a bot has no owner, so everyone who can reach it may talk to it.
 4. Done shows the created bot and runs Check setup.
 
-A bot answers through its own dispatcher session, for which the dialog requires an agent preset, a model and an absolute working directory. Only when the IM host configures a default dispatcher does the dialog also offer Default agent, which hands the bot's messages to that dispatcher. The preset and model lists come from the Host's preset roster and model catalog; a list the Host cannot report becomes typed text. The working directory is typed or taken from a known Workspace.
+A bot answers through its own dispatcher session, made of an agent preset, a model and an absolute working directory. The agent is optional: with every field left empty the bot is saved without one and answers no message until the user sets it in Edit; a partly filled agent is refused. The preset and model lists come from the Host's preset roster and model catalog; a list the Host cannot report becomes typed text. The working directory is typed or taken from a known Workspace.
 
 ### Remote `imConnector`
 
 | Method | Behavior |
 |---|---|
-| `snapshot()` | Registered platforms, every bot with its run state (with the bot's avatar while it runs), its owner's avatar when the platform derives one and its scalar options, whether a default dispatcher exists, and `refreshIntervalMs` |
+| `snapshot()` | Registered platforms, every bot with its run state (with the bot's avatar while it runs), its owner's avatar when the platform derives one and its scalar options, and `refreshIntervalMs` |
 | `create(request)` | Store a bot from an application ID and secret |
 | `update(id, patch)` | Replace the label, options, `enabled` or access; a new dispatcher keeps the guidance text, output renderer, delivery mode and tool restrictions of the current one, and access without `dispatch` removes it |
 | `setSecret(id, secret)` / `removeBot(id)` | Replace the secret / delete the bot |
@@ -68,7 +68,7 @@ Failures are `imConnector/configuration`, `imConnector/conflict`, `imConnector/n
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-The Host controller `ImConnectorController` (service key `imConnectorController`) injects `imConnector` and `im` and projects connector bots into browser-safe values: secrets are omitted, options keep only string, number and boolean values, and a dispatcher keeps only the four fields the page edits. `provision` bridges the connector's `notify` callback into the stream's items and refuses `prompt` with reason `prompt`; its `finally` aborts the run and waits for it, so an abandoned stream never leaves a run waiting.
+The Host controller `ImConnectorController` (service key `imConnectorController`) injects `imConnector` and projects connector bots into browser-safe values: secrets are omitted, options keep only string, number and boolean values, and a dispatcher keeps only the four fields the page edits. `provision` bridges the connector's `notify` callback into the stream's items and refuses `prompt` with reason `prompt`; its `finally` aborts the run and waits for it, so an abandoned stream never leaves a run waiting.
 
 The browser mounts the generated contribution, then one `ImBotsModel` that owns the bot list: it reads the snapshot when the page or the bundle summary starts watching, after each successful mutation, on `connection/reset`, and every `refreshIntervalMs` while one of them is shown; refreshes requested during a read coalesce into one more read. The page receives plain callbacks over that model; the ones that save, replace, remove or switch report their outcome into one notice store that the `shell.overlay` entry renders, so a notice outlives the dialog that started it.
 

@@ -67,15 +67,14 @@ interface RowDialogProps {
  * @param props - the bot, the save callback, the choice reader, the known Workspaces and the close callback.
  * @returns the open dialog.
  */
-export function EditBotDialog({ t, bot, onClose, save, loadChoices, defaultDispatch, workspaces }: RowDialogProps & {
+export function EditBotDialog({ t, bot, onClose, save, loadChoices, workspaces }: RowDialogProps & {
   readonly save: (id: ImBotId, patch: ImBotUpdateRequest) => Promise<boolean>
   readonly loadChoices: BotsActions['dispatchChoices']
-  readonly defaultDispatch: boolean
   readonly workspaces: readonly WorkspaceChoice[]
 }) {
   const [name, setName] = useState(bot.label)
   const [access, setAccess] = useState<AccessKind>(() => accessKind(bot))
-  const [dispatch, setDispatch] = useState<DispatchDraft>(() => dispatchDraft(bot.access.dispatch, !defaultDispatch))
+  const [dispatch, setDispatch] = useState<DispatchDraft>(() => dispatchDraft(bot.access.dispatch))
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
   const submit = async (): Promise<void> => {
@@ -104,7 +103,7 @@ export function EditBotDialog({ t, bot, onClose, save, loadChoices, defaultDispa
         <h3 className={css.sectionTitle}>{t('access')}</h3>
         <ChoiceCards label={t('access')} value={access} onChange={setAccess} cards={accessCards(bot, t)} />
       </section>
-      <DispatchFields t={t} draft={dispatch} onChange={setDispatch} defaultDispatch={defaultDispatch} loadChoices={loadChoices}
+      <DispatchFields t={t} draft={dispatch} onChange={setDispatch} loadChoices={loadChoices}
         workspaces={workspaces} showProblem={attempted} />
     </DialogFrame>
   )

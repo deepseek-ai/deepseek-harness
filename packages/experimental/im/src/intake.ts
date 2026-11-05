@@ -22,7 +22,7 @@ export interface ImIntakeHost {
   readonly sources: Pick<ImSourceRegistry, 'get' | 'list' | 'waiting'>
   /** Build the `im/message` argument (bot, reply/send/deliver bound to the chat). */
   event(message: ImMessage, source: ImSourceConfig): ImMessageEvent
-  /** The innermost `im/message` listener (the default dispatcher); absent, an unhandled message is ignored. */
+  /** The innermost `im/message` listener (the source dispatchers); absent, an unhandled message is ignored. */
   readonly unhandled?: (event: ImMessageEvent) => Promise<ImOutcome>
 }
 

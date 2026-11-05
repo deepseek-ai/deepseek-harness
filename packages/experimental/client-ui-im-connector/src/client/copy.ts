@@ -111,14 +111,13 @@ export function accessText(bot: ImBotView, t: Translate): string {
 /**
  * Which agent answers one bot.
  * @param bot - the bot.
- * @param defaultDispatch - whether the IM host has a default dispatcher.
  * @param t - the page's translator.
- * @returns the bot's own preset and model, the default IM agent, or none.
+ * @returns the bot's preset and model, or none.
  */
-export function agentText(bot: ImBotView, defaultDispatch: boolean, t: Translate): string {
+export function agentText(bot: ImBotView, t: Translate): string {
   const { dispatch } = bot.access
   if (dispatch !== undefined) return t('agentOwn', { preset: dispatch.agentPreset, model: `${dispatch.provider}/${dispatch.model}` })
-  return t(defaultDispatch ? 'agentDefault' : 'agentNone')
+  return t('agentNone')
 }
 
 /** Readiness issue codes that wait on someone else's approval instead of asking the user to change the app. */

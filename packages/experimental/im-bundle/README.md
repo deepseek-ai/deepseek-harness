@@ -31,7 +31,7 @@ Switch the bundle on in the plugin manager, or run `dsh plugin --profile web add
 
 Create, edit, check and remove bots on the Bots page in the sidebar, which this bundle's page in the plugin manager also links to, served by [`@deepseek-ai/dsh-experimental-client-ui-im-connector`](../client-ui-im-connector/README.md), or through `ctx.imConnector`. With [`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.md), scanning a QR code with the Feishu or Lark app creates a new application; with [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.md), scanning with mobile QQ binds a QQ bot. A bot whose credentials already exist is created from its application id and secret. The secret is stored in the profile's credential store.
 
-A bot's `access` decides which chats and senders it admits, whether hosted sessions may publish into those chats, and which dispatcher session its messages reach (`dispatch`: agent preset, model route and absolute working directory). A bot without `dispatch` hands its messages to the IM host's `defaultDispatch`, which this bundle leaves unset, so such a bot's messages reach no agent. After a bot is created, `ctx.imConnector.check(id)` reports what its platform application still lacks.
+A bot's `access` decides which chats and senders it admits, whether hosted sessions may publish into those chats, and which dispatcher session its messages reach (`dispatch`: agent preset, model route and absolute working directory). A bot without `dispatch` admits and stores its messages but hands them to no agent until one is set. After a bot is created, `ctx.imConnector.check(id)` reports what its platform application still lacks.
 
 ### Converse in a chat
 
@@ -41,7 +41,7 @@ Keep `$DSH_HOME` on persistent storage across restarts so Session logs, bot reco
 
 ### Add static rules
 
-An operator patch may still add static admission rules (`sources`) and a shared default session (`defaultDispatch`) to the `im` row, as described in the [IM host README](../im/README.md); they apply to bots of any origin.
+An operator patch may still add static admission rules (`sources`), each with its own optional dispatcher session, to the `im` row, as described in the [IM host README](../im/README.md); they apply to bots of any origin.
 
 -----
 

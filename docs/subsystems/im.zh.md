@@ -2,7 +2,7 @@
 
 [English](im.md) | 中文
 
-IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链派发给已挂载的插件。已挂载的插件可以先处理消息：[`session-commands`](../../packages/experimental/im-session-commands/README.zh.md) 在其他监听器之前响应斜杠命令。没有任何插件接手且提及了机器人的消息，会交给其接纳规则的分派会话（`sources[].dispatch`）处理；规则未配置分派会话时，在配置了 `defaultDispatch` 的情况下交给宿主内置、所有聊天共享的默认分派会话处理，否则忽略。插件可在运行时通过 `ctx.im.sources.provide` 添加接纳规则；[`im-connector`](../../packages/experimental/im-connector/README.zh.md) 以此为其在运行时创建的机器人提供规则。宿主负责管理会话记录、消息存储、带持久化回执的消息发送，以及供输出渲染器使用的轮次活动状态。宿主配置见[服务 README](../../packages/experimental/im/README.zh.md)，部署方式见 [profile README](../../packages/experimental/im-bundle/README.zh.md)。
+IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链派发给已挂载的插件。已挂载的插件可以先处理消息：[`session-commands`](../../packages/experimental/im-session-commands/README.zh.md) 在其他监听器之前响应斜杠命令。没有任何插件接手且提及了机器人的消息，会交给其接纳规则的分派会话（`sources[].dispatch`）处理；规则未配置分派会话时忽略。插件可在运行时通过 `ctx.im.sources.provide` 添加接纳规则；[`im-connector`](../../packages/experimental/im-connector/README.zh.md) 以此为其在运行时创建的机器人提供规则。宿主负责管理会话记录、消息存储、带持久化回执的消息发送，以及供输出渲染器使用的轮次活动状态。宿主配置见[服务 README](../../packages/experimental/im/README.zh.md)，部署方式见 [profile README](../../packages/experimental/im-bundle/README.zh.md)。
 
 ## 引用与结果
 
@@ -198,7 +198,7 @@ get(id: ImBotId): ImBot | undefined
 /**
  * Run state of one bot.
  * @param id - the bot id.
- * @returns its state; a running bot reports the current Satori status of its adapter.
+ * @returns its state; a running bot reports the current Satori status of its adapter and its own user's avatar.
  * @throws ImConnectorError `not-found` for an unknown bot.
  */
 state(id: ImBotId): ImBotState
@@ -223,6 +223,15 @@ create(input: ImBotInput): Promise<ImBot>
  *   reason otherwise.
  */
 async provision(request: ImProvisionRequest): Promise<ImBot>
+
+/**
+ * Avatar of one platform user as a bot's application sees them.
+ * @param id - the bot id.
+ * @param userId - the user's platform id.
+ * @returns the platform's image URL, or undefined when the platform is not registered or offers none.
+ * @throws ImConnectorError `not-found` for an unknown bot.
+ */
+userAvatar(id: ImBotId, userId: string): string | undefined
 
 /**
  * Inspect whether one bot's platform application is set up to run it.
@@ -272,7 +281,7 @@ Serves the IM bots page from `ctx.imConnector`.
 /**
  * Read the registered platforms and every stored bot with its run state.
  * @param signal - request cancellation.
- * @returns the platforms, the bots without their secrets, whether a default dispatcher exists, and the refresh interval.
+ * @returns the platforms, the bots without their secrets, and the refresh interval.
  */
 @Remote snapshot(signal: AbortSignal): ImConnectorSnapshot
 

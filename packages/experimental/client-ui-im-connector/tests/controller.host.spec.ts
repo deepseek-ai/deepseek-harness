@@ -41,17 +41,14 @@ const contexts: Context[] = []
 afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.dispose().catch(() => {}) })
 afterAll(cleanRoots)
 
-async function mount(options: { provision?: Provision; defaultDispatch?: boolean } = {}) {
+async function mount(options: { provision?: Provision } = {}) {
   const base = await boot({ withoutStart: true, config: { sources: [] } })
   const ctx = base.ctx
   contexts.push(ctx)
   await ctx.plugin(Satori)
   await ctx.plugin(MemoryCredentials)
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, ImConfig({
-    sources: [], retryIntervalMs: 60_000,
-    ...options.defaultDispatch === true ? { defaultDispatch: { ...COMPOSITION, prompt: { text: 'default' } } } : {},
-  }))
+  await ctx.plugin(ImService, ImConfig({ sources: [], retryIntervalMs: 60_000 }))
   await ctx.plugin(ImConnector)
   const platform = fakePlatform(options.provision)
   const registration = ctx.plugin({
@@ -85,7 +82,7 @@ function start(patch: Partial<ImProvisionStart> = {}): ImProvisionStart {
 
 it('creates, lists, updates, rotates and removes bots without returning their secrets', async () => {
   const { ctx, controller } = await mount()
-  expect(controller.snapshot(live())).toEqual({ platforms: ['fake'], bots: [], defaultDispatch: false, refreshIntervalMs: 2000 })
+  expect(controller.snapshot(live())).toEqual({ platforms: ['fake'], bots: [], refreshIntervalMs: 2000 })
 
   const created = await controller.create({
     platform: 'fake', label: 'Team', appId: 'app1', secret: 's3cret', options: { selfId: 'me' },
@@ -123,10 +120,9 @@ it('creates, lists, updates, rotates and removes bots without returning their se
   expect(controller.snapshot(live()).bots).toEqual([])
 })
 
-it('reports run states, the default dispatcher and an unknown adapter status', async () => {
-  const { ctx, controller, registration } = await mount({ defaultDispatch: true })
+it('reports run states and an unknown adapter status', async () => {
+  const { ctx, controller, registration } = await mount()
   const bot = await controller.create({ platform: 'fake', label: 'Team', appId: 'app1', secret: 's', access: ACCESS }, live())
-  expect(controller.snapshot(live()).defaultDispatch).toBe(true)
   expect(await controller.create({ platform: 'fake', label: 'Off', appId: 'app2', secret: 's', enabled: false, access: ACCESS }, live()))
     .toMatchObject({ enabled: false, state: { kind: 'stopped' } })
   const adapter = ctx.bots.find(candidate => candidate.id === 'fake:app1')!

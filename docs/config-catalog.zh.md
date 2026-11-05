@@ -1612,7 +1612,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-experimental-client-ui-im-connector`
 
-- `inject`: `imConnector` · `im`
+- `inject`: `imConnector`
 - `source`: [`packages/experimental/client-ui-im-connector/src/index.ts:38`](../packages/experimental/client-ui-im-connector/src/index.ts)
 
 ```ts config-catalog

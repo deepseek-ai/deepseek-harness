@@ -23,7 +23,7 @@ export interface ImBotAccess {
   users: string[]
   /** Hosted sessions may publish into the admitted chats. */
   writable: boolean
-  /** The dispatcher session of the bot's messages; absent, they reach the IM host's default dispatcher. */
+  /** The dispatcher session of the bot's messages; absent, they are ignored. */
   dispatch?: ImSourceDispatchInput | undefined
 }
 

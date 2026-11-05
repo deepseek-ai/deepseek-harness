@@ -33,7 +33,6 @@ export interface AddBotDialogProps {
   readonly actions: Pick<BotsActions, 'create' | 'provision' | 'check' | 'dispatchChoices'>
   /** Registered platform ids, offered in this order. */
   readonly platforms: readonly string[]
-  readonly defaultDispatch: boolean
   readonly workspaces: readonly WorkspaceChoice[]
   /** Close the dialog; a running scan is cancelled first. */
   readonly onClose: () => void
@@ -87,7 +86,7 @@ function ScanBody({ t, platform, notice, error }: {
  * @param props - the platforms, the callbacks and the close callback.
  * @returns the open dialog.
  */
-export function AddBotDialog({ t, actions, platforms, defaultDispatch, workspaces, onClose }: AddBotDialogProps) {
+export function AddBotDialog({ t, actions, platforms, workspaces, onClose }: AddBotDialogProps) {
   const productId = useId()
   const [step, setStep] = useState<Step>('platform')
   const [platform, setPlatform] = useState(platforms[0] ?? '')
@@ -95,7 +94,7 @@ export function AddBotDialog({ t, actions, platforms, defaultDispatch, workspace
   const [product, setProduct] = useState<LarkProduct>('feishu')
   const [method, setMethod] = useState<Method>('scan')
   const [admitOwner, setAdmitOwner] = useState(true)
-  const [dispatch, setDispatch] = useState<DispatchDraft>(() => dispatchDraft(undefined, true))
+  const [dispatch, setDispatch] = useState<DispatchDraft>(() => dispatchDraft(undefined))
   const [attempted, setAttempted] = useState(false)
   const [appId, setAppId] = useState('')
   const [secret, setSecret] = useState('')
@@ -199,7 +198,7 @@ export function AddBotDialog({ t, actions, platforms, defaultDispatch, workspace
               </div>
             )
             : null}
-          <DispatchFields t={t} draft={dispatch} onChange={setDispatch} defaultDispatch={defaultDispatch}
+          <DispatchFields t={t} draft={dispatch} onChange={setDispatch}
             loadChoices={actions.dispatchChoices} workspaces={workspaces} showProblem={attempted} />
           <section className={css.section} aria-label={t('method')}>
             <h3 className={css.sectionTitle}>{t('method')}</h3>

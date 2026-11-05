@@ -45,13 +45,13 @@ kind: "package-reference"
 3. 扫码步骤将平台页面显示为二维码，并附带验证码、打开链接和复制链接；平台发送新页面时替换二维码。说明文字由页面按平台自行提供，不显示平台的英文提示文本。二维码过期时提供获取新二维码，其他失败提供重试；上一步或关闭对话框会中止流程且不显示提示。凭据方式填写应用 ID 和密钥；这样创建的机器人没有创建者，所有能联系到它的人都可以与它对话。
 4. 完成步骤显示已创建的机器人并运行检查配置。
 
-机器人通过自己的调度会话回复，对话框要求为它填写 Agent 预设、模型和绝对工作目录。只有 IM host 配置了默认调度会话时，对话框才额外提供「默认 Agent」，把机器人的消息交给该调度会话。预设和模型列表来自 Host 的预设名册和模型目录；Host 无法提供的列表会改为文本框。工作目录可手动输入，也可从已知的工作区中选择。
+机器人通过自己的调度会话回复，该会话由 Agent 预设、模型和绝对工作目录组成。Agent 可以不选：三项都留空时，机器人保存后没有 Agent，在用户于编辑对话框中设置之前不会回复任何消息；只填了一部分的 Agent 会被拒绝。预设和模型列表来自 Host 的预设名册和模型目录；Host 无法提供的列表会改为文本框。工作目录可手动输入，也可从已知的工作区中选择。
 
 ### Remote `imConnector`
 
 | 方法 | 行为 |
 |---|---|
-| `snapshot()` | 已注册的平台、每个机器人及其运行状态（运行时带机器人头像）、平台为创建者给出的头像和标量选项、是否存在默认调度会话，以及 `refreshIntervalMs` |
+| `snapshot()` | 已注册的平台、每个机器人及其运行状态（运行时带机器人头像）、平台为创建者给出的头像和标量选项，以及 `refreshIntervalMs` |
 | `create(request)` | 用应用 ID 和密钥保存机器人 |
 | `update(id, patch)` | 替换名称、选项、`enabled` 或 access；新的调度会话保留当前调度会话的引导文本、输出渲染器、投递方式和工具限制，不带 `dispatch` 的 access 会移除调度会话 |
 | `setSecret(id, secret)` / `removeBot(id)` | 更换密钥 / 删除机器人 |
@@ -68,7 +68,7 @@ kind: "package-reference"
 <details>
 <summary>维护者细节 — 点击展开</summary>
 
-Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注入 `imConnector` 和 `im`，并把 connector 的机器人投影为浏览器安全的值：省略密钥，选项只保留字符串、数字和布尔值，调度会话只保留页面编辑的四个字段。`provision` 把 connector 的 `notify` 回调转为流的条目，并以 reason `prompt` 拒绝 `prompt`；其 `finally` 中止流程并等待其结束，因此被放弃的流不会留下等待中的流程。
+Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注入 `imConnector`，并把 connector 的机器人投影为浏览器安全的值：省略密钥，选项只保留字符串、数字和布尔值，调度会话只保留页面编辑的四个字段。`provision` 把 connector 的 `notify` 回调转为流的条目，并以 reason `prompt` 拒绝 `prompt`；其 `finally` 中止流程并等待其结束，因此被放弃的流不会留下等待中的流程。
 
 浏览器挂载生成的 contribution，然后由一个 `ImBotsModel` 持有机器人列表：页面或 Bundle 摘要开始关注时、每次成功修改后、`connection/reset` 时，以及其中之一显示期间每隔 `refreshIntervalMs` 读取快照；读取期间请求的刷新合并为再读一次。页面通过该模型上的普通回调操作；保存、更换、移除和开关切换的回调把结果报告到一个提示存储，由 `shell.overlay` 条目渲染，因此提示在发起它的对话框关闭后仍会显示。
 

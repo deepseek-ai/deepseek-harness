@@ -307,17 +307,39 @@ export interface ImSourceConfig {
   store: 'all' | 'addressed'
   /**
    * The dispatcher session of this source's addressed, otherwise unhandled messages (key `im:dispatcher:<id>`).
-   * Absent, they reach the default dispatcher (`ImConfig.defaultDispatch`) or are ignored.
+   * Absent, they are ignored.
    */
   dispatch?: ImSourceDispatch | undefined
 }
 
 /**
- * The dispatcher session of one source: the composition and delivery fields of {@link ImDispatcherConfig}, with the
- * guidance text in place of its prompt section, which the host registers once for every dispatcher session.
+ * The dispatcher session of one source: one hosted session (key `im:dispatcher:<source id>`, owner `dispatcher`) that
+ * accumulates a binding per chat it hears and reads every message with a chat header.
  */
-export interface ImSourceDispatch extends Omit<ImDispatcherConfig, 'prompt'> {
-  /** Guidance text rendered in the dispatcher prompt section for this source's session. */
+export interface ImSourceDispatch {
+  /** Agent preset of the dispatcher session. */
+  agentPreset: string
+  /** Explicit model-provider route. */
+  provider: string
+  /** Model id on the configured provider route. */
+  model: string
+  /** Absolute working directory of the dispatcher session. */
+  cwd: string
+  /** Output renderer id (default `none`: only the agent's own IM tools publish). */
+  output: string
+  /** How a dispatched message reaches the agent (default `steer`). */
+  delivery: ImDeliveryMode
+  /**
+   * Global tools the dispatcher session keeps visible (the composition's `restrict`). The dispatcher answers chats
+   * that share one history, so its owner can withdraw tools that must not act for every chat at once.
+   */
+  restrict?: {
+    /** Global tool names that stay visible; everything else is removed. */
+    allow?: string[]
+    /** Global tool names removed from visibility. */
+    deny?: string[]
+  } | undefined
+  /** Guidance text rendered in the dispatcher prompt section (`im:dispatcher`, order 81) for this source's session. */
   prompt: string
 }
 
@@ -437,49 +459,6 @@ export interface ImConfig {
      * the model's own file tools and its subagents can read it.
      */
     fileDir: string
-  }
-  /**
-   * Default dispatcher: the innermost `im/message` listener. Absent, a message no listener handled is ignored;
-   * present, every addressed message no listener handled reaches one shared hosted session (`im:dispatcher`).
-   */
-  defaultDispatch?: ImDispatcherConfig | undefined
-}
-
-/**
- * The default dispatcher of messages no other listener handled: one hosted session (key `im:dispatcher`, owner
- * `dispatcher`) that accumulates a binding per chat it hears and reads every message with a chat header.
- */
-export interface ImDispatcherConfig {
-  /** Agent preset of the dispatcher session. */
-  agentPreset: string
-  /** Explicit model-provider route. */
-  provider: string
-  /** Model id on the configured provider route. */
-  model: string
-  /** Absolute working directory of the dispatcher session. */
-  cwd: string
-  /** Output renderer id (default `none`: only the agent's own IM tools publish). */
-  output: string
-  /** How a dispatched message reaches the agent (default `steer`). */
-  delivery: ImDeliveryMode
-  /**
-   * Global tools the dispatcher session keeps visible (the composition's `restrict`). The dispatcher answers chats
-   * that share one history, so an operator can withdraw tools that must not act for every chat at once.
-   */
-  restrict?: {
-    /** Global tool names that stay visible; everything else is removed. */
-    allow?: string[]
-    /** Global tool names removed from visibility. */
-    deny?: string[]
-  } | undefined
-  /** The prompt section rendered for the dispatcher session only. */
-  prompt: {
-    /** Unique section name in the system prompt (default `im:dispatcher`). */
-    name: string
-    /** Position among the sections (default 81, right after `tool:im`). */
-    order: number
-    /** Guidance text of the dispatcher session. */
-    text: string
   }
 }
 

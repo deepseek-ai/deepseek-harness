@@ -18,7 +18,7 @@ export const bot: ImBotView = {
 }
 
 /** Both platforms registered, the bot above, no default dispatcher, a one-second refresh. */
-export const snapshot: ImConnectorSnapshot = { platforms: ['lark', 'qq'], bots: [bot], defaultDispatch: false, refreshIntervalMs: 1000 }
+export const snapshot: ImConnectorSnapshot = { platforms: ['lark', 'qq'], bots: [bot], refreshIntervalMs: 1000 }
 
 /** A provisioning stream handle over fixed frames, or one that waits until it is disposed. */
 export function streamOf(frames: readonly ImProvisionFrame[], options: { hold?: boolean; fail?: unknown } = {}) {

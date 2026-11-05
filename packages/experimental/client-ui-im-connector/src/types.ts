@@ -34,7 +34,7 @@ export interface ImBotAccessView {
   users: string[]
   /** Hosted sessions may publish into the admitted chats. */
   writable: boolean
-  /** The dispatcher session; absent, messages reach the IM host's default dispatcher or are ignored. */
+  /** The dispatcher session; absent, the bot's messages are ignored. */
   dispatch?: ImBotDispatchView | undefined
 }
 
@@ -89,8 +89,6 @@ export interface ImConnectorSnapshot {
   platforms: string[]
   /** Every stored bot, in creation order. */
   bots: ImBotView[]
-  /** Whether the IM host configures a default dispatcher for messages of bots without their own. */
-  defaultDispatch: boolean
   /** How often the page reads the snapshot again while it is open, in milliseconds. */
   refreshIntervalMs: number
 }

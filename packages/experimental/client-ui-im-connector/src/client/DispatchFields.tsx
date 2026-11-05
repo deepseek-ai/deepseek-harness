@@ -1,16 +1,14 @@
-/** The agent that answers a bot: its own dispatcher's preset, model and working directory, or the IM host's default. */
-import { useEffect, useId, useState } from 'react'
-import { Button, IconFolderOpenOutlineRegular, Menu, SegmentedControl, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+/** The agent that answers a bot: its dispatcher's preset, model and working directory, or none until the user sets them. */
+import { useEffect, useState } from 'react'
+import { Button, IconFolderOpenOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ImBotDispatchView } from '../types.ts'
 import type { Translate } from './copy.ts'
 import { ChoiceField, TextField, type ChoiceGroup } from './DialogParts.tsx'
 import type { DispatchChoices } from './model.ts'
 import css from './Dialog.module.css'
 
-/** The dispatcher as a dialog holds it. */
+/** The dispatcher as a dialog holds it; every field empty means the bot has none. */
 export interface DispatchDraft {
-  /** Whether the bot has its own dispatcher session; false only while the IM host has a default dispatcher. */
-  readonly own: boolean
   readonly agentPreset: string
   readonly provider: string
   readonly model: string
@@ -29,15 +27,23 @@ export interface WorkspaceChoice {
 /**
  * Draft of a stored dispatcher.
  * @param dispatch - the bot's dispatcher, if it has one.
- * @param own - whether a draft without a stored dispatcher starts with its own agent; pass true when the IM host has no
- *   default dispatcher, since such a bot is answered only by its own.
- * @returns the dialog fields.
+ * @returns the dialog fields, all empty without a dispatcher.
  */
-export function dispatchDraft(dispatch: ImBotDispatchView | undefined, own: boolean): DispatchDraft {
+export function dispatchDraft(dispatch: ImBotDispatchView | undefined): DispatchDraft {
   return {
-    own: dispatch !== undefined || own, agentPreset: dispatch?.agentPreset ?? '', provider: dispatch?.provider ?? '',
-    model: dispatch?.model ?? '', cwd: dispatch?.cwd ?? '',
+    agentPreset: dispatch?.agentPreset ?? '', provider: dispatch?.provider ?? '', model: dispatch?.model ?? '',
+    cwd: dispatch?.cwd ?? '',
   }
+}
+
+/** The draft's fields after trimming. */
+function trimmed(draft: DispatchDraft): DispatchDraft {
+  return { agentPreset: draft.agentPreset.trim(), provider: draft.provider.trim(), model: draft.model.trim(), cwd: draft.cwd.trim() }
+}
+
+/** Whether every field of a draft is empty, so the bot gets no dispatcher. */
+function isEmpty(draft: DispatchDraft): boolean {
+  return Object.values(trimmed(draft)).every(value => value === '')
 }
 
 /**
@@ -55,19 +61,19 @@ export function isAbsolutePath(path: string): boolean {
  * @returns the first problem, or undefined when the draft can be saved.
  */
 export function dispatchProblem(draft: DispatchDraft): DispatchProblem | undefined {
-  if (!draft.own) return undefined
-  if ([draft.agentPreset, draft.provider, draft.model, draft.cwd].some(value => value.trim() === '')) return 'dispatchIncomplete'
-  return isAbsolutePath(draft.cwd.trim()) ? undefined : 'cwdRelative'
+  if (isEmpty(draft)) return undefined
+  const fields = trimmed(draft)
+  if (Object.values(fields).some(value => value === '')) return 'dispatchIncomplete'
+  return isAbsolutePath(fields.cwd) ? undefined : 'cwdRelative'
 }
 
 /**
  * Dispatcher of a valid draft as the Remote takes it.
  * @param draft - a draft without a problem.
- * @returns the trimmed dispatcher, or undefined without one.
+ * @returns the trimmed dispatcher, or undefined when every field is empty.
  */
 export function dispatchOf(draft: DispatchDraft): ImBotDispatchView | undefined {
-  if (!draft.own) return undefined
-  return { agentPreset: draft.agentPreset.trim(), provider: draft.provider.trim(), model: draft.model.trim(), cwd: draft.cwd.trim() }
+  return isEmpty(draft) ? undefined : trimmed(draft)
 }
 
 /**
@@ -83,32 +89,29 @@ function offered(groups: readonly ChoiceGroup[] | undefined): ChoiceGroup[] | un
 const MODEL_KEY_SEPARATOR = '\u001f'
 
 /**
- * Edit the agent that answers a bot: its preset, model and working directory. Only while the IM host has a default
- * dispatcher does the user also choose between that default and the bot's own agent. The preset and model lists come
- * from the Host; a list it cannot report becomes typed text. The working directory can be taken from a known Workspace.
+ * Edit the agent that answers a bot: its preset, model and working directory. Leaving every field empty keeps the bot
+ * without an agent, so it answers no message until one is set. The preset and model lists come from the Host; a list
+ * it cannot report becomes typed text. The working directory can be taken from a known Workspace.
  * @param props - the draft, its change callback, the choice reader and the known Workspaces.
  * @returns the agent fields.
  */
-export function DispatchFields({ t, draft, onChange, defaultDispatch, loadChoices, workspaces, showProblem }: {
+export function DispatchFields({ t, draft, onChange, loadChoices, workspaces, showProblem }: {
   readonly t: Translate
   readonly draft: DispatchDraft
   readonly onChange: (draft: DispatchDraft) => void
-  /** Whether the IM host has a default dispatcher for bots without their own. */
-  readonly defaultDispatch: boolean
   readonly loadChoices: () => Promise<DispatchChoices>
   readonly workspaces: readonly WorkspaceChoice[]
   /** Whether to state an incomplete draft's problem; the dialog sets it once the user tried to continue. */
   readonly showProblem: boolean
 }) {
-  const modeId = useId()
   const [choices, setChoices] = useState<DispatchChoices | undefined>()
   const [workspaceMenu, setWorkspaceMenu] = useState(false)
   useEffect(() => {
-    if (!draft.own || choices !== undefined) return
+    if (choices !== undefined) return
     let current = true
     void loadChoices().then((value) => { if (current) setChoices(value) })
     return () => { current = false }
-  }, [loadChoices, draft.own, choices])
+  }, [loadChoices, choices])
   const set = (patch: Partial<DispatchDraft>): void => { onChange({ ...draft, ...patch }) }
   const problem = dispatchProblem(draft)
   const presetGroups = offered(choices?.presets === undefined ? undefined
@@ -120,61 +123,51 @@ export function DispatchFields({ t, draft, onChange, defaultDispatch, loadChoice
   return (
     <section className={css.section} aria-label={t('agent')}>
       <h3 className={css.sectionTitle}>{t('agent')}</h3>
-      {defaultDispatch
-        ? (
-          <SegmentedControl id={modeId} label={t('agent')} value={draft.own ? 'own' : 'default'}
-            onChange={(mode) => { set({ own: mode === 'own' }) }}
-            options={[{ value: 'default', label: t('dispatchDefault') }, { value: 'own', label: t('dispatchOwn') }]} />
-        )
-        : null}
-      {draft.own
-        ? (
-          <div className={css.group}>
-            {presetGroups === undefined
-              ? <TextField label={t('agentPreset')} value={draft.agentPreset} onChange={(agentPreset) => { set({ agentPreset }) }} />
-              : <ChoiceField label={t('agentPreset')} value={draft.agentPreset} groups={presetGroups} placeholder={t('choose')}
-                onChange={(agentPreset) => { set({ agentPreset }) }} />}
-            {modelGroups === undefined
-              ? (
-                <>
-                  <TextField label={t('provider')} value={draft.provider} onChange={(provider) => { set({ provider }) }} />
-                  <TextField label={t('model')} value={draft.model} onChange={(model) => { set({ model }) }} />
-                </>
-              )
-              : (
-                <ChoiceField label={t('model')} groups={modelGroups} placeholder={t('choose')}
-                  value={draft.provider === '' && draft.model === '' ? '' : `${draft.provider}${MODEL_KEY_SEPARATOR}${draft.model}`}
-                  onChange={(key) => {
-                    const [provider = '', model = ''] = key.split(MODEL_KEY_SEPARATOR)
-                    set({ provider, model })
-                  }} />
-              )}
-            <TextField label={t('cwd')} value={draft.cwd} placeholder={t('cwdPlaceholder')} onChange={(cwd) => { set({ cwd }) }}
-              problem={showProblem && problem !== undefined ? t(problem) : undefined}
-              end={workspaces.length === 0 ? undefined : (
-                <Menu open={workspaceMenu} onClose={() => { setWorkspaceMenu(false) }} align="end" portal autoFocus
-                  items={workspaces.map(workspace => ({
-                    id: workspace.path,
-                    label: (
-                      <span className={css.workspaceItem}>
-                        <span>{workspace.title}</span>
-                        <span className={css.workspacePath}>{workspace.path}</span>
-                      </span>
-                    ),
-                  }))}
-                  onSelect={(cwd) => { setWorkspaceMenu(false); set({ cwd }) }}
-                  anchor={(
-                    <Tooltip label={t('cwdWorkspaces')} side="top" portal disabled={workspaceMenu}>
-                      <Button variant="outline" className={css.pathButton} aria-label={t('cwdWorkspaces')} aria-haspopup="menu"
-                        aria-expanded={workspaceMenu} onClick={() => { setWorkspaceMenu(open => !open) }}>
-                        <IconFolderOpenOutlineRegular size={16} />
-                      </Button>
-                    </Tooltip>
-                  )} />
+      {isEmpty(draft) ? <p className={css.hint}>{t('dispatchLater')}</p> : null}
+      <div className={css.group}>
+        {presetGroups === undefined
+          ? <TextField label={t('agentPreset')} value={draft.agentPreset} onChange={(agentPreset) => { set({ agentPreset }) }} />
+          : <ChoiceField label={t('agentPreset')} value={draft.agentPreset} groups={presetGroups} placeholder={t('choose')}
+            onChange={(agentPreset) => { set({ agentPreset }) }} />}
+        {modelGroups === undefined
+          ? (
+            <>
+              <TextField label={t('provider')} value={draft.provider} onChange={(provider) => { set({ provider }) }} />
+              <TextField label={t('model')} value={draft.model} onChange={(model) => { set({ model }) }} />
+            </>
+          )
+          : (
+            <ChoiceField label={t('model')} groups={modelGroups} placeholder={t('choose')}
+              value={draft.provider === '' && draft.model === '' ? '' : `${draft.provider}${MODEL_KEY_SEPARATOR}${draft.model}`}
+              onChange={(key) => {
+                const [provider = '', model = ''] = key.split(MODEL_KEY_SEPARATOR)
+                set({ provider, model })
+              }} />
+          )}
+        <TextField label={t('cwd')} value={draft.cwd} placeholder={t('cwdPlaceholder')} onChange={(cwd) => { set({ cwd }) }}
+          problem={showProblem && problem !== undefined ? t(problem) : undefined}
+          end={workspaces.length === 0 ? undefined : (
+            <Menu open={workspaceMenu} onClose={() => { setWorkspaceMenu(false) }} align="end" portal autoFocus
+              items={workspaces.map(workspace => ({
+                id: workspace.path,
+                label: (
+                  <span className={css.workspaceItem}>
+                    <span>{workspace.title}</span>
+                    <span className={css.workspacePath}>{workspace.path}</span>
+                  </span>
+                ),
+              }))}
+              onSelect={(cwd) => { setWorkspaceMenu(false); set({ cwd }) }}
+              anchor={(
+                <Tooltip label={t('cwdWorkspaces')} side="top" portal disabled={workspaceMenu}>
+                  <Button variant="outline" className={css.pathButton} aria-label={t('cwdWorkspaces')} aria-haspopup="menu"
+                    aria-expanded={workspaceMenu} onClick={() => { setWorkspaceMenu(open => !open) }}>
+                    <IconFolderOpenOutlineRegular size={16} />
+                  </Button>
+                </Tooltip>
               )} />
-          </div>
-        )
-        : <p className={css.hint}>{t('noDispatchDefault')}</p>}
+          )} />
+      </div>
     </section>
   )
 }

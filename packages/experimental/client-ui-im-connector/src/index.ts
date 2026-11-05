@@ -50,7 +50,7 @@ const STATUS_NAMES: Record<Status, ImBotStatus> = {
 
 /** Serves the IM bots page from `ctx.imConnector`. */
 export default class ImConnectorController extends TypertRemoteService {
-  static inject = ['imConnector', 'im']
+  static inject = ['imConnector']
 
   static Config: z<Config> = z.object({
     refreshIntervalMs: z.natural().min(1000).default(5000)
@@ -64,7 +64,7 @@ export default class ImConnectorController extends TypertRemoteService {
   /**
    * Read the registered platforms and every stored bot with its run state.
    * @param signal - request cancellation.
-   * @returns the platforms, the bots without their secrets, whether a default dispatcher exists, and the refresh interval.
+   * @returns the platforms, the bots without their secrets, and the refresh interval.
    */
   @Remote
   snapshot(signal: AbortSignal): ImConnectorSnapshot {
@@ -73,7 +73,6 @@ export default class ImConnectorController extends TypertRemoteService {
     return {
       platforms: connector.platforms(),
       bots: connector.list().map(bot => this.view(bot)),
-      defaultDispatch: this.ctx.im.dispatchers.fallback !== undefined,
       refreshIntervalMs: this.config.refreshIntervalMs,
     }
   }

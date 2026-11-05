@@ -6,8 +6,7 @@
  * - **Scope.** Only a message no other listener handled reaches it. An own message (`sender.self`) or a message that
  *   does not address the bot is ignored, matching the default when no dispatcher is configured.
  * - **Selection.** A message goes to the dispatcher of its admitting source (`source.dispatch`, session key
- *   `im:dispatcher:<source id>`), else to the default dispatcher (`config.defaultDispatch`, key {@link DISPATCHER_KEY}),
- *   else it is ignored.
+ *   `im:dispatcher:<source id>`); a message whose source has none is ignored.
  * - **One session per dispatcher.** Every message a dispatcher takes goes to its one hosted session, owner
  *   {@link DISPATCHER_OWNER}, composed from its config. Its bindings accumulate: each chat it hears is added (writable
  *   when the admitting source is), the first chat being its home; a known chat refreshes only its write grant. The
@@ -21,13 +20,13 @@
 import { isAbsolute } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {
-  ImBinding, ImChat, ImConfig, ImMessageEvent, ImOutcome, ImSessionRecord, ImSessions, ImSourceConfig, ImSourceDispatch,
+  ImBinding, ImChat, ImMessageEvent, ImOutcome, ImSessionRecord, ImSessions, ImSourceConfig, ImSourceDispatch,
 } from './api.ts'
 import { ImError } from './error.ts'
 import { escapeAttribute } from './format.ts'
 
-/** Session key of the default dispatcher session. */
-export const DISPATCHER_KEY = 'im:dispatcher'
+/** Prefix of every dispatcher session key. */
+const DISPATCHER_KEY_PREFIX = 'im:dispatcher'
 /** Owner name of the dispatcher session (and the outcome attribution of a dispatched message). */
 export const DISPATCHER_OWNER = 'dispatcher'
 
@@ -47,7 +46,7 @@ export function chatHeader(chat: ImChat): string {
  * @returns `im:dispatcher:<source id>`.
  */
 export function sourceDispatcherKey(source: string): string {
-  return `${DISPATCHER_KEY}:${source}`
+  return `${DISPATCHER_KEY_PREFIX}:${source}`
 }
 
 /** The session host calls a dispatcher makes. */
@@ -109,27 +108,16 @@ export class ImDispatcher {
 }
 
 /**
- * The default dispatcher and the dispatchers of the sources that configure one.
+ * The dispatchers of the sources that configure one.
  *
  * A source's dispatcher is created when the source is added and dropped when it is removed; the intake dispatches no
  * message whose source is absent, so a dropped dispatcher receives none.
  */
 export class ImDispatchers {
-  /** The default dispatcher; undefined when `config.defaultDispatch` is absent. */
-  readonly fallback: ImDispatcher | undefined
   private readonly bySource = new Map<string, ImDispatcher>()
 
-  /**
-   * @param config - the resolved host configuration.
-   * @param sessions - the session host the dispatcher sessions live in.
-   * @throws ImError `configuration` when the default dispatcher's `cwd` is not absolute.
-   */
-  constructor(config: ImConfig, private readonly sessions: ImDispatcherSessions) {
-    const fallback = config.defaultDispatch
-    this.fallback = fallback === undefined
-      ? undefined
-      : new ImDispatcher(DISPATCHER_KEY, { ...fallback, prompt: fallback.prompt.text }, sessions)
-  }
+  /** @param sessions - the session host the dispatcher sessions live in. */
+  constructor(private readonly sessions: ImDispatcherSessions) {}
 
   /**
    * Build the dispatcher of one source without registering it.
@@ -157,10 +145,10 @@ export class ImDispatchers {
   /**
    * Dispatch one message no other listener handled.
    * @param event - the waterfall argument of the message.
-   * @returns the outcome of the source's dispatcher, else the default one, else `ignored`.
+   * @returns the outcome of the source's dispatcher, else `ignored`.
    */
   handle(event: ImMessageEvent): Promise<ImOutcome> {
-    const dispatcher = this.bySource.get(event.source.id) ?? this.fallback
+    const dispatcher = this.bySource.get(event.source.id)
     return dispatcher === undefined ? Promise.resolve({ kind: 'ignored' }) : dispatcher.handle(event)
   }
 
@@ -172,7 +160,6 @@ export class ImDispatchers {
   guidance(agent: Agent | undefined): string {
     const key = agent === undefined ? undefined : this.sessions.of(agent.session.id)?.key
     if (key === undefined) return ''
-    if (this.fallback?.key === key) return this.fallback.config.prompt
     for (const dispatcher of this.bySource.values()) if (dispatcher.key === key) return dispatcher.config.prompt
     return ''
   }

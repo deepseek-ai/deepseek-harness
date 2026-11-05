@@ -778,7 +778,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ImConfig: 'im.md',
   ImDelivery: 'im.md',
   ImDeliveryMode: 'im.md',
-  ImDispatcherConfig: 'im.md',
   ImEventDelivery: 'im.md',
   ImFormatOptions: 'im.md',
   ImHistory: 'im.md',

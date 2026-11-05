@@ -96,7 +96,7 @@ Target sessions are selected from `ctx.im.sessions.forChat(chat)`: if the messag
 ## Further Exploration
 
 - [IM host service](../im/README.md) — `im/message` waterfall, hosted sessions, and outcome persistence.
-- [Default dispatcher](../im/README.md#the-default-dispatcher) — creates the `dispatcher` session that `/clear` and `/new` reset.
+- [Dispatcher sessions](../im/README.md#dispatcher-sessions) — create the `dispatcher` sessions that `/clear` and `/new` reset.
 - [IM bundle](../im-bundle/README.md) — the bundle that mounts this plugin.
 - [IM subsystem](../../../docs/subsystems/im.md) — public types and Cordis API catalog.
 

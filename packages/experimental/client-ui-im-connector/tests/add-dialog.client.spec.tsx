@@ -29,7 +29,7 @@ function controlledRun(options: { cancelRejects?: boolean } = {}) {
   }
 }
 
-function dialog(options: { platforms?: string[]; presets?: boolean; providers?: boolean | 'empty'; defaultDispatch?: boolean } = {}) {
+function dialog(options: { platforms?: string[]; presets?: boolean; providers?: boolean | 'empty' } = {}) {
   const onClose = vi.fn()
   const check = vi.fn(async (): Promise<ImBotReadinessView> => ({ kind: 'ready' }))
   const create = vi.fn(async () => bot)
@@ -42,7 +42,7 @@ function dialog(options: { platforms?: string[]; presets?: boolean; providers?: 
     ],
   }))
   render(<AddBotDialog t={t} actions={{ create, provision, check, dispatchChoices }} platforms={options.platforms ?? ['lark', 'qq']}
-    defaultDispatch={options.defaultDispatch ?? false} workspaces={[{ path: '/repo', title: 'Repo' }]} onClose={onClose} />)
+    workspaces={[{ path: '/repo', title: 'Repo' }]} onClose={onClose} />)
   return { onClose, check, create, provision, dispatchChoices }
 }
 
@@ -164,11 +164,10 @@ it('closes during a scan by aborting the run without reporting a failure', async
 })
 
 it('adds a bot from existing credentials, showing a refused attempt in the dialog', async () => {
-  const d = dialog({ platforms: ['qq'], defaultDispatch: true })
+  const d = dialog({ platforms: ['qq'] })
   fireEvent.click(within(current()).getByRole('button', { name: en.next }))
   fireEvent.change(within(current()).getByLabelText(en.name), { target: { value: ' QQ bot ' } })
-  fireEvent.click(within(current()).getByRole('tab', { name: en.dispatchDefault }))
-  expect(within(current()).getByText(en.noDispatchDefault)).toBeTruthy()
+  expect(within(current()).getByText(en.dispatchLater)).toBeTruthy()
   fireEvent.click(within(current()).getByRole('radio', { name: /Use existing credentials/ }))
   expect(within(current()).queryByLabelText(en.admitOwner)).toBeNull()
   fireEvent.click(within(current()).getByRole('button', { name: en.next }))
@@ -203,9 +202,11 @@ it('goes back through the steps and states an incomplete or relative agent befor
   expect(within(current()).getByRole('radio', { name: /QQ/ }).getAttribute('aria-checked')).toBe('true')
   fireEvent.click(within(current()).getByRole('button', { name: en.next }))
   fireEvent.change(within(current()).getByLabelText(en.name), { target: { value: 'Bot' } })
+  expect(within(current()).getByText(en.dispatchLater)).toBeTruthy()
+  fireEvent.change(await within(current()).findByLabelText(en.agentPreset), { target: { value: 'typed' } })
+  expect(within(current()).queryByText(en.dispatchLater)).toBeNull()
   fireEvent.click(within(current()).getByRole('button', { name: en.showQr }))
   expect(within(current()).getByText(en.dispatchIncomplete)).toBeTruthy()
-  fireEvent.change(await within(current()).findByLabelText(en.agentPreset), { target: { value: 'typed' } })
   fireEvent.change(within(current()).getByLabelText(en.provider), { target: { value: 'p' } })
   fireEvent.change(within(current()).getByLabelText(en.model), { target: { value: 'm' } })
   fireEvent.change(within(current()).getByLabelText(en.cwd), { target: { value: 'relative' } })

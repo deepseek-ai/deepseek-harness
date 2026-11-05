@@ -2,7 +2,7 @@
 
 English | [中文](im.zh.md)
 
-IM stores every message accepted by an admission rule and dispatches it on the `im/message` waterfall. Mounted plugins may handle a message first: [`session-commands`](../../packages/experimental/im-session-commands/README.md) answers slash commands before any other listener. An addressed message that no plugin handles goes to the dispatcher session of its admission rule (`sources[].dispatch`), else to the host's default dispatcher session, shared by every chat, when `defaultDispatch` is configured, and is ignored otherwise. Plugins add admission rules at run time through `ctx.im.sources.provide`; [`im-connector`](../../packages/experimental/im-connector/README.md) uses it for the bots it creates at run time. The host manages session records, message storage, outbound publication with durable receipts, and per-turn activity for output renderers. See the [service README](../../packages/experimental/im/README.md) for host configuration and the [profile README](../../packages/experimental/im-bundle/README.md) for deployment.
+IM stores every message accepted by an admission rule and dispatches it on the `im/message` waterfall. Mounted plugins may handle a message first: [`session-commands`](../../packages/experimental/im-session-commands/README.md) answers slash commands before any other listener. An addressed message that no plugin handles goes to the dispatcher session of its admission rule (`sources[].dispatch`), and is ignored when the rule has none. Plugins add admission rules at run time through `ctx.im.sources.provide`; [`im-connector`](../../packages/experimental/im-connector/README.md) uses it for the bots it creates at run time. The host manages session records, message storage, outbound publication with durable receipts, and per-turn activity for output renderers. See the [service README](../../packages/experimental/im/README.md) for host configuration and the [profile README](../../packages/experimental/im-bundle/README.md) for deployment.
 
 ## References and results
 
@@ -198,7 +198,7 @@ get(id: ImBotId): ImBot | undefined
 /**
  * Run state of one bot.
  * @param id - the bot id.
- * @returns its state; a running bot reports the current Satori status of its adapter.
+ * @returns its state; a running bot reports the current Satori status of its adapter and its own user's avatar.
  * @throws ImConnectorError `not-found` for an unknown bot.
  */
 state(id: ImBotId): ImBotState
@@ -223,6 +223,15 @@ create(input: ImBotInput): Promise<ImBot>
  *   reason otherwise.
  */
 async provision(request: ImProvisionRequest): Promise<ImBot>
+
+/**
+ * Avatar of one platform user as a bot's application sees them.
+ * @param id - the bot id.
+ * @param userId - the user's platform id.
+ * @returns the platform's image URL, or undefined when the platform is not registered or offers none.
+ * @throws ImConnectorError `not-found` for an unknown bot.
+ */
+userAvatar(id: ImBotId, userId: string): string | undefined
 
 /**
  * Inspect whether one bot's platform application is set up to run it.
@@ -272,7 +281,7 @@ Serves the IM bots page from `ctx.imConnector`.
 /**
  * Read the registered platforms and every stored bot with its run state.
  * @param signal - request cancellation.
- * @returns the platforms, the bots without their secrets, whether a default dispatcher exists, and the refresh interval.
+ * @returns the platforms, the bots without their secrets, and the refresh interval.
  */
 @Remote snapshot(signal: AbortSignal): ImConnectorSnapshot
 

@@ -1,7 +1,7 @@
 /**
  * The dispatchers: the innermost `im/message` listener that hands every addressed, otherwise unhandled message to the
- * hosted session of its source's dispatcher (`sources[].dispatch`) or of the default one (`config.defaultDispatch`), with a
- * chat header and per-chat bindings; and the run-time admission rules of `ctx.im.sources`.
+ * hosted session of its source's dispatcher (`sources[].dispatch`), with a chat header and per-chat bindings; and the
+ * run-time admission rules of `ctx.im.sources`.
  */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { Satori, h } from '@deepseek-ai/cordis-plugin-im-core'
@@ -9,10 +9,10 @@ import type { InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import {
-  ImChatKey, ImMessageKey, ImSourceId, type ImConfig, type ImMessageEvent, type ImOutcome, type ImSourceConfig,
+  ImChatKey, ImMessageKey, ImSourceId, type ImConfig, type ImMessageEvent, type ImOutcome,
 } from '../src/api.ts'
 import { Config, DEFAULT_DISPATCHER_PROMPT } from '../src/config.ts'
-import { chatHeader, DISPATCHER_KEY, DISPATCHER_OWNER, ImDispatcher, sourceDispatcherKey } from '../src/dispatcher.ts'
+import { chatHeader, DISPATCHER_OWNER, ImDispatcher, sourceDispatcherKey } from '../src/dispatcher.ts'
 import { ImError } from '../src/error.ts'
 import { ImService } from '../src/index.ts'
 import { ImSourceRegistry } from '../src/sources.ts'
@@ -36,16 +36,14 @@ interface Harness {
 
 const booted: Harness[] = []
 
-/** Boot the real IM service over the sessions harness, optionally with a default dispatcher and other sources. */
-async function mount(dispatcher?: Record<string, unknown>, sources: ImSourceConfig[] = SOURCES): Promise<Harness> {
+/** Boot the real IM service over the sessions harness with the given sources. */
+async function mount(sources: NonNullable<Parameters<typeof Config>[0]>['sources'] = SOURCES): Promise<Harness> {
   const base = await boot({ withoutStart: true, config: { sources: SOURCES, retryIntervalMs: 60_000 } })
   const ctx = base.ctx
   await ctx.plugin(Satori)
   await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, Config({
-    sources, retryIntervalMs: 60_000, ...dispatcher === undefined ? {} : { defaultDispatch: dispatcher },
-  }))
+  await ctx.plugin(ImService, Config({ sources, retryIntervalMs: 60_000 }))
   const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
   const harness: Harness = { base, service: ctx.im, bot }
   booted.push(harness)
@@ -84,56 +82,59 @@ afterEach(async () => {
 
 afterAll(cleanRoots)
 
-describe('default dispatcher configuration', () => {
+describe('source dispatcher configuration', () => {
   it('is absent by default and fills its defaults when configured', () => {
-    expect(Config({}).defaultDispatch).toBeUndefined()
-    expect(Config({ defaultDispatch: DISPATCHER }).defaultDispatch).toEqual({
-      ...DISPATCHER, output: 'none', delivery: 'steer',
-      prompt: { name: 'im:dispatcher', order: 81, text: DEFAULT_DISPATCHER_PROMPT },
+    expect(Config({ sources: SOURCES }).sources[0]!.dispatch).toBeUndefined()
+    expect(Config({ sources: [{ ...SOURCES[0]!, dispatch: DISPATCHER }] }).sources[0]!.dispatch).toEqual({
+      ...DISPATCHER, output: 'none', delivery: 'steer', prompt: DEFAULT_DISPATCHER_PROMPT,
     })
   })
 
   it('refuses a dispatcher without a composition field or with a relative cwd', () => {
-    expect(() => Config({ defaultDispatch: { agentPreset: 'im' } })).toThrow()
-    const config = Config({ defaultDispatch: { ...DISPATCHER, cwd: 'relative/dir' } }).defaultDispatch!
+    expect(() => Config({ sources: [{ ...SOURCES[0]!, dispatch: { agentPreset: 'im' } }] })).toThrow()
+    const source = Config({ sources: [{ ...SOURCES[0]!, dispatch: { ...DISPATCHER, cwd: 'relative/dir' } }] }).sources[0]!
     const sessions = { ensure: vi.fn(), get: vi.fn(), of: vi.fn(), deliveredTo: vi.fn() }
-    expect(() => new ImDispatcher(DISPATCHER_KEY, { ...config, prompt: config.prompt.text }, sessions)).toThrow(ImError)
+    expect(() => new ImDispatcher(sourceDispatcherKey(source.id), source.dispatch!, sessions)).toThrow(ImError)
   })
 })
 
-describe('default dispatcher', () => {
-  it('ignores an unhandled message when no dispatcher is configured', async () => {
+describe('source dispatchers', () => {
+  const teamDispatch = { ...DISPATCHER, output: 'none', delivery: 'steer' as const, prompt: 'team guidance' }
+  /** One source admitting both chats of the bot, with its own dispatcher. */
+  const ALL = (dispatch: Record<string, unknown> = DISPATCHER) => [{ id: 'all', bot: 'fake:bot', writable: true, dispatch }]
+
+  it('ignores an unhandled message when its source has no dispatcher', async () => {
     const { service, bot } = await mount()
-    expect(service.dispatchers.fallback).toBeUndefined()
     await deliver(bot, inbound('m1'))
     expect(await outcomeOf(service, 'm1')).toEqual({ kind: 'ignored' })
     expect(service.sessions.list()).toEqual([])
   })
 
-  it('hands addressed messages of every chat to one session that accumulates its bindings', async () => {
-    const { base, service, bot } = await mount({ ...DISPATCHER, output: 'probe', restrict: { allow: ['im_send'] } })
+  it('hands addressed messages of every chat of a source to one session that accumulates its bindings', async () => {
+    const { base, service, bot } = await mount(ALL({ ...DISPATCHER, output: 'probe', restrict: { allow: ['im_send'] } }))
+    const key = sourceDispatcherKey('all')
     await deliver(bot, inbound('m1'))
     const first = await outcomeOf(service, 'm1')
-    const record = service.sessions.get(DISPATCHER_KEY)!
+    const record = service.sessions.get(key)!
     expect(record.owner).toBe(DISPATCHER_OWNER)
     expect(record.output).toBe('probe')
     expect(record.composition).toEqual({ ...COMPOSITION, restrict: { allow: ['im_send'], deny: [] } })
     expect(first).toEqual({ kind: 'handled', by: DISPATCHER_OWNER, sessions: [record.sessionId] })
     expect(record.bindings).toEqual([{ chat: GROUP, writable: true, home: true }])
 
-    // A direct chat always addresses the bot; its read-only source keeps the new binding read-only.
+    // A direct chat always addresses the bot.
     await deliver(bot, inbound('m2', { chat: { id: 'dm', type: 'direct' }, mentions: { self: false, all: false, users: [] } }))
     expect(await outcomeOf(service, 'm2')).toEqual({ kind: 'handled', by: DISPATCHER_OWNER, sessions: [record.sessionId] })
-    expect(service.sessions.get(DISPATCHER_KEY)?.bindings).toEqual([
+    expect(service.sessions.get(key)?.bindings).toEqual([
       { chat: GROUP, writable: true, home: true },
-      { chat: DIRECT, writable: false },
+      { chat: DIRECT, writable: true },
     ])
     expect(service.sessions.list({ owner: DISPATCHER_OWNER })).toHaveLength(1)
 
     // A chat it already serves keeps its one binding.
     await deliver(bot, inbound('m3'))
     await outcomeOf(service, 'm3')
-    expect(service.sessions.get(DISPATCHER_KEY)?.bindings).toHaveLength(2)
+    expect(service.sessions.get(key)?.bindings).toHaveLength(2)
 
     // Each delivered message carries the header naming its chat.
     await vi.waitFor(async () => { expect(await insertions(base, record.sessionId)).toHaveLength(3) })
@@ -141,11 +142,12 @@ describe('default dispatcher', () => {
       .map(message => message.content.flatMap(block => (block.type === 'text' ? [block.text] : [])).join(''))
     const group = service.chat(GROUP)!
     expect(texts[0]?.startsWith(`${chatHeader(group)}\n<im-message`)).toBe(true)
-    expect(texts[1]?.startsWith('<im-chat key="fake:bot|dm" source="readers" type="direct" />\n')).toBe(true)
+    expect(texts[1]?.startsWith('<im-chat key="fake:bot|dm" source="all" type="direct" />\n')).toBe(true)
   })
 
   it('leaves own, unaddressed and already handled messages alone', async () => {
-    const { base, service, bot } = await mount(DISPATCHER)
+    const sources = ALL()
+    const { base, service, bot } = await mount(sources)
     await deliver(bot, inbound('m1', { mentions: { self: false, all: false, users: [] } }))
     expect(await outcomeOf(service, 'm1')).toEqual({ kind: 'ignored' })
 
@@ -153,19 +155,21 @@ describe('default dispatcher', () => {
       (event.message.text.includes('claimed') ? { kind: 'handled', by: 'spec' } : next()))
     await deliver(bot, inbound('m2', { content: h('message', h.text('claimed')) }))
     expect(await outcomeOf(service, 'm2')).toEqual({ kind: 'handled', by: 'spec' })
-    expect(service.sessions.get(DISPATCHER_KEY)).toBeUndefined()
+    expect(service.sessions.get(sourceDispatcherKey('all'))).toBeUndefined()
 
     // The intake never stores the bot's own platform echo, so an own message only reaches the listener directly.
     const own = service.store.get(ImMessageKey('fake:bot', 'm1'))!
-    const self = { message: { ...own, addressed: true, sender: { ...own.sender, self: true } } } as ImMessageEvent
-    expect(await service.dispatchers.fallback!.handle(self)).toEqual({ kind: 'ignored' })
+    const self = {
+      message: { ...own, addressed: true, sender: { ...own.sender, self: true } }, source: service.sources.get('all')!,
+    } as ImMessageEvent
+    expect(await service.dispatchers.handle(self)).toEqual({ kind: 'ignored' })
   })
 
   it('renders its prompt section for the dispatcher session only', async () => {
-    const { base, service, bot } = await mount({ ...DISPATCHER, prompt: { text: 'dispatcher guidance' } })
+    const { base, service, bot } = await mount(ALL({ ...DISPATCHER, prompt: 'dispatcher guidance' }))
     await deliver(bot, inbound('m1'))
     await outcomeOf(service, 'm1')
-    const dispatcher = await service.sessions.agent(DISPATCHER_KEY)
+    const dispatcher = await service.sessions.agent(sourceDispatcherKey('all'))
     const other = await service.sessions.ensure({
       key: `conversation:${GROUP}`, owner: 'conversation', composition: COMPOSITION,
       bindings: [{ chat: GROUP, writable: true, home: true }],
@@ -178,49 +182,49 @@ describe('default dispatcher', () => {
   })
 
   it('keeps a message pending while its session key belongs to another owner', async () => {
-    const { service, bot } = await mount(DISPATCHER)
-    await service.sessions.ensure({ key: DISPATCHER_KEY, owner: 'squatter', composition: COMPOSITION, bindings: [] })
+    const sources = ALL()
+    const { service, bot } = await mount(sources)
+    await service.sessions.ensure({ key: sourceDispatcherKey('all'), owner: 'squatter', composition: COMPOSITION, bindings: [] })
     await deliver(bot, inbound('m1'))
     await service.intake.idle()
     expect(service.store.state(ImMessageKey('fake:bot', 'm1'))?.dispatch).toBe('pending')
 
     // A failed binding update does not block the next one: each call reports the conflict again.
     const own = service.store.get(ImMessageKey('fake:bot', 'm1'))!
-    const event = { message: own, source: SOURCES[0]! } as ImMessageEvent
-    await expect(service.dispatchers.fallback!.handle(event)).rejects.toThrow(ImError)
-    await expect(service.dispatchers.fallback!.handle(event)).rejects.toThrow(/belongs to squatter/)
+    const event = { message: own, source: service.sources.get('all')! } as ImMessageEvent
+    await expect(service.dispatchers.handle(event)).rejects.toThrow(ImError)
+    await expect(service.dispatchers.handle(event)).rejects.toThrow(/belongs to squatter/)
   })
-})
 
-describe('source dispatchers', () => {
-  const teamDispatch = { ...DISPATCHER, output: 'none', delivery: 'steer' as const, prompt: 'team guidance' }
-
-  it('hands a configured source with a dispatcher its own session and leaves other sources to the default one', async () => {
-    const sources = [{ ...SOURCES[0]!, dispatch: teamDispatch }, SOURCES[1]!]
-    const { base, service, bot } = await mount({ ...DISPATCHER, prompt: { text: 'default guidance' } }, sources)
+  it('gives each source with a dispatcher its own session and guidance', async () => {
+    const sources = [
+      { ...SOURCES[0]!, dispatch: teamDispatch },
+      { ...SOURCES[1]!, dispatch: { ...teamDispatch, prompt: 'readers guidance' } },
+    ]
+    const { base, service, bot } = await mount(sources)
     await deliver(bot, inbound('m1'))
     await deliver(bot, inbound('m2', { chat: { id: 'dm', type: 'direct' }, mentions: { self: false, all: false, users: [] } }))
     const team = await outcomeOf(service, 'm1')
     const readers = await outcomeOf(service, 'm2')
-    const own = service.sessions.get(sourceDispatcherKey('team'))!
-    const shared = service.sessions.get(DISPATCHER_KEY)!
-    expect(own.owner).toBe(DISPATCHER_OWNER)
-    expect(own.bindings).toEqual([{ chat: GROUP, writable: true, home: true }])
-    expect(shared.bindings).toEqual([{ chat: DIRECT, writable: false, home: true }])
-    expect(team).toEqual({ kind: 'handled', by: DISPATCHER_OWNER, sessions: [own.sessionId] })
-    expect(readers).toEqual({ kind: 'handled', by: DISPATCHER_OWNER, sessions: [shared.sessionId] })
+    const teamRecord = service.sessions.get(sourceDispatcherKey('team'))!
+    const readersRecord = service.sessions.get(sourceDispatcherKey('readers'))!
+    expect(teamRecord.owner).toBe(DISPATCHER_OWNER)
+    expect(teamRecord.bindings).toEqual([{ chat: GROUP, writable: true, home: true }])
+    expect(readersRecord.bindings).toEqual([{ chat: DIRECT, writable: false, home: true }])
+    expect(team).toEqual({ kind: 'handled', by: DISPATCHER_OWNER, sessions: [teamRecord.sessionId] })
+    expect(readers).toEqual({ kind: 'handled', by: DISPATCHER_OWNER, sessions: [readersRecord.sessionId] })
 
     // The one dispatcher section renders the guidance of the dispatcher whose session the agent runs.
     const prompt = async (key: string) => renderPrompt(await base.ctx.systemPrompt.assemble({
       agent: await service.sessions.agent(key),
     }))
-    expect(await prompt(own.key)).toContain('team guidance')
-    expect(await prompt(own.key)).not.toContain('default guidance')
-    expect(await prompt(shared.key)).toContain('default guidance')
+    expect(await prompt(teamRecord.key)).toContain('team guidance')
+    expect(await prompt(teamRecord.key)).not.toContain('readers guidance')
+    expect(await prompt(readersRecord.key)).toContain('readers guidance')
   })
 
   it('admits and dispatches through a provided source until it is withdrawn', async () => {
-    const { base, service, bot } = await mount(undefined, [])
+    const { base, service, bot } = await mount([])
     const stored: string[] = []
     base.ctx.on('im/stored', (message) => { stored.push(message.key) })
     const withdraw = service.sources.provide({ id: 'connector', bot: 'fake:bot', writable: true, dispatch: teamDispatch })
@@ -257,21 +261,22 @@ describe('source dispatchers', () => {
   })
 
   it('does not re-deliver an already admitted message into a newer generation after reset', async () => {
-    const { service, bot } = await mount(DISPATCHER)
+    const { service, bot } = await mount(ALL())
+    const key = sourceDispatcherKey('all')
     expect(service.sessions.deliveredTo('unhosted', 'm-none')).toBeUndefined()
 
     await deliver(bot, inbound('m1'))
     await outcomeOf(service, 'm1')
-    const gen0 = service.sessions.get(DISPATCHER_KEY)!.sessionId
+    const gen0 = service.sessions.get(key)!.sessionId
 
-    await service.sessions.reset(DISPATCHER_KEY, 'clear')
-    const gen1 = service.sessions.get(DISPATCHER_KEY)!.sessionId
+    await service.sessions.reset(key, 'clear')
+    const gen1 = service.sessions.get(key)!.sessionId
     expect(gen1).not.toBe(gen0)
 
     const stored = service.store.get(ImMessageKey('fake:bot', 'm1'))!
     const deliverSpy = vi.fn().mockResolvedValue(undefined)
-    const retry = await service.dispatcher!.handle({
-      message: stored, source: SOURCES[0]!, bot, reply: vi.fn(), send: vi.fn(), deliver: deliverSpy,
+    const retry = await service.dispatchers.handle({
+      message: stored, source: service.sources.get('all')!, bot, reply: vi.fn(), send: vi.fn(), deliver: deliverSpy,
     })
     expect(retry).toEqual({ kind: 'handled', by: DISPATCHER_OWNER, sessions: [gen0] })
     expect(deliverSpy).not.toHaveBeenCalled()

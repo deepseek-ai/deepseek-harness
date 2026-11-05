@@ -2,7 +2,7 @@
  * `@deepseek-ai/dsh-im` — platform-neutral IM host. The core stores admitted messages, runs the `im/message`
  * waterfall, hosts sessions, publishes outbound messages with durable receipts, tracks session turn activity, and
  * drives output renderers. It never renders platform output itself: routing strategies, session commands, and output
- * renderers are separate plugins; the dispatchers (`sources[].dispatch` and `config.defaultDispatch`) only receive what
+ * renderers are separate plugins; the dispatchers (`sources[].dispatch`) only receive what
  * every routing listener passed on. Plugins add admission rules at run time through `ctx.im.sources.provide`.
  */
 import { Service, type Context } from '@deepseek-ai/cordis'
@@ -80,7 +80,7 @@ export class ImService extends Service implements ImApi {
   readonly sender: ImSender
   /** `satori/receive` intake and the `im/message` dispatch loop. */
   readonly intake: ImIntake
-  /** The dispatchers behind every other `im/message` listener: the default one and those of the sources. */
+  /** The dispatchers of the sources, behind every other `im/message` listener. */
   readonly dispatchers: ImDispatchers
   /** `ctx.im.sources`: the configured admission rules and the ones plugins provide. */
   readonly sources: ImSourceRegistry
@@ -113,7 +113,7 @@ export class ImService extends Service implements ImApi {
       announced: key => this.intake.announced(key),
       onResult: (bot, result) => { if (this.closing) this.recordOutbound(bot, result) },
     })
-    const dispatchers = new ImDispatchers(config, this.sessions)
+    const dispatchers = new ImDispatchers(this.sessions)
     this.dispatchers = dispatchers
     this.sources = new ImSourceRegistry(config, {
       validate: (source) => { dispatchers.build(source) },
@@ -177,9 +177,8 @@ export class ImService extends Service implements ImApi {
       this.activity.start()
       this.outputs.start()
       ctx.inject(['tools', 'systemPrompt'], (scoped) => { applyTools(scoped, this, this.config) })
-      // One section serves every dispatcher session; its name and order come from the default dispatcher, else from
-      // the schema defaults of `defaultDispatch.prompt`.
-      const { name, order } = this.config.defaultDispatch?.prompt ?? DISPATCHER_PROMPT_SECTION
+      // One section serves every dispatcher session.
+      const { name, order } = DISPATCHER_PROMPT_SECTION
       ctx.inject(['systemPrompt'], (scoped) => {
         scoped.systemPrompt.section({
           name, order, interpolate: false, text: ({ agent }) => this.dispatchers.guidance(agent),
