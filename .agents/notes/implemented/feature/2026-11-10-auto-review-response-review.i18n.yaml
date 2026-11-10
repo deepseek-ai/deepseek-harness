@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for 2026-11-10-auto-review-response-review.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation:
+  en: 2b2d7313800ce95a
+  zh: 2eb95221ed25d72b
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation/problem:
+  en: e84d4b54a3119115
+  zh: eefb4d1a917f32d0
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation/decision:
+  en: 5e5956ba3e54210a
+  zh: 6085af63f9ba7bdf
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation/decision/one-review-per-response-from-the-whole-conversation:
+  en: 3eb219e06cf2d1c2
+  zh: fd318452b2ce2119
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation/decision/verdict:
+  en: 59a9c75e1d3612bd
+  zh: 36016c4a204213ee
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation/decision/technical-failures-ask-the-user:
+  en: f05390b7da9c0564
+  zh: 025e8f1099eec96b
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation/decision/safe-calls:
+  en: 73633690e13d14a4
+  zh: 95c87469400b507b
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation/decision/records-output-budget-and-lifecycle:
+  en: c8837708a4f51e1b
+  zh: b8812184745c716a
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation/decision/selection-catalog-and-children:
+  en: b53ae259843e0001
+  zh: 5b269431645527f3
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation/alternatives-considered:
+  en: 37cb1da7f2b743ae
+  zh: 30e51630586ae473
+/agent-note-auto-review-judges-each-response-from-the-whole-conversation/consequences:
+  en: e377bb5fc4ba11a9
+  zh: a4a0dda22099baee

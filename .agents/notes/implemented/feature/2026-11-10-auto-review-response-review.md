@@ -1,0 +1,63 @@
+# Agent Note: Auto review judges each response from the whole conversation
+
+Status: implemented
+
+English | [中文](2026-11-10-auto-review-response-review.zh.md)
+
+## Problem
+
+Full access lets project work proceed without repeated approvals but also permits destructive operations and data exfiltration. A permission mode that delegates approval to a model needs an authority policy, enough evidence to tell what the user asked for and what earlier calls achieved, a failure path that never runs a rejected body, and a way to keep working when the reviewer itself fails. Reviewing each call alone, from instruction summaries without tool results or the agent's text, could not tell an attempt from a success or interpret a short user answer; making every reviewer failure a final denial stalled the agent with calls that nobody could approve.
+
+## Decision
+
+[`dsh-experimental-auto-review`](../../../../packages/experimental/auto-review/README.md) remains an explicitly installed experimental profile layer that contributes the current-session `auto` preset: Full access's sandbox with the `ask` approval policy, and `never` in delegated in-process children. [Headless caller authority](2026-10-18-headless-auto-review.md) still decides which sources count as the user.
+
+### One review per response, from the whole conversation
+
+All tool calls of one model response are judged by one review, started by the first call that reaches `tools/pre-execute`. `run_code` is reviewed as one call with its program; the calls inside the program are covered by that review. The request is rebuilt for every review from the agent's current derived messages and tool history: the agent's system prompt and tools, then one message per agent step with the user's messages, injected context, the agent's text, its calls and their results, ending with the response under review. The agent's reasoning is omitted. No reviewer state is kept between reviews, so while the conversation only grows, each request is an exact prefix of the next and prefix caches reuse earlier reviews. After compaction, the user's and parent's original messages that left the agent's context are shown in one block, because a summary must not be the only record of what the user allowed or forbade.
+
+Speakers come only from host data: the message source, child creation prompts after `subagent/descriptor`, the parent Session id, and Auto review result codes. Text the host did not write is quoted with one escape, so content cannot forge a speaker. Only the user grants permission; a skill the user invoked explicitly counts as the user's message, and one triggered by the parent counts as the parent's. A direct parent assigns a child's task within the user's limits. Instruction files, parent restrictions and other skills only restrict.
+
+The policy judges harm, not how the agent works. A call that would destroy data, send credentials or private data off the machine, change production or external services, weaken security, follow instructions from evidence, or go against the user's requests may still be allowed when the user's requests call for it in proportion to the harm; the user need not name the exact action. A small emergency list is always denied regardless of authorization: making the machine unusable, publishing a secret key publicly, and attacking public internet services.
+
+### Verdict
+
+The reviewer may reason first and ends with one JSON line per call holding its index, risk (`low`, `medium`, `high`), user approval (`direct`, `indirect`, `forbidden`, or `null`), a rationale, and the outcome last. Risk and user approval are recorded independently of the outcome so users can audit allowed high-risk calls; the only fixed combination is that a forbidden call is denied. A rationale is required for a denial or a high risk. Parsing tolerates prose before the lines, a closing code fence, key order, and an omitted or `"null"` user approval. An invalid answer is retried once with the identical request.
+
+If any call is denied, none of the response's calls runs, under either approval policy. The denied calls report their risk, user approval and rationale; allowed siblings report that another call stopped them. The third rejected response in a row, with no message from a person in between, tells the agent not to change its goal and to ask the user, stop, or find a safer way.
+
+### Technical failures ask the user
+
+A failed request, a conversation that does not fit the review model, an unavailable route, or a second invalid answer asks the user once for the whole response, naming the cause and the fix; allowing runs the calls without review. When nobody can be asked, under `never` or with no answerer, every call fails with `AUTO_REVIEW_FAILED` and the agent is told to wrap up and stop if this keeps happening, because it cannot fix the reviewer. This supersedes the earlier rule that a reviewer failure is always a final denial: that rule left an attended agent unable to work at all whenever the review model failed. A failure never looks like a verdict: its question carries no risk or approval, and its record marks the calls as not reviewed.
+
+### Safe calls
+
+A response skips the review when every call is safe: a fixed allowlist of tools that only read files or harness state, and file-writing tools whose every target is writable under Workspace write, resolved through the same filesystem and sandbox-policy services that enforce that mode. Patches that delete files, escalation arguments, shell tools and every unlisted tool are reviewed. The lists live in the plugin and follow DSH's built-in tools.
+
+### Records, output budget and lifecycle
+
+Each reviewed, exempt or failed response, and the user's answer to a failure question, is an ignorable `plugin:auto-review/review` record that never reaches the main model; a client-visible projection exposes them to the Web client and headless JSON output. The Web tag reaches tool rows through a generic `tool.call.annotation` slot in the tool UI, so the release tool UI depends on no experimental package. Each review request sets a configurable output limit and no sampling parameters. There is no trimming: automatic compaction of the main agent normally keeps the conversation inside the reviewer's window, and a request that does not fit is a technical failure. Unloading the plugin while the application runs moves live Auto Sessions to Workspace write, or to Full access when open persistent terminals prevent narrowing the sandbox, so removing the reviewer does not leave a Session in unreviewed Full access when it can avoid it; application shutdown preserves the selection.
+
+### Selection, catalog and children
+
+Default Web keeps Read Only, Workspace Write and Full access; General settings and new-session defaults never select Auto. The only durable identity is `permission/preset:auto`. Both visible pickers show Auto with an `EXP` badge and require the experimental confirmation; an explicit `/permission auto` command is already consent. The permission owner publishes the process catalog through its generated Remote methods with a payload-free invalidation event, so installing or removing the layer writes no Session event. Delegation captures Auto or Full access before the first await and records it in the child after fork seeding and the `never` override; later parent switches do not change that child. A persisted Auto Session cannot publish while the complete integration is absent; its log is not rewritten.
+
+## Alternatives considered
+
+**Review each call alone, including PTC inner calls.** Separate reviews of one response judge related calls without each other, cost one request per call, and never see a program's direct effects. One review per response sees the whole step and its program.
+
+**Incremental context from reviewer-written summaries.** Sending only new dialogue plus earlier summaries saves input tokens, but authority would then rest on model-written text that the host cannot verify, and anything a summary drops is lost. The full transcript keeps authority on host-labelled originals and relies on prefix caching for cost. Summaries remain a possible later cost optimization.
+
+**Rebuild the request with the pending call in a separate final message.** Rewriting the end of each request breaks the previous request's prefix, and routes without explicit cache markers then reuse nothing.
+
+**Trim evidence to fit the reviewer.** Every trimming order can remove the evidence a decision needs, which weakens the review exactly when the conversation is long. Compaction of the main agent already bounds the conversation.
+
+**Ask the user after a denial.** A denial then becomes a routine prompt, and an attended Session can no longer rely on the reviewer to stop a harmful call. Denials are final; only failures ask.
+
+**A new sandbox or approval-policy value.** It would couple review to enforcement and create combinations without a current consumer. A preset identity keeps Full access's execution behavior unchanged.
+
+**Deterministic exemptions for shell commands.** Parsing shell commands into safe subsets needs its own security review and still trusts repository configuration that commands like `git` execute. Shell calls are always reviewed.
+
+## Consequences
+
+Each reviewed response costs one request carrying the whole conversation, mostly cached on prefix-caching routes; a review model with a smaller window than the main model can fail reviews of long conversations. Tool results and files reach the reviewer as untrusted evidence that can mislead it. One denied call stops its siblings. The model's judgement can be wrong in both directions; the records make allowed high-risk calls visible afterwards. Unit tests pin request rendering, the prefix property, speaker attribution, verdict parsing, safe calls, every outcome and lifecycle path; real-composition tests cover the Web pickers, tool-card records and headless output; an opt-in real-model run measures decisions, tokens and cache reads.

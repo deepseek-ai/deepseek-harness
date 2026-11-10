@@ -1,0 +1,246 @@
+/**
+ * Session projections owned by Auto review: host-only facts the request
+ * builder and gate need, and the client-visible record of every review.
+ */
+import { z } from 'zod'
+import { MessageId, ToolCallId, type ContentBlock, type MessageSource } from '@deepseek-ai/dsh-llm'
+import { pluginRecordOf, SessionLogOffset, SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
+import type {} from '@deepseek-ai/dsh-subagent'
+import type { AutoReviewRecord, AutoReviewView } from './types.ts'
+
+/**
+ * Who wrote one user-role message, from host data only. Persons are `user`,
+ * `parent`, and `other`; a skill invocation inherits the person who
+ * triggered it; the remaining speakers are host-written context.
+ */
+export type Speaker =
+  | 'user'
+  | 'user-skill'
+  | 'parent'
+  | 'parent-skill'
+  | 'other'
+  | 'instructions'
+  | 'compaction'
+  | 'scheduled'
+  | 'host'
+
+/** Speakers whose messages carry the user's or parent's authority. */
+export const AUTHORITY_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'user-skill', 'parent', 'parent-skill'])
+
+/** Speakers that are a person talking; a message from one ends a rejection streak. */
+export const PERSON_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'parent', 'other'])
+
+const speakerSchema = z.enum(['user', 'user-skill', 'parent', 'parent-skill', 'other', 'instructions', 'compaction', 'scheduled', 'host'])
+const messageIdSchema = z.string().min(1).transform(MessageId)
+/** A logged content block; the log already validated its fields. */
+const contentBlockSchema = z.custom<ContentBlock>(value => typeof value === 'object' && value !== null && !Array.isArray(value))
+const logOffsetSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionLogOffset)
+
+const factsStateSchema = z.object({
+  /** Fork-inherited prefix length; a creation prompt at or after it belongs to this Session. */
+  inheritedEventCount: logOffsetSchema,
+  /** Whether this Session is a subagent child with a recorded direct parent. */
+  child: z.boolean(),
+  /** Direct parent Session id of a child. */
+  parentSession: z.string().nullable(),
+  /** A `subagent/descriptor` was seen and its creation prompt has not arrived yet. */
+  awaitingCreationPrompt: z.boolean(),
+  /** This child's own creation prompt was seen. */
+  ownCreationSeen: z.boolean(),
+  /** The person behind the latest person-written message, for the skill invocation that follows it. */
+  lastPerson: z.enum(['user', 'parent', 'other']).nullable(),
+  /** Speaker of every user-role message whose speaker is not `host`, by message id. */
+  speakers: z.record(z.string(), speakerSchema),
+  /** Every message carrying the user's or parent's authority, in log order, for the block shown after compaction. */
+  authority: z.array(z.object({ id: messageIdSchema, speaker: speakerSchema, content: z.array(contentBlockSchema) })),
+  /** Auto review error codes of tool results, by tool-result message id. */
+  codes: z.record(z.string(), z.string()),
+})
+
+/** Host-only Auto review facts of one Session. */
+export type AutoReviewFacts = z.infer<typeof factsStateSchema>
+
+/** A browser-submitted prompt carries an `rpcId`; a child's creation prompt does not. */
+function isPlainUserPrompt(source: MessageSource): boolean {
+  return source.kind === 'user' && typeof (source as { readonly rpcId?: unknown }).rpcId !== 'string'
+}
+
+/** Whether a user-written source names a caller other than the owner. */
+function hasForeignPrincipal(source: MessageSource): boolean {
+  return (source as { readonly principal?: unknown }).principal !== undefined
+}
+
+/** Owner-written sources that are the user speaking, unless attributed elsewhere. */
+const USER_SOURCES: ReadonlySet<string> = new Set(['user', 'retry', 'user-question-reply'])
+
+/** Fold one `user/message` into the speaker facts. */
+function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/message'>): AutoReviewFacts {
+  const { source, id, content } = event.data
+  const own = event.seq >= state.inheritedEventCount
+  let speaker: Speaker = 'host'
+  let awaitingCreationPrompt = state.awaitingCreationPrompt
+  let ownCreationSeen = state.ownCreationSeen
+  const kind: string = source.kind
+  if (awaitingCreationPrompt && isPlainUserPrompt(source)) {
+    // A creation prompt is written by the creating agent, never by the user.
+    awaitingCreationPrompt = false
+    if (own && state.child) {
+      speaker = 'parent'
+      ownCreationSeen = true
+    } else {
+      speaker = 'other'
+    }
+  } else if (USER_SOURCES.has(kind)) {
+    const unverifiedChildPrompt = state.child && own && !state.ownCreationSeen && isPlainUserPrompt(source)
+    speaker = hasForeignPrincipal(source) || unverifiedChildPrompt ? 'other' : 'user'
+  } else if (kind === 'agent-message') {
+    const sender = (source as { readonly senderSessionId?: unknown }).senderSessionId
+    speaker = state.child && sender === state.parentSession ? 'parent' : 'other'
+  } else if (kind === 'skill-invocation') {
+    speaker = state.lastPerson === 'user' ? 'user-skill' : state.lastPerson === 'parent' ? 'parent-skill' : 'other'
+  } else if (kind === 'agent-instructions') {
+    speaker = 'instructions'
+  } else if (kind === 'compact-checkpoint') {
+    speaker = 'compaction'
+  } else if (kind === 'schedule') {
+    speaker = 'scheduled'
+  }
+  const lastPerson = speaker === 'user' || speaker === 'parent' || speaker === 'other' ? speaker : state.lastPerson
+  // Only a non-host speaker changes the creation-prompt flags.
+  if (speaker === 'host') return state
+  return {
+    ...state,
+    awaitingCreationPrompt,
+    ownCreationSeen,
+    lastPerson,
+    speakers: { ...state.speakers, [id]: speaker },
+    authority: AUTHORITY_SPEAKERS.has(speaker)
+      ? [...state.authority, { id, speaker, content: [...content] }]
+      : state.authority,
+  }
+}
+
+/** Host-only facts: speakers, creation prompts, authority messages, and Auto review result codes. */
+export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReviewFacts> = {
+  key: 'autoReviewFacts',
+  stateVersion: 1,
+  stateSchema: factsStateSchema,
+  init: (header, inheritedEventCount) => ({
+    inheritedEventCount,
+    child: header.origin === 'subagent' && header.parentSession !== undefined,
+    parentSession: header.parentSession ?? null,
+    awaitingCreationPrompt: false,
+    ownCreationSeen: false,
+    lastPerson: null,
+    speakers: {},
+    authority: [],
+    codes: {},
+  }),
+  apply: (state, event) => {
+    switch (event.type) {
+      case 'subagent/descriptor':
+        return state.awaitingCreationPrompt ? state : { ...state, awaitingCreationPrompt: true }
+      case 'user/message':
+        return applyUserMessage(state, event)
+      case 'tool/result': {
+        const code = event.data.error?.code
+        if (code === undefined || !code.startsWith('AUTO_REVIEW_')) return state
+        return { ...state, codes: { ...state.codes, [event.data.message.id]: code } }
+      }
+      default:
+        return state
+    }
+  },
+}
+
+const callRefSchema = z.object({
+  callId: z.string().min(1).transform(ToolCallId),
+  index: z.number().int().positive(),
+  name: z.string(),
+}).strict()
+
+const callVerdictSchema = callRefSchema.extend({
+  risk: z.enum(['low', 'medium', 'high']),
+  userApproval: z.enum(['direct', 'indirect', 'forbidden']).nullable(),
+  rationale: z.string().optional(),
+  outcome: z.enum(['allow', 'deny']),
+}).strict()
+
+const routeSchema = z.object({
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  reasoningEffort: z.string().min(1).optional(),
+}).strict()
+
+const failureSchema = z.object({ code: z.string(), message: z.string() }).strict()
+const userDecisionSchema = z.enum(['allowed', 'rejected', 'cancelled', 'unavailable'])
+
+/** Validates one `plugin:auto-review/review` record. */
+export const recordSchema: z.ZodType<AutoReviewRecord> = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('reviewed'),
+    message: messageIdSchema,
+    calls: z.array(callVerdictSchema).min(1),
+    route: routeSchema,
+    attempts: z.number().int().positive(),
+  }).strict(),
+  z.object({ kind: z.literal('exempt'), message: messageIdSchema, calls: z.array(callRefSchema).min(1) }).strict(),
+  z.object({
+    kind: z.literal('failed'),
+    message: messageIdSchema,
+    calls: z.array(callRefSchema).min(1),
+    failure: failureSchema,
+    attended: z.boolean(),
+  }).strict(),
+  z.object({ kind: z.literal('user-decision'), message: messageIdSchema, decision: userDecisionSchema }).strict(),
+])
+
+const responseViewSchema = z.object({
+  seq: z.number().int().nonnegative().transform(SessionSeq),
+  time: z.number(),
+  message: messageIdSchema,
+  kind: z.enum(['reviewed', 'exempt', 'failed']),
+  calls: z.array(z.union([callVerdictSchema, callRefSchema])).readonly(),
+  route: routeSchema.optional(),
+  attempts: z.number().int().positive().optional(),
+  failure: failureSchema.optional(),
+  attended: z.boolean().optional(),
+  userDecision: userDecisionSchema.optional(),
+}).strict()
+
+const viewSchema = z.object({ responses: z.array(responseViewSchema.readonly()).readonly() }).strict().readonly()
+
+/** Fold one valid record into the review view. */
+function applyRecord(view: AutoReviewView, record: AutoReviewRecord, seq: SessionSeq, time: number): AutoReviewView {
+  switch (record.kind) {
+    case 'user-decision': {
+      const index = view.responses.findLastIndex(response => response.message === record.message && response.kind === 'failed')
+      // A decision without its failure record has nothing to annotate.
+      if (index < 0) return view
+      return { responses: view.responses.map((response, at) => at === index ? { ...response, userDecision: record.decision } : response) }
+    }
+    case 'reviewed':
+      return { responses: [...view.responses, { seq, time, message: record.message, kind: 'reviewed', calls: record.calls, route: record.route, attempts: record.attempts }] }
+    case 'exempt':
+      return { responses: [...view.responses, { seq, time, message: record.message, kind: 'exempt', calls: record.calls }] }
+    case 'failed':
+      return { responses: [...view.responses, { seq, time, message: record.message, kind: 'failed', calls: record.calls, failure: record.failure, attended: record.attended }] }
+  }
+}
+
+/** Every review, exemption and failure of the Session in log order, for the Web client. */
+export const reviewProjection = {
+  key: 'autoReview',
+  stateVersion: 1,
+  stateSchema: viewSchema,
+  init: () => ({ responses: [] }),
+  apply: (state: AutoReviewView, event: SessionEvent): AutoReviewView => {
+    const record = pluginRecordOf(event)
+    if (record?.type !== 'plugin:auto-review/review') return state
+    // A malformed record is skipped; throwing would fail every later read of this Session.
+    const parsed = recordSchema.safeParse(record.data)
+    return parsed.success ? applyRecord(state, parsed.data, record.seq, record.time) : state
+  },
+  wire: { summary: false, viewSchema, view: (state: AutoReviewView): AutoReviewView => state },
+} satisfies ProjectionDefinition<'autoReview', AutoReviewView>

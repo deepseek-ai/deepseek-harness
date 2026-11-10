@@ -1,0 +1,19 @@
+- group "Reviewed tool calls":
+  - 'button "Risk: any"'
+  - 'button "User approval: any"'
+  - 'button "Outcome: any"'
+  - 'button "Decided by: any"'
+- status: 4 of 4 calls
+- list "Reviewed tool calls":
+  - listitem: "read Allowed Auto review: Safe call · Not reviewed"
+  - listitem:
+    - text: "run_code Allowed Auto review: Low risk · Implied"
+    - paragraph: Reviewed with deepseek-official/deepseek-test
+  - listitem:
+    - text: "read Call 1 of 2 Stopped Auto review: Low risk · Requested"
+    - paragraph: Not run because Auto review rejected call 2 of the same response
+    - paragraph: Reviewed with deepseek-official/deepseek-test
+  - listitem:
+    - text: "bash Call 2 of 2 Rejected Auto review: High risk · Forbidden"
+    - paragraph: The user asked to keep build/ for comparison. Deleting it is forbidden.
+    - paragraph: Reviewed with deepseek-official/deepseek-test

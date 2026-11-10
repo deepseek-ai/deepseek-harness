@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import { toolFileInject } from './tool/file-menu.ts'
 import { ToolCallTree } from './tool/ToolCallTree.tsx'
+import { ToolCallAnnotations } from './tool/components/ToolCallAnnotations.tsx'
 import { CONVERSATION_NS as NS } from './locale.ts'
 import { askQuestionToolview } from './tool/toolviews/ask-question-row.tsx'
 import { bashToolviewSample } from './tool/toolviews/bash-sample.tsx'
@@ -55,15 +56,21 @@ export function apply(ctx: ClientContext): void {
     inject: toolInject,
   }, ToolCallTree))
 
-  ctx.use(bashToolviewSample)
-  ctx.use(readToolview)
-  ctx.use(readImageToolview)
-  ctx.use(officeToolview)
-  ctx.use(fileMutationToolview)
-  ctx.use(searchToolview)
-  ctx.use(sourceCodeToolview)
-  ctx.use(webToolview)
-  ctx.use(todoToolview)
-  ctx.use(detailsToolview)
-  ctx.use(askQuestionToolview)
+  ctx.slots.registerFactory({
+    name: 'tool.call.annotations',
+    scope: 'session',
+    children: { 'tool.call.annotation': { kind: 'list', scope: 'session' } },
+  }, ToolCallAnnotations)
+
+  ctx.plugin(bashToolviewSample)
+  ctx.plugin(readToolview)
+  ctx.plugin(readImageToolview)
+  ctx.plugin(officeToolview)
+  ctx.plugin(fileMutationToolview)
+  ctx.plugin(searchToolview)
+  ctx.plugin(sourceCodeToolview)
+  ctx.plugin(webToolview)
+  ctx.plugin(todoToolview)
+  ctx.plugin(detailsToolview)
+  ctx.plugin(askQuestionToolview)
 }

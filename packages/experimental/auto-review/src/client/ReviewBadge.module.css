@@ -1,0 +1,19 @@
+/* Sits in the Tool row's annotation group and in panel rows; the capsule
+   geometry and palette stay the Tag's. */
+.tag {
+  gap: 4px;
+  max-width: 100%;
+}
+
+.icon {
+  flex: none;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

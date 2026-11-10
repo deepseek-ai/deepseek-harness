@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Automatische Autorisierungsüberprüfung",
-    "description": "Fügt den Zugriffsmodus „Auto review“ hinzu: Vor jedem Tool-Aufruf prüft ein Modell den Aufruf anhand Ihrer Anforderung; zugelassene Aufrufe laufen sofort, abgelehnte Aufrufe warten auf Ihre Genehmigung.",
+    "description": "Fügt den Zugriffsmodus „Auto review“ hinzu: Bevor die Tool-Aufrufe einer Antwort laufen, prüft ein Modell sie anhand Ihrer Anforderung. Zugelassene Aufrufe laufen sofort; wird ein Aufruf abgelehnt, läuft keiner davon.",
     "detail": "docs/DETAIL.md"
   }
 }

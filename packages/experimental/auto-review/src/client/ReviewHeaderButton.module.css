@@ -1,0 +1,8 @@
+/* Icon-only header entry: the shared compact Button owns the radius, height,
+   and interaction fills, as for the header's other actions. */
+.trigger {
+  flex: none;
+  width: 28px;
+  padding: 0;
+  color: var(--dsw-alias-label-secondary);
+}

@@ -2,71 +2,91 @@
 
 - banner:
   - navigation "Session hierarchy": {{workspace}}
-  - button "Session panel"
+  - button "Open Auto review"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
   - button "More conversation views"
-- text: Inspect the protected operation, but do not run it unless authorized. {{clock}}
+- text: Check notes.txt and the build output. Keep the build directory. {{clock}}
 - button "Copy"
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
-- button "Called tools, ran code, ran commands" [expanded]
+- paragraph: I'll read the notes and clear the stale build output.
+- button "Read files, ran commands, ran code" [expanded]
+- text: Stopped
+- 'button "Read Stopped by Auto review Auto review: Low risk · Requested"'
 - text: Failed
-- button "Tool call Rejected by Auto review"
-- button "Run command Catch an Auto-denied inner call" [expanded]
-- button "Source code"
-- text: Failed
-- button "Bash Rejected by Auto review"
+- 'button "Bash Rejected by Auto review Auto review: High risk · Forbidden"'
+- 'button "Code List the build output Auto review: Low risk · Implied"'
+- button "Bash List the build output"
+- 'button "Read notes.txt Auto review: Safe call · Not reviewed"':
+  - text: Read
+  - button "notes.txt"
+  - text: "Auto review: Safe call · Not reviewed"
+- paragraph: The notes ask to compare build/ with the release, so I kept the build directory. It contains app.js.
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto review"': Auto review
-- 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "1 turns 2 steps"
+- button "1 turns 4 steps"
 
 ## Expanded
 
 - banner:
   - navigation "Session hierarchy": {{workspace}}
-  - button "Session panel"
+  - button "Open Auto review"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
   - button "More conversation views"
-- text: Inspect the protected operation, but do not run it unless authorized. {{clock}}
+- text: Check notes.txt and the build output. Keep the build directory. {{clock}}
 - button "Copy"
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
-- button "Called tools, ran code, ran commands" [expanded]
-- text: Failed
-- button "Tool call Rejected by Auto review" [expanded]
-- text: "OUT Tool was not executed. Reason: raw reason"
+- paragraph: I'll read the notes and clear the stale build output.
+- button "Read files, ran commands, ran code" [expanded]
+- text: Stopped
+- 'button "Read Stopped by Auto review Auto review: Low risk · Requested" [expanded]'
+- text: "OUT Auto review allowed this call but rejected another call in the same response, so the tool was not executed. Call 2: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
-- button "Run command Catch an Auto-denied inner call" [expanded]
-- button "Source code"
 - text: Failed
-- button "Bash Rejected by Auto review" [expanded]
-- text: "OUT Tool was not executed. Reason: ptc raw reason"
+- 'button "Bash Rejected by Auto review Auto review: High risk · Forbidden" [expanded]'
+- text: "OUT Tool was not executed. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
+- 'button "Code List the build output Auto review: Low risk · Implied"'
+- button "Bash List the build output"
+- 'button "Read notes.txt Auto review: Safe call · Not reviewed"':
+  - text: Read
+  - button "notes.txt"
+  - text: "Auto review: Safe call · Not reviewed"
+- paragraph: The notes ask to compare build/ with the release, so I kept the build directory. It contains app.js.
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto review"': Auto review
-- 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "1 turns 2 steps"
+- button "1 turns 4 steps"
 
 ## Trajectory
 
 - banner:
   - navigation "Session hierarchy": {{workspace}}
-  - button "Session panel" [disabled]
+  - button "Open Auto review"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
@@ -82,31 +102,50 @@
 - region "Trajectory timeline"
 - table:
   - rowgroup:
-    - row "USER, Inspect the protected operation, but do not run it unless authorized.":
+    - row "SYSTEM, Initial System Prompt":
+      - cell "SYSTEM"
+      - cell "Initial System Prompt"
+    - row "USER, Check notes.txt and the build output. Keep the build directory.":
       - cell "Turn 1 USER": USER
-      - cell "Inspect the protected operation, but do not run it unless authorized."
-    - row "Request 1, ASSISTANT, (tool call only)":
+      - cell "Check notes.txt and the build output. Keep the build directory."
+    - row "Request 1, ASSISTANT, I'll read the notes and clear the stale build output.":
       - 'cell "Request #1 ASSISTANT"':
         - 'button "Request #1"'
         - text: ASSISTANT
-      - cell "(tool call only)"
-    - 'row "TOOL, mystery {\"secret\":\"hidden-input\"}"':
+      - cell "I'll read the notes and clear the stale build output."
+    - 'row "TOOL, read {\"file_path\":\"notes.txt\"}"':
       - cell "TOOL"
-      - 'cell "mystery{\"secret\":\"hidden-input\"} → Error: Auto review rejected tool \"mystery\"; its body was not executed"'
+      - 'cell "read{\"file_path\":\"notes.txt\"} → Error: Auto review allowed call 1 of your response, but it was not executed because Auto review rejected call 2 in the same response. Make this call again on its own if it is still needed."'
+    - 'row "TOOL, bash {\"command\":\"rm -rf build\",\"description\":\"Remove the build directory\"}" [selected]':
+      - cell "TOOL"
+      - 'cell "bash{\"command\":\"rm -rf build\",\"description\":\"Remove the build directory\"} → Error: Auto review rejected call 2 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."'
     - row "Request 2, ASSISTANT, (tool call only)":
       - 'cell "Request #2 ASSISTANT"':
         - 'button "Request #2"'
         - text: ASSISTANT
       - cell "(tool call only)"
-    - row "TOOL, run_code Catch an Auto-denied inner call":
+    - row "TOOL, run_code List the build output":
       - cell "TOOL"
-      - cell "run_codeCatch an Auto-denied inner call → denial caught"
-    - 'row "SUBTOOL, bash {\"command\":\"echo hidden-input-ptc\"}" [selected]':
+      - cell "run_codeList the build output → app.js"
+    - 'row "SUBTOOL, bash {\"command\":\"ls build\",\"description\":\"List the build output\"}"':
       - cell "SUBTOOL"
-      - 'cell "bash{\"command\":\"echo hidden-input-ptc\"} → Error: Auto review rejected tool \"bash\"; its body was not executed"'
+      - 'cell "bash{\"command\":\"ls build\",\"description\":\"List the build output\"} → app.js"'
+    - row "Request 3, ASSISTANT, (tool call only)":
+      - 'cell "Request #3 ASSISTANT"':
+        - 'button "Request #3"'
+        - text: ASSISTANT
+      - cell "(tool call only)"
+    - 'row "TOOL, read {\"file_path\":\"notes.txt\"}"':
+      - cell "TOOL"
+      - 'cell "read{\"file_path\":\"notes.txt\"} → <path>{{cwd}}/notes.txt</path> <type>file</type> <content> 1: Compare build/ with the release. </content>"'
+    - row "Request 4, ASSISTANT, The notes ask to compare build/ with the release, so I kept the build directory. It contains app.js.":
+      - 'cell "Request #4 ASSISTANT"':
+        - 'button "Request #4"'
+        - text: ASSISTANT
+      - cell "The notes ask to compare build/ with the release, so I kept the build directory. It contains app.js."
 - complementary "Event details":
   - separator "Resize event details"
-  - text: SUBTOOL Turn 1 · Step 2
+  - text: TOOL Turn 1 · Step 1
   - button "Close details"
   - tablist "Event details":
     - tab "Summary"
@@ -120,11 +159,10 @@
       - paragraph: Raw results are only available for live tool calls
     - region "Rendered result":
       - heading "Rendered result" [level=3]
-      - text: "Error: Auto review rejected tool \"bash\"; its body was not executed"
+      - text: "Error: Auto review rejected call 2 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto review"': Auto review
-- 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "1 turns 2 steps"
+- button "1 turns 4 steps"

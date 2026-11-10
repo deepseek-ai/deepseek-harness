@@ -31,7 +31,7 @@ function isFetchFailureCode(code: string): code is keyof typeof WEB_FETCH_FAILUR
 }
 
 /** Lets users expand a completed web search or fetch result. */
-export function WebRow({ toolName, block, useContextMenu, sessionId, inspect, useDisclosure, t }: WebRowProps) {
+export function WebRow({ callId, toolName, block, useContextMenu, sessionId, inspect, useDisclosure, renderFactorySlot, t }: WebRowProps) {
   const { getTriggerProps } = useContextMenu()
   const href = webFetchHref(block)
   const model = toolRowModel(toolName, block)
@@ -44,6 +44,8 @@ export function WebRow({ toolName, block, useContextMenu, sessionId, inspect, us
   const icon = toolName === 'web_fetch' ? <IconBrowseOutlineRegular size={14} /> : <IconGlobeOutlineRegular size={14} />
   return (
     <ToolRow
+      callId={callId}
+      renderFactorySlot={renderFactorySlot}
       urlContextMenuProps={getTriggerProps(href === undefined ? undefined : { kind: 'url', value: { sessionId, url: href } })}
       useDisclosure={useDisclosure}
       t={t}

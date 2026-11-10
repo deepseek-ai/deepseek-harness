@@ -348,4 +348,17 @@ describe('ToolCallTree', () => {
     expect(view.queryByTestId('keyed-skill')).toBeNull()
     expect(view.getByText('Auto review 已拒绝')).toBeTruthy()
   })
+
+  it('renders a call stopped by Auto review as stopped with its summary in place of the arguments', () => {
+    const block = {
+      ...root('stopped', { name: 'write', argsRaw: '{"file_path":"/w/a.ts","content":"x"}' }),
+      isError: true,
+      error: { name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED', reason: 'Call 1: deletes data' },
+    }
+    const view = render(<ToolCallTree {...props(block)} />)
+
+    expect(view.container.querySelector('[data-state="stopped"]')).not.toBeNull()
+    expect(view.getByText('已被 Auto review 停止')).toBeTruthy()
+    expect(view.queryByText('/w/a.ts')).toBeNull()
+  })
 })

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Revisão de autorização automática",
-    "description": "Adiciona o modo de acesso “Auto review”: antes de cada chamada de ferramenta, um modelo verifica a chamada em relação ao que você pediu; as chamadas permitidas são executadas imediatamente e as negadas aguardam sua aprovação.",
+    "description": "Adiciona o modo de acesso “Auto review”: antes de executar as chamadas de ferramentas de cada resposta, um modelo as verifica em relação ao que você pediu. As chamadas permitidas são executadas imediatamente; se alguma for negada, nenhuma é executada.",
     "detail": "docs/DETAIL.md"
   }
 }

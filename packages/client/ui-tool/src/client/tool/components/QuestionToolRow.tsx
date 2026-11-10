@@ -3,11 +3,12 @@ import { DisclosureRow, IconQuestionOutlineRegular, InspectButton, TextShimmer }
 import type { ToolRowProps } from './ToolRow.tsx'
 import { formatToolBody } from '../models/tool-call-model.ts'
 import { AskQuestionCard } from './AskQuestionCard.tsx'
+import { toolCallAnnotations } from './ToolCallAnnotations.tsx'
 import css from './ToolRow.module.css'
 import questionCss from './QuestionToolRow.module.css'
 
 type QuestionToolRowProps = Pick<ToolRowProps,
-  'useDisclosure' | 't' | 'summary' | 'bodyRaw' | 'output' | 'askQuestion' | 'state' | 'inspect'> & {
+  'useDisclosure' | 't' | 'summary' | 'bodyRaw' | 'output' | 'askQuestion' | 'state' | 'inspect' | 'callId' | 'renderFactorySlot'> & {
     readonly openPanel: () => boolean
     readonly panelLabel: string
   }
@@ -18,7 +19,7 @@ type QuestionToolRowProps = Pick<ToolRowProps,
  * @returns The question's summary and optional expanded record.
  */
 export function QuestionToolRow({
-  useDisclosure, t, summary, bodyRaw, output, askQuestion, state, inspect, openPanel, panelLabel,
+  useDisclosure, t, summary, bodyRaw, output, askQuestion, state, inspect, openPanel, panelLabel, callId, renderFactorySlot,
 }: QuestionToolRowProps) {
   const { expanded, toggle } = useDisclosure()
   const expandable = bodyRaw != null || output != null || askQuestion != null
@@ -41,6 +42,7 @@ export function QuestionToolRow({
             onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation() }}>
             <IconQuestionOutlineRegular />{panelLabel}
           </button>
+          {toolCallAnnotations(renderFactorySlot, callId, 'ask_user_question')}
         </>}
       >
         {open && <div className={css.bodyWrap}>

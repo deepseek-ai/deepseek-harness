@@ -3,65 +3,77 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/auto-review/README.md
 /:
-  en: dc8b70d1e68e9d9c
-  zh: 0c6e76f7968f3a80
+  en: 7a9479ae356be11d
+  zh: 7a9479ae356be11d
 /deepseek-ai-dsh-experimental-auto-review:
   en: 566562e610f1b52b
   zh: 88796a19ab0b98b8
 /deepseek-ai-dsh-experimental-auto-review/summary:
-  en: e196033de30595a1
-  zh: b1129fd3e5f57a38
+  en: da8c00e12f23dc2d
+  zh: 30b346a604a57754
 /deepseek-ai-dsh-experimental-auto-review/table-of-contents:
   en: d152484eb41ac6b4
-  zh: 09388d293f9be9cb
+  zh: ce40cab8e7534137
 /deepseek-ai-dsh-experimental-auto-review/use-this-package:
-  en: 2d5452d6ab52ec0e
-  zh: a972f28d2139825e
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/install-into-a-profile:
-  en: 6198fc176a1e77fc
-  zh: f486661a0658f313
-/deepseek-ai-dsh-experimental-auto-review/use-this-package/headless-supervision:
-  en: acaf416a2cac6edb
-  zh: bd4bbac098799171
+  en: 66fba50ccfa8039c
+  zh: d45dbb4ac1e2c94c
+/deepseek-ai-dsh-experimental-auto-review/use-this-package/configure-the-review:
+  en: b49a745f78133d7c
+  zh: 98c2c9bae153819d
 /deepseek-ai-dsh-experimental-auto-review/use-this-package/what-you-get:
+  en: af09078ec8c36bdb
+  zh: dfd0fe4e1d03b77d
+/deepseek-ai-dsh-experimental-auto-review/use-this-package/when-a-call-does-not-run:
+  en: ba62e6455b9346e3
+  zh: 8ba9b60f35532a29
+/deepseek-ai-dsh-experimental-auto-review/use-this-package/see-reviews-in-web:
+  en: bf157c157f571da6
+  zh: 3d7fa7269e94a73a
+/deepseek-ai-dsh-experimental-auto-review/use-this-package/headless-supervision:
+  en: b1da2100fd055bf7
+  zh: aaeade2b9e9d5301
+/deepseek-ai-dsh-experimental-auto-review/use-this-package/what-you-get~2:
   en: 68fbe81265de3d55
   zh: ad41f2353ba94a07
 /deepseek-ai-dsh-experimental-auto-review/understand-the-implementation:
-  en: 6007042fc6524172
-  zh: 0311befb5f29438b
+  en: 57855f4d28149def
+  zh: b86e51c193a55dec
 /deepseek-ai-dsh-experimental-auto-review/further-exploration:
-  en: b61b1a70e200e31e
-  zh: 357d19bfa99c0622
+  en: aa027086c5c27563
+  zh: 75d87fefb629f240
 /deepseek-ai-dsh-experimental-auto-review/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
-/deepseek-ai-dsh-experimental-auto-review/model-experience/per-call-reviewer:
-  en: 7ec217b1012cd8fa
-  zh: 6188796b4990f2ef
-/deepseek-ai-dsh-experimental-auto-review/model-experience/per-call-reviewer/what-the-model-sees:
-  en: 91c4e147f034e007
-  zh: c75bfaaa6a5d3b65
-/deepseek-ai-dsh-experimental-auto-review/model-experience/per-call-reviewer/token-effect:
-  en: 9c3e575c061d53fe
-  zh: 74db1c5a77b2d2a7
-/deepseek-ai-dsh-experimental-auto-review/model-experience/per-call-reviewer/kv-cache-effect:
-  en: 83068892c84b536f
-  zh: fdcc9cc295c512ed
-/deepseek-ai-dsh-experimental-auto-review/model-experience/tool-denial:
-  en: f9b4d7b686f14fc5
-  zh: a2fac9a8eaf5e2a3
-/deepseek-ai-dsh-experimental-auto-review/model-experience/tool-denial/what-the-model-sees:
-  en: a0b93e8eebc1b497
-  zh: aec11cfbf6c1ec75
-/deepseek-ai-dsh-experimental-auto-review/model-experience/tool-denial/token-effect:
-  en: 679cb3d82e97022f
-  zh: 15c98505e75ff881
-/deepseek-ai-dsh-experimental-auto-review/model-experience/tool-denial/kv-cache-effect:
-  en: 8da1089dee147f94
-  zh: 87361347bfd10c6c
+/deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer:
+  en: 6a0f272941f135bc
+  zh: 28b516288381e73c
+/deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/what-the-model-sees:
+  en: e30f75ac277c6b0b
+  zh: 6ce0c950ac6e3e98
+/deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/token-effect:
+  en: a5e0cf3b12adbb60
+  zh: d864580fdf649dbd
+/deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/kv-cache-effect:
+  en: 2f2335247b56f558
+  zh: 6ab21fd42f6f094c
+/deepseek-ai-dsh-experimental-auto-review/model-experience/tool-results:
+  en: beaabb79f229692a
+  zh: 8573891441963be4
+/deepseek-ai-dsh-experimental-auto-review/model-experience/tool-results/what-the-model-sees:
+  en: c7f9e752a2d9ed13
+  zh: 8aacdfb72e392a64
+/deepseek-ai-dsh-experimental-auto-review/model-experience/tool-results/token-effect:
+  en: cf55f19de7d0a080
+  zh: ed440225cfaee490
+/deepseek-ai-dsh-experimental-auto-review/model-experience/tool-results/kv-cache-effect:
+  en: ebba6736f5657a50
+  zh: 3f200a74998a15a0
 /deepseek-ai-dsh-experimental-auto-review/known-limitations-and-deferred-work:
-  en: 850b129fa5f8199e
-  zh: 267bbc788154fded
+  en: 847cc9419ac88712
+  zh: 7712adc2cb889c5a
 /deepseek-ai-dsh-experimental-auto-review/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
-  zh: 3bb0c20c93f16f98
+  zh: e158493cbe7c759c

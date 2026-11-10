@@ -6,7 +6,7 @@ import {
   diffTotals,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
-import type { PropsRenderSlots, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsRenderSlots, RenderFactorySlot, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { OpenFileOptions, UseDisclosure } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { MessageImageLoader } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { CHAT_DIFF_MAX_LINES, type DiffCardModel } from '../models/diff-card-model.ts'
@@ -27,6 +27,7 @@ import type { WebCardModelProps } from '../models/web-card-model.ts'
 import { AskQuestionCard } from './AskQuestionCard.tsx'
 import { ToolDetails, type ToolDetailsModel } from './ToolDetails.tsx'
 import { ExitCodeBadge } from './ExitCodeBadge.tsx'
+import { toolCallAnnotations } from './ToolCallAnnotations.tsx'
 import css from './ToolRow.module.css'
 
 export interface ToolRowProps {
@@ -110,6 +111,10 @@ export interface ToolRowProps {
    * over the expanded body. Absent = no affordance.
    */
   inspect?: (() => void) | undefined
+  /** Call identity for the `tool.call.annotations` Factory; absent omits annotations. */
+  callId?: string | undefined
+  /** The owning view's Factory seat; absent omits annotations. */
+  renderFactorySlot?: RenderFactorySlot | undefined
 }
 
 /** Keep a summary link click from toggling the row; the browser still follows the link. */
@@ -197,6 +202,8 @@ export const ToolRow = memo(function ToolRow({
   href,
   inspect,
   useDisclosure,
+  callId,
+  renderFactorySlot,
 }: ToolRowProps) {
   const { expanded, toggle: toggleExpand } = useDisclosure()
   const terminalLabels = useMemo(() => terminalBlockLabels(t), [t])
@@ -260,7 +267,11 @@ export const ToolRow = memo(function ToolRow({
   // The code variant's program renders through CodeBlock (shiki), so only its
   // output joins the IN/OUT card; every other variant's input does too.
   const cardBody = variant === 'code' ? null : bodyText
-  const collapsedContent = useMemo(() => summaryText !== '' && (
+  const annotations = useMemo(
+    () => toolCallAnnotations(renderFactorySlot, callId, toolName),
+    [renderFactorySlot, callId, toolName],
+  )
+  const collapsedContent = useMemo(() => <>{summaryText !== '' && (
     /* An empty summary drops the separator with it (a row that is only
        its title shows no trailing dot). */
     <>
@@ -332,8 +343,8 @@ export const ToolRow = memo(function ToolRow({
         </TextShimmer>
       )}
     </>
-  ), [summaryLinkKeyDown, fileContextMenuProps, urlContextMenuProps, linkHref, openFile, fileTargets, openTarget,
-    fileTargetContextMenuProps, state, suffix, totals, summaryText, exitLabel])
+  )}{annotations}</>, [summaryLinkKeyDown, fileContextMenuProps, urlContextMenuProps, linkHref, openFile, fileTargets, openTarget,
+    fileTargetContextMenuProps, state, suffix, totals, summaryText, exitLabel, annotations])
   const expandedContent = useMemo(() => open ? (
     <div className={clsx(css.bodyWrap, detailsBody !== null && css.detailsBodyWrap)}>
       {askQuestionBody !== null

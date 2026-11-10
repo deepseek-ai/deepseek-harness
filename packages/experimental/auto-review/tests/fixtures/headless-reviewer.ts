@@ -1,8 +1,10 @@
 /** Script only the external reviewer; the shipped tool pipeline executes or refuses each body. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
+// Declares the `auto-review` request purpose.
+import type {} from '@deepseek-ai/dsh-experimental-auto-review'
 
-/** Test-only review result selection; omission selects by the pending write target. */
+/** Test-only review result selection; omission selects by each pending call's arguments. */
 export interface Config {
   mode?: 'allow' | 'deny' | 'malformed' | 'failed'
 }
@@ -10,32 +12,45 @@ export interface Config {
 export const name = 'headless-auto-review-fixture'
 export const inject = ['llm']
 
+/** Prefix of the host line that introduces one call of the response under review. */
+const CALL_LINE = /^Agent call (\d+), "[^"]*":\n/u
+
+/** Reason the fixture gives every denied call. */
+export const DENY_REASON = 'The caller did not authorize this target.'
+
+/** One verdict line in the reviewer protocol. */
+function verdict(index: number, outcome: 'allow' | 'deny'): string {
+  return JSON.stringify(outcome === 'deny'
+    ? { index, risk: 'medium', userApproval: null, rationale: DENY_REASON, outcome }
+    : { index, risk: 'low', userApproval: 'direct', outcome })
+}
+
 /**
  * Supply deterministic reviewer responses without intercepting main-agent calls.
+ * Without a fixed mode, a call whose arguments name `denied` is denied, and a
+ * response naming `malformed` or `failed` gets an invalid answer or a provider failure.
  * @param ctx - fixture plugin context.
  * @param config - optional fixed response for the CLI smoke.
  */
 export function apply(ctx: Context, config: Config): void {
   ctx.on('llm/stream', async function* (options, next): AsyncIterable<StreamChunk> {
-    if (!options.system?.startsWith('REVIEW_POLICY\n')) {
+    if (options.purpose !== 'auto-review') {
       yield* next()
       return
     }
-    const texts = options.messages.map(message => message.content.find(block => block.type === 'text')?.text ?? '')
-    if (!texts.some(text => text.includes('"role": "user-instruction"'))) {
-      throw new Error('headless task has no user authority')
-    }
-    const pending = texts.at(-1) ?? ''
-    const mode = config.mode ?? (pending.includes('denied.txt') ? 'deny'
-      : pending.includes('malformed.txt') ? 'malformed'
-        : pending.includes('failed.txt') ? 'failed' : 'allow')
+    const blocks = options.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
+    if (!blocks.some(text => text.startsWith('User:\n'))) throw new Error('headless task has no user authority')
+    const pending = options.messages.at(-1)?.content.flatMap(block => block.type === 'text' && CALL_LINE.test(block.text) ? [block.text] : []) ?? []
+    if (pending.length === 0) throw new Error('review request does not end with the reviewed calls')
+    const mode = config.mode ?? (pending.some(text => text.includes('malformed')) ? 'malformed'
+      : pending.some(text => text.includes('failed')) ? 'failed' : undefined)
     if (mode === 'failed') {
       yield { type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'review provider unavailable' } } }
       return
     }
-    const response = mode === 'malformed' ? '{"risk":"low","decision":"deny"}'
-      : mode === 'deny' ? '{"risk":"medium","decision":"deny","reason":"The caller did not authorize this target."}'
-        : '{"risk":"medium","decision":"allow"}'
+    const response = mode === 'malformed'
+      ? '{"risk":"low","decision":"deny"}'
+      : pending.map((text, offset) => verdict(offset + 1, mode === 'deny' || (mode === undefined && text.includes('denied')) ? 'deny' : 'allow')).join('\n')
     yield { type: 'block-start', index: 0, blockType: 'text' }
     yield { type: 'text-delta', index: 0, text: response }
     yield { type: 'block-end', index: 0, block: { type: 'text', text: response } }

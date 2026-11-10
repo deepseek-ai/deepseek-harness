@@ -1,5 +1,6 @@
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { ReactNode } from 'react'
+import type { RenderFactorySlot } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   IconApiOutlineRegular, IconBrowseOutlineRegular, IconCodeOutlineRegular, IconEditOutlineRegular, IconSearchOutlineRegular,
   IconSparkleRegular,
@@ -30,11 +31,13 @@ export type GenericToolCardProps = ToolCallOwnerProps & {
   t: ToolTreeProps['t']
   /** Bind the recorded file to the original Session. */
   getFileTriggerProps: (path: string) => ContextMenuTriggerProps
+  /** The render site's Factory seat for the call's annotations; absent omits them. */
+  renderFactorySlot?: RenderFactorySlot | undefined
 }
 
 /** @param props - current tool stage and locale. @returns its preparation or dispatched card. */
 export function GenericToolCard({
-  toolName, block, cwd, home, openFile, getFileTriggerProps, inspect, useDisclosure, t,
+  callId, toolName, block, cwd, home, openFile, getFileTriggerProps, inspect, useDisclosure, t, renderFactorySlot,
 }: GenericToolCardProps) {
   const model = toolRowModel(toolName, block, cwd, home, image => formatResultImage(image, t))
   const autoReview = model.autoReviewDenial === null
@@ -47,9 +50,10 @@ export function GenericToolCard({
   const web = webCardModel(block)
   // A failing exit status is the terminal card's own error signal (the call
   // itself settles isError:false), surfaced through the row's error summary.
-  const state = model.state === 'ok' && terminal !== null && terminalFailed(terminal)
-    ? 'error'
-    : model.state
+  const state = autoReview !== null ? autoReview.state
+    : model.state === 'ok' && terminal !== null && terminalFailed(terminal)
+      ? 'error'
+      : model.state
   const singleFile = model.filePath !== undefined
   return (
     <ToolRow
@@ -60,7 +64,9 @@ export function GenericToolCard({
       toolName={toolName}
       icon={VARIANT_ICONS[model.variant]}
       title={t(model.titleKey)}
-      summary={model.summary}
+      // A stopped row shows its summary in place of the arguments, as an
+      // error row shows `errorSummary`.
+      summary={autoReview?.state === 'stopped' ? autoReview.summary : model.summary}
       // Single-file tools never expose an args body — the path link is the only
       // args interaction. A card is not an args body: a read/write/edit row is
       // single-file AND carries a card, so the card expands under the path link.
@@ -76,6 +82,8 @@ export function GenericToolCard({
       filePath={model.filePath}
       onOpenFile={singleFile ? openFile : undefined}
       inspect={inspect}
+      callId={callId}
+      renderFactorySlot={renderFactorySlot}
     />
   )
 }

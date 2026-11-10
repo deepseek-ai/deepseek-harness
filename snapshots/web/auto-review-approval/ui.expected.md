@@ -2,58 +2,102 @@
 
 - banner:
   - navigation "Session hierarchy": {{workspace}}
-  - button "Session panel"
+  - button "Open Auto review"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
   - button "More conversation views"
-- text: Clean up the stale build log. {{clock}}
+- navigation "Turn navigation":
+  - button "Jump to turn 1"
+  - button "Jump to turn 2"
+- text: Push main, then publish and tag the release. {{clock}}
 - button "Copy"
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
-- button "Called tools" [expanded]
+- button "Ran commands" [expanded]
+- 'button "Bash Push main Auto review: You · Not reviewed"'
 - text: Failed
-- 'button "Tool call Error: the user rejected tool \"mystery\""'
+- 'button "Bash Rejected by you Auto review: You · Not reviewed"'
 - text: Failed
-- 'button "Tool call Error: Auto review of tool \"mystery\" failed; its body was not executed: auto-review: reviewer ended with error UNKNOWN: provider unavailable"'
+- 'button "Bash Rejected by you Auto review: You · Not reviewed"'
+- paragraph: main is pushed. You rejected publishing and tagging, so neither ran.
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}} Run the tests. {{clock}}
+- button "Copy"
+- status: Completed
+- button "Completed in {{duration}}" [expanded]
+- button "Ran commands" [expanded]
+- text: Failed
+- 'button "Bash Auto review couldn''t run Auto review: Not reviewed"'
+- paragraph: Auto review couldn't review the test run, so the tests did not run.
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto review"': Auto review
 - 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "1 turns 2 steps"
+- button "2 turns 5 steps"
 
 ## Expanded
 
 - banner:
   - navigation "Session hierarchy": {{workspace}}
-  - button "Session panel"
+  - button "Open Auto review"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
   - button "More conversation views"
-- text: Clean up the stale build log. {{clock}}
+- navigation "Turn navigation":
+  - button "Jump to turn 1"
+  - button "Jump to turn 2"
+- text: Push main, then publish and tag the release. {{clock}}
 - button "Copy"
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
-- button "Called tools" [expanded]
+- button "Ran commands" [expanded]
+- 'button "Bash Push main Auto review: You · Not reviewed"'
 - text: Failed
-- 'button "Tool call Error: the user rejected tool \"mystery\"" [expanded]'
-- text: "IN { \"target\": \"old-build.log\" } OUT Error: the user rejected tool \"mystery\""
+- 'button "Bash Rejected by you Auto review: You · Not reviewed" [expanded]'
+- text: "OUT Auto review couldn't run and you rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
 - button "Inspect"
 - text: Failed
-- 'button "Tool call Error: Auto review of tool \"mystery\" failed; its body was not executed: auto-review: reviewer ended with error UNKNOWN: provider unavailable" [expanded]'
-- text: "IN { \"target\": \"notes.txt\" } OUT Error: Auto review of tool \"mystery\" failed; its body was not executed: auto-review: reviewer ended with error UNKNOWN: provider unavailable"
+- 'button "Bash Rejected by you Auto review: You · Not reviewed"'
+- paragraph: main is pushed. You rejected publishing and tagging, so neither ran.
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}} Run the tests. {{clock}}
+- button "Copy"
+- status: Completed
+- button "Completed in {{duration}}" [expanded]
+- button "Ran commands" [expanded]
+- text: Failed
+- 'button "Bash Auto review couldn''t run Auto review: Not reviewed" [expanded]'
+- text: "OUT Auto review couldn't review this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
 - button "Inspect"
+- paragraph: Auto review couldn't review the test run, so the tests did not run.
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto review"': Auto review
 - 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "1 turns 2 steps"
+- button "2 turns 5 steps"

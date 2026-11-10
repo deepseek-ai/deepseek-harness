@@ -1,6 +1,7 @@
 # Agent Note: Auto review 拒绝后请求用户审批
 
 Status: implemented
+Archived: 2026-11-10
 
 [English](2026-09-24-auto-review-user-approval-fallback.md) | 中文
 

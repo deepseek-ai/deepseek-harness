@@ -97,8 +97,19 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
   ],
   // The shipped profile templates are plain data; a consumer reads their bundle names only.
   '@deepseek-ai/dsh-official-bundles': ['PROFILE_TEMPLATES'],
-  // Messages and assembled blocks are plain data. Each caller owns its assembler.
-  '@deepseek-ai/dsh-llm': ['BlockAssembler', 'callConfigEquals', 'createUserMessage'],
+  // Brand constructors, message factories, a stream assembler and a failure code: all stateless over caller-owned values.
+  '@deepseek-ai/dsh-llm': [
+    'callConfigEquals', 'BlockAssembler', 'CONTEXT_WINDOW_EXCEEDED_CODE', 'MessageId', 'ReasoningEffortId', 'ToolCallId',
+    'createSystemMessage', 'createUserMessage',
+  ],
+  '@deepseek-ai/dsh-session': ['SessionId', 'SessionLogOffset', 'SessionSeq'],
+  // A fixed preset name.
+  '@deepseek-ai/dsh-permission-presets': ['AUTO_PRESET'],
+  // Pure parsing and estimation over caller-owned text and messages.
+  '@deepseek-ai/dsh-fs-patch': ['parsePatch'],
+  '@deepseek-ai/dsh-token-meter/estimate': ['estimateMessage'],
+  // Derives canonical roots from a caller-supplied policy.
+  '@deepseek-ai/dsh-sandbox': ['writableRoots'],
   '@deepseek-ai/dsh-session-format': ['sessionFormatLogFilename'],
   // A string constant: the error code a kernel read reports for an unregistered state key.
   '@deepseek-ai/dsh-session-data': ['SESSION_STATE_UNREGISTERED'],

@@ -252,7 +252,8 @@ describe('web e2e: experimental Auto and Full access confirmation', () => {
     if (entry === undefined) throw new Error('experimental Auto integration is absent')
     await entry.update({ disabled: true })
     await scaffold.ctx.loader.await()
-    await expect.poll(() => access.getAttribute('aria-label')).toBe('访问模式，当前：完全权限')
+    // Live removal migrates the Auto Session to Workspace write.
+    await expect.poll(() => access.getAttribute('aria-label')).toBe('访问模式，当前：工作区内修改')
     await expect.poll(() => slash.count()).toBe(0)
     expect(await input.textContent()).toBe('/permission')
     await input.press('Enter')
@@ -270,7 +271,7 @@ describe('web e2e: experimental Auto and Full access confirmation', () => {
     await access.click()
     await expect.poll(() => page.getByRole('menuitem').allTextContents())
       .toEqual(['仅可查看', '工作区内修改', '完全权限', '自动审查EXP'])
-    expect(await access.getAttribute('aria-label')).toBe('访问模式，当前：完全权限')
+    expect(await access.getAttribute('aria-label')).toBe('访问模式，当前：工作区内修改')
     await captureAutoReviewState(page, 'reinstalled-current-session-picker')
     await page.keyboard.press('Escape')
     await writeComposerDraft(page, input, '/permission')

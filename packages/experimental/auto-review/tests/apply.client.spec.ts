@@ -1,0 +1,107 @@
+/** The browser half registers every contribution on existing extension points and withdraws them with its fiber. */
+import { Context } from '@deepseek-ai/cordis'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-remotes/client'
+import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
+import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
+import { expect, it, vi } from 'vitest'
+import { apply, inject } from '../src/client/index.ts'
+import type { AutoReviewSettings, ReviewSettingsInjected } from '../src/client/ReviewSettings.tsx'
+import type { ReviewHeaderInjected } from '../src/client/ReviewHeaderButton.tsx'
+
+const PACKAGE = '@deepseek-ai/dsh-experimental-auto-review'
+const CATALOG: ModelCatalog = { default: { provider: 'p', model: 'm' }, routableProviders: [], groups: [], failures: [] }
+
+/** Narrow an injected face after checking the members the test calls. */
+function assertFace<T extends object>(value: object, members: readonly (keyof T & string)[]): asserts value is T {
+  for (const member of members) expect(member in value).toBe(true)
+}
+
+/** The tab-definition fields this plugin fills. */
+interface TabDefinition {
+  id: string
+  kind: string
+  title: () => string
+  guide: { title: () => string; description: () => string }[]
+}
+
+async function fixture() {
+  const ctx = new Context()
+  const handlers = new Map<string, () => void>()
+  const modelCatalog = vi.fn(async () => ({ ok: true as const, value: CATALOG }))
+  ctx.provide('remote', {
+    session: { modelCatalog },
+    $on: (name: string, listener: () => void) => {
+      handlers.set(name, listener)
+      return () => { handlers.delete(name) }
+    },
+  } as never)
+  const form = stubConfigForm<AutoReviewSettings>()
+  let release: (() => void) | undefined
+  ctx.provide('configForms', {
+    get: (entry: string) => {
+      expect(entry).toBe('auto-review')
+      return form.scope
+    },
+    whileServed: (namespaces: readonly string[], register: () => () => void) => {
+      expect(namespaces).toEqual(['auto-review'])
+      release = register()
+      return () => { release?.() }
+    },
+  } as never)
+  const openTab = vi.fn()
+  const registerTab = vi.fn((_definition: TabDefinition) => () => {})
+  ctx.provide('sidebarRight', { openTab } as never)
+  ctx.provide('sidebarRightTabs', { register: registerTab } as never)
+  ctx.provide('locale', new LocaleRuntime(ctx))
+  await ctx.plugin(SlotRegistry)
+  ctx.slots.register({ name: 'root', children: {
+    'tool.call.annotation': { kind: 'list', scope: 'session' },
+    'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
+    'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
+    'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
+  } } as never, () => null)
+  return { ctx, handlers, modelCatalog, form, openTab, registerTab }
+}
+
+it('registers the tag, panel, header entry, and settings section, then withdraws them', async () => {
+  const f = await fixture()
+  try {
+    const fiber = f.ctx.plugin({ inject: [...inject], apply })
+    await fiber
+    expect(f.ctx.slots.entries('tool.call.annotation')).toHaveLength(1)
+    expect(f.ctx.slots.entries('sidebar.right.pane.tab')[0]!.options.key).toBe(PACKAGE)
+    const [definition] = f.registerTab.mock.calls[0]!
+    expect(definition).toMatchObject({ id: PACKAGE, kind: 'auto-review' })
+    expect([definition.title(), definition.guide[0]!.title(), definition.guide[0]!.description()])
+      .toEqual(['Auto review', 'Auto review', 'Risk, user approval, and outcome of each tool call'])
+
+    const header = f.ctx.slots.entries('conversation.session.header.utilities')[0]!.inject!()
+    assertFace<ReviewHeaderInjected>(header, ['open'])
+    header.open()
+    expect(f.openTab).toHaveBeenCalledExactlyOnceWith('auto-review')
+
+    const settingsEntry = f.ctx.slots.entries('plugins.bundle.config')[0]!
+    expect(settingsEntry.options.key).toBe(PACKAGE)
+    const settings = settingsEntry.inject!()
+    assertFace<ReviewSettingsInjected>(settings, ['save', 'retryCatalog', 'hooks'])
+    expect(await settings.save({ field: 'safeCalls', value: false })).toBe(true)
+    expect(f.form.set).toHaveBeenCalledWith('safeCalls', false)
+    f.form.set.mockRejectedValueOnce(new Error('transport closed'))
+    expect(await settings.save({ field: 'maxOutputTokens', value: 1 })).toBe(false)
+
+    const off = settings.hooks.catalog.subscribe(() => {})
+    await vi.waitFor(() => { expect(settings.hooks.catalog.getSnapshot().status).toBe('ready') })
+    settings.retryCatalog()
+    f.handlers.get('llm/adapters-updated')!()
+    f.ctx.emit('connection/reset' as never)
+    await vi.waitFor(() => { expect(f.modelCatalog).toHaveBeenCalledTimes(4) })
+    off()
+
+    await fiber.dispose()
+    for (const name of ['tool.call.annotation', 'sidebar.right.pane.tab', 'conversation.session.header.utilities', 'plugins.bundle.config'] as const) {
+      expect(f.ctx.slots.entries(name)).toHaveLength(0)
+    }
+    expect(f.handlers.size).toBe(0)
+  } finally { await f.ctx.fiber.dispose() }
+})

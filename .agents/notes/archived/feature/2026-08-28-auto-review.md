@@ -1,6 +1,7 @@
 # Agent Note: Experimental Auto review before each tool call
 
 Status: implemented
+Archived: 2026-11-10
 
 English | [中文](2026-08-28-auto-review.zh.md)
 

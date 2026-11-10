@@ -236,14 +236,15 @@ const ToolCallBranch = memo(function ToolCallBranch({
  */
 export function ToolCallTree({
   renderSlot, node, cwd, openFile, inspectCall, loadImage, useDisclosure, usePresentation, useHostInfo, t, useContextMenu,
-  sessionId, resolveFilePath, resolveFileHost,
+  sessionId, resolveFilePath, renderFactorySlot,
 }: ToolTreeProps) {
   const { getTriggerProps } = useContextMenu()
   const getFileTriggerProps = useCallback((path: string) =>
     getTriggerProps(() => toolFileTarget(sessionId, path, resolveFilePath, resolveFileHost)),
   [getTriggerProps, sessionId, resolveFilePath, resolveFileHost])
   const renderFallback = useCallback((owner: ToolCallOwnerProps) =>
-    <GenericToolCard {...owner} t={t} getFileTriggerProps={getFileTriggerProps} />, [t, getFileTriggerProps])
+    <GenericToolCard {...owner} t={t} getFileTriggerProps={getFileTriggerProps} renderFactorySlot={renderFactorySlot} />,
+  [t, getFileTriggerProps, renderFactorySlot])
   const home = useHostInfo(info => info.home)
   const programCallsOpen = usePresentation(policy => policy.programCallsOpen)
   return (

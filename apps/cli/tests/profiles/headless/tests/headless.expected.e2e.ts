@@ -571,18 +571,35 @@ describe('headless stream-json snapshots', () => {
     })
     const events = parseJsonl(result.stdout)
     const tool = events.find(event => event.type === 'tool_result')
+    const records = events.filter(event => event.type === 'plugin_record')
+    expect(records.map(record => record.name)).toEqual(['plugin:auto-review/review'])
+    const record = records[0]?.data as JsonObject | undefined
     if (mode === 'allow') {
       expect(tool?.status).toBe('completed')
       expect(tool?.result).toContain('CLI_TOOL_ROUND_TRIP')
       expect(tool).not.toHaveProperty('error')
-    } else {
+      expect(record).toMatchObject({ kind: 'reviewed', attempts: 1, calls: [{ index: 1, outcome: 'allow' }] })
+    } else if (mode === 'deny') {
       expect(tool).toMatchObject({
         status: 'error',
-        error: { code: mode === 'deny' ? 'AUTO_REVIEW_DENIED' : 'AUTO_REVIEW_FAILED' },
+        error: { code: 'AUTO_REVIEW_DENIED', reason: 'The caller did not authorize this target.' },
       })
-      if (mode === 'deny') expect(tool?.error).toMatchObject({ reason: 'The caller did not authorize this target.' })
-      expect(tool?.result).toContain('body was not executed')
+      expect(tool?.result).toContain('Auto review rejected call 1 of your response, so it was not executed. Risk: medium.')
       expect(tool?.result).not.toContain('CLI_TOOL_ROUND_TRIP')
+      expect(record).toMatchObject({
+        kind: 'reviewed',
+        calls: [{ index: 1, risk: 'medium', userApproval: null, outcome: 'deny', rationale: 'The caller did not authorize this target.' }],
+      })
+    } else {
+      expect(tool).toMatchObject({ status: 'error', error: { code: 'AUTO_REVIEW_FAILED' } })
+      expect(tool?.result).toContain('Auto review couldn\'t review call 1 of your response, so it was not executed:')
+      expect(tool?.result).toContain('wrap up your work and stop')
+      expect(tool?.result).not.toContain('CLI_TOOL_ROUND_TRIP')
+      expect(record).toMatchObject({
+        kind: 'failed',
+        attended: false,
+        failure: { code: mode === 'malformed' ? 'INVALID_VERDICT' : 'SERVER' },
+      })
     }
     expect(events.at(-1)).toMatchObject({ type: 'final', reason: { kind: 'completed' } })
   }, LOADER_SMOKE_TEST_TIMEOUT_MS)

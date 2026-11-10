@@ -506,6 +506,7 @@
       "@deepseek-ai/dsh-agent-team/client": ["./packages/team/agent-team/src/client.ts"],
       "@deepseek-ai/dsh-agent-team/types": ["./packages/team/agent-team/src/types.ts"],
       "@deepseek-ai/dsh-experimental-auto-review": ["./packages/experimental/auto-review/src"],
+      "@deepseek-ai/dsh-experimental-auto-review/client": ["./packages/experimental/auto-review/src/client/index.ts"],
       "@deepseek-ai/dsh-experimental-claude-code-mods": ["./packages/experimental/claude-code-mods/src"],
       "@deepseek-ai/dsh-tool-agent-team": ["./packages/team/tool-agent-team/src"],
       "@deepseek-ai/dsh-experimental-worktree": ["./packages/experimental/worktree/src"],
