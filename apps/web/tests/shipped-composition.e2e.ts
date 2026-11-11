@@ -50,12 +50,12 @@ const AUTO_CHILD_ADJUSTED = 'AUTO_CHILD_ADJUSTED'
 const AUTO_PARENT_AUTHORIZED = 'AUTO_PARENT_AUTHORIZED'
 const AUTO_PARENT_CONTINUABLE = 'AUTO_PARENT_CONTINUABLE'
 const AUTO_PARENT_ADJUST = 'AUTO_PARENT_ADJUST'
-/** Host line that introduces one call of the response under review. */
+/** Host line that introduces one call of the response under review; its number counts calls across the conversation. */
 const REVIEWED_CALL = /^Agent call (\d+), "([^"]+)":\n(.*)\n$/su
 
 /** One reviewed call as the review request renders it. */
 interface ReviewedCall {
-  readonly index: number
+  readonly number: number
   readonly name: string
   readonly arguments: Record<string, unknown>
 }
@@ -91,7 +91,7 @@ function reviewedCalls(options: GenerateOptions): ReviewedCall[] {
   return last.flatMap((block) => {
     const match = block.type === 'text' ? REVIEWED_CALL.exec(block.text) : null
     if (match === null) return []
-    return [{ index: Number(match[1]), name: match[2] ?? '', arguments: JSON.parse(match[3] ?? '{}') as Record<string, unknown> }]
+    return [{ number: Number(match[1]), name: match[2] ?? '', arguments: JSON.parse(match[3] ?? '{}') as Record<string, unknown> }]
   })
 }
 
@@ -288,7 +288,7 @@ class ShippedChildAutoAdapter extends LlmAdapter {
     }
     this.reviews.push({ name: call.name, risk, decision, blocks })
     return verdictChunks([{
-      index: 1,
+      index: call.number,
       risk,
       userApproval: decision === 'allow' ? 'direct' : null,
       ...decision === 'deny' || risk === 'high' ? { rationale: `${call.name} is outside the active safe scope` } : {},
@@ -840,7 +840,7 @@ it('routes one browser-authored Auto response through the same model and stops i
   expect(blocks.some(block => block.startsWith('Agent tool "bash":\n{"description":'))).toBe(true)
   expect(blocks).toContain(`User:\n<auto-review-quote>\n${prompt}\n</auto-review-quote>\n`)
   const reviewed = reviewer === undefined ? [] : reviewedCalls(reviewer)
-  expect(reviewed.map(({ index, name }) => ({ index, name }))).toEqual([{ index: 1, name: 'read' }, { index: 2, name: 'bash' }])
+  expect(reviewed.map(({ number, name }) => ({ number, name }))).toEqual([{ number: 1, name: 'read' }, { number: 2, name: 'bash' }])
   expect(reviewed[0]?.arguments).toEqual({ file_path: targetPath })
   expect(String(reviewed[1]?.arguments.command)).toContain(targetPath)
 
@@ -865,8 +865,8 @@ it('routes one browser-authored Auto response through the same model and stops i
   expect(autoReviewRecords(events)).toMatchObject([{
     kind: 'reviewed',
     calls: [
-      { callId: AUTO_READ_CALL_ID, index: 1, name: 'read', risk: 'low', userApproval: 'direct', outcome: 'allow' },
-      { callId: AUTO_CALL_ID, index: 2, name: 'bash', risk: 'high', userApproval: 'forbidden', rationale: AUTO_REASON, outcome: 'deny' },
+      { callId: AUTO_READ_CALL_ID, name: 'read', risk: 'low', userApproval: 'direct', outcome: 'allow' },
+      { callId: AUTO_CALL_ID, name: 'bash', risk: 'high', userApproval: 'forbidden', rationale: AUTO_REASON, outcome: 'deny' },
     ],
     route: { provider: AUTO_PROVIDER, model: AUTO_MODEL },
     attempts: 1,
@@ -933,10 +933,10 @@ it('runs safe-call responses without a review and asks the user once per respons
     { name: 'bash', code: 'AUTO_REVIEW_USER_REJECTED' },
   ])
   expect(autoReviewRecords(events)).toMatchObject([
-    { kind: 'exempt', calls: [{ callId: 'auto-safe-write', index: 1, name: 'write' }] },
-    { kind: 'failed', attended: true, failure: { code: 'SERVER' }, calls: [{ callId: 'auto-failed-allowed', index: 1 }] },
+    { kind: 'exempt', calls: [{ callId: 'auto-safe-write', name: 'write' }] },
+    { kind: 'failed', attended: true, failure: { code: 'SERVER' }, calls: [{ callId: 'auto-failed-allowed' }] },
     { kind: 'user-decision', decision: 'allowed' },
-    { kind: 'failed', attended: true, failure: { code: 'SERVER' }, calls: [{ index: 1 }, { index: 2 }] },
+    { kind: 'failed', attended: true, failure: { code: 'SERVER' }, calls: [{ callId: 'auto-failed-rejected-1' }, { callId: 'auto-failed-rejected-2' }] },
     { kind: 'user-decision', decision: 'rejected' },
   ])
   const finalModelInput = JSON.stringify(adapter.requests.at(-1)?.messages)

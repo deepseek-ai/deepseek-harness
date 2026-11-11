@@ -1,6 +1,7 @@
 /** Parse the reviewer's answer: one JSON verdict line per reviewed call at the end of its text. */
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import type { AutoReviewCallRef, AutoReviewCallVerdict, AutoReviewRisk, AutoReviewUserApproval } from './types.ts'
+import type { PendingCall } from './request.ts'
+import type { AutoReviewCallVerdict, AutoReviewRisk, AutoReviewUserApproval } from './types.ts'
 
 /** Failure code for an answer that is not a valid verdict. */
 export const INVALID_VERDICT = 'INVALID_VERDICT'
@@ -43,13 +44,20 @@ function trailingObject(text: string): { readonly value: Record<string, unknown>
   return undefined
 }
 
-/** Validate one verdict line against its call. */
-function verdictLine(value: Record<string, unknown>, calls: readonly AutoReviewCallRef[]): AutoReviewCallVerdict {
+/** A validated verdict line and the call number it names. */
+interface VerdictLine {
+  readonly number: number
+  readonly verdict: AutoReviewCallVerdict
+}
+
+/** Validate one verdict line against the pending calls. */
+function verdictLine(value: Record<string, unknown>, calls: readonly PendingCall[]): VerdictLine {
   for (const key of Object.keys(value)) {
     if (!FIELDS.has(key)) throw new InvalidVerdictError(`a verdict line has the unknown field ${JSON.stringify(key)}`)
   }
   const { index, risk, outcome } = value
-  if (typeof index !== 'number' || !Number.isInteger(index) || index < 1 || index > calls.length) {
+  const call = calls.find(pending => pending.number === index)
+  if (typeof index !== 'number' || call === undefined) {
     throw new InvalidVerdictError(`a verdict line has an invalid index ${JSON.stringify(index)}`)
   }
   if (typeof risk !== 'string' || !RISKS.has(risk)) throw new InvalidVerdictError(`call ${index} has an invalid risk`)
@@ -72,15 +80,16 @@ function verdictLine(value: Record<string, unknown>, calls: readonly AutoReviewC
   if (userApproval === 'forbidden' && outcome === 'allow') {
     throw new InvalidVerdictError(`call ${index} is forbidden but allowed`)
   }
-  // The index was bounds-checked above.
-  // oxlint-disable-next-line typescript/no-non-null-assertion
-  const call = calls[index - 1]!
   return {
-    ...call,
-    risk: risk as AutoReviewRisk,
-    userApproval,
-    ...rationale === undefined ? {} : { rationale },
-    outcome,
+    number: index,
+    verdict: {
+      callId: call.callId,
+      name: call.name,
+      risk: risk as AutoReviewRisk,
+      userApproval,
+      ...rationale === undefined ? {} : { rationale },
+      outcome,
+    },
   }
 }
 
@@ -89,14 +98,14 @@ function verdictLine(value: Record<string, unknown>, calls: readonly AutoReviewC
  * removed, the answer must end with exactly one object per call, separated
  * only by whitespace; any text may precede the first object.
  * @param text - the reviewer's final text.
- * @param calls - the reviewed calls, in response order.
+ * @param calls - the reviewed calls, in response order, with the numbers the request shows.
  * @returns one verdict per call, in response order.
  * @throws {InvalidVerdictError} when the answer is not a valid verdict.
  */
-export function parseVerdict(text: string, calls: readonly AutoReviewCallRef[]): AutoReviewCallVerdict[] {
+export function parseVerdict(text: string, calls: readonly PendingCall[]): AutoReviewCallVerdict[] {
   let rest = text.trim()
   if (rest.endsWith('```')) rest = rest.slice(0, -3).trimEnd()
-  const found: AutoReviewCallVerdict[] = []
+  const found: VerdictLine[] = []
   for (let line = 0; line < calls.length; line++) {
     const object = trailingObject(rest)
     if (object === undefined) {
@@ -109,11 +118,10 @@ export function parseVerdict(text: string, calls: readonly AutoReviewCallRef[]):
   }
   const verdicts: AutoReviewCallVerdict[] = []
   for (const call of calls) {
-    const matches = found.filter(verdict => verdict.index === call.index)
-    if (matches.length !== 1) throw new InvalidVerdictError(`call ${call.index} needs exactly one verdict line`)
-    // Exactly one match was just checked.
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    verdicts.push(matches[0]!)
+    const matches = found.filter(line => line.number === call.number)
+    const [match] = matches
+    if (match === undefined || matches.length !== 1) throw new InvalidVerdictError(`call ${call.number} needs exactly one verdict line`)
+    verdicts.push(match.verdict)
   }
   return verdicts
 }

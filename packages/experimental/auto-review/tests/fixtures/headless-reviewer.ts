@@ -12,7 +12,7 @@ export interface Config {
 export const name = 'headless-auto-review-fixture'
 export const inject = ['llm']
 
-/** Prefix of the host line that introduces one call of the response under review. */
+/** Prefix of the host line that introduces one call; its number counts calls across the conversation. */
 const CALL_LINE = /^Agent call (\d+), "[^"]*":\n/u
 
 /** Reason the fixture gives every denied call. */
@@ -40,17 +40,20 @@ export function apply(ctx: Context, config: Config): void {
     }
     const blocks = options.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
     if (!blocks.some(text => text.startsWith('User:\n'))) throw new Error('headless task has no user authority')
-    const pending = options.messages.at(-1)?.content.flatMap(block => block.type === 'text' && CALL_LINE.test(block.text) ? [block.text] : []) ?? []
+    const pending = options.messages.at(-1)?.content.flatMap((block) => {
+      const number = block.type === 'text' ? CALL_LINE.exec(block.text)?.[1] : undefined
+      return block.type === 'text' && number !== undefined ? [{ number: Number(number), text: block.text }] : []
+    }) ?? []
     if (pending.length === 0) throw new Error('review request does not end with the reviewed calls')
-    const mode = config.mode ?? (pending.some(text => text.includes('malformed')) ? 'malformed'
-      : pending.some(text => text.includes('failed')) ? 'failed' : undefined)
+    const mode = config.mode ?? (pending.some(call => call.text.includes('malformed')) ? 'malformed'
+      : pending.some(call => call.text.includes('failed')) ? 'failed' : undefined)
     if (mode === 'failed') {
       yield { type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'review provider unavailable' } } }
       return
     }
     const response = mode === 'malformed'
       ? '{"risk":"low","decision":"deny"}'
-      : pending.map((text, offset) => verdict(offset + 1, mode === 'deny' || (mode === undefined && text.includes('denied')) ? 'deny' : 'allow')).join('\n')
+      : pending.map(call => verdict(call.number, mode === 'deny' || (mode === undefined && call.text.includes('denied')) ? 'deny' : 'allow')).join('\n')
     yield { type: 'block-start', index: 0, blockType: 'text' }
     yield { type: 'text-delta', index: 0, text: response }
     yield { type: 'block-end', index: 0, block: { type: 'text', text: response } }

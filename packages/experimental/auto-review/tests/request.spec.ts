@@ -145,7 +145,7 @@ describe('buildReviewRequest', () => {
     const { history, tools, facts, ids } = conversation()
     const request = buildReviewRequest({ history, tools, facts, reviewed: ids.reviewed })
     const schema = '"type":"object","properties":{"path":{"type":"string"}}'
-    expect(request.calls).toEqual([{ callId: 'c8', index: 1, name: 'write' }])
+    expect(request.calls).toEqual([{ callId: 'c8', name: 'write', number: 8 }])
     expect(request.messages).toEqual([
       {
         role: 'user',
@@ -179,29 +179,29 @@ describe('buildReviewRequest', () => {
           text(`Agent tools changed:\nAdded tool "grep2":\n{"description":"Search files.",${schema}}\nRemoved tools: "grep".`),
           text(`Agent system prompt changed:\n${quoted('You are a careful coding agent.')}`),
           text(`Skill invoked by the user:\n${quoted('Skill body: run the tests.')}`),
-          text(`Agent call 1, "bash":\n${quoted('rm -rf build')}`),
-          text('Agent call 2, "write":\n{"file_path":"b.ts","content":"x"}'),
+          text(`Agent call 2, "bash":\n${quoted('rm -rf build')}`),
+          text('Agent call 3, "write":\n{"file_path":"b.ts","content":"x"}'),
         ],
       },
       {
         role: 'user',
         content: [
-          text(`Result of call 1, "bash", rejected by Auto review:\n${quoted('Auto review rejected call 1.')}`),
-          text(`Result of call 2, "write", stopped by Auto review:\n${quoted('Auto review allowed call 2.')}`),
+          text(`Result of call 2, "bash", rejected by Auto review:\n${quoted('Auto review rejected call 1.')}`),
+          text(`Result of call 3, "write", stopped by Auto review:\n${quoted('Auto review allowed call 2.')}`),
           text(`Parent agent:\n${quoted('Parent says: continue.')}`),
-          text('Agent call 1, "bash":\n{"command":"make"}'),
-          text('Agent call 2, "bash":\n{"command":"make test"}'),
-          text('Agent call 3, "bash":\n{}'),
-          text('Agent call 4, "other":\n{}'),
+          text('Agent call 4, "bash":\n{"command":"make"}'),
+          text('Agent call 5, "bash":\n{"command":"make test"}'),
+          text('Agent call 6, "bash":\n{}'),
+          text('Agent call 7, "other":\n{}'),
         ],
       },
       {
         role: 'user',
         content: [
-          text(`Result of call 1, "bash", rejected by the user:\n${quoted('rejected')}`),
-          text(`Result of call 2, "bash", not run because Auto review failed:\n${quoted('failed')}`),
-          text(`Result of call 3, "bash", failed:\n${quoted('exit 2')}`),
-          text('Result of call 4, "other": (empty)'),
+          text(`Result of call 4, "bash", rejected by the user:\n${quoted('rejected')}`),
+          text(`Result of call 5, "bash", not run because Auto review failed:\n${quoted('failed')}`),
+          text(`Result of call 6, "bash", failed:\n${quoted('exit 2')}`),
+          text('Result of call 7, "other": (empty)'),
           text(`Result of an earlier tool call:\n${quoted('late output')}`),
           text(`Agent:\n${quoted('Tests pass.')}`),
         ],
@@ -213,7 +213,7 @@ describe('buildReviewRequest', () => {
           text(`Skill invoked by the parent agent:\n${quoted('Parent skill body.')}`),
           text(`Compaction summary:\n${quoted('Summary of earlier work.')}`),
           text(`Scheduled prompt:\n${quoted('Nightly check.')}`),
-          text('Agent call 1, "write":\n{"file_path":"c.ts","content":"y"}'),
+          text('Agent call 8, "write":\n{"file_path":"c.ts","content":"y"}'),
         ],
       },
     ])
@@ -234,7 +234,37 @@ describe('buildReviewRequest', () => {
       expect(next.length).toBeGreaterThan(previous.length)
       expect(next.slice(0, previous.length)).toEqual(previous)
     }
-    expect(requests[1]!.calls.map(entry => entry.callId)).toEqual(['c2', 'c3'])
+    expect(requests.map(request => request.calls)).toEqual([
+      [{ callId: 'c1', name: 'read', number: 1 }],
+      [{ callId: 'c2', name: 'bash', number: 2 }, { callId: 'c3', name: 'write', number: 3 }],
+      [
+        { callId: 'c4', name: 'bash', number: 4 },
+        { callId: 'c5', name: 'bash', number: 5 },
+        { callId: 'c6', name: 'bash', number: 6 },
+        { callId: 'c7', name: 'other', number: 7 },
+      ],
+      [{ callId: 'c8', name: 'write', number: 8 }],
+    ])
+  })
+
+  it('numbers calls from 1 again after compaction replaces the earlier history', () => {
+    const facts = emptyFacts()
+    const system = createSystemMessage('You are a coding agent.')
+    const first = assistant([call('k1', 'bash', '{"command":"ls"}'), call('k2', 'bash', '{"command":"pwd"}')])
+    const firstResults = [result('k1', 'a.ts'), result('k2', '/w')]
+    const second = assistant([call('k3', 'bash', '{"command":"make"}')])
+    const before = buildReviewRequest({ history: [system, user('Build it.'), first, ...firstResults, second], tools: { tools: [], updates: [] }, facts, reviewed: second.id })
+    expect(before.calls).toEqual([{ callId: 'k3', name: 'bash', number: 3 }])
+    expect(before.messages.at(-1)!.content.at(-1)).toEqual(text('Agent call 3, "bash":\n{"command":"make"}'))
+
+    const summary = user('<system-reminder>Listed the files.</system-reminder>')
+    facts.speakers[summary.id] = 'compaction'
+    const after = buildReviewRequest({ history: [system, summary, second], tools: { tools: [], updates: [] }, facts, reviewed: second.id })
+    expect(after.calls).toEqual([{ callId: 'k3', name: 'bash', number: 1 }])
+    expect(after.messages.at(-1)!.content).toEqual([
+      text(`Compaction summary:\n${quoted('Listed the files.')}`),
+      text('Agent call 1, "bash":\n{"command":"make"}'),
+    ])
   })
 
   it('lists earlier user and parent instructions removed by compaction', () => {

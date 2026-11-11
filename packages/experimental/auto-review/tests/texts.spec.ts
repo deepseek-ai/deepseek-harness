@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { failurePrompt } from '../src/locales.ts'
-import { deniedDecision, failedDecision, STREAK_NOTE, stoppedDecision, userRejectedDecision } from '../src/texts.ts'
+import { deniedDecision, failedDecision, STREAK_NOTE, stoppedDecision, userRejectedDecision, type DeniedCall } from '../src/texts.ts'
 import type { AutoReviewCallVerdict, AutoReviewUserApproval } from '../src/types.ts'
 
-function verdict(index: number, fields: Partial<AutoReviewCallVerdict> = {}): AutoReviewCallVerdict {
-  return { callId: ToolCallId(`call-${index}`), index, name: 'bash', risk: 'medium', userApproval: null, outcome: 'deny', ...fields }
+function denied(position: number, fields: Partial<AutoReviewCallVerdict> = {}): DeniedCall {
+  return { position, verdict: { callId: ToolCallId(`call-${position}`), name: 'bash', risk: 'medium', userApproval: null, outcome: 'deny', ...fields } }
 }
 
 describe('model-facing results', () => {
@@ -15,7 +15,7 @@ describe('model-facing results', () => {
     ['forbidden', 'forbidden by the user or the instructions'],
     [null, 'not mentioned by the user'],
   ] as const)('names userApproval %s', (approval: AutoReviewUserApproval, phrase) => {
-    expect(deniedDecision(verdict(2, { userApproval: approval, rationale: 'Deletes data.' }), false)).toEqual({
+    expect(deniedDecision(denied(2, { userApproval: approval, rationale: 'Deletes data.' }), false)).toEqual({
       kind: 'deny',
       reason: `Auto review rejected call 2 of your response, so it was not executed. Risk: medium. User approval: ${phrase}. Reason: Deletes data.`,
       info: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: 'Deletes data.' },
@@ -23,26 +23,25 @@ describe('model-facing results', () => {
   })
 
   it('keeps an empty reason for a denial without a rationale', () => {
-    expect(deniedDecision(verdict(1), false)).toMatchObject({ info: { reason: '' } })
+    expect(deniedDecision(denied(1), false)).toMatchObject({ info: { reason: '' } })
   })
 
   it('appends the streak note to a denial', () => {
-    const decision = deniedDecision(verdict(1, { rationale: 'x' }), true)
+    const decision = deniedDecision(denied(1, { rationale: 'x' }), true)
     expect(decision.kind === 'deny' && decision.reason.endsWith(`Reason: x\n\n${STREAK_NOTE}`)).toBe(true)
   })
 
   it('lists one, two, and three denied siblings', () => {
-    const allowed = verdict(1, { outcome: 'allow' })
-    expect(stoppedDecision(allowed, [verdict(2, { rationale: 'r2' })])).toEqual({
+    expect(stoppedDecision(1, [denied(2, { rationale: 'r2' })])).toEqual({
       kind: 'deny',
       reason: 'Auto review allowed call 1 of your response, but it was not executed because Auto review rejected call 2 in the same response. '
         + 'Make this call again on its own if it is still needed.',
       info: { name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED', reason: 'Call 2: r2' },
     })
-    const three = stoppedDecision(allowed, [verdict(2, { rationale: 'r2' }), verdict(3), verdict(5, { rationale: 'r5' })])
+    const three = stoppedDecision(1, [denied(2, { rationale: 'r2' }), denied(3), denied(5, { rationale: 'r5' })])
     expect(three).toMatchObject({ info: { reason: 'Call 2: r2\nCall 3: \nCall 5: r5' } })
     expect(three.kind === 'deny' && three.reason.includes('rejected call 2, 3 and 5 in the same response')).toBe(true)
-    const two = stoppedDecision(allowed, [verdict(2), verdict(3)])
+    const two = stoppedDecision(1, [denied(2), denied(3)])
     expect(two.kind === 'deny' && two.reason.includes('rejected call 2 and 3 in')).toBe(true)
   })
 

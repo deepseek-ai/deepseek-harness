@@ -102,12 +102,13 @@ export function reviewedCalls(view: AutoReviewView | undefined): readonly Review
   if (view === undefined) return []
   const rows: ReviewedCall[] = []
   for (const response of view.responses) {
-    const rejected = response.calls.filter(call => hasVerdict(call) && call.outcome === 'deny').map(call => call.index)
-    for (const call of response.calls) {
+    // A record's calls keep the response order, so a call's position is its offset plus one.
+    const rejected = response.calls.flatMap((call, offset) => hasVerdict(call) && call.outcome === 'deny' ? [offset + 1] : [])
+    for (const [offset, call] of response.calls.entries()) {
       const base = {
         key: `${response.message}:${call.callId}`,
         callId: call.callId,
-        index: call.index,
+        index: offset + 1,
         count: response.calls.length,
         toolName: call.name,
         time: response.time,

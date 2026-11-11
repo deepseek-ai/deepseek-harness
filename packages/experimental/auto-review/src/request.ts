@@ -9,10 +9,16 @@ import type { AutoReviewFacts, Speaker } from './facts.ts'
 import { QUOTE_CLOSE, QUOTE_CLOSE_ESCAPED, QUOTE_OPEN } from './policy.ts'
 import type { AutoReviewCallRef } from './types.ts'
 
+/** One reviewed call and the number its `Agent call N` line shows in this request. */
+export interface PendingCall extends AutoReviewCallRef {
+  /** Position among every call of the agent's current history, from 1; it exists only in this request. */
+  readonly number: number
+}
+
 /** The rendered review input and the calls it asks the reviewer to judge, in response order. */
 export interface ReviewRequest {
   readonly messages: readonly RequestUserInput[]
-  readonly calls: readonly AutoReviewCallRef[]
+  readonly calls: readonly PendingCall[]
 }
 
 /** Durable inputs of one review. */
@@ -193,7 +199,9 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
   }
 
   const additions = new Map(tools.updates.map(update => [update.messageId, update.additions]))
-  const callLabels = new Map<string, { readonly index: number; readonly name: string }>()
+  // Calls are numbered across the current history, so numbering restarts after compaction.
+  const callLabels = new Map<string, { readonly number: number; readonly name: string }>()
+  let calls = 0
   let step: ContentBlock[] = []
   for (const message of history.slice(hasSystem ? 1 : 0, end + 1)) {
     switch (message.role) {
@@ -218,7 +226,7 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
       }
       case 'tool': {
         const call = callLabels.get(message.toolCallId)
-        const label = call === undefined ? 'an earlier tool call' : `call ${call.index}, ${ident(call.name)}`
+        const label = call === undefined ? 'an earlier tool call' : `call ${call.number}, ${ident(call.name)}`
         const speaker = `Result of ${label}${resultStatus(facts.codes[message.id], message.isError)}:`
         const blocks = renderContent(speaker, message.content, false)
         step.push(...blocks.length > 0 ? blocks : [textBlock(`${speaker} (empty)`)])
@@ -226,10 +234,11 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
       }
       case 'assistant': {
         step.push(...renderContent('Agent:', message.content.filter(block => block.type !== 'tool-call'), false))
-        toolCallsOf(message).forEach((call, offset) => {
-          callLabels.set(call.id, { index: offset + 1, name: call.name })
-          step.push(textBlock(`Agent call ${offset + 1}, ${ident(call.name)}:\n${jsonLine(call.arguments)}`))
-        })
+        for (const call of toolCallsOf(message)) {
+          calls += 1
+          callLabels.set(call.id, { number: calls, name: call.name })
+          step.push(textBlock(`Agent call ${calls}, ${ident(call.name)}:\n${jsonLine(call.arguments)}`))
+        }
         if (step.length > 0) messages.push({ role: 'user', content: step })
         step = []
         break
@@ -242,6 +251,6 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
 
   return {
     messages,
-    calls: reviewedCalls.map((call, offset) => ({ callId: call.id, index: offset + 1, name: call.name })),
+    calls: reviewedCalls.map((call, offset) => ({ callId: call.id, name: call.name, number: calls - reviewedCalls.length + offset + 1 })),
   }
 }

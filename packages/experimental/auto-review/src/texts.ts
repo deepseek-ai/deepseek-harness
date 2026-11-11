@@ -26,15 +26,22 @@ function listIndices(indices: readonly number[]): string {
   return `${indices.slice(0, -1).join(', ')} and ${String(indices.at(-1))}`
 }
 
+/** A denied call of the response and its 1-based position in it. */
+export interface DeniedCall {
+  readonly position: number
+  readonly verdict: AutoReviewCallVerdict
+}
+
 /**
  * The result of a call the reviewer denied.
- * @param verdict - the call's verdict.
+ * @param denied - the call's position and verdict.
  * @param note - whether to append {@link STREAK_NOTE}.
  * @returns a final denial.
  */
-export function deniedDecision(verdict: AutoReviewCallVerdict, note: boolean): PreToolDecision {
+export function deniedDecision(denied: DeniedCall, note: boolean): PreToolDecision {
+  const { position, verdict } = denied
   const reason = verdict.rationale ?? ''
-  const text = `Auto review rejected call ${verdict.index} of your response, so it was not executed. `
+  const text = `Auto review rejected call ${position} of your response, so it was not executed. `
     + `Risk: ${verdict.risk}. User approval: ${approvalPhrase(verdict.userApproval)}. Reason: ${reason}`
   return {
     kind: 'deny',
@@ -45,20 +52,20 @@ export function deniedDecision(verdict: AutoReviewCallVerdict, note: boolean): P
 
 /**
  * The result of a call the reviewer allowed while denying a sibling.
- * @param verdict - the call's verdict.
- * @param denied - verdicts of the denied calls in the same response.
+ * @param position - the call's 1-based position in its response.
+ * @param denied - the denied calls in the same response.
  * @returns a final denial.
  */
-export function stoppedDecision(verdict: AutoReviewCallVerdict, denied: readonly AutoReviewCallVerdict[]): PreToolDecision {
-  const indices = denied.map(call => call.index)
+export function stoppedDecision(position: number, denied: readonly DeniedCall[]): PreToolDecision {
+  const indices = denied.map(call => call.position)
   return {
     kind: 'deny',
-    reason: `Auto review allowed call ${verdict.index} of your response, but it was not executed because Auto review rejected `
+    reason: `Auto review allowed call ${position} of your response, but it was not executed because Auto review rejected `
       + `call ${listIndices(indices)} in the same response. Make this call again on its own if it is still needed.`,
     info: {
       name: 'AutoReviewStoppedError',
       code: 'AUTO_REVIEW_STOPPED',
-      reason: denied.map(call => `Call ${call.index}: ${call.rationale ?? ''}`).join('\n'),
+      reason: denied.map(call => `Call ${call.position}: ${call.verdict.rationale ?? ''}`).join('\n'),
     },
   }
 }

@@ -201,7 +201,7 @@ describe('review view', () => {
     const m1 = MessageId('m1')
     const m2 = MessageId('m2')
     const m3 = MessageId('m3')
-    const ref = { callId: ToolCallId('c1'), index: 1, name: 'bash' }
+    const ref = { callId: ToolCallId('c1'), name: 'bash' }
     const failure = { code: 'SERVER', message: 'down' }
     appendPluginRecord(session, 'plugin:auto-review/review', { kind: 'user-decision', message: m1, decision: 'allowed' })
     const reviewed = appendPluginRecord(session, 'plugin:auto-review/review', {
@@ -226,7 +226,7 @@ describe('review view', () => {
   })
 
   it('validates records strictly', () => {
-    const ref = { callId: 'c1', index: 1, name: 'bash' }
+    const ref = { callId: 'c1', name: 'bash' }
     expect(recordSchema.safeParse({ kind: 'exempt', message: 'm', calls: [ref] }).success).toBe(true)
     expect(recordSchema.safeParse({ kind: 'exempt', message: 'm', calls: [{ ...ref, extra: 1 }] }).success).toBe(false)
     expect(recordSchema.safeParse({ kind: 'exempt', message: '', calls: [ref] }).success).toBe(false)
@@ -242,7 +242,7 @@ describe('recovery', () => {
     const child = fork(ctx, parent, 'child')
     descriptor(child)
     say(child, 'Delegated task.', { kind: 'user' })
-    const ref = { callId: ToolCallId('c1'), index: 1, name: 'bash' }
+    const ref = { callId: ToolCallId('c1'), name: 'bash' }
     appendPluginRecord(child, 'plugin:auto-review/review', { kind: 'failed', message: MessageId('m1'), calls: [ref], failure: { code: 'X', message: 'y' }, attended: true })
     const checkpoint = JSON.parse(JSON.stringify(ctx.sessionProjections.checkpoint(child))) as ProjectionCheckpoint
     say(child, 'Parent follow-up.', { kind: 'agent-message', form: 'relay', senderSessionId: parent.id })

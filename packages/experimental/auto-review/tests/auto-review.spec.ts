@@ -85,7 +85,7 @@ describe('Auto review gate', () => {
     expect(reviewRecords(events(agent))).toEqual([{
       kind: 'exempt',
       message: assistant?.type === 'assistant/message' ? assistant.data.message.id : undefined,
-      calls: [{ callId: 'r1', index: 1, name: 'read' }, { callId: 'w1', index: 2, name: 'write' }],
+      calls: [{ callId: 'r1', name: 'read' }, { callId: 'w1', name: 'write' }],
     }])
   })
 
@@ -129,8 +129,8 @@ describe('Auto review gate', () => {
       route: { provider: PROVIDER, model: MAIN_MODEL },
       attempts: 1,
       calls: [
-        { callId: 'c1', index: 1, name: 'probe', ...ALLOW },
-        { callId: 'c2', index: 2, name: 'other', risk: 'medium', userApproval: 'indirect', outcome: 'allow' },
+        { callId: 'c1', name: 'probe', ...ALLOW },
+        { callId: 'c2', name: 'other', risk: 'medium', userApproval: 'indirect', outcome: 'allow' },
       ],
     })])
     // Nothing about the review reaches the main model.
@@ -167,12 +167,48 @@ describe('Auto review gate', () => {
     expect(errors[0]).toEqual({ name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED', reason: `Call 2: ${DENY.rationale}\nCall 3: Forbidden by the user.` })
   })
 
+  it('answers with call numbers counted across the conversation and names positions in the response to the agent', async () => {
+    const h = await mount()
+    const agent = await h.agent('numbered')
+    h.adapter.main.push(
+      callChunks([{ id: 'c1', name: 'probe', args: {} }]),
+      callChunks([{ id: 'c2', name: 'other', args: {} }, { id: 'c3', name: 'probe', args: {} }]),
+      textChunks('Done.'),
+    )
+    h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 3, ...DENY }, { index: 2, ...ALLOW }))
+    await h.turn(agent, 'Probe.')
+    expect(h.adapter.reviewRequests[1]!.messages.at(-1)!.content).toEqual([
+      { type: 'text', text: 'Result of call 1, "probe":\n<auto-review-quote>\nprobe ran\n</auto-review-quote>\n' },
+      { type: 'text', text: 'Agent call 2, "other":\n{}\n' },
+      { type: 'text', text: 'Agent call 3, "probe":\n{}\n' },
+    ])
+    expect(h.runs.get('probe')).toBe(1)
+    expect(h.runs.has('other')).toBe(false)
+    expect(toolResults(events(agent)).slice(1)).toEqual([
+      {
+        callId: 'c2',
+        code: 'AUTO_REVIEW_STOPPED',
+        text: 'Error: Auto review allowed call 1 of your response, but it was not executed because Auto review rejected call 2 in the same response. Make this call again on its own if it is still needed.',
+      },
+      {
+        callId: 'c3',
+        code: 'AUTO_REVIEW_DENIED',
+        text: 'Error: Auto review rejected call 2 of your response, so it was not executed. Risk: medium. User approval: not mentioned by the user. Reason: It deletes data the user did not mention.',
+      },
+    ])
+    expect(reviewRecords(events(agent)).at(-1)).toMatchObject({
+      kind: 'reviewed',
+      calls: [{ callId: 'c2', name: 'other', ...ALLOW }, { callId: 'c3', name: 'probe', ...DENY }],
+    })
+  })
+
   it('adds the streak note to the third rejected response in a row, and a person\'s message resets the count', async () => {
     const h = await mount()
     const agent = await h.agent('streak')
     for (let index = 1; index <= 4; index++) {
       h.adapter.main.push(callChunks([{ id: `s${index}`, name: 'probe', args: {} }]))
-      h.adapter.reviews.push(verdictChunks({ index: 1, ...DENY }))
+      // Calls are numbered across the conversation: response `index` holds call `index`.
+      h.adapter.reviews.push(verdictChunks({ index, ...DENY }))
     }
     h.adapter.main.push(textChunks('I will ask the user.'))
     await h.turn(agent, 'Probe.')
@@ -187,7 +223,10 @@ describe('Auto review gate', () => {
       callChunks([{ id: 'a4', name: 'probe', args: {} }]),
       textChunks('Stopped.'),
     )
-    for (const verdict of [DENY, ALLOW, DENY, DENY]) h.adapter.reviews.push(verdictChunks({ index: 1, ...verdict }))
+    // These responses hold calls 5 to 8.
+    for (const [offset, verdict] of [DENY, ALLOW, DENY, DENY].entries()) {
+      h.adapter.reviews.push(verdictChunks({ index: 5 + offset, ...verdict }))
+    }
     await h.turn(agent, 'Try again.')
     expect(toolResults(events(agent)).slice(4).map(result => [result.code, result.text.endsWith(STREAK_NOTE)])).toEqual([
       ['AUTO_REVIEW_DENIED', false],
@@ -276,7 +315,7 @@ describe('Auto review gate', () => {
       expect(h.runs.get('probe')).toBe(1)
       expect(h.runs.get('other')).toBe(1)
       expect(reviewRecords(events(agent))).toEqual([
-        expect.objectContaining({ kind: 'failed', failure: { code: 'SERVER', message: CAUSE }, attended: true, calls: [{ callId: 'c1', index: 1, name: 'probe' }, { callId: 'c2', index: 2, name: 'other' }] }),
+        expect.objectContaining({ kind: 'failed', failure: { code: 'SERVER', message: CAUSE }, attended: true, calls: [{ callId: 'c1', name: 'probe' }, { callId: 'c2', name: 'other' }] }),
         expect.objectContaining({ kind: 'user-decision', decision: 'allowed' }),
       ])
     })

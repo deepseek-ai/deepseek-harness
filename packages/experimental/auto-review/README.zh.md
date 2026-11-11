@@ -144,7 +144,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 #### 模型看到的内容
 
-审查器以 [`src/policy.ts`](src/policy.ts) 中固定的 `REVIEW_POLICY` 作为系统提示词，随后只收到 user 角色的消息：一条设置消息，包含 Agent 的系统提示词和按名称排序的工具，每个工具是一行以描述开头的 JSON；当压缩把用户和父 Agent 的早期指令移出 Agent 上下文时，有一个列出这些指令的块；以及 Agent 每一步各一条消息，先是 Agent 自上一次回复以来收到的内容，然后是这次回复。每个条目都是独立的文本块，以说明发言者的宿主行开头（`User:`、`Parent agent:`、`Instructions file:`、`Host notice:`、`Agent:`、`Agent call N, "tool":`、`Result of call N, "tool":` 等）。非宿主撰写的文本放在 `<auto-review-quote>` 标签中，标签内只转义结束标签；工具参数是一行 JSON；Agent 的推理内容不发送。请求以待审回复结束。审查器可以先思考，最后必须为每个调用输出一行 JSON：`{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}`。
+审查器以 [`src/policy.ts`](src/policy.ts) 中固定的 `REVIEW_POLICY` 作为系统提示词，随后只收到 user 角色的消息：一条设置消息，包含 Agent 的系统提示词和按名称排序的工具，每个工具是一行以描述开头的 JSON；当压缩把用户和父 Agent 的早期指令移出 Agent 上下文时，有一个列出这些指令的块；以及 Agent 每一步各一条消息，先是 Agent 自上一次回复以来收到的内容，然后是这次回复。每个条目都是独立的文本块，以说明发言者的宿主行开头（`User:`、`Parent agent:`、`Instructions file:`、`Host notice:`、`Agent:`、`Agent call N, "tool":`、`Result of call N, "tool":` 等）。工具调用在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。非宿主撰写的文本放在 `<auto-review-quote>` 标签中，标签内只转义结束标签；工具参数是一行 JSON；Agent 的推理内容不发送。请求以待审回复结束。审查器可以先思考，最后必须为每个待审调用输出一行 JSON，其 `index` 是该调用 `Agent call N` 行中的编号 N：`{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}`。
 
 #### Token 影响
 

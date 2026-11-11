@@ -29,8 +29,8 @@ import { failurePrompt } from './locales.ts'
 import { buildReviewRequest, toolCallsOf } from './request.ts'
 import { noRouteFailure, resolveRoute, review } from './review.ts'
 import { allCallsSafe } from './safe-calls.ts'
-import { deniedDecision, failedDecision, STREAK_NOTE_AT, stoppedDecision, userRejectedDecision } from './texts.ts'
-import type { AutoReviewCallVerdict, AutoReviewFailure, AutoReviewRecord, AutoReviewRoute } from './types.ts'
+import { deniedDecision, failedDecision, STREAK_NOTE_AT, stoppedDecision, userRejectedDecision, type DeniedCall } from './texts.ts'
+import type { AutoReviewFailure, AutoReviewRecord, AutoReviewRoute } from './types.ts'
 
 export type * from './types.ts'
 
@@ -89,7 +89,8 @@ function configuredRoute(value: ConfiguredRoute | null | undefined): AutoReviewR
 type ResponseDecision =
   | { readonly kind: 'run' }
   | { readonly kind: 'cancel' }
-  | { readonly kind: 'reject'; readonly decide: (index: number) => PreToolDecision }
+  /** `position` is the call's 1-based position in its response. */
+  | { readonly kind: 'reject'; readonly decide: (callId: string, position: number) => PreToolDecision }
 
 /** Append one Auto review fact to the reviewed Session. */
 function record(session: Session, data: AutoReviewRecord): void {
@@ -170,9 +171,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ): Promise<ResponseDecision> {
     const session = agent.session
     const attended = approval.overrideOf(session) !== 'never'
-    const refs = calls.map((call, offset) => ({ callId: call.id, index: offset + 1, name: call.name }))
+    const refs = calls.map(call => ({ callId: call.id, name: call.name }))
     record(session, { kind: 'failed', message: message.id, calls: refs, failure, attended })
-    const fail: ResponseDecision = { kind: 'reject', decide: index => failedDecision(index, failure) }
+    const fail: ResponseDecision = { kind: 'reject', decide: (_callId, position) => failedDecision(position, failure) }
     if (!attended) return fail
     // The first call carries the prompt; the answer applies to every call of the response.
     const [first] = calls
@@ -192,7 +193,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         return { kind: 'run' }
       case 'rejected':
         record(session, { kind: 'user-decision', message: message.id, decision: 'rejected' })
-        return { kind: 'reject', decide: index => userRejectedDecision(index, failure) }
+        return { kind: 'reject', decide: (_callId, position) => userRejectedDecision(position, failure) }
       case 'cancelled':
         record(session, { kind: 'user-decision', message: message.id, decision: 'cancelled' })
         return { kind: 'cancel' }
@@ -207,7 +208,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const session = agent.session
     const calls = toolCallsOf(message)
     if (config.safeCalls.get() && await allCallsSafe(ctx, agent, calls, signal)) {
-      record(session, { kind: 'exempt', message: message.id, calls: calls.map((call, offset) => ({ callId: call.id, index: offset + 1, name: call.name })) })
+      record(session, { kind: 'exempt', message: message.id, calls: calls.map(call => ({ callId: call.id, name: call.name })) })
       return { kind: 'run' }
     }
     const route = resolveRoute(agent, configuredRoute(config.model.get()))
@@ -218,19 +219,21 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const result = await review({ ctx, agent, route, maxOutputTokens: config.maxOutputTokens, signal }, request)
     if (result.kind === 'failed') return onFailure(agent, message, calls, result.failure, signal)
     record(session, { kind: 'reviewed', message: message.id, calls: result.calls, route: result.route, attempts: result.attempts })
-    const denied = result.calls.filter(call => call.outcome === 'deny')
+    // Verdicts follow the response order, so a verdict's position in the response is its offset plus one.
+    const positioned: DeniedCall[] = result.calls.map((verdict, offset) => ({ position: offset + 1, verdict }))
+    const denied = positioned.filter(call => call.verdict.outcome === 'deny')
     if (denied.length === 0) return { kind: 'run' }
     const note = priorRejections(history, sessionFacts, message) === STREAK_NOTE_AT - 1
-    const verdicts = new Map<number, AutoReviewCallVerdict>(result.calls.map(call => [call.index, call]))
+    const verdicts = new Map<string, DeniedCall>(positioned.map(call => [call.verdict.callId, call]))
     return {
       kind: 'reject',
-      decide: (index) => {
-        const verdict = verdicts.get(index)
+      decide: (callId, position) => {
+        const call = verdicts.get(callId)
         /* v8 ignore next -- parseVerdict returns one verdict per call of the response. */
-        if (verdict === undefined) return failedDecision(index, { code: 'UNKNOWN', message: 'the call has no verdict' })
-        return verdict.outcome === 'deny'
-          ? deniedDecision(verdict, note && verdict === denied[0])
-          : stoppedDecision(verdict, denied)
+        if (call === undefined) return failedDecision(position, { code: 'UNKNOWN', message: 'the call has no verdict' })
+        return call.verdict.outcome === 'deny'
+          ? deniedDecision(call, note && call === denied[0])
+          : stoppedDecision(call.position, denied)
       },
     }
   }
@@ -307,7 +310,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         case 'cancel':
           return { kind: 'cancel' }
         case 'reject':
-          return settled.decide(toolCallsOf(message).findIndex(call => call.id === exec.rootCallId) + 1)
+          return settled.decide(exec.rootCallId, toolCallsOf(message).findIndex(call => call.id === exec.rootCallId) + 1)
       }
     }, { prepend: true })
 

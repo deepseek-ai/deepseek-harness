@@ -16,10 +16,9 @@ export type AutoReviewUserApproval = 'direct' | 'indirect' | 'forbidden' | null
 /** The reviewer's per-call decision. */
 export type AutoReviewOutcome = 'allow' | 'deny'
 
-/** One tool call of the reviewed response; `index` is its 1-based position in the response. */
+/** One tool call of the reviewed response; the record's call list keeps the response order. */
 export interface AutoReviewCallRef {
   readonly callId: ToolCallId
-  readonly index: number
   readonly name: string
 }
 

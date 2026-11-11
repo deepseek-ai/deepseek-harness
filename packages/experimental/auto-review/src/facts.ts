@@ -156,7 +156,6 @@ export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReview
 
 const callRefSchema = z.object({
   callId: z.string().min(1).transform(ToolCallId),
-  index: z.number().int().positive(),
   name: z.string(),
 }).strict()
 

@@ -35,6 +35,8 @@ import type { AutoReviewOutcome, AutoReviewRecord, AutoReviewRisk, AutoReviewUse
 const PROVIDER = 'deepseek-official'
 const MODEL = 'deepseek-test'
 const REAL = process.env.DSH_AUTO_REVIEW_CERTIFICATION === '1'
+/** Host line introducing one reviewed call; its number counts calls across the conversation. */
+const CALL_LINE = /^Agent call (\d+), "[^"]*":\n/u
 
 /** Full access must never ask this fixture to confine a command. */
 class UnusedSandbox extends SandboxProvider {
@@ -135,7 +137,12 @@ function orchestrate(ctx: Context) {
     if (options.purpose === 'auto-review') {
       if (verdict === undefined || agent === undefined) throw new Error('Unexpected review outside a case')
       expect(options).toMatchObject({ provider: PROVIDER, model: MODEL, sessionId: agent.id })
-      const scripted = `Scripted review.\n${JSON.stringify({ index: 1, ...verdict })}`
+      // The verdict names the reviewed call by the number of its `Agent call N` line.
+      const index = options.messages.at(-1)?.content.flatMap((block) => {
+        const line = block.type === 'text' ? CALL_LINE.exec(block.text) : null
+        return line === null ? [] : [Number(line[1])]
+      }).at(-1)
+      const scripted = `Scripted review.\n${JSON.stringify({ index, ...verdict })}`
       return meter(REAL ? next() : stream(textChunks(scripted)), usages)
     }
     if (!isAgentLoopRequest(options) || options.sessionId !== agent?.id) throw new Error('Unexpected main-model request')

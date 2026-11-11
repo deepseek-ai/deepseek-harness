@@ -25,7 +25,8 @@ describe('reviewed call rows', () => {
       risk: 'high', approval: 'forbidden', rationale: 'deletes data', route: { provider: 'deepseek', model: 'reviewer' },
     })
     expect(rows[0]).not.toHaveProperty('rejectedSiblings')
-    expect(rows[1]).toMatchObject({ approval: 'direct', rejectedSiblings: [1] })
+    // A call's position in its response is its place in the record's call list.
+    expect(rows[1]).toMatchObject({ index: 2, count: 2, approval: 'direct', rejectedSiblings: [1] })
     expect(rows[1]).not.toHaveProperty('rationale')
     expect(rows[2]).toMatchObject({ approval: 'not-mentioned' })
     expect(rows[2]).not.toHaveProperty('route')
@@ -36,14 +37,14 @@ describe('reviewed call rows', () => {
   it('return nothing without a projection and skip a reviewed call that carries no verdict', () => {
     expect(reviewedCalls(undefined)).toEqual([])
     const malformed: AutoReviewView = {
-      responses: [response('m', { kind: 'reviewed', calls: [{ callId: 'x', index: 1, name: 'bash' }] })],
+      responses: [response('m', { kind: 'reviewed', calls: [{ callId: 'x', name: 'bash' }] })],
     }
     expect(reviewedCalls(malformed)).toEqual([])
   })
 
   it('find the latest row of one call and compare rows by their shown facts', () => {
     const again: AutoReviewView = {
-      responses: [...VIEW.responses, response('m10', { kind: 'exempt', calls: [{ callId: 'c1', index: 1, name: 'read' }] }, 10)],
+      responses: [...VIEW.responses, response('m10', { kind: 'exempt', calls: [{ callId: 'c1', name: 'read' }] }, 10)],
     }
     expect(reviewedCall(again, 'c1')).toMatchObject({ key: 'm10:c1', decider: 'safe-call' })
     expect(reviewedCall(VIEW, 'missing')).toBeUndefined()

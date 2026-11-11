@@ -578,7 +578,8 @@ describe('headless stream-json snapshots', () => {
       expect(tool?.status).toBe('completed')
       expect(tool?.result).toContain('CLI_TOOL_ROUND_TRIP')
       expect(tool).not.toHaveProperty('error')
-      expect(record).toMatchObject({ kind: 'reviewed', attempts: 1, calls: [{ index: 1, outcome: 'allow' }] })
+      expect(record).toMatchObject({ kind: 'reviewed', attempts: 1, calls: [{ outcome: 'allow' }] })
+      expect((record?.calls as JsonObject[] | undefined)?.[0]).not.toHaveProperty('index')
     } else if (mode === 'deny') {
       expect(tool).toMatchObject({
         status: 'error',
@@ -588,7 +589,7 @@ describe('headless stream-json snapshots', () => {
       expect(tool?.result).not.toContain('CLI_TOOL_ROUND_TRIP')
       expect(record).toMatchObject({
         kind: 'reviewed',
-        calls: [{ index: 1, risk: 'medium', userApproval: null, outcome: 'deny', rationale: 'The caller did not authorize this target.' }],
+        calls: [{ risk: 'medium', userApproval: null, outcome: 'deny', rationale: 'The caller did not authorize this target.' }],
       })
     } else {
       expect(tool).toMatchObject({ status: 'error', error: { code: 'AUTO_REVIEW_FAILED' } })
