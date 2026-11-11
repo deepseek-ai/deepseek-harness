@@ -1,6 +1,8 @@
 - text: Review model
 - paragraph: The model that reviews the tool calls of each response. Current session model uses the model the session runs on.
+- paragraph: Choose a fixed review model to set its reasoning effort.
 - button "Review model": Current session model
+- button "Reasoning effort" [disabled]: Model default
 - text: Max output tokens
 - paragraph: The most tokens one review answer may use, including reasoning.
 - textbox "Max output tokens": "16384"

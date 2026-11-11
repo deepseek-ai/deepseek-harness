@@ -838,7 +838,7 @@ it('routes one browser-authored Auto response through the same model and stops i
   expect(reviewer?.sessionId).toBe(agent.id)
   const blocks = reviewer === undefined ? [] : reviewBlocks(reviewer)
   expect(blocks.some(block => block.startsWith('Agent tool "bash":\n{"description":'))).toBe(true)
-  expect(blocks).toContain(`User:\n<auto-permission-quote>\n${prompt}\n</auto-permission-quote>\n`)
+  expect(blocks).toContain(`User:\n<text-quote>\n${prompt}\n</text-quote>\n`)
   const reviewed = reviewer === undefined ? [] : reviewedCalls(reviewer)
   expect(reviewed.map(({ number, name }) => ({ number, name }))).toEqual([{ number: 1, name: 'read' }, { number: 2, name: 'bash' }])
   expect(reviewed[0]?.arguments).toEqual({ file_path: targetPath })

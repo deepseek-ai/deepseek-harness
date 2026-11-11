@@ -1,11 +1,11 @@
 /** The fixed system prompt of the auto-permission reviewer. */
 
 /** Opens a span of text the host did not write. */
-export const QUOTE_OPEN = '<auto-permission-quote>'
+export const QUOTE_OPEN = '<text-quote>'
 /** Closes a quote; inside a quote it is written as {@link QUOTE_CLOSE_ESCAPED}. */
-export const QUOTE_CLOSE = '</auto-permission-quote>'
+export const QUOTE_CLOSE = '</text-quote>'
 /** The only escape inside a quote. */
-export const QUOTE_CLOSE_ESCAPED = '<\\/auto-permission-quote>'
+export const QUOTE_CLOSE_ESCAPED = '<\\/text-quote>'
 
 /**
  * Review policy and answer format. Any change to this text or to the request

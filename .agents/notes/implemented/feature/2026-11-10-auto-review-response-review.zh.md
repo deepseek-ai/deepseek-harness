@@ -40,7 +40,7 @@ Full access 让项目工作无需反复审批即可推进，但也允许破坏�
 
 ### 选择、目录与子 Agent
 
-默认 Web 保留 Read Only、Workspace Write 和 Full access；常规设置和新会话默认值从不选择 Auto。唯一的持久身份是 `permission/preset:auto`。产品文本把该功能称为 Auto 模式，把每次回复的检查称为 Auto 授权，面向模型的结果称审查器为 the auto-permission reviewer；包名、`auto-review` 行、`AUTO_REVIEW_*` 代码和 `plugin:auto-review/review` 记录保留原有标识符。两个可见的选择器都把该模式显示为带 `EXP` 标记的 `Auto`，并要求确认实验风险；显式的 `/permission auto` 命令本身即为同意。权限归属方通过其生成的 Remote 方法和不带载荷的失效事件发布进程目录，因此安装或移除该层不会写入任何 Session 事件。委派在第一次 await 之前捕获 Auto 或 Full access，并在 fork 播种和 `never` 覆盖之后记录到子 Agent；之后父 Agent 切换预设不会影响该子 Agent。缺少完整集成时，已持久化的 Auto Session 无法发布；其日志不会被改写。
+默认 Web 保留 Read Only、Workspace Write 和 Full access；常规设置和新会话默认值从不选择 Auto。唯一的持久身份是 `permission/preset:auto`。产品文本把该功能称为 Auto 模式、其插件称为自动权限模式、每次回复的检查称为 Auto 授权，并按语言翻译，面向模型的结果称审查器为 the auto-permission reviewer；包名、`auto-review` 行、`AUTO_REVIEW_*` 代码和 `plugin:auto-review/review` 记录保留原有标识符。两个可见的选择器都把该模式显示为带 `EXP` 标记的 `Auto`，并要求确认实验风险；显式的 `/permission auto` 命令本身即为同意。权限归属方通过其生成的 Remote 方法和不带载荷的失效事件发布进程目录，因此安装或移除该层不会写入任何 Session 事件。委派在第一次 await 之前捕获 Auto 或 Full access，并在 fork 播种和 `never` 覆盖之后记录到子 Agent；之后父 Agent 切换预设不会影响该子 Agent。缺少完整集成时，已持久化的 Auto Session 无法发布；其日志不会被改写。
 
 ## Alternatives considered
 

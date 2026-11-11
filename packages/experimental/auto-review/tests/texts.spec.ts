@@ -67,9 +67,9 @@ describe('failure prompt', () => {
     const many = failurePrompt(3, 'CAUSE')
     expect(Object.keys(one)).toEqual(['en', 'zh', 'ja', 'es', 'fr', 'de', 'ru', 'pt'])
     expect(one.en).toBe('Auto authorization couldn\'t run for this tool call: CAUSE. Allow runs it without review. '
-      + 'To fix this, choose another review model in Plugins → Auto mode, or switch to another permission mode.')
+      + 'To fix this, choose another review model in Plugins → Auto permission mode, or switch to another permission mode.')
     expect(many.en).toBe('Auto authorization couldn\'t run for these 3 tool calls: CAUSE. Allow runs them without review. '
-      + 'To fix this, choose another review model in Plugins → Auto mode, or switch to another permission mode.')
+      + 'To fix this, choose another review model in Plugins → Auto permission mode, or switch to another permission mode.')
     for (const [locale, text] of Object.entries(one)) {
       expect(text, locale).toContain('CAUSE')
       expect(many[locale as keyof typeof many], locale).toContain('3')

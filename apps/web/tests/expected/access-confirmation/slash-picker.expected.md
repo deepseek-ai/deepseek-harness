@@ -4,7 +4,7 @@
   - option "仅可查看"
   - option "工作区内修改" [selected]
   - option "完全权限"
-  - option "Auto EXP":
-    - text: Auto
+  - option "自动 EXP":
+    - text: 自动
     - superscript: EXP
     - text: 无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。

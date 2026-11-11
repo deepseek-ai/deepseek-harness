@@ -4,7 +4,7 @@
  * field to the `auto-review` row configuration as soon as it changes.
  */
 import { useState, type ReactNode } from 'react'
-import { Button, Input, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconChevronDownOutlineRegular, Input, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { HostObservable, InjectFace, PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ModelCatalog, ModelCatalogModel } from '@deepseek-ai/dsh-api-remotes/client'
@@ -91,16 +91,15 @@ export function modelMenuItems(catalog: ModelCatalog | null, t: Translate): Menu
 }
 
 /**
- * The route a model-menu pick stores, with the model's default reasoning effort.
+ * The route a model-menu pick stores. A picked model uses its default reasoning
+ * effort until the effort menu overrides it.
  * @param id - picked menu id.
- * @param catalog - loaded catalog.
- * @returns null for the session model, or the fixed route.
+ * @returns null for the session model, or the fixed route without an effort.
  */
-export function routeFromMenu(id: string, catalog: ModelCatalog | null): AutoReviewRoute | null {
+export function routeFromMenu(id: string): AutoReviewRoute | null {
   if (id === SESSION_MODEL) return null
   const [provider, model] = JSON.parse(id) as [string, string]
-  const effort = findModel(catalog, { provider, model })?.reasoning?.defaultEffort
-  return effort === undefined ? { provider, model } : { provider, model, reasoningEffort: effort }
+  return { provider, model }
 }
 
 /**
@@ -154,9 +153,9 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
   }
   const locked = disabled || pending !== undefined
   const modelTrigger = (
-    <Button
-      variant="outline"
-      size="sm"
+    <button
+      type="button"
+      className={css.selector}
       disabled={locked}
       aria-haspopup="menu"
       aria-expanded={menu === 'model'}
@@ -164,22 +163,24 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
       title={route === null ? undefined : `${route.provider}/${route.model}`}
       onClick={() => { setMenu(menu === 'model' ? null : 'model') }}
     >
-      {route === null ? t('settings.model.session') : found?.name ?? route.model}
-    </Button>
+      <span className={css.value}>{route === null ? t('settings.model.session') : found?.name ?? route.model}</span>
+      <IconChevronDownOutlineRegular className={css.chevron} />
+    </button>
   )
   const effortName = efforts.find(effort => effort.id === route?.reasoningEffort)?.name ?? t('settings.effort.default')
   const effortTrigger = (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={locked}
+    <button
+      type="button"
+      className={css.selector}
+      disabled={locked || route === null || efforts.length === 0}
       aria-haspopup="menu"
       aria-expanded={menu === 'effort'}
       aria-label={t('settings.effort.label')}
       onClick={() => { setMenu(menu === 'effort' ? null : 'effort') }}
     >
-      {effortName}
-    </Button>
+      <span className={css.value}>{effortName}</span>
+      <IconChevronDownOutlineRegular className={css.chevron} />
+    </button>
   )
   const models = catalog.value?.groups.reduce((total, group) => total + group.models.length, 0) ?? 0
   return (
@@ -205,6 +206,7 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
         {route !== null && catalog.status === 'ready' && found === undefined && (
           <p className={css.warn} role="alert">{t('settings.model.unavailable')}</p>
         )}
+        {route === null && <p className={css.hint}>{t('settings.effort.sessionHint')}</p>}
         {failed && <p className={css.warn} role="alert">{t('settings.saveFailed')}</p>}
       </div>
       <div className={css.controls}>
@@ -216,23 +218,23 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
           minWidthFromAnchor
           align="end"
           selectedId={route === null ? SESSION_MODEL : routeKey(route)}
-          onSelect={(id) => { pick(routeFromMenu(id, catalog.value)) }}
+          onSelect={(id) => { pick(routeFromMenu(id)) }}
           onClose={() => { setMenu(null) }}
         />
-        {route !== null && efforts.length > 0 && (
-          <Menu
-            open={menu === 'effort'}
-            anchor={effortTrigger}
-            items={[{ id: '', label: t('settings.effort.default') }, ...efforts.map(effort => ({ id: effort.id, label: effort.name }))]}
-            portal
-            align="end"
-            selectedId={route.reasoningEffort ?? ''}
-            onSelect={(id) => {
-              pick(id === '' ? { provider: route.provider, model: route.model } : { provider: route.provider, model: route.model, reasoningEffort: id })
-            }}
-            onClose={() => { setMenu(null) }}
-          />
-        )}
+        <Menu
+          open={menu === 'effort' && route !== null}
+          anchor={effortTrigger}
+          items={[{ id: '', label: t('settings.effort.default') }, ...efforts.map(effort => ({ id: effort.id, label: effort.name }))]}
+          portal
+          align="end"
+          selectedId={route?.reasoningEffort ?? ''}
+          onSelect={(id) => {
+            /* v8 ignore next -- the menu opens only for a fixed route. */
+            if (route === null) return
+            pick(id === '' ? { provider: route.provider, model: route.model } : { provider: route.provider, model: route.model, reasoningEffort: id })
+          }}
+          onClose={() => { setMenu(null) }}
+        />
       </div>
     </div>
   )

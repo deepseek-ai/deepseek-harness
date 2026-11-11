@@ -24,7 +24,7 @@ describe('Tool-card badge', () => {
   it('names the outcome with the reviewer\'s risk, or who decided when the reviewer did not', () => {
     const rows = reviewedCalls(VIEW)
     expect(rows.map(row => hoverText(row, t))).toEqual([
-      'Rejected: forbidden by user',
+      'Rejected: conflicts with instructions',
       'Stopped: another call was rejected',
       'Allowed: medium risk',
       'Allowed: safe action',
@@ -37,7 +37,7 @@ describe('Tool-card badge', () => {
     ])
     const rejectedHigh = { ...rows[0]!, approval: 'direct' } as typeof rows[number]
     expect(hoverText(rejectedHigh, t)).toBe('Rejected: high risk')
-    expect(hoverText(rows[0]!, makeTranslate(zh) as typeof t)).toBe('已拒绝：用户已禁止')
+    expect(hoverText(rows[0]!, makeTranslate(zh) as typeof t)).toBe('已拒绝：与指令冲突')
   })
 
   it('shows a word on the Tool row only for a call that was rejected, stopped, or not reviewed with nobody to ask', () => {
@@ -84,7 +84,7 @@ describe('Tool-card badge', () => {
   })
 
   it('names the outcome of a call that did not run and slashes the shield of a failed review', () => {
-    expect(markOf('c1')).toEqual({ tone: 'danger', slashed: false, word: 'Rejected', spoken: 'Rejected: forbidden by user' })
+    expect(markOf('c1')).toEqual({ tone: 'danger', slashed: false, word: 'Rejected', spoken: 'Rejected: conflicts with instructions' })
     expect(markOf('c2')).toEqual({ tone: 'warning', slashed: false, word: 'Stopped', spoken: 'Stopped: another call was rejected' })
     expect(markOf('c6')).toEqual({ tone: 'danger', slashed: true, word: 'Rejected', spoken: 'Rejected by user' })
     expect(markOf('c8')).toEqual({ tone: 'danger', slashed: true, word: 'Failed', spoken: 'Auto authorization failed' })

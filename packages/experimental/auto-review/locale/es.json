@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Modo Auto",
-    "description": "Añade el modo de acceso Auto: antes de ejecutar las llamadas a herramientas de cada respuesta, un modelo las comprueba frente a lo que usted pidió. Las llamadas permitidas se ejecutan de inmediato; si se deniega alguna, no se ejecuta ninguna.",
+    "title": "Modo de permisos automático",
+    "description": "Añade el modo de acceso automático: antes de ejecutar las llamadas a herramientas de cada respuesta, un modelo las comprueba frente a lo que usted pidió. Las llamadas permitidas se ejecutan de inmediato; si se deniega alguna, no se ejecuta ninguna.",
     "detail": "docs/DETAIL.md"
   }
 }

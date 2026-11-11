@@ -1,5 +1,5 @@
 - listitem:
-  - button "Ver Modo Auto": Modo Auto
-  - text: "Experimental Añade el modo de acceso Auto: antes de ejecutar las llamadas a herramientas de cada respuesta, un modelo las comprueba frente a lo que usted pidió. Las llamadas permitidas se ejecutan de inmediato; si se deniega alguna, no se ejecuta ninguna."
+  - button "Ver Modo de permisos automático": Modo de permisos automático
+  - text: "Experimental Añade el modo de acceso automático: antes de ejecutar las llamadas a herramientas de cada respuesta, un modelo las comprueba frente a lo que usted pidió. Las llamadas permitidas se ejecutan de inmediato; si se deniega alguna, no se ejecuta ninguna."
   - status
-  - switch "Habilitar Modo Auto"
+  - switch "Habilitar Modo de permisos automático"

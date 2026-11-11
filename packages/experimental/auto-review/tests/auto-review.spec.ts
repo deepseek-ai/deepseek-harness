@@ -178,7 +178,7 @@ describe('Auto mode gate', () => {
     h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 3, ...DENY }, { index: 2, ...ALLOW }))
     await h.turn(agent, 'Probe.')
     expect(h.adapter.reviewRequests[1]!.messages.at(-1)!.content).toEqual([
-      { type: 'text', text: 'Result of call 1, "probe":\n<auto-permission-quote>\nprobe ran\n</auto-permission-quote>\n' },
+      { type: 'text', text: 'Result of call 1, "probe":\n<text-quote>\nprobe ran\n</text-quote>\n' },
       { type: 'text', text: 'Agent call 2, "other":\n{}\n' },
       { type: 'text', text: 'Agent call 3, "probe":\n{}\n' },
     ])

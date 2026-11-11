@@ -79,7 +79,7 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto mode denial', () => {
 
     // Calls that ran show the shield alone; the rejected and stopped calls name their outcome.
     await expect.poll(() => reviewMark(denied, 'reviewer'))
-      .toEqual({ label: 'Rejected: forbidden by user', word: 'Rejected', tone: 'danger', slashed: false })
+      .toEqual({ label: 'Rejected: conflicts with instructions', word: 'Rejected', tone: 'danger', slashed: false })
     await expect.poll(() => reviewMark(stopped, 'reviewer'))
       .toEqual({ label: 'Stopped: another call was rejected', word: 'Stopped', tone: 'warning', slashed: false })
     await expect.poll(() => reviewMark(runCode, 'reviewer'))
@@ -87,7 +87,7 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto mode denial', () => {
     await expect.poll(() => reviewMark(safe, 'safe-call'))
       .toEqual({ label: 'Allowed: safe action', word: null, tone: null, slashed: false })
     await denied.locator('[data-auto-review-badge="reviewer"]').hover()
-    await expect.poll(() => page.getByRole('tooltip').textContent()).toBe('Rejected: forbidden by user')
+    await expect.poll(() => page.getByRole('tooltip').textContent()).toBe('Rejected: conflicts with instructions')
     await page.mouse.move(0, 0)
     await page.getByRole('tooltip').waitFor({ state: 'detached' })
 

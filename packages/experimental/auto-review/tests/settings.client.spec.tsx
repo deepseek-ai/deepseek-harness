@@ -61,14 +61,13 @@ function setup(options: {
 afterEach(cleanup)
 
 describe('settings helpers', () => {
-  it('group the session model before each provider and keep the default reasoning effort of a pick', () => {
+  it('group the session model before each provider and save a picked model without an effort', () => {
     expect(modelMenuItems(CATALOG, t).map(item => 'text' in item ? `# ${item.text}` : 'label' in item ? item.label : '')).toEqual([
       '# Session', 'Current session model', '# DeepSeek', 'DeepSeek Chat', 'DeepSeek Reasoner', '# Other', 'Other one',
     ])
     expect(modelMenuItems(null, t)).toHaveLength(2)
-    expect(routeFromMenu('session', CATALOG)).toBeNull()
-    expect(routeFromMenu('["deepseek","reasoner"]', CATALOG)).toEqual({ provider: 'deepseek', model: 'reasoner', reasoningEffort: 'high' })
-    expect(routeFromMenu('["deepseek","chat"]', CATALOG)).toEqual({ provider: 'deepseek', model: 'chat' })
+    expect(routeFromMenu('session')).toBeNull()
+    expect(routeFromMenu('["deepseek","reasoner"]')).toEqual({ provider: 'deepseek', model: 'reasoner' })
     expect(findModel(CATALOG, { provider: 'missing', model: 'chat' })).toBeUndefined()
     expect(findModel(null, { provider: 'deepseek', model: 'chat' })).toBeUndefined()
   })
@@ -87,7 +86,7 @@ describe('settings section', () => {
     const { view, settings, save } = setup()
     fireEvent.click(view.getByRole('button', { name: 'Review model' }))
     fireEvent.click(view.getByRole('menuitem', { name: 'DeepSeek Reasoner' }))
-    await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'model', value: { provider: 'deepseek', model: 'reasoner', reasoningEffort: 'high' } }) })
+    await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'model', value: { provider: 'deepseek', model: 'reasoner' } }) })
     act(() => { settings.set(ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'reasoner', reasoningEffort: 'high' } })) })
     await waitFor(() => { expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('DeepSeek Reasoner') })
     fireEvent.click(view.getByRole('button', { name: 'Reasoning effort' }))
@@ -109,7 +108,10 @@ describe('settings section', () => {
   it('shows the session model when the Host form omits a model that was never set', async () => {
     const { view, save } = setup({ settings: ready({ maxOutputTokens: 16384, safeCalls: true }) })
     expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('Current session model')
-    expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
+    // Following the Session's model keeps the effort menu visible but disabled, with a hint.
+    const effort = view.getByRole('button', { name: 'Reasoning effort' }) as HTMLButtonElement
+    expect([effort.disabled, effort.textContent]).toEqual([true, 'Model default'])
+    expect(view.getByText('Choose a fixed review model to set its reasoning effort.')).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: 'Review model' }))
     fireEvent.click(view.getByRole('menuitem', { name: 'Current session model' }))
     expect(save).not.toHaveBeenCalled()
@@ -125,7 +127,8 @@ describe('settings section', () => {
     })
     expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('x')
     expect(view.getByText(/This model isn’t available right now/u)).toBeTruthy()
-    expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
+    expect((view.getByRole('button', { name: 'Reasoning effort' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(view.queryByText('Choose a fixed review model to set its reasoning effort.')).toBeNull()
     fireEvent.click(view.getByRole('button', { name: 'Review model' }))
     fireEvent.click(view.getByRole('menuitem', { name: 'Other one' }))
     await waitFor(() => { expect(view.getByText('The setting wasn’t saved')).toBeTruthy() })

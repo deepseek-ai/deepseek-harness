@@ -38,7 +38,7 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-    await page.getByRole('button', { name: 'View Auto mode', exact: true }).click()
+    await page.getByRole('button', { name: 'View Auto permission mode', exact: true }).click()
   }, 120_000)
 
   afterAll(async () => {

@@ -2,4 +2,4 @@
   - menuitem "仅可查看"
   - menuitem "工作区内修改"
   - menuitem "完全权限"
-  - menuitem "Auto EXP"
+  - menuitem "自动 EXP"

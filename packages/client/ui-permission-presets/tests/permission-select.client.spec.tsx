@@ -81,7 +81,7 @@ describe('PermissionSelect', () => {
 
     fireEvent.click(trigger())
     expect(screen.getAllByRole('menuitem').map(item => item.textContent))
-      .toEqual(['仅可查看', '工作区内修改', '完全权限', 'AutoEXP'])
+      .toEqual(['仅可查看', '工作区内修改', '完全权限', '自动EXP'])
     fireEvent.click(screen.getByRole('menuitem', { name: '工作区内修改' }))
 
     expect(select).toHaveBeenCalledExactlyOnceWith('workspace-write')
@@ -143,24 +143,24 @@ describe('PermissionSelect', () => {
   it('marks Auto experimental and uses the current-session risk copy', async () => {
     const { select, selection } = setup()
     fireEvent.click(trigger())
-    const autoOption = screen.getByRole('menuitem', { name: 'Auto EXP' })
+    const autoOption = screen.getByRole('menuitem', { name: '自动 EXP' })
     const autoGlyph = autoOption.querySelector('svg[aria-hidden="true"]')
     expect(autoGlyph).not.toBeNull()
     expect(autoGlyph!.innerHTML)
       .not.toBe(screen.getByRole('menuitem', { name: '完全权限' }).querySelector('svg')!.innerHTML)
     fireEvent.click(autoOption)
 
-    const dialog = screen.getByRole('dialog', { name: '确认启用 Auto（实验）？' })
+    const dialog = screen.getByRole('dialog', { name: '确认启用自动模式（实验）？' })
     expect(dialog.textContent).toContain('不使用沙箱')
     expect(dialog.textContent).toContain('误放行或误拒绝')
     fireEvent.click(screen.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }))
-    fireEvent.click(screen.getByRole('button', { name: '启用 Auto' }))
+    fireEvent.click(screen.getByRole('button', { name: '启用自动模式' }))
     expect(select).toHaveBeenCalledExactlyOnceWith('auto')
     act(() => { selection.set({ value: { currentValue: 'auto' } }) })
     await act(async () => {})
 
-    expect(trigger().getAttribute('aria-label')).toBe('访问模式，当前：Auto')
-    expect(trigger().textContent).toBe('Auto')
+    expect(trigger().getAttribute('aria-label')).toBe('访问模式，当前：自动')
+    expect(trigger().textContent).toBe('自动')
     expect(trigger().querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2)
     expect(trigger().getAttribute('title')).toBe('无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。')
   })
@@ -192,7 +192,7 @@ describe('PermissionSelect', () => {
     const withoutAuto = { ...CATALOG, options: CATALOG.options.filter(option => option.value !== 'auto') }
     const chooseAuto = () => {
       fireEvent.click(trigger())
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Auto EXP' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: '自动 EXP' }))
     }
     try {
       chooseAuto()
@@ -207,9 +207,9 @@ describe('PermissionSelect', () => {
       chooseAuto()
       expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false)
       fireEvent.click(screen.getByRole('checkbox'))
-      fireEvent.click(screen.getByRole('button', { name: '启用 Auto' }))
+      fireEvent.click(screen.getByRole('button', { name: '启用自动模式' }))
       expect(select).toHaveBeenCalledExactlyOnceWith('auto')
-      expect(trigger().textContent).toBe('Auto')
+      expect(trigger().textContent).toBe('自动')
 
       act(() => {
         selection.set({ value: { currentValue: 'danger-full-access' } })

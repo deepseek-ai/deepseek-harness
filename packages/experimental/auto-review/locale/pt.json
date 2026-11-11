@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Modo Auto",
-    "description": "Adiciona o modo de acesso Auto: antes de executar as chamadas de ferramentas de cada resposta, um modelo as verifica em relação ao que você pediu. As chamadas permitidas são executadas imediatamente; se alguma for negada, nenhuma é executada.",
+    "title": "Modo de permissão automático",
+    "description": "Adiciona o modo de acesso automático: antes de executar as chamadas de ferramentas de cada resposta, um modelo as verifica em relação ao que você pediu. As chamadas permitidas são executadas imediatamente; se alguma for negada, nenhuma é executada.",
     "detail": "docs/DETAIL.md"
   }
 }

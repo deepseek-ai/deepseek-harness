@@ -17,7 +17,7 @@
 - text: Stopped
 - 'button "Read notes.txt Stopped: another call was rejected"'
 - text: Failed
-- 'button "Bash Remove the build directory Rejected: forbidden by user"'
+- 'button "Bash Remove the build directory Rejected: conflicts with instructions"'
 - 'button "Code List the build output Allowed: low risk"'
 - button "Bash List the build output"
 - 'button "Read notes.txt Allowed: safe action"':
@@ -58,7 +58,7 @@
 - text: "OUT Auto mode allowed this call but rejected another call in the same response, so the tool was not executed. Call 2: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
 - text: Failed
-- 'button "Bash Remove the build directory Rejected: forbidden by user" [expanded]'
+- 'button "Bash Remove the build directory Rejected: conflicts with instructions" [expanded]'
 - text: "OUT Tool was not executed. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
 - 'button "Code List the build output Allowed: low risk"'

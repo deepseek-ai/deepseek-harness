@@ -1,5 +1,5 @@
 - listitem:
-  - button "Siehe Auto-Modus": Auto-Modus
-  - text: "Experimentell Fügt den Zugriffsmodus Auto hinzu: Bevor die Tool-Aufrufe einer Antwort laufen, prüft ein Modell sie anhand Ihrer Anforderung. Zugelassene Aufrufe laufen sofort; wird ein Aufruf abgelehnt, läuft keiner davon."
+  - button "Siehe Automatischer Berechtigungsmodus": Automatischer Berechtigungsmodus
+  - text: "Experimentell Fügt den automatischen Zugriffsmodus hinzu: Bevor die Tool-Aufrufe einer Antwort laufen, prüft ein Modell sie anhand Ihrer Anforderung. Zugelassene Aufrufe laufen sofort; wird ein Aufruf abgelehnt, läuft keiner davon."
   - status
-  - switch "Aktivieren Sie Auto-Modus"
+  - switch "Aktivieren Sie Automatischer Berechtigungsmodus"

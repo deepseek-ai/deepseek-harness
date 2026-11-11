@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Mode Auto",
-    "description": "Ajoute le mode d'accès Auto : avant l'exécution des appels d'outils de chaque réponse, un modèle les vérifie par rapport à ce que vous avez demandé. Les appels autorisés s'exécutent immédiatement ; si un appel est refusé, aucun ne s'exécute.",
+    "title": "Mode d’autorisation automatique",
+    "description": "Ajoute le mode d'accès automatique : avant l'exécution des appels d'outils de chaque réponse, un modèle les vérifie par rapport à ce que vous avez demandé. Les appels autorisés s'exécutent immédiatement ; si un appel est refusé, aucun ne s'exécute.",
     "detail": "docs/DETAIL.md"
   }
 }
