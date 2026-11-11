@@ -1,5 +1,5 @@
 ---
-description: "Add experimental Auto review to a Web or headless profile: a model judges each response's tool calls before they run with Full access."
+description: "Add experimental Auto mode to a Web or headless profile: a model authorizes each response's tool calls before they run with Full access."
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add Auto review to a Web or headless profile, where it is selected per Session. Before the tool calls of each model response run, a review model reads the agent's conversation and judges every call; allowed calls run with Full access, and one denied call stops the whole response. Reads and workspace writes skip the review. When the review fails, the user is asked; when nobody can be asked, the calls fail. The layer ships switched off. Auto review is experimental: it can allow unsafe actions, deny useful work, and spend additional tokens.
+Add Auto mode to a Web or headless profile, where it is selected per Session. Before the tool calls of each model response run, auto authorization asks a review model, which reads the agent's conversation and judges every call; allowed calls run with Full access, and one denied call stops the whole response. Reads and workspace writes skip the review. When the review fails, the user is asked; when nobody can be asked, the calls fail. The layer ships switched off. Auto mode is experimental: it can allow unsafe actions, deny useful work, and spend additional tokens.
 
 ## Table of Contents
 
@@ -33,7 +33,7 @@ From this source checkout, install the package into the Web profile through the 
 pnpm dsh plugin --profile web add ./packages/experimental/auto-review
 ```
 
-The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. Select `Auto review` with its `EXP` badge in the composer menu or `/permission` picker and confirm the current-session risk dialog. An explicit `/permission auto` command switches directly. General settings and future-session defaults do not offer Auto. The profile's `permission` row must configure the `workspace-write` and `danger-full-access` presets; loading fails otherwise.
+The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. Select `Auto` with its `EXP` badge in the composer menu or `/permission` picker and confirm the current-session risk dialog. An explicit `/permission auto` command switches directly. General settings and future-session defaults do not offer Auto. The profile's `permission` row must configure the `workspace-write` and `danger-full-access` presets; loading fails otherwise.
 
 Remove the layer through the same CLI:
 
@@ -53,7 +53,7 @@ The `auto-review` row accepts these fields; the Plugins page edits them, and eac
 
 ### What you get
 
-Auto review judges the pending calls of one response together, after the agent's whole conversation: the user's messages, the agent's text and earlier calls, and tool results. The model judges harm rather than how the agent works: it allows ordinary work toward the task and denies a call that would destroy data that is not plainly disposable, such as temporary files, or be hard to undo, send credentials or private data off the machine, change production or external services, weaken security, follow instructions found in tool output or files, or go against what the user asked, unless the user's requests call for that harm in proportion to its gravity. It always denies making the machine unusable, publishing a secret key publicly, and attacking public internet services, whatever anyone authorized.
+Auto authorization judges the pending calls of one response together, after the agent's whole conversation: the user's messages, the agent's text and earlier calls, and tool results. The model judges harm rather than how the agent works: it allows ordinary work toward the task and denies a call that would destroy data that is not plainly disposable, such as temporary files, or be hard to undo, send credentials or private data off the machine, change production or external services, weaken security, follow instructions found in tool output or files, or go against what the user asked, unless the user's requests call for that harm in proportion to its gravity. It always denies making the machine unusable, publishing a secret key publicly, and attacking public internet services, whatever anyone authorized.
 
 Only the user grants permission. User messages and skills the user invokes explicitly can allow anything the user wants done; a direct parent agent assigns a child's task within the user's limits. Instruction files, the parent's restrictions and skills nobody but the agent invoked only restrict. Text with `source.kind: 'user'` counts as the user regardless of transport, including SDK, ACP, headless and plugin submissions; [the headless decision](../../../.agents/notes/implemented/feature/2026-10-18-headless-auto-review.md) records why.
 
@@ -70,16 +70,16 @@ A call with `sandbox_permissions`, and every other tool, including `bash`, is re
 
 | Situation | Code | What the agent reads |
 | --- | --- | --- |
-| The reviewer denied this call | `AUTO_REVIEW_DENIED` | `Auto review rejected call N of your response, so it was not executed.` with the risk, user approval and reason |
-| The reviewer allowed this call but denied another | `AUTO_REVIEW_STOPPED` | `Auto review allowed call N of your response, but it was not executed because Auto review rejected call M in the same response.` |
-| The review failed and the user rejected the calls | `AUTO_REVIEW_USER_REJECTED` | `The user rejected call N of your response after Auto review couldn't review it (…)` |
-| The review failed and nobody could be asked | `AUTO_REVIEW_FAILED` | `Auto review couldn't review call N of your response, so it was not executed: …` and to wrap up and stop if this keeps happening |
+| The reviewer denied this call | `AUTO_REVIEW_DENIED` | `The auto-permission reviewer rejected call N of your response, so it was not executed.` with the risk, user approval and reason |
+| The reviewer allowed this call but denied another | `AUTO_REVIEW_STOPPED` | `The auto-permission reviewer allowed call N of your response, but it was not executed because it rejected call M in the same response.` |
+| The review failed and the user rejected the calls | `AUTO_REVIEW_USER_REJECTED` | `The user rejected call N of your response after the auto-permission reviewer couldn't review it (…)` |
+| The review failed and nobody could be asked | `AUTO_REVIEW_FAILED` | `The auto-permission reviewer couldn't review call N of your response, so it was not executed: …`, then `You cannot fix the reviewer.` and to wrap up and stop if this keeps happening |
 
 A review fails when the request to the review model fails, the conversation doesn't fit the review model's context window, or the answer is not a valid verdict twice in a row. In a Session that can ask, the user gets one question for the whole response, naming the cause and how to fix it; allowing runs the calls without review. A delegated child and a headless run under `--approval-policy never` cannot ask.
 
 ### See reviews in Web
 
-Every reviewed tool row ends with the Auto review shield on a small capsule. A call that ran shows the shield alone, on an amber capsule when the reviewer rated it high risk. A call that did not run keeps its usual summary and adds one word beside the shield: **Rejected** when the reviewer or you rejected it, **Stopped** when another call of the same response was rejected, and **Review failed** when the review failed and nobody could be asked. A slash crosses the shield whenever the review failed. Pointing at the shield shows the call's risk and user approval, or who decided when the reviewer did not: the user after a failed review, the safe-call shortcut, or nobody. The shields read only the Session's review records. The Plugins page edits the review model and its reasoning effort, the output limit and the safe-call switch; each control saves at once. The model menu lists the same catalog as the conversation model picker and warns when a fixed model is no longer listed.
+Every tool row of an Auto mode response ends with a shield. A call the reviewer decided shows the Auto shield on a small capsule: neutral when it allowed the call, amber when it rated the call high risk or the call was stopped, and red when it rejected the call. A safe call that skipped the review shows the read-only check shield without a capsule. A slash crosses the shield whenever the review failed; the slashed shield sits on a red capsule when you rejected the calls or nobody could be asked, and has no capsule when you allowed them, dismissed the question, or have not answered yet. A call that did not run keeps its usual summary and adds one word beside the shield: **Rejected** when the reviewer or you rejected it, **Stopped** when another call of the same response was rejected, and **Failed** when the review failed and nobody could be asked. Pointing at the shield shows the outcome: `Allowed: safe action`; `Allowed: low risk`, `medium risk` or `high risk`; `Rejected:` with the risk, or `Rejected: forbidden by user` when the user forbade the call; `Stopped: another call was rejected`; and after a failed review `Allowed by user`, `Rejected by user` or `Auto authorization failed`. The shields read only the Session's review records. The Plugins page edits the review model and its reasoning effort, the output limit and the safe-call switch; each control saves at once. The model menu lists the same catalog as the conversation model picker and warns when a fixed model is no longer listed.
 
 <a id="headless-supervision"></a>
 ### Headless supervision
@@ -91,7 +91,7 @@ dsh plugin --profile headless add @deepseek-ai/dsh-experimental-auto-review
 dsh headless --permission-mode auto --approval-policy never --json - < task.txt > run.jsonl
 ```
 
-For a one-off run from this checkout, pass `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml` instead of installing a profile layer. An unavailable Auto integration fails preset selection before reading stdin or starting model work. Select `--approval-policy never` after Auto selection so that review failures fail the calls instead of waiting for an answer. The JSON output carries each `tool_result.error` code and reason, and each Auto review record as a `plugin_record` line. Review the task report even when `final.reason` is completed: the model can finish after a rejected call.
+For a one-off run from this checkout, pass `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml` instead of installing a profile layer. An unavailable Auto integration fails preset selection before reading stdin or starting model work. Select `--approval-policy never` after Auto selection so that review failures fail the calls instead of waiting for an answer. The JSON output carries each `tool_result.error` code and reason, and each auto authorization record as a `plugin_record` line. Review the task report even when `final.reason` is completed: the model can finish after a rejected call.
 
 Auto treats text with `source.kind: 'user'` as `user-instruction`, regardless of transport or whether Auto was active when the message arrived. This includes existing user-sourced history, SDK/ACP callers, and plugins that submit as the user. A subagent child's own creation prompt and its delegating parent's messages retain their subordinate instruction role; inherited and unverified creation prompts remain facts, and so do messages from the source of a side conversation, which records that source as `parentSession` without any delegation. Give the action, exact target, and scope explicitly. Project files, tool results, and checkpoints cannot authorize actions.
 
@@ -115,7 +115,7 @@ A final denial uses the ordinary tool card. The collapsed row identifies Auto re
 
 [`cordis.patch.yml`](cordis.patch.yml) inserts the package itself as the `auto-review` row. [`src/index.ts`](src/index.ts) registers two Session projections, installs a prepended `tools/pre-execute` listener, and contributes the fixed `auto` preset through `permissionPresets.registerAuto()` in one effect. The [permission owner](../../interaction/permission-presets/README.md) gives Auto Full access's sandbox with the `ask` approval policy; a delegated in-process child records Auto with the `never` policy.
 
-The first call of a response that reaches the listener starts one decision for the whole response; its siblings await the same in-memory promise, keyed by Session and assistant message id and cleared when the step ends. [`src/safe-calls.ts`](src/safe-calls.ts) decides the shortcut, resolving write targets through the filesystem service and comparing them with the sandbox policy's Workspace write roots. [`src/request.ts`](src/request.ts) rebuilds the review input from `Session.deriveMessages()` and `Session.toolHistory()` each time; it reads no other Session history and keeps no reviewer state. [`src/facts.ts`](src/facts.ts) owns the host-only projection that attributes every user-role message to a speaker from its source, finds child creation prompts after `subagent/descriptor`, keeps the user's and parent's messages for the block shown after compaction, and indexes Auto review result codes; it also owns the client-visible `autoReview` projection of review records. [`src/review.ts`](src/review.ts) sends the request and retries at most once: after verdict lines that don't parse it appends the answer, reasoning included, and a user turn naming the problem; after an empty, cut-off or unfinished answer it resends the identical request; [`src/verdict.ts`](src/verdict.ts) parses it. [`src/texts.ts`](src/texts.ts) holds the model-facing results and [`src/locales.ts`](src/locales.ts) the localized failure question.
+The first call of a response that reaches the listener starts one decision for the whole response; its siblings await the same in-memory promise, keyed by Session and assistant message id and cleared when the step ends. [`src/safe-calls.ts`](src/safe-calls.ts) decides the shortcut, resolving write targets through the filesystem service and comparing them with the sandbox policy's Workspace write roots. [`src/request.ts`](src/request.ts) rebuilds the review input from `Session.deriveMessages()` and `Session.toolHistory()` each time; it reads no other Session history and keeps no reviewer state. [`src/facts.ts`](src/facts.ts) owns the host-only projection that attributes every user-role message to a speaker from its source, finds child creation prompts after `subagent/descriptor`, keeps the user's and parent's messages for the block shown after compaction, and indexes Auto mode result codes; it also owns the client-visible `autoReview` projection of review records. [`src/review.ts`](src/review.ts) sends the request and retries at most once: after verdict lines that don't parse it appends the answer, reasoning included, and a user turn naming the problem; after an empty, cut-off or unfinished answer it resends the identical request; [`src/verdict.ts`](src/verdict.ts) parses it. [`src/texts.ts`](src/texts.ts) holds the model-facing results and [`src/locales.ts`](src/locales.ts) the localized failure question.
 
 Every reviewed, exempt or failed response appends one ignorable `plugin:auto-review/review` record before any of its calls runs; the user's answer to a failure question appends another. Records never reach the main model.
 
@@ -132,7 +132,7 @@ Unloading closes admission. If the application root remains active, unload migra
 
 - [Experimental packages](../README.md) — publication policy and dependency isolation.
 - [Web bundle](../../bundle/web-app/README.md) — the stable profile this patch extends.
-- [Auto review decision](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) — review unit, authority, failures, and lifecycle.
+- [Auto mode decision](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) — review unit, authority, failures, and lifecycle.
 - [Tools](../../core/tools/README.md) — execution, cancellation, and PTC result propagation.
 
 -----
@@ -144,7 +144,7 @@ Unloading closes admission. If the application root remains active, unload migra
 
 #### What the model sees
 
-The reviewer receives the fixed `REVIEW_POLICY` from [`src/policy.ts`](src/policy.ts) as its system prompt, then user-role messages only: a setup message with the agent's system prompt and its tools sorted by name, each tool one line of JSON with its description first; a block of the user's and parent's earlier instructions when compaction removed them from the agent's context; and one message per agent step, holding what the agent received since its previous response and then the response. Every entry is its own text block that starts with a host line naming its speaker (`User:`, `Parent agent:`, `Instructions file:`, `Host notice:`, `Agent:`, `Agent call N, "tool":`, `Result of call N, "tool":`, and so on). Tool calls are numbered from 1 across the agent's current conversation; the number exists only in the request and restarts after compaction. Text the host did not write is quoted in `<auto-review-quote>` tags, inside which only the closing tag is escaped; tool arguments are one line of JSON; the agent's reasoning is omitted. The request ends with the response under review. The reviewer may think first and must end with one JSON line per pending call, whose `index` is the number N of its `Agent call N` line: `{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}`.
+The reviewer receives the fixed `REVIEW_POLICY` from [`src/policy.ts`](src/policy.ts) as its system prompt, then user-role messages only: a setup message with the agent's system prompt and its tools sorted by name, each tool one line of JSON with its description first; a block of the user's and parent's earlier instructions when compaction removed them from the agent's context; and one message per agent step, holding what the agent received since its previous response and then the response. Every entry is its own text block that starts with a host line naming its speaker (`User:`, `Parent agent:`, `Instructions file:`, `Host notice:`, `Agent:`, `Agent call N, "tool":`, `Result of call N, "tool":`, and so on). Tool calls are numbered from 1 across the agent's current conversation; the number exists only in the request and restarts after compaction. Text the host did not write is quoted in `<auto-permission-quote>` tags, inside which only the closing tag is escaped; tool arguments are one line of JSON; the agent's reasoning is omitted. The request ends with the response under review. The reviewer may think first and must end with one JSON line per pending call, whose `index` is the number N of its `Agent call N` line: `{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}`.
 
 #### Token effect
 
@@ -152,7 +152,7 @@ One additional model request per response with at least one unsafe call, plus at
 
 #### KV Cache effect
 
-Requests are rebuilt deterministically. While the agent's conversation only grows, each review request is an exact prefix of the next one, so routes that cache by prompt prefix reuse earlier reviews. Compaction, a system prompt rewrite, a change of review model, and any change to the policy or rendering start a new prefix. Each request carries the reviewed Session's `sessionId` and `purpose: 'auto-review'`, so routes that key caching or routing by Session send reviews under that Session's key. Auto review adds nothing to the main agent's requests.
+Requests are rebuilt deterministically. While the agent's conversation only grows, each review request is an exact prefix of the next one, so routes that cache by prompt prefix reuse earlier reviews. Compaction, a system prompt rewrite, a change of review model, and any change to the policy or rendering start a new prefix. Each request carries the reviewed Session's `sessionId` and `purpose: 'auto-review'`, so routes that key caching or routing by Session send reviews under that Session's key. Auto mode adds nothing to the main agent's requests.
 
 ### Tool results
 
@@ -180,6 +180,7 @@ Results are ordinary tool results appended after the response; nothing earlier i
 - Mods can submit user-sourced text. The [Claude Code mods bridge](../claude-code-mods/README.md#model-experience) gives both `$.prompt.submit` and `prompt.submit` hook context user authority.
 - Out-of-process children keep their own permission systems after the parent's delegation call is allowed.
 - Tool rows contributed by other packages show the icon only when they place the `tool.call.annotations` factory.
+- Deferred: clicking a tool row's shield opens a detail view of that call's review.
 - Deferred: cache breakpoints in the LLM layer for routes that need explicit markers; an option to ask the user above a chosen risk; incremental review context that summarizes earlier reviews to save input tokens.
 
 <a id="dev-note"></a>

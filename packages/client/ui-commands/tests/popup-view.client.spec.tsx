@@ -178,9 +178,9 @@ describe('PopupSelectView', () => {
 
   it('renders an optional option badge as a superscript marker', async () => {
     await mountOpen({
-      options: () => Promise.resolve([{ id: 'auto', label: 'Auto review', badge: 'EXP' }]),
+      options: () => Promise.resolve([{ id: 'auto', label: 'Auto', badge: 'EXP' }]),
     })
-    const row = screen.getByRole('option', { name: 'Auto review EXP' })
+    const row = screen.getByRole('option', { name: 'Auto EXP' })
     expect(row.querySelector('sup')?.textContent).toBe('EXP')
   })
 

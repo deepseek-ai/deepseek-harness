@@ -164,7 +164,7 @@ describe('speaker facts', () => {
     }
   })
 
-  it('records Auto review codes of tool results by result message', async () => {
+  it('records Auto mode codes of tool results by result message', async () => {
     const { ctx, facts } = await mount()
     const session = ctx.sessions.create(SessionId('codes'), { meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })

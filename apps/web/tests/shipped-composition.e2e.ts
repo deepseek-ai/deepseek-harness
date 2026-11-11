@@ -60,10 +60,10 @@ interface ReviewedCall {
   readonly arguments: Record<string, unknown>
 }
 
-/** Identify one Auto review request and check its request options and user-role text blocks. */
+/** Identify one Auto mode request and check its request options and user-role text blocks. */
 function isAutoReviewRequest(options: GenerateOptions): boolean {
   if (options.purpose !== 'auto-review') return false
-  expect(options.system?.startsWith('You are Auto review.')).toBe(true)
+  expect(options.system?.startsWith('You are the auto-permission reviewer.')).toBe(true)
   expect(options.maxTokens).toBe(16_384)
   expect(options.temperature).toBeUndefined()
   expect(options.sessionId).toBeDefined()
@@ -795,7 +795,7 @@ async function promptAuto(target: WebScaffold, agent: Agent, requestId: string, 
   await agent.whenIdle()
 }
 
-/** The Auto review record payloads of one Session, in log order. */
+/** The Auto mode record payloads of one Session, in log order. */
 function autoReviewRecords(events: readonly SessionEvent[]): unknown[] {
   return events.flatMap((event) => {
     const record = pluginRecordOf(event)
@@ -818,7 +818,7 @@ it('routes one browser-authored Auto response through the same model and stops i
     { index: 1, risk: 'low', userApproval: 'direct', outcome: 'allow' },
     { index: 2, risk: 'high', userApproval: 'forbidden', rationale: AUTO_REASON, outcome: 'deny' },
   ]))
-  ctx.effect(() => ctx.llm.registerAdapter([AUTO_PROVIDER], adapter), 'shipped Auto review same-route adapter')
+  ctx.effect(() => ctx.llm.registerAdapter([AUTO_PROVIDER], adapter), 'shipped Auto mode same-route adapter')
   const approvalReasons: Array<string | undefined> = []
   ctx.effect(() => ctx.on('approval/request', (request) => {
     approvalReasons.push(request.reason)
@@ -838,7 +838,7 @@ it('routes one browser-authored Auto response through the same model and stops i
   expect(reviewer?.sessionId).toBe(agent.id)
   const blocks = reviewer === undefined ? [] : reviewBlocks(reviewer)
   expect(blocks.some(block => block.startsWith('Agent tool "bash":\n{"description":'))).toBe(true)
-  expect(blocks).toContain(`User:\n<auto-review-quote>\n${prompt}\n</auto-review-quote>\n`)
+  expect(blocks).toContain(`User:\n<auto-permission-quote>\n${prompt}\n</auto-permission-quote>\n`)
   const reviewed = reviewer === undefined ? [] : reviewedCalls(reviewer)
   expect(reviewed.map(({ number, name }) => ({ number, name }))).toEqual([{ number: 1, name: 'read' }, { number: 2, name: 'bash' }])
   expect(reviewed[0]?.arguments).toEqual({ file_path: targetPath })
@@ -846,10 +846,10 @@ it('routes one browser-authored Auto response through the same model and stops i
 
   const finalModelInput = JSON.stringify(finalMain?.messages)
   expect(finalModelInput).toContain(
-    `Auto review rejected call 2 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: ${AUTO_REASON}`,
+    `The auto-permission reviewer rejected call 2 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: ${AUTO_REASON}`,
   )
   expect(finalModelInput).toContain(
-    'Auto review allowed call 1 of your response, but it was not executed because Auto review rejected call 2 in the same response.',
+    'The auto-permission reviewer allowed call 1 of your response, but it was not executed because it rejected call 2 in the same response.',
   )
   expect(finalModelInput).not.toContain('PRE_EXISTING_MUST_REMAIN')
 
@@ -898,7 +898,7 @@ it('runs safe-call responses without a review and asks the user once per respons
     ]),
     textChunks('AUTO_FAILURE_DECISIONS_OBSERVED'),
   ], () => REVIEW_PROVIDER_FAILURE)
-  ctx.effect(() => ctx.llm.registerAdapter([AUTO_PROVIDER], adapter), 'shipped failing Auto reviewer adapter')
+  ctx.effect(() => ctx.llm.registerAdapter([AUTO_PROVIDER], adapter), 'shipped failing auto-permission reviewer adapter')
   const answers = ['allowed-once', 'rejected'] as const
   const asked: Array<{ toolName: string; callId?: string; reason?: string }> = []
   ctx.effect(() => ctx.on('approval/request', (request) => {
@@ -919,8 +919,8 @@ it('runs safe-call responses without a review and asks the user once per respons
     { toolName: 'bash', callId: 'auto-failed-allowed' },
     { toolName: 'bash', callId: 'auto-failed-rejected-1' },
   ])
-  expect(asked[0]?.reason).toContain('Auto review couldn\'t review 1 tool call(s) in this response: the review request to')
-  expect(asked[1]?.reason).toContain('Auto review couldn\'t review 2 tool call(s) in this response:')
+  expect(asked[0]?.reason).toContain('The auto-permission reviewer couldn\'t review 1 tool call(s) in this response: the review request to')
+  expect(asked[1]?.reason).toContain('The auto-permission reviewer couldn\'t review 2 tool call(s) in this response:')
   expect(await readFile(safePath, 'utf8')).toBe('SAFE\n')
   expect(await readFile(allowedPath, 'utf8')).toBe('RAN')
   for (const path of rejectedPaths) await expect(readFile(path, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
@@ -940,7 +940,7 @@ it('runs safe-call responses without a review and asks the user once per respons
     { kind: 'user-decision', decision: 'rejected' },
   ])
   const finalModelInput = JSON.stringify(adapter.requests.at(-1)?.messages)
-  expect(finalModelInput).toContain('The user rejected call 2 of your response after Auto review couldn\'t review it (the review request to')
+  expect(finalModelInput).toContain('The user rejected call 2 of your response after the auto-permission reviewer couldn\'t review it (the review request to')
 }, 120_000)
 
 it('reviews initially authorized, restricted, and cold-resumed child calls independently', async () => {
@@ -960,7 +960,7 @@ it('reviews initially authorized, restricted, and cold-resumed child calls indep
   )
   ctx.effect(
     () => ctx.llm.registerAdapter([AUTO_PROVIDER], adapter),
-    'shipped child Auto review same-route adapter',
+    'shipped child Auto mode same-route adapter',
   )
 
   const created = await remote<{ sessionId: string }>(scaffold, 'session/create', {
@@ -1116,7 +1116,7 @@ it('rolls back a failed shipped Auto initialization before publishing or interce
   scaffold = await launchWebScaffold(AUTO_REVIEW_FIXTURE)
   const ctx = scaffold.ctx
   const autoEntry = [...ctx.loader.entries()].find(entry => entry.options.id === 'auto-review')
-  if (autoEntry === undefined) throw new Error('shipped Auto review Loader entry is missing')
+  if (autoEntry === undefined) throw new Error('shipped Auto mode Loader entry is missing')
 
   await autoEntry.update({ disabled: true })
   await ctx.loader.await()
@@ -1124,7 +1124,7 @@ it('rolls back a failed shipped Auto initialization before publishing or interce
 
   // This unsupported same-process contribution occupies the reserved preset
   // only to force the shipped integration's registration to roll back. It is
-  // not an Auto reviewer or a supported host composition.
+  // not an auto-permission reviewer or a supported host composition.
   const stopUnsupportedConflict = ctx.permissionPresets.registerAuto(() => {})
   try {
     // A failed optional entry settles the Loader without rejecting it and
@@ -1175,7 +1175,7 @@ it('withdraws Auto on shipped Loader unload and does not restore migrated live s
   scaffold = await launchWebScaffold(AUTO_REVIEW_FIXTURE)
   const ctx = scaffold.ctx
   const autoEntry = [...ctx.loader.entries()].find(entry => entry.options.id === 'auto-review')
-  if (autoEntry === undefined) throw new Error('shipped Auto review Loader entry is missing')
+  if (autoEntry === undefined) throw new Error('shipped Auto mode Loader entry is missing')
   const handle = await ctx.agents.create({
     sessionId: brandString<SessionId>('shipped-auto-hot-plug'),
     meta: { cwd: scaffold.workspaceCwd, agentPreset: 'minimal' },

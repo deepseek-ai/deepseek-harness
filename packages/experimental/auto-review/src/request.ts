@@ -27,7 +27,7 @@ export interface ReviewInput {
   readonly history: readonly Message[]
   /** Tool declarations and updates of the current history, from `Session.toolHistory()`. */
   readonly tools: ToolHistory
-  /** Host-only Auto review facts of the Session. */
+  /** Host-only Auto mode facts of the Session. */
   readonly facts: AutoReviewFacts
   /** The assistant message under review. */
   readonly reviewed: MessageId
@@ -143,10 +143,10 @@ function systemText(message: Message): string {
 /** Status a tool result's host data gives it. */
 function resultStatus(code: string | undefined, isError: boolean | undefined): string {
   switch (code) {
-    case 'AUTO_REVIEW_DENIED': return ', rejected by Auto review'
-    case 'AUTO_REVIEW_STOPPED': return ', stopped by Auto review'
+    case 'AUTO_REVIEW_DENIED': return ', rejected by the auto-permission reviewer'
+    case 'AUTO_REVIEW_STOPPED': return ', stopped by the auto-permission reviewer'
     case 'AUTO_REVIEW_USER_REJECTED': return ', rejected by the user'
-    case 'AUTO_REVIEW_FAILED': return ', not run because Auto review failed'
+    case 'AUTO_REVIEW_FAILED': return ', not run because the auto-permission review failed'
     default: return isError === true ? ', failed' : ''
   }
 }

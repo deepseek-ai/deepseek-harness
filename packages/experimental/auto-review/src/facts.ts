@@ -1,5 +1,5 @@
 /**
- * Session projections owned by Auto review: host-only facts the request
+ * Session projections owned by Auto mode: host-only facts the request
  * builder and gate need, and the client-visible record of every review.
  */
 import { z } from 'zod'
@@ -54,11 +54,11 @@ const factsStateSchema = z.object({
   speakers: z.record(z.string(), speakerSchema),
   /** Every message carrying the user's or parent's authority, in log order, for the block shown after compaction. */
   authority: z.array(z.object({ id: messageIdSchema, speaker: speakerSchema, content: z.array(contentBlockSchema) })),
-  /** Auto review error codes of tool results, by tool-result message id. */
+  /** Auto mode error codes of tool results, by tool-result message id. */
   codes: z.record(z.string(), z.string()),
 })
 
-/** Host-only Auto review facts of one Session. */
+/** Host-only Auto mode facts of one Session. */
 export type AutoReviewFacts = z.infer<typeof factsStateSchema>
 
 /** A browser-submitted prompt carries an `rpcId`; a child's creation prompt does not. */
@@ -121,7 +121,7 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
   }
 }
 
-/** Host-only facts: speakers, creation prompts, authority messages, and Auto review result codes. */
+/** Host-only facts: speakers, creation prompts, authority messages, and Auto mode result codes. */
 export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReviewFacts> = {
   key: 'autoReviewFacts',
   stateVersion: 1,

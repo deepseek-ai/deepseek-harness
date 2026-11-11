@@ -1,5 +1,5 @@
 /**
- * Auto review settings on the bundle's Plugins page: review model and reasoning
+ * Auto mode settings on the bundle's Plugins page: review model and reasoning
  * effort, max output tokens, and the safe-call shortcut. Each control saves its
  * field to the `auto-review` row configuration as soon as it changes.
  */
@@ -75,7 +75,7 @@ export function findModel(catalog: ModelCatalog | null, route: AutoReviewRoute |
 /**
  * Build the grouped model menu: the session model first, then each provider's models.
  * @param catalog - loaded catalog, or null before the first load.
- * @param t - Auto review translator.
+ * @param t - Auto mode translator.
  * @returns menu entries.
  */
 export function modelMenuItems(catalog: ModelCatalog | null, t: Translate): MenuEntry[] {

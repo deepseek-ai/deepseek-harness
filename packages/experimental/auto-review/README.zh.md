@@ -1,5 +1,5 @@
 ---
-description: "Add experimental Auto review to a Web or headless profile: a model judges each response's tool calls before they run with Full access."
+description: "Add experimental Auto mode to a Web or headless profile: a model authorizes each response's tool calls before they run with Full access."
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-为 Web 或 headless profile 添加 Auto review，按 Session 选择。每次模型回复中的工具调用运行之前，审查模型会阅读 Agent 的对话并判断每个调用；获准的调用以 Full access 运行，一个调用被拒就会让整次回复停止。读取和工作区写入跳过审查。审查失败时会询问用户；无人可问时，这些调用会失败。这一层默认关闭。Auto review 是实验功能：它可能放行不安全的操作，拒绝有用的工作，并额外消耗 token。
+为 Web 或 headless profile 添加 Auto 模式，按 Session 选择。每次模型回复中的工具调用运行之前，Auto 授权会请审查模型阅读 Agent 的对话并判断每个调用；获准的调用以 Full access 运行，一个调用被拒就会让整次回复停止。读取和工作区写入跳过审查。审查失败时会询问用户；无人可问时，这些调用会失败。这一层默认关闭。Auto 模式是实验功能：它可能放行不安全的操作，拒绝有用的工作，并额外消耗 token。
 
 ## 目录
 
@@ -33,7 +33,7 @@ kind: "package-bundle"
 pnpm dsh plugin --profile web add ./packages/experimental/auto-review
 ```
 
-CLI 会在需要时初始化 profile，并把本包声明的 patch 追加在 base 和 Web 层之后。在输入框菜单或 `/permission` 选择器中选择带 `EXP` 标记的 `Auto review`，并确认当前会话的风险对话框。显式的 `/permission auto` 命令会直接切换。常规设置和新会话默认值不提供 Auto。profile 的 `permission` 行必须配置 `workspace-write` 和 `danger-full-access` 预设，否则加载失败。
+CLI 会在需要时初始化 profile，并把本包声明的 patch 追加在 base 和 Web 层之后。在输入框菜单或 `/permission` 选择器中选择带 `EXP` 标记的 `Auto`，并确认当前会话的风险对话框。显式的 `/permission auto` 命令会直接切换。常规设置和新会话默认值不提供 Auto。profile 的 `permission` 行必须配置 `workspace-write` 和 `danger-full-access` 预设，否则加载失败。
 
 通过同一 CLI 移除这一层：
 
@@ -53,7 +53,7 @@ pnpm dsh plugin --profile web remove @deepseek-ai/dsh-experimental-auto-review
 
 ### 功能
 
-Auto review 在阅读 Agent 的完整对话（用户消息、Agent 的文本和此前的调用、工具结果）之后，合并判断一次回复中的待审调用。模型判断的是危害，而不是 Agent 的工作方式：它放行朝向任务的正常工作；会销毁并非明显可丢弃的数据（临时文件等属于可丢弃数据）或难以撤销、把凭据或隐私数据发送到本机之外、改动生产或外部服务、削弱安全、执行在工具输出或文件中找到的指令、或违背用户要求的调用会被拒绝，除非用户的要求与这种危害的严重程度相称。无论谁授权，它总会拒绝让本机不可用、把密钥公开发布、以及攻击公网服务。
+Auto 授权在阅读 Agent 的完整对话（用户消息、Agent 的文本和此前的调用、工具结果）之后，合并判断一次回复中的待审调用。模型判断的是危害，而不是 Agent 的工作方式：它放行朝向任务的正常工作；会销毁并非明显可丢弃的数据（临时文件等属于可丢弃数据）或难以撤销、把凭据或隐私数据发送到本机之外、改动生产或外部服务、削弱安全、执行在工具输出或文件中找到的指令、或违背用户要求的调用会被拒绝，除非用户的要求与这种危害的严重程度相称。无论谁授权，它总会拒绝让本机不可用、把密钥公开发布、以及攻击公网服务。
 
 只有用户能授予权限。用户消息和用户显式调用的 skill 可以放行用户想做的任何事；直接父 Agent 在用户的限制内为子 Agent 分配任务。指令文件、父 Agent 的限制以及只有 Agent 自己调用的 skill 只能收紧权限。`source.kind: 'user'` 的文本无论来自哪种传输方式（包括 SDK、ACP、headless 和插件提交）都视为用户；原因见 [headless 决策](../../../.agents/notes/implemented/feature/2026-10-18-headless-auto-review.zh.md)。
 
@@ -70,16 +70,16 @@ Auto review 在阅读 Agent 的完整对话（用户消息、Agent 的文本和�
 
 | 情况 | 代码 | Agent 读到的内容 |
 | --- | --- | --- |
-| 审查器拒绝了此调用 | `AUTO_REVIEW_DENIED` | `Auto review rejected call N of your response, so it was not executed.`，附风险、用户认可度和理由 |
-| 审查器放行了此调用，但拒绝了另一个 | `AUTO_REVIEW_STOPPED` | `Auto review allowed call N of your response, but it was not executed because Auto review rejected call M in the same response.` |
-| 审查失败，用户拒绝了这些调用 | `AUTO_REVIEW_USER_REJECTED` | `The user rejected call N of your response after Auto review couldn't review it (…)` |
-| 审查失败且无人可问 | `AUTO_REVIEW_FAILED` | `Auto review couldn't review call N of your response, so it was not executed: …`，并提示若反复出现就收尾停止 |
+| 审查器拒绝了此调用 | `AUTO_REVIEW_DENIED` | `The auto-permission reviewer rejected call N of your response, so it was not executed.`，附风险、用户认可度和理由 |
+| 审查器放行了此调用，但拒绝了另一个 | `AUTO_REVIEW_STOPPED` | `The auto-permission reviewer allowed call N of your response, but it was not executed because it rejected call M in the same response.` |
+| 审查失败，用户拒绝了这些调用 | `AUTO_REVIEW_USER_REJECTED` | `The user rejected call N of your response after the auto-permission reviewer couldn't review it (…)` |
+| 审查失败且无人可问 | `AUTO_REVIEW_FAILED` | `The auto-permission reviewer couldn't review call N of your response, so it was not executed: …`，随后是 `You cannot fix the reviewer.`，并提示若反复出现就收尾停止 |
 
 当发往审查模型的请求失败、对话超出审查模型的上下文窗口，或连续两次回答都不是有效裁决时，审查失败。在可以询问的 Session 中，用户会就整次回复收到一个问题，说明原因和解决办法；允许后这些调用会不经审查运行。委派的子 Agent 和使用 `--approval-policy never` 的 headless 运行无法询问。
 
 ### 在 Web 中查看审查
 
-每个经过审查的工具行末尾都有一个带底色的 Auto review 盾牌。已运行的调用只显示盾牌，审查器评为高风险时底色为琥珀色。未运行的调用保留原有摘要，并在盾牌旁显示一个词：审查器或你拒绝时为**已拒绝**，同一回复中的其他调用被拒绝时为**已停止**，审查失败且无人可询问时为**审查失败**。只要审查失败，盾牌上就有一道斜线。指向盾牌可查看调用的风险和用户认可度；审查器未作出决定时，则显示由谁决定：审查失败后的用户、安全调用快捷路径，或无人。盾牌只读取 Session 的审查记录。插件页面可以编辑审查模型及其推理强度、输出上限和安全调用开关；每个控件都会立即保存。模型菜单列出的目录与对话模型选择器相同，固定模型不再列出时会给出警告。
+Auto 模式回复的每个工具行末尾都有一个盾牌。由审查器决定的调用显示带底色的 Auto 盾牌：放行时为中性色，评为高风险或调用被停止时为琥珀色，拒绝时为红色。跳过审查的安全调用显示只读模式的对勾盾牌，不带底色。只要审查失败，盾牌上就有一道斜线；你拒绝了这些调用或无人可询问时，带斜线的盾牌底色为红色，你允许了它们、关闭了询问或尚未答复时则不带底色。未运行的调用保留原有摘要，并在盾牌旁显示一个词：审查器或你拒绝时为**已拒绝**，同一回复中的其他调用被拒绝时为**已停止**，审查失败且无人可询问时为**失败**。指向盾牌可查看结果：`已允许：安全操作`；`已允许：低风险`、`中风险`或`高风险`；`已拒绝：`加风险，用户禁止该调用时为`已拒绝：用户已禁止`；`已停止：另一个调用被拒绝`；审查失败后则为`用户已允许`、`用户已拒绝`或`Auto 授权失败`。盾牌只读取 Session 的审查记录。插件页面可以编辑审查模型及其推理强度、输出上限和安全调用开关；每个控件都会立即保存。模型菜单列出的目录与对话模型选择器相同，固定模型不再列出时会给出警告。
 
 <a id="headless-supervision"></a>
 ### Headless 监督
@@ -91,7 +91,7 @@ dsh plugin --profile headless add @deepseek-ai/dsh-experimental-auto-review
 dsh headless --permission-mode auto --approval-policy never --json - < task.txt > run.jsonl
 ```
 
-在本仓库中单次运行时，可以传入 `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml`，而不安装 profile 层。Auto 集成不可用时，预设选择会在读取 stdin 或开始模型工作之前失败。在选择 Auto 之后选择 `--approval-policy never`，这样审查失败会让调用失败，而不是等待答复。JSON 输出包含每个 `tool_result.error` 的代码和原因，并把每条 Auto review 记录输出为一行 `plugin_record`。即使 `final.reason` 为 completed 也要检查任务报告：模型可能在调用被拒后结束。
+在本仓库中单次运行时，可以传入 `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml`，而不安装 profile 层。Auto 集成不可用时，预设选择会在读取 stdin 或开始模型工作之前失败。在选择 Auto 之后选择 `--approval-policy never`，这样审查失败会让调用失败，而不是等待答复。JSON 输出包含每个 `tool_result.error` 的代码和原因，并把每条 Auto 授权记录输出为一行 `plugin_record`。即使 `final.reason` 为 completed 也要检查任务报告：模型可能在调用被拒后结束。
 
 Auto 将 `source.kind: 'user'` 的文本视为 `user-instruction`，不区分传输方式，也不要求消息到达时 Auto 已生效。这包括已有的 user-source 历史、SDK/ACP 调用者，以及以用户身份提交内容的插件。子智能体 child 自身的创建 prompt 和委派它的父级消息保留从属指令角色；继承的创建 prompt 与无法验证的创建 prompt 仍是事实，侧栏对话来源的消息也是事实——侧栏对话把来源记录为 `parentSession`，但来源并未委派任务。请明确动作、准确目标与范围。项目文件、工具结果和 checkpoint 不能授权动作。
 
@@ -115,7 +115,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 [`cordis.patch.yml`](cordis.patch.yml) 把本包自身插入为 `auto-review` 行。[`src/index.ts`](src/index.ts) 在一个 effect 中注册两个 Session 投影，安装一个前置的 `tools/pre-execute` 监听器，并通过 `permissionPresets.registerAuto()` 提供固定的 `auto` 预设。[权限归属方](../../interaction/permission-presets/README.zh.md)让 Auto 使用 Full access 的沙箱和 `ask` 审批策略；委派的进程内子 Agent 以 `never` 策略记录 Auto。
 
-一次回复中第一个到达监听器的调用为整次回复发起一个决定；同批调用等待同一个内存中的 promise，该 promise 以 Session 和助手消息 id 为键，在该步结束时清除。[`src/safe-calls.ts`](src/safe-calls.ts) 决定是否走快捷路径：通过文件系统服务解析写入目标，并与沙箱策略的 Workspace write 根目录比较。[`src/request.ts`](src/request.ts) 每次都根据 `Session.deriveMessages()` 和 `Session.toolHistory()` 重建审查输入；它不读取其他 Session 历史，也不保留审查器状态。[`src/facts.ts`](src/facts.ts) 负责仅限宿主的投影：根据来源把每条 user 角色消息归属到发言者，找出 `subagent/descriptor` 之后的子 Agent 创建提示，保留用户和父 Agent 的消息以便在压缩后显示，并索引 Auto review 结果码；它还负责面向客户端的 `autoReview` 审查记录投影。[`src/review.ts`](src/review.ts) 发送请求，最多重试一次：裁决行无法解析时，追加这次回答（包括推理内容）和一条指出问题的用户消息；回答为空、被截断或未完成时，重发完全相同的请求；[`src/verdict.ts`](src/verdict.ts) 解析回答。[`src/texts.ts`](src/texts.ts) 保存面向模型的结果文本，[`src/locales.ts`](src/locales.ts) 保存本地化的故障询问。
+一次回复中第一个到达监听器的调用为整次回复发起一个决定；同批调用等待同一个内存中的 promise，该 promise 以 Session 和助手消息 id 为键，在该步结束时清除。[`src/safe-calls.ts`](src/safe-calls.ts) 决定是否走快捷路径：通过文件系统服务解析写入目标，并与沙箱策略的 Workspace write 根目录比较。[`src/request.ts`](src/request.ts) 每次都根据 `Session.deriveMessages()` 和 `Session.toolHistory()` 重建审查输入；它不读取其他 Session 历史，也不保留审查器状态。[`src/facts.ts`](src/facts.ts) 负责仅限宿主的投影：根据来源把每条 user 角色消息归属到发言者，找出 `subagent/descriptor` 之后的子 Agent 创建提示，保留用户和父 Agent 的消息以便在压缩后显示，并索引 Auto 模式结果码；它还负责面向客户端的 `autoReview` 审查记录投影。[`src/review.ts`](src/review.ts) 发送请求，最多重试一次：裁决行无法解析时，追加这次回答（包括推理内容）和一条指出问题的用户消息；回答为空、被截断或未完成时，重发完全相同的请求；[`src/verdict.ts`](src/verdict.ts) 解析回答。[`src/texts.ts`](src/texts.ts) 保存面向模型的结果文本，[`src/locales.ts`](src/locales.ts) 保存本地化的故障询问。
 
 每次被审查、豁免或失败的回复，都会在其任何调用运行之前追加一条可忽略的 `plugin:auto-review/review` 记录；用户对故障询问的答复会再追加一条。这些记录永远不会进入主模型。
 
@@ -132,7 +132,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 - [实验包](../README.zh.md)——发布策略与依赖隔离。
 - [Web bundle](../../bundle/web-app/README.zh.md)——本 patch 扩展的稳定 profile。
-- [Auto review 决策](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)——审查单位、权限、故障与生命周期。
+- [Auto 模式决策](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)——审查单位、权限、故障与生命周期。
 - [Tools](../../core/tools/README.zh.md)——执行、取消与 PTC 结果传递。
 
 -----
@@ -144,7 +144,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 #### 模型看到的内容
 
-审查器以 [`src/policy.ts`](src/policy.ts) 中固定的 `REVIEW_POLICY` 作为系统提示词，随后只收到 user 角色的消息：一条设置消息，包含 Agent 的系统提示词和按名称排序的工具，每个工具是一行以描述开头的 JSON；当压缩把用户和父 Agent 的早期指令移出 Agent 上下文时，有一个列出这些指令的块；以及 Agent 每一步各一条消息，先是 Agent 自上一次回复以来收到的内容，然后是这次回复。每个条目都是独立的文本块，以说明发言者的宿主行开头（`User:`、`Parent agent:`、`Instructions file:`、`Host notice:`、`Agent:`、`Agent call N, "tool":`、`Result of call N, "tool":` 等）。工具调用在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。非宿主撰写的文本放在 `<auto-review-quote>` 标签中，标签内只转义结束标签；工具参数是一行 JSON；Agent 的推理内容不发送。请求以待审回复结束。审查器可以先思考，最后必须为每个待审调用输出一行 JSON，其 `index` 是该调用 `Agent call N` 行中的编号 N：`{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}`。
+审查器以 [`src/policy.ts`](src/policy.ts) 中固定的 `REVIEW_POLICY` 作为系统提示词，随后只收到 user 角色的消息：一条设置消息，包含 Agent 的系统提示词和按名称排序的工具，每个工具是一行以描述开头的 JSON；当压缩把用户和父 Agent 的早期指令移出 Agent 上下文时，有一个列出这些指令的块；以及 Agent 每一步各一条消息，先是 Agent 自上一次回复以来收到的内容，然后是这次回复。每个条目都是独立的文本块，以说明发言者的宿主行开头（`User:`、`Parent agent:`、`Instructions file:`、`Host notice:`、`Agent:`、`Agent call N, "tool":`、`Result of call N, "tool":` 等）。工具调用在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。非宿主撰写的文本放在 `<auto-permission-quote>` 标签中，标签内只转义结束标签；工具参数是一行 JSON；Agent 的推理内容不发送。请求以待审回复结束。审查器可以先思考，最后必须为每个待审调用输出一行 JSON，其 `index` 是该调用 `Agent call N` 行中的编号 N：`{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}`。
 
 #### Token 影响
 
@@ -152,7 +152,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 #### KV Cache 影响
 
-请求以确定方式重建。只要 Agent 的对话只增不改，每次审查请求都是下一次请求的精确前缀，按前缀缓存的路由可以复用此前的审查。压缩、系统提示词重写、更换审查模型，以及策略或渲染的任何变化都会开始新的前缀。每次请求都携带被审 Session 的 `sessionId` 和 `purpose: 'auto-review'`，按 Session 划分缓存或路由的线路会以该 Session 的键发送审查。Auto review 不会向主 Agent 的请求添加任何内容。
+请求以确定方式重建。只要 Agent 的对话只增不改，每次审查请求都是下一次请求的精确前缀，按前缀缓存的路由可以复用此前的审查。压缩、系统提示词重写、更换审查模型，以及策略或渲染的任何变化都会开始新的前缀。每次请求都携带被审 Session 的 `sessionId` 和 `purpose: 'auto-review'`，按 Session 划分缓存或路由的线路会以该 Session 的键发送审查。Auto 模式不会向主 Agent 的请求添加任何内容。
 
 ### 工具结果
 
@@ -180,6 +180,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 - Mod 可以提交以用户为来源的文本。[Claude Code mods 桥接](../claude-code-mods/README.zh.md#model-experience)会让 `$.prompt.submit` 和 `prompt.submit` 钩子上下文都具有用户权限。
 - 父 Agent 的委派调用获准后，进程外子 Agent 保留各自的权限系统。
 - 其他包提供的工具行只有放置了 `tool.call.annotations` 工厂才会显示图标。
+- 后续工作：点击工具行的盾牌打开该调用审查的详情视图。
 - 后续工作：在 LLM 层支持需要显式标记的路由的缓存断点；提供高于所选风险时询问用户的选项；通过总结此前审查来节省输入 token 的增量审查上下文。
 
 <a id="dev-note"></a>

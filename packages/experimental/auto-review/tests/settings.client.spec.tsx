@@ -219,7 +219,7 @@ describe('settings section', () => {
     expect((readOnly.view.getByRole('switch') as HTMLButtonElement).disabled).toBe(true)
     cleanup()
     const unavailable = setup({ settings: { ...ready(SETTINGS), status: 'unavailable', value: undefined } })
-    expect(unavailable.view.getByText(/Auto review settings aren’t available/u)).toBeTruthy()
+    expect(unavailable.view.getByText(/Auto mode settings aren’t available/u)).toBeTruthy()
     cleanup()
     const loading = setup({ settings: { ...ready(SETTINGS), status: 'loading', value: undefined } })
     expect(loading.view.container.textContent).toBe('')

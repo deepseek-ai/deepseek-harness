@@ -1,5 +1,5 @@
 - listitem:
-  - button "Ver Revisão de autorização automática": Revisão de autorização automática
-  - text: "Experimental Adiciona o modo de acesso “Auto review”: antes de executar as chamadas de ferramentas de cada resposta, um modelo as verifica em relação ao que você pediu. As chamadas permitidas são executadas imediatamente; se alguma for negada, nenhuma é executada."
+  - button "Ver Modo Auto": Modo Auto
+  - text: "Experimental Adiciona o modo de acesso Auto: antes de executar as chamadas de ferramentas de cada resposta, um modelo as verifica em relação ao que você pediu. As chamadas permitidas são executadas imediatamente; se alguma for negada, nenhuma é executada."
   - status
-  - switch "Ativar Revisão de autorização automática"
+  - switch "Ativar Modo Auto"

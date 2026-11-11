@@ -165,7 +165,7 @@ describe('PermissionPresetService', () => {
     expect(await run(auto)).toMatchObject({
       isError: true,
       error: {
-        message: 'Auto review is not available, so this call was not executed.',
+        message: 'Auto mode is not available, so this call was not executed.',
         info: { name: 'AutoPresetUnavailableError', code: AUTO_PRESET_UNAVAILABLE },
       },
     })
@@ -207,7 +207,7 @@ describe('PermissionPresetService', () => {
   it('leaves the session untouched when dynamic admission rejects a selection', async () => {
     const ctx = await mounted()
     await mountAuto(ctx, () => {
-      throw new Error('auto review is closing')
+      throw new Error('auto mode is closing')
     })
     const session = await freshSession(fixtureCtx, 'sess-auto-closed')
     expect(() => {

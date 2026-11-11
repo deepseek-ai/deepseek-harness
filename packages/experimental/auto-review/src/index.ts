@@ -1,5 +1,5 @@
 /**
- * Auto review: the current-session `auto` permission preset. Before the tool
+ * Auto mode: the current-session `auto` permission preset. Before the tool
  * calls of each model response run, a review model judges all of them
  * together from the agent's conversation; if it denies any call, none runs.
  * A response whose calls are all safe runs without a review. When the review
@@ -92,7 +92,7 @@ type ResponseDecision =
   /** `position` is the call's 1-based position in its response. */
   | { readonly kind: 'reject'; readonly decide: (callId: string, position: number) => PreToolDecision }
 
-/** Append one Auto review fact to the reviewed Session. */
+/** Append one Auto mode fact to the reviewed Session. */
 function record(session: Session, data: AutoReviewRecord): void {
   appendPluginRecord(session, 'plugin:auto-review/review', data)
 }
@@ -104,7 +104,7 @@ function responseOf(history: readonly Message[], callId: string): Message | unde
 
 /**
  * Responses in a row before `reviewed`, since the latest message from a
- * person, whose every call Auto review rejected or stopped. Responses without
+ * person, whose every call Auto mode rejected or stopped. Responses without
  * calls are skipped; any other result ends the run.
  */
 function priorRejections(history: readonly Message[], facts: AutoReviewFacts, reviewed: Message): number {
@@ -147,7 +147,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const logger = ctx.logger('auto-review')
   for (const preset of [REMOVAL_PRESET, FALLBACK_PRESET]) {
     if (!permissionPresets.names.includes(preset)) {
-      throw new Error(`auto-review: the permission preset "${preset}" must be configured; Auto Sessions move to it when Auto review is removed`)
+      throw new Error(`auto-review: the permission preset "${preset}" must be configured; Auto Sessions move to it when this plugin is removed`)
     }
   }
   const facts: ProjectionHandle<AutoReviewFacts> = await ctx.sessionProjections.register(factsProjection)
@@ -183,7 +183,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       agent,
       toolName: first.name,
       callId: first.id,
-      reason: `Auto review couldn't review ${calls.length} tool call(s) in this response: ${failure.message}`,
+      reason: `The auto-permission reviewer couldn't review ${calls.length} tool call(s) in this response: ${failure.message}`,
       displayReason: failurePrompt(calls.length, failure.message),
       signal,
     })
@@ -246,7 +246,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (signal.aborted) return { kind: 'cancel' }
       /* v8 ignore next -- the services decideResponse calls outside review() throw Error values. */
       const text = error instanceof Error ? error.message : String(error)
-      return onFailure(agent, message, toolCallsOf(message), { code: 'UNKNOWN', message: `Auto review failed unexpectedly (${text})` }, signal)
+      return onFailure(agent, message, toolCallsOf(message), { code: 'UNKNOWN', message: `the review failed unexpectedly (${text})` }, signal)
         .catch((): ResponseDecision => ({ kind: 'cancel' }))
     }
   }
@@ -289,7 +289,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (message === undefined) {
         return {
           kind: 'deny',
-          reason: 'Auto review couldn\'t find this call in your conversation, so it was not executed.',
+          reason: 'The auto-permission reviewer couldn\'t find this call in your conversation, so it was not executed.',
           info: { name: 'AutoReviewFailedError', code: 'AUTO_REVIEW_FAILED', reason: 'the call is not in the conversation' },
         }
       }

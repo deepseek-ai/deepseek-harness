@@ -71,7 +71,7 @@ function failedOutcome(response: AutoReviewResponseView): Pick<UnreviewedCall, '
       ? { decider: 'user', outcome: 'waiting' }
       : { decider: 'nobody', outcome: 'not-run' }
     /* v8 ignore next -- unreachable: the switch covers the closed union. */
-    default: return assertNever(response.userDecision, 'Auto review user decision')
+    default: return assertNever(response.userDecision, 'Auto mode user decision')
   }
 }
 
@@ -113,7 +113,7 @@ export function reviewedCalls(view: AutoReviewView | undefined): readonly Review
  * Find the latest row for one call.
  * @param view - the `autoReview` projection value.
  * @param callId - the Tool call to look up.
- * @returns the call's row, or undefined when Auto review has no fact for it.
+ * @returns the call's row, or undefined when Auto mode has no fact for it.
  */
 export function reviewedCall(view: AutoReviewView | undefined, callId: string): ReviewedCall | undefined {
   return reviewedCalls(view).findLast(row => row.callId === callId)

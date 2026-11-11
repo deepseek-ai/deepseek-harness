@@ -546,9 +546,9 @@ describe('headless stream-json snapshots', () => {
     }
   }, LOADER_SMOKE_TEST_TIMEOUT_MS * 2)
 
-  it.each(['allow', 'deny', 'malformed', 'failed'])('runs Auto review with noninteractive %s results', async (mode) => {
+  it.each(['allow', 'deny', 'malformed', 'failed'])('runs Auto mode with noninteractive %s results', async (mode) => {
     const result = await runLoaderSmoke({
-      label: `headless Auto review ${mode}`,
+      label: `headless Auto mode ${mode}`,
       tempDirPrefix: 'headless-auto-',
       binScript: dshBinScript,
       configPath: autoReviewOverlayPath,
@@ -585,7 +585,7 @@ describe('headless stream-json snapshots', () => {
         status: 'error',
         error: { code: 'AUTO_REVIEW_DENIED', reason: 'The caller did not authorize this target.' },
       })
-      expect(tool?.result).toContain('Auto review rejected call 1 of your response, so it was not executed. Risk: medium.')
+      expect(tool?.result).toContain('The auto-permission reviewer rejected call 1 of your response, so it was not executed. Risk: medium.')
       expect(tool?.result).not.toContain('CLI_TOOL_ROUND_TRIP')
       expect(record).toMatchObject({
         kind: 'reviewed',
@@ -593,7 +593,7 @@ describe('headless stream-json snapshots', () => {
       })
     } else {
       expect(tool).toMatchObject({ status: 'error', error: { code: 'AUTO_REVIEW_FAILED' } })
-      expect(tool?.result).toContain('Auto review couldn\'t review call 1 of your response, so it was not executed:')
+      expect(tool?.result).toContain('The auto-permission reviewer couldn\'t review call 1 of your response, so it was not executed:')
       expect(tool?.result).toContain('wrap up your work and stop')
       expect(tool?.result).not.toContain('CLI_TOOL_ROUND_TRIP')
       expect(record).toMatchObject({

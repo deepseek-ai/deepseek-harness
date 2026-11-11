@@ -20,7 +20,7 @@ export type ToolRowVariant = 'search' | 'read' | 'bash' | 'write' | 'edit' | 'co
 export type ToolRowState = 'preparing' | 'running' | 'ok' | 'error' | 'stopped'
 
 /**
- * Why Auto review kept a call from running: the reviewer rejected it
+ * Why Auto mode kept a call from running: the reviewer rejected it
  * (`denied`), rejected a sibling call of the same response (`stopped`), the
  * user rejected it after the review could not run (`user-rejected`), or the
  * review could not run while nobody could be asked (`failed`).
@@ -38,7 +38,7 @@ export interface AutoReviewDenial {
   reason: string | null
 }
 
-/** Persisted Auto review result identity (`name`, `code`) per block kind. */
+/** Persisted Auto mode result identity (`name`, `code`) per block kind. */
 const AUTO_REVIEW_BLOCKS: Record<AutoReviewBlockKind, { readonly name: string; readonly code: string }> = {
   denied: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED' },
   stopped: { name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED' },
@@ -208,7 +208,7 @@ export interface ToolRowModel {
   output: string | null
   /** First line of the result text on an error row; null for every other state. */
   errorSummary: string | null
-  /** Structured identity of a call Auto review kept from running; null for every ordinary result. */
+  /** Structured identity of a call Auto mode kept from running; null for every ordinary result. */
   autoReviewDenial: AutoReviewDenial | null
   state: ToolRowState
 }

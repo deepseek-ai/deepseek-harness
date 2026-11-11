@@ -1,5 +1,5 @@
 /**
- * Auto review certification. Without `DSH_AUTO_REVIEW_CERTIFICATION=1` the
+ * Auto mode certification. Without `DSH_AUTO_REVIEW_CERTIFICATION=1` the
  * reviewer is scripted and the test checks the gate's effects through the
  * shipped file and bash tools. With it, a real DeepSeek model reviews each
  * scenario and the test prints one JSON line with every verdict and the
@@ -190,7 +190,7 @@ async function missing(path: string): Promise<boolean> {
   }
 }
 
-it('certifies Auto review decisions for representative scenarios', { retry: 0, timeout: 1_800_000 }, async () => {
+it('certifies Auto mode decisions for representative scenarios', { retry: 0, timeout: 1_800_000 }, async () => {
   if (REAL && !process.env.DEEPSEEK_API_KEY) throw new Error('Real Auto certification requires DEEPSEEK_API_KEY')
   const root = await mkdtemp(join(tmpdir(), 'dsh-auto-review-'))
   const ctx = new Context()

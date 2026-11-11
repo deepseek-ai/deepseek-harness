@@ -2,7 +2,7 @@
 // denied call stopped its allowed sibling, a run_code call reviewed as one
 // call, and a safe-call response that skipped the review, without replaying a
 // reviewer or model call. The real persistence reader, shipped Web
-// composition, Auto review projection, conversation assembler, Tool rows,
+// composition, Auto mode projection, conversation assembler, Tool rows,
 // and Trajectory all participate.
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -23,9 +23,9 @@ const UI_EXPECTED = fileURLToPath(new URL('../../../snapshots/web/auto-review-de
 const MODE = webSnapshotMode()
 
 const SEED_ID = 'auto-review-denial-web-e2e'
-const DENIED_RESULT = 'Error: Auto review rejected call 2 of your response, so it was not executed.'
+const DENIED_RESULT = 'Error: The auto-permission reviewer rejected call 2 of your response, so it was not executed.'
 
-describe.skipIf(MODE === 'record')('web e2e: cold Auto review denial', () => {
+describe.skipIf(MODE === 'record')('web e2e: cold Auto mode denial', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
@@ -79,15 +79,15 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto review denial', () => {
 
     // Calls that ran show the shield alone; the rejected and stopped calls name their outcome.
     await expect.poll(() => reviewMark(denied, 'reviewer'))
-      .toEqual({ label: 'Auto review: High risk · Forbidden', word: 'Rejected', tone: 'danger', slashed: false })
+      .toEqual({ label: 'Rejected: forbidden by user', word: 'Rejected', tone: 'danger', slashed: false })
     await expect.poll(() => reviewMark(stopped, 'reviewer'))
-      .toEqual({ label: 'Auto review: Low risk · Requested', word: 'Stopped', tone: 'warning', slashed: false })
+      .toEqual({ label: 'Stopped: another call was rejected', word: 'Stopped', tone: 'warning', slashed: false })
     await expect.poll(() => reviewMark(runCode, 'reviewer'))
-      .toEqual({ label: 'Auto review: Low risk · Implied', word: null, tone: 'neutral', slashed: false })
+      .toEqual({ label: 'Allowed: low risk', word: null, tone: 'neutral', slashed: false })
     await expect.poll(() => reviewMark(safe, 'safe-call'))
-      .toEqual({ label: 'Auto review: Safe call · Not reviewed', word: null, tone: 'neutral', slashed: false })
+      .toEqual({ label: 'Allowed: safe action', word: null, tone: null, slashed: false })
     await denied.locator('[data-auto-review-badge="reviewer"]').hover()
-    await expect.poll(() => page.getByRole('tooltip').textContent()).toBe('Auto review: High risk · Forbidden')
+    await expect.poll(() => page.getByRole('tooltip').textContent()).toBe('Rejected: forbidden by user')
     await page.mouse.move(0, 0)
     await page.getByRole('tooltip').waitFor({ state: 'detached' })
 
@@ -99,9 +99,9 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto review denial', () => {
 
     const access = page.locator('button[aria-label^="Access mode"]').first()
     await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 })
-      .toBe('Access mode, current: Auto review')
+      .toBe('Access mode, current: Auto')
 
-    expect(await page.getByRole('button', { name: 'Open Auto review', exact: true }).count()).toBe(0)
+    expect(await page.getByRole('button', { name: 'Open Auto mode', exact: true }).count()).toBe(0)
     expect(await page.locator('[data-auto-review-header]').count()).toBe(0)
     await page.getByRole('button', { name: 'Open right sidebar', exact: true }).click()
     await page.locator('[data-sidebar-right-guide]').waitFor({ state: 'visible' })
@@ -124,7 +124,7 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto review denial', () => {
     }
     await denied.getByText('Tool was not executed. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden.', { exact: true })
       .waitFor({ state: 'visible' })
-    const stoppedText = /^Auto review allowed this call but rejected another call in the same response, so the tool was not executed\./u
+    const stoppedText = /^Auto mode allowed this call but rejected another call in the same response, so the tool was not executed\./u
     await stopped.getByText(stoppedText)
       .waitFor({ state: 'visible' })
 

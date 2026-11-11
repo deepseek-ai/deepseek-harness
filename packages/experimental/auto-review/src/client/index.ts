@@ -1,5 +1,5 @@
 /**
- * Browser half of Auto review: the Tool-row mark from the `autoReview`
+ * Browser half of Auto mode: the Tool-row mark from the `autoReview`
  * Session projection and the settings section on the bundle's Plugins page.
  */
 import type { Context } from '@deepseek-ai/cordis'
@@ -16,7 +16,7 @@ import { de, en, es, fr, ja, NS, pt, ru, zh, type AutoReviewLocaleKey } from './
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
-    /** Auto review marks and settings. */
+    /** Auto mode marks and settings. */
     autoReview: AutoReviewLocaleKey
   }
 }
@@ -30,7 +30,7 @@ const ROW_ID = 'auto-review'
 export const inject = ['slots', 'locale', 'remote', 'remote.session', 'configForms']
 
 /**
- * Register the Auto review browser contributions.
+ * Register the Auto mode browser contributions.
  * @param ctx - Client plugin context.
  */
 export function apply(ctx: Context): void {

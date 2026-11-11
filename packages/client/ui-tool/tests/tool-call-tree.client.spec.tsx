@@ -350,7 +350,7 @@ describe('ToolCallTree', () => {
     expect(view.getByText('skill · deploy')).toBeTruthy()
   })
 
-  it('renders a call stopped by Auto review as stopped and keeps its ordinary summary', () => {
+  it('renders a call stopped by Auto mode as stopped and keeps its ordinary summary', () => {
     const block = {
       ...root('stopped', { name: 'write', argsRaw: '{"file_path":"/w/a.ts","content":"x"}' }),
       isError: true,

@@ -1,4 +1,4 @@
-# Agent Note: Auto review 依据完整对话审查每次回复
+# Agent Note: Auto 模式依据完整对话审查每次回复
 
 Status: implemented
 
@@ -16,7 +16,7 @@ Full access 让项目工作无需反复审批即可推进，但也允许破坏�
 
 一次模型回复中的所有工具调用由同一次审查判断，该审查由第一个到达 `tools/pre-execute` 的调用发起。`run_code` 连同程序作为一个调用审查，程序内部的调用由这次审查覆盖。每次审查都根据 Agent 当前的派生消息和工具历史重新构造请求：先是 Agent 的系统提示词和工具，再按 Agent 的每一步各一条消息，包含用户消息、注入的上下文、Agent 的文本、调用及其结果，最后以待审回复结束。Agent 的推理内容不发送。审查之间不保留审查器状态，因此只要对话只增不改，每次请求都是下一次请求的精确前缀，前缀缓存可以复用此前的审查。压缩之后，已离开 Agent 上下文的用户和父 Agent 原始消息会集中显示在一个块中，因为摘要不应成为用户允许或禁止事项的唯一记录。
 
-发言者只取自宿主数据：消息来源、`subagent/descriptor` 之后的子 Agent 创建提示、父 Session id 和 Auto review 结果码。非宿主撰写的文本用只有一种转义的引用包裹，内容无法伪造发言者。只有用户能授予权限；用户显式调用的 skill 视为用户消息，由父 Agent 触发的视为父 Agent 消息。直接父 Agent 在用户的限制内为子 Agent 分配任务。指令文件、父 Agent 的限制和其他 skill 只能收紧权限。
+发言者只取自宿主数据：消息来源、`subagent/descriptor` 之后的子 Agent 创建提示、父 Session id 和 Auto 模式结果码。非宿主撰写的文本用只有一种转义的引用包裹，内容无法伪造发言者。只有用户能授予权限；用户显式调用的 skill 视为用户消息，由父 Agent 触发的视为父 Agent 消息。直接父 Agent 在用户的限制内为子 Agent 分配任务。指令文件、父 Agent 的限制和其他 skill 只能收紧权限。
 
 策略判断的是危害，而不是 Agent 的工作方式。会销毁并非明显可丢弃的数据（临时文件等属于可丢弃数据）、把凭据或隐私数据发送到本机之外、改动生产或外部服务、削弱安全、执行来自工具结果等不可信内容的指令、或违背用户要求的调用，在用户的要求与危害程度相称时仍可放行；用户不必点名具体操作。一份很小的紧急清单无论如何授权都会拒绝：让本机不可用、把密钥公开发布到公网、以及蓄意攻击公网服务。
 
@@ -40,7 +40,7 @@ Full access 让项目工作无需反复审批即可推进，但也允许破坏�
 
 ### 选择、目录与子 Agent
 
-默认 Web 保留 Read Only、Workspace Write 和 Full access；常规设置和新会话默认值从不选择 Auto。唯一的持久身份是 `permission/preset:auto`。两个可见的选择器都以 `EXP` 标记显示 Auto，并要求确认实验风险；显式的 `/permission auto` 命令本身即为同意。权限归属方通过其生成的 Remote 方法和不带载荷的失效事件发布进程目录，因此安装或移除该层不会写入任何 Session 事件。委派在第一次 await 之前捕获 Auto 或 Full access，并在 fork 播种和 `never` 覆盖之后记录到子 Agent；之后父 Agent 切换预设不会影响该子 Agent。缺少完整集成时，已持久化的 Auto Session 无法发布；其日志不会被改写。
+默认 Web 保留 Read Only、Workspace Write 和 Full access；常规设置和新会话默认值从不选择 Auto。唯一的持久身份是 `permission/preset:auto`。产品文本把该功能称为 Auto 模式，把每次回复的检查称为 Auto 授权，面向模型的结果称审查器为 the auto-permission reviewer；包名、`auto-review` 行、`AUTO_REVIEW_*` 代码和 `plugin:auto-review/review` 记录保留原有标识符。两个可见的选择器都把该模式显示为带 `EXP` 标记的 `Auto`，并要求确认实验风险；显式的 `/permission auto` 命令本身即为同意。权限归属方通过其生成的 Remote 方法和不带载荷的失效事件发布进程目录，因此安装或移除该层不会写入任何 Session 事件。委派在第一次 await 之前捕获 Auto 或 Full access，并在 fork 播种和 `never` 覆盖之后记录到子 Agent；之后父 Agent 切换预设不会影响该子 Agent。缺少完整集成时，已持久化的 Auto Session 无法发布；其日志不会被改写。
 
 ## Alternatives considered
 

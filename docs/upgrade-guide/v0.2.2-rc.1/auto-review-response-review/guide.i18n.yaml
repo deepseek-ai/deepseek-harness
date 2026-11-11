@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.2-rc.1/auto-review-response-review/guide.md
 /:
-  en: d8d86c724c8fbf07
-  zh: 283a01d26f5a978a
-/auto-review-reviews-each-response:
-  en: 8736bcb1f677eb83
-  zh: 93c7522eb19c947b
-/auto-review-reviews-each-response/change:
-  en: 2d957b841ee173bb
-  zh: 1dfeac2378a33ddc
-/auto-review-reviews-each-response/migration:
-  en: 7a66c87f3b7767b9
-  zh: 9626ac09c0ff12ee
+  en: fbb0d8a71a2c4cda
+  zh: 79b203b4d8cd9ba1
+/auto-mode-reviews-each-response:
+  en: 2347528fa8c64cf5
+  zh: 6c89b49b341d11ea
+/auto-mode-reviews-each-response/change:
+  en: 616cdd4ab905a0d2
+  zh: bf357d024d955cd4
+/auto-mode-reviews-each-response/migration:
+  en: abee07d5c7a03ef6
+  zh: 2dc60afd0ddbd446

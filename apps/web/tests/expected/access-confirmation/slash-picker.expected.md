@@ -4,7 +4,7 @@
   - option "仅可查看"
   - option "工作区内修改" [selected]
   - option "完全权限"
-  - option "自动审查 EXP":
-    - text: 自动审查
+  - option "Auto EXP":
+    - text: Auto
     - superscript: EXP
-    - text: 无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。
+    - text: 无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。

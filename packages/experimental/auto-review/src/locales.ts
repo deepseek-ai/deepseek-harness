@@ -1,4 +1,4 @@
-/** Locale-owned text of the prompt that asks the user when Auto review couldn't run; the cause stays verbatim. */
+/** Locale-owned text of the prompt that asks the user when Auto authorization couldn't run; the cause stays verbatim. */
 
 /** Text of one locale's failure prompt. */
 type FailurePrompt = (count: number, cause: string) => string
@@ -10,8 +10,8 @@ type FailurePrompt = (count: number, cause: string) => string
  * @returns the prompt text.
  */
 export const en: FailurePrompt = (count, cause) =>
-  `Auto review couldn't run for ${count === 1 ? 'this tool call' : `these ${count} tool calls`}: ${cause}. `
-  + `Allow runs ${count === 1 ? 'it' : 'them'} without review. To fix this, choose another review model in Plugins → Auto review, or switch to another permission mode.`
+  `Auto authorization couldn't run for ${count === 1 ? 'this tool call' : `these ${count} tool calls`}: ${cause}. `
+  + `Allow runs ${count === 1 ? 'it' : 'them'} without review. To fix this, choose another review model in Plugins → Auto mode, or switch to another permission mode.`
 
 /**
  * Chinese prompt.
@@ -20,8 +20,8 @@ export const en: FailurePrompt = (count, cause) =>
  * @returns the prompt text.
  */
 export const zh: FailurePrompt = (count, cause) =>
-  `Auto review 无法审查${count === 1 ? '此工具调用' : `这 ${count} 个工具调用`}：${cause}。`
-  + '允许后将不经审查直接运行。如需解决，请在“插件 → Auto review”中更换审查模型，或切换到其他权限模式。'
+  `Auto 授权无法检查${count === 1 ? '此工具调用' : `这 ${count} 个工具调用`}：${cause}。`
+  + '允许后将不经审查直接运行。如需解决，请在“插件 → Auto 模式”中更换审查模型，或切换到其他权限模式。'
 
 /**
  * Japanese prompt.
@@ -30,8 +30,8 @@ export const zh: FailurePrompt = (count, cause) =>
  * @returns the prompt text.
  */
 export const ja: FailurePrompt = (count, cause) =>
-  `Auto review で${count === 1 ? 'このツール呼び出し' : `${count} 件のツール呼び出し`}を審査できませんでした: ${cause}。`
-  + '許可するとレビューなしで実行されます。解決するには「プラグイン → Auto review」で別のレビューモデルを選ぶか、別の権限モードに切り替えてください。'
+  `Auto 認可で${count === 1 ? 'このツール呼び出し' : `${count} 件のツール呼び出し`}を確認できませんでした: ${cause}。`
+  + '許可するとレビューなしで実行されます。解決するには「プラグイン → Auto モード」で別のレビューモデルを選ぶか、別の権限モードに切り替えてください。'
 
 /**
  * Spanish prompt.
@@ -40,8 +40,8 @@ export const ja: FailurePrompt = (count, cause) =>
  * @returns the prompt text.
  */
 export const es: FailurePrompt = (count, cause) =>
-  `Auto review no pudo revisar ${count === 1 ? 'esta llamada a herramienta' : `estas ${count} llamadas a herramientas`}: ${cause}. `
-  + 'Si las permites, se ejecutarán sin revisión. Para solucionarlo, elige otro modelo de revisión en Complementos → Auto review o cambia a otro modo de permisos.'
+  `La autorización Auto no pudo comprobar ${count === 1 ? 'esta llamada a herramienta' : `estas ${count} llamadas a herramientas`}: ${cause}. `
+  + 'Si las permites, se ejecutarán sin revisión. Para solucionarlo, elige otro modelo de revisión en Complementos → Modo Auto o cambia a otro modo de permisos.'
 
 /**
  * French prompt.
@@ -50,8 +50,8 @@ export const es: FailurePrompt = (count, cause) =>
  * @returns the prompt text.
  */
 export const fr: FailurePrompt = (count, cause) =>
-  `Auto review n'a pas pu examiner ${count === 1 ? 'cet appel d’outil' : `ces ${count} appels d’outils`} : ${cause}. `
-  + 'Autoriser les exécute sans examen. Pour corriger cela, choisissez un autre modèle d’examen dans Plugins → Auto review ou passez à un autre mode d’autorisation.'
+  `L'autorisation Auto n'a pas pu vérifier ${count === 1 ? 'cet appel d’outil' : `ces ${count} appels d’outils`} : ${cause}. `
+  + 'Autoriser les exécute sans examen. Pour corriger cela, choisissez un autre modèle d’examen dans Plugins → Mode Auto ou passez à un autre mode d’autorisation.'
 
 /**
  * German prompt.
@@ -60,8 +60,8 @@ export const fr: FailurePrompt = (count, cause) =>
  * @returns the prompt text.
  */
 export const de: FailurePrompt = (count, cause) =>
-  `Auto review konnte ${count === 1 ? 'diesen Tool-Aufruf' : `diese ${count} Tool-Aufrufe`} nicht prüfen: ${cause}. `
-  + 'Zulassen führt sie ohne Prüfung aus. Wählen Sie zur Behebung unter Plugins → Auto review ein anderes Prüfmodell oder wechseln Sie in einen anderen Berechtigungsmodus.'
+  `Die Auto-Autorisierung konnte ${count === 1 ? 'diesen Tool-Aufruf' : `diese ${count} Tool-Aufrufe`} nicht prüfen: ${cause}. `
+  + 'Zulassen führt sie ohne Prüfung aus. Wählen Sie zur Behebung unter Plugins → Auto-Modus ein anderes Prüfmodell oder wechseln Sie in einen anderen Berechtigungsmodus.'
 
 /**
  * Russian prompt.
@@ -70,8 +70,8 @@ export const de: FailurePrompt = (count, cause) =>
  * @returns the prompt text.
  */
 export const ru: FailurePrompt = (count, cause) =>
-  `Auto review не удалось проверить ${count === 1 ? 'этот вызов инструмента' : `эти вызовы инструментов (${count})`}: ${cause}. `
-  + 'Если разрешить, они выполнятся без проверки. Чтобы исправить это, выберите другую модель проверки в разделе «Плагины → Auto review» или переключитесь на другой режим разрешений.'
+  `Авторизации Auto не удалось проверить ${count === 1 ? 'этот вызов инструмента' : `эти вызовы инструментов (${count})`}: ${cause}. `
+  + 'Если разрешить, они выполнятся без проверки. Чтобы исправить это, выберите другую модель проверки в разделе «Плагины → Режим Auto» или переключитесь на другой режим разрешений.'
 
 /**
  * Portuguese prompt.
@@ -80,8 +80,8 @@ export const ru: FailurePrompt = (count, cause) =>
  * @returns the prompt text.
  */
 export const pt: FailurePrompt = (count, cause) =>
-  `O Auto review não conseguiu revisar ${count === 1 ? 'esta chamada de ferramenta' : `estas ${count} chamadas de ferramentas`}: ${cause}. `
-  + 'Permitir as executa sem revisão. Para corrigir, escolha outro modelo de revisão em Plugins → Auto review ou mude para outro modo de permissão.'
+  `A autorização Auto não conseguiu verificar ${count === 1 ? 'esta chamada de ferramenta' : `estas ${count} chamadas de ferramentas`}: ${cause}. `
+  + 'Permitir as executa sem revisão. Para corrigir, escolha outro modelo de revisão em Plugins → Modo Auto ou mude para outro modo de permissão.'
 
 /**
  * Build every translation of the failure prompt.

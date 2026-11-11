@@ -1,12 +1,15 @@
 /**
- * Auto review facts of one tool call. The Tool row shows a compact mark: the
- * Auto review shield on a tinted capsule, with one word only when the call did
- * not run because it was rejected, stopped, or could not be reviewed with
- * nobody to ask.
+ * Auto mode facts of one tool call. The Tool row shows a compact mark: the
+ * read-only check shield for a safe call that skipped the review, the slashed
+ * shield for a failed review that needs no warning, otherwise the Auto mode
+ * shield on a tinted capsule, with one word only when the call did not run
+ * because it was rejected, stopped, or could not be reviewed with nobody to ask.
+ * Marks without a tint have no capsule.
  */
 import type { ReactNode } from 'react'
 import {
-  PermissionIconAutoReviewOffRegular, PermissionIconAutoReviewRegular, Tag, Tooltip, type TagTone,
+  PermissionIconAutoReviewOffRegular, PermissionIconAutoReviewRegular, PermissionIconReadOnlyRegular,
+  Tag, Tooltip, type TagTone,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
@@ -20,22 +23,28 @@ import css from './ReviewBadge.module.css'
 type Translate = TranslateNS<typeof NS>
 
 /**
- * Full badge text for one row.
+ * Hover text of one row: the outcome and the reviewer's risk, or who decided
+ * when the reviewer did not.
  * @param row - the call's derived facts.
- * @param t - Auto review translator.
- * @returns the badge text without the "Auto review" prefix.
+ * @param t - Auto mode translator.
+ * @returns the hover text, which is also the mark's spoken name.
  */
-export function badgeText(row: ReviewedCall, t: Translate): string {
+export function hoverText(row: ReviewedCall, t: Translate): string {
   switch (row.decider) {
-    case 'reviewer': return t('badge.reviewer', {
-      risk: t(`risk.${row.risk}`),
-      approval: t(`approvalShort.${row.approval}`),
-    })
-    case 'safe-call': return t('badge.safe-call')
-    case 'user': return t(row.outcome === 'waiting' ? 'badge.waiting' : 'badge.user')
-    case 'nobody': return t('badge.nobody')
+    case 'reviewer': {
+      const risk = t(`risk.${row.risk}`)
+      if (row.outcome === 'stopped') return t('hover.stopped')
+      if (row.outcome === 'allowed') return t('hover.allowed', { risk })
+      return row.approval === 'forbidden' ? t('hover.forbidden') : t('hover.rejected', { risk })
+    }
+    case 'safe-call': return t('hover.safe')
+    case 'user':
+      if (row.outcome === 'allowed') return t('hover.userAllowed')
+      if (row.outcome === 'rejected') return t('hover.userRejected')
+      return t('hover.failed')
+    case 'nobody': return t('hover.failed')
     /* v8 ignore next -- unreachable: the switch covers the closed union. */
-    default: return assertNever(row, 'Auto review decider')
+    default: return assertNever(row, 'Auto mode decider')
   }
 }
 
@@ -50,23 +59,24 @@ export function reviewFailed(row: ReviewedCall): boolean {
 }
 
 /**
- * The word the Tool row shows beside the shield. Only a call that did not run
- * has one: rejected by the reviewer or the user, stopped because a sibling
- * call was rejected, or not reviewed with nobody to ask.
+ * The word the Tool row shows beside the shield: rejected by the reviewer or
+ * the user, stopped because a sibling call was rejected, or failed when the
+ * review could not run and nobody could be asked.
  * @param row - the call's derived facts.
- * @param t - Auto review translator.
+ * @param t - Auto mode translator.
  * @returns the word, or undefined when the row shows the shield alone.
  */
 export function markText(row: ReviewedCall, t: Translate): string | undefined {
   if (row.outcome === 'rejected') return t('value.outcome.rejected')
   if (row.outcome === 'stopped') return t('value.outcome.stopped')
-  return row.decider === 'nobody' ? t('badge.failed') : undefined
+  return row.decider === 'nobody' ? t('mark.failed') : undefined
 }
 
 /**
- * Palette of the Tool-row mark: the error tint for a rejected call and a
+ * Palette of the Tool-row capsule: the error tint for a rejected call and a
  * review that failed with nobody to ask, the warning tint for a stopped call
- * and a high-risk call that ran, and the neutral fill otherwise.
+ * and a high-risk call that ran, and the neutral fill otherwise. A safe call
+ * and a failed review with the neutral tone have no capsule.
  * @param row - the call's derived facts.
  * @returns the palette of its capsule.
  */
@@ -77,27 +87,46 @@ export function markTone(row: ReviewedCall): TagTone {
 }
 
 function Shield({ row }: { row: ReviewedCall }): ReactNode {
+  if (row.decider === 'safe-call') return <PermissionIconReadOnlyRegular size={12} className={css.icon} />
   return reviewFailed(row)
     ? <PermissionIconAutoReviewOffRegular size={12} className={css.icon} />
     : <PermissionIconAutoReviewRegular size={12} className={css.icon} />
 }
 
 /**
- * Render one call's compact mark for the Tool row. The full badge text is the
- * mark's hover text and, after any visible word, its spoken name.
+ * Whether the mark shows its shield on a capsule: every reviewed call does,
+ * and a safe call or failed review does only when it is tinted.
+ * @param row - the call's derived facts.
+ * @returns true when the shield sits on a capsule.
+ */
+export function hasCapsule(row: ReviewedCall): boolean {
+  return row.decider === 'reviewer' || markTone(row) !== 'neutral'
+}
+
+function Capsule({ row, t }: { row: ReviewedCall; t: Translate }): ReactNode {
+  const text = markText(row, t)
+  return (
+    <Tag tone={markTone(row)} className={text === undefined ? css.shieldOnly : css.tag}>
+      <Shield row={row} />
+      {/* The spoken name already contains this word. */}
+      {text !== undefined && <span data-auto-review-text="" aria-hidden="true">{text}</span>}
+    </Tag>
+  )
+}
+
+/**
+ * Render one call's compact mark for the Tool row. The hover text is also the
+ * mark's spoken name.
  * @param props - the row and translator.
- * @returns the shield on a capsule, with a word when the call did not run.
+ * @returns the shield, on a capsule when tinted or reviewed, with a word when the call did not run.
  */
 export function ReviewMark({ row, t }: { row: ReviewedCall; t: Translate }): ReactNode {
-  const text = markText(row, t)
-  const label = t('badge.label', { text: badgeText(row, t) })
+  const label = hoverText(row, t)
+  // TODO: clicking the mark opens a detail view of the call's review.
   return (
     <Tooltip label={label} side="top" delayMs={200} portal>
       <span className={css.mark} data-auto-review-badge={row.decider} data-outcome={row.outcome}>
-        <Tag tone={markTone(row)} className={text === undefined ? css.shieldOnly : css.tag}>
-          <Shield row={row} />
-          {text !== undefined && <span data-auto-review-text="">{text}</span>}
-        </Tag>
+        {hasCapsule(row) ? <Capsule row={row} t={t} /> : <span className={css.bare}><Shield row={row} /></span>}
         <span className={css.visuallyHidden} data-auto-review-label="">{label}</span>
       </span>
     </Tooltip>
@@ -108,7 +137,7 @@ export function ReviewMark({ row, t }: { row: ReviewedCall; t: Translate }): Rea
 export type ReviewBadgeProps = Pick<PropsRuntime<'tool.call.annotation'>, 'callId' | 'useProjection'> & PropsLocale<typeof NS>
 
 /**
- * Render the Auto review mark of a Tool call, or nothing when Auto review has no fact for it.
+ * Render the Auto mode mark of a Tool call, or nothing when Auto mode has no fact for it.
  * @param props - call identity, the Session projection hook, and copy.
  * @returns the mark or null.
  */

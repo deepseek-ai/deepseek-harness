@@ -17,7 +17,7 @@ describe('model-facing results', () => {
   ] as const)('names userApproval %s', (approval: AutoReviewUserApproval, phrase) => {
     expect(deniedDecision(denied(2, { userApproval: approval, rationale: 'Deletes data.' }), false)).toEqual({
       kind: 'deny',
-      reason: `Auto review rejected call 2 of your response, so it was not executed. Risk: medium. User approval: ${phrase}. Reason: Deletes data.`,
+      reason: `The auto-permission reviewer rejected call 2 of your response, so it was not executed. Risk: medium. User approval: ${phrase}. Reason: Deletes data.`,
       info: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: 'Deletes data.' },
     })
   })
@@ -34,7 +34,7 @@ describe('model-facing results', () => {
   it('lists one, two, and three denied siblings', () => {
     expect(stoppedDecision(1, [denied(2, { rationale: 'r2' })])).toEqual({
       kind: 'deny',
-      reason: 'Auto review allowed call 1 of your response, but it was not executed because Auto review rejected call 2 in the same response. '
+      reason: 'The auto-permission reviewer allowed call 1 of your response, but it was not executed because it rejected call 2 in the same response. '
         + 'Make this call again on its own if it is still needed.',
       info: { name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED', reason: 'Call 2: r2' },
     })
@@ -49,13 +49,13 @@ describe('model-facing results', () => {
     const failure = { code: 'SERVER', message: 'the review request to test/review failed (SERVER: down)' }
     expect(userRejectedDecision(3, failure)).toEqual({
       kind: 'deny',
-      reason: 'The user rejected call 3 of your response after Auto review couldn\'t review it (the review request to test/review failed (SERVER: down)); it was not executed.',
+      reason: 'The user rejected call 3 of your response after the auto-permission reviewer couldn\'t review it (the review request to test/review failed (SERVER: down)); it was not executed.',
       info: { name: 'AutoReviewUserRejectedError', code: 'AUTO_REVIEW_USER_REJECTED', reason: failure.message },
     })
     expect(failedDecision(1, failure)).toEqual({
       kind: 'deny',
-      reason: 'Auto review couldn\'t review call 1 of your response, so it was not executed: the review request to test/review failed (SERVER: down). '
-        + 'You cannot fix Auto review. If this keeps happening, wrap up your work and stop.',
+      reason: 'The auto-permission reviewer couldn\'t review call 1 of your response, so it was not executed: the review request to test/review failed (SERVER: down). '
+        + 'You cannot fix the reviewer. If this keeps happening, wrap up your work and stop.',
       info: { name: 'AutoReviewFailedError', code: 'AUTO_REVIEW_FAILED', reason: failure.message },
     })
   })
@@ -66,10 +66,10 @@ describe('failure prompt', () => {
     const one = failurePrompt(1, 'CAUSE')
     const many = failurePrompt(3, 'CAUSE')
     expect(Object.keys(one)).toEqual(['en', 'zh', 'ja', 'es', 'fr', 'de', 'ru', 'pt'])
-    expect(one.en).toBe('Auto review couldn\'t run for this tool call: CAUSE. Allow runs it without review. '
-      + 'To fix this, choose another review model in Plugins → Auto review, or switch to another permission mode.')
-    expect(many.en).toBe('Auto review couldn\'t run for these 3 tool calls: CAUSE. Allow runs them without review. '
-      + 'To fix this, choose another review model in Plugins → Auto review, or switch to another permission mode.')
+    expect(one.en).toBe('Auto authorization couldn\'t run for this tool call: CAUSE. Allow runs it without review. '
+      + 'To fix this, choose another review model in Plugins → Auto mode, or switch to another permission mode.')
+    expect(many.en).toBe('Auto authorization couldn\'t run for these 3 tool calls: CAUSE. Allow runs them without review. '
+      + 'To fix this, choose another review model in Plugins → Auto mode, or switch to another permission mode.')
     for (const [locale, text] of Object.entries(one)) {
       expect(text, locale).toContain('CAUSE')
       expect(many[locale as keyof typeof many], locale).toContain('3')

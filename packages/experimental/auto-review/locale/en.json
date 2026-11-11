@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Auto authorization review",
-    "description": "Adds an Auto review access mode: before the tool calls of each response run, a model checks them against what you asked for. Allowed calls run at once; if any call is denied, none of them runs.",
+    "title": "Auto mode",
+    "description": "Adds the Auto access mode: before the tool calls of each response run, a model checks them against what you asked for. Allowed calls run at once; if any call is denied, none of them runs.",
     "detail": "docs/DETAIL.md"
   }
 }

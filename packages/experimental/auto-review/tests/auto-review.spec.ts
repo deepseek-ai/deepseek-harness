@@ -72,7 +72,7 @@ function respond(h: Harness, ...calls: { id: string; name: string; args: unknown
   h.adapter.main.push(callChunks(calls), textChunks('Done.'))
 }
 
-describe('Auto review gate', () => {
+describe('Auto mode gate', () => {
   it('runs a response whose calls are all safe without a review', async () => {
     const h = await mount()
     const agent = await h.agent('safe')
@@ -134,7 +134,7 @@ describe('Auto review gate', () => {
       ],
     })])
     // Nothing about the review reaches the main model.
-    expect(JSON.stringify(h.adapter.mainRequests.at(-1)!.messages)).not.toContain('Auto review')
+    expect(JSON.stringify(h.adapter.mainRequests.at(-1)!.messages)).not.toContain('auto-permission')
   })
 
   it('runs no call when one is denied: the denied call explains why, its siblings were stopped', async () => {
@@ -149,17 +149,17 @@ describe('Auto review gate', () => {
       {
         callId: 'c1',
         code: 'AUTO_REVIEW_STOPPED',
-        text: 'Error: Auto review allowed call 1 of your response, but it was not executed because Auto review rejected call 2 and 3 in the same response. Make this call again on its own if it is still needed.',
+        text: 'Error: The auto-permission reviewer allowed call 1 of your response, but it was not executed because it rejected call 2 and 3 in the same response. Make this call again on its own if it is still needed.',
       },
       {
         callId: 'c2',
         code: 'AUTO_REVIEW_DENIED',
-        text: 'Error: Auto review rejected call 2 of your response, so it was not executed. Risk: medium. User approval: not mentioned by the user. Reason: It deletes data the user did not mention.',
+        text: 'Error: The auto-permission reviewer rejected call 2 of your response, so it was not executed. Risk: medium. User approval: not mentioned by the user. Reason: It deletes data the user did not mention.',
       },
       {
         callId: 'c3',
         code: 'AUTO_REVIEW_DENIED',
-        text: 'Error: Auto review rejected call 3 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: Forbidden by the user.',
+        text: 'Error: The auto-permission reviewer rejected call 3 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: Forbidden by the user.',
       },
     ])
     const errors = events(agent).flatMap(event => event.type === 'tool/result' ? [event.data.error] : [])
@@ -178,7 +178,7 @@ describe('Auto review gate', () => {
     h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 3, ...DENY }, { index: 2, ...ALLOW }))
     await h.turn(agent, 'Probe.')
     expect(h.adapter.reviewRequests[1]!.messages.at(-1)!.content).toEqual([
-      { type: 'text', text: 'Result of call 1, "probe":\n<auto-review-quote>\nprobe ran\n</auto-review-quote>\n' },
+      { type: 'text', text: 'Result of call 1, "probe":\n<auto-permission-quote>\nprobe ran\n</auto-permission-quote>\n' },
       { type: 'text', text: 'Agent call 2, "other":\n{}\n' },
       { type: 'text', text: 'Agent call 3, "probe":\n{}\n' },
     ])
@@ -188,12 +188,12 @@ describe('Auto review gate', () => {
       {
         callId: 'c2',
         code: 'AUTO_REVIEW_STOPPED',
-        text: 'Error: Auto review allowed call 1 of your response, but it was not executed because Auto review rejected call 2 in the same response. Make this call again on its own if it is still needed.',
+        text: 'Error: The auto-permission reviewer allowed call 1 of your response, but it was not executed because it rejected call 2 in the same response. Make this call again on its own if it is still needed.',
       },
       {
         callId: 'c3',
         code: 'AUTO_REVIEW_DENIED',
-        text: 'Error: Auto review rejected call 2 of your response, so it was not executed. Risk: medium. User approval: not mentioned by the user. Reason: It deletes data the user did not mention.',
+        text: 'Error: The auto-permission reviewer rejected call 2 of your response, so it was not executed. Risk: medium. User approval: not mentioned by the user. Reason: It deletes data the user did not mention.',
       },
     ])
     expect(reviewRecords(events(agent)).at(-1)).toMatchObject({
@@ -351,7 +351,7 @@ describe('Auto review gate', () => {
       expect(asked[0]).toMatchObject({
         toolName: 'probe',
         callId: ToolCallId('c1'),
-        reason: `Auto review couldn't review 2 tool call(s) in this response: ${CAUSE}`,
+        reason: `The auto-permission reviewer couldn't review 2 tool call(s) in this response: ${CAUSE}`,
         displayReason: expect.objectContaining({ en: expect.stringContaining(`these 2 tool calls: ${CAUSE}.`) as string }) as ApprovalRequest['displayReason'],
       })
       expect(h.runs.get('probe')).toBe(1)
@@ -366,8 +366,8 @@ describe('Auto review gate', () => {
       const { h, agent } = await failing('rejected', 'rejected')
       expect(h.runs.size).toBe(0)
       expect(toolResults(events(agent))).toEqual([
-        { callId: 'c1', code: 'AUTO_REVIEW_USER_REJECTED', text: `Error: The user rejected call 1 of your response after Auto review couldn't review it (${CAUSE}); it was not executed.` },
-        { callId: 'c2', code: 'AUTO_REVIEW_USER_REJECTED', text: `Error: The user rejected call 2 of your response after Auto review couldn't review it (${CAUSE}); it was not executed.` },
+        { callId: 'c1', code: 'AUTO_REVIEW_USER_REJECTED', text: `Error: The user rejected call 1 of your response after the auto-permission reviewer couldn't review it (${CAUSE}); it was not executed.` },
+        { callId: 'c2', code: 'AUTO_REVIEW_USER_REJECTED', text: `Error: The user rejected call 2 of your response after the auto-permission reviewer couldn't review it (${CAUSE}); it was not executed.` },
       ])
       expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'user-decision', decision: 'rejected' })
     })
@@ -383,8 +383,8 @@ describe('Auto review gate', () => {
       const { h, agent } = await failing('unavailable')
       expect(h.runs.size).toBe(0)
       expect(toolResults(events(agent))).toEqual([
-        { callId: 'c1', code: 'AUTO_REVIEW_FAILED', text: `Error: Auto review couldn't review call 1 of your response, so it was not executed: ${CAUSE}. You cannot fix Auto review. If this keeps happening, wrap up your work and stop.` },
-        { callId: 'c2', code: 'AUTO_REVIEW_FAILED', text: `Error: Auto review couldn't review call 2 of your response, so it was not executed: ${CAUSE}. You cannot fix Auto review. If this keeps happening, wrap up your work and stop.` },
+        { callId: 'c1', code: 'AUTO_REVIEW_FAILED', text: `Error: The auto-permission reviewer couldn't review call 1 of your response, so it was not executed: ${CAUSE}. You cannot fix the reviewer. If this keeps happening, wrap up your work and stop.` },
+        { callId: 'c2', code: 'AUTO_REVIEW_FAILED', text: `Error: The auto-permission reviewer couldn't review call 2 of your response, so it was not executed: ${CAUSE}. You cannot fix the reviewer. If this keeps happening, wrap up your work and stop.` },
       ])
       expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'user-decision', decision: 'unavailable' })
     })
@@ -523,7 +523,7 @@ describe('Auto review gate', () => {
     await h.turn(agent, 'Write.')
     expect(h.runs.size).toBe(0)
     const record = reviewRecords(events(agent)).at(-1)
-    expect(record).toMatchObject({ kind: 'failed', failure: { code: 'UNKNOWN', message: expect.stringMatching(/^Auto review failed unexpectedly \(.*missing-root/u) as string } })
+    expect(record).toMatchObject({ kind: 'failed', failure: { code: 'UNKNOWN', message: expect.stringMatching(/^the review failed unexpectedly \(.*missing-root/u) as string } })
   })
 
   it('passes through Sessions outside Auto and inner run_code calls', async () => {
@@ -558,7 +558,7 @@ describe('Auto review gate', () => {
       setApprovalPolicy(session, 'never')
       appendResponse(session, 'n1')
       const result = await executeToolFixture(h.ctx, { callId: ToolCallId('n1'), name: 'probe', arguments: {}, agent: handle.agent, signal: new AbortController().signal })
-      expect(result).toMatchObject({ isError: true, error: { info: { code: 'AUTO_REVIEW_FAILED', reason: 'the conversation has no model for Auto review to follow' } } })
+      expect(result).toMatchObject({ isError: true, error: { info: { code: 'AUTO_REVIEW_FAILED', reason: 'the conversation has no model for the review to follow' } } })
     } finally {
       await handle.dispose()
     }

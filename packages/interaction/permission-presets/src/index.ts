@@ -1,7 +1,16 @@
 /**
- * Records preset intent even when two presets share settings. Write changed sandbox and approval values
- * through their own setters. Session-only presets cannot become defaults.
- * @see [Write path](../README.md#write-path)
+ * User-facing permission presets over the independent sandbox-mode and
+ * approval-policy knobs. A switch records the selected preset, then writes
+ * changed knobs through their canonical setters. Execution, prompt narration,
+ * and replay keep reading their knob folds. The preset event preserves user
+ * intent when two presets share a bundle. The Auto mode integration may
+ * publish one fixed, current-session-only preset with a synchronous admission
+ * check; settings defaults remain limited to the configured table. The read
+ * side exposes a process catalog plus the current-value-only `permissions`
+ * Session projection; the write side ships as the `/permission` command and
+ * the `set` Remote, whose Session resource the session controller's resolver
+ * names from `request.sessionId`.
+ *
  * @module dsh-permission-presets
  */
 import type {} from '@deepseek-ai/dsh-settings'
@@ -153,7 +162,7 @@ export interface Config {
    * The preset table: name → knob bundle. Defaults to `workspace-write`
    * (workspace-write + ask) and `danger-full-access` (danger-full-access +
    * never). The names `custom` and `auto` are reserved for derived state and
-   * the Auto review integration respectively.
+   * the Auto mode integration respectively.
    */
   presets: Record<string, PresetSpec>
   /**
@@ -271,7 +280,7 @@ export class PermissionPresetService extends TypertRemoteService {
         if (agent === undefined || this.autoAdmit !== undefined) return undefined
         if (this.permissionState(agent.session).preset !== AUTO_PRESET) return undefined
         return {
-          reason: 'Auto review is not available, so this call was not executed.',
+          reason: 'Auto mode is not available, so this call was not executed.',
           info: { name: 'AutoPresetUnavailableError', code: AUTO_PRESET_UNAVAILABLE },
         }
       }), 'permissionPresets Auto guard')

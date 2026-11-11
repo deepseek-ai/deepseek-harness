@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { AutoReviewView } from '../src/types.ts'
 import { en, zh } from '../src/client/locales.ts'
-import { ReviewBadge, badgeText, markText, markTone, reviewFailed, type ReviewBadgeProps } from '../src/client/ReviewBadge.tsx'
+import { ReviewBadge, hoverText, markText, markTone, reviewFailed, type ReviewBadgeProps } from '../src/client/ReviewBadge.tsx'
 import { reviewedCalls } from '../src/client/review-model.ts'
 import { VIEW } from './review-fixtures.client.ts'
 
@@ -21,21 +21,23 @@ function projection(view: AutoReviewView | undefined) {
 afterEach(cleanup)
 
 describe('Tool-card badge', () => {
-  it('names risk and user approval for reviewer decisions and the decider otherwise', () => {
+  it('names the outcome with the reviewer\'s risk, or who decided when the reviewer did not', () => {
     const rows = reviewedCalls(VIEW)
-    expect(rows.map(row => badgeText(row, t))).toEqual([
-      'High risk · Forbidden',
-      'Low risk · Requested',
-      'Medium risk · Not mentioned',
-      'Safe call · Not reviewed',
-      'You · Not reviewed',
-      'You · Not reviewed',
-      'You · Not reviewed',
-      'Not reviewed',
-      'Waiting for you · Not reviewed',
-      'Not reviewed',
+    expect(rows.map(row => hoverText(row, t))).toEqual([
+      'Rejected: forbidden by user',
+      'Stopped: another call was rejected',
+      'Allowed: medium risk',
+      'Allowed: safe action',
+      'Allowed by user',
+      'Rejected by user',
+      'Auto authorization failed',
+      'Auto authorization failed',
+      'Auto authorization failed',
+      'Auto authorization failed',
     ])
-    expect(badgeText(rows[0]!, makeTranslate(zh) as typeof t)).toBe('高风险 · 已禁止')
+    const rejectedHigh = { ...rows[0]!, approval: 'direct' } as typeof rows[number]
+    expect(hoverText(rejectedHigh, t)).toBe('Rejected: high risk')
+    expect(hoverText(rows[0]!, makeTranslate(zh) as typeof t)).toBe('已拒绝：用户已禁止')
   })
 
   it('shows a word on the Tool row only for a call that was rejected, stopped, or not reviewed with nobody to ask', () => {
@@ -43,7 +45,7 @@ describe('Tool-card badge', () => {
     // Rejected, stopped, medium risk, safe call, allowed by the user, rejected by the user,
     // cancelled, nobody to ask, waiting, unattended.
     expect(rows.map(row => markText(row, t))).toEqual([
-      'Rejected', 'Stopped', undefined, undefined, undefined, 'Rejected', undefined, 'Review failed', undefined, 'Review failed',
+      'Rejected', 'Stopped', undefined, undefined, undefined, 'Rejected', undefined, 'Failed', undefined, 'Failed',
     ])
     expect(rows.map(markTone)).toEqual([
       'danger', 'warning', 'neutral', 'neutral', 'neutral', 'danger', 'neutral', 'danger', 'neutral', 'danger',
@@ -61,26 +63,34 @@ describe('Tool-card badge', () => {
       tone: mark.querySelector('[data-tone]')?.getAttribute('data-tone'),
       slashed: mark.querySelector('clipPath') !== null,
       word: mark.querySelector('[data-auto-review-text]')?.textContent,
-      spoken: mark.textContent,
+      spoken: [...mark.querySelectorAll('[aria-hidden="true"]')].reduce(
+        (text, hidden) => text.replace(hidden.textContent ?? '', ''), mark.textContent ?? ''),
     }
     view.unmount()
     return facts
   }
 
-  it('renders the shield alone on a capsule for a call that ran', () => {
-    expect(markOf('c3')).toEqual({ tone: 'neutral', slashed: false, word: undefined, spoken: 'Auto review: Medium risk · Not mentioned' })
-    expect(markOf('c4')).toEqual({ tone: 'neutral', slashed: false, word: undefined, spoken: 'Auto review: Safe call · Not reviewed' })
-    expect(markOf('c5')).toEqual({ tone: 'neutral', slashed: true, word: undefined, spoken: 'Auto review: You · Not reviewed' })
+  it('renders the shield alone, on a capsule only when reviewed, for a call that ran', () => {
+    expect(markOf('c3')).toEqual({ tone: 'neutral', slashed: false, word: undefined, spoken: 'Allowed: medium risk' })
+    expect(markOf('c5')).toEqual({ tone: undefined, slashed: true, word: undefined, spoken: 'Allowed by user' })
+  })
+
+  it('renders the read-only check shield without a capsule for a safe call', () => {
+    const view = render(<ReviewBadge useProjection={projection(VIEW)} t={t} callId="c4" />)
+    const mark = view.container.querySelector<HTMLElement>('[data-auto-review-badge="safe-call"]')!
+    expect(mark.querySelector('[data-tone]')).toBeNull()
+    expect(mark.querySelector('svg')!.innerHTML).toContain('M5.08545 8.13775')
+    expect(mark.textContent).toBe('Allowed: safe action')
   })
 
   it('names the outcome of a call that did not run and slashes the shield of a failed review', () => {
-    expect(markOf('c1')).toEqual({ tone: 'danger', slashed: false, word: 'Rejected', spoken: 'RejectedAuto review: High risk · Forbidden' })
-    expect(markOf('c2')).toEqual({ tone: 'warning', slashed: false, word: 'Stopped', spoken: 'StoppedAuto review: Low risk · Requested' })
-    expect(markOf('c6')).toEqual({ tone: 'danger', slashed: true, word: 'Rejected', spoken: 'RejectedAuto review: You · Not reviewed' })
-    expect(markOf('c8')).toEqual({ tone: 'danger', slashed: true, word: 'Review failed', spoken: 'Review failedAuto review: Not reviewed' })
+    expect(markOf('c1')).toEqual({ tone: 'danger', slashed: false, word: 'Rejected', spoken: 'Rejected: forbidden by user' })
+    expect(markOf('c2')).toEqual({ tone: 'warning', slashed: false, word: 'Stopped', spoken: 'Stopped: another call was rejected' })
+    expect(markOf('c6')).toEqual({ tone: 'danger', slashed: true, word: 'Rejected', spoken: 'Rejected by user' })
+    expect(markOf('c8')).toEqual({ tone: 'danger', slashed: true, word: 'Failed', spoken: 'Auto authorization failed' })
   })
 
-  it('renders nothing for a call Auto review has no fact for', () => {
+  it('renders nothing for a call Auto mode has no fact for', () => {
     const view = render(<ReviewBadge useProjection={projection(VIEW)} t={t} callId="other" />)
     expect(view.container.textContent).toBe('')
   })
@@ -93,7 +103,7 @@ describe('Tool-card badge', () => {
     try {
       fireEvent.pointerEnter(mark)
       act(() => { vi.advanceTimersByTime(200) })
-      expect(view.getByRole('tooltip').textContent).toBe('Auto review: Safe call · Not reviewed')
+      expect(view.getByRole('tooltip').textContent).toBe('Allowed: safe action')
     } finally { vi.useRealTimers() }
   })
 })

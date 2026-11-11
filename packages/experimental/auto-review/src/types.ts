@@ -1,4 +1,4 @@
-/** Auto review records and the client-visible projection shared by the Host plugin and the Web client. */
+/** Auto mode records and the client-visible projection shared by the Host plugin and the Web client. */
 import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm/brand'
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { SessionProjectionSummaryExcluded } from '@deepseek-ai/dsh-session-projection/types'
@@ -49,7 +49,7 @@ export interface AutoReviewFailure {
 export type AutoReviewUserDecision = 'allowed' | 'rejected' | 'cancelled' | 'unavailable'
 
 /**
- * One durable Auto review fact about a model response, keyed by its assistant
+ * One durable Auto mode fact about a model response, keyed by its assistant
  * message id. `reviewed` carries a valid verdict, `exempt` marks a response
  * whose calls were all safe, `failed` a technical failure, and `user-decision`
  * the user's answer to the failure prompt that followed a `failed` record.
@@ -92,21 +92,21 @@ export interface AutoReviewResponseView {
   readonly userDecision?: AutoReviewUserDecision | undefined
 }
 
-/** Client view of every Auto review fact in the open Session. */
+/** Client view of every Auto mode fact in the open Session. */
 export interface AutoReviewView {
   readonly responses: readonly AutoReviewResponseView[]
 }
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
-    /** One Auto review fact about a model response; never model-visible. */
+    /** One Auto mode fact about a model response; never model-visible. */
     'plugin:auto-review/review': AutoReviewRecord
   }
 }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
-    /** Auto review facts of the open Session, for tool-card badges. */
+    /** Auto mode facts of the open Session, for tool-card badges. */
     autoReview: SessionProjectionSummaryExcluded<AutoReviewView>
   }
 }

@@ -19,7 +19,7 @@ export async function captureAutoReviewState(page: Page, name: string): Promise<
   await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true })
 }
 
-/** What one Tool row shows for Auto review. */
+/** What one Tool row shows for Auto mode. */
 export interface ReviewMark {
   /** Hover text, also spoken after any visible word. */
   label: string | null
@@ -32,7 +32,7 @@ export interface ReviewMark {
 }
 
 /**
- * Read the Auto review mark of one Tool row.
+ * Read the Auto mode mark of one Tool row.
  * @param card - the Tool row.
  * @param decider - who decided the call, as the mark records it.
  * @returns the mark's hover text, visible word, capsule palette, and icon.

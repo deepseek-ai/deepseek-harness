@@ -1,4 +1,4 @@
-/** Model-facing tool results for calls Auto review did not let run. */
+/** Model-facing tool results for calls Auto mode did not let run. */
 import type { PreToolDecision } from '@deepseek-ai/dsh-tools'
 import type { AutoReviewCallVerdict, AutoReviewFailure, AutoReviewUserApproval } from './types.ts'
 
@@ -6,7 +6,7 @@ import type { AutoReviewCallVerdict, AutoReviewFailure, AutoReviewUserApproval }
 export const STREAK_NOTE_AT = 3
 
 /** Appended to the third rejected response in a row, so a blocked agent neither loops nor drifts. */
-export const STREAK_NOTE = 'Auto review has now rejected 3 of your responses in a row. Do not change your goal because of these rejections. '
+export const STREAK_NOTE = 'The auto-permission reviewer has now rejected 3 of your responses in a row. Do not change your goal because of these rejections. '
   + 'Instead, ask the user directly whether to go ahead, stop and report what you were trying to do and why it was rejected, '
   + 'or find a safer way to do the same task.'
 
@@ -41,7 +41,7 @@ export interface DeniedCall {
 export function deniedDecision(denied: DeniedCall, note: boolean): PreToolDecision {
   const { position, verdict } = denied
   const reason = verdict.rationale ?? ''
-  const text = `Auto review rejected call ${position} of your response, so it was not executed. `
+  const text = `The auto-permission reviewer rejected call ${position} of your response, so it was not executed. `
     + `Risk: ${verdict.risk}. User approval: ${approvalPhrase(verdict.userApproval)}. Reason: ${reason}`
   return {
     kind: 'deny',
@@ -60,7 +60,7 @@ export function stoppedDecision(position: number, denied: readonly DeniedCall[])
   const indices = denied.map(call => call.position)
   return {
     kind: 'deny',
-    reason: `Auto review allowed call ${position} of your response, but it was not executed because Auto review rejected `
+    reason: `The auto-permission reviewer allowed call ${position} of your response, but it was not executed because it rejected `
       + `call ${listIndices(indices)} in the same response. Make this call again on its own if it is still needed.`,
     info: {
       name: 'AutoReviewStoppedError',
@@ -71,30 +71,30 @@ export function stoppedDecision(position: number, denied: readonly DeniedCall[])
 }
 
 /**
- * The result of a call the user rejected after Auto review couldn't run.
+ * The result of a call the user rejected after the auto-permission review couldn't run.
  * @param index - the call's 1-based position in its response.
- * @param failure - why Auto review couldn't run.
+ * @param failure - why the auto-permission review couldn't run.
  * @returns a final denial.
  */
 export function userRejectedDecision(index: number, failure: AutoReviewFailure): PreToolDecision {
   return {
     kind: 'deny',
-    reason: `The user rejected call ${index} of your response after Auto review couldn't review it (${failure.message}); it was not executed.`,
+    reason: `The user rejected call ${index} of your response after the auto-permission reviewer couldn't review it (${failure.message}); it was not executed.`,
     info: { name: 'AutoReviewUserRejectedError', code: 'AUTO_REVIEW_USER_REJECTED', reason: failure.message },
   }
 }
 
 /**
- * The result of a call Auto review couldn't review while nobody could be asked.
+ * The result of a call the auto-permission reviewer couldn't review while nobody could be asked.
  * @param index - the call's 1-based position in its response.
- * @param failure - why Auto review couldn't run.
+ * @param failure - why the auto-permission review couldn't run.
  * @returns a final denial.
  */
 export function failedDecision(index: number, failure: AutoReviewFailure): PreToolDecision {
   return {
     kind: 'deny',
-    reason: `Auto review couldn't review call ${index} of your response, so it was not executed: ${failure.message}. `
-      + 'You cannot fix Auto review. If this keeps happening, wrap up your work and stop.',
+    reason: `The auto-permission reviewer couldn't review call ${index} of your response, so it was not executed: ${failure.message}. `
+      + 'You cannot fix the reviewer. If this keeps happening, wrap up your work and stop.',
     info: { name: 'AutoReviewFailedError', code: 'AUTO_REVIEW_FAILED', reason: failure.message },
   }
 }

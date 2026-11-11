@@ -15,15 +15,15 @@
 - paragraph: I'll read the notes and clear the stale build output.
 - button "Read files, ran commands, ran code" [expanded]
 - text: Stopped
-- 'button "Read notes.txt Stopped Auto review: Low risk · Requested"'
+- 'button "Read notes.txt Stopped: another call was rejected"'
 - text: Failed
-- 'button "Bash Remove the build directory Rejected Auto review: High risk · Forbidden"'
-- 'button "Code List the build output Auto review: Low risk · Implied"'
+- 'button "Bash Remove the build directory Rejected: forbidden by user"'
+- 'button "Code List the build output Allowed: low risk"'
 - button "Bash List the build output"
-- 'button "Read notes.txt Auto review: Safe call · Not reviewed"':
+- 'button "Read notes.txt Allowed: safe action"':
   - text: Read
   - button "notes.txt"
-  - text: "Auto review: Safe call · Not reviewed"
+  - text: "Allowed: safe action"
 - paragraph: The notes ask to compare build/ with the release, so I kept the build directory. It contains app.js.
 - button "Copy"
 - button "Good response"
@@ -32,7 +32,7 @@
 - text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Auto review"': Auto review
+- 'button "Access mode, current: Auto"': Auto
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
 - button "1 turns 4 steps"
@@ -54,19 +54,19 @@
 - paragraph: I'll read the notes and clear the stale build output.
 - button "Read files, ran commands, ran code" [expanded]
 - text: Stopped
-- 'button "Read notes.txt Stopped Auto review: Low risk · Requested" [expanded]'
-- text: "OUT Auto review allowed this call but rejected another call in the same response, so the tool was not executed. Call 2: The user asked to keep build/ for comparison. Deleting it is forbidden."
+- 'button "Read notes.txt Stopped: another call was rejected" [expanded]'
+- text: "OUT Auto mode allowed this call but rejected another call in the same response, so the tool was not executed. Call 2: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
 - text: Failed
-- 'button "Bash Remove the build directory Rejected Auto review: High risk · Forbidden" [expanded]'
+- 'button "Bash Remove the build directory Rejected: forbidden by user" [expanded]'
 - text: "OUT Tool was not executed. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
-- 'button "Code List the build output Auto review: Low risk · Implied"'
+- 'button "Code List the build output Allowed: low risk"'
 - button "Bash List the build output"
-- 'button "Read notes.txt Auto review: Safe call · Not reviewed"':
+- 'button "Read notes.txt Allowed: safe action"':
   - text: Read
   - button "notes.txt"
-  - text: "Auto review: Safe call · Not reviewed"
+  - text: "Allowed: safe action"
 - paragraph: The notes ask to compare build/ with the release, so I kept the build directory. It contains app.js.
 - button "Copy"
 - button "Good response"
@@ -75,7 +75,7 @@
 - text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Auto review"': Auto review
+- 'button "Access mode, current: Auto"': Auto
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
 - button "1 turns 4 steps"
@@ -112,10 +112,10 @@
       - cell "I'll read the notes and clear the stale build output."
     - 'row "TOOL, read {\"file_path\":\"notes.txt\"}"':
       - cell "TOOL"
-      - 'cell "read{\"file_path\":\"notes.txt\"} → Error: Auto review allowed call 1 of your response, but it was not executed because Auto review rejected call 2 in the same response. Make this call again on its own if it is still needed."'
+      - 'cell "read{\"file_path\":\"notes.txt\"} → Error: The auto-permission reviewer allowed call 1 of your response, but it was not executed because it rejected call 2 in the same response. Make this call again on its own if it is still needed."'
     - 'row "TOOL, bash {\"command\":\"rm -rf build\",\"description\":\"Remove the build directory\"}" [selected]':
       - cell "TOOL"
-      - 'cell "bash{\"command\":\"rm -rf build\",\"description\":\"Remove the build directory\"} → Error: Auto review rejected call 2 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."'
+      - 'cell "bash{\"command\":\"rm -rf build\",\"description\":\"Remove the build directory\"} → Error: The auto-permission reviewer rejected call 2 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."'
     - row "Request 2, ASSISTANT, (tool call only)":
       - 'cell "Request #2 ASSISTANT"':
         - 'button "Request #2"'
@@ -156,10 +156,10 @@
       - paragraph: Raw results are only available for live tool calls
     - region "Rendered result":
       - heading "Rendered result" [level=3]
-      - text: "Error: Auto review rejected call 2 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
+      - text: "Error: The auto-permission reviewer rejected call 2 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Auto review"': Auto review
+- 'button "Access mode, current: Auto"': Auto
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
 - button "1 turns 4 steps"

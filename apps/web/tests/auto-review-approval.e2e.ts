@@ -1,4 +1,4 @@
-// Web e2e scenario: a cold recording renders Auto review failures. The user
+// Web e2e scenario: a cold recording renders Auto mode failures. The user
 // allowed one failed review and rejected another, and a later failure under
 // the `never` approval policy failed its call, without replaying a reviewer or
 // model call. The real persistence reader, shipped Web composition, Auto
@@ -26,7 +26,7 @@ const SEED_ID = 'auto-review-approval-web-e2e'
 const BASH_ROWS = '[data-sample="bash"], [data-tool="bash"]'
 const CAUSE = 'the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)'
 
-describe.skipIf(MODE === 'record')('web e2e: cold Auto review failures the user allowed or rejected', () => {
+describe.skipIf(MODE === 'record')('web e2e: cold Auto mode failures the user allowed or rejected', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
@@ -72,19 +72,19 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto review failures the user 
     const [allowed, rejected, sibling, failed] = [calls.nth(0), calls.nth(1), calls.nth(2), calls.nth(3)]
     // Every failed review slashes the shield; only the calls that did not run name their outcome.
     await expect.poll(() => reviewMark(allowed, 'user'))
-      .toEqual({ label: 'Auto review: You · Not reviewed', word: null, tone: 'neutral', slashed: true })
+      .toEqual({ label: 'Allowed by user', word: null, tone: null, slashed: true })
     for (const card of [rejected, sibling]) {
       await expect.poll(() => reviewMark(card, 'user'))
-        .toEqual({ label: 'Auto review: You · Not reviewed', word: 'Rejected', tone: 'danger', slashed: true })
+        .toEqual({ label: 'Rejected by user', word: 'Rejected', tone: 'danger', slashed: true })
     }
     await expect.poll(() => reviewMark(failed, 'nobody'))
-      .toEqual({ label: 'Auto review: Not reviewed', word: 'Review failed', tone: 'danger', slashed: true })
+      .toEqual({ label: 'Auto authorization failed', word: 'Failed', tone: 'danger', slashed: true })
     expect(await allowed.getByText('Rejected', { exact: true }).count()).toBe(0)
     expect(await failed.getByText('Rejected', { exact: true }).count()).toBe(0)
 
     const access = page.locator('button[aria-label^="Access mode"]').first()
     await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 })
-      .toBe('Access mode, current: Auto review')
+      .toBe('Access mode, current: Auto')
     await captureAutoReviewState(page, 'failure-collapsed')
     const collapsed = (await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd))
       .split(SEED_ID).join('{{seededId}}')
@@ -94,9 +94,9 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto review failures the user 
       await row.click()
       await expect.poll(() => row.getAttribute('aria-expanded')).toBe('true')
     }
-    await rejected.getByText(`Auto review couldn't run and you rejected this call, so the tool was not executed. Cause: ${CAUSE}`, { exact: true })
+    await rejected.getByText(`Auto authorization couldn't run and you rejected this call, so the tool was not executed. Cause: ${CAUSE}`, { exact: true })
       .waitFor({ state: 'visible' })
-    await failed.getByText(`Auto review couldn't review this call, so the tool was not executed. Cause: ${CAUSE}`, { exact: true })
+    await failed.getByText(`Auto authorization couldn't check this call, so the tool was not executed. Cause: ${CAUSE}`, { exact: true })
       .waitFor({ state: 'visible' })
     await captureAutoReviewState(page, 'failure-expanded')
     const expanded = (await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd))

@@ -1,4 +1,4 @@
-/** The Auto review bundle page edits the review configuration of a real profile through the Host settings service. */
+/** The Auto mode bundle page edits the review configuration of a real profile through the Host settings service. */
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
@@ -14,7 +14,7 @@ const EXPECTED = fileURLToPath(new URL('./expected/auto-review-settings/settings
 const MODE = webSnapshotMode()
 const PROVIDER = 'review-lab'
 
-describe.skipIf(MODE === 'record')('web e2e: Auto review settings', () => {
+describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
@@ -38,7 +38,7 @@ describe.skipIf(MODE === 'record')('web e2e: Auto review settings', () => {
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-    await page.getByRole('button', { name: 'View Auto authorization review', exact: true }).click()
+    await page.getByRole('button', { name: 'View Auto mode', exact: true }).click()
   }, 120_000)
 
   afterAll(async () => {

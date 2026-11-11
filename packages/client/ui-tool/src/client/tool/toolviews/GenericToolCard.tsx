@@ -70,7 +70,7 @@ export function GenericToolCard({
       // single-file AND carries a card, so the card expands under the path link.
       bodyRaw={singleFile || autoReview !== null ? null : model.bodyRaw}
       output={autoReview?.output ?? model.output}
-      // A call Auto review kept from running keeps its ordinary summary; the reason is the expanded output.
+      // A call Auto mode kept from running keeps its ordinary summary; the reason is the expanded output.
       errorSummary={autoReview === null ? model.errorSummary : null}
       terminal={terminal}
       diff={diff}

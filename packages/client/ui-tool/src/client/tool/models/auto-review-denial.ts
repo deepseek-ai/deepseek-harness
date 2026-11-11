@@ -2,7 +2,7 @@ import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { AutoReviewDenial, ToolRowState } from './tool-call-model.ts'
 
-/** Localized output that replaces ordinary failed-call output for a call Auto review kept from running. */
+/** Localized output that replaces ordinary failed-call output for a call Auto mode kept from running. */
 export interface AutoReviewDenialPresentation {
   output: string
   /** `stopped` for a call the reviewer allowed but did not run; `error` otherwise. */
@@ -60,6 +60,6 @@ export function localizeAutoReviewDenial(
       return { output: t('tool.autoReviewFailedNotExecuted', { cause }), state: 'error' }
     }
     /* v8 ignore next -- unreachable: the switch covers the closed kind union. */
-    default: return assertNever(denial.kind, 'Auto review block kind')
+    default: return assertNever(denial.kind, 'Auto mode block kind')
   }
 }

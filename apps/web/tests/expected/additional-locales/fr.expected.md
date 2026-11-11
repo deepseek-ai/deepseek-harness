@@ -1,5 +1,5 @@
 - listitem:
-  - button "Voir Examen des autorisations automatiques": Examen des autorisations automatiques
-  - text: "Expérimental Ajoute le mode d'accès « Auto review » : avant l'exécution des appels d'outils de chaque réponse, un modèle les vérifie par rapport à ce que vous avez demandé. Les appels autorisés s'exécutent immédiatement ; si un appel est refusé, aucun ne s'exécute."
+  - button "Voir Mode Auto": Mode Auto
+  - text: "Expérimental Ajoute le mode d'accès Auto : avant l'exécution des appels d'outils de chaque réponse, un modèle les vérifie par rapport à ce que vous avez demandé. Les appels autorisés s'exécutent immédiatement ; si un appel est refusé, aucun ne s'exécute."
   - status
-  - switch "Activer Examen des autorisations automatiques"
+  - switch "Activer Mode Auto"

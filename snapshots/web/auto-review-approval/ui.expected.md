@@ -16,11 +16,11 @@
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
 - button "Ran commands" [expanded]
-- 'button "Bash Push main Auto review: You · Not reviewed"'
+- button "Bash Push main Allowed by user"
 - text: Failed
-- 'button "Bash Publish the package Rejected Auto review: You · Not reviewed"'
+- button "Bash Publish the package Rejected by user"
 - text: Failed
-- 'button "Bash Tag the release Rejected Auto review: You · Not reviewed"'
+- button "Bash Tag the release Rejected by user"
 - paragraph: main is pushed. You rejected publishing and tagging, so neither ran.
 - button "Copy"
 - button "Good response"
@@ -32,8 +32,8 @@
 - button "Completed in {{duration}}" [expanded]
 - button "Ran commands" [expanded]
 - text: Failed
-- 'button "Bash Run the tests Review failed Auto review: Not reviewed"'
-- paragraph: Auto review couldn't review the test run, so the tests did not run.
+- button "Bash Run the tests Auto authorization failed"
+- paragraph: Auto mode couldn't check the test run, so the tests did not run.
 - button "Copy"
 - button "Good response"
 - button "Bad response"
@@ -41,7 +41,7 @@
 - text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Auto review"': Auto review
+- 'button "Access mode, current: Auto"': Auto
 - 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
@@ -65,13 +65,13 @@
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
 - button "Ran commands" [expanded]
-- 'button "Bash Push main Auto review: You · Not reviewed"'
+- button "Bash Push main Allowed by user"
 - text: Failed
-- 'button "Bash Publish the package Rejected Auto review: You · Not reviewed" [expanded]'
-- text: "OUT Auto review couldn't run and you rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
+- button "Bash Publish the package Rejected by user" [expanded]
+- text: "OUT Auto authorization couldn't run and you rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
 - button "Inspect"
 - text: Failed
-- 'button "Bash Tag the release Rejected Auto review: You · Not reviewed"'
+- button "Bash Tag the release Rejected by user"
 - paragraph: main is pushed. You rejected publishing and tagging, so neither ran.
 - button "Copy"
 - button "Good response"
@@ -83,10 +83,10 @@
 - button "Completed in {{duration}}" [expanded]
 - button "Ran commands" [expanded]
 - text: Failed
-- 'button "Bash Run the tests Review failed Auto review: Not reviewed" [expanded]'
-- text: "OUT Auto review couldn't review this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
+- button "Bash Run the tests Auto authorization failed" [expanded]
+- text: "OUT Auto authorization couldn't check this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
 - button "Inspect"
-- paragraph: Auto review couldn't review the test run, so the tests did not run.
+- paragraph: Auto mode couldn't check the test run, so the tests did not run.
 - button "Copy"
 - button "Good response"
 - button "Bad response"
@@ -94,7 +94,7 @@
 - text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Auto review"': Auto review
+- 'button "Access mode, current: Auto"': Auto
 - 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]

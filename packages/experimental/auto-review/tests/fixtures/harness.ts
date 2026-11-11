@@ -1,7 +1,7 @@
 /**
- * Real composition for Auto review tests: the production agent loop, tool
+ * Real composition for Auto mode tests: the production agent loop, tool
  * pipeline, approval, permission presets, filesystem, sandbox policy, and the
- * Auto review plugin. Only the model provider is scripted.
+ * Auto mode plugin. Only the model provider is scripted.
  */
 import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -109,7 +109,7 @@ export function failureChunks(code: string, message: string): StreamChunk[] {
   return [{ type: 'finish', reason: { kind: 'error', failure: { code, message } } }]
 }
 
-/** Auto review plugin config as cordis.yml would supply it. */
+/** Auto mode plugin config as cordis.yml would supply it. */
 export interface AutoReviewTestConfig {
   readonly model?: { provider: string; model: string; reasoningEffort?: string } | null
   readonly maxOutputTokens?: number
@@ -123,7 +123,7 @@ export interface Harness {
   readonly workspace: string
   /** Bodies run per fixture tool name. */
   readonly runs: Map<string, number>
-  /** The Auto review plugin fiber. */
+  /** The Auto mode plugin fiber. */
   readonly auto: { dispose(): Promise<void> }
   /** Create a production agent in a fresh Session under the workspace. */
   agent(id: string, options?: { readonly auto?: boolean; readonly never?: boolean; readonly model?: string }): Promise<Agent>
@@ -137,8 +137,8 @@ export const FIXTURE_TOOLS = ['probe', 'other', 'read', 'write'] as const
 
 /**
  * Mount the composition. The caller disposes it.
- * @param config - Auto review plugin config.
- * @param options - whether to load Auto review at all.
+ * @param config - Auto mode plugin config.
+ * @param options - whether to load Auto mode at all.
  * @returns the mounted harness.
  */
 export async function mountHarness(
@@ -164,9 +164,9 @@ export async function mountHarness(
     await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
     ctx.provide('shell', {
       sandboxMode: 'workspace-write',
-      resolve() { throw new Error('Auto review tests run no shell commands') },
-      run() { throw new Error('Auto review tests run no shell commands') },
-      start() { throw new Error('Auto review tests run no shell commands') },
+      resolve() { throw new Error('Auto mode tests run no shell commands') },
+      run() { throw new Error('Auto mode tests run no shell commands') },
+      start() { throw new Error('Auto mode tests run no shell commands') },
     })
     await ctx.plugin(ApprovalService, { policy: 'ask' })
     await ctx.plugin(PermissionPresetService, {
@@ -221,7 +221,7 @@ export async function mountHarness(
   }
 }
 
-/** Every Auto review record of a Session, in log order. */
+/** Every Auto mode record of a Session, in log order. */
 export function reviewRecords(events: readonly SessionEvent[]): AutoReviewRecord[] {
   return events.flatMap((event) => {
     const record = pluginRecordOf(event)

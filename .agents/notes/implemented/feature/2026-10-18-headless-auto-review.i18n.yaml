@@ -2,18 +2,18 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-10-18-headless-auto-review.md
-/agent-note-headless-caller-authority-for-auto-review:
-  en: 9be347ac387545f7
-  zh: b360764b7d22d1d6
-/agent-note-headless-caller-authority-for-auto-review/problem:
+/agent-note-headless-caller-authority-for-auto-mode:
+  en: 20448e4335fc2ed6
+  zh: 9ca67226034d13a2
+/agent-note-headless-caller-authority-for-auto-mode/problem:
   en: 01dcd32fe547f90c
   zh: f9f577c4d72ebdbe
-/agent-note-headless-caller-authority-for-auto-review/decision:
-  en: 2da56d97552ff5c6
-  zh: 09747c1118875aa8
-/agent-note-headless-caller-authority-for-auto-review/alternatives-considered:
+/agent-note-headless-caller-authority-for-auto-mode/decision:
+  en: 99d5374fabdf66f6
+  zh: f735f7dadd1887e8
+/agent-note-headless-caller-authority-for-auto-mode/alternatives-considered:
   en: 7e7aefd55c59837c
   zh: e119a25a2171d376
-/agent-note-headless-caller-authority-for-auto-review/consequences:
+/agent-note-headless-caller-authority-for-auto-mode/consequences:
   en: e3c7afb422c73478
   zh: 2acb65eaa03ad716

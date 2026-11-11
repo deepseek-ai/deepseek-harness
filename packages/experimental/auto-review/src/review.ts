@@ -222,5 +222,5 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
  * @returns a technical failure naming the missing route.
  */
 export function noRouteFailure(): AutoReviewFailure {
-  return { code: NO_ROUTE, message: 'the conversation has no model for Auto review to follow' }
+  return { code: NO_ROUTE, message: 'the conversation has no model for the review to follow' }
 }

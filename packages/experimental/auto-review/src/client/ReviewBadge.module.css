@@ -11,6 +11,14 @@
   padding: 3.5px;
 }
 
+/* A shield without a capsule: the same insets keep the capsule's 19px box,
+   and the ink matches the neutral capsule. */
+.bare {
+  display: inline-flex;
+  padding: 3.5px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .icon {
   flex: none;
 }
