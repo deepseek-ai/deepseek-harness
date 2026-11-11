@@ -64,6 +64,7 @@ export { BrandWordmark } from './BrandWordmark.tsx'
 export type { BrandWordmarkProps } from './BrandWordmark.tsx'
 export {
   PermissionIconAutoReviewMedium, PermissionIconAutoReviewRegular,
+  PermissionIconAutoReviewOffMedium, PermissionIconAutoReviewOffRegular,
   PermissionIconFullAccessMedium, PermissionIconFullAccessRegular,
   PermissionIconReadOnlyMedium, PermissionIconReadOnlyRegular,
   PermissionIconWorkspaceWriteMedium, PermissionIconWorkspaceWriteRegular,

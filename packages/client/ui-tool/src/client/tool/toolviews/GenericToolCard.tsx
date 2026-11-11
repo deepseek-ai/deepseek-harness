@@ -64,15 +64,14 @@ export function GenericToolCard({
       toolName={toolName}
       icon={VARIANT_ICONS[model.variant]}
       title={t(model.titleKey)}
-      // A stopped row shows its summary in place of the arguments, as an
-      // error row shows `errorSummary`.
-      summary={autoReview?.state === 'stopped' ? autoReview.summary : model.summary}
+      summary={model.summary}
       // Single-file tools never expose an args body — the path link is the only
       // args interaction. A card is not an args body: a read/write/edit row is
       // single-file AND carries a card, so the card expands under the path link.
       bodyRaw={singleFile || autoReview !== null ? null : model.bodyRaw}
       output={autoReview?.output ?? model.output}
-      errorSummary={autoReview?.summary ?? model.errorSummary}
+      // A call Auto review kept from running keeps its ordinary summary; the reason is the expanded output.
+      errorSummary={autoReview === null ? model.errorSummary : null}
       terminal={terminal}
       diff={diff}
       read={read}

@@ -16,9 +16,9 @@
 - paragraph: I'll read the notes and clear the stale build output.
 - button "Read files, ran commands, ran code" [expanded]
 - text: Stopped
-- 'button "Read Stopped by Auto review Auto review: Low risk · Requested"'
+- 'button "Read notes.txt Stopped Auto review: Low risk · Requested"'
 - text: Failed
-- 'button "Bash Rejected by Auto review Auto review: High risk · Forbidden"'
+- 'button "Bash Remove the build directory Rejected Auto review: High risk · Forbidden"'
 - 'button "Code List the build output Auto review: Low risk · Implied"'
 - button "Bash List the build output"
 - 'button "Read notes.txt Auto review: Safe call · Not reviewed"':
@@ -56,11 +56,11 @@
 - paragraph: I'll read the notes and clear the stale build output.
 - button "Read files, ran commands, ran code" [expanded]
 - text: Stopped
-- 'button "Read Stopped by Auto review Auto review: Low risk · Requested" [expanded]'
+- 'button "Read notes.txt Stopped Auto review: Low risk · Requested" [expanded]'
 - text: "OUT Auto review allowed this call but rejected another call in the same response, so the tool was not executed. Call 2: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
 - text: Failed
-- 'button "Bash Rejected by Auto review Auto review: High risk · Forbidden" [expanded]'
+- 'button "Bash Remove the build directory Rejected Auto review: High risk · Forbidden" [expanded]'
 - text: "OUT Tool was not executed. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
 - 'button "Code List the build output Auto review: Low risk · Implied"'

@@ -106,6 +106,18 @@ describe('settings section', () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
   })
 
+  it('shows the session model when the Host form omits a model that was never set', async () => {
+    const { view, save } = setup({ settings: ready({ maxOutputTokens: 16384, safeCalls: true }) })
+    expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('Current session model')
+    expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
+    fireEvent.click(view.getByRole('button', { name: 'Review model' }))
+    fireEvent.click(view.getByRole('menuitem', { name: 'Current session model' }))
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(view.getByRole('button', { name: 'Review model' }))
+    fireEvent.click(view.getByRole('menuitem', { name: 'Other one' }))
+    await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'model', value: { provider: 'other', model: 'o1' } }) })
+  })
+
   it('warns about an unlisted fixed model and a failed save', async () => {
     const { view } = setup({
       settings: ready({ ...SETTINGS, model: { provider: 'gone', model: 'x' } }),

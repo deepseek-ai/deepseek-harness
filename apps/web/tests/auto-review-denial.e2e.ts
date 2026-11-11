@@ -15,7 +15,7 @@ import {
 } from './scaffold.ts'
 import { expandOwningTurnProcess, newEnglishPage, saveFailureShot, WEB_FIXTURE_TIME } from './support.ts'
 
-import { AUTO_REVIEW_FIXTURE, captureAutoReviewState } from './auto-review-fixture.ts'
+import { AUTO_REVIEW_FIXTURE, captureAutoReviewState, reviewMark } from './auto-review-fixture.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/auto-review-denial', import.meta.url))
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/auto-review-denial/session.v4.jsonl', import.meta.url))
@@ -23,10 +23,6 @@ const UI_EXPECTED = fileURLToPath(new URL('../../../snapshots/web/auto-review-de
 const PANEL_EXPECTED = fileURLToPath(new URL('../../../snapshots/web/auto-review-denial/panel.expected.md', import.meta.url))
 const MODE = webSnapshotMode()
 
-/** Visible badge text without the visually hidden "Auto review:" label. */
-function badgeText(text: string | null): string | null {
-  return text?.replace(/^Auto review:/u, '') ?? null
-}
 const SEED_ID = 'auto-review-denial-web-e2e'
 const DENIED_RESULT = 'Error: Auto review rejected call 2 of your response, so it was not executed.'
 
@@ -82,15 +78,24 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto review denial', () => {
     const safe = reads.nth(1)
     const runCode = page.locator('[data-tool="run_code"]')
 
-    const badge = (card: typeof denied, decider: string) => card.locator(`[data-auto-review-badge="${decider}"]`).first()
-    await expect.poll(() => badge(denied, 'reviewer').textContent().then(badgeText)).toBe('High risk · Forbidden')
-    await expect.poll(() => badge(stopped, 'reviewer').textContent().then(badgeText)).toBe('Low risk · Requested')
-    await expect.poll(() => badge(runCode, 'reviewer').textContent().then(badgeText)).toBe('Low risk · Implied')
-    await expect.poll(() => badge(safe, 'safe-call').textContent().then(badgeText)).toBe('Safe call · Not reviewed')
+    // Calls that ran show the shield alone; the rejected and stopped calls name their outcome.
+    await expect.poll(() => reviewMark(denied, 'reviewer'))
+      .toEqual({ label: 'Auto review: High risk · Forbidden', word: 'Rejected', tone: 'danger', slashed: false })
+    await expect.poll(() => reviewMark(stopped, 'reviewer'))
+      .toEqual({ label: 'Auto review: Low risk · Requested', word: 'Stopped', tone: 'warning', slashed: false })
+    await expect.poll(() => reviewMark(runCode, 'reviewer'))
+      .toEqual({ label: 'Auto review: Low risk · Implied', word: null, tone: 'neutral', slashed: false })
+    await expect.poll(() => reviewMark(safe, 'safe-call'))
+      .toEqual({ label: 'Auto review: Safe call · Not reviewed', word: null, tone: 'neutral', slashed: false })
+    await denied.locator('[data-auto-review-badge="reviewer"]').hover()
+    await expect.poll(() => page.getByRole('tooltip').textContent()).toBe('Auto review: High risk · Forbidden')
+    await page.mouse.move(0, 0)
+    await page.getByRole('tooltip').waitFor({ state: 'detached' })
 
-    expect(await denied.getByText('Rejected by Auto review', { exact: true }).count()).toBe(1)
-    expect(await stopped.getByText('Stopped by Auto review', { exact: true }).count()).toBe(1)
-    expect(await safe.getByText('Stopped by Auto review', { exact: true }).count()).toBe(0)
+    // A call that did not run keeps its ordinary summary; only the mark names the outcome.
+    expect(await denied.getByText('Rejected', { exact: true }).count()).toBe(1)
+    expect(await denied.getByText('Remove the build directory', { exact: true }).count()).toBe(1)
+    expect(await safe.getByText('Stopped', { exact: true }).count()).toBe(0)
     expect(await page.getByText('Tool execution rejected by user', { exact: true }).count()).toBe(0)
 
     const access = page.locator('button[aria-label^="Access mode"]').first()

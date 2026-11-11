@@ -341,24 +341,20 @@ describe('tool-call-model', () => {
     expect(normalizeStoppedReason('Call 1: a\r\nmore\nCall 2: b\n')).toBe('Call 1: a more; Call 2: b')
     expect(normalizeStoppedReason(null)).toBeNull()
     expect(localizeAutoReviewDenial({ kind: 'denied', reason: null }, t)).toEqual({
-      summary: 'Auto review 已拒绝',
       output: '工具未执行。原因：Auto review 未授权此次操作',
       state: 'error',
     })
     expect(localizeAutoReviewDenial({ kind: 'stopped', reason: 'Call 1: a\nCall 2: b' }, t)).toEqual({
-      summary: '已被 Auto review 停止',
       output: 'Auto review 允许了此调用，但拒绝了同一回复中的其他调用，因此工具未执行。Call 1: a; Call 2: b',
       state: 'stopped',
     })
     expect(localizeAutoReviewDenial({ kind: 'stopped', reason: null }, t).output).toContain('Auto review 未授权此次操作')
     expect(localizeAutoReviewDenial({ kind: 'user-rejected', reason: 'rate limited' }, t)).toEqual({
-      summary: '你已拒绝',
       output: 'Auto review 无法运行，你拒绝了此调用，因此工具未执行。原因：rate limited',
       state: 'error',
     })
     expect(localizeAutoReviewDenial({ kind: 'user-rejected', reason: null }, t).output).toContain('原因未知')
     expect(localizeAutoReviewDenial({ kind: 'failed', reason: 'rate limited' }, t)).toEqual({
-      summary: 'Auto review 无法运行',
       output: 'Auto review 无法审查此调用，因此工具未执行。原因：rate limited',
       state: 'error',
     })
@@ -778,7 +774,7 @@ describe('GenericToolCard', () => {
     })
     const view = render(<GenericToolCard {...props('mystery', denied)}
       getFileTriggerProps={() => ({})} />)
-    expect(view.getByText('Auto review 已拒绝')).toBeTruthy()
+    expect(view.container.querySelector('[data-state="error"]')).not.toBeNull()
     fireEvent.click(view.getByRole('button'))
     expect(view.getByText('工具未执行。原因：scope was not authorized')).toBeTruthy()
     expect(view.queryByText('输入')).toBeNull()

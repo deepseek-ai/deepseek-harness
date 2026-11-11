@@ -66,15 +66,15 @@ export interface Config {
   /** Fixed review route; `null` or absent follows each Session's model with the adapter's default effort. */
   model: Volatile<ConfiguredRoute | null | undefined>
   /** Output-token limit of each review request. */
-  maxOutputTokens: number
+  maxOutputTokens: Volatile<number>
   /** Let a response whose calls are all safe run without a review. */
   safeCalls: Volatile<boolean>
 }
 
-/** Config schema; `model` and `safeCalls` apply at the next review without a restart. */
+/** Config schema; every field applies at the next review without a restart. */
 export const Config = z.object({
   model: z.union([routeSchema, z.const(null)]).volatile(),
-  maxOutputTokens: z.natural().min(1).default(16384),
+  maxOutputTokens: z.natural().min(1).default(16384).volatile(),
   safeCalls: z.boolean().default(true).volatile(),
 })
 
@@ -216,7 +216,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const sessionFacts = facts.stateOf(session)
     const history = session.deriveMessages()
     const request = buildReviewRequest({ history, tools: session.toolHistory(), facts: sessionFacts, reviewed: message.id })
-    const result = await review({ ctx, agent, route, maxOutputTokens: config.maxOutputTokens, signal }, request)
+    const result = await review({ ctx, agent, route, maxOutputTokens: config.maxOutputTokens.get(), signal }, request)
     if (result.kind === 'failed') return onFailure(agent, message, calls, result.failure, signal)
     record(session, { kind: 'reviewed', message: message.id, calls: result.calls, route: result.route, attempts: result.attempts })
     // Verdicts follow the response order, so a verdict's position in the response is its offset plus one.

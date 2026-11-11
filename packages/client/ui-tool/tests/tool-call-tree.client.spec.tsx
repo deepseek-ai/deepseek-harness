@@ -346,10 +346,11 @@ describe('ToolCallTree', () => {
 
     expect(renderSlot.mock.calls.map(([key]) => key)).toEqual(['tool.call.annotation'])
     expect(view.queryByTestId('keyed-skill')).toBeNull()
-    expect(view.getByText('Auto review 已拒绝')).toBeTruthy()
+    expect(view.container.querySelector('[data-state="error"]')).not.toBeNull()
+    expect(view.getByText('skill · deploy')).toBeTruthy()
   })
 
-  it('renders a call stopped by Auto review as stopped with its summary in place of the arguments', () => {
+  it('renders a call stopped by Auto review as stopped and keeps its ordinary summary', () => {
     const block = {
       ...root('stopped', { name: 'write', argsRaw: '{"file_path":"/w/a.ts","content":"x"}' }),
       isError: true,
@@ -358,7 +359,8 @@ describe('ToolCallTree', () => {
     const view = render(<ToolCallTree {...props(block)} />)
 
     expect(view.container.querySelector('[data-state="stopped"]')).not.toBeNull()
-    expect(view.getByText('已被 Auto review 停止')).toBeTruthy()
-    expect(view.queryByText('/w/a.ts')).toBeNull()
+    // Only the row's spoken state names the stop; the summary stays the file.
+    expect(view.getAllByText('已停止')).toHaveLength(1)
+    expect(view.getByText('/w/a.ts')).toBeTruthy()
   })
 })

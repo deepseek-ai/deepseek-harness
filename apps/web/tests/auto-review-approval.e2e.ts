@@ -14,17 +14,13 @@ import {
 } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot, WEB_FIXTURE_TIME } from './support.ts'
 
-import { AUTO_REVIEW_FIXTURE, captureAutoReviewState } from './auto-review-fixture.ts'
+import { AUTO_REVIEW_FIXTURE, captureAutoReviewState, reviewMark } from './auto-review-fixture.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/auto-review-approval', import.meta.url))
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/auto-review-approval/session.v4.jsonl', import.meta.url))
 const UI_EXPECTED = fileURLToPath(new URL('../../../snapshots/web/auto-review-approval/ui.expected.md', import.meta.url))
 const MODE = webSnapshotMode()
 
-/** Visible badge text without the visually hidden "Auto review:" label. */
-function badgeText(text: string | null): string | null {
-  return text?.replace(/^Auto review:/u, '') ?? null
-}
 const SEED_ID = 'auto-review-approval-web-e2e'
 /** Bash rows: a completed call renders as a command sample, a call that did not run as a tool row. */
 const BASH_ROWS = '[data-sample="bash"], [data-tool="bash"]'
@@ -74,17 +70,17 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto review failures the user 
     const calls = page.locator(BASH_ROWS)
     await expect.poll(() => calls.count()).toBe(4)
     const [allowed, rejected, sibling, failed] = [calls.nth(0), calls.nth(1), calls.nth(2), calls.nth(3)]
-    const badge = (card: typeof calls, decider: string) => card.locator(`[data-auto-review-badge="${decider}"]`).first()
-    for (const card of [allowed, rejected, sibling]) {
-      await expect.poll(() => badge(card, 'user').textContent().then(badgeText)).toBe('You · Not reviewed')
+    // Every failed review slashes the shield; only the calls that did not run name their outcome.
+    await expect.poll(() => reviewMark(allowed, 'user'))
+      .toEqual({ label: 'Auto review: You · Not reviewed', word: null, tone: 'neutral', slashed: true })
+    for (const card of [rejected, sibling]) {
+      await expect.poll(() => reviewMark(card, 'user'))
+        .toEqual({ label: 'Auto review: You · Not reviewed', word: 'Rejected', tone: 'danger', slashed: true })
     }
-    await expect.poll(() => badge(failed, 'nobody').textContent().then(badgeText)).toBe('Not reviewed')
-
-    expect(await allowed.getByText('Rejected by you', { exact: true }).count()).toBe(0)
-    expect(await rejected.getByText('Rejected by you', { exact: true }).count()).toBe(1)
-    expect(await sibling.getByText('Rejected by you', { exact: true }).count()).toBe(1)
-    expect(await failed.getByText('Auto review couldn\'t run', { exact: true }).count()).toBe(1)
-    expect(await page.getByText('Rejected by Auto review', { exact: true }).count()).toBe(0)
+    await expect.poll(() => reviewMark(failed, 'nobody'))
+      .toEqual({ label: 'Auto review: Not reviewed', word: 'Review failed', tone: 'danger', slashed: true })
+    expect(await allowed.getByText('Rejected', { exact: true }).count()).toBe(0)
+    expect(await failed.getByText('Rejected', { exact: true }).count()).toBe(0)
 
     const access = page.locator('button[aria-label^="Access mode"]').first()
     await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 })

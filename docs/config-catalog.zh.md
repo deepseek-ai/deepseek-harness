@@ -1725,7 +1725,7 @@ export interface Config {
   /** Fixed review route; `null` or absent follows each Session's model with the adapter's default effort. */
   model: Volatile<ConfiguredRoute | null | undefined>
   /** Output-token limit of each review request. */
-  maxOutputTokens: number
+  maxOutputTokens: Volatile<number>
   /** Let a response whose calls are all safe run without a review. */
   safeCalls: Volatile<boolean>
 }

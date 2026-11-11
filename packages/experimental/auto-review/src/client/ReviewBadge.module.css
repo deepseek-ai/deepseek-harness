@@ -1,12 +1,26 @@
-/* Sits in the Tool row's annotation group and in panel rows; the capsule
-   geometry and palette stay the Tag's. */
+/* The tag sits in panel rows and in the Tool row's annotation group; the
+   capsule height and palette stay the Tag's. */
 .tag {
   gap: 4px;
   max-width: 100%;
 }
 
+/* A capsule holding the shield alone: equal insets on all four sides of the
+   12px icon box, so the capsule keeps the Tag's 19px height. The selector
+   outranks the Tag's own padding whichever sheet loads last. */
+.mark .shieldOnly {
+  padding: 3.5px;
+}
+
 .icon {
   flex: none;
+}
+
+/* Tool-row mark; `position` contains the spoken name. */
+.mark {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
 }
 
 .visuallyHidden {

@@ -1,5 +1,5 @@
 /**
- * Browser half of Auto review: the Tool-card tag from the `autoReview`
+ * Browser half of Auto review: the Tool-row mark from the `autoReview`
  * Session projection, the Session panel in the right Sidebar with its header
  * entry, and the settings section on the bundle's Plugins page.
  */
@@ -22,7 +22,7 @@ import { de, en, es, fr, ja, NS, pt, ru, zh, type AutoReviewLocaleKey } from './
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
-    /** Auto review tags, Session panel, and settings. */
+    /** Auto review marks and tags, Session panel, and settings. */
     autoReview: AutoReviewLocaleKey
   }
 }
@@ -34,8 +34,8 @@ const ROW_ID = 'auto-review'
 /** Sidebar page kind of the Session panel. */
 const TAB_KIND = 'auto-review'
 
-/** Browser services the tag and settings need; the Sidebar panel waits on its own services. */
-export const inject = ['slots', 'locale', 'remote', 'configForms']
+/** Browser services the mark and settings need; the Sidebar panel waits on its own services. */
+export const inject = ['slots', 'locale', 'remote', 'remote.session', 'configForms']
 
 /**
  * Register the Auto review browser contributions.

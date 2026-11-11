@@ -15,10 +15,10 @@ import css from './ReviewSettings.module.css'
 
 type Translate = TranslateNS<typeof NS>
 
-/** Fields of the `auto-review` row configuration this page edits. */
+/** Fields of the `auto-review` row configuration this page edits, as the Host's settings form reports them. */
 export interface AutoReviewSettings {
-  /** Fixed review route, or null to follow the reviewed Session's model. */
-  readonly model: AutoReviewRoute | null
+  /** Fixed review route; null or absent follows the reviewed Session's model. The Host omits a field that was never set. */
+  readonly model?: AutoReviewRoute | null
   readonly maxOutputTokens: number
   readonly safeCalls: boolean
 }
@@ -144,12 +144,13 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
 }): ReactNode {
   const [menu, setMenu] = useState<'model' | 'effort' | null>(null)
   const { pending, failed, commit } = useSaving((value: AutoReviewRoute | null) => save({ field: 'model', value }))
-  const route = pending === undefined ? settings.model : pending.value
+  const stored = settings.model ?? null
+  const route = pending === undefined ? stored : pending.value
   const found = findModel(catalog.value, route)
   const efforts = found?.reasoning?.efforts ?? []
   const pick = (next: AutoReviewRoute | null): void => {
     setMenu(null)
-    if (!sameRoute(next, settings.model)) void commit(next)
+    if (!sameRoute(next, stored)) void commit(next)
   }
   const locked = disabled || pending !== undefined
   const modelTrigger = (

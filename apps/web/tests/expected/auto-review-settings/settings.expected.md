@@ -1,0 +1,9 @@
+- text: Review model
+- paragraph: The model that reviews the tool calls of each response. Current session model uses the model the session runs on.
+- button "Review model": Current session model
+- text: Max output tokens
+- paragraph: The most tokens one review answer may use, including reasoning.
+- textbox "Max output tokens": "16384"
+- text: Allow safe calls without review
+- paragraph: Skip the review when every call in a response is safe, such as reading files or editing files that workspace write access allows.
+- switch "Allow safe calls without review" [checked]

@@ -29,13 +29,15 @@ async function fixture() {
   const ctx = new Context()
   const handlers = new Map<string, () => void>()
   const modelCatalog = vi.fn(async () => ({ ok: true as const, value: CATALOG }))
+  const session = { modelCatalog }
   ctx.provide('remote', {
-    session: { modelCatalog },
+    session,
     $on: (name: string, listener: () => void) => {
       handlers.set(name, listener)
       return () => { handlers.delete(name) }
     },
   } as never)
+  ctx.provide('remote.session', session as never)
   const form = stubConfigForm<AutoReviewSettings>()
   let release: (() => void) | undefined
   ctx.provide('configForms', {

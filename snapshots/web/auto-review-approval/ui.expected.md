@@ -19,9 +19,9 @@
 - button "Ran commands" [expanded]
 - 'button "Bash Push main Auto review: You · Not reviewed"'
 - text: Failed
-- 'button "Bash Rejected by you Auto review: You · Not reviewed"'
+- 'button "Bash Publish the package Rejected Auto review: You · Not reviewed"'
 - text: Failed
-- 'button "Bash Rejected by you Auto review: You · Not reviewed"'
+- 'button "Bash Tag the release Rejected Auto review: You · Not reviewed"'
 - paragraph: main is pushed. You rejected publishing and tagging, so neither ran.
 - button "Copy"
 - button "Good response"
@@ -33,7 +33,7 @@
 - button "Completed in {{duration}}" [expanded]
 - button "Ran commands" [expanded]
 - text: Failed
-- 'button "Bash Auto review couldn''t run Auto review: Not reviewed"'
+- 'button "Bash Run the tests Review failed Auto review: Not reviewed"'
 - paragraph: Auto review couldn't review the test run, so the tests did not run.
 - button "Copy"
 - button "Good response"
@@ -69,11 +69,11 @@
 - button "Ran commands" [expanded]
 - 'button "Bash Push main Auto review: You · Not reviewed"'
 - text: Failed
-- 'button "Bash Rejected by you Auto review: You · Not reviewed" [expanded]'
+- 'button "Bash Publish the package Rejected Auto review: You · Not reviewed" [expanded]'
 - text: "OUT Auto review couldn't run and you rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
 - button "Inspect"
 - text: Failed
-- 'button "Bash Rejected by you Auto review: You · Not reviewed"'
+- 'button "Bash Tag the release Rejected Auto review: You · Not reviewed"'
 - paragraph: main is pushed. You rejected publishing and tagging, so neither ran.
 - button "Copy"
 - button "Good response"
@@ -85,7 +85,7 @@
 - button "Completed in {{duration}}" [expanded]
 - button "Ran commands" [expanded]
 - text: Failed
-- 'button "Bash Auto review couldn''t run Auto review: Not reviewed" [expanded]'
+- 'button "Bash Run the tests Review failed Auto review: Not reviewed" [expanded]'
 - text: "OUT Auto review couldn't review this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
 - button "Inspect"
 - paragraph: Auto review couldn't review the test run, so the tests did not run.
