@@ -7,7 +7,6 @@ import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { expect, it, vi } from 'vitest'
 import { apply, inject } from '../src/client/index.ts'
 import type { AutoReviewSettings, ReviewSettingsInjected } from '../src/client/ReviewSettings.tsx'
-import type { ReviewHeaderInjected } from '../src/client/ReviewHeaderButton.tsx'
 
 const PACKAGE = '@deepseek-ai/dsh-experimental-auto-review'
 const CATALOG: ModelCatalog = { default: { provider: 'p', model: 'm' }, routableProviders: [], groups: [], failures: [] }
@@ -15,14 +14,6 @@ const CATALOG: ModelCatalog = { default: { provider: 'p', model: 'm' }, routable
 /** Narrow an injected face after checking the members the test calls. */
 function assertFace<T extends object>(value: object, members: readonly (keyof T & string)[]): asserts value is T {
   for (const member of members) expect(member in value).toBe(true)
-}
-
-/** The tab-definition fields this plugin fills. */
-interface TabDefinition {
-  id: string
-  kind: string
-  title: () => string
-  guide: { title: () => string; description: () => string }[]
 }
 
 async function fixture() {
@@ -52,7 +43,7 @@ async function fixture() {
     },
   } as never)
   const openTab = vi.fn()
-  const registerTab = vi.fn((_definition: TabDefinition) => () => {})
+  const registerTab = vi.fn(() => () => {})
   ctx.provide('sidebarRight', { openTab } as never)
   ctx.provide('sidebarRightTabs', { register: registerTab } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
@@ -66,22 +57,16 @@ async function fixture() {
   return { ctx, handlers, modelCatalog, form, openTab, registerTab }
 }
 
-it('registers the tag, panel, header entry, and settings section, then withdraws them', async () => {
+it('registers only the tool mark and settings, without a sidebar tab or header entry, then withdraws them', async () => {
   const f = await fixture()
   try {
     const fiber = f.ctx.plugin({ inject: [...inject], apply })
     await fiber
     expect(f.ctx.slots.entries('tool.call.annotation')).toHaveLength(1)
-    expect(f.ctx.slots.entries('sidebar.right.pane.tab')[0]!.options.key).toBe(PACKAGE)
-    const [definition] = f.registerTab.mock.calls[0]!
-    expect(definition).toMatchObject({ id: PACKAGE, kind: 'auto-review' })
-    expect([definition.title(), definition.guide[0]!.title(), definition.guide[0]!.description()])
-      .toEqual(['Auto review', 'Auto review', 'Risk, user approval, and outcome of each tool call'])
-
-    const header = f.ctx.slots.entries('conversation.session.header.utilities')[0]!.inject!()
-    assertFace<ReviewHeaderInjected>(header, ['open'])
-    header.open()
-    expect(f.openTab).toHaveBeenCalledExactlyOnceWith('auto-review')
+    expect(f.ctx.slots.entries('sidebar.right.pane.tab')).toHaveLength(0)
+    expect(f.ctx.slots.entries('conversation.session.header.utilities')).toHaveLength(0)
+    expect(f.registerTab).not.toHaveBeenCalled()
+    expect(f.openTab).not.toHaveBeenCalled()
 
     const settingsEntry = f.ctx.slots.entries('plugins.bundle.config')[0]!
     expect(settingsEntry.options.key).toBe(PACKAGE)

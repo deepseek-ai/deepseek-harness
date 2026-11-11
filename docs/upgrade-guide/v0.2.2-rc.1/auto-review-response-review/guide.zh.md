@@ -21,4 +21,4 @@ description: "Auto review 合并审查每次回复的调用，拒绝即为最终
 2. 更新从 `dsh headless --json` 输出读取 `tool_result.error.code` 的脚本，使其接受 `AUTO_REVIEW_STOPPED`、`AUTO_REVIEW_USER_REJECTED` 和 `AUTO_PRESET_UNAVAILABLE`，并不再匹配旧的 `Auto review rejected tool "<name>"` 文本。每次审查的记录还会以名为 `plugin:auto-review/review` 的 `plugin_record` 行出现。
 3. 如需使用 Session 模型以外的模型审查，在 `auto-review` 行设置 `model`，例如 `{ provider: deepseek-official, model: deepseek-test }`。
 4. 如需审查每次回复（包括读取和工作区写入），在 `auto-review` 行设置 `safeCalls: false`。
-5. 在一个 Session 中选择 Auto，让它运行一条命令，确认插件页面列出 Auto review 设置，且工具卡片显示审查结果。
+5. 在一个 Session 中选择 Auto，让它运行一条命令，确认插件页面列出 Auto review 设置，且工具行显示审查盾牌；指向盾牌可查看审查详情。

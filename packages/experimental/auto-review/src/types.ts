@@ -106,7 +106,7 @@ declare module '@deepseek-ai/dsh-session/types' {
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
-    /** Auto review facts of the open Session, for tool-card badges and the review panel. */
+    /** Auto review facts of the open Session, for tool-card badges. */
     autoReview: SessionProjectionSummaryExcluded<AutoReviewView>
   }
 }

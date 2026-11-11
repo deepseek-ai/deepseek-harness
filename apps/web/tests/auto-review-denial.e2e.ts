@@ -3,7 +3,7 @@
 // call, and a safe-call response that skipped the review, without replaying a
 // reviewer or model call. The real persistence reader, shipped Web
 // composition, Auto review projection, conversation assembler, Tool rows,
-// Auto review panel, and Trajectory all participate.
+// and Trajectory all participate.
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
@@ -20,7 +20,6 @@ import { AUTO_REVIEW_FIXTURE, captureAutoReviewState, reviewMark } from './auto-
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/auto-review-denial', import.meta.url))
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/auto-review-denial/session.v4.jsonl', import.meta.url))
 const UI_EXPECTED = fileURLToPath(new URL('../../../snapshots/web/auto-review-denial/ui.expected.md', import.meta.url))
-const PANEL_EXPECTED = fileURLToPath(new URL('../../../snapshots/web/auto-review-denial/panel.expected.md', import.meta.url))
 const MODE = webSnapshotMode()
 
 const SEED_ID = 'auto-review-denial-web-e2e'
@@ -102,6 +101,18 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto review denial', () => {
     await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 })
       .toBe('Access mode, current: Auto review')
 
+    expect(await page.getByRole('button', { name: 'Open Auto review', exact: true }).count()).toBe(0)
+    expect(await page.locator('[data-auto-review-header]').count()).toBe(0)
+    await page.getByRole('button', { name: 'Open right sidebar', exact: true }).click()
+    await page.locator('[data-sidebar-right-guide]').waitFor({ state: 'visible' })
+    expect(await page.locator('[data-sidebar-right-guide-entry="auto-review"]').count()).toBe(0)
+    expect(await page.locator('[data-auto-review-panel]').count()).toBe(0)
+    await captureAutoReviewState(page, 'sidebar-without-auto-review')
+    await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
+    await page.locator('[data-sidebar-right-guide]').waitFor({ state: 'hidden' })
+    await page.mouse.move(0, 0)
+    await page.getByRole('tooltip').waitFor({ state: 'detached' })
+
     await captureAutoReviewState(page, 'deny-collapsed')
     const collapsed = (await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd))
       .split(SEED_ID).join('{{seededId}}')
@@ -142,44 +153,9 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto review denial', () => {
     expect(tripwire.warnings).toEqual([])
   }, 60_000)
 
-  it('lists every reviewed and safe call in the Auto review panel and filters them', async () => {
-    onTestFailed(() => saveFailureShot(page, 'web-e2e-auto-review-denial-panel'))
-    await page.getByRole('tab', { name: 'Chat', exact: true }).click()
-    await page.locator('[data-auto-review-header]').click()
-    const rows = page.locator('li[data-auto-review-row]')
-    await expect.poll(() => rows.evaluateAll(nodes => nodes.map(node => [
-      node.getAttribute('data-auto-review-row'), node.getAttribute('data-outcome'),
-    ]))).toEqual([
-      ['auto-review-safe-call', 'allowed'],
-      ['auto-review-run-code', 'allowed'],
-      ['auto-review-stopped-call', 'stopped'],
-      ['auto-review-denied-call', 'rejected'],
-    ])
-    const panel = page.locator('[data-auto-review-panel]')
-    await captureAutoReviewState(page, 'deny-panel')
-    const unfiltered = (await captureStableAria(page, '[data-auto-review-panel]', scaffold.workspaceCwd))
-      .split(SEED_ID).join('{{seededId}}')
-
-    await panel.locator('button[data-auto-review-filter="outcome"]').click()
-    await page.getByRole('menuitem', { name: 'Rejected', exact: true }).click()
-    await page.keyboard.press('Escape')
-    await expect.poll(() => panel.locator('button[data-auto-review-filter="outcome"]').textContent()).toBe('Outcome: Rejected')
-    await expect.poll(() => rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-auto-review-row'))))
-      .toEqual(['auto-review-denied-call'])
-    await panel.getByRole('button', { name: 'Clear filters', exact: true }).click()
-    await panel.locator('button[data-auto-review-filter="decider"]').click()
-    await page.getByRole('menuitem', { name: 'Safe call', exact: true }).click()
-    await page.keyboard.press('Escape')
-    await expect.poll(() => rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-auto-review-row'))))
-      .toEqual(['auto-review-safe-call'])
-    await compareOrRefreshGolden(PANEL_EXPECTED, unfiltered.trim(), MODE)
-    expect(tripwire.pageErrors).toEqual([])
-    expect(tripwire.warnings).toEqual([])
-  }, 60_000)
-
   it('keeps its snapshot inventory closed', async () => {
     await assertFixtureInventory(SNAPSHOT_DIR, [
-      'panel.expected.md', 'ui.expected.md', 'session.v3.jsonl', 'session.v4.jsonl',
+      'ui.expected.md', 'session.v3.jsonl', 'session.v4.jsonl',
     ])
   })
 })

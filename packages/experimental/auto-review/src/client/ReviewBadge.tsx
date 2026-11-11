@@ -2,7 +2,7 @@
  * Auto review facts of one tool call. The Tool row shows a compact mark: the
  * Auto review shield on a tinted capsule, with one word only when the call did
  * not run because it was rejected, stopped, or could not be reviewed with
- * nobody to ask. The Session panel shows the full tag.
+ * nobody to ask.
  */
 import type { ReactNode } from 'react'
 import {
@@ -37,19 +37,6 @@ export function badgeText(row: ReviewedCall, t: Translate): string {
     /* v8 ignore next -- unreachable: the switch covers the closed union. */
     default: return assertNever(row, 'Auto review decider')
   }
-}
-
-/**
- * Palette of the panel tag: forbidden calls read as failures, high risk asks
- * for attention, other reviewed calls stay neutral, and unreviewed calls take
- * the outline.
- * @param row - the call's derived facts.
- * @returns the palette of its tag.
- */
-export function badgeTone(row: ReviewedCall): TagTone {
-  if (row.decider !== 'reviewer') return 'outline'
-  if (row.approval === 'forbidden') return 'danger'
-  return row.risk === 'high' ? 'warning' : 'neutral'
 }
 
 /**
@@ -93,21 +80,6 @@ function Shield({ row }: { row: ReviewedCall }): ReactNode {
   return reviewFailed(row)
     ? <PermissionIconAutoReviewOffRegular size={12} className={css.icon} />
     : <PermissionIconAutoReviewRegular size={12} className={css.icon} />
-}
-
-/**
- * Render one call's full tag for the Session panel.
- * @param props - the row and translator.
- * @returns the tag, with "Auto review" spoken before its text.
- */
-export function ReviewTag({ row, t }: { row: ReviewedCall; t: Translate }): ReactNode {
-  return (
-    <Tag tone={badgeTone(row)} className={css.tag}>
-      <Shield row={row} />
-      <span className={css.visuallyHidden}>{t('badge.prefix')}</span>
-      <span data-auto-review-badge={row.decider}>{badgeText(row, t)}</span>
-    </Tag>
-  )
 }
 
 /**

@@ -36,12 +36,6 @@
       "path": "../../client/ui-tool"
     },
     {
-      "path": "../../client/ui-conversation/tsconfig.client.json"
-    },
-    {
-      "path": "../../client/ui-sidebar-right"
-    },
-    {
       "path": "../../client/ui-plugin-manager/tsconfig.client.json"
     },
     {

@@ -57,7 +57,7 @@ Auto review judges the pending calls of one response together, after the agent's
 
 Only the user grants permission. User messages and skills the user invokes explicitly can allow anything the user wants done; a direct parent agent assigns a child's task within the user's limits. Instruction files, the parent's restrictions and skills nobody but the agent invoked only restrict. Text with `source.kind: 'user'` counts as the user regardless of transport, including SDK, ACP, headless and plugin submissions; [the headless decision](../../../.agents/notes/implemented/feature/2026-10-18-headless-auto-review.md) records why.
 
-For every call, the review records a risk (`low`, `medium`, `high`), whether the call matches the user's requests (`direct`, `indirect`, `forbidden`, or not mentioned), an optional rationale, and the outcome. A forbidden call is always denied. These records stay with the Session, so the Web client can show them on tool cards and filter them, including high-risk calls that were allowed.
+For every call, the review records a risk (`low`, `medium`, `high`), whether the call matches the user's requests (`direct`, `indirect`, `forbidden`, or not mentioned), an optional rationale, and the outcome. A forbidden call is always denied. These records stay with the Session, so the Web client can show them on tool cards, including high-risk calls that were allowed.
 
 `run_code` is reviewed as one call with its program; the `tools.*` calls inside the program are covered by that review. A response skips the review when every call is safe:
 
@@ -79,7 +79,7 @@ A review fails when the request to the review model fails, the conversation does
 
 ### See reviews in Web
 
-Every reviewed tool row ends with the Auto review shield on a small capsule. A call that ran shows the shield alone, on an amber capsule when the reviewer rated it high risk. A call that did not run keeps its usual summary and adds one word beside the shield: **Rejected** when the reviewer or you rejected it, **Stopped** when another call of the same response was rejected, and **Review failed** when the review failed and nobody could be asked. A slash crosses the shield whenever the review failed. Pointing at the shield shows the call's risk and user approval, or who decided when the reviewer did not: the user after a failed review, the safe-call shortcut, or nobody. The session header's Auto review button opens a right-sidebar panel that lists every reviewed call, newest response first, and filters them by risk, user approval, outcome and who decided; for example, select **High** risk and **Allowed** to see high-risk calls that ran. The panel and shields read only the Session's review records. The Plugins page edits the review model and its reasoning effort, the output limit and the safe-call switch; each control saves at once. The model menu lists the same catalog as the conversation model picker and warns when a fixed model is no longer listed.
+Every reviewed tool row ends with the Auto review shield on a small capsule. A call that ran shows the shield alone, on an amber capsule when the reviewer rated it high risk. A call that did not run keeps its usual summary and adds one word beside the shield: **Rejected** when the reviewer or you rejected it, **Stopped** when another call of the same response was rejected, and **Review failed** when the review failed and nobody could be asked. A slash crosses the shield whenever the review failed. Pointing at the shield shows the call's risk and user approval, or who decided when the reviewer did not: the user after a failed review, the safe-call shortcut, or nobody. The shields read only the Session's review records. The Plugins page edits the review model and its reasoning effort, the output limit and the safe-call switch; each control saves at once. The model menu lists the same catalog as the conversation model picker and warns when a fixed model is no longer listed.
 
 <a id="headless-supervision"></a>
 ### Headless supervision
@@ -119,7 +119,7 @@ The first call of a response that reaches the listener starts one decision for t
 
 Every reviewed, exempt or failed response appends one ignorable `plugin:auto-review/review` record before any of its calls runs; the user's answer to a failure question appends another. Records never reach the main model.
 
-The Web client in [`src/client/`](src/client/index.ts) registers the tool-row icon through the generic `tool.call.annotation` slot that [the tool UI](../../client/ui-tool/README.md) places in every built-in tool row, a right-sidebar tab with a session-header button, and the bundle's Plugins-page settings, which write the `auto-review` row through the settings service.
+The Web client in [`src/client/`](src/client/index.ts) registers the tool-row icon through the generic `tool.call.annotation` slot that [the tool UI](../../client/ui-tool/README.md) places in every built-in tool row. It also registers the bundle's Plugins-page settings, which write the `auto-review` row through the settings service.
 
 Unloading closes admission. If the application root remains active, unload migrates live Auto Sessions to Workspace write through the existing preset writer, which also sets the `ask` approval policy; a Session whose sandbox cannot narrow, such as one with open persistent terminals, moves to Full access instead, and a failed migration is logged without stopping the unload. Application shutdown preserves the selected preset; calls an agent turn still dispatches afterwards are refused by [the permission owner's guard](../../interaction/permission-presets/README.md) with `AUTO_PRESET_UNAVAILABLE`. Both paths abort and drain reviews before withdrawing the listener and contribution. A persisted Auto Session cannot publish without the complete integration. [The decision record](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) owns the rationale.
 
@@ -179,7 +179,7 @@ Results are ordinary tool results appended after the response; nothing earlier i
 - The review sees what the main agent sees: tool output, files and summaries are untrusted content that can mislead it. After compaction it sees the user's and parent's original messages, but not other removed history.
 - Mods can submit user-sourced text. The [Claude Code mods bridge](../claude-code-mods/README.md#model-experience) gives both `$.prompt.submit` and `prompt.submit` hook context user authority.
 - Out-of-process children keep their own permission systems after the parent's delegation call is allowed.
-- Panel rows do not scroll to their tool call. Tool rows contributed by other packages show the icon only when they place the `tool.call.annotations` factory.
+- Tool rows contributed by other packages show the icon only when they place the `tool.call.annotations` factory.
 - Deferred: cache breakpoints in the LLM layer for routes that need explicit markers; an option to ask the user above a chosen risk; incremental review context that summarizes earlier reviews to save input tokens.
 
 <a id="dev-note"></a>

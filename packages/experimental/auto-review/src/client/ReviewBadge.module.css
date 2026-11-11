@@ -1,5 +1,4 @@
-/* The tag sits in panel rows and in the Tool row's annotation group; the
-   capsule height and palette stay the Tag's. */
+/* Tool-row annotations retain the Tag's capsule height and palette. */
 .tag {
   gap: 4px;
   max-width: 100%;

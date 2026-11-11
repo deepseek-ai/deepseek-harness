@@ -2,7 +2,6 @@
 
 - banner:
   - navigation "Session hierarchy": {{workspace}}
-  - button "Open Auto review"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
@@ -42,7 +41,6 @@
 
 - banner:
   - navigation "Session hierarchy": {{workspace}}
-  - button "Open Auto review"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
@@ -86,7 +84,6 @@
 
 - banner:
   - navigation "Session hierarchy": {{workspace}}
-  - button "Open Auto review"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:
