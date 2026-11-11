@@ -121,7 +121,7 @@ Every reviewed, exempt or failed response appends one ignorable `plugin:auto-rev
 
 The Web client in [`src/client/`](src/client/index.ts) registers the tool-card tag through the generic `tool.call.annotation` slot that [the tool UI](../../client/ui-tool/README.md) places in every built-in tool row, a right-sidebar tab with a session-header button, and the bundle's Plugins-page settings, which write the `auto-review` row through the settings service.
 
-Unloading closes admission. If the application root remains active, unload migrates live Auto Sessions to Workspace write through the existing preset writer, which also sets the `ask` approval policy; a Session whose sandbox cannot narrow, such as one with open persistent terminals, moves to Full access instead, and a failed migration is logged without stopping the unload. Application shutdown preserves the selected preset. Both paths abort and drain reviews before withdrawing the listener and contribution. A persisted Auto Session cannot publish without the complete integration. [The decision record](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) owns the rationale.
+Unloading closes admission. If the application root remains active, unload migrates live Auto Sessions to Workspace write through the existing preset writer, which also sets the `ask` approval policy; a Session whose sandbox cannot narrow, such as one with open persistent terminals, moves to Full access instead, and a failed migration is logged without stopping the unload. Application shutdown preserves the selected preset; calls an agent turn still dispatches afterwards are refused by [the permission owner's guard](../../interaction/permission-presets/README.md) with `AUTO_PRESET_UNAVAILABLE`. Both paths abort and drain reviews before withdrawing the listener and contribution. A persisted Auto Session cannot publish without the complete integration. [The decision record](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) owns the rationale.
 
 </details>
 
@@ -179,7 +179,6 @@ Results are ordinary tool results appended after the response; nothing earlier i
 - The review sees what the main agent sees: tool output, files and summaries are untrusted evidence that can mislead it. After compaction it sees the user's and parent's original messages, but not other removed history.
 - Mods can submit user-sourced text. The [Claude Code mods bridge](../claude-code-mods/README.md#model-experience) gives both `$.prompt.submit` and `prompt.submit` hook context user authority.
 - Out-of-process children keep their own permission systems after the parent's delegation call is allowed.
-- During application shutdown the review listener is withdrawn before every agent turn has stopped, so a later call of a response whose review was cancelled can run without review while its turn is being torn down.
 - Panel rows do not scroll to their tool call. Tool rows contributed by other packages show the tag only when they place the `tool.call.annotations` factory.
 - Deferred: cache breakpoints in the LLM layer for routes that need explicit markers; an option to ask the user above a chosen risk; incremental review context that summarizes earlier reviews to save input tokens.
 

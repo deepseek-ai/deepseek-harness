@@ -18381,6 +18381,9 @@ importers:
       '@deepseek-ai/dsh-shell':
         specifier: workspace:*
         version: link:../../shell/shell
+      '@deepseek-ai/dsh-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol

@@ -90,6 +90,8 @@ kind: "package-reference"
 
 `optionOf(name)` 返回配置条目、存活的 Auto 条目或仅供显示的 `custom` 条目。只有名称不匹配这三者时才抛错；已撤回的 Auto 条目不可用。
 
+组合了 `ctx.tools` 时，服务会注册一个工具 guard：当没有已注册的 Auto 集成、而 Session 最后记录的选择仍是 `auto` 时，拒绝该 Session 的每个调用，错误为 `AutoPresetUnavailableError` / `AUTO_PRESET_UNAVAILABLE`，文本为 `Auto review is not available, so this call was not executed.`。应用关闭时这些 Session 保持 Auto，而 Agent 回合在集成自己的审查监听器离开之后仍可能派发调用；该 guard 防止这些调用以 Full access 且未经审查地运行。guard 在所有 `tools/pre-execute` 监听器之后运行，且只能拒绝。
+
 ### 会话固定与空白复用
 
 挂载时会固定所有存活与未来 Agent 的 Session：真正全新的会话获得配置默认预设与两个旋钮事实，而 seed 会话或部分初始化的会话保留其有效旋钮值，只补充缺失的持久事实。投影自有的 seed 标记让该判断与旋钮值共用同一份增量状态。服务在投影注册开始前安装 `agent/created` 监听器，因此激活期间的创建会失败，而不会跳过权限固定。`prepend: true` 使权限固定先于普通创建观察者执行，后者可以读取已记录的权限事实。后来使用 `prepend` 的监听器可能更早执行，不能假定权限已固定。读取句柄尚未就绪时，Agent 创建回滚；调用方必须等待插件激活完成后再创建或恢复 Agent。只创建 Session 而不创建 Agent 时，不会初始化权限。存储的 `auto` 身份在 Auto integration 缺失或拒绝准入时无法发布；服务既不会改写它，也不会静默推导为 Full access。

@@ -13,8 +13,10 @@ import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { ApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import PermissionPresetService, {
-  AUTO_PRESET, CUSTOM_PRESET,
+  AUTO_PRESET, AUTO_PRESET_UNAVAILABLE, CUSTOM_PRESET,
 } from '@deepseek-ai/dsh-permission-presets'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -138,6 +140,42 @@ describe('PermissionPresetService', () => {
     await fiber.dispose()
     expect(ctx.permissionPresets.names).toEqual(['workspace-write', 'danger-full-access'])
     expect(() => ctx.permissionPresets.resolve(AUTO_PRESET)).toThrow(/unknown preset "auto"/)
+  })
+
+  it('refuses calls of a Session that still selects Auto after its integration left', async () => {
+    const ctx = await mounted()
+    const fiber = await mountAuto(ctx)
+    let ran = 0
+    ctx.tools.register(defineTool({
+      name: 'probe', description: 'Probe.', parameters: {},
+      output: { schema: { type: 'json' }, render: () => [] },
+      execute: () => { ran += 1; return Promise.resolve(null) },
+    }))
+    const auto = await ctx.agentLoop.create(SessionId('sess-auto-left'))
+    const other = await ctx.agentLoop.create(SessionId('sess-other'))
+    ctx.permissionPresets.set(auto.session, AUTO_PRESET)
+    const run = async (agent: typeof auto) => (await ctx.tools.execute({
+      agent,
+      calls: [{ type: 'tool-call', name: 'probe', id: ToolCallId(`call-${agent.session.id}-${ran}`), arguments: '{}' }],
+      signal: new AbortController().signal,
+    })).results[0]?.result
+
+    expect(await run(auto)).toMatchObject({ isError: false })
+    await fiber.dispose()
+    expect(await run(auto)).toMatchObject({
+      isError: true,
+      error: {
+        message: 'Auto review is not available, so this call was not executed.',
+        info: { name: 'AutoPresetUnavailableError', code: AUTO_PRESET_UNAVAILABLE },
+      },
+    })
+    expect(await run(other)).toMatchObject({ isError: false })
+    const standalone = await ctx.tools.execute({
+      calls: [{ type: 'tool-call', name: 'probe', id: ToolCallId('call-standalone'), arguments: '{}' }],
+      signal: new AbortController().signal,
+    })
+    expect(standalone.results[0]?.result).toMatchObject({ isError: false })
+    expect(ran).toBe(3)
   })
 
   it('rejects a duplicate Auto integration', async () => {

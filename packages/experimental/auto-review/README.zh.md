@@ -121,7 +121,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 [`src/client/`](src/client/index.ts) 中的 Web 客户端通过 [工具 UI](../../client/ui-tool/README.zh.md) 在每个内置工具行中放置的通用 `tool.call.annotation` 插槽注册工具卡片标签，并注册一个带会话标题栏按钮的右侧边栏标签页，以及通过设置服务写入 `auto-review` 行的插件页面设置。
 
-卸载会关闭准入。如果应用根仍处于活动状态，卸载会通过现有的预设写入器把活跃的 Auto Session 迁移到 Workspace write，同时设置 `ask` 审批策略；沙箱无法收紧的 Session（例如打开了持久终端）改为迁移到 Full access，迁移失败会被记录但不会中止卸载。应用关闭时保留所选预设。两条路径都会先中止并等待进行中的审查，再撤下监听器和预设。缺少完整集成时，已持久化的 Auto Session 无法发布。理由见[决策记录](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)。
+卸载会关闭准入。如果应用根仍处于活动状态，卸载会通过现有的预设写入器把活跃的 Auto Session 迁移到 Workspace write，同时设置 `ask` 审批策略；沙箱无法收紧的 Session（例如打开了持久终端）改为迁移到 Full access，迁移失败会被记录但不会中止卸载。应用关闭时保留所选预设；此后 Agent 回合仍派发的调用会被[权限归属方的 guard](../../interaction/permission-presets/README.zh.md) 以 `AUTO_PRESET_UNAVAILABLE` 拒绝。两条路径都会先中止并等待进行中的审查，再撤下监听器和预设。缺少完整集成时，已持久化的 Auto Session 无法发布。理由见[决策记录](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)。
 
 </details>
 
@@ -179,7 +179,6 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 - 审查看到的与主 Agent 相同：工具输出、文件和摘要是可能误导它的不可信证据。压缩之后，它能看到用户和父 Agent 的原始消息，但看不到其他被移除的历史。
 - Mod 可以提交以用户为来源的文本。[Claude Code mods 桥接](../claude-code-mods/README.zh.md#model-experience)会让 `$.prompt.submit` 和 `prompt.submit` 钩子上下文都具有用户权限。
 - 父 Agent 的委派调用获准后，进程外子 Agent 保留各自的权限系统。
-- 应用关闭期间，审查监听器会在所有 Agent 回合停止之前撤下，因此在回合被拆除时，审查被取消的回复中后续调用可能不经审查运行。
 - 面板行不会滚动到对应的工具调用。其他包提供的工具行只有放置了 `tool.call.annotations` 工厂才会显示标签。
 - 后续工作：在 LLM 层支持需要显式标记的路由的缓存断点；提供高于所选风险时询问用户的选项；通过总结此前审查来节省输入 token 的增量审查上下文。
 

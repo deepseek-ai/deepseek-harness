@@ -595,7 +595,7 @@ describe('lifecycle', () => {
     await again.dispose()
   })
 
-  it('keeps Auto selected and admits no new review when the application shuts down', async () => {
+  it('keeps Auto selected, admits no new review, and refuses later calls when the application shuts down', async () => {
     const h = await mountHarness()
     const agent = await h.agent('shutdown')
     const idle = await h.agent('shutdown-idle')
@@ -614,7 +614,7 @@ describe('lifecycle', () => {
       await released
       yield* failureChunks('ABORTED', 'aborted')
     })
-    respond(h, { id: 'c1', name: 'probe', args: {} })
+    respond(h, { id: 'c1', name: 'probe', args: {} }, { id: 'c2', name: 'probe', args: {} })
     const turn = h.turn(agent, 'Probe.')
     await reviewing
     expect(h.ctx[Context.root].fiber.state).toBe(FiberState.ACTIVE)
@@ -630,7 +630,8 @@ describe('lifecycle', () => {
     await turn
     await h.dispose()
     expect(h.runs.size).toBe(0)
-    expect(toolResults(events(agent)).map(result => result.code)).toEqual(['ABORTED_BEFORE_DISPATCH'])
+    // The second call reaches the pipeline after the review listener left; the preset owner's guard refuses it.
+    expect(toolResults(events(agent)).map(result => result.code)).toEqual(['ABORTED_BEFORE_DISPATCH', 'AUTO_PRESET_UNAVAILABLE'])
     for (const session of [agent.session, idle.session]) {
       const presets = session.snapshotEvents().flatMap(event => event.type === 'permission/preset' ? [event.data.preset] : [])
       expect(presets.at(-1)).toBe(AUTO_PRESET)
