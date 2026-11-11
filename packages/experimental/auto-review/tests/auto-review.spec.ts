@@ -278,11 +278,53 @@ describe('Auto review gate', () => {
     expect(h.runs.get('other')).toBe(1)
   })
 
-  it('retries an invalid answer once with the identical request', async () => {
+  it('follows an invalid verdict with the answer, reasoning included, and a user turn naming the problem', async () => {
     const h = await mount()
     const agent = await h.agent('retry')
+    respond(h, { id: 'c1', name: 'probe', args: {} }, { id: 'c2', name: 'other', args: {} })
+    const invalid = '{"index":1,"risk":"low","outcome":"allow"}\n{"index":2,"risk":"low","outcome":"maybe"}'
+    h.adapter.reviews.push([
+      { type: 'block-start', index: 0, blockType: 'reasoning' },
+      { type: 'reasoning-delta', index: 0, text: 'Both calls look routine.' },
+      { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'Both calls look routine.' } },
+      { type: 'block-start', index: 1, blockType: 'text' },
+      { type: 'text-delta', index: 1, text: invalid },
+      { type: 'block-end', index: 1, block: { type: 'text', text: invalid } },
+      { type: 'finish', reason: { kind: 'stop' }, replayState: { response: { id: 'review-1' } } },
+    ], verdictChunks({ index: 1, ...ALLOW }, { index: 2, ...ALLOW }), verdictChunks({ index: 1, ...ALLOW }, { index: 2, ...ALLOW }))
+    await h.turn(agent, 'Probe.')
+    expect(h.runs.get('probe')).toBe(1)
+    expect(h.runs.get('other')).toBe(1)
+    expect(h.adapter.reviewRequests).toHaveLength(2)
+    const [first, second] = h.adapter.reviewRequests
+    expect(second!.messages.slice(0, first!.messages.length)).toEqual(first!.messages)
+    expect(second!.messages.slice(first!.messages.length)).toEqual([
+      expect.objectContaining({
+        role: 'assistant',
+        content: [{ type: 'reasoning', text: 'Both calls look routine.' }, { type: 'text', text: invalid }],
+        source: expect.objectContaining({ kind: 'model', provider: PROVIDER, model: 'main' }) as unknown,
+      }),
+      {
+        role: 'user',
+        content: [{
+          type: 'text',
+          text: 'Your previous answer did not end with a valid verdict: call 2 has an invalid outcome. '
+            + 'End your answer with one JSON verdict line for each of calls 1 and 2, in the format the instructions describe.',
+        }],
+      },
+    ])
+    expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({ kind: 'reviewed', attempts: 2 })])
+  })
+
+  it.each([
+    ['an empty answer', textChunks('  ')],
+    ['an answer cut off by the output limit', [...textChunks('{"index":1').slice(0, 3), { type: 'finish', reason: { kind: 'max-tokens' } }] satisfies StreamChunk[]],
+    ['an unfinished answer', textChunks('{"index":1').slice(0, 3)],
+  ])('retries %s once with the identical request', async (_case, chunks) => {
+    const h = await mount()
+    const agent = await h.agent('retry-identical')
     respond(h, { id: 'c1', name: 'probe', args: {} })
-    h.adapter.reviews.push(textChunks('{"index":1,"risk":"low","outcome":"maybe"}'), verdictChunks({ index: 1, ...ALLOW }))
+    h.adapter.reviews.push(chunks, verdictChunks({ index: 1, ...ALLOW }))
     await h.turn(agent, 'Probe.')
     expect(h.runs.get('probe')).toBe(1)
     expect(h.adapter.reviewRequests).toHaveLength(2)
@@ -364,8 +406,9 @@ describe('Auto review gate', () => {
       const h = await mount()
       const agent = await h.agent('invalid', { never: true })
       respond(h, { id: 'c1', name: 'probe', args: {} })
-      h.adapter.reviews.push(textChunks('allow'), textChunks('{"index":1,"risk":"low"}'))
+      h.adapter.reviews.push(textChunks('allow'), textChunks('{"index":1,"risk":"low"}'), verdictChunks({ index: 1, ...ALLOW }))
       await h.turn(agent, 'Probe.')
+      // One retry at most, even though a valid answer was available for a third request.
       expect(h.adapter.reviewRequests).toHaveLength(2)
       expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({
         kind: 'failed',

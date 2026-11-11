@@ -115,7 +115,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 [`cordis.patch.yml`](cordis.patch.yml) 把本包自身插入为 `auto-review` 行。[`src/index.ts`](src/index.ts) 在一个 effect 中注册两个 Session 投影，安装一个前置的 `tools/pre-execute` 监听器，并通过 `permissionPresets.registerAuto()` 提供固定的 `auto` 预设。[权限归属方](../../interaction/permission-presets/README.zh.md)让 Auto 使用 Full access 的沙箱和 `ask` 审批策略；委派的进程内子 Agent 以 `never` 策略记录 Auto。
 
-一次回复中第一个到达监听器的调用为整次回复发起一个决定；同批调用等待同一个内存中的 promise，该 promise 以 Session 和助手消息 id 为键，在该步结束时清除。[`src/safe-calls.ts`](src/safe-calls.ts) 决定是否走快捷路径：通过文件系统服务解析写入目标，并与沙箱策略的 Workspace write 根目录比较。[`src/request.ts`](src/request.ts) 每次都根据 `Session.deriveMessages()` 和 `Session.toolHistory()` 重建审查输入；它不读取其他 Session 历史，也不保留审查器状态。[`src/facts.ts`](src/facts.ts) 负责仅限宿主的投影：根据来源把每条 user 角色消息归属到发言者，找出 `subagent/descriptor` 之后的子 Agent 创建提示，保留用户和父 Agent 的消息以便在压缩后显示，并索引 Auto review 结果码；它还负责面向客户端的 `autoReview` 审查记录投影。[`src/review.ts`](src/review.ts) 发送请求，并对无效回答重试一次；[`src/verdict.ts`](src/verdict.ts) 解析回答。[`src/texts.ts`](src/texts.ts) 保存面向模型的结果文本，[`src/locales.ts`](src/locales.ts) 保存本地化的故障询问。
+一次回复中第一个到达监听器的调用为整次回复发起一个决定；同批调用等待同一个内存中的 promise，该 promise 以 Session 和助手消息 id 为键，在该步结束时清除。[`src/safe-calls.ts`](src/safe-calls.ts) 决定是否走快捷路径：通过文件系统服务解析写入目标，并与沙箱策略的 Workspace write 根目录比较。[`src/request.ts`](src/request.ts) 每次都根据 `Session.deriveMessages()` 和 `Session.toolHistory()` 重建审查输入；它不读取其他 Session 历史，也不保留审查器状态。[`src/facts.ts`](src/facts.ts) 负责仅限宿主的投影：根据来源把每条 user 角色消息归属到发言者，找出 `subagent/descriptor` 之后的子 Agent 创建提示，保留用户和父 Agent 的消息以便在压缩后显示，并索引 Auto review 结果码；它还负责面向客户端的 `autoReview` 审查记录投影。[`src/review.ts`](src/review.ts) 发送请求，最多重试一次：裁决行无法解析时，追加这次回答（包括推理内容）和一条指出问题的用户消息；回答为空、被截断或未完成时，重发完全相同的请求；[`src/verdict.ts`](src/verdict.ts) 解析回答。[`src/texts.ts`](src/texts.ts) 保存面向模型的结果文本，[`src/locales.ts`](src/locales.ts) 保存本地化的故障询问。
 
 每次被审查、豁免或失败的回复，都会在其任何调用运行之前追加一条可忽略的 `plugin:auto-review/review` 记录；用户对故障询问的答复会再追加一条。这些记录永远不会进入主模型。
 
@@ -148,7 +148,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 #### Token 影响
 
-每个至少包含一个非安全调用的回复增加一次模型请求，回答无效时再重试一次。每次请求携带 Agent 当前的完整对话，输出最多 `maxOutputTokens`。不做裁剪：主 Agent 的自动压缩通常会把对话控制在审查器窗口之内，放不下的对话会导致审查失败。
+每个至少包含一个非安全调用的回复增加一次模型请求，最多再重试一次。裁决行无效后的重试还会把审查器的回答和推理作为未缓存的输入发回。每次请求携带 Agent 当前的完整对话，输出最多 `maxOutputTokens`。不做裁剪：主 Agent 的自动压缩通常会把对话控制在审查器窗口之内，放不下的对话会导致审查失败。
 
 #### KV Cache 影响
 

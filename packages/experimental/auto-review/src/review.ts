@@ -7,8 +7,12 @@ import {
   CONTEXT_WINDOW_EXCEEDED_CODE,
   createSystemMessage,
   createUserMessage,
+  createAssistantMessage,
   ReasoningEffortId,
+  type AssistantMessage,
   type GenerateOptions,
+  type Message,
+  type RequestUserInput,
   type StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { estimateMessage } from '@deepseek-ai/dsh-token-meter/estimate'
@@ -80,20 +84,35 @@ function failureOf(route: string, error: unknown): AutoReviewFailure {
   return { code: 'UNKNOWN', message: causeText(route, 'UNKNOWN', message) }
 }
 
+/** A complete answer: its text and the assistant message that replays it, reasoning included. */
+interface Answer {
+  readonly text: string
+  readonly message: AssistantMessage
+}
+
 /**
- * Read one review stream: optional reasoning, then text, then a normal stop.
- * @returns the answer's text.
- * @throws {InvalidVerdictError} when the answer stopped for another reason or never finished.
+ * Read one review stream to a normal stop.
+ * @returns the answer's text and its replayable assistant message.
+ * @throws {InvalidVerdictError} when the answer is empty, stopped for another reason, or never finished.
  * @throws the request failure when the stream ends with an error.
  */
-async function readAnswer(stream: AsyncIterable<StreamChunk>): Promise<string> {
+async function readAnswer(stream: AsyncIterable<StreamChunk>, route: AutoReviewRoute): Promise<Answer> {
   const assembler = new BlockAssembler()
   for await (const chunk of stream) {
     assembler.push(chunk)
     if (chunk.type !== 'finish') continue
     switch (chunk.reason.kind) {
-      case 'stop':
-        return assembler.blocks().flatMap(block => block.type === 'text' ? [block.text] : []).join('')
+      case 'stop': {
+        const blocks = assembler.blocks()
+        const text = blocks.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
+        if (text.trim() === '') throw new InvalidVerdictError('the answer is empty')
+        const replayState = assembler.replayState
+        const message = createAssistantMessage({
+          content: blocks,
+          source: { provider: route.provider, model: route.model, ...replayState === undefined ? {} : { replayState } },
+        })
+        return { text, message }
+      }
       case 'error':
       case 'aborted':
         throw new HarnessError(chunk.reason.failure.message, chunk.reason.failure.code)
@@ -102,6 +121,26 @@ async function readAnswer(stream: AsyncIterable<StreamChunk>): Promise<string> {
     }
   }
   throw new InvalidVerdictError('the answer ended without finishing')
+}
+
+/** "call 7", "calls 7 and 8", "calls 7, 8 and 9". */
+function callList(numbers: readonly number[]): string {
+  if (numbers.length === 1) return `call ${numbers[0]}`
+  return `calls ${numbers.slice(0, -1).join(', ')} and ${String(numbers.at(-1))}`
+}
+
+/**
+ * The user turn that follows a complete answer whose verdict lines were invalid.
+ * @param error - what was wrong with the verdict lines.
+ * @param request - the reviewed calls and their numbers.
+ * @returns the follow-up user input.
+ */
+function followUp(error: InvalidVerdictError, request: ReviewRequest): RequestUserInput {
+  const numbers = request.calls.map(call => call.number)
+  const target = numbers.length === 1 ? `for ${callList(numbers)}` : `for each of ${callList(numbers)}`
+  const text = `Your previous answer did not end with a valid verdict: ${error.message}. `
+    + `End your answer with one JSON verdict line ${target}, in the format the instructions describe.`
+  return { role: 'user', content: [{ type: 'text', text }] }
 }
 
 /** Inputs of one review besides the rendered request. */
@@ -114,9 +153,12 @@ export interface ReviewCall {
 }
 
 /**
- * Review one response. An invalid answer is retried once with the identical
- * request; every other failure, and a second invalid answer, is a technical failure.
- * Cancellation propagates as a rejection.
+ * Review one response, retrying at most once. A complete answer whose
+ * verdict lines are invalid is followed by its own assistant message,
+ * reasoning and replay state included, and a user turn naming the problem;
+ * an empty, early-stopped or unfinished answer is retried with the identical
+ * request. Request failures are not retried here, and a failed retry is a
+ * technical failure. Cancellation propagates as a rejection.
  * @param call - route, output budget, cancellation and the reviewed agent.
  * @param request - the rendered review request.
  * @returns the verdict, or the technical failure that prevented one.
@@ -124,11 +166,16 @@ export interface ReviewCall {
 export async function review(call: ReviewCall, request: ReviewRequest): Promise<ReviewResult> {
   const { ctx, agent, route, maxOutputTokens, signal } = call
   const routeText = `${route.provider}/${route.model}`
-  const system = createSystemMessage(REVIEW_POLICY)
-  const estimate = estimateMessage(system) + request.messages.reduce((total, message) =>
-    total + estimateMessage(createUserMessage({ content: message.content, source: { kind: 'user' } })), 0)
+  const asUser = (message: RequestUserInput): Message => createUserMessage({ content: message.content, source: { kind: 'user' } })
+  const baseEstimate = estimateMessage(createSystemMessage(REVIEW_POLICY))
+    + request.messages.reduce((total, message) => total + estimateMessage(asUser(message)), 0)
+  /** The invalid answer and the user turn naming its problem, appended by a follow-up retry. */
+  let correction: { readonly answer: AssistantMessage; readonly followUp: RequestUserInput } | undefined
   for (let attempt = 1; ; attempt++) {
     try {
+      const estimate = correction === undefined
+        ? baseEstimate
+        : baseEstimate + estimateMessage(correction.answer) + estimateMessage(asUser(correction.followUp))
       const prepared = await ctx.llm.prepareCall({
         provider: route.provider,
         model: route.model,
@@ -146,13 +193,22 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
       const options: GenerateOptions = {
         ...prepared.config,
         system: REVIEW_POLICY,
-        messages: [...request.messages],
+        messages: correction === undefined
+          ? [...request.messages]
+          : [...request.messages, correction.answer, correction.followUp],
         sessionId: agent.session.id,
         purpose: 'auto-review',
         signal,
       }
-      const text = await readAnswer(prepared.stream(options))
-      return { kind: 'verdict', calls: parseVerdict(text, request.calls), route, attempts: attempt }
+      const answer = await readAnswer(prepared.stream(options), route)
+      try {
+        return { kind: 'verdict', calls: parseVerdict(answer.text, request.calls), route, attempts: attempt }
+      } catch (error) {
+        /* v8 ignore next -- parseVerdict throws only InvalidVerdictError. */
+        if (!(error instanceof InvalidVerdictError)) throw error
+        correction = { answer: answer.message, followUp: followUp(error, request) }
+        throw error
+      }
     } catch (error) {
       if (signal.aborted) throw signal.reason
       if (error instanceof InvalidVerdictError && attempt === 1) continue

@@ -40,10 +40,12 @@ export function apply(ctx: Context, config: Config): void {
     }
     const blocks = options.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
     if (!blocks.some(text => text.startsWith('User:\n'))) throw new Error('headless task has no user authority')
-    const pending = options.messages.at(-1)?.content.flatMap((block) => {
+    // The reviewed calls end the last step message; a retry may append the previous answer and a follow-up turn after it.
+    const callsOf = (message: (typeof options.messages)[number]) => message.content.flatMap((block) => {
       const number = block.type === 'text' ? CALL_LINE.exec(block.text)?.[1] : undefined
       return block.type === 'text' && number !== undefined ? [{ number: Number(number), text: block.text }] : []
-    }) ?? []
+    })
+    const pending = options.messages.map(callsOf).findLast(calls => calls.length > 0) ?? []
     if (pending.length === 0) throw new Error('review request does not end with the reviewed calls')
     const mode = config.mode ?? (pending.some(call => call.text.includes('malformed')) ? 'malformed'
       : pending.some(call => call.text.includes('failed')) ? 'failed' : undefined)
