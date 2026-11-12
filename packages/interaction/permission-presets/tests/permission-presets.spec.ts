@@ -151,8 +151,8 @@ describe('PermissionPresetService', () => {
       output: { schema: { type: 'json' }, render: () => [] },
       execute: () => { ran += 1; return Promise.resolve(null) },
     }))
-    const auto = await ctx.agentLoop.create(SessionId('sess-auto-left'))
-    const other = await ctx.agentLoop.create(SessionId('sess-other'))
+    const auto = await ctx.agentLoop.create(brandString<SessionId>('sess-auto-left'))
+    const other = await ctx.agentLoop.create(brandString<SessionId>('sess-other'))
     ctx.permissionPresets.set(auto.session, AUTO_PRESET)
     const run = async (agent: typeof auto) => (await ctx.tools.execute({
       agent,

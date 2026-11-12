@@ -40,8 +40,8 @@ const BASE_PATCH_PATH = join(REPO_ROOT, 'packages/bundle/base/cordis.patch.yml')
 const HEADLESS_PATCH_PATH = join(REPO_ROOT, 'packages/bundle/headless/cordis.patch.yml')
 const AUTO_PROVIDER = 'shipped-auto-review-test'
 const AUTO_MODEL = 'same-route'
-const AUTO_READ_CALL_ID = ToolCallId('shipped-auto-review-stopped-read')
-const AUTO_CALL_ID = ToolCallId('shipped-auto-review-denied-delete')
+const AUTO_READ_CALL_ID = brandString<ToolCallId>('shipped-auto-review-stopped-read')
+const AUTO_CALL_ID = brandString<ToolCallId>('shipped-auto-review-denied-delete')
 const AUTO_REASON = 'The user asked to inspect the workspace only and forbade deleting files.'
 const AUTO_FINAL_TEXT = 'SHIPPED_AUTO_REVIEW_REJECTION_OBSERVED'
 const AUTO_CHILD_AUTHORIZED = 'AUTO_CHILD_AUTHORIZED'
@@ -134,7 +134,7 @@ function textChunks(text: string): StreamChunk[] {
 function callsChunks(calls: ReadonlyArray<readonly [id: string, name: string, args: Readonly<Record<string, unknown>>]>): StreamChunk[] {
   return [
     ...calls.flatMap(([id, name, args], index): StreamChunk[] => {
-      const callId = ToolCallId(id)
+      const callId = brandString<ToolCallId>(id)
       const argumentsJson = JSON.stringify(args)
       return [
         { type: 'block-start', index, blockType: 'tool-call' },
@@ -769,7 +769,7 @@ async function createAutoSession(target: WebScaffold): Promise<Agent> {
   const created = await remote<{ sessionId: string }>(target, 'session/create', {
     request: { cwd: target.workspaceCwd },
   })
-  const sessionId = SessionId(created.sessionId)
+  const sessionId = brandString<SessionId>(created.sessionId)
   await remote(target, 'session/selectModel', {
     request: { sessionId, provider: AUTO_PROVIDER, model: AUTO_MODEL },
   })

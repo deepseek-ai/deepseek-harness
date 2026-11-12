@@ -1,5 +1,5 @@
 /** Auto mode projection fixtures shared by the client specs. */
-import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { AutoReviewResponseView, AutoReviewView } from '../src/types.ts'
 
