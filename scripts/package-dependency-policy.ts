@@ -133,6 +133,10 @@ const PEER_REQUIRED_HOST_EXPORTS = {
     'canOpenNativePath', 'nativeFileManager', 'nativeFileApplications', 'openNativeFileApplication',
     'openNativeAssociatedPath', 'revealNativePath',
   ],
+  // Stateless; kept on the shared LLM peer to preserve auto-review's dependency relationship.
+  '@deepseek-ai/dsh-llm': ['createToolResultMessage'],
+  // Profile settings must match the installed Node provider's configuration schema.
+  '@deepseek-ai/dsh-ptc-runtime-node/configuration': ['resolvePersistentExecution'],
   // CUA mounts the installed provider and shares registry error classes with PTC.
   '@deepseek-ai/dsh-ptc-runtime-node': ['default'],
   '@deepseek-ai/dsh-tool-registry-ptc': ['PtcToolRegistry'],
