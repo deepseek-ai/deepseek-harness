@@ -83,9 +83,9 @@ export function textChunks(text: string): StreamChunk[] {
   ]
 }
 
-/** One review answer whose text is one verdict line per entry. */
-export function verdictChunks(...lines: readonly Record<string, unknown>[]): StreamChunk[] {
-  return textChunks(`Reviewed.\n${lines.map(line => JSON.stringify(line)).join('\n')}`)
+/** One review answer: a `verdict` tool call listing one entry per argument. */
+export function verdictChunks(...entries: readonly Record<string, unknown>[]): StreamChunk[] {
+  return callChunks([{ id: 'verdict-1', name: 'verdict', args: { verdicts: entries } }])
 }
 
 /** A response with tool calls. */

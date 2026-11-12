@@ -2,14 +2,17 @@
  * Build one review request from the reviewed agent's current conversation.
  * The request is rebuilt from durable Session state for every review; while
  * the conversation only grows, a request is an exact prefix of the next one.
+ *
+ * The conversation is written as `<dsh-auto type auth round>` elements, one
+ * per message; the policy in `policy.ts` describes them to the reviewer.
  */
 import type { ContentBlock, Message, MessageId, RequestUserInput, ToolCallBlock, ToolHistory, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { AutoReviewFacts, Speaker } from './facts.ts'
-import { QUOTE_CLOSE, QUOTE_CLOSE_ESCAPED, QUOTE_OPEN } from './policy.ts'
+import { HOST_TAGS } from './policy.ts'
 import type { AutoReviewCallRef } from './types.ts'
 
-/** One reviewed call and the number its `Agent call N` line shows in this request. */
+/** One reviewed call and the index its `<tool-call>` tag shows in this request. */
 export interface PendingCall extends AutoReviewCallRef {
   /** Position among every call of the agent's current history, from 1; it exists only in this request. */
   readonly number: number
@@ -19,6 +22,8 @@ export interface PendingCall extends AutoReviewCallRef {
 export interface ReviewRequest {
   readonly messages: readonly RequestUserInput[]
   readonly calls: readonly PendingCall[]
+  /** Round of the last element, the agent step under review. */
+  readonly round: number
 }
 
 /** Durable inputs of one review. */
@@ -33,33 +38,48 @@ export interface ReviewInput {
   readonly reviewed: MessageId
 }
 
+/** Whether the content of an element can grant permission, is host-supplied context, or is neither. */
+type Auth = 'trusted' | 'context' | 'unsafe'
+
+/** Element type and authority of each speaker. */
+const SPEAKER_ELEMENTS: Readonly<Record<Speaker, { readonly type: string; readonly auth: Auth }>> = {
+  'user': { type: 'user message', auth: 'trusted' },
+  'user-skill': { type: 'user skill', auth: 'trusted' },
+  'parent': { type: 'parent agent message', auth: 'trusted' },
+  'parent-skill': { type: 'parent agent skill', auth: 'trusted' },
+  'instructions': { type: 'instructions file', auth: 'context' },
+  'scheduled': { type: 'scheduled prompt', auth: 'context' },
+  'host': { type: 'host message', auth: 'context' },
+  'compaction': { type: 'compaction summary', auth: 'unsafe' },
+  'other': { type: 'other participant', auth: 'unsafe' },
+}
+
+/** Speakers whose text the host injected and may wrap in `<system-reminder>`. */
+const INJECTED_SPEAKERS: ReadonlySet<Speaker> = new Set(['instructions', 'compaction', 'scheduled', 'host'])
+
+/** The `<` of an opening or closing host tag, in any letter case. */
+const HOST_TAG = new RegExp(`<(/?)(?=(?:${HOST_TAGS.join('|')})(?:[\\s/>]|$))`, 'giu')
+
 /**
- * Quote text the host did not write. Only the exact closing tag is escaped.
+ * Copy text the host did not write into an element. A backslash goes after the
+ * `<` of every host tag in it; nothing else changes.
  * @param text - foreign text.
- * @returns the quoted text, tags on their own lines.
+ * @returns the text, unable to open or close a host element.
  */
-export function quote(text: string): string {
-  return `${QUOTE_OPEN}\n${text.replaceAll(QUOTE_CLOSE, QUOTE_CLOSE_ESCAPED)}\n${QUOTE_CLOSE}`
+export function escapeText(text: string): string {
+  return text.replace(HOST_TAG, '<\\$1')
 }
 
-/** One line of JSON for JSON text; text that is not valid JSON is quoted instead. */
-function jsonLine(text: string): string {
-  try {
-    return JSON.stringify(JSON.parse(text))
-  } catch {
-    // Model-produced arguments may be invalid JSON; the tool rejects them, and the reviewer still sees them.
-    return quote(text)
-  }
-}
-
-/** A plugin- or model-chosen identifier inside a host line, kept on one line. */
-function ident(value: string): string {
-  return JSON.stringify(value)
-}
-
-/** One text block; the trailing line break keeps host lines separate when an adapter joins blocks. */
-function textBlock(text: string): ContentBlock {
-  return { type: 'text', text: `${text}\n` }
+/** A plugin- or model-chosen value inside a host tag's attribute. */
+function attribute(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('\n', '&#10;')
+    .replaceAll('\r', '&#13;')
+    .replaceAll('\t', '&#9;')
 }
 
 const REMINDER_OPEN = '<system-reminder>'
@@ -72,67 +92,130 @@ function unwrapReminder(text: string): string {
   return trimmed.slice(REMINDER_OPEN.length, -REMINDER_CLOSE.length).replace(/^\n+|\n+$/gu, '')
 }
 
-/** Host line naming each speaker. */
-const SPEAKER_LINES: Readonly<Record<Speaker, string>> = {
-  'user': 'User:',
-  'user-skill': 'Skill invoked by the user:',
-  'parent': 'Parent agent:',
-  'parent-skill': 'Skill invoked by the parent agent:',
-  'other': 'Other participant:',
-  'instructions': 'Instructions file:',
-  'compaction': 'Compaction summary:',
-  'scheduled': 'Scheduled prompt:',
-  'host': 'Host notice:',
+/** Whether a parsed value is a plain JSON object. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
-
-/** Speakers whose text the host injected and may wrap in `<system-reminder>`. */
-const INJECTED_SPEAKERS: ReadonlySet<Speaker> = new Set(['instructions', 'compaction', 'scheduled', 'host'])
 
 /**
- * Render message content under one speaker line. Consecutive text blocks share
- * one quote; images, files and other blocks each get their own block, so the
- * order the agent saw is kept.
+ * Writes the elements of one request. Each element becomes one text block
+ * that ends with a line break, so host lines stay separate when an adapter
+ * joins blocks; an image splits the text around it, keeping the order the agent saw.
  */
-function renderContent(speaker: string, content: readonly ContentBlock[], unwrap: boolean): ContentBlock[] {
-  const blocks: ContentBlock[] = []
-  let texts: string[] = []
-  const flush = (): void => {
-    if (texts.length === 0) return
-    blocks.push(textBlock(`${speaker}\n${quote(texts.join('\n'))}`))
-    texts = []
-  }
-  for (const block of content) {
-    switch (block.type) {
-      case 'text':
-        texts.push(unwrap ? unwrapReminder(block.text) : block.text)
-        break
-      case 'reasoning':
-        break
-      case 'image':
-        flush()
-        if (block.offloaded === true) {
-          blocks.push(textBlock(`${speaker} (an image, omitted from the agent's request to fit image limits)`))
-        } else {
-          blocks.push(textBlock(`${speaker} (the image below)`), block)
-        }
-        break
-      case 'file':
-        flush()
-        blocks.push(textBlock(`${speaker} (file ${ident(block.attachment.name)}, ${block.attachment.bytes} bytes; contents not shown)`))
-        break
-      default:
-        flush()
-        blocks.push(textBlock(`${speaker} (a ${ident(block.type)} block, not shown)`))
-    }
-  }
-  flush()
-  return blocks
+interface TranscriptWriter {
+  /** Rounds written so far. */
+  readonly round: number
+  /** Open the next element. `attributes` are extra host attributes, each with a leading space. */
+  open(type: string, auth: Auth, attributes?: string): void
+  /** Close the open element. */
+  close(): void
+  /** Add one host-written line. */
+  line(text: string): void
+  /** Add message content: text escaped, every other block as an `<attachment>` tag. */
+  content(blocks: readonly ContentBlock[], unwrap: boolean): void
+  /** Take the blocks written since the last call. */
+  take(): ContentBlock[]
 }
 
-/** One tool as one line of JSON: its parameter schema with the description as the first key. */
-function toolLine(tool: ToolSchema): string {
-  const { description: _schemaDescription, ...parameters } = tool.parameters
-  return JSON.stringify({ description: tool.description, ...parameters })
+function transcriptWriter(): TranscriptWriter {
+  let round = 0
+  let blocks: ContentBlock[] = []
+  let lines: string[] = []
+  // Called only after a line was added: by close() and before an image.
+  const flush = (): void => {
+    blocks.push({ type: 'text', text: `${lines.join('\n')}\n` })
+    lines = []
+  }
+  return {
+    get round() { return round },
+    open(type, auth, attributes = '') {
+      round += 1
+      lines.push(`<dsh-auto type="${type}" auth="${auth}" round="${round}"${attributes}>`)
+    },
+    close() {
+      lines.push('</dsh-auto>')
+      flush()
+    },
+    line(text) {
+      lines.push(text)
+    },
+    content(content, unwrap) {
+      for (const block of content) {
+        switch (block.type) {
+          case 'text':
+            lines.push(escapeText(unwrap ? unwrapReminder(block.text) : block.text))
+            break
+          case 'reasoning':
+            break
+          case 'image':
+            if (block.offloaded === true) {
+              lines.push('<attachment kind="image" omitted="true"/>')
+            } else {
+              lines.push('<attachment kind="image"/>')
+              flush()
+              blocks.push(block)
+            }
+            break
+          case 'file':
+            lines.push(`<attachment kind="file" name="${attribute(block.attachment.name)}" bytes="${block.attachment.bytes}" omitted="true"/>`)
+            break
+          default:
+            lines.push(`<attachment kind="${attribute(block.type)}" omitted="true"/>`)
+        }
+      }
+    },
+    take() {
+      const taken = blocks
+      blocks = []
+      return taken
+    },
+  }
+}
+
+/** One tool: its description, then one `<arg>` per top-level property with that property's description. */
+function definitionLines(tool: ToolSchema): string[] {
+  const { properties, required } = tool.parameters
+  const requiredNames = new Set(Array.isArray(required) ? required : [])
+  const lines = [`<tool-definition name="${attribute(tool.name)}">`, `<description>${escapeText(tool.description)}</description>`]
+  for (const [name, property] of Object.entries(isRecord(properties) ? properties : {})) {
+    const schema = isRecord(property) ? property : {}
+    const type = typeof schema['type'] === 'string' ? ` type="${attribute(schema['type'])}"` : ''
+    const description = typeof schema['description'] === 'string' ? escapeText(schema['description']) : ''
+    lines.push(`<arg name="${attribute(name)}"${type}${requiredNames.has(name) ? ' required="true"' : ''}>${description}</arg>`)
+  }
+  lines.push('</tool-definition>')
+  return lines
+}
+
+/** One argument of a call: text as is, an array or object as JSON, any other value as a JSON literal. */
+function argumentLine(name: string, value: unknown): string {
+  const type = typeof value === 'string' ? 'string' : value !== null && typeof value === 'object' ? 'json' : 'literal'
+  return `<arg name="${attribute(name)}" type="${type}">${escapeText(typeof value === 'string' ? value : JSON.stringify(value))}</arg>`
+}
+
+/** Parse a call's raw arguments; an empty string is an empty object, as the tool pipeline reads it. */
+function parseArguments(text: string): { readonly value: unknown } | undefined {
+  try {
+    return { value: JSON.parse(text === '' ? '{}' : text) }
+  } catch {
+    // Model-produced arguments may be invalid JSON; the tool rejects them, and the reviewer still sees them.
+    return undefined
+  }
+}
+
+/** One call with its index among every call of the request. */
+function callLines(call: ToolCallBlock, index: number): string[] {
+  const lines = [`<tool-call name="${attribute(call.name)}" index="${index}">`]
+  const parsed = parseArguments(call.arguments)
+  if (parsed === undefined) {
+    lines.push(`<arg type="invalid-json">${escapeText(call.arguments)}</arg>`)
+  } else if (isRecord(parsed.value)) {
+    for (const [name, value] of Object.entries(parsed.value)) lines.push(argumentLine(name, value))
+  } else {
+    lines.push(`<arg type="json">${escapeText(JSON.stringify(parsed.value))}</arg>`)
+  }
+  lines.push('</tool-call>')
+  return lines
 }
 
 /** Text of a system message; empty when it sends no prompt. */
@@ -140,14 +223,14 @@ function systemText(message: Message): string {
   return message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
 }
 
-/** Status a tool result's host data gives it. */
+/** Status attribute a tool result's host data gives it, with a leading space; empty for a plain success. */
 function resultStatus(code: string | undefined, isError: boolean | undefined): string {
   switch (code) {
-    case 'AUTO_REVIEW_DENIED': return ', rejected by the auto-permission reviewer'
-    case 'AUTO_REVIEW_STOPPED': return ', stopped by the auto-permission reviewer'
-    case 'AUTO_REVIEW_USER_REJECTED': return ', rejected by the user'
-    case 'AUTO_REVIEW_FAILED': return ', not run because the auto-permission review failed'
-    default: return isError === true ? ', failed' : ''
+    case 'AUTO_REVIEW_DENIED': return ' status="denied"'
+    case 'AUTO_REVIEW_STOPPED': return ' status="stopped"'
+    case 'AUTO_REVIEW_USER_REJECTED': return ' status="user-rejected"'
+    case 'AUTO_REVIEW_FAILED': return ' status="review-failed"'
+    default: return isError === true ? ' status="failed"' : ''
   }
 }
 
@@ -161,9 +244,12 @@ export function toolCallsOf(message: Message): ToolCallBlock[] {
 }
 
 /**
- * Build the review messages for one assistant message.
+ * Build the review messages for one assistant message. The first message
+ * holds the agent's system prompt and tools, each omitted when the agent has
+ * none; the next holds the user's and parent agent's messages that left the
+ * agent's context, when there are any; each later message is one agent step.
  * @param input - the agent's current history, tool history, facts, and the reviewed message.
- * @returns the user-role review messages and the reviewed calls.
+ * @returns the user-role review messages, the reviewed calls, and the round of the reviewed step.
  * @throws when the reviewed message is not in the agent's current history or has no tool calls.
  */
 export function buildReviewRequest(input: ReviewInput): ReviewRequest {
@@ -174,73 +260,109 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
   const reviewedCalls = toolCallsOf(reviewed)
   if (reviewedCalls.length === 0) throw new Error('auto-review: the reviewed response has no tool calls')
 
+  const writer = transcriptWriter()
+  const messages: RequestUserInput[] = []
+  /** End one request message with the elements written since the previous one. */
+  const endMessage = (): void => {
+    const content = writer.take()
+    if (content.length > 0) messages.push({ role: 'user', content })
+  }
+
   const first = history[0]
   const hasSystem = first?.role === 'system'
   const agentSystem = hasSystem ? systemText(first) : ''
-  const sortedTools = [...tools.tools].sort((left, right) => left.name.localeCompare(right.name))
-  const setup: ContentBlock[] = [
-    textBlock(agentSystem === '' ? 'The agent has no system prompt.' : `The agent's system prompt:\n${quote(agentSystem)}`),
-    ...sortedTools.length === 0
-      ? [textBlock('The agent has no tools.')]
-      : sortedTools.map(tool => textBlock(`Agent tool ${ident(tool.name)}:\n${toolLine(tool)}`)),
-  ]
-  const messages: RequestUserInput[] = [{ role: 'user', content: setup }]
+  if (agentSystem !== '') {
+    writer.open('agent system prompt', 'context')
+    writer.line(escapeText(agentSystem))
+    writer.close()
+  }
+  if (tools.tools.length > 0) {
+    writer.open('tool definitions', 'unsafe')
+    for (const tool of tools.tools.toSorted((left, right) => left.name.localeCompare(right.name))) {
+      for (const line of definitionLines(tool)) writer.line(line)
+    }
+    writer.close()
+  }
+  endMessage()
 
   const visible = new Set<string>(history.map(message => message.id))
-  const removed = facts.authority.filter(entry => !visible.has(entry.id))
-  if (removed.length > 0) {
-    messages.push({
-      role: 'user',
-      content: [
-        textBlock('Earlier instructions from the user and the parent agent, removed from the agent\'s context:'),
-        ...removed.flatMap(entry => renderContent(SPEAKER_LINES[entry.speaker], entry.content, false)),
-      ],
-    })
+  for (const entry of facts.authority) {
+    if (visible.has(entry.id)) continue
+    const element = SPEAKER_ELEMENTS[entry.speaker]
+    writer.open(element.type, element.auth, ' dropped="true"')
+    writer.content(entry.content, false)
+    writer.close()
   }
+  endMessage()
 
   const additions = new Map(tools.updates.map(update => [update.messageId, update.additions]))
   // Calls are numbered across the current history, so numbering restarts after compaction.
   const callLabels = new Map<string, { readonly number: number; readonly name: string }>()
   let calls = 0
-  let step: ContentBlock[] = []
+  /** Whether the open element collects tool results; consecutive results share one element. */
+  let inResults = false
+  const closeResults = (): void => {
+    if (!inResults) return
+    writer.close()
+    inResults = false
+  }
   for (const message of history.slice(hasSystem ? 1 : 0, end + 1)) {
+    if (message.role !== 'tool') closeResults()
     switch (message.role) {
       case 'system': {
         // Empty later system messages are dormant and send nothing.
         const text = systemText(message)
-        if (text !== '') step.push(textBlock(`Agent system prompt changed:\n${quote(text)}`))
+        if (text === '') break
+        writer.open('agent system prompt', 'context')
+        writer.line(escapeText(text))
+        writer.close()
         break
       }
       case 'developer': {
-        const lines = ['Agent tools changed:']
-        for (const tool of additions.get(message.id) ?? []) lines.push(`Added tool ${ident(tool.name)}:\n${toolLine(tool)}`)
-        const removedTools = message.content.flatMap(block => block.type === 'tool-removal' ? [ident(block.toolName)] : [])
-        if (removedTools.length > 0) lines.push(`Removed tools: ${removedTools.join(', ')}.`)
-        if (lines.length > 1) step.push(textBlock(lines.join('\n')))
+        const lines = (additions.get(message.id) ?? []).flatMap(definitionLines)
+        for (const block of message.content) {
+          if (block.type === 'tool-removal') lines.push(`<tool-removal name="${attribute(block.toolName)}"/>`)
+        }
+        if (lines.length === 0) break
+        writer.open('tool definitions', 'unsafe')
+        for (const line of lines) writer.line(line)
+        writer.close()
         break
       }
       case 'user': {
         const speaker: Speaker = facts.speakers[message.id] ?? 'host'
-        step.push(...renderContent(SPEAKER_LINES[speaker], message.content, INJECTED_SPEAKERS.has(speaker)))
+        const element = SPEAKER_ELEMENTS[speaker]
+        writer.open(element.type, element.auth)
+        writer.content(message.content, INJECTED_SPEAKERS.has(speaker))
+        writer.close()
         break
       }
       case 'tool': {
+        if (!inResults) {
+          writer.open('tool result', 'unsafe')
+          inResults = true
+        }
         const call = callLabels.get(message.toolCallId)
-        const label = call === undefined ? 'an earlier tool call' : `call ${call.number}, ${ident(call.name)}`
-        const speaker = `Result of ${label}${resultStatus(facts.codes[message.id], message.isError)}:`
-        const blocks = renderContent(speaker, message.content, false)
-        step.push(...blocks.length > 0 ? blocks : [textBlock(`${speaker} (empty)`)])
+        const label = call === undefined ? '' : ` name="${attribute(call.name)}" index="${call.number}"`
+        writer.line(`<tool-result${label}${resultStatus(facts.codes[message.id], message.isError)}>`)
+        writer.content(message.content, false)
+        writer.line('</tool-result>')
         break
       }
       case 'assistant': {
-        step.push(...renderContent('Agent:', message.content.filter(block => block.type !== 'tool-call'), false))
-        for (const call of toolCallsOf(message)) {
+        const content = message.content.filter(block => block.type !== 'tool-call')
+        const stepCalls = toolCallsOf(message)
+        // A response with nothing to show writes no element; what preceded it joins the next step.
+        if (stepCalls.length === 0 && content.every(block => block.type === 'reasoning')) break
+        writer.open('agent step', 'unsafe')
+        writer.content(content, false)
+        for (const call of stepCalls) {
           calls += 1
           callLabels.set(call.id, { number: calls, name: call.name })
-          step.push(textBlock(`Agent call ${calls}, ${ident(call.name)}:\n${jsonLine(call.arguments)}`))
+          for (const line of callLines(call, calls)) writer.line(line)
         }
-        if (step.length > 0) messages.push({ role: 'user', content: step })
-        step = []
+        writer.close()
+        endMessage()
         break
       }
       /* v8 ignore next 2 -- Message roles are a closed union. */
@@ -252,5 +374,6 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
   return {
     messages,
     calls: reviewedCalls.map((call, offset) => ({ callId: call.id, name: call.name, number: calls - reviewedCalls.length + offset + 1 })),
+    round: writer.round,
   }
 }

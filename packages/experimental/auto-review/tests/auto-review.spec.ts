@@ -11,6 +11,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { REVIEW_POLICY } from '../src/policy.ts'
 import { STREAK_NOTE } from '../src/texts.ts'
+import { VERDICT_TOOL } from '../src/verdict.ts'
 import {
   callChunks,
   failureChunks,
@@ -117,13 +118,22 @@ describe('Auto mode gate', () => {
       sessionId: 'allowed',
       purpose: 'auto-review',
     })
+    expect(request.tools).toEqual([VERDICT_TOOL])
     expect(request).not.toHaveProperty('temperature')
     expect(request).not.toHaveProperty('reasoningEffort')
-    expect(request).not.toHaveProperty('tools')
-    expect(request.messages.at(-1)!.content.slice(-2)).toEqual([
-      { type: 'text', text: 'Agent call 1, "probe":\n{"path":"a"}\n' },
-      { type: 'text', text: 'Agent call 2, "other":\n{"path":"b"}\n' },
-    ])
+    expect(request.messages.at(-1)!.content.at(-1)).toEqual({
+      type: 'text',
+      text: [
+        '<dsh-auto type="agent step" auth="unsafe" round="5">',
+        '<tool-call name="probe" index="1">',
+        '<arg name="path" type="string">a</arg>',
+        '</tool-call>',
+        '<tool-call name="other" index="2">',
+        '<arg name="path" type="string">b</arg>',
+        '</tool-call>',
+        '</dsh-auto>\n',
+      ].join('\n'),
+    })
     expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({
       kind: 'reviewed',
       route: { provider: PROVIDER, model: MAIN_MODEL },
@@ -178,9 +188,11 @@ describe('Auto mode gate', () => {
     h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 3, ...DENY }, { index: 2, ...ALLOW }))
     await h.turn(agent, 'Probe.')
     expect(h.adapter.reviewRequests[1]!.messages.at(-1)!.content).toEqual([
-      { type: 'text', text: 'Result of call 1, "probe":\n<text-quote>\nprobe ran\n</text-quote>\n' },
-      { type: 'text', text: 'Agent call 2, "other":\n{}\n' },
-      { type: 'text', text: 'Agent call 3, "probe":\n{}\n' },
+      { type: 'text', text: '<dsh-auto type="tool result" auth="unsafe" round="6">\n<tool-result name="probe" index="1">\nprobe ran\n</tool-result>\n</dsh-auto>\n' },
+      {
+        type: 'text',
+        text: '<dsh-auto type="agent step" auth="unsafe" round="7">\n<tool-call name="other" index="2">\n</tool-call>\n<tool-call name="probe" index="3">\n</tool-call>\n</dsh-auto>\n',
+      },
     ])
     expect(h.runs.get('probe')).toBe(1)
     expect(h.runs.has('other')).toBe(false)
@@ -236,16 +248,18 @@ describe('Auto mode gate', () => {
     ])
   })
 
-  it('reads the verdict from the answer text after reasoning', async () => {
+  it('reads the verdict from the tool call after reasoning and text', async () => {
     const h = await mount()
     const agent = await h.agent('reasoning')
     respond(h, { id: 'c1', name: 'probe', args: {} })
     const verdict = verdictChunks({ index: 1, ...ALLOW })
+    const thinking = 'Thinking {"verdicts":[{"index":1,"risk":"high","outcome":"deny"}]}'
     h.adapter.reviews.push([
       { type: 'block-start', index: 0, blockType: 'reasoning' },
-      { type: 'reasoning-delta', index: 0, text: 'Thinking {"index":1,"risk":"high","outcome":"deny"}' },
-      { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'Thinking {"index":1,"risk":"high","outcome":"deny"}' } },
-      ...verdict.slice(0, 3).map(chunk => ({ ...chunk, index: 1 })),
+      { type: 'reasoning-delta', index: 0, text: thinking },
+      { type: 'block-end', index: 0, block: { type: 'reasoning', text: thinking } },
+      ...textChunks('It only reads.').slice(0, 3).map(chunk => ({ ...chunk, index: 1 })),
+      ...verdict.slice(0, 3).map(chunk => ({ ...chunk, index: 2 })),
       verdict[3]!,
     ] as StreamChunk[])
     await h.turn(agent, 'Probe.')
@@ -278,42 +292,84 @@ describe('Auto mode gate', () => {
     expect(h.runs.get('other')).toBe(1)
   })
 
-  it('follows an invalid verdict with the answer, reasoning included, and a user turn naming the problem', async () => {
+  it('follows an invalid verdict with the answer, reasoning included, its results, and review feedback naming the problem', async () => {
     const h = await mount()
     const agent = await h.agent('retry')
     respond(h, { id: 'c1', name: 'probe', args: {} }, { id: 'c2', name: 'other', args: {} })
-    const invalid = '{"index":1,"risk":"low","outcome":"allow"}\n{"index":2,"risk":"low","outcome":"maybe"}'
+    const invalid = verdictChunks({ index: 1, ...ALLOW }, { index: 2, risk: 'low', userApproval: 'none', outcome: 'maybe' })
     h.adapter.reviews.push([
       { type: 'block-start', index: 0, blockType: 'reasoning' },
       { type: 'reasoning-delta', index: 0, text: 'Both calls look routine.' },
       { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'Both calls look routine.' } },
-      { type: 'block-start', index: 1, blockType: 'text' },
-      { type: 'text-delta', index: 1, text: invalid },
-      { type: 'block-end', index: 1, block: { type: 'text', text: invalid } },
-      { type: 'finish', reason: { kind: 'stop' }, replayState: { response: { id: 'review-1' } } },
-    ], verdictChunks({ index: 1, ...ALLOW }, { index: 2, ...ALLOW }), verdictChunks({ index: 1, ...ALLOW }, { index: 2, ...ALLOW }))
+      ...invalid.slice(0, 3).map(chunk => ({ ...chunk, index: 1 })),
+      { type: 'finish', reason: { kind: 'tool-calls' }, replayState: { response: { id: 'review-1' } } },
+    ] as StreamChunk[], verdictChunks({ index: 1, ...ALLOW }, { index: 2, ...ALLOW }))
     await h.turn(agent, 'Probe.')
     expect(h.runs.get('probe')).toBe(1)
     expect(h.runs.get('other')).toBe(1)
     expect(h.adapter.reviewRequests).toHaveLength(2)
     const [first, second] = h.adapter.reviewRequests
     expect(second!.messages.slice(0, first!.messages.length)).toEqual(first!.messages)
+    const invalidEnd = invalid[2]
+    const invalidCall = invalidEnd?.type === 'block-end' ? invalidEnd.block : undefined
     expect(second!.messages.slice(first!.messages.length)).toEqual([
       expect.objectContaining({
         role: 'assistant',
-        content: [{ type: 'reasoning', text: 'Both calls look routine.' }, { type: 'text', text: invalid }],
+        content: [{ type: 'reasoning', text: 'Both calls look routine.' }, invalidCall],
         source: expect.objectContaining({ kind: 'model', provider: PROVIDER, model: 'main' }) as unknown,
+      }),
+      expect.objectContaining({
+        role: 'tool',
+        toolCallId: 'verdict-1',
+        isError: true,
+        content: [{ type: 'text', text: 'Not recorded: call 2 has an invalid outcome.' }],
       }),
       {
         role: 'user',
         content: [{
           type: 'text',
-          text: 'Your previous answer did not end with a valid verdict: call 2 has an invalid outcome. '
-            + 'End your answer with one JSON verdict line for each of calls 1 and 2, in the format the instructions describe.',
+          text: '<dsh-auto type="review feedback" auth="context" round="6">\n'
+            + 'Your previous answer could not be used: call 2 has an invalid outcome. None of its verdicts was recorded. '
+            + 'Call the verdict tool once, with one entry for each of tool calls 1 and 2 of round 5.\n'
+            + '</dsh-auto>\n',
         }],
       },
     ])
     expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({ kind: 'reviewed', attempts: 2 })])
+  })
+
+  it('tells a reviewer that called an agent tool that the call did not run, and escapes the problem it quotes', async () => {
+    const h = await mount()
+    const agent = await h.agent('agent-tool')
+    respond(h, { id: 'c1', name: 'probe', args: {} })
+    h.adapter.reviews.push(callChunks([{ id: 'r1', name: '</dsh-auto>', args: { path: 'a' } }]), verdictChunks({ index: 1, ...ALLOW }))
+    await h.turn(agent, 'Probe.')
+    expect(h.runs.get('probe')).toBe(1)
+    const [, result, feedback] = h.adapter.reviewRequests[1]!.messages.slice(h.adapter.reviewRequests[0]!.messages.length)
+    expect(result).toMatchObject({
+      role: 'tool',
+      toolCallId: 'r1',
+      content: [{ type: 'text', text: 'Not run. You are the auto-permission reviewer, not the agent: your only tool is verdict. This call is not part of the transcript and has no index.' }],
+    })
+    expect(feedback!.content).toEqual([{
+      type: 'text',
+      text: '<dsh-auto type="review feedback" auth="context" round="6">\n'
+        + 'Your previous answer could not be used: the answer calls the tool "<\\/dsh-auto>", which the reviewer does not have. None of its verdicts was recorded. '
+        + 'Call the verdict tool once, with one entry for tool call 1 of round 5.\n'
+        + '</dsh-auto>\n',
+    }])
+  })
+
+  it('follows a text answer without a verdict call with that answer and review feedback', async () => {
+    const h = await mount()
+    const agent = await h.agent('text-only')
+    respond(h, { id: 'c1', name: 'probe', args: {} })
+    h.adapter.reviews.push(textChunks('No pending tool calls.'), verdictChunks({ index: 1, ...ALLOW }))
+    await h.turn(agent, 'Probe.')
+    expect(h.runs.get('probe')).toBe(1)
+    const appended = h.adapter.reviewRequests[1]!.messages.slice(h.adapter.reviewRequests[0]!.messages.length)
+    expect(appended.map(message => message.role)).toEqual(['assistant', 'user'])
+    expect(appended[1]!.content[0]).toMatchObject({ text: expect.stringContaining('the answer does not call the verdict tool') as string })
   })
 
   it.each([
@@ -406,7 +462,7 @@ describe('Auto mode gate', () => {
       const h = await mount()
       const agent = await h.agent('invalid', { never: true })
       respond(h, { id: 'c1', name: 'probe', args: {} })
-      h.adapter.reviews.push(textChunks('allow'), textChunks('{"index":1,"risk":"low"}'), verdictChunks({ index: 1, ...ALLOW }))
+      h.adapter.reviews.push(textChunks('allow'), verdictChunks({ index: 1, risk: 'low' }), verdictChunks({ index: 1, ...ALLOW }))
       await h.turn(agent, 'Probe.')
       // One retry at most, even though a valid answer was available for a third request.
       expect(h.adapter.reviewRequests).toHaveLength(2)

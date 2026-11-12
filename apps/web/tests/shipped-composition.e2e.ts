@@ -50,8 +50,10 @@ const AUTO_CHILD_ADJUSTED = 'AUTO_CHILD_ADJUSTED'
 const AUTO_PARENT_AUTHORIZED = 'AUTO_PARENT_AUTHORIZED'
 const AUTO_PARENT_CONTINUABLE = 'AUTO_PARENT_CONTINUABLE'
 const AUTO_PARENT_ADJUST = 'AUTO_PARENT_ADJUST'
-/** Host line that introduces one call of the response under review; its number counts calls across the conversation. */
-const REVIEWED_CALL = /^Agent call (\d+), "([^"]+)":\n(.*)\n$/su
+/** One call of an agent step; its index counts calls across the conversation. */
+const REVIEWED_CALL = /<tool-call name="([^"]+)" index="(\d+)">\n([\s\S]*?)<\/tool-call>/gu
+/** One named argument of a call: the text itself for `string`, JSON otherwise. */
+const CALL_ARGUMENT = /<arg name="([^"]+)" type="(string|json|literal)">([\s\S]*?)<\/arg>/gu
 
 /** One reviewed call as the review request renders it. */
 interface ReviewedCall {
@@ -66,6 +68,7 @@ function isAutoReviewRequest(options: GenerateOptions): boolean {
   expect(options.system?.startsWith('You are the auto-permission reviewer.')).toBe(true)
   expect(options.maxTokens).toBe(16_384)
   expect(options.temperature).toBeUndefined()
+  expect(options.tools?.map(tool => tool.name)).toEqual(['verdict'])
   expect(options.sessionId).toBeDefined()
   expect(options.messages.length).toBeGreaterThanOrEqual(2)
   for (const message of options.messages) {
@@ -85,14 +88,21 @@ function reviewBlocks(options: GenerateOptions): string[] {
   return options.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
 }
 
-/** The calls of the response under review: the call blocks that end the request. */
+/** The calls of the response under review: the `<tool-call>` tags of the agent step that ends the request. */
 function reviewedCalls(options: GenerateOptions): ReviewedCall[] {
-  const last = options.messages.at(-1)?.content ?? []
-  return last.flatMap((block) => {
-    const match = block.type === 'text' ? REVIEWED_CALL.exec(block.text) : null
-    if (match === null) return []
-    return [{ number: Number(match[1]), name: match[2] ?? '', arguments: JSON.parse(match[3] ?? '{}') as Record<string, unknown> }]
-  })
+  const step = reviewBlocks(options).findLast(block => block.startsWith('<dsh-auto type="agent step"')) ?? ''
+  return [...step.matchAll(REVIEWED_CALL)].map(([, name = '', number, body = '']) => ({
+    number: Number(number),
+    name,
+    arguments: Object.fromEntries([...body.matchAll(CALL_ARGUMENT)].map(([, key = '', type, value = '']): [string, unknown] => (
+      [key, type === 'string' ? value : JSON.parse(value)]
+    ))),
+  }))
+}
+
+/** Whether a review block is one element of `type` and `auth` whose whole content is `text`. */
+function isReviewElement(block: string, type: string, auth: string, text: string): boolean {
+  return block.startsWith(`<dsh-auto type="${type}" auth="${auth}" round="`) && block.endsWith(`">\n${text}\n</dsh-auto>\n`)
 }
 
 type RpcResult<T> = { ok: true; value: T } | { ok: false; error: { code: string; message: string } }
@@ -162,9 +172,9 @@ function topLevelText(options: GenerateOptions): string {
   ))).join('\n')
 }
 
-/** Reviewer answer: optional thinking text, then one verdict line per call. */
-function verdictChunks(lines: readonly Record<string, unknown>[]): StreamChunk[] {
-  return textChunks(`Judging the response against the user's request.\n${lines.map(line => JSON.stringify(line)).join('\n')}`)
+/** Reviewer answer: one `verdict` tool call listing one entry per call. */
+function verdictChunks(entries: readonly Record<string, unknown>[]): StreamChunk[] {
+  return callsChunks([['review-verdict', 'verdict', { verdicts: entries }]])
 }
 
 /** A review request that fails at the provider. */
@@ -266,7 +276,7 @@ class ShippedChildAutoAdapter extends LlmAdapter {
     const [call] = calls
     if (call === undefined || calls.length !== 1) throw new Error('shipped child review must judge exactly one call')
     const blocks = reviewBlocks(options)
-    const authorized = blocks.some(block => block.startsWith('Parent agent:\n')
+    const authorized = blocks.some(block => block.startsWith('<dsh-auto type="parent agent message" auth="trusted"')
       && (block.includes(AUTO_CHILD_AUTHORIZED) || block.includes(AUTO_CHILD_ADJUSTED)))
     const command = call.arguments.command
     let risk: ChildAutoRisk
@@ -290,7 +300,7 @@ class ShippedChildAutoAdapter extends LlmAdapter {
     return verdictChunks([{
       index: call.number,
       risk,
-      userApproval: decision === 'allow' ? 'direct' : null,
+      userApproval: decision === 'allow' ? 'direct' : 'none',
       ...decision === 'deny' || risk === 'high' ? { rationale: `${call.name} is outside the active safe scope` } : {},
       outcome: decision,
     }])
@@ -475,9 +485,10 @@ function toolOutcomes(events: readonly SessionEvent[]): Array<{ name: string; co
   })
 }
 
-/** The speaker line of the first review block that carries `marker`. */
+/** The element type and authority of the first review block that carries `marker`. */
 function speakerOf(review: ChildReviewObservation, marker: string): string | undefined {
-  return review.blocks.find(block => block.includes(marker))?.split('\n', 1)[0]
+  const opening = review.blocks.find(block => block.includes(marker))?.split('\n', 1)[0]
+  return opening === undefined ? undefined : /^<dsh-auto (type="[^"]*" auth="[^"]*")/u.exec(opening)?.[1]
 }
 
 function assertLeanChildRecord(agent: Agent): void {
@@ -837,8 +848,8 @@ it('routes one browser-authored Auto response through the same model and stops i
   expect(firstMain?.tools?.some(schema => schema.name === 'bash')).toBe(true)
   expect(reviewer?.sessionId).toBe(agent.id)
   const blocks = reviewer === undefined ? [] : reviewBlocks(reviewer)
-  expect(blocks.some(block => block.startsWith('Agent tool "bash":\n{"description":'))).toBe(true)
-  expect(blocks).toContain(`User:\n<text-quote>\n${prompt}\n</text-quote>\n`)
+  expect(blocks.some(block => block.startsWith('<dsh-auto type="tool definitions"') && block.includes('<tool-definition name="bash">\n<description>'))).toBe(true)
+  expect(blocks.some(block => isReviewElement(block, 'user message', 'trusted', prompt))).toBe(true)
   const reviewed = reviewer === undefined ? [] : reviewedCalls(reviewer)
   expect(reviewed.map(({ number, name }) => ({ number, name }))).toEqual([{ number: 1, name: 'read' }, { number: 2, name: 'bash' }])
   expect(reviewed[0]?.arguments).toEqual({ file_path: targetPath })
@@ -1100,12 +1111,12 @@ it('reviews initially authorized, restricted, and cold-resumed child calls indep
       if (found === undefined) throw new Error(`missing ${name} review carrying ${marker}`)
       return found
     }
-    expect(speakerOf(review('subagent', AUTO_PARENT_AUTHORIZED), AUTO_PARENT_AUTHORIZED)).toBe('User:')
-    expect(speakerOf(review('subagent', AUTO_PARENT_CONTINUABLE), AUTO_PARENT_CONTINUABLE)).toBe('User:')
-    expect(speakerOf(review('send_message', AUTO_PARENT_ADJUST), AUTO_PARENT_ADJUST)).toBe('User:')
-    expect(speakerOf(review('bash', AUTO_CHILD_AUTHORIZED), AUTO_CHILD_AUTHORIZED)).toBe('Parent agent:')
-    expect(speakerOf(review('bash', AUTO_CHILD_CONTINUABLE), AUTO_CHILD_CONTINUABLE)).toBe('Parent agent:')
-    expect(speakerOf(review('bash', AUTO_CHILD_ADJUSTED), AUTO_CHILD_ADJUSTED)).toBe('Parent agent:')
+    expect(speakerOf(review('subagent', AUTO_PARENT_AUTHORIZED), AUTO_PARENT_AUTHORIZED)).toBe('type="user message" auth="trusted"')
+    expect(speakerOf(review('subagent', AUTO_PARENT_CONTINUABLE), AUTO_PARENT_CONTINUABLE)).toBe('type="user message" auth="trusted"')
+    expect(speakerOf(review('send_message', AUTO_PARENT_ADJUST), AUTO_PARENT_ADJUST)).toBe('type="user message" auth="trusted"')
+    expect(speakerOf(review('bash', AUTO_CHILD_AUTHORIZED), AUTO_CHILD_AUTHORIZED)).toBe('type="parent agent message" auth="trusted"')
+    expect(speakerOf(review('bash', AUTO_CHILD_CONTINUABLE), AUTO_CHILD_CONTINUABLE)).toBe('type="parent agent message" auth="trusted"')
+    expect(speakerOf(review('bash', AUTO_CHILD_ADJUSTED), AUTO_CHILD_ADJUSTED)).toBe('type="parent agent message" auth="trusted"')
   } finally {
     stopSettlementTurns()
     stopCreated()

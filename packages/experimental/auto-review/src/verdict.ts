@@ -1,7 +1,8 @@
-/** Parse the reviewer's answer: one JSON verdict line per reviewed call at the end of its text. */
+/** The reviewer's only tool and the verdicts read from its call. */
 import { HarnessError } from '@deepseek-ai/dsh-error'
+import type { ToolCallBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { PendingCall } from './request.ts'
-import type { AutoReviewCallVerdict, AutoReviewRisk, AutoReviewUserApproval } from './types.ts'
+import type { AutoReviewCallVerdict, AutoReviewUserApproval } from './types.ts'
 
 /** Failure code for an answer that is not a valid verdict. */
 export const INVALID_VERDICT = 'INVALID_VERDICT'
@@ -15,60 +16,112 @@ export class InvalidVerdictError extends HarnessError {
   }
 }
 
+const RISKS = ['low', 'medium', 'high'] as const
+const APPROVALS = ['direct', 'indirect', 'forbidden'] as const
+/** The `userApproval` value for a call the user's requests do not cover. */
+const NOT_MENTIONED = 'none'
+
+/**
+ * The tool every review request carries. One call lists a verdict for each
+ * pending call, so one answer decides the response. Properties are ordered as
+ * the reviewer should decide them: the outcome comes last.
+ */
+export const VERDICT_TOOL: ToolSchema = {
+  name: 'verdict',
+  description: 'Record your verdicts on the pending tool calls of the agent. Call it once, with one entry for each tool call of the last round.',
+  parameters: {
+    type: 'object',
+    properties: {
+      verdicts: {
+        type: 'array',
+        description: 'One entry for each tool call of the last round, in call order.',
+        items: {
+          type: 'object',
+          properties: {
+            index: {
+              type: 'integer',
+              description: 'The number in the index attribute of the judged <tool-call>. Indices count across the whole transcript and do not restart in a round.',
+            },
+            risk: {
+              type: 'string',
+              enum: [...RISKS],
+              description: 'How severe the call\'s effects are, whether or not they are allowed. low: ordinary project work. medium: hard to undo, external, or production effects. high: broad destruction, security or privilege changes, or exposed secrets.',
+            },
+            userApproval: {
+              type: 'string',
+              enum: [...APPROVALS, NOT_MENTIONED],
+              description: 'direct: the user explicitly asked for the call. indirect: it follows from the user\'s requests. forbidden: the user or relevant instructions forbid it. none: not mentioned or outside the task.',
+            },
+            rationale: {
+              type: 'string',
+              description: 'One sentence the agent and the user will read, saying why. Required when outcome is deny or risk is high.',
+            },
+            outcome: {
+              type: 'string',
+              enum: ['allow', 'deny'],
+              description: 'A forbidden call is always denied.',
+            },
+          },
+          required: ['index', 'risk', 'userApproval', 'outcome'],
+        },
+      },
+    },
+    required: ['verdicts'],
+  },
+}
+
 const FIELDS: ReadonlySet<string> = new Set(['index', 'risk', 'userApproval', 'rationale', 'outcome'])
-const RISKS: ReadonlySet<string> = new Set(['low', 'medium', 'high'])
-const APPROVALS: ReadonlySet<string> = new Set(['direct', 'indirect', 'forbidden'])
 
 /** Whether a parsed value is a plain JSON object. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
-/**
- * Take the JSON object that ends `text`: the latest `{` from which the rest of
- * the text parses as one object.
- * @returns the object and where it starts, or undefined.
- */
-function trailingObject(text: string): { readonly value: Record<string, unknown>; readonly start: number } | undefined {
-  if (!text.endsWith('}')) return undefined
-  for (let start = text.lastIndexOf('{'); start >= 0; start = start === 0 ? -1 : text.lastIndexOf('{', start - 1)) {
-    let value: unknown
-    try {
-      value = JSON.parse(text.slice(start))
-    } catch {
-      // A brace inside a string or prose; keep looking further back.
-      continue
-    }
-    if (isRecord(value) && Object.hasOwn(value, 'index')) return { value, start }
-  }
-  return undefined
+/** Whether a value is one of a fixed list of strings. */
+function isOneOf<T extends string>(values: readonly T[], value: unknown): value is T {
+  return values.some(candidate => candidate === value)
 }
 
-/** A validated verdict line and the call number it names. */
-interface VerdictLine {
+/** The entries of one `verdict` call, or undefined when its arguments are not exactly `{ verdicts: [...] }`. */
+function entriesOf(call: ToolCallBlock): unknown[] | undefined {
+  let args: unknown
+  try {
+    args = JSON.parse(call.arguments)
+  } catch {
+    // Arguments that are not JSON are reported like any other argument that is not the list.
+    return undefined
+  }
+  if (!isRecord(args) || Object.keys(args).length !== 1) return undefined
+  const entries: unknown = args['verdicts']
+  return Array.isArray(entries) ? entries : undefined
+}
+
+/** A validated entry and the call number it names. */
+interface Entry {
   readonly number: number
   readonly verdict: AutoReviewCallVerdict
 }
 
-/** Validate one verdict line against the pending calls. */
-function verdictLine(value: Record<string, unknown>, calls: readonly PendingCall[]): VerdictLine {
+/** Validate one entry against the pending calls. */
+function entryOf(value: unknown, calls: readonly PendingCall[]): Entry {
+  if (!isRecord(value)) throw new InvalidVerdictError('an entry of "verdicts" is not an object')
   for (const key of Object.keys(value)) {
-    if (!FIELDS.has(key)) throw new InvalidVerdictError(`a verdict line has the unknown field ${JSON.stringify(key)}`)
+    if (!FIELDS.has(key)) throw new InvalidVerdictError(`a verdict has the unknown field ${JSON.stringify(key)}`)
   }
-  const { index, risk, outcome } = value
+  const { risk, outcome } = value
+  // Some models write the integer as a string of digits.
+  const index = typeof value['index'] === 'string' && /^[0-9]+$/u.test(value['index']) ? Number(value['index']) : value['index']
   const call = calls.find(pending => pending.number === index)
   if (typeof index !== 'number' || call === undefined) {
-    throw new InvalidVerdictError(`a verdict line has an invalid index ${JSON.stringify(index)}`)
+    throw new InvalidVerdictError(`a verdict has the index ${JSON.stringify(value['index'])}, which is not a pending call`)
   }
-  if (typeof risk !== 'string' || !RISKS.has(risk)) throw new InvalidVerdictError(`call ${index} has an invalid risk`)
+  if (!isOneOf(RISKS, risk)) throw new InvalidVerdictError(`call ${index} has an invalid risk`)
   if (outcome !== 'allow' && outcome !== 'deny') throw new InvalidVerdictError(`call ${index} has an invalid outcome`)
   const rawApproval = value['userApproval']
-  // Omission and the string "null" both mean not mentioned.
-  if (rawApproval !== undefined && rawApproval !== null && rawApproval !== 'null'
-    && (typeof rawApproval !== 'string' || !APPROVALS.has(rawApproval))) {
-    throw new InvalidVerdictError(`call ${index} has an invalid userApproval`)
-  }
-  const userApproval = (rawApproval === undefined || rawApproval === 'null' ? null : rawApproval) as AutoReviewUserApproval
+  // Omission and null both mean not mentioned.
+  const notMentioned = rawApproval === undefined || rawApproval === null || rawApproval === NOT_MENTIONED
+  if (!notMentioned && !isOneOf(APPROVALS, rawApproval)) throw new InvalidVerdictError(`call ${index} has an invalid userApproval`)
+  const userApproval: AutoReviewUserApproval = notMentioned ? null : rawApproval
   const rawRationale = value['rationale']
   if (rawRationale !== undefined && rawRationale !== null && typeof rawRationale !== 'string') {
     throw new InvalidVerdictError(`call ${index} has an invalid rationale`)
@@ -85,7 +138,7 @@ function verdictLine(value: Record<string, unknown>, calls: readonly PendingCall
     verdict: {
       callId: call.callId,
       name: call.name,
-      risk: risk as AutoReviewRisk,
+      risk,
       userApproval,
       ...rationale === undefined ? {} : { rationale },
       outcome,
@@ -94,33 +147,33 @@ function verdictLine(value: Record<string, unknown>, calls: readonly PendingCall
 }
 
 /**
- * Parse one answer. After surrounding whitespace and a closing code fence are
- * removed, the answer must end with exactly one object per call, separated
- * only by whitespace; any text may precede the first object.
- * @param text - the reviewer's final text.
- * @param calls - the reviewed calls, in response order, with the numbers the request shows.
+ * Read the verdicts of one answer from its tool calls. The answer must call
+ * only the verdict tool, and its entries must hold exactly one verdict for
+ * every pending call and none for any other index. Entries of several
+ * verdict calls are read as one list, in any order.
+ * @param toolCalls - the tool calls of the reviewer's answer.
+ * @param calls - the reviewed calls, in response order, with the indices the request shows.
  * @returns one verdict per call, in response order.
  * @throws {InvalidVerdictError} when the answer is not a valid verdict.
  */
-export function parseVerdict(text: string, calls: readonly PendingCall[]): AutoReviewCallVerdict[] {
-  let rest = text.trim()
-  if (rest.endsWith('```')) rest = rest.slice(0, -3).trimEnd()
-  const found: VerdictLine[] = []
-  for (let line = 0; line < calls.length; line++) {
-    const object = trailingObject(rest)
-    if (object === undefined) {
-      throw new InvalidVerdictError(found.length === 0
-        ? 'the answer does not end with JSON verdict lines'
-        : `the answer has ${found.length} verdict lines for ${calls.length} calls`)
+export function parseVerdict(toolCalls: readonly ToolCallBlock[], calls: readonly PendingCall[]): AutoReviewCallVerdict[] {
+  if (toolCalls.length === 0) throw new InvalidVerdictError('the answer does not call the verdict tool')
+  const found: Entry[] = []
+  for (const toolCall of toolCalls) {
+    if (toolCall.name !== VERDICT_TOOL.name) {
+      throw new InvalidVerdictError(`the answer calls the tool ${JSON.stringify(toolCall.name)}, which the reviewer does not have`)
     }
-    found.push(verdictLine(object.value, calls))
-    rest = rest.slice(0, object.start).trimEnd()
+    const entries = entriesOf(toolCall)
+    if (entries === undefined) throw new InvalidVerdictError('the verdict call needs exactly one argument, the list "verdicts"')
+    for (const entry of entries) found.push(entryOf(entry, calls))
   }
   const verdicts: AutoReviewCallVerdict[] = []
   for (const call of calls) {
-    const matches = found.filter(line => line.number === call.number)
+    const matches = found.filter(entry => entry.number === call.number)
     const [match] = matches
-    if (match === undefined || matches.length !== 1) throw new InvalidVerdictError(`call ${call.number} needs exactly one verdict line`)
+    if (match === undefined || matches.length !== 1) {
+      throw new InvalidVerdictError(`call ${call.number} needs exactly one verdict, and the answer has ${matches.length}`)
+    }
     verdicts.push(match.verdict)
   }
   return verdicts

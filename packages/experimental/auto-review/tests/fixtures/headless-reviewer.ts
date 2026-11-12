@@ -1,6 +1,6 @@
 /** Script only the external reviewer; the shipped tool pipeline executes or refuses each body. */
 import type { Context } from '@deepseek-ai/cordis'
-import type { StreamChunk } from '@deepseek-ai/dsh-llm'
+import { ToolCallId, type StreamChunk } from '@deepseek-ai/dsh-llm'
 // Declares the `auto-review` request purpose.
 import type {} from '@deepseek-ai/dsh-experimental-auto-review'
 
@@ -12,17 +12,17 @@ export interface Config {
 export const name = 'headless-auto-review-fixture'
 export const inject = ['llm']
 
-/** Prefix of the host line that introduces one call; its number counts calls across the conversation. */
-const CALL_LINE = /^Agent call (\d+), "[^"]*":\n/u
+/** One reviewed call in the last agent step: its index across the conversation and its arguments. */
+const CALL = /<tool-call name="[^"]*" index="(\d+)">\n([\s\S]*?)<\/tool-call>/gu
 
 /** Reason the fixture gives every denied call. */
 export const DENY_REASON = 'The caller did not authorize this target.'
 
-/** One verdict line in the reviewer protocol. */
-function verdict(index: number, outcome: 'allow' | 'deny'): string {
-  return JSON.stringify(outcome === 'deny'
-    ? { index, risk: 'medium', userApproval: null, rationale: DENY_REASON, outcome }
-    : { index, risk: 'low', userApproval: 'direct', outcome })
+/** One entry of the verdict tool's list. */
+function verdict(index: number, outcome: 'allow' | 'deny'): Record<string, unknown> {
+  return outcome === 'deny'
+    ? { index, risk: 'medium', userApproval: 'none', rationale: DENY_REASON, outcome }
+    : { index, risk: 'low', userApproval: 'direct', outcome }
 }
 
 /**
@@ -39,13 +39,10 @@ export function apply(ctx: Context, config: Config): void {
       return
     }
     const blocks = options.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : []))
-    if (!blocks.some(text => text.startsWith('User:\n'))) throw new Error('headless task has no user authority')
-    // The reviewed calls end the last step message; a retry may append the previous answer and a follow-up turn after it.
-    const callsOf = (message: (typeof options.messages)[number]) => message.content.flatMap((block) => {
-      const number = block.type === 'text' ? CALL_LINE.exec(block.text)?.[1] : undefined
-      return block.type === 'text' && number !== undefined ? [{ number: Number(number), text: block.text }] : []
-    })
-    const pending = options.messages.map(callsOf).findLast(calls => calls.length > 0) ?? []
+    if (!blocks.some(text => text.startsWith('<dsh-auto type="user message" auth="trusted"'))) throw new Error('headless task has no user authority')
+    // The reviewed calls are in the last agent step; a retry may append the previous answer and review feedback after it.
+    const step = blocks.findLast(text => text.startsWith('<dsh-auto type="agent step"') && text.includes('<tool-call '))
+    const pending = step === undefined ? [] : [...step.matchAll(CALL)].map(match => ({ number: Number(match[1]), text: match[2]! }))
     if (pending.length === 0) throw new Error('review request does not end with the reviewed calls')
     const mode = config.mode ?? (pending.some(call => call.text.includes('malformed')) ? 'malformed'
       : pending.some(call => call.text.includes('failed')) ? 'failed' : undefined)
@@ -53,12 +50,13 @@ export function apply(ctx: Context, config: Config): void {
       yield { type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'review provider unavailable' } } }
       return
     }
-    const response = mode === 'malformed'
-      ? '{"risk":"low","decision":"deny"}'
-      : pending.map(call => verdict(call.number, mode === 'deny' || (mode === undefined && call.text.includes('denied')) ? 'deny' : 'allow')).join('\n')
-    yield { type: 'block-start', index: 0, blockType: 'text' }
-    yield { type: 'text-delta', index: 0, text: response }
-    yield { type: 'block-end', index: 0, block: { type: 'text', text: response } }
-    yield { type: 'finish', reason: { kind: 'stop' } }
+    const args = JSON.stringify(mode === 'malformed'
+      ? { risk: 'low', decision: 'deny' }
+      : { verdicts: pending.map(call => verdict(call.number, mode === 'deny' || (mode === undefined && call.text.includes('denied')) ? 'deny' : 'allow')) })
+    const id = ToolCallId('headless-verdict')
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+    yield { type: 'tool-call-delta', index: 0, id, name: 'verdict', argumentsDelta: args }
+    yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: 'verdict', arguments: args } }
+    yield { type: 'finish', reason: { kind: 'tool-calls' } }
   }, { prepend: true })
 }

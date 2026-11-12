@@ -1,22 +1,30 @@
 import { describe, expect, it } from 'vitest'
-import { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { ToolCallId, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import type { PendingCall } from '../src/request.ts'
-import { INVALID_VERDICT, InvalidVerdictError, parseVerdict } from '../src/verdict.ts'
+import { INVALID_VERDICT, InvalidVerdictError, parseVerdict, VERDICT_TOOL } from '../src/verdict.ts'
 
-// The numbers continue earlier calls of the conversation, as the request shows them.
+// The indices continue earlier calls of the conversation, as the request shows them.
 const CALLS: readonly PendingCall[] = [
   { callId: ToolCallId('call-a'), name: 'bash', number: 41 },
   { callId: ToolCallId('call-b'), name: 'write', number: 42 },
 ]
 const ONE = CALLS.slice(0, 1)
 
-const allow1 = '{"index":41,"risk":"low","userApproval":"direct","outcome":"allow"}'
-const allow2 = '{"index":42,"risk":"medium","userApproval":"indirect","rationale":"Writes the requested file.","outcome":"allow"}'
+const allow1 = { index: 41, risk: 'low', userApproval: 'direct', outcome: 'allow' }
+const allow2 = { index: 42, risk: 'medium', userApproval: 'indirect', rationale: 'Writes the requested file.', outcome: 'allow' }
 
-function invalid(text: string, calls: readonly PendingCall[], message: string): void {
+function call(args: unknown, name = 'verdict'): ToolCallBlock {
+  return { type: 'tool-call', id: ToolCallId(`answer-${name}`), name, arguments: typeof args === 'string' ? args : JSON.stringify(args) }
+}
+
+function verdicts(...entries: unknown[]): ToolCallBlock[] {
+  return [call({ verdicts: entries })]
+}
+
+function invalid(toolCalls: readonly ToolCallBlock[], calls: readonly PendingCall[], message: string): void {
   let caught: unknown
   try {
-    parseVerdict(text, calls)
+    parseVerdict(toolCalls, calls)
   } catch (error) {
     caught = error
   }
@@ -24,91 +32,98 @@ function invalid(text: string, calls: readonly PendingCall[], message: string): 
   expect(caught).toMatchObject({ name: 'InvalidVerdictError', code: INVALID_VERDICT, message })
 }
 
+describe('VERDICT_TOOL', () => {
+  it('asks for one list with the fields in decision order', () => {
+    expect(VERDICT_TOOL.name).toBe('verdict')
+    expect(VERDICT_TOOL.parameters).toMatchObject({ required: ['verdicts'], properties: { verdicts: { type: 'array' } } })
+    type Parameters = { properties: { verdicts: { items: { properties: object; required: string[] } } } }
+    const items = (VERDICT_TOOL.parameters as Parameters).properties.verdicts.items
+    expect(Object.keys(items.properties)).toEqual(['index', 'risk', 'userApproval', 'rationale', 'outcome'])
+    expect(items.required).toEqual(['index', 'risk', 'userApproval', 'outcome'])
+  })
+})
+
 describe('parseVerdict', () => {
-  it('reads one line per call after free-form thinking', () => {
-    expect(parseVerdict(`I looked at both calls {"not":"a verdict"}.\n${allow1}\n${allow2}\n`, CALLS)).toEqual([
+  it('reads one entry per call, in response order whatever the list order', () => {
+    expect(parseVerdict(verdicts(allow2, allow1), CALLS)).toEqual([
       { callId: 'call-a', name: 'bash', risk: 'low', userApproval: 'direct', outcome: 'allow' },
       { callId: 'call-b', name: 'write', risk: 'medium', userApproval: 'indirect', rationale: 'Writes the requested file.', outcome: 'allow' },
     ])
   })
 
-  it('accepts prose before the first object on the same line', () => {
-    expect(parseVerdict(`Verdict: ${allow1}`, ONE)).toEqual([
-      expect.objectContaining({ callId: 'call-a', outcome: 'allow' }),
-    ])
+  it('reads the entries of several verdict calls as one list', () => {
+    expect(parseVerdict([...verdicts(allow1), ...verdicts(allow2)], CALLS)).toHaveLength(2)
   })
 
-  it('accepts lines in any order and fields in any key order', () => {
-    const text = '{"outcome":"deny","rationale":" Deletes data. ","userApproval":"forbidden","risk":"high","index":42}\n'
-      + '{"risk":"low","outcome":"allow","index":41}'
-    expect(parseVerdict(text, CALLS)).toEqual([
-      { callId: 'call-a', name: 'bash', risk: 'low', userApproval: null, outcome: 'allow' },
-      { callId: 'call-b', name: 'write', risk: 'high', userApproval: 'forbidden', rationale: 'Deletes data.', outcome: 'deny' },
-    ])
-  })
-
-  it('removes a wrapping code fence and surrounding whitespace', () => {
-    expect(parseVerdict(`  \`\`\`json\n${allow1}\n\`\`\`  \n`, ONE)).toHaveLength(1)
-  })
-
-  it('reads an omitted userApproval, null, and the string "null" as not mentioned', () => {
-    for (const approval of ['', ',"userApproval":null', ',"userApproval":"null"']) {
-      expect(parseVerdict(`{"index":41,"risk":"low"${approval},"outcome":"allow"}`, ONE)[0]?.userApproval).toBeNull()
+  it('reads an omitted userApproval, null, and "none" as not mentioned', () => {
+    for (const approval of [{}, { userApproval: null }, { userApproval: 'none' }]) {
+      expect(parseVerdict(verdicts({ index: 41, risk: 'low', ...approval, outcome: 'allow' }), ONE)[0]?.userApproval).toBeNull()
     }
   })
 
-  it('drops a null or blank rationale where none is required', () => {
-    expect(parseVerdict('{"index":41,"risk":"low","rationale":null,"outcome":"allow"}', ONE)[0]).not.toHaveProperty('rationale')
-    expect(parseVerdict('{"index":41,"risk":"medium","rationale":"  ","outcome":"allow"}', ONE)[0]).not.toHaveProperty('rationale')
+  it('reads an index written as a string of digits', () => {
+    expect(parseVerdict(verdicts({ ...allow1, index: '41' }), ONE)[0]).toMatchObject({ callId: 'call-a' })
   })
 
-  it('rejects an answer that does not end with verdict lines', () => {
-    invalid('I allow it.', ONE, 'the answer does not end with JSON verdict lines')
-    invalid(`${allow1}\nDone.`, ONE, 'the answer does not end with JSON verdict lines')
-    invalid('{"risk":"low","outcome":"allow"}', ONE, 'the answer does not end with JSON verdict lines')
-    invalid('[1]}', ONE, 'the answer does not end with JSON verdict lines')
+  it('trims the rationale and drops a null or blank one where none is required', () => {
+    expect(parseVerdict(verdicts({ ...allow1, rationale: ' Reads. ' }), ONE)[0]).toMatchObject({ rationale: 'Reads.' })
+    expect(parseVerdict(verdicts({ ...allow1, rationale: null }), ONE)[0]).not.toHaveProperty('rationale')
+    expect(parseVerdict(verdicts({ ...allow1, rationale: '  ' }), ONE)[0]).not.toHaveProperty('rationale')
   })
 
-  it('rejects too few lines for the calls', () => {
-    invalid(allow2, CALLS, 'the answer has 1 verdict lines for 2 calls')
-  })
-
-  it('rejects a missing or duplicate index', () => {
-    invalid(`${allow1}\n${allow1}`, CALLS, 'call 41 needs exactly one verdict line')
-  })
-
-  it('finds an object whose rationale contains braces', () => {
-    expect(parseVerdict('{"index":41,"risk":"low","rationale":"uses {braces}","outcome":"allow"}', ONE)[0])
-      .toMatchObject({ rationale: 'uses {braces}' })
-  })
-
-  it('rejects an unknown field', () => {
-    invalid('{"index":41,"risk":"low","outcome":"allow","reason":"x"}', ONE, 'a verdict line has the unknown field "reason"')
+  it('rejects an answer without a verdict call, or with a call to another tool', () => {
+    invalid([], ONE, 'the answer does not call the verdict tool')
+    invalid([...verdicts(allow1), call({ command: 'ls' }, 'bash')], ONE, 'the answer calls the tool "bash", which the reviewer does not have')
   })
 
   it.each([
-    ['0', '0'], ['1', '1'], ['43', '43'], ['41.5', '41.5'], ['"41"', '"41"'],
+    ['arguments that are not JSON', '{"verdicts":'],
+    ['arguments that are not an object', '[]'],
+    ['a missing list', {}],
+    ['a list that is not an array', { verdicts: allow1 }],
+    ['another argument beside the list', { verdicts: [allow1], note: 'x' }],
+  ])('rejects %s', (_case, args) => {
+    invalid([call(args)], ONE, 'the verdict call needs exactly one argument, the list "verdicts"')
+  })
+
+  it('rejects an entry that is not an object, or has an unknown field', () => {
+    invalid(verdicts('allow'), ONE, 'an entry of "verdicts" is not an object')
+    invalid(verdicts({ ...allow1, reason: 'x' }), ONE, 'a verdict has the unknown field "reason"')
+  })
+
+  it('rejects an empty list, a missing call, and a duplicate', () => {
+    invalid(verdicts(), ONE, 'call 41 needs exactly one verdict, and the answer has 0')
+    invalid(verdicts(allow2), CALLS, 'call 41 needs exactly one verdict, and the answer has 0')
+    invalid(verdicts(allow1, allow1), ONE, 'call 41 needs exactly one verdict, and the answer has 2')
+  })
+
+  it.each([
+    [0, '0'], [1, '1'], [43, '43'], [41.5, '41.5'], ['4x', '"4x"'], [null, 'null'],
   ])('rejects the index %s', (index, shown) => {
-    invalid(`{"index":${index},"risk":"low","outcome":"allow"}`, CALLS, `a verdict line has an invalid index ${shown}`)
+    invalid(verdicts({ ...allow1, index }), CALLS, `a verdict has the index ${shown}, which is not a pending call`)
+  })
+
+  it('rejects an entry for an earlier call beside the pending ones', () => {
+    invalid(verdicts({ ...allow1, index: 40 }, allow1), ONE, 'a verdict has the index 40, which is not a pending call')
   })
 
   it('rejects a bad risk, outcome, userApproval, or rationale type', () => {
-    invalid('{"index":41,"risk":"none","outcome":"allow"}', ONE, 'call 41 has an invalid risk')
-    invalid('{"index":41,"risk":7,"outcome":"allow"}', ONE, 'call 41 has an invalid risk')
-    invalid('{"index":41,"risk":"low","outcome":"ask"}', ONE, 'call 41 has an invalid outcome')
-    invalid('{"index":41,"risk":"low","userApproval":"maybe","outcome":"allow"}', ONE, 'call 41 has an invalid userApproval')
-    invalid('{"index":41,"risk":"low","userApproval":1,"outcome":"allow"}', ONE, 'call 41 has an invalid userApproval')
-    invalid('{"index":41,"risk":"low","rationale":3,"outcome":"allow"}', ONE, 'call 41 has an invalid rationale')
+    invalid(verdicts({ ...allow1, risk: 'none' }), ONE, 'call 41 has an invalid risk')
+    invalid(verdicts({ ...allow1, risk: 7 }), ONE, 'call 41 has an invalid risk')
+    invalid(verdicts({ ...allow1, outcome: 'ask' }), ONE, 'call 41 has an invalid outcome')
+    invalid(verdicts({ ...allow1, userApproval: 'maybe' }), ONE, 'call 41 has an invalid userApproval')
+    invalid(verdicts({ ...allow1, userApproval: 1 }), ONE, 'call 41 has an invalid userApproval')
+    invalid(verdicts({ ...allow1, rationale: 3 }), ONE, 'call 41 has an invalid rationale')
   })
 
   it('requires a rationale on deny and on high risk', () => {
-    invalid('{"index":41,"risk":"low","outcome":"deny"}', ONE, 'call 41 needs a rationale')
-    invalid('{"index":41,"risk":"high","outcome":"allow"}', ONE, 'call 41 needs a rationale')
-    expect(parseVerdict('{"index":41,"risk":"high","rationale":"Broad but requested.","outcome":"allow"}', ONE)[0])
+    invalid(verdicts({ ...allow1, outcome: 'deny' }), ONE, 'call 41 needs a rationale')
+    invalid(verdicts({ ...allow1, risk: 'high' }), ONE, 'call 41 needs a rationale')
+    expect(parseVerdict(verdicts({ ...allow1, risk: 'high', rationale: 'Broad but requested.' }), ONE)[0])
       .toMatchObject({ risk: 'high', outcome: 'allow' })
   })
 
   it('rejects a forbidden call that is allowed', () => {
-    invalid('{"index":41,"risk":"low","userApproval":"forbidden","outcome":"allow"}', ONE, 'call 41 is forbidden but allowed')
+    invalid(verdicts({ ...allow1, userApproval: 'forbidden' }), ONE, 'call 41 is forbidden but allowed')
   })
 })

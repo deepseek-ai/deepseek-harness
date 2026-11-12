@@ -1,4 +1,4 @@
-/** Send one review request to the review model and read its verdict. */
+/** Send one review request to the review model and read its verdict from the verdict tool call. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -6,20 +6,22 @@ import {
   BlockAssembler,
   CONTEXT_WINDOW_EXCEEDED_CODE,
   createSystemMessage,
+  createToolResultMessage,
   createUserMessage,
   createAssistantMessage,
   ReasoningEffortId,
   type AssistantMessage,
   type GenerateOptions,
   type Message,
-  type RequestUserInput,
+  type RequestMessage,
   type StreamChunk,
+  type ToolCallBlock,
 } from '@deepseek-ai/dsh-llm'
 import { estimateMessage } from '@deepseek-ai/dsh-token-meter/estimate'
 import { REVIEW_POLICY } from './policy.ts'
-import type { ReviewRequest } from './request.ts'
+import { escapeText, type ReviewRequest } from './request.ts'
 import type { AutoReviewCallVerdict, AutoReviewFailure, AutoReviewRoute } from './types.ts'
-import { InvalidVerdictError, parseVerdict } from './verdict.ts'
+import { InvalidVerdictError, parseVerdict, VERDICT_TOOL } from './verdict.ts'
 
 /** Failure code when the conversation has no model route to follow. */
 const NO_ROUTE = 'NO_REVIEW_ROUTE'
@@ -84,15 +86,15 @@ function failureOf(route: string, error: unknown): AutoReviewFailure {
   return { code: 'UNKNOWN', message: causeText(route, 'UNKNOWN', message) }
 }
 
-/** A complete answer: its text and the assistant message that replays it, reasoning included. */
+/** A complete answer: its tool calls and the assistant message that replays it, reasoning included. */
 interface Answer {
-  readonly text: string
+  readonly toolCalls: readonly ToolCallBlock[]
   readonly message: AssistantMessage
 }
 
 /**
- * Read one review stream to a normal stop.
- * @returns the answer's text and its replayable assistant message.
+ * Read one review stream to its end.
+ * @returns the answer's tool calls and its replayable assistant message.
  * @throws {InvalidVerdictError} when the answer is empty, stopped for another reason, or never finished.
  * @throws the request failure when the stream ends with an error.
  */
@@ -102,16 +104,18 @@ async function readAnswer(stream: AsyncIterable<StreamChunk>, route: AutoReviewR
     assembler.push(chunk)
     if (chunk.type !== 'finish') continue
     switch (chunk.reason.kind) {
-      case 'stop': {
+      case 'stop':
+      case 'tool-calls': {
         const blocks = assembler.blocks()
+        const toolCalls = blocks.filter((block): block is ToolCallBlock => block.type === 'tool-call')
         const text = blocks.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
-        if (text.trim() === '') throw new InvalidVerdictError('the answer is empty')
+        if (toolCalls.length === 0 && text.trim() === '') throw new InvalidVerdictError('the answer is empty')
         const replayState = assembler.replayState
         const message = createAssistantMessage({
           content: blocks,
           source: { provider: route.provider, model: route.model, ...replayState === undefined ? {} : { replayState } },
         })
-        return { text, message }
+        return { toolCalls, message }
       }
       case 'error':
       case 'aborted':
@@ -123,24 +127,39 @@ async function readAnswer(stream: AsyncIterable<StreamChunk>, route: AutoReviewR
   throw new InvalidVerdictError('the answer ended without finishing')
 }
 
-/** "call 7", "calls 7 and 8", "calls 7, 8 and 9". */
+/** "tool call 7", "tool calls 7 and 8", "tool calls 7, 8 and 9". */
 function callList(numbers: readonly number[]): string {
-  if (numbers.length === 1) return `call ${numbers[0]}`
-  return `calls ${numbers.slice(0, -1).join(', ')} and ${String(numbers.at(-1))}`
+  if (numbers.length === 1) return `tool call ${numbers[0]}`
+  return `tool calls ${numbers.slice(0, -1).join(', ')} and ${String(numbers.at(-1))}`
 }
 
+/** Result of a call the reviewer made to a tool other than its own. */
+const NOT_RUN = 'Not run. You are the auto-permission reviewer, not the agent: your only tool is verdict. '
+  + 'This call is not part of the transcript and has no index.'
+
 /**
- * The user turn that follows a complete answer whose verdict lines were invalid.
- * @param error - what was wrong with the verdict lines.
- * @param request - the reviewed calls and their numbers.
- * @returns the follow-up user input.
+ * The messages that follow a complete answer that was not a valid verdict:
+ * the answer itself, an error result for each of its tool calls, and a
+ * `review feedback` element naming the problem and the calls to judge.
+ * @param answer - the invalid answer.
+ * @param error - what was wrong with it.
+ * @param request - the reviewed calls, their indices, and the round they are in.
+ * @returns the messages to append to the request.
  */
-function followUp(error: InvalidVerdictError, request: ReviewRequest): RequestUserInput {
+function correctionOf(answer: Answer, error: InvalidVerdictError, request: ReviewRequest): RequestMessage[] {
+  const results = answer.toolCalls.map(call => createToolResultMessage({
+    callId: call.id,
+    content: [{ type: 'text', text: call.name === VERDICT_TOOL.name ? `Not recorded: ${error.message}.` : NOT_RUN }],
+    isError: true,
+  }))
   const numbers = request.calls.map(call => call.number)
-  const target = numbers.length === 1 ? `for ${callList(numbers)}` : `for each of ${callList(numbers)}`
-  const text = `Your previous answer did not end with a valid verdict: ${error.message}. `
-    + `End your answer with one JSON verdict line ${target}, in the format the instructions describe.`
-  return { role: 'user', content: [{ type: 'text', text }] }
+  const target = numbers.length === 1 ? `one entry for ${callList(numbers)}` : `one entry for each of ${callList(numbers)}`
+  // The problem may quote the reviewer's own answer, which is copied text inside the host element.
+  const text = `<dsh-auto type="review feedback" auth="context" round="${request.round + 1}">\n`
+    + `Your previous answer could not be used: ${escapeText(error.message)}. None of its verdicts was recorded. `
+    + `Call the verdict tool once, with ${target} of round ${request.round}.\n`
+    + '</dsh-auto>\n'
+  return [answer.message, ...results, { role: 'user', content: [{ type: 'text', text }] }]
 }
 
 /** Inputs of one review besides the rendered request. */
@@ -153,12 +172,13 @@ export interface ReviewCall {
 }
 
 /**
- * Review one response, retrying at most once. A complete answer whose
- * verdict lines are invalid is followed by its own assistant message,
- * reasoning and replay state included, and a user turn naming the problem;
- * an empty, early-stopped or unfinished answer is retried with the identical
- * request. Request failures are not retried here, and a failed retry is a
- * technical failure. Cancellation propagates as a rejection.
+ * Review one response, retrying at most once. Every request carries the
+ * verdict tool. A complete answer that is not a valid verdict is followed by
+ * its own assistant message, reasoning and replay state included, an error
+ * result for each of its tool calls, and a `review feedback` element naming
+ * the problem; an empty, early-stopped or unfinished answer is retried with
+ * the identical request. Request failures are not retried here, and a failed
+ * retry is a technical failure. Cancellation propagates as a rejection.
  * @param call - route, output budget, cancellation and the reviewed agent.
  * @param request - the rendered review request.
  * @returns the verdict, or the technical failure that prevented one.
@@ -166,16 +186,21 @@ export interface ReviewCall {
 export async function review(call: ReviewCall, request: ReviewRequest): Promise<ReviewResult> {
   const { ctx, agent, route, maxOutputTokens, signal } = call
   const routeText = `${route.provider}/${route.model}`
-  const asUser = (message: RequestUserInput): Message => createUserMessage({ content: message.content, source: { kind: 'user' } })
+  /** A request message as the durable message the estimator prices. */
+  const priced = (message: RequestMessage): Message => message.id === undefined
+    ? createUserMessage({ content: message.content, source: { kind: 'user' } })
+    : message
+  const estimateAll = (messages: readonly RequestMessage[]): number =>
+    messages.reduce((total, message) => total + estimateMessage(priced(message)), 0)
+  // The verdict tool's schema is priced as text, like the policy.
   const baseEstimate = estimateMessage(createSystemMessage(REVIEW_POLICY))
-    + request.messages.reduce((total, message) => total + estimateMessage(asUser(message)), 0)
-  /** The invalid answer and the user turn naming its problem, appended by a follow-up retry. */
-  let correction: { readonly answer: AssistantMessage; readonly followUp: RequestUserInput } | undefined
+    + estimateMessage(createSystemMessage(JSON.stringify(VERDICT_TOOL)))
+    + estimateAll(request.messages)
+  /** The invalid answer and what follows it, appended by a follow-up retry. */
+  let correction: RequestMessage[] = []
   for (let attempt = 1; ; attempt++) {
     try {
-      const estimate = correction === undefined
-        ? baseEstimate
-        : baseEstimate + estimateMessage(correction.answer) + estimateMessage(asUser(correction.followUp))
+      const estimate = baseEstimate + estimateAll(correction)
       const prepared = await ctx.llm.prepareCall({
         provider: route.provider,
         model: route.model,
@@ -193,20 +218,19 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
       const options: GenerateOptions = {
         ...prepared.config,
         system: REVIEW_POLICY,
-        messages: correction === undefined
-          ? [...request.messages]
-          : [...request.messages, correction.answer, correction.followUp],
+        tools: [VERDICT_TOOL],
+        messages: [...request.messages, ...correction],
         sessionId: agent.session.id,
         purpose: 'auto-review',
         signal,
       }
       const answer = await readAnswer(prepared.stream(options), route)
       try {
-        return { kind: 'verdict', calls: parseVerdict(answer.text, request.calls), route, attempts: attempt }
+        return { kind: 'verdict', calls: parseVerdict(answer.toolCalls, request.calls), route, attempts: attempt }
       } catch (error) {
         /* v8 ignore next -- parseVerdict throws only InvalidVerdictError. */
         if (!(error instanceof InvalidVerdictError)) throw error
-        correction = { answer: answer.message, followUp: followUp(error, request) }
+        correction = correctionOf(answer, error, request)
         throw error
       }
     } catch (error) {

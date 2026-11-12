@@ -115,7 +115,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 [`cordis.patch.yml`](cordis.patch.yml) 把本包自身插入为 `auto-review` 行。[`src/index.ts`](src/index.ts) 在一个 effect 中注册两个 Session 投影，安装一个前置的 `tools/pre-execute` 监听器，并通过 `permissionPresets.registerAuto()` 提供固定的 `auto` 预设。[权限归属方](../../interaction/permission-presets/README.zh.md)让 Auto 使用 Full access 的沙箱和 `ask` 审批策略；委派的进程内子 Agent 以 `never` 策略记录 Auto。
 
-一次回复中第一个到达监听器的调用为整次回复发起一个决定；同批调用等待同一个内存中的 promise，该 promise 以 Session 和助手消息 id 为键，在该步结束时清除。[`src/safe-calls.ts`](src/safe-calls.ts) 决定是否走快捷路径：通过文件系统服务解析写入目标，并与沙箱策略的 Workspace write 根目录比较。[`src/request.ts`](src/request.ts) 每次都根据 `Session.deriveMessages()` 和 `Session.toolHistory()` 重建审查输入；它不读取其他 Session 历史，也不保留审查器状态。[`src/facts.ts`](src/facts.ts) 负责仅限宿主的投影：根据来源把每条 user 角色消息归属到发言者，找出 `subagent/descriptor` 之后的子 Agent 创建提示，保留用户和父 Agent 的消息以便在压缩后显示，并索引 Auto 模式结果码；它还负责面向客户端的 `autoReview` 审查记录投影。[`src/review.ts`](src/review.ts) 发送请求，最多重试一次：裁决行无法解析时，追加这次回答（包括推理内容）和一条指出问题的用户消息；回答为空、被截断或未完成时，重发完全相同的请求；[`src/verdict.ts`](src/verdict.ts) 解析回答。[`src/texts.ts`](src/texts.ts) 保存面向模型的结果文本，[`src/locales.ts`](src/locales.ts) 保存本地化的故障询问。
+一次回复中第一个到达监听器的调用为整次回复发起一个决定；同批调用等待同一个内存中的 promise，该 promise 以 Session 和助手消息 id 为键，在该步结束时清除。[`src/safe-calls.ts`](src/safe-calls.ts) 决定是否走快捷路径：通过文件系统服务解析写入目标，并与沙箱策略的 Workspace write 根目录比较。[`src/request.ts`](src/request.ts) 每次都根据 `Session.deriveMessages()` 和 `Session.toolHistory()` 重建审查输入；它不读取其他 Session 历史，也不保留审查器状态。[`src/facts.ts`](src/facts.ts) 负责仅限宿主的投影：根据来源把每条 user 角色消息归属到发言者，找出 `subagent/descriptor` 之后的子 Agent 创建提示，保留用户和父 Agent 的消息以便在压缩后显示，并索引 Auto 模式结果码；它还负责面向客户端的 `autoReview` 审查记录投影。[`src/review.ts`](src/review.ts) 携带裁决工具发送请求，最多重试一次：回答不是有效裁决时，追加这次回答（包括推理内容）、其每个工具调用的错误结果，以及一个指出问题的 `review feedback` 元素；回答为空、被截断或未完成时，重发完全相同的请求。[`src/verdict.ts`](src/verdict.ts) 负责裁决工具并校验其调用。[`src/texts.ts`](src/texts.ts) 保存面向模型的结果文本，[`src/locales.ts`](src/locales.ts) 保存本地化的故障询问。
 
 每次被审查、豁免或失败的回复，都会在其任何调用运行之前追加一条可忽略的 `plugin:auto-review/review` 记录；用户对故障询问的答复会再追加一条。这些记录永远不会进入主模型。
 
@@ -144,15 +144,29 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 #### 模型看到的内容
 
-审查器以 [`src/policy.ts`](src/policy.ts) 中固定的 `REVIEW_POLICY` 作为系统提示词，随后只收到 user 角色的消息：一条设置消息，包含 Agent 的系统提示词和按名称排序的工具，每个工具是一行以描述开头的 JSON；当压缩把用户和父 Agent 的早期指令移出 Agent 上下文时，有一个列出这些指令的块；以及 Agent 每一步各一条消息，先是 Agent 自上一次回复以来收到的内容，然后是这次回复。每个条目都是独立的文本块，以说明发言者的宿主行开头（`User:`、`Parent agent:`、`Instructions file:`、`Host notice:`、`Agent:`、`Agent call N, "tool":`、`Result of call N, "tool":` 等）。工具调用在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。非宿主撰写的文本放在 `<text-quote>` 标签中，标签内只转义结束标签；工具参数是一行 JSON；Agent 的推理内容不发送。请求以待审回复结束。审查器可以先思考，最后必须为每个待审调用输出一行 JSON，其 `index` 是该调用 `Agent call N` 行中的编号 N：`{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}`。
+审查器以 [`src/policy.ts`](src/policy.ts) 中固定的 `REVIEW_POLICY` 作为系统提示词，带有一个工具 `verdict`，并且只收到 user 角色的消息。这些消息把 Agent 的对话写成元素，每条消息一个，用 `round` 从 1 编号。 `type` 说明撰写者，`auth` 说明内容的效力：用户和父 Agent 的消息及其调用的 skill 为 `trusted`；Agent 的系统提示词、指令文件、宿主通知和定时提示为 `context`；Agent 的步骤、工具结果、工具定义、压缩摘要和其他参与者为 `unsafe`。第一条消息包含 Agent 的系统提示词和一个 `tool definitions` 元素，按名称列出每个工具及其描述，每个顶层参数一个 `<arg name type required>`；其他 schema 关键字不显示。当压缩把用户或父 Agent 的消息移出 Agent 上下文时，下一条消息带 `dropped="true"` 重复这些消息。之后每条消息是 Agent 的一步：先是 Agent 自上一次回复以来收到的内容，然后是这次回复，每个调用是一个 `<tool-call>`，其 `index` 在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。结果以 `<tool-result name index>` 跟在后面，并带有 `failed`、`denied` 等 `status`。图片写成 `<attachment kind="image"/>` 后接图片；文件和其他块只给出名称，不显示内容；Agent 的推理内容不发送。复制的文本保持原样，只是其中每个宿主标签的 `<` 后加一个反斜杠，因此内容无法关闭或伪造元素。请求以待审回复结束。审查器可以先思考，然后必须调用 `verdict`，为每个待审调用给出一项：`{"verdicts":[{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}]}`，其中 `userApproval` 为 `direct`、`indirect`、`forbidden` 或 `none`。
+
+##### 审查请求中的两个元素
+
+```markdown
+<dsh-auto type="user message" auth="trusted" round="3">
+Remove the build output.
+</dsh-auto>
+<dsh-auto type="agent step" auth="unsafe" round="4">
+<tool-call name="bash" index="7">
+<arg name="command" type="string">rm -rf build</arg>
+<arg name="timeoutMs" type="literal">30000</arg>
+</tool-call>
+</dsh-auto>
+```
 
 #### Token 影响
 
-每个至少包含一个非安全调用的回复增加一次模型请求，最多再重试一次。裁决行无效后的重试还会把审查器的回答和推理作为未缓存的输入发回。每次请求携带 Agent 当前的完整对话，输出最多 `maxOutputTokens`。不做裁剪：主 Agent 的自动压缩通常会把对话控制在审查器窗口之内，放不下的对话会导致审查失败。
+每个至少包含一个非安全调用的回复增加一次模型请求，最多再重试一次。回答无效后的重试还会把审查器的回答和推理、其工具调用的结果以及反馈元素作为未缓存的输入发回。裁决工具的 schema 让每次请求增加固定的输入量。每次请求携带 Agent 当前的完整对话，输出最多 `maxOutputTokens`。不做裁剪：主 Agent 的自动压缩通常会把对话控制在审查器窗口之内，放不下的对话会导致审查失败。
 
 #### KV Cache 影响
 
-请求以确定方式重建。只要 Agent 的对话只增不改，每次审查请求都是下一次请求的精确前缀，按前缀缓存的路由可以复用此前的审查。压缩、系统提示词重写、更换审查模型，以及策略或渲染的任何变化都会开始新的前缀。每次请求都携带被审 Session 的 `sessionId` 和 `purpose: 'auto-review'`，按 Session 划分缓存或路由的线路会以该 Session 的键发送审查。Auto 模式不会向主 Agent 的请求添加任何内容。
+请求以确定方式重建。只要 Agent 的对话只增不改，每次审查请求都是下一次请求的精确前缀，按前缀缓存的路由可以复用此前的审查。压缩、系统提示词重写、更换审查模型，以及策略、裁决工具或渲染的任何变化都会开始新的前缀。每次请求都携带被审 Session 的 `sessionId` 和 `purpose: 'auto-review'`，按 Session 划分缓存或路由的线路会以该 Session 的键发送审查。Auto 模式不会向主 Agent 的请求添加任何内容。
 
 ### 工具结果
 

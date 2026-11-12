@@ -39,8 +39,8 @@
   en: 68fbe81265de3d55
   zh: ad41f2353ba94a07
 /deepseek-ai-dsh-experimental-auto-review/understand-the-implementation:
-  en: d45cacde69483413
-  zh: 7157e3427e13d49a
+  en: 720afda1a88cab1b
+  zh: 4ee8dd2940842d67
 /deepseek-ai-dsh-experimental-auto-review/further-exploration:
   en: 7949d43f25e0340e
   zh: 433600d9e5843e5a
@@ -51,14 +51,17 @@
   en: 6a0f272941f135bc
   zh: 28b516288381e73c
 /deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/what-the-model-sees:
-  en: cd804721cb736cd6
-  zh: 80655fb927469cb2
+  en: 32a415b74a4eda7a
+  zh: 828aad1025854a14
+/deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/what-the-model-sees/two-elements-of-a-review-request:
+  en: 38f199ad4199d612
+  zh: b2517dd4bbd4c2d6
 /deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/token-effect:
-  en: cf941e0f1ebe6269
-  zh: ce9099148c83cdf3
+  en: 5c4ff113e60cf937
+  zh: f89b3e266dc926f2
 /deepseek-ai-dsh-experimental-auto-review/model-experience/reviewer/kv-cache-effect:
-  en: 2e1e0cbc5505bebb
-  zh: 0d65af17a04d82d2
+  en: 1a03e37a15481c12
+  zh: c384747a085f1fd0
 /deepseek-ai-dsh-experimental-auto-review/model-experience/tool-results:
   en: beaabb79f229692a
   zh: 8573891441963be4

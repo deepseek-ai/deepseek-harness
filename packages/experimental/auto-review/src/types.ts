@@ -22,7 +22,7 @@ export interface AutoReviewCallRef {
   readonly name: string
 }
 
-/** One call's verdict line. */
+/** One call's verdict. */
 export interface AutoReviewCallVerdict extends AutoReviewCallRef {
   readonly risk: AutoReviewRisk
   readonly userApproval: AutoReviewUserApproval

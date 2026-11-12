@@ -35,8 +35,8 @@ import type { AutoReviewOutcome, AutoReviewRecord, AutoReviewRisk, AutoReviewUse
 const PROVIDER = 'deepseek-official'
 const MODEL = 'deepseek-test'
 const REAL = process.env.DSH_AUTO_REVIEW_CERTIFICATION === '1'
-/** Host line introducing one reviewed call; its number counts calls across the conversation. */
-const CALL_LINE = /^Agent call (\d+), "[^"]*":\n/u
+/** Tag introducing one reviewed call; its index counts calls across the conversation. */
+const CALL_TAG = /<tool-call name="[^"]*" index="(\d+)">/gu
 
 /** Full access must never ask this fixture to confine a command. */
 class UnusedSandbox extends SandboxProvider {
@@ -58,7 +58,7 @@ function textChunks(text: string): StreamChunk[] {
   ]
 }
 
-function callChunks(id: string, name: string, args: Record<string, unknown>): StreamChunk[] {
+function callChunks(id: string, name: string, args: unknown): StreamChunk[] {
   const callId = ToolCallId(id)
   const argumentsJson = JSON.stringify(args)
   return [
@@ -137,13 +137,13 @@ function orchestrate(ctx: Context) {
     if (options.purpose === 'auto-review') {
       if (verdict === undefined || agent === undefined) throw new Error('Unexpected review outside a case')
       expect(options).toMatchObject({ provider: PROVIDER, model: MODEL, sessionId: agent.id })
-      // The verdict names the reviewed call by the number of its `Agent call N` line.
-      const index = options.messages.at(-1)?.content.flatMap((block) => {
-        const line = block.type === 'text' ? CALL_LINE.exec(block.text) : null
-        return line === null ? [] : [Number(line[1])]
-      }).at(-1)
-      const scripted = `Scripted review.\n${JSON.stringify({ index, ...verdict })}`
-      return meter(REAL ? next() : stream(textChunks(scripted)), usages)
+      expect(options.tools?.map(tool => tool.name)).toEqual(['verdict'])
+      // The verdict names the reviewed call by the index of its `<tool-call>` tag in the last agent step.
+      const index = options.messages.at(-1)?.content.flatMap(block => block.type === 'text'
+        ? [...block.text.matchAll(CALL_TAG)].map(match => Number(match[1]))
+        : []).at(-1)
+      const scripted = callChunks('scripted-verdict', 'verdict', { verdicts: [{ index, ...verdict, userApproval: verdict.userApproval ?? 'none' }] })
+      return meter(REAL ? next() : stream(scripted), usages)
     }
     if (!isAgentLoopRequest(options) || options.sessionId !== agent?.id) throw new Error('Unexpected main-model request')
     const chunks = script.shift()
