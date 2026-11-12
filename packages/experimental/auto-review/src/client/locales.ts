@@ -90,7 +90,7 @@ export const ja: Record<AutoReviewLocaleKey, string> = {
   'hover.safe': '許可: 安全な操作',
   'hover.allowed': '許可: {risk}',
   'hover.rejected': '拒否: {risk}',
-  'hover.forbidden': '拒否: 指示と矛盾',
+  'hover.forbidden': '拒否: 指示に反する',
   'hover.stopped': '停止: 別の呼び出しが拒否されました',
   'hover.userAllowed': 'ユーザーが許可',
   'hover.userRejected': 'ユーザーが拒否',

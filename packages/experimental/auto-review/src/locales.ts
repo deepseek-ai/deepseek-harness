@@ -30,7 +30,7 @@ export const zh: FailurePrompt = (count, cause) =>
  * @returns the prompt text.
  */
 export const ja: FailurePrompt = (count, cause) =>
-  `自動認可で${count === 1 ? 'このツール呼び出し' : `${count} 件のツール呼び出し`}を確認できませんでした: ${cause}。`
+  `自動認可で${count === 1 ? 'このツール呼び出し' : ` ${count} 件のツール呼び出し`}を確認できませんでした: ${cause}。`
   + '許可するとレビューなしで実行されます。解決するには「プラグイン → 自動権限モード」で別のレビューモデルを選ぶか、別の権限モードに切り替えてください。'
 
 /**
@@ -41,7 +41,8 @@ export const ja: FailurePrompt = (count, cause) =>
  */
 export const es: FailurePrompt = (count, cause) =>
   `La autorización automática no pudo comprobar ${count === 1 ? 'esta llamada a herramienta' : `estas ${count} llamadas a herramientas`}: ${cause}. `
-  + 'Si las permites, se ejecutarán sin revisión. Para solucionarlo, elige otro modelo de revisión en Complementos → Modo de permisos automático o cambia a otro modo de permisos.'
+  + `${count === 1 ? 'Si la permites, se ejecutará' : 'Si las permites, se ejecutarán'} sin revisión. `
+  + 'Para solucionarlo, elige otro modelo de revisión en Complementos → Modo de permisos automático o cambia a otro modo de permisos.'
 
 /**
  * French prompt.
@@ -50,8 +51,9 @@ export const es: FailurePrompt = (count, cause) =>
  * @returns the prompt text.
  */
 export const fr: FailurePrompt = (count, cause) =>
-  `L'autorisation automatique n'a pas pu vérifier ${count === 1 ? 'cet appel d’outil' : `ces ${count} appels d’outils`} : ${cause}. `
-  + 'Autoriser les exécute sans examen. Pour corriger cela, choisissez un autre modèle d’examen dans Plugins → Mode d’autorisation automatique ou passez à un autre mode d’autorisation.'
+  `L’autorisation automatique n’a pas pu vérifier ${count === 1 ? 'cet appel d’outil' : `ces ${count} appels d’outils`} : ${cause}. `
+  + `${count === 1 ? 'Si vous l’autorisez, il s’exécute' : 'Si vous les autorisez, ils s’exécutent'} sans examen. `
+  + 'Pour corriger cela, choisissez un autre modèle d’examen dans Plugins → Mode d’autorisation automatique ou passez à un autre mode d’autorisation.'
 
 /**
  * German prompt.
@@ -61,7 +63,8 @@ export const fr: FailurePrompt = (count, cause) =>
  */
 export const de: FailurePrompt = (count, cause) =>
   `Die automatische Autorisierung konnte ${count === 1 ? 'diesen Tool-Aufruf' : `diese ${count} Tool-Aufrufe`} nicht prüfen: ${cause}. `
-  + 'Zulassen führt sie ohne Prüfung aus. Wählen Sie zur Behebung unter Plugins → Automatischer Berechtigungsmodus ein anderes Prüfmodell oder wechseln Sie in einen anderen Berechtigungsmodus.'
+  + `Wenn Sie ${count === 1 ? 'ihn zulassen, wird er' : 'sie zulassen, werden sie'} ohne Prüfung ausgeführt. `
+  + 'Wählen Sie zur Behebung unter Plugins → Automatischer Berechtigungsmodus ein anderes Prüfmodell oder wechseln Sie in einen anderen Berechtigungsmodus.'
 
 /**
  * Russian prompt.
@@ -71,7 +74,8 @@ export const de: FailurePrompt = (count, cause) =>
  */
 export const ru: FailurePrompt = (count, cause) =>
   `Автоматической авторизации не удалось проверить ${count === 1 ? 'этот вызов инструмента' : `эти вызовы инструментов (${count})`}: ${cause}. `
-  + 'Если разрешить, они выполнятся без проверки. Чтобы исправить это, выберите другую модель проверки в разделе «Плагины → Автоматический режим разрешений» или переключитесь на другой режим разрешений.'
+  + `Если разрешить, ${count === 1 ? 'он выполнится' : 'они выполнятся'} без проверки. `
+  + 'Чтобы исправить это, выберите другую модель проверки в разделе «Плагины → Автоматический режим разрешений» или переключитесь на другой режим разрешений.'
 
 /**
  * Portuguese prompt.
@@ -81,7 +85,8 @@ export const ru: FailurePrompt = (count, cause) =>
  */
 export const pt: FailurePrompt = (count, cause) =>
   `A autorização automática não conseguiu verificar ${count === 1 ? 'esta chamada de ferramenta' : `estas ${count} chamadas de ferramentas`}: ${cause}. `
-  + 'Permitir as executa sem revisão. Para corrigir, escolha outro modelo de revisão em Plugins → Modo de permissão automático ou mude para outro modo de permissão.'
+  + `Se você permitir, ${count === 1 ? 'ela será executada' : 'elas serão executadas'} sem revisão. `
+  + 'Para corrigir, escolha outro modelo de revisão em Plug-ins → Modo de permissão automático ou mude para outro modo de permissão.'
 
 /**
  * Build every translation of the failure prompt.
