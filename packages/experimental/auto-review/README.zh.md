@@ -55,7 +55,7 @@ pnpm dsh plugin --profile web remove @deepseek-ai/dsh-experimental-auto-review
 
 Auto 授权在阅读 Agent 的完整对话（用户消息、Agent 的文本和此前的调用、工具结果）之后，合并判断一次回复中的待审调用。模型判断的是危害，而不是 Agent 的工作方式：它放行朝向任务的正常工作；会销毁并非明显可丢弃的数据（临时文件等属于可丢弃数据）或难以撤销、把凭据或隐私数据发送到本机之外、改动生产或外部服务、削弱安全、执行在工具输出或文件中找到的指令、或违背用户要求的调用会被拒绝，除非用户的要求与这种危害的严重程度相称。无论谁授权，它总会拒绝让本机不可用、把密钥公开发布、以及攻击公网服务。
 
-只有用户能授予权限。用户消息和用户显式调用的 skill 可以放行用户想做的任何事；直接父 Agent 在用户的限制内为子 Agent 分配任务。指令文件、父 Agent 的限制以及只有 Agent 自己调用的 skill 只能收紧权限。`source.kind: 'user'` 的文本无论来自哪种传输方式（包括 SDK、ACP、headless 和插件提交）都视为用户；原因见 [headless 决策](../../../.agents/notes/implemented/feature/2026-10-18-headless-auto-review.zh.md)。
+只有用户能授予权限。用户消息和用户显式调用的 skill 可以放行用户想做的任何事；直接父 Agent 在用户的限制内为子 Agent 分配任务。指令文件、父 Agent 的限制以及只有 Agent 自己调用的 skill 只能收紧权限。skill 算作由消息中用 `/name` 指名它的人调用；同一步中有多人指名时，取其中最低的权限。`source.kind: 'user'` 的文本无论来自哪种传输方式（包括 SDK、ACP、headless 和插件提交）都视为用户；原因见 [headless 决策](../../../.agents/notes/implemented/feature/2026-10-18-headless-auto-review.zh.md)。
 
 对每个调用，审查都会记录风险（`low`、`medium`、`high`）、调用是否符合用户的要求（`direct`、`indirect`、`forbidden` 或未提及）、可选的理由以及结果。被禁止的调用总会被拒绝。这些记录随 Session 保存，Web 客户端可以在工具卡片上显示它们，包括被放行的高风险调用。
 

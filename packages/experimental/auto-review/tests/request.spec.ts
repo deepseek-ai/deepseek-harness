@@ -49,7 +49,7 @@ function emptyFacts(): AutoReviewFacts {
     parentSession: null,
     awaitingCreationPrompt: false,
     ownCreationSeen: false,
-    lastPerson: null,
+    gestures: {},
     speakers: {},
     authority: [],
     codes: {},

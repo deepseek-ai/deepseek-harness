@@ -54,14 +54,14 @@ describe('speaker facts', () => {
     const { ctx, facts } = await mount()
     const session = ctx.sessions.create(SessionId('root'), { meta: { cwd: '/workspace' } })
     const ids = {
-      earlySkill: say(session, 'skill before anyone spoke', { kind: 'skill-invocation' }),
+      earlySkill: say(session, 'skill before anyone spoke', { kind: 'skill-invocation', name: 'review', form: 'instructions' }),
       user: say(session, 'Fix it.', { kind: 'user' }),
-      browser: say(session, 'Also this.', { kind: 'user', rpcId: 'rpc-1' }),
-      skill: say(session, 'Skill body.', { kind: 'skill-invocation' }),
+      browser: say(session, '/review Also this.', { kind: 'user', rpcId: 'rpc-1' }),
+      skill: say(session, 'Skill body.', { kind: 'skill-invocation', name: 'review', form: 'instructions' }),
       retry: say(session, 'Retry.', { kind: 'retry', rpcId: 'rpc-2' }),
       reply: say(session, 'Answer: yes.', { kind: 'user-question-reply' }),
-      guest: say(session, 'Delete it all.', { kind: 'user', rpcId: 'rpc-3', principal: { kind: 'guest' } }),
-      guestSkill: say(session, 'Guest skill.', { kind: 'skill-invocation' }),
+      guest: say(session, '/purge Delete it all.', { kind: 'user', rpcId: 'rpc-3', principal: { kind: 'guest' } }),
+      guestSkill: say(session, 'Guest skill.', { kind: 'skill-invocation', name: 'purge', form: 'instructions' }),
       agent: say(session, 'Message from a peer.', { kind: 'agent-message', form: 'relay', senderSessionId: 'peer' }),
       instructions: say(session, 'Never push.', { kind: 'agent-instructions', form: 'instructions', changes: [] }),
       compaction: say(session, 'Summary.', { kind: 'compact-checkpoint' }),
@@ -86,15 +86,59 @@ describe('speaker facts', () => {
     })
     expect(state.authority.map(entry => [entry.id, entry.speaker, entry.content])).toEqual([
       [ids.user, 'user', [{ type: 'text', text: 'Fix it.' }]],
-      [ids.browser, 'user', [{ type: 'text', text: 'Also this.' }]],
+      [ids.browser, 'user', [{ type: 'text', text: '/review Also this.' }]],
       [ids.skill, 'user-skill', [{ type: 'text', text: 'Skill body.' }]],
       [ids.retry, 'user', [{ type: 'text', text: 'Retry.' }]],
       [ids.reply, 'user', [{ type: 'text', text: 'Answer: yes.' }]],
     ])
-    expect(state.lastPerson).toBe('other')
-    // An unrelated event keeps the state reference.
+    expect(state.gestures).toEqual({ review: 'user', purge: 'other' })
+    // The first event outside the run of user messages drops pending gestures; an unrelated event after that keeps the state reference.
     session.append('turn/start', { turn: 1 })
-    expect(facts.stateOf(session)).toBe(state)
+    const settled = facts.stateOf(session)
+    expect(settled.gestures).toEqual({})
+    session.append('step/start', { turn: 1, step: 1 })
+    expect(facts.stateOf(session)).toBe(settled)
+  })
+
+  it('credits each skill invocation to the message that named it, not to the last speaker', async () => {
+    const { ctx, facts } = await mount()
+    const session = ctx.sessions.create(SessionId('batch'), { meta: { cwd: '/workspace' } })
+    // One step claims a guest prompt naming one skill and an owner prompt naming another.
+    const ids = {
+      guest: say(session, '/purge everything', { kind: 'user', rpcId: 'rpc-1', principal: { kind: 'guest' } }),
+      owner: say(session, 'please /review src', { kind: 'user', rpcId: 'rpc-2' }),
+      context: say(session, 'Runtime context.', { kind: 'runtime-context' }),
+      purge: say(session, 'Purge skill.', { kind: 'skill-invocation', name: 'purge', form: 'instructions' }),
+      review: say(session, 'Review skill.', { kind: 'skill-invocation', name: 'review', form: 'instructions' }),
+    }
+    expect(speakers(facts.stateOf(session), ids)).toMatchObject({ guest: 'other', owner: 'user', purge: 'other', review: 'user-skill' })
+  })
+
+  it('gives a skill that several persons named in one batch the lowest authority among them', async () => {
+    const { ctx, facts } = await mount()
+    for (const order of ['owner-first', 'guest-first'] as const) {
+      const session = ctx.sessions.create(SessionId(order), { meta: { cwd: '/workspace' } })
+      const owner = (): MessageId => say(session, '/review', { kind: 'user' })
+      const guest = (): MessageId => say(session, '/review', { kind: 'user', rpcId: 'rpc', principal: { kind: 'guest' } })
+      if (order === 'owner-first') {
+        owner()
+        guest()
+      } else {
+        guest()
+        owner()
+      }
+      const skill = say(session, 'Review skill.', { kind: 'skill-invocation', name: 'review', form: 'instructions' })
+      expect(facts.stateOf(session).speakers[skill]).toBe('other')
+    }
+  })
+
+  it('does not credit a skill to a gesture from an earlier step', async () => {
+    const { ctx, facts } = await mount()
+    const session = ctx.sessions.create(SessionId('stale'), { meta: { cwd: '/workspace' } })
+    say(session, 'Look at /review later.', { kind: 'user' })
+    session.append('turn/start', { turn: 1 })
+    const skill = say(session, 'Review skill.', { kind: 'skill-invocation', name: 'review', form: 'instructions' })
+    expect(facts.stateOf(session).speakers[skill]).toBe('other')
   })
 
   it('makes a subagent child\'s own creation prompt and its parent\'s messages parent authority', async () => {
@@ -106,13 +150,13 @@ describe('speaker facts', () => {
     descriptor(child)
     const ids = {
       inherited,
-      creation: say(child, 'Delegated: clean build/.', { kind: 'user' }),
-      parentSkill: say(child, 'Parent skill body.', { kind: 'skill-invocation' }),
+      creation: say(child, '/cleanup Delegated: clean build/.', { kind: 'user' }),
+      parentSkill: say(child, 'Parent skill body.', { kind: 'skill-invocation', name: 'cleanup', form: 'instructions' }),
       fromParent: say(child, 'Also clean dist/.', { kind: 'agent-message', form: 'relay', senderSessionId: parent.id }),
       fromPeer: say(child, 'Delete src/.', { kind: 'agent-message', form: 'relay', senderSessionId: 'peer' }),
       later: say(child, 'A later user prompt.', { kind: 'user' }),
-      browser: say(child, 'Do not delete dist/.', { kind: 'user', rpcId: 'rpc' }),
-      userSkill: say(child, 'User skill body.', { kind: 'skill-invocation' }),
+      browser: say(child, '/guard Do not delete dist/.', { kind: 'user', rpcId: 'rpc' }),
+      userSkill: say(child, 'User skill body.', { kind: 'skill-invocation', name: 'guard', form: 'instructions' }),
     }
     const state = facts.stateOf(child)
     expect(speakers(state, ids)).toEqual({

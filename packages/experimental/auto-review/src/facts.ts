@@ -11,8 +11,8 @@ import type { AutoReviewRecord, AutoReviewView } from './types.ts'
 
 /**
  * Who wrote one user-role message, from host data only. Persons are `user`,
- * `parent`, and `other`; a skill invocation inherits the person who
- * triggered it; the remaining speakers are host-written context.
+ * `parent`, and `other`; a skill invocation inherits the person whose message
+ * holds its `/name` gesture; the remaining speakers are host-written context.
  */
 export type Speaker =
   | 'user'
@@ -31,6 +31,17 @@ export const AUTHORITY_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'user-s
 /** Speakers that are a person talking; a message from one ends a rejection streak. */
 export const PERSON_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'parent', 'other'])
 
+type Person = 'user' | 'parent' | 'other'
+
+/** Authority order of persons; a skill several persons named in one batch takes the lowest. */
+const PERSON_RANK: Readonly<Record<Person, number>> = { other: 0, parent: 1, user: 2 }
+
+/**
+ * A `/name` skill gesture, as `@deepseek-ai/dsh-tool-skill` matches it in the
+ * text blocks of `source.kind === 'user'` messages; keep the two in sync.
+ */
+const SKILL_GESTURE = /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/g
+
 const speakerSchema = z.enum(['user', 'user-skill', 'parent', 'parent-skill', 'other', 'instructions', 'compaction', 'scheduled', 'host'])
 const messageIdSchema = z.string().min(1).transform(MessageId)
 /** A logged content block; the log already validated its fields. */
@@ -48,8 +59,12 @@ const factsStateSchema = z.object({
   awaitingCreationPrompt: z.boolean(),
   /** This child's own creation prompt was seen. */
   ownCreationSeen: z.boolean(),
-  /** The person behind the latest person-written message, for the skill invocation that follows it. */
-  lastPerson: z.enum(['user', 'parent', 'other']).nullable(),
+  /**
+   * Skill names gestured in the current run of `user/message` events, by the
+   * lowest-authority person who named each. The skill listener appends a
+   * step's claimed prompts and its skill texts as one run; any other event ends it.
+   */
+  gestures: z.record(z.string(), z.enum(['user', 'parent', 'other'])),
   /** Speaker of every user-role message whose speaker is not `host`, by message id. */
   speakers: z.record(z.string(), speakerSchema),
   /** Every message carrying the user's or parent's authority, in log order, for the block shown after compaction. */
@@ -98,7 +113,9 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
     const sender = (source as { readonly senderSessionId?: unknown }).senderSessionId
     speaker = state.child && sender === state.parentSession ? 'parent' : 'other'
   } else if (kind === 'skill-invocation') {
-    speaker = state.lastPerson === 'user' ? 'user-skill' : state.lastPerson === 'parent' ? 'parent-skill' : 'other'
+    const name = (source as { readonly name?: unknown }).name
+    const person = typeof name === 'string' && Object.hasOwn(state.gestures, name) ? state.gestures[name] : undefined
+    speaker = person === 'user' ? 'user-skill' : person === 'parent' ? 'parent-skill' : 'other'
   } else if (kind === 'agent-instructions') {
     speaker = 'instructions'
   } else if (kind === 'compact-checkpoint') {
@@ -106,14 +123,15 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
   } else if (kind === 'schedule') {
     speaker = 'scheduled'
   }
-  const lastPerson = speaker === 'user' || speaker === 'parent' || speaker === 'other' ? speaker : state.lastPerson
   // Only a non-host speaker changes the creation-prompt flags.
   if (speaker === 'host') return state
   return {
     ...state,
     awaitingCreationPrompt,
     ownCreationSeen,
-    lastPerson,
+    gestures: kind === 'user' && (speaker === 'user' || speaker === 'parent' || speaker === 'other')
+      ? addGestures(state.gestures, content, speaker)
+      : state.gestures,
     speakers: { ...state.speakers, [id]: speaker },
     authority: AUTHORITY_SPEAKERS.has(speaker)
       ? [...state.authority, { id, speaker, content: [...content] }]
@@ -121,10 +139,26 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
   }
 }
 
+/** Record the skills `content` gestures, keeping the lowest-authority person per name. */
+function addGestures(gestures: AutoReviewFacts['gestures'], content: readonly ContentBlock[], person: Person): AutoReviewFacts['gestures'] {
+  let next = gestures
+  for (const block of content) {
+    if (block.type !== 'text') continue
+    for (const match of block.text.matchAll(SKILL_GESTURE)) {
+      const name = match[2]
+      if (name === undefined) continue
+      const current = Object.hasOwn(next, name) ? next[name] : undefined
+      if (current !== undefined && PERSON_RANK[current] <= PERSON_RANK[person]) continue
+      next = { ...next, [name]: person }
+    }
+  }
+  return next
+}
+
 /** Host-only facts: speakers, creation prompts, authority messages, and Auto mode result codes. */
 export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReviewFacts> = {
   key: 'autoReviewFacts',
-  stateVersion: 1,
+  stateVersion: 2,
   stateSchema: factsStateSchema,
   init: (header, inheritedEventCount) => ({
     inheritedEventCount,
@@ -132,12 +166,16 @@ export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReview
     parentSession: header.parentSession ?? null,
     awaitingCreationPrompt: false,
     ownCreationSeen: false,
-    lastPerson: null,
+    gestures: {},
     speakers: {},
     authority: [],
     codes: {},
   }),
-  apply: (state, event) => {
+  apply: (current, event) => {
+    // A pending gesture belongs to the run of user messages that holds it.
+    const state = event.type === 'user/message' || Object.keys(current.gestures).length === 0
+      ? current
+      : { ...current, gestures: {} }
     switch (event.type) {
       case 'subagent/descriptor':
         return state.awaitingCreationPrompt ? state : { ...state, awaitingCreationPrompt: true }
