@@ -19,6 +19,6 @@ Users of Auto in Web and headless profiles, and scripts that read Auto mode erro
 
 1. Make sure the profile's `permission` row still configures the `workspace-write` and `danger-full-access` presets; the default Web and headless profiles do.
 2. Update scripts that read `tool_result.error.code` from `dsh headless --json` output to accept `AUTO_REVIEW_STOPPED`, `AUTO_REVIEW_USER_REJECTED` and `AUTO_PRESET_UNAVAILABLE`, and stop matching the old `Auto review rejected tool "<name>"` text and other result texts that start with `Auto review`. Records of every review now also appear as `plugin_record` lines named `plugin:auto-review/review`.
-3. To keep reviewing with a model other than the Session's, set `model` on the `auto-review` row, for example `{ provider: deepseek-official, model: deepseek-test }`.
+3. To review with a model other than the Session's, set `model` on the `auto-review` row, for example `{ provider: deepseek-official, model: deepseek-test }`.
 4. To review every response, including reads and workspace writes, set `safeCalls: false` on the `auto-review` row.
 5. Select Auto in a Session, let it run a command, and confirm that the Plugins page lists the Auto mode settings and the tool row shows a shield; point at the shield to see the outcome and risk.

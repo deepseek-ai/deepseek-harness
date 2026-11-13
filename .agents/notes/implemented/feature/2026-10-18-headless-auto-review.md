@@ -30,4 +30,4 @@ The JSON projection includes existing durable error fields under its normal outp
 
 ## Consequences
 
-A supervisor can use Auto for implementation and gates, inspect structured denials, and resume with revision instructions. Native tools keep all supported tool bodies under review; direct Node effects inside PTC remain outside it. The reviewer remains a fallible model with full-access consequences, and the integration remains experimental and opt-in. Custom producers that use the user source are treated as the user; background context must use its own source.
+A supervisor can use Auto for implementation and gates, inspect structured denials, and resume with revision instructions. Every call outside the safe-call lists is reviewed, and a `run_code` program is reviewed as one call; direct Node effects inside PTC are judged only from the program's code. The reviewer remains a fallible model with full-access consequences, and the integration remains experimental and opt-in. Custom producers that use the user source are treated as the user; background context must use its own source.

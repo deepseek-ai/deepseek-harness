@@ -12,6 +12,8 @@ Full access 让项目工作无需反复审批即可推进，但也允许破坏�
 
 [`dsh-experimental-auto-review`](../../../../packages/experimental/auto-review/README.zh.md) 仍是需显式安装的实验性 profile 层，提供仅作用于当前 Session 的 `auto` 预设：沙箱与 Full access 相同，审批策略为 `ask`，委派的进程内子 Agent 使用 `never`。哪些来源算作用户，仍由 [headless 调用方权限](2026-10-18-headless-auto-review.zh.md) 决定。
 
+本决策取代已归档的[逐调用 Auto 审查](../../archived/feature/2026-08-28-auto-review.md)和[拒绝后由用户批准](../../archived/feature/2026-09-24-auto-review-user-approval-fallback.md)两份记录。
+
 ### 每次回复审查一次，依据完整对话
 
 一次模型回复中的所有工具调用由同一次审查判断，该审查由第一个到达 `tools/pre-execute` 的调用发起。`run_code` 连同程序作为一个调用审查，程序内部的调用由这次审查覆盖。每次审查都根据 Agent 当前的派生消息和工具历史重新构造请求：先是 Agent 的系统提示词和工具，再按 Agent 的每一步各一条消息，包含用户消息、注入的上下文、Agent 的文本、调用及其结果，最后以待审回复结束。Agent 对话中的每条消息是一个 `<dsh-auto type auth round>` 元素，属性由宿主写入：`type` 说明撰写者；`auth` 对用户和父 Agent 的消息为 `trusted`，对不授予任何权限的宿主提供文本（如系统提示词、指令文件和通知）为 `context`，其余为 `unsafe`。Agent 的推理内容不发送。审查之间不保留审查器状态，因此只要对话只增不改，每次请求都是下一次请求的精确前缀，前缀缓存可以复用此前的审查。压缩之后，已离开 Agent 上下文的用户和父 Agent 原始消息会在设置消息之后重复出现，并标记 `dropped="true"`，因为摘要不应成为用户允许或禁止事项的唯一记录。
@@ -36,7 +38,7 @@ Full access 让项目工作无需反复审批即可推进，但也允许破坏�
 
 ### 记录、输出上限与生命周期
 
-每次被审查、豁免或失败的回复，以及用户对故障询问的答复，都会写入一条可忽略的 `plugin:auto-review/review` 记录，这些记录永远不会进入主模型；一个面向客户端的投影把它们提供给 Web 客户端和 headless JSON 输出。Web UI 通过工具行盾牌展示审查记录，并把模型选择和审查配置放在插件页面。盾牌通过工具 UI 中通用的 `tool.call.annotation` 插槽进入工具行，因此正式发布的工具 UI 不依赖任何实验包。每次审查请求设置可配置的输出上限，不设置任何采样参数。不做裁剪：主 Agent 的自动压缩通常会把对话控制在审查器窗口之内，放不下的请求按技术故障处理。应用运行期间卸载插件时，活跃的 Auto Session 会切换到 Workspace write；若打开的持久终端使沙箱无法收紧，则切换到 Full access。这样在可以避免时，移除审查器不会让 Session 停留在未经审查的 Full access 中。应用关闭时保留选择；由于关闭期间 Agent 回合可能比审查监听器存活得更久，权限归属方的工具 guard 会在没有已注册集成时拒绝仍选择 Auto 的 Session 的调用。
+每次被审查、豁免或失败的回复，以及用户对故障询问的答复，都会写入一条可忽略的 `plugin:auto-review/review` 记录，这些记录永远不会进入主模型；一个面向客户端的投影把它们提供给 Web 客户端，headless JSON 输出则从 Session 事件中把每条记录写成一行 `plugin_record`。Web UI 通过工具行盾牌展示审查记录，并把模型选择和审查配置放在插件页面。盾牌通过工具 UI 中通用的 `tool.call.annotation` 插槽进入工具行，因此正式发布的工具 UI 不依赖任何实验包。每次审查请求设置可配置的输出上限，不设置任何采样参数。不做裁剪：主 Agent 的自动压缩通常会把对话控制在审查器窗口之内，放不下的请求按技术故障处理。应用运行期间卸载插件时，活跃的 Auto Session 会切换到 Workspace write；若打开的持久终端使沙箱无法收紧，则切换到 Full access。这样在可以避免时，移除审查器不会让 Session 停留在未经审查的 Full access 中。应用关闭时保留选择；由于关闭期间 Agent 回合可能比审查监听器存活得更久，权限归属方的工具 guard 会在没有已注册集成时拒绝仍选择 Auto 的 Session 的调用。
 
 ### 选择、目录与子 Agent
 

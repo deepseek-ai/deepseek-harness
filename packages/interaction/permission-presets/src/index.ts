@@ -76,16 +76,17 @@ export interface PresetSpec {
  */
 export const CUSTOM_PRESET = 'custom'
 
-/** Canonical identity of the experimental per-call review preset. */
+/** Canonical identity of the experimental per-response review preset. */
 export const AUTO_PRESET = 'auto'
 
 /** Structured error code of a call refused because its Session selects Auto while no Auto integration is registered. */
 export const AUTO_PRESET_UNAVAILABLE = 'AUTO_PRESET_UNAVAILABLE'
 
 /**
- * Fixed execution bundle for the live Auto integration. `ask` routes reviewer
- * denials to the user; a stored Auto identity also matches `never`, which a
- * delegated child pins so its reviewer denials stay final.
+ * Fixed execution bundle for the live Auto integration. Reviewer denials are
+ * final under either policy; the approval policy only decides whether a failed
+ * review can ask the user. `ask` lets it ask; a stored Auto identity also
+ * matches `never`, which a delegated child pins so a failed review fails its calls.
  */
 const AUTO_PRESET_SPEC: PresetSpec = {
   sandbox: 'danger-full-access',

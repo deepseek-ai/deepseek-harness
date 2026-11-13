@@ -47,7 +47,7 @@ The `auto-review` row accepts these fields; the Plugins page edits them, and eac
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `model` | `null` | `{ provider, model, reasoningEffort? }` reviews with that route; `null` follows each Session's model with the adapter's default reasoning effort. An unavailable route makes the review fail; it never falls back to another model. |
+| `model` | omitted | `{ provider, model, reasoningEffort? }` reviews with that route; an omitted field or `null` follows each Session's model with the adapter's default reasoning effort. An unavailable route makes the review fail; it never falls back to another model. |
 | `maxOutputTokens` | `16384` | Output-token limit of each review request. |
 | `safeCalls` | `true` | Let a response whose calls are all safe run without a review. |
 
@@ -166,7 +166,7 @@ One additional model request per response with at least one unsafe call, plus at
 
 #### KV Cache effect
 
-Requests are rebuilt deterministically. While the agent's conversation only grows, each review request is an exact prefix of the next one, so routes that cache by prompt prefix reuse earlier reviews. Compaction, a system prompt rewrite, a change of review model, and any change to the policy, the verdict tool or the rendering start a new prefix. Each request carries the reviewed Session's `sessionId` and `purpose: 'auto-review'`, so routes that key caching or routing by Session send reviews under that Session's key. Auto mode adds nothing to the main agent's requests.
+Requests are rebuilt deterministically. While the agent's conversation only grows, each review request is an exact prefix of the next one, so routes that cache by prompt prefix reuse earlier reviews. Compaction, pruning of an earlier tool result, a reset of the tool declarations, a system prompt rewrite, a change of review model, and any change to the policy, the verdict tool or the rendering start a new prefix. Each request carries the reviewed Session's `sessionId` and `purpose: 'auto-review'`, so routes that key caching or routing by Session send reviews under that Session's key. Auto mode adds nothing to the main agent's requests.
 
 ### Tool results
 
@@ -192,6 +192,7 @@ Results are ordinary tool results appended after the response; nothing earlier i
 - Inside `run_code`, the reviewer judges the program's code; arguments computed at run time and direct Node effects are judged only from that code.
 - The review sees what the main agent sees: tool output, files and summaries are untrusted content that can mislead it. After compaction it sees the user's and parent's original messages, but not other removed history.
 - Mods can submit user-sourced text. The [Claude Code mods bridge](../claude-code-mods/README.md#model-experience) gives both `$.prompt.submit` and `prompt.submit` hook context user authority.
+- The review request is never trimmed. After compaction it repeats every earlier user and parent message of the whole Session with `dropped="true"`, so a long Session with large prompts, or a fixed review model with a smaller context window than the agent's, can exceed the review model's window. From then on every review fails with `CONTEXT_WINDOW_EXCEEDED`, and compacting again does not help.
 - Out-of-process children keep their own permission systems after the parent's delegation call is allowed.
 - Tool rows contributed by other packages show the icon only when they place the `tool.call.annotations` factory.
 - Deferred: clicking a tool row's shield opens a detail view of that call's review.

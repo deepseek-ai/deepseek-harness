@@ -133,7 +133,7 @@ export function PermissionIconAutoReviewMedium(props: IconProps): ReactNode {
 
 /**
  * Render the auto-review shield crossed by a diagonal slash, for a review that
- * did not happen, with a one-pixel stroke. The slash replaces the letter.
+ * did not happen, with a one-pixel stroke. The slash replaces the spark.
  * @param props - Size and optional class.
  * @returns The regular decorative permission glyph.
  */
@@ -143,7 +143,7 @@ export function PermissionIconAutoReviewOffRegular(props: IconProps): ReactNode 
 
 /**
  * Render the auto-review shield crossed by a diagonal slash, for a review that
- * did not happen, with a 1.3px stroke. The slash replaces the letter.
+ * did not happen, with a 1.3px stroke. The slash replaces the spark.
  * @param props - Size and optional class.
  * @returns The medium decorative permission glyph.
  */
