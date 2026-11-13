@@ -24,9 +24,8 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'list_agents', 'list_subagent_models',
   // Terminal output the agent or the user already has open.
   'terminal_list', 'terminal_read', 'user_terminal_list', 'user_terminal_read',
-  // Recorded Sessions and the running harness's plugin graph.
+  // Recorded Sessions.
   'session_event_read', 'session_event_search', 'session_event_trace', 'session_search', 'session_trace',
-  'cordis_inspect_list', 'cordis_inspect_query',
   // The agent's own todo list, and questions to the user.
   'todo_write', 'ask_user_question',
 ])

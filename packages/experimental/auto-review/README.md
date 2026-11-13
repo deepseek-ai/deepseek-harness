@@ -61,7 +61,7 @@ For every call, the review records a risk (`low`, `medium`, `high`), whether the
 
 `run_code` is reviewed as one call with its program; the `tools.*` calls inside the program are covered by that review. A response skips the review when every call is safe:
 
-- `read`, `read_image`, `glob`, `grep`, and tools that only read the harness's own state (`get_goal`, `job_list`, `job_output`, `schedule_list`, `schedule_view`, `team_task_get`, `team_task_list`, `list_agents`, `list_subagent_models`, `terminal_list`, `terminal_read`, `user_terminal_list`, `user_terminal_read`, the `session_*` readers, `cordis_inspect_list`, `cordis_inspect_query`), plus `todo_write` and `ask_user_question`;
+- `read`, `read_image`, `glob`, `grep`, and tools that only read the harness's own state (`get_goal`, `job_list`, `job_output`, `schedule_list`, `schedule_view`, `team_task_get`, `team_task_list`, `list_agents`, `list_subagent_models`, `terminal_list`, `terminal_read`, `user_terminal_list`, `user_terminal_read`, the `session_*` readers), plus `todo_write` and `ask_user_question`;
 - `write`, `edit`, `apply_patch` and `str_replace_editor` when every target is writable under Workspace write: the Session workspace, its additional writable directories, `/tmp`, and the platform temporary directory. A patch that deletes a file is reviewed.
 
 A call with `sandbox_permissions`, and every other tool, including `bash`, is reviewed.
