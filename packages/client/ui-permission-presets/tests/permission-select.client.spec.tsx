@@ -162,7 +162,7 @@ describe('PermissionSelect', () => {
     expect(trigger().getAttribute('aria-label')).toBe('访问模式，当前：自动')
     expect(trigger().textContent).toBe('自动')
     expect(trigger().querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2)
-    expect(trigger().getAttribute('title')).toBe('无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。')
+    expect(trigger().getAttribute('title')).toBe('无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。仅含安全调用（如读取文件、编辑工作区内的文件）的回复跳过检查。')
   })
 
   it('revokes open UI when locked or either source disappears', () => {

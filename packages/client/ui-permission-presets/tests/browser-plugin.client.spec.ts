@@ -203,7 +203,7 @@ describe('ui-permission browser plugin', () => {
     expect(again.find(option => option.id === 'workspace-write')?.active).toBe(true)
     expect(again.find(option => option.id === 'read-only')?.detail).toBe('Reads only.')
     expect(again.find(option => option.id === 'auto')?.detail)
-      .toBe('Run without a sandbox after an experimental model check of each response’s tool calls against your requests.')
+      .toBe('Run without a sandbox after an experimental model check of each response’s tool calls against your requests. Responses with only safe calls, such as reading files or editing files inside the workspace, skip the check.')
     // English built-ins use product labels; other kebab-case names title-case.
     expect(again.map(option => option.label)).toEqual(['Read Only', 'Workspace Write', 'Full access', 'Auto'])
     expect(again.find(option => option.id === 'danger-full-access')?.confirmation).toEqual({
@@ -309,7 +309,7 @@ describe('ui-permission browser plugin', () => {
     b.values.set(sid('s1'), { currentValue: 'workspace-write' })
     const options = await b.popup().options(proj, new AbortController().signal)
     expect(options.find(option => option.id === 'auto')?.detail)
-      .toBe('无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。')
+      .toBe('无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。仅含安全调用（如读取文件、编辑工作区内的文件）的回复跳过检查。')
   })
 
   it('a pick submits the /permission line; rejection and unmatched throw', async () => {

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Modo de permisos automático",
-    "description": "Añade el modo de acceso automático: antes de ejecutar las llamadas a herramientas de cada respuesta, un modelo las comprueba frente a lo que pediste. Las llamadas permitidas se ejecutan de inmediato; si se deniega alguna, no se ejecuta ninguna.",
+    "description": "Añade el modo de acceso automático: antes de ejecutar las llamadas a herramientas de cada respuesta, un modelo las comprueba frente a lo que pediste. Las respuestas con solo llamadas seguras, como leer archivos o editar archivos del espacio de trabajo, omiten la comprobación. Las llamadas permitidas se ejecutan de inmediato; si se rechaza alguna, no se ejecuta ninguna.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -338,19 +338,24 @@ describe('tool-call-model', () => {
     expect(normalizeAutoReviewReason('  first\r\n\nsecond\u2028\u2029third  ')).toBe('first second third')
     expect(normalizeAutoReviewReason(' \r\n\u2028 ')).toBeNull()
     expect(normalizeAutoReviewReason(null)).toBeNull()
-    expect(normalizeStoppedReason('Call 1: a\r\nmore\nCall 2: b\n')).toBe('Call 1: a more; Call 2: b')
+    expect(normalizeStoppedReason('Call 1: a\r\nmore\nCall 2: b\n')).toBe('a more; b')
+    expect(normalizeStoppedReason('Call 2: r2\nCall 3: \nCall 5: r5')).toBe('r2; r5')
+    expect(normalizeStoppedReason('Call 3: ')).toBeNull()
     expect(normalizeStoppedReason(null)).toBeNull()
     expect(localizeAutoReviewDenial({ kind: 'denied', reason: null }, t)).toEqual({
       output: '工具未执行。原因：自动模式未授权此次操作',
       state: 'error',
     })
     expect(localizeAutoReviewDenial({ kind: 'stopped', reason: 'Call 1: a\nCall 2: b' }, t)).toEqual({
-      output: '自动模式允许了此调用，但拒绝了同一回复中的其他调用，因此工具未执行。Call 1: a; Call 2: b',
+      output: '自动模式允许了此调用，但拒绝了同一回复中的其他调用，因此工具未执行。a; b',
       state: 'stopped',
     })
-    expect(localizeAutoReviewDenial({ kind: 'stopped', reason: null }, t).output).toContain('自动模式未授权此次操作')
+    expect(localizeAutoReviewDenial({ kind: 'stopped', reason: null }, t).output)
+      .toBe('自动模式允许了此调用，但拒绝了同一回复中的其他调用，因此工具未执行。')
+    expect(localizeAutoReviewDenial({ kind: 'stopped', reason: 'Call 2: ' }, t).output)
+      .toBe('自动模式允许了此调用，但拒绝了同一回复中的其他调用，因此工具未执行。')
     expect(localizeAutoReviewDenial({ kind: 'user-rejected', reason: 'rate limited' }, t)).toEqual({
-      output: '自动授权无法运行，你拒绝了此调用，因此工具未执行。原因：rate limited',
+      output: '自动授权无法运行，用户拒绝了此调用，因此工具未执行。原因：rate limited',
       state: 'error',
     })
     expect(localizeAutoReviewDenial({ kind: 'user-rejected', reason: null }, t).output).toContain('原因未知')

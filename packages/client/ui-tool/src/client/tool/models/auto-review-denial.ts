@@ -22,14 +22,19 @@ export function normalizeAutoReviewReason(reason: string | null): string | null 
 
 /**
  * Normalize a stopped call's reason, which names one rejected sibling call per
- * `Call N: <rationale>` line: entries are joined with `; `, and line breaks
- * inside one rationale collapse to spaces.
+ * `Call N: <rationale>` line. The English `Call N:` label and the position it
+ * names are not shown; the rationales are joined with `; `, empty rationales are
+ * dropped, and line breaks inside one rationale collapse to spaces.
  * @param reason - raw persisted reason, or null when none was recorded.
- * @returns one display line, or null when the reason has no displayable text.
+ * @returns one display line, or null when no rationale has displayable text.
  */
 export function normalizeStoppedReason(reason: string | null): string | null {
   if (reason === null) return null
-  return normalizeAutoReviewReason(reason.trim().replace(/[\r\n\u2028\u2029]+(?=Call \d+:)/gu, '; '))
+  const rationales = reason.trim()
+    .split(/[\r\n\u2028\u2029]+(?=Call \d+:)/u)
+    .map(entry => normalizeAutoReviewReason(entry.replace(/^Call \d+:/u, '')))
+    .filter(rationale => rationale !== null)
+  return rationales.length === 0 ? null : rationales.join('; ')
 }
 
 /**
@@ -48,8 +53,11 @@ export function localizeAutoReviewDenial(
       return { output: t('tool.autoReviewNotExecuted', { reason }), state: 'error' }
     }
     case 'stopped': {
-      const reason = normalizeStoppedReason(denial.reason) ?? t('tool.autoReviewReasonFallback')
-      return { output: t('tool.autoReviewStoppedNotExecuted', { reason }), state: 'stopped' }
+      const reason = normalizeStoppedReason(denial.reason)
+      const output = reason === null
+        ? t('tool.autoReviewStoppedNotExecuted')
+        : t('tool.autoReviewStoppedNotExecutedReason', { reason })
+      return { output, state: 'stopped' }
     }
     case 'user-rejected': {
       const cause = normalizeAutoReviewReason(denial.reason) ?? t('tool.autoReviewCauseFallback')

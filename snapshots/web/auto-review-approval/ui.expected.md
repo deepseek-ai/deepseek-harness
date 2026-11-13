@@ -68,7 +68,7 @@
 - button "Bash Push main Allowed by user"
 - text: Failed
 - button "Bash Publish the package Rejected by user" [expanded]
-- text: "OUT Auto authorization couldn't run and you rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
+- text: "OUT Auto authorization couldn't run and the user rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
 - button "Inspect"
 - text: Failed
 - button "Bash Tag the release Rejected by user"

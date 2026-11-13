@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Auto permission mode",
-    "description": "Adds the Auto access mode: before the tool calls of each response run, a model checks them against what you asked for. Allowed calls run at once; if any call is denied, none of them runs.",
+    "description": "Adds the Auto access mode: before the tool calls of each response run, a model checks them against what you asked for. Responses with only safe calls, such as reading files or editing files inside the workspace, skip the check. Allowed calls run at once; if any call is rejected, none of them runs.",
     "detail": "docs/DETAIL.md"
   }
 }

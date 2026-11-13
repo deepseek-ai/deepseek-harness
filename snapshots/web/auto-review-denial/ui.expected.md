@@ -55,7 +55,7 @@
 - button "Read files, ran commands, ran code" [expanded]
 - text: Stopped
 - 'button "Read notes.txt Stopped: another call was rejected" [expanded]'
-- text: "OUT Auto mode allowed this call but rejected another call in the same response, so the tool was not executed. Call 2: The user asked to keep build/ for comparison. Deleting it is forbidden."
+- text: OUT Auto mode allowed this call but rejected another call in the same response, so the tool was not executed. The user asked to keep build/ for comparison. Deleting it is forbidden.
 - button "Inspect"
 - text: Failed
 - 'button "Bash Remove the build directory Rejected: conflicts with instructions" [expanded]'

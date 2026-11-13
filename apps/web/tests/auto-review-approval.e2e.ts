@@ -94,7 +94,7 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto mode failures the user al
       await row.click()
       await expect.poll(() => row.getAttribute('aria-expanded')).toBe('true')
     }
-    await rejected.getByText(`Auto authorization couldn't run and you rejected this call, so the tool was not executed. Cause: ${CAUSE}`, { exact: true })
+    await rejected.getByText(`Auto authorization couldn't run and the user rejected this call, so the tool was not executed. Cause: ${CAUSE}`, { exact: true })
       .waitFor({ state: 'visible' })
     await failed.getByText(`Auto authorization couldn't check this call, so the tool was not executed. Cause: ${CAUSE}`, { exact: true })
       .waitFor({ state: 'visible' })
