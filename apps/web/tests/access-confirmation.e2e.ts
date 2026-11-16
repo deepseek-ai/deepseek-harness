@@ -211,7 +211,7 @@ describe('web e2e: experimental Auto and Full access confirmation', () => {
     await expect.poll(() => access.getAttribute('aria-label')).toBe('访问模式，当前：自动')
     expect(await access.getByText('自动', { exact: true }).isVisible()).toBe(false)
     expect(await access.getByText('EXP', { exact: true }).count()).toBe(0)
-    expect(await access.getAttribute('title')).toBe('无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。')
+    expect(await access.getAttribute('title')).toBe('无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。仅含安全调用（如读取文件、编辑工作区内的文件）的回复跳过检查。')
     await writeComposerDraft(page, input, '/permission')
     await input.press('Escape')
     await input.press('Enter')
