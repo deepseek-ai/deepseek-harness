@@ -64,6 +64,7 @@ kind: "package-reference"
 | [`src/client/CordisDefineRow.tsx`](src/client/CordisDefineRow.tsx) | 只读的 `cordis_define` 卡片 |
 | [`src/client/CordisRunRow.tsx`](src/client/CordisRunRow.tsx) | `cordis_run` 卡片及其业务视图席位 |
 | [`src/client/CordisActionRow.tsx`](src/client/CordisActionRow.tsx) | `cordis_stop`／`cordis_undefine` 行 |
+| [`src/client/CordisCallHeader.tsx`](src/client/CordisCallHeader.tsx) | 已开始的 `cordis_run`、`cordis_stop` 和 `cordis_undefine` 卡片的 `DisclosureRow` 标题行 |
 | [`src/client/card-model.ts`](src/client/card-model.ts) | 从冻结 call/result 切片派生的可回放视图模型 |
 | [`src/client/inventory.ts`](src/client/inventory.ts) | 单飞清单读取及其重连处理 |
 | [`src/client/status.ts`](src/client/status.ts) | 基于清单与本页 live set 的可见状态读数 |
