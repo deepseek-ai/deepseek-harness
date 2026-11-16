@@ -146,6 +146,7 @@ function addGestures(gestures: AutoReviewFacts['gestures'], content: readonly Co
     if (block.type !== 'text') continue
     for (const match of block.text.matchAll(SKILL_GESTURE)) {
       const name = match[2]
+      /* v8 ignore next -- the name group is not optional, so every match captures it. */
       if (name === undefined) continue
       const current = Object.hasOwn(next, name) ? next[name] : undefined
       if (current !== undefined && PERSON_RANK[current] <= PERSON_RANK[person]) continue

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { createAssistantMessage, createToolResultMessage, createUserMessage, MessageId, ToolCallId, type MessageSource } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createToolResultMessage, createUserMessage, MessageId, ToolCallId, type ImageBlock, type MessageSource } from '@deepseek-ai/dsh-llm'
 import SessionStore, { appendPluginRecord, SessionId, SessionLogOffset, type Session } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry, { type ProjectionCheckpoint, type ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { SUBAGENT_DESCRIPTOR_VERSION } from '@deepseek-ai/dsh-subagent'
@@ -139,6 +139,19 @@ describe('speaker facts', () => {
     session.append('turn/start', { turn: 1 })
     const skill = say(session, 'Review skill.', { kind: 'skill-invocation', name: 'review', form: 'instructions' })
     expect(facts.stateOf(session).speakers[skill]).toBe('other')
+  })
+
+  it('reads a skill gesture from the text beside an attached image', async () => {
+    const { ctx, facts } = await mount()
+    const session = ctx.sessions.create(SessionId('attached'), { meta: { cwd: '/workspace' } })
+    const attachment: ImageBlock['attachment'] = {
+      attachmentId: 'image-1' as ImageBlock['attachment']['attachmentId'], mediaType: 'image/png', bytes: 4, width: 1, height: 1,
+    }
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'image', attachment }, { type: 'text', text: '/review This screenshot.' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    expect(facts.stateOf(session).gestures).toEqual({ review: 'user' })
   })
 
   it('makes a subagent child\'s own creation prompt and its parent\'s messages parent authority', async () => {
