@@ -1456,7 +1456,6 @@
   "packages/client/ui-skill/src/client/SkillRow.tsx": {
     "6840fbb952dae5906d509f427dd804f9878ba82385ec40161290f613ccb8f15a": 1,
     "77d7cf70b419023404496cb2f35b69b03fa34fc382648fb71da134c152eef3eb": 1,
-    "b1e1a09c4d88a5fe23ac29ddda370b984320d0f969e6f72b2308e1a4a5ab0e98": 1,
     "d0b0962a2df91614999399b5c7660e9ff4bc454ff7d5dd41c52f83e66be31425": 1
   },
   "packages/client/ui-skill/tests/skill-row.client.spec.tsx": {

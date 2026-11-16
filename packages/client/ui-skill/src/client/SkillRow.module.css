@@ -1,80 +1,8 @@
-/* Skill toolview: ToolRow-matched summary line plus a bounded instructions disclosure. */
+/* Skill toolview: a DisclosureRow header plus a bounded instructions disclosure. */
 
 .card {
   display: flex;
   flex-direction: column;
-}
-
-.row {
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  height: calc(24px + var(--dsh-content-font-delta, 0px));
-  min-width: 0;
-  color: var(--dsw-alias-label-tertiary);
-  transition: color 100ms ease;
-}
-
-@media (hover: hover) {
-  .row:hover {
-    color: var(--dsw-alias-label-secondary);
-  }
-}
-
-.row[data-expandable] {
-  cursor: pointer;
-}
-
-.leading {
-  position: relative;
-  flex: none;
-  width: calc(16px + var(--dsh-content-font-delta, 0px));
-  height: calc(16px + var(--dsh-content-font-delta, 0px));
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 6px;
-  color: inherit;
-}
-
-.leading svg {
-  width: calc(14px + var(--dsh-content-font-delta, 0px));
-  height: calc(14px + var(--dsh-content-font-delta, 0px));
-}
-
-.chevron {
-  color: inherit;
-}
-
-.iconIdle {
-  display: inline-flex;
-  opacity: 1;
-  transition: opacity 100ms ease;
-}
-
-.chevronHover {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  opacity: 0;
-  transition: opacity 100ms ease;
-}
-
-@media (hover: hover) {
-  .row:hover .iconIdle {
-    opacity: 0;
-  }
-
-  .row:hover .chevronHover {
-    opacity: 1;
-  }
-}
-
-.title {
-  flex: none;
-  font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
 
 .separator {
@@ -165,12 +93,4 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .row,
-  .iconIdle,
-  .chevronHover {
-    transition: none;
-  }
 }
