@@ -291,7 +291,7 @@ describe('web e2e: macOS window drag coverage', () => {
       session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
       await scaffold.ctx.sessions.flush(session)
       await page.getByText('Drag scroll fixture complete.', { exact: true }).waitFor()
-      const tool = page.locator('[data-sample="bash"]').first()
+      const tool = page.locator('[data-sample="bash"] [data-disclosure-row]').first()
       await expandOwningTurnProcess(page, tool)
       await tool.waitFor()
       expect(await tool.getAttribute('role')).toBe('button')

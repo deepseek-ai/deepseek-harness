@@ -1550,8 +1550,7 @@
   "packages/client/ui-tool/src/client/tool/toolviews/bash-sample.tsx": {
     "1660640603740e5aac17f7827eaf15593045ca3a41564f08bf9ae742ab65eaab": 1,
     "4864eb112e12a197a8ed939384cc17e8b31d39e70911d01ff94e100fc0ecc33d": 1,
-    "d005749ecdd63433626f3734d5d18d34b0642e5433816b7c33cfceb933e82435": 1,
-    "e9f4cbb9d1d53492c705921515197c516bb8f1d6d7e84b93b74dea342d37c9c1": 1
+    "d005749ecdd63433626f3734d5d18d34b0642e5433816b7c33cfceb933e82435": 1
   },
   "packages/client/ui-tool/src/client/tool/toolviews/details-row.tsx": {
     "33bb6c3823a115dbae46ba4ca42d393944d92a18f8ef88085c997aeb947e5857": 1,

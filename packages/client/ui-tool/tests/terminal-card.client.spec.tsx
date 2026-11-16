@@ -570,7 +570,7 @@ describe('BashRow terminal card', () => {
     const view = render(<BashRow {...rowProps(settled({
       call: { name: 'bash', argsRaw: JSON.stringify({ command: 'ls -la' }) },
     }))} />)
-    const row = view.container.querySelector('[data-sample="bash"]')!
+    const row = view.container.querySelector('[data-sample="bash"] [data-disclosure-row]')!
     expect(view.getByText('ls -la')).toBeTruthy()
     expect(row.getAttribute('role')).toBe('button')
     expect(row.getAttribute('aria-expanded')).toBe('false')
@@ -591,7 +591,7 @@ describe('BashRow terminal card', () => {
     const view = render(<BashRow {...rowProps(settled({
       parentCallId: 'parent', content: [{ type: 'text', text: output }],
     }))} />)
-    const row = view.container.querySelector('[data-sample="bash"]')!
+    const row = view.container.querySelector('[data-sample="bash"] [data-disclosure-row]')!
     expect(row.getAttribute('role')).toBe('button')
     fireEvent.click(row)
     expect(view.container.querySelector('[data-terminal]')).toBeNull()
@@ -714,7 +714,7 @@ describe('BashRow terminal card', () => {
       content: [{ type: 'text', text: 'started background job job-1' }],
     }))} />)
     expect(view.getByText('Wait')).toBeTruthy()
-    expect(view.container.querySelector('[data-sample="bash"]')?.getAttribute('role')).toBeNull()
+    expect(view.container.querySelector('[data-sample="bash"] [data-disclosure-row]')?.getAttribute('role')).toBeNull()
     expect(view.queryByText('started background job job-1')).toBeNull()
   })
 
@@ -723,7 +723,7 @@ describe('BashRow terminal card', () => {
       content: [{ type: 'text', text: 'Error: command aborted' }],
       isError: true,
     }))} />)
-    const row = view.container.querySelector('[data-sample="bash"]')!
+    const row = view.container.querySelector('[data-sample="bash"] [data-disclosure-row]')!
     expect(row.getAttribute('role')).toBe('button')
     expect(row.getAttribute('aria-expanded')).toBe('false')
     expect(view.queryByText(/"command": "ls -la"/)).toBeNull()
