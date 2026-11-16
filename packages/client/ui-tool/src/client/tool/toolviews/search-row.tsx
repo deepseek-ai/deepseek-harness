@@ -15,13 +15,11 @@ const SEARCH_TITLE_KEYS = {
 } as const
 
 /** Lets users expand grep or glob results and recover capped searches. */
-export function SearchRow({ callId, toolName, block, inspect, useDisclosure, renderFactorySlot, t }: SearchRowProps) {
+export function SearchRow({ toolName, block, inspect, useDisclosure, t }: SearchRowProps) {
   const model = toolRowModel(toolName, block)
   const search = searchCardModel(block)
   return (
     <ToolRow
-      callId={callId}
-      renderFactorySlot={renderFactorySlot}
       useDisclosure={useDisclosure}
       t={t}
       variant={model.variant}

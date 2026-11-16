@@ -119,7 +119,7 @@ The first call of a response that reaches the listener starts one decision for t
 
 Every reviewed, exempt or failed response appends one ignorable `plugin:auto-review/review` record before any of its calls runs; the user's answer to a failure question appends another. Records never reach the main model.
 
-The Web client in [`src/client/`](src/client/index.ts) registers the tool-row icon through the generic `tool.call.annotation` slot that [the tool UI](../../client/ui-tool/README.md) places in every built-in tool row. It also registers the bundle's Plugins-page settings, which write the `auto-review` row through the settings service.
+The Web client in [`src/client/`](src/client/index.ts) registers the tool-row icon through the generic `tool.call.annotation` slot, whose entries [the tool UI](../../client/ui-tool/README.md) supplies to the row of every tool call. It also registers the bundle's Plugins-page settings, which write the `auto-review` row through the settings service.
 
 Unloading closes admission. If the application root remains active, unload migrates live Auto Sessions to Workspace write through the existing preset writer, which also sets the `ask` approval policy; a Session whose sandbox cannot narrow, such as one with open persistent terminals, moves to Full access instead, and a failed migration is logged without stopping the unload. Application shutdown preserves the selected preset; calls an agent turn still dispatches afterwards are refused by [the permission owner's guard](../../interaction/permission-presets/README.md) with `AUTO_PRESET_UNAVAILABLE`. Both paths abort and drain reviews before withdrawing the listener and contribution. A persisted Auto Session cannot publish without the complete integration. [The decision record](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) owns the rationale.
 
@@ -194,7 +194,7 @@ Results are ordinary tool results appended after the response; nothing earlier i
 - Mods can submit user-sourced text. The [Claude Code mods bridge](../claude-code-mods/README.md#model-experience) gives both `$.prompt.submit` and `prompt.submit` hook context user authority.
 - The review request is never trimmed. After compaction it repeats every earlier user and parent message of the whole Session with `dropped="true"`, so a long Session with large prompts, or a fixed review model with a smaller context window than the agent's, can exceed the review model's window. From then on every review fails with `CONTEXT_WINDOW_EXCEEDED`, and compacting again does not help.
 - Out-of-process children keep their own permission systems after the parent's delegation call is allowed.
-- Tool rows contributed by other packages show the icon only when they place the `tool.call.annotations` factory.
+- A tool row from another package shows the icon when it is built on the `DisclosureRow` primitive or places the `DisclosureAccessory` seat; a row with other markup shows none.
 - Deferred: clicking a tool row's shield opens a detail view of that call's review.
 - Deferred: cache breakpoints in the LLM layer for routes that need explicit markers; an option to ask the user above a chosen risk; incremental review context that summarizes earlier reviews to save input tokens.
 

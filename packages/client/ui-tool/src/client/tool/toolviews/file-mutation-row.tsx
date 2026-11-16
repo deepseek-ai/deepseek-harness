@@ -33,7 +33,7 @@ function contentKilobytes(block: FileMutationRowProps['block']): number | null {
  * settlement, with the applied diff available once the call settles.
  */
 export function FileMutationRow({
-  callId, toolName, block, cwd, home, openFile, useContextMenu, sessionId, resolveFilePath, inspect, useDisclosure, renderFactorySlot, t,
+  toolName, block, cwd, home, openFile, useContextMenu, sessionId, resolveFilePath, inspect, useDisclosure, t,
 }: FileMutationRowProps) {
   const { getTriggerProps } = useContextMenu()
   const model = toolRowModel(toolName, block, cwd, home)
@@ -46,8 +46,6 @@ export function FileMutationRow({
   [getTriggerProps, resolveFilePath, resolveFileHost, sessionId])
   return (
     <ToolRow
-      callId={callId}
-      renderFactorySlot={renderFactorySlot}
       fileContextMenuProps={getTriggerProps(path === undefined ? undefined : () => ({
         kind: 'file', value: { sessionId, path: resolveFilePath(path) },
       }))}

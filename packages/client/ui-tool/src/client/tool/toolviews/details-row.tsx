@@ -51,9 +51,7 @@ function subagentSummary(block: ToolCallViewProps['block']): string {
  * @param props - Tool call, row actions, and locale supplied by the keyed slot.
  * @returns A Tool row with structured details or generic input/output.
  */
-export function DetailsRow({
-  callId, toolName, block, cwd, home, openFile, inspect, useDisclosure, renderFactorySlot, t,
-}: DetailsRowProps) {
+export function DetailsRow({ toolName, block, cwd, home, openFile, inspect, useDisclosure, t }: DetailsRowProps) {
   const model = toolRowModel(toolName, block, cwd, home)
   const locale = document.documentElement.lang
   const taskSummary = toolName === 'subagent' || toolName === 'subagent_fork' ? subagentSummary(block) : undefined
@@ -72,8 +70,6 @@ export function DetailsRow({
   const isWait = toolName === 'wait_agent'
   return (
     <ToolRow
-      callId={callId}
-      renderFactorySlot={renderFactorySlot}
       useDisclosure={useDisclosure}
       t={t}
       variant={model.variant}

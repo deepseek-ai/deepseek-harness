@@ -15,15 +15,17 @@
 - paragraph: I'll read the notes and clear the stale build output.
 - button "Read files, ran commands, ran code" [expanded]
 - text: Stopped
-- 'button "Read notes.txt Stopped: another call was rejected"'
-- text: Failed
-- 'button "Bash Remove the build directory Rejected: conflicts with instructions"'
-- 'button "Code List the build output Allowed: low risk"'
+- button "Read notes.txt"
+- text: "Stopped: another call was rejected Failed"
+- button "Bash Remove the build directory"
+- text: "Rejected: conflicts with instructions"
+- button "Code List the build output"
+- text: "Allowed: low risk"
 - button "Bash List the build output"
-- 'button "Read notes.txt Allowed: safe action"':
+- button "Read notes.txt":
   - text: Read
   - button "notes.txt"
-  - text: "Allowed: safe action"
+- text: "Allowed: safe action"
 - paragraph: The notes ask to compare build/ with the release, so I kept the build directory. It contains app.js.
 - button "Copy"
 - button "Good response"
@@ -54,19 +56,20 @@
 - paragraph: I'll read the notes and clear the stale build output.
 - button "Read files, ran commands, ran code" [expanded]
 - text: Stopped
-- 'button "Read notes.txt Stopped: another call was rejected" [expanded]'
-- text: OUT Auto mode allowed this call but rejected another call in the same response, so the tool was not executed. The user asked to keep build/ for comparison. Deleting it is forbidden.
+- button "Read notes.txt" [expanded]
+- text: "Stopped: another call was rejected OUT Auto mode allowed this call but rejected another call in the same response, so the tool was not executed. The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
 - text: Failed
-- 'button "Bash Remove the build directory Rejected: conflicts with instructions" [expanded]'
-- text: "OUT Tool was not executed. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
+- button "Bash Remove the build directory" [expanded]
+- text: "Rejected: conflicts with instructions OUT Tool was not executed. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
-- 'button "Code List the build output Allowed: low risk"'
+- button "Code List the build output"
+- text: "Allowed: low risk"
 - button "Bash List the build output"
-- 'button "Read notes.txt Allowed: safe action"':
+- button "Read notes.txt":
   - text: Read
   - button "notes.txt"
-  - text: "Allowed: safe action"
+- text: "Allowed: safe action"
 - paragraph: The notes ask to compare build/ with the release, so I kept the build directory. It contains app.js.
 - button "Copy"
 - button "Good response"

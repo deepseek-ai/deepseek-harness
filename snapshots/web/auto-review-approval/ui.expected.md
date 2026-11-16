@@ -16,11 +16,12 @@
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
 - button "Ran commands" [expanded]
-- button "Bash Push main Allowed by user"
-- text: Failed
-- button "Bash Publish the package Rejected by user"
-- text: Failed
-- button "Bash Tag the release Rejected by user"
+- button "Bash Push main"
+- text: Allowed by user Failed
+- button "Bash Publish the package"
+- text: Rejected by user Failed
+- button "Bash Tag the release"
+- text: Rejected by user
 - paragraph: main is pushed. You rejected publishing and tagging, so neither ran.
 - button "Copy"
 - button "Good response"
@@ -32,7 +33,8 @@
 - button "Completed in {{duration}}" [expanded]
 - button "Ran commands" [expanded]
 - text: Failed
-- button "Bash Run the tests Auto authorization failed"
+- button "Bash Run the tests"
+- text: Auto authorization failed
 - paragraph: Auto mode couldn't check the test run, so the tests did not run.
 - button "Copy"
 - button "Good response"
@@ -65,13 +67,14 @@
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
 - button "Ran commands" [expanded]
-- button "Bash Push main Allowed by user"
-- text: Failed
-- button "Bash Publish the package Rejected by user" [expanded]
-- text: "OUT Auto authorization couldn't run and the user rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
+- button "Bash Push main"
+- text: Allowed by user Failed
+- button "Bash Publish the package" [expanded]
+- text: "Rejected by user OUT Auto authorization couldn't run and the user rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
 - button "Inspect"
 - text: Failed
-- button "Bash Tag the release Rejected by user"
+- button "Bash Tag the release"
+- text: Rejected by user
 - paragraph: main is pushed. You rejected publishing and tagging, so neither ran.
 - button "Copy"
 - button "Good response"
@@ -83,8 +86,8 @@
 - button "Completed in {{duration}}" [expanded]
 - button "Ran commands" [expanded]
 - text: Failed
-- button "Bash Run the tests Auto authorization failed" [expanded]
-- text: "OUT Auto authorization couldn't check this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
+- button "Bash Run the tests" [expanded]
+- text: "Auto authorization failed OUT Auto authorization couldn't check this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
 - button "Inspect"
 - paragraph: Auto mode couldn't check the test run, so the tests did not run.
 - button "Copy"

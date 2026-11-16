@@ -212,7 +212,7 @@ type AskQuestionRowProps = ToolCallViewProps & PropsLocale<'conversation'> & Inj
 
 /** Summarizes a pending, answered, cancelled, or interrupted question set. */
 export function AskQuestionRow({
-  callId, toolName, block, inspect, useDisclosure, useProjection, revealPanel, reviewPanel, renderFactorySlot, t,
+  callId, toolName, block, inspect, useDisclosure, useProjection, revealPanel, reviewPanel, t,
 }: AskQuestionRowProps) {
   const model = toolRowModel(toolName, block)
   // The `userQuestions` projection lists exactly the timed calls that can still
@@ -347,12 +347,10 @@ export function AskQuestionRow({
     <QuestionToolRow useDisclosure={useDisclosure} t={t} summary={summary}
       bodyRaw={transcript === null ? model.bodyRaw : null} output={transcript === null ? model.output : null}
       askQuestion={transcript} state={state} inspect={inspect}
-      openPanel={rowAction} panelLabel={rowActionLabel} callId={callId} renderFactorySlot={renderFactorySlot} />
+      openPanel={rowAction} panelLabel={rowActionLabel} />
   )
   return (
     <ToolRow
-      callId={callId}
-      renderFactorySlot={renderFactorySlot}
       useDisclosure={useDisclosure}
       t={t}
       variant={model.variant}

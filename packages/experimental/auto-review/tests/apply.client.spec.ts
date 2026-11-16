@@ -49,7 +49,7 @@ async function fixture() {
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
-    'tool.call.annotation': { kind: 'list', scope: 'session' },
+    'tool.call.annotation': { kind: 'list', scope: 'session', inline: true },
     'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
     'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },

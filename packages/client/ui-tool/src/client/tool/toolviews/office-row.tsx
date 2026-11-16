@@ -20,7 +20,7 @@ export type OfficeRowProps = ReadFamilyRowProps
  * @returns the Office result row.
  */
 export function OfficeRow({
-  callId, toolName, block, cwd, home, openFile, resolveFilePath, sessionId, inspect, useDisclosure, useContextMenu, renderFactorySlot, t,
+  toolName, block, cwd, home, openFile, resolveFilePath, sessionId, inspect, useDisclosure, useContextMenu, t,
 }: OfficeRowProps) {
   const { getTriggerProps } = useContextMenu()
   const office = officeRowModel(toolName, block, cwd, home)
@@ -36,8 +36,6 @@ export function OfficeRow({
         : () => toolFileTarget(sessionId, path, resolveFilePath, resolveFileHost))}
       useDisclosure={useDisclosure}
       t={t}
-      callId={callId}
-      renderFactorySlot={renderFactorySlot}
       variant="read"
       toolName={toolName}
       icon={<IconBrowseOutlineRegular size={14} />}

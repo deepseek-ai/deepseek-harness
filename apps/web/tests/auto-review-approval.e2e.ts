@@ -14,7 +14,7 @@ import {
 } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot, WEB_FIXTURE_TIME } from './support.ts'
 
-import { AUTO_REVIEW_FIXTURE, captureAutoReviewState, reviewMark } from './auto-review-fixture.ts'
+import { AUTO_REVIEW_FIXTURE, callOf, captureAutoReviewState, reviewMark } from './auto-review-fixture.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/auto-review-approval', import.meta.url))
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/auto-review-approval/session.v4.jsonl', import.meta.url))
@@ -69,7 +69,9 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto mode failures the user al
     onTestFailed(() => saveFailureShot(page, 'web-e2e-auto-review-approval'))
     const calls = page.locator(BASH_ROWS)
     await expect.poll(() => calls.count()).toBe(4)
-    const [allowed, rejected, sibling, failed] = [calls.nth(0), calls.nth(1), calls.nth(2), calls.nth(3)]
+    const [allowed, rejected, sibling, failed] = [
+      callOf(calls.nth(0)), callOf(calls.nth(1)), callOf(calls.nth(2)), callOf(calls.nth(3)),
+    ]
     // Every failed review slashes the shield; only the calls that did not run name their outcome.
     await expect.poll(() => reviewMark(allowed, 'user'))
       .toEqual({ label: 'Allowed by user', word: null, tone: null, slashed: true })

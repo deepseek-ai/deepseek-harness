@@ -1,6 +1,5 @@
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { ReactNode } from 'react'
-import type { RenderFactorySlot } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   IconApiOutlineRegular, IconBrowseOutlineRegular, IconCodeOutlineRegular, IconEditOutlineRegular, IconSearchOutlineRegular,
   IconSparkleRegular,
@@ -31,13 +30,11 @@ export type GenericToolCardProps = ToolCallOwnerProps & {
   t: ToolTreeProps['t']
   /** Bind the recorded file to the original Session. */
   getFileTriggerProps: (path: string) => ContextMenuTriggerProps
-  /** The render site's Factory seat for the call's annotations; absent omits them. */
-  renderFactorySlot?: RenderFactorySlot | undefined
 }
 
 /** @param props - current tool stage and locale. @returns its preparation or dispatched card. */
 export function GenericToolCard({
-  callId, toolName, block, cwd, home, openFile, getFileTriggerProps, inspect, useDisclosure, t, renderFactorySlot,
+  toolName, block, cwd, home, openFile, getFileTriggerProps, inspect, useDisclosure, t,
 }: GenericToolCardProps) {
   const model = toolRowModel(toolName, block, cwd, home, image => formatResultImage(image, t))
   const autoReview = model.autoReviewDenial === null
@@ -81,8 +78,6 @@ export function GenericToolCard({
       filePath={model.filePath}
       onOpenFile={singleFile ? openFile : undefined}
       inspect={inspect}
-      callId={callId}
-      renderFactorySlot={renderFactorySlot}
     />
   )
 }

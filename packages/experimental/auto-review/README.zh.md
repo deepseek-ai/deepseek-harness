@@ -119,7 +119,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 每次被审查、豁免或失败的回复，都会在其任何调用运行之前追加一条可忽略的 `plugin:auto-review/review` 记录；用户对故障询问的答复会再追加一条。这些记录永远不会进入主模型。
 
-[`src/client/`](src/client/index.ts) 中的 Web 客户端通过 [工具 UI](../../client/ui-tool/README.zh.md) 在每个内置工具行中放置的通用 `tool.call.annotation` 插槽注册工具行图标。它还注册插件页面设置，通过设置服务写入 `auto-review` 行。
+[`src/client/`](src/client/index.ts) 中的 Web 客户端通过通用的 `tool.call.annotation` 插槽注册工具行图标，[工具 UI](../../client/ui-tool/README.zh.md) 把该插槽的条目提供给每个工具调用的行。它还注册插件页面设置，通过设置服务写入 `auto-review` 行。
 
 卸载会关闭准入。如果应用根仍处于活动状态，卸载会通过现有的预设写入器把活跃的 Auto Session 迁移到 Workspace write，同时设置 `ask` 审批策略；沙箱无法收紧的 Session（例如打开了持久终端）改为迁移到 Full access，迁移失败会被记录但不会中止卸载。应用关闭时保留所选预设；此后 Agent 回合仍派发的调用会被[权限归属方的 guard](../../interaction/permission-presets/README.zh.md) 以 `AUTO_PRESET_UNAVAILABLE` 拒绝。两条路径都会先中止并等待进行中的审查，再撤下监听器和预设。缺少完整集成时，已持久化的 Auto Session 无法发布。理由见[决策记录](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)。
 
@@ -194,7 +194,7 @@ Remove the build output.
 - Mod 可以提交以用户为来源的文本。[Claude Code mods 桥接](../claude-code-mods/README.zh.md#model-experience)会让 `$.prompt.submit` 和 `prompt.submit` 钩子上下文都具有用户权限。
 - 审查请求从不裁剪。压缩之后，它会带 `dropped="true"` 重复整个 Session 中此前所有的用户和父 Agent 消息，因此提示词很大的长 Session，或上下文窗口小于 Agent 模型的固定审查模型，可能超出审查模型的窗口。此后每次审查都会以 `CONTEXT_WINDOW_EXCEEDED` 失败，再次压缩也无济于事。
 - 父 Agent 的委派调用获准后，进程外子 Agent 保留各自的权限系统。
-- 其他包提供的工具行只有放置了 `tool.call.annotations` 工厂才会显示图标。
+- 其他包提供的工具行基于 `DisclosureRow` 基础组件或放置了 `DisclosureAccessory` 时显示图标；使用其他标记的行不显示。
 - 后续工作：点击工具行的盾牌打开该调用审查的详情视图。
 - 后续工作：在 LLM 层支持需要显式标记的路由的缓存断点；提供高于所选风险时询问用户的选项；通过总结此前审查来节省输入 token 的增量审查上下文。
 
