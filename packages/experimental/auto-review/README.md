@@ -194,7 +194,7 @@ Results are ordinary tool results appended after the response; nothing earlier i
 - Mods can submit user-sourced text. The [Claude Code mods bridge](../claude-code-mods/README.md#model-experience) gives both `$.prompt.submit` and `prompt.submit` hook context user authority.
 - The review request is never trimmed. After compaction it repeats every earlier user and parent message of the whole Session with `dropped="true"`, so a long Session with large prompts, or a fixed review model with a smaller context window than the agent's, can exceed the review model's window. From then on every review fails with `CONTEXT_WINDOW_EXCEEDED`, and compacting again does not help.
 - Out-of-process children keep their own permission systems after the parent's delegation call is allowed.
-- A tool row from another package shows the icon when it is built on the `DisclosureRow` primitive or places the `DisclosureAccessory` seat; a row with other markup shows none.
+- A tool row from another package shows the icon when it is built on the `DisclosureRow` primitive; a row with other markup shows none.
 - Deferred: clicking a tool row's shield opens a detail view of that call's review.
 - Deferred: cache breakpoints in the LLM layer for routes that need explicit markers; an option to ask the user above a chosen risk; incremental review context that summarizes earlier reviews to save input tokens.
 

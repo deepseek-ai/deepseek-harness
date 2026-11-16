@@ -65,7 +65,7 @@ export async function reviewMark(call: Locator, decider: string): Promise<Review
  * of the call's row when the call shows no mark.
  */
 export async function lineEnd(call: Locator): Promise<{ toMark: number | null; toRowEnd: number }> {
-  return await call.locator(`${OWN_ROW} [data-accessory-line]`).evaluate((line) => {
+  return await call.locator(`${OWN_ROW} [data-disclosure-row]`).evaluate((line) => {
     const header = line.parentElement!
     const mark = header.querySelector('[data-auto-review-badge]')
     const end = line.getBoundingClientRect().right

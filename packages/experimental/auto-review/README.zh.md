@@ -194,7 +194,7 @@ Remove the build output.
 - Mod 可以提交以用户为来源的文本。[Claude Code mods 桥接](../claude-code-mods/README.zh.md#model-experience)会让 `$.prompt.submit` 和 `prompt.submit` 钩子上下文都具有用户权限。
 - 审查请求从不裁剪。压缩之后，它会带 `dropped="true"` 重复整个 Session 中此前所有的用户和父 Agent 消息，因此提示词很大的长 Session，或上下文窗口小于 Agent 模型的固定审查模型，可能超出审查模型的窗口。此后每次审查都会以 `CONTEXT_WINDOW_EXCEEDED` 失败，再次压缩也无济于事。
 - 父 Agent 的委派调用获准后，进程外子 Agent 保留各自的权限系统。
-- 其他包提供的工具行基于 `DisclosureRow` 基础组件或放置了 `DisclosureAccessory` 时显示图标；使用其他标记的行不显示。
+- 其他包提供的工具行基于 `DisclosureRow` 基础组件时显示图标；使用其他标记的行不显示。
 - 后续工作：点击工具行的盾牌打开该调用审查的详情视图。
 - 后续工作：在 LLM 层支持需要显式标记的路由的缓存断点；提供高于所选风险时询问用户的选项；通过总结此前审查来节省输入 token 的增量审查上下文。
 
