@@ -1,5 +1,5 @@
 - listitem:
   - button "Voir Mode d’autorisation automatique": Mode d’autorisation automatique
-  - text: "Expérimental Ajoute le mode d'accès automatique : avant l'exécution des appels d'outils de chaque réponse, un modèle les vérifie par rapport à ce que vous avez demandé. Les appels autorisés s'exécutent immédiatement ; si un appel est refusé, aucun ne s'exécute."
+  - text: "Expérimental Ajoute le mode d'accès automatique : avant l'exécution des appels d'outils de chaque réponse, un modèle les vérifie par rapport à ce que vous avez demandé. Les réponses ne contenant que des appels sûrs, comme lire des fichiers ou modifier des fichiers de l'espace de travail, ne sont pas vérifiées. Les appels autorisés s'exécutent immédiatement ; si un appel est rejeté, aucun ne s'exécute."
   - status
   - switch "Activer Mode d’autorisation automatique"

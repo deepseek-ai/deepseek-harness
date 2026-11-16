@@ -1,5 +1,5 @@
 - listitem:
   - button "Siehe Automatischer Berechtigungsmodus": Automatischer Berechtigungsmodus
-  - text: "Experimentell Fügt den automatischen Zugriffsmodus hinzu: Bevor die Tool-Aufrufe einer Antwort laufen, prüft ein Modell sie anhand Ihrer Anforderung. Zugelassene Aufrufe laufen sofort; wird ein Aufruf abgelehnt, läuft keiner davon."
+  - text: "Experimentell Fügt den automatischen Zugriffsmodus hinzu: Bevor die Tool-Aufrufe einer Antwort laufen, prüft ein Modell sie anhand Ihrer Anforderung. Antworten mit ausschließlich sicheren Aufrufen, etwa Dateien lesen oder Dateien im Arbeitsbereich bearbeiten, werden nicht geprüft. Zugelassene Aufrufe laufen sofort; wird ein Aufruf abgelehnt, läuft keiner davon."
   - status
   - switch "Aktivieren Sie Automatischer Berechtigungsmodus"
