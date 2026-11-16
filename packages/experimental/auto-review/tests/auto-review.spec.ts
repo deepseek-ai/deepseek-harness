@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createAssistantMessage, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, ToolCallId, type GenerateOptions, type MessageSource, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
@@ -316,7 +316,7 @@ describe('Auto mode gate', () => {
       expect.objectContaining({
         role: 'assistant',
         content: [{ type: 'reasoning', text: 'Both calls look routine.' }, invalidCall],
-        source: expect.objectContaining({ kind: 'model', provider: PROVIDER, model: 'main' }) as unknown,
+        source: expect.objectContaining({ kind: 'model', provider: PROVIDER, model: 'main' }) as MessageSource,
       }),
       expect.objectContaining({
         role: 'tool',
