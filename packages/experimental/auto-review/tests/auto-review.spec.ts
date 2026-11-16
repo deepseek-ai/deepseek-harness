@@ -755,7 +755,8 @@ describe('lifecycle', () => {
     respond(h, { id: 'c1', name: 'probe', args: {} }, { id: 'c2', name: 'probe', args: {} })
     const turn = h.turn(agent, 'Probe.')
     await reviewing
-    expect(h.ctx[Context.root].fiber.state).toBe(FiberState.ACTIVE)
+    const { ctx } = h
+    expect(ctx[Context.root].fiber.state).toBe(FiberState.ACTIVE)
     const shutdown = h.ctx.fiber.dispose()
     try {
       await aborted

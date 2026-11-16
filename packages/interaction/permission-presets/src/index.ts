@@ -80,7 +80,7 @@ export const CUSTOM_PRESET = 'custom'
 export const AUTO_PRESET = 'auto'
 
 /** Structured error code of a call refused because its Session selects Auto while no Auto integration is registered. */
-export const AUTO_PRESET_UNAVAILABLE = 'AUTO_PRESET_UNAVAILABLE'
+const AUTO_PRESET_UNAVAILABLE = 'AUTO_PRESET_UNAVAILABLE'
 
 /**
  * Fixed execution bundle for the live Auto integration. Reviewer denials are

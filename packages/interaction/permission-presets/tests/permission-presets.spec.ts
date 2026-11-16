@@ -13,7 +13,7 @@ import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { ApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import PermissionPresetService, {
-  AUTO_PRESET, AUTO_PRESET_UNAVAILABLE, CUSTOM_PRESET,
+  AUTO_PRESET, CUSTOM_PRESET,
 } from '@deepseek-ai/dsh-permission-presets'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -166,7 +166,7 @@ describe('PermissionPresetService', () => {
       isError: true,
       error: {
         message: 'Auto mode is not available, so this call was not executed.',
-        info: { name: 'AutoPresetUnavailableError', code: AUTO_PRESET_UNAVAILABLE },
+        info: { name: 'AutoPresetUnavailableError', code: 'AUTO_PRESET_UNAVAILABLE' },
       },
     })
     expect(await run(other)).toMatchObject({ isError: false })
