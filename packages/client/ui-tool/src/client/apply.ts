@@ -50,6 +50,7 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     children: {
       'tool.call.toolview': { kind: 'keyed', scope: 'session' },
+      'tool.call.annotation': { kind: 'list', scope: 'session', inline: true },
     },
     inject: toolInject,
   }, ToolCallTree))

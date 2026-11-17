@@ -29,6 +29,11 @@
   flex: 0 1 auto;
 }
 
+/* The header gap already separates the seat of scoped accessory content from the accessory before it. */
+.header[data-has-accessory] > [data-disclosure-accessory] {
+  margin-inline-start: 0;
+}
+
 .row {
   flex: 1 1 auto;
   position: relative;

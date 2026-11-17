@@ -1,0 +1,23 @@
+/* Seat for accessory content beside a disclosure row's header line: outside
+   the line's click target and shimmer, 8px after its content. */
+.seat {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 8px;
+}
+
+/* Content can render nothing after it mounts, for example a slot without an
+   entry for this row, and still leave an empty wrapper element. Such a seat
+   takes no space. */
+.seat:not(:has(> :not(:empty))) {
+  display: none;
+}
+
+/* While the seat shows something, the DisclosureRow header line before it
+   stops growing and ends at its own content, so the seat follows the summary
+   and a long summary is cut first. */
+[data-disclosure-row]:has(~ .seat > :not(:empty)) {
+  flex: 0 1 auto;
+}

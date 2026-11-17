@@ -2,7 +2,7 @@
 import { memo, useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { ToolCallBlock } from '@deepseek-ai/dsh-client-ui-chat/client'
-import { DisclosureRow, IconEllipsisOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { DisclosureAccessoryProvider, DisclosureRow, IconEllipsisOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ToolCallOwnerProps, ToolCallPhaseProps, ToolTreeProps } from '../contract/slots.ts'
 import { ProgramCallRow } from './components/ProgramCallRow.tsx'
 import { toolFileTarget } from './file-menu.ts'
@@ -20,7 +20,7 @@ function callName(call: ToolCallPhaseProps): string {
   return call.phase === 'result' ? call.block.call?.name ?? '' : call.block.name
 }
 
-/** One atomic call dispatched through the Tool-owned keyed slot. */
+/** One atomic call dispatched through the Tool-owned keyed slot; its annotations reach the view's row through the accessory scope. */
 const ToolCall = memo(function ToolCall({
   renderSlot, callId, toolName, call, openFile, renderFallback, cwd, home, inspectCall, loadImage, useDisclosure,
 }: Pick<ToolTreeProps, 'renderSlot' | 'openFile' | 'cwd' | 'inspectCall' | 'loadImage' | 'useDisclosure'> & {
@@ -45,12 +45,20 @@ const ToolCall = memo(function ToolCall({
     () => call.phase === 'result' && toolRowModel(toolName, call.block).autoReviewDenial !== null,
     [toolName, call],
   )
-  return autoReviewDenied
-    ? renderFallback(owner)
-    : renderSlot('tool.call.toolview', owner, {
-      entryKey: toolName,
-      fallback: renderFallback(owner),
-    })
+  const annotations = useMemo(
+    () => renderSlot('tool.call.annotation', { callId, toolName }),
+    [renderSlot, callId, toolName],
+  )
+  return (
+    <DisclosureAccessoryProvider accessory={annotations}>
+      {autoReviewDenied
+        ? renderFallback(owner)
+        : renderSlot('tool.call.toolview', owner, {
+          entryKey: toolName,
+          fallback: renderFallback(owner),
+        })}
+    </DisclosureAccessoryProvider>
+  )
 })
 
 /** Sub-call count above which a call lists only its first sub-calls, followed by an omission row. */
@@ -214,7 +222,9 @@ const ToolCallBranch = memo(function ToolCallBranch({
 
 /**
  * Render one root Tool call and its recursive children through the same
- * atomic keyed dispatch.
+ * atomic keyed dispatch. Each call's `tool.call.annotation` entries are
+ * supplied to the accessory seat of the view's row, so a view built on
+ * `DisclosureRow` does not place them.
  * @param props - whole-Tool owner data and the Tool-owned child-slot share.
  * @returns the Tool call tree.
  */

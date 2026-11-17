@@ -2,6 +2,7 @@ import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react
 import clsx from 'clsx'
 import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from './icons/index.tsx'
 import { TextShimmer } from './TextShimmer.tsx'
+import { DisclosureAccessory, DisclosureAccessoryProvider } from './DisclosureAccessory.tsx'
 import css from './DisclosureRow.module.css'
 
 /** Shared 24px process row: tertiary text and icons, secondary on hover. */
@@ -20,7 +21,10 @@ export interface DisclosureRowProps {
   /** Keeps `collapsedContent` inline while open. */
   keepContentWhenOpen?: boolean | undefined
   collapsedContent?: ReactNode
-  /** Independent action beside the title, outside the disclosure target and shimmer. */
+  /**
+   * Independent action beside the title, outside the disclosure target and shimmer. Content from an
+   * enclosing `DisclosureAccessoryProvider` follows it in the same position.
+   */
   headerAccessory?: ReactNode
   children?: ReactNode
   className?: string | undefined
@@ -123,8 +127,9 @@ export const DisclosureRow = memo(function DisclosureRow({
           </TextShimmer>
         </div>
         {headerAccessory}
+        <DisclosureAccessory />
       </div>
-      {open && children}
+      {open && <DisclosureAccessoryProvider accessory={null}>{children}</DisclosureAccessoryProvider>}
     </div>
   )
 })

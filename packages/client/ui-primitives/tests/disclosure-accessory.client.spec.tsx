@@ -1,0 +1,69 @@
+// @vitest-environment jsdom
+/** Accessory content an ancestor supplies to the disclosure rows beneath it. */
+import { cleanup, fireEvent, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DisclosureAccessoryProvider, DisclosureRow } from '../src/client/index.ts'
+
+afterEach(cleanup)
+
+const mark = <span data-testid="mark">Reviewed</span>
+
+function row(props: Partial<Parameters<typeof DisclosureRow>[0]> = {}) {
+  return (
+    <DisclosureRow icon={null} title="Read" open={false} expandable expandOnRowClick onToggle={() => {}} {...props} />
+  )
+}
+
+describe('DisclosureAccessoryProvider', () => {
+  it('shows its content after the header line of a row, outside the disclosure target', () => {
+    const onToggle = vi.fn()
+    const view = render(<DisclosureAccessoryProvider accessory={mark}>{row({ onToggle })}</DisclosureAccessoryProvider>)
+    const shown = view.getByTestId('mark')
+    const line = view.getByRole('button', { name: 'Read' })
+    expect(shown.closest('[role="button"]')).toBeNull()
+    expect(line.compareDocumentPosition(shown) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(shown.closest('[data-disclosure-header]')).toBe(line.parentElement)
+    fireEvent.click(shown)
+    expect(onToggle).not.toHaveBeenCalled()
+    fireEvent.click(line)
+    expect(onToggle).toHaveBeenCalledOnce()
+  })
+
+  it('places its content after the accessory the row owner supplies', () => {
+    const view = render(
+      <DisclosureAccessoryProvider accessory={mark}>
+        {row({ headerAccessory: <button type="button">Open</button> })}
+      </DisclosureAccessoryProvider>,
+    )
+    const own = view.getByRole('button', { name: 'Open' })
+    expect(own.compareDocumentPosition(view.getByTestId('mark')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('supplies nothing to the rows inside an expanded body', () => {
+    const view = render(
+      <DisclosureAccessoryProvider accessory={mark}>
+        {row({ open: true, children: row({ title: 'Nested' }) })}
+      </DisclosureAccessoryProvider>,
+    )
+    expect(view.getAllByTestId('mark')).toHaveLength(1)
+    expect(view.getByTestId('mark').closest('[data-disclosure-header]')?.textContent).toContain('Read')
+  })
+
+  it('renders no seat without a provider or with null content, and lets a nested provider replace the content', () => {
+    const bare = render(row())
+    expect(bare.container.querySelector('[data-disclosure-accessory]')).toBeNull()
+    bare.unmount()
+    const view = render(
+      <DisclosureAccessoryProvider accessory={mark}>
+        <DisclosureAccessoryProvider accessory={null}>{row()}</DisclosureAccessoryProvider>
+        <DisclosureAccessoryProvider accessory={<span data-testid="inner">Inner</span>}>
+          {row({ title: 'Inner row' })}
+        </DisclosureAccessoryProvider>
+      </DisclosureAccessoryProvider>,
+    )
+    expect(view.queryByTestId('mark')).toBeNull()
+    expect(view.container.querySelectorAll('[data-disclosure-accessory]')).toHaveLength(1)
+    expect(view.getByTestId('inner').closest('[data-disclosure-accessory]')?.previousElementSibling)
+      .toBe(view.getByRole('button', { name: 'Inner row' }))
+  })
+})
