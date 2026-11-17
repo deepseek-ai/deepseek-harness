@@ -736,7 +736,7 @@ function cancellationErrorResult(error: unknown, bodyInvoked: boolean): ToolExec
   return toolErrorResult(error, { name: 'AbortError', code: bodyInvoked ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH })
 }
 
-/** Whether a thrown value is a non-Error object whose message would print as `[object Object]`. */
+/** Whether a thrown value is a non-Error object without a string `message`; its own `toString` is not consulted. */
 function isMessagelessObject(error: unknown): boolean {
   try {
     return typeof error === 'object' && error !== null && !(error instanceof Error)
