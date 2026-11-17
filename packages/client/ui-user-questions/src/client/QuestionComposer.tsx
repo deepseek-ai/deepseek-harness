@@ -60,6 +60,15 @@ function recommendedOptions(question: PendingQuestion['questions'][number]): str
 }
 
 /**
+ * Answer value of one selected option: its label without the recommendation
+ * suffix, unless another option of the question already uses that text.
+ */
+function submittedLabel(question: PendingQuestion['questions'][number], label: string): string {
+  const stripped = parseRecommendedLabel(label).label
+  return (question.options ?? []).some(option => option.label === stripped) ? label : stripped
+}
+
+/**
  * Option label a recorded answer value names: an exact label, otherwise the
  * label whose value without the recommendation suffix was submitted.
  */
@@ -403,7 +412,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
         return {
           id: item.id,
           selected: custom === '' || item.multiSelect === true
-            ? value.selected.map(label => parseRecommendedLabel(label).label)
+            ? value.selected.map(label => submittedLabel(item, label))
             : [],
           ...(custom === '' ? {} : { custom }),
         }

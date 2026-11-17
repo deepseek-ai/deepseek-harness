@@ -296,6 +296,19 @@ describe('QuestionComposer', () => {
     expect(screen.getByRole('radio', { name: 'D' }).getAttribute('aria-checked')).toBe('false')
   })
 
+  it('keeps the suffix when another option already uses the bare label', () => {
+    const { carrier, answer } = wait([{
+      id: 'channel', question: 'Which channel?', multiSelect: true,
+      options: [{ label: 'Beta (Recommended)' }, { label: 'Beta' }, { label: 'Stable（推荐）' }],
+    }])
+    render(<QuestionComposer matched={carrier} {...kit} />)
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Beta' })[1] as HTMLElement)
+    fireEvent.click(screen.getByRole('button', { name: '提交' }))
+    expect(answer).toHaveBeenCalledWith(answerBatch([
+      { id: 'channel', selected: ['Beta (Recommended)', 'Stable', 'Beta'] },
+    ]))
+  })
+
   it('treats Enter on an unselected option as submit, without selecting it', () => {
     const { carrier, answer } = wait([{
       id: 'mode', question: 'Which mode?', options: [{ label: 'Alpha' }, { label: 'Beta' }],
