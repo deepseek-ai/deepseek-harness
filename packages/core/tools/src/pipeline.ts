@@ -256,8 +256,9 @@ export class ToolExecutionPipeline {
    * into any around-wrapper replacement. Cancellation never abandons the body:
    * a started promise reaches quiescence before its outcome becomes `ABORTED`.
    * After cancellation, a thrown signal reason or an `Error` named
-   * `AbortError` without `HarnessError` identity keeps its message and gains
-   * the `ABORTED` identity, whichever operation inside the body aborted; a
+   * `AbortError` without `HarnessError` identity keeps its message, or the
+   * canonical abort message for a messageless reason object, and gains the
+   * `ABORTED` identity, whichever operation inside the body aborted; a
    * thrown `HarnessError` and any other failure stay unchanged.
    */
   private async dispatchToolBody(exec: MutableToolRunContext): Promise<ToolExecutionResult> {
@@ -284,7 +285,7 @@ export class ToolExecutionPipeline {
         : result
     } catch (error: unknown) {
       return isAborted(signal) && isUnclassifiedCancellation(error, signal)
-        ? toolErrorResult(error, { name: 'AbortError', code: TOOL_ABORTED })
+        ? cancellationErrorResult(error, true)
         : toolErrorResult(error)
     } finally {
       fused.dispose()
@@ -297,9 +298,10 @@ export class ToolExecutionPipeline {
    * receive post-execute; pipeline failures are already final. Started bodies
    * drain on cancellation before a successful outcome becomes `ABORTED`. After
    * caller cancellation, a wrapper that throws the caller signal's reason or an
-   * `Error` named `AbortError` without `HarnessError` identity keeps its message
-   * and gains `ABORTED`, or `ABORTED_BEFORE_DISPATCH` when the body never
-   * started; a wrapper's `HarnessError` and other failures stay unchanged.
+   * `Error` named `AbortError` without `HarnessError` identity keeps its message,
+   * or the canonical abort message for a messageless reason object, and gains
+   * `ABORTED`, or `ABORTED_BEFORE_DISPATCH` when the body never started; a
+   * wrapper's `HarnessError` and other failures stay unchanged.
    * @param exec - the execution returned by this pipeline's prepare stage.
    * @returns whether the result still needs post-execute.
    */
@@ -341,7 +343,7 @@ export class ToolExecutionPipeline {
     /* v8 ignore next -- only registry-minted executions reach the staged scheduler methods */
     if (state === undefined) throw new Error('tool registry scheduler invariant violated: missing cancellation state')
     if (!isAborted(state.callerSignal) || !isUnclassifiedCancellation(error, state.callerSignal)) return toolErrorResult(error)
-    return toolErrorResult(error, { name: 'AbortError', code: state.bodyInvoked ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH })
+    return cancellationErrorResult(error, state.bodyInvoked)
   }
 
   /**
@@ -720,6 +722,27 @@ function isUnclassifiedCancellation(error: unknown, signal: AbortSignal): boolea
     return error === signal.reason || (error instanceof Error && error.name === 'AbortError')
   } catch {
     // A value whose prototype or `name` cannot be read is not a recognizable cancellation.
+    return false
+  }
+}
+
+/**
+ * Result for a recognized cancellation: the thrown message, or the canonical
+ * abort message when the thrown value is an object without a string `message`,
+ * such as an `AgentCancelCause` signal reason.
+ */
+function cancellationErrorResult(error: unknown, bodyInvoked: boolean): ToolExecutionResult {
+  if (isMessagelessObject(error)) return bodyInvoked ? toolAbortedResult() : toolAbortedBeforeDispatchResult()
+  return toolErrorResult(error, { name: 'AbortError', code: bodyInvoked ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH })
+}
+
+/** Whether a thrown value is a non-Error object whose message would print as `[object Object]`. */
+function isMessagelessObject(error: unknown): boolean {
+  try {
+    return typeof error === 'object' && error !== null && !(error instanceof Error)
+      && !('message' in error && typeof error.message === 'string')
+  } catch {
+    // A value whose prototype or `message` cannot be read keeps the generic message path.
     return false
   }
 }
