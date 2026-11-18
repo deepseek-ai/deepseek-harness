@@ -58,6 +58,38 @@
   gap: 8px;
 }
 
+/* Options of one row: a group under the row's text, indented from the text
+   edge, without dividers and with a smaller label, so they read as part of
+   that row. Their switches keep the trailing edge of the other rows. */
+.options {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 4px;
+  padding-left: 16px;
+}
+
+.option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+}
+
+.optionLabel {
+  display: block;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.option .desc,
+.option .warn {
+  margin-top: 2px;
+}
+
 .controls {
   display: flex;
   flex-wrap: wrap;

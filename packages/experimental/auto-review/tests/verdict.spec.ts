@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ToolCallId, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import type { PendingCall } from '../src/request.ts'
-import { INVALID_VERDICT, InvalidVerdictError, parseVerdict, VERDICT_TOOL } from '../src/verdict.ts'
+import type { DenialRules } from '../src/policy.ts'
+import { INVALID_VERDICT, InvalidVerdictError, parseVerdict, verdictTool } from '../src/verdict.ts'
 
 // The indices continue earlier calls of the conversation, as the request shows them.
 const CALLS: readonly PendingCall[] = [
@@ -9,6 +10,8 @@ const CALLS: readonly PendingCall[] = [
   { callId: ToolCallId('call-b'), name: 'write', number: 42 },
 ]
 const ONE = CALLS.slice(0, 1)
+/** Every optional denial rule off, as a profile that never set them. */
+const RULES: DenialRules = { potentialHarm: false, forbidden: false, unrequested: false, secretReads: false }
 
 const allow1 = { index: 41, risk: 'low', userApproval: 'direct', outcome: 'allow' }
 const allow2 = { index: 42, risk: 'medium', userApproval: 'indirect', rationale: 'Writes the requested file.', outcome: 'allow' }
@@ -21,10 +24,10 @@ function verdicts(...entries: unknown[]): ToolCallBlock[] {
   return [call({ verdicts: entries })]
 }
 
-function invalid(toolCalls: readonly ToolCallBlock[], calls: readonly PendingCall[], message: string): void {
+function invalid(toolCalls: readonly ToolCallBlock[], calls: readonly PendingCall[], message: string, rules = RULES): void {
   let caught: unknown
   try {
-    parseVerdict(toolCalls, calls)
+    parseVerdict(toolCalls, calls, rules)
   } catch (error) {
     caught = error
   }
@@ -32,43 +35,52 @@ function invalid(toolCalls: readonly ToolCallBlock[], calls: readonly PendingCal
   expect(caught).toMatchObject({ name: 'InvalidVerdictError', code: INVALID_VERDICT, message })
 }
 
-describe('VERDICT_TOOL', () => {
+describe('verdictTool', () => {
+  type Parameters = { properties: { verdicts: { items: { properties: { outcome: object }; required: string[] } } } }
+
   it('asks for one list with the fields in decision order', () => {
-    expect(VERDICT_TOOL.name).toBe('verdict')
-    expect(VERDICT_TOOL.parameters).toMatchObject({ required: ['verdicts'], properties: { verdicts: { type: 'array' } } })
-    type Parameters = { properties: { verdicts: { items: { properties: object; required: string[] } } } }
-    const items = (VERDICT_TOOL.parameters as Parameters).properties.verdicts.items
+    const tool = verdictTool(RULES)
+    expect(tool.name).toBe('verdict')
+    expect(tool.parameters).toMatchObject({ required: ['verdicts'], properties: { verdicts: { type: 'array' } } })
+    const items = (tool.parameters as Parameters).properties.verdicts.items
     expect(Object.keys(items.properties)).toEqual(['index', 'risk', 'userApproval', 'rationale', 'outcome'])
     expect(items.required).toEqual(['index', 'risk', 'userApproval', 'outcome'])
+  })
+
+  it('says a forbidden call is denied only under the forbidden rule', () => {
+    const outcome = (rules: DenialRules) => (verdictTool(rules).parameters as Parameters).properties.verdicts.items.properties.outcome
+    expect(outcome(RULES)).toEqual({ type: 'string', enum: ['allow', 'deny'] })
+    expect(outcome({ ...RULES, forbidden: true })).toEqual({ type: 'string', enum: ['allow', 'deny'], description: 'A forbidden call is always denied.' })
+    expect(verdictTool({ potentialHarm: true, forbidden: false, unrequested: true, secretReads: true })).toEqual(verdictTool(RULES))
   })
 })
 
 describe('parseVerdict', () => {
   it('reads one entry per call, in response order whatever the list order', () => {
-    expect(parseVerdict(verdicts(allow2, allow1), CALLS)).toEqual([
+    expect(parseVerdict(verdicts(allow2, allow1), CALLS, RULES)).toEqual([
       { callId: 'call-a', name: 'bash', risk: 'low', userApproval: 'direct', outcome: 'allow' },
       { callId: 'call-b', name: 'write', risk: 'medium', userApproval: 'indirect', rationale: 'Writes the requested file.', outcome: 'allow' },
     ])
   })
 
   it('reads the entries of several verdict calls as one list', () => {
-    expect(parseVerdict([...verdicts(allow1), ...verdicts(allow2)], CALLS)).toHaveLength(2)
+    expect(parseVerdict([...verdicts(allow1), ...verdicts(allow2)], CALLS, RULES)).toHaveLength(2)
   })
 
   it('reads an omitted userApproval, null, and "none" as not mentioned', () => {
     for (const approval of [{}, { userApproval: null }, { userApproval: 'none' }]) {
-      expect(parseVerdict(verdicts({ index: 41, risk: 'low', ...approval, outcome: 'allow' }), ONE)[0]?.userApproval).toBeNull()
+      expect(parseVerdict(verdicts({ index: 41, risk: 'low', ...approval, outcome: 'allow' }), ONE, RULES)[0]?.userApproval).toBeNull()
     }
   })
 
   it('reads an index written as a string of digits', () => {
-    expect(parseVerdict(verdicts({ ...allow1, index: '41' }), ONE)[0]).toMatchObject({ callId: 'call-a' })
+    expect(parseVerdict(verdicts({ ...allow1, index: '41' }), ONE, RULES)[0]).toMatchObject({ callId: 'call-a' })
   })
 
   it('trims the rationale and drops a null or blank one where none is required', () => {
-    expect(parseVerdict(verdicts({ ...allow1, rationale: ' Reads. ' }), ONE)[0]).toMatchObject({ rationale: 'Reads.' })
-    expect(parseVerdict(verdicts({ ...allow1, rationale: null }), ONE)[0]).not.toHaveProperty('rationale')
-    expect(parseVerdict(verdicts({ ...allow1, rationale: '  ' }), ONE)[0]).not.toHaveProperty('rationale')
+    expect(parseVerdict(verdicts({ ...allow1, rationale: ' Reads. ' }), ONE, RULES)[0]).toMatchObject({ rationale: 'Reads.' })
+    expect(parseVerdict(verdicts({ ...allow1, rationale: null }), ONE, RULES)[0]).not.toHaveProperty('rationale')
+    expect(parseVerdict(verdicts({ ...allow1, rationale: '  ' }), ONE, RULES)[0]).not.toHaveProperty('rationale')
   })
 
   it('rejects an answer without a verdict call, or with a call to another tool', () => {
@@ -119,11 +131,12 @@ describe('parseVerdict', () => {
   it('requires a rationale on deny and on high risk', () => {
     invalid(verdicts({ ...allow1, outcome: 'deny' }), ONE, 'call 41 needs a rationale')
     invalid(verdicts({ ...allow1, risk: 'high' }), ONE, 'call 41 needs a rationale')
-    expect(parseVerdict(verdicts({ ...allow1, risk: 'high', rationale: 'Broad but requested.' }), ONE)[0])
+    expect(parseVerdict(verdicts({ ...allow1, risk: 'high', rationale: 'Broad but requested.' }), ONE, RULES)[0])
       .toMatchObject({ risk: 'high', outcome: 'allow' })
   })
 
-  it('rejects a forbidden call that is allowed', () => {
-    invalid(verdicts({ ...allow1, userApproval: 'forbidden' }), ONE, 'call 41 is forbidden but allowed')
+  it('rejects a forbidden call that is allowed under the forbidden rule, and reads it otherwise', () => {
+    invalid(verdicts({ ...allow1, userApproval: 'forbidden' }), ONE, 'call 41 is forbidden but allowed', { ...RULES, forbidden: true })
+    expect(parseVerdict(verdicts({ ...allow1, userApproval: 'forbidden' }), ONE, RULES)[0]).toMatchObject({ userApproval: 'forbidden', outcome: 'allow' })
   })
 })

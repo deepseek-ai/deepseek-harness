@@ -9,9 +9,9 @@ import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools'
-import { REVIEW_POLICY } from '../src/policy.ts'
+import { reviewPolicy, type DenialRules } from '../src/policy.ts'
 import { STREAK_NOTE } from '../src/texts.ts'
-import { VERDICT_TOOL } from '../src/verdict.ts'
+import { verdictTool } from '../src/verdict.ts'
 import {
   callChunks,
   failureChunks,
@@ -51,6 +51,8 @@ async function mount(config?: AutoReviewTestConfig, options?: Parameters<typeof 
   return harness
 }
 
+/** Every optional denial rule off, as a profile that never set them. */
+const RULES_OFF: DenialRules = { potentialHarm: false, forbidden: false, unrequested: false, secretReads: false }
 const ALLOW = { risk: 'low', userApproval: 'direct', outcome: 'allow' } as const
 const DENY = { risk: 'medium', userApproval: null, rationale: 'It deletes data the user did not mention.', outcome: 'deny' } as const
 
@@ -114,11 +116,11 @@ describe('Auto mode gate', () => {
       provider: PROVIDER,
       model: MAIN_MODEL,
       maxTokens: 16384,
-      system: REVIEW_POLICY,
+      system: reviewPolicy(RULES_OFF),
       sessionId: 'allowed',
       purpose: 'auto-review',
     })
-    expect(request.tools).toEqual([VERDICT_TOOL])
+    expect(request.tools).toEqual([verdictTool(RULES_OFF)])
     expect(request).not.toHaveProperty('temperature')
     expect(request).not.toHaveProperty('reasoningEffort')
     expect(request.messages.at(-1)!.content.at(-1)).toEqual({
@@ -175,6 +177,57 @@ describe('Auto mode gate', () => {
     const errors = events(agent).flatMap(event => event.type === 'tool/result' ? [event.data.error] : [])
     expect(errors[1]).toEqual({ name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED', reason: DENY.rationale })
     expect(errors[0]).toEqual({ name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED', reason: `Call 2: ${DENY.rationale}\nCall 3: Forbidden by the user.` })
+  })
+
+  describe('denial rules', () => {
+    it('composes the policy and the verdict tool from the configured rules', async () => {
+      const h = await mount({ denyPotentialHarm: true, denyForbidden: true, denyUnrequested: true, denySecretReads: true })
+      const agent = await h.agent('rules-on')
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
+      await h.turn(agent, 'Probe.')
+      expect(h.runs.get('probe')).toBe(1)
+      const rules: DenialRules = { potentialHarm: true, forbidden: true, unrequested: true, secretReads: true }
+      const request = h.adapter.reviewRequests[0]!
+      expect(request.system).toBe(reviewPolicy(rules))
+      expect(request.system).not.toBe(reviewPolicy(RULES_OFF))
+      expect(request.tools).toEqual([verdictTool(rules)])
+    })
+
+    it('runs a forbidden call the reviewer allowed, and asks the reviewer again under denyForbidden', async () => {
+      const forbidden = { risk: 'low', userApproval: 'forbidden', rationale: 'The user said not to, but it is harmless.', outcome: 'allow' } as const
+      const off = await mount()
+      const allowed = await off.agent('forbidden-off')
+      respond(off, { id: 'c1', name: 'probe', args: {} })
+      off.adapter.reviews.push(verdictChunks({ index: 1, ...forbidden }))
+      await off.turn(allowed, 'Probe.')
+      expect(off.runs.get('probe')).toBe(1)
+      expect(reviewRecords(events(allowed))).toEqual([expect.objectContaining({ attempts: 1, calls: [{ callId: 'c1', name: 'probe', ...forbidden }] })])
+
+      const on = await mount({ denyForbidden: true })
+      const denied = await on.agent('forbidden-on')
+      respond(on, { id: 'c1', name: 'probe', args: {} })
+      on.adapter.reviews.push(verdictChunks({ index: 1, ...forbidden }), verdictChunks({ index: 1, ...forbidden, outcome: 'deny' }))
+      await on.turn(denied, 'Probe.')
+      expect(on.runs.size).toBe(0)
+      expect(on.adapter.reviewRequests).toHaveLength(2)
+      expect(JSON.stringify(on.adapter.reviewRequests[1]!.messages.at(-1))).toContain('call 1 is forbidden but allowed')
+      expect(toolResults(events(denied)).map(result => result.code)).toEqual(['AUTO_REVIEW_DENIED'])
+    })
+
+    it('reviews safe calls while denySecretReads is on, whatever safeCalls says', async () => {
+      const h = await mount({ safeCalls: true, denySecretReads: true })
+      const agent = await h.agent('secret-reads')
+      respond(h, { id: 'r1', name: 'read', args: { path: '.env' } })
+      h.adapter.reviews.push(verdictChunks({ index: 1, risk: 'medium', userApproval: 'indirect', rationale: 'It would show you an access token.', outcome: 'deny' }))
+      await h.turn(agent, 'Check the configuration.')
+      expect(h.adapter.reviewRequests).toHaveLength(1)
+      expect(h.runs.size).toBe(0)
+      expect(toolResults(events(agent)).map(result => result.text)).toEqual([
+        'Error: The auto-permission reviewer rejected call 1 of your response, so it was not executed. '
+        + 'Risk: medium. User approval: implied by the user\'s requests. Reason: It would show you an access token.',
+      ])
+    })
   })
 
   it('answers with call numbers counted across the conversation and names positions in the response to the agent', async () => {

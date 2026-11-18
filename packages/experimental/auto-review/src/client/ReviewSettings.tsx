@@ -1,7 +1,8 @@
 /**
  * Auto mode settings on the bundle's Plugins page: review model and reasoning
- * effort, max output tokens, and the safe-call shortcut. Each control saves its
- * field to the `auto-review` row configuration as soon as it changes.
+ * effort, max output tokens, the safe-call shortcut, and the optional denial
+ * rules. Each control saves its field to the `auto-review` row configuration as
+ * soon as it changes.
  */
 import { useState, type ReactNode } from 'react'
 import { Button, IconChevronDownOutlineRegular, Input, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -20,14 +21,22 @@ export interface AutoReviewSettings {
   /** Fixed review route; null or absent follows the reviewed Session's model. The Host omits a field that was never set. */
   readonly model?: AutoReviewRoute | null
   readonly maxOutputTokens: number
+  /** Stored safe-call choice; the Host ignores it while `denySecretReads` is on. */
   readonly safeCalls: boolean
+  readonly denyPotentialHarm: boolean
+  readonly denyForbidden: boolean
+  readonly denyUnrequested: boolean
+  readonly denySecretReads: boolean
 }
+
+/** Fields edited by one switch each. */
+type SwitchField = 'safeCalls' | 'denyPotentialHarm' | 'denyForbidden' | 'denyUnrequested' | 'denySecretReads'
 
 /** One field write. */
 export type AutoReviewSettingsWrite =
   | { readonly field: 'model'; readonly value: AutoReviewRoute | null }
   | { readonly field: 'maxOutputTokens'; readonly value: number }
-  | { readonly field: 'safeCalls'; readonly value: boolean }
+  | { readonly field: SwitchField; readonly value: boolean }
 
 /** Business face of the settings page. */
 export interface ReviewSettingsInjected {
@@ -118,6 +127,14 @@ function sameRoute(left: AutoReviewRoute | null, right: AutoReviewRoute | null):
   if (left === null || right === null) return left === right
   return left.provider === right.provider && left.model === right.model && left.reasoningEffort === right.reasoningEffort
 }
+
+/** The optional denial rules in page order: the configuration field of each and the name its locale keys use. */
+const RULES = [
+  { field: 'denyPotentialHarm', locale: 'potentialHarm' },
+  { field: 'denyForbidden', locale: 'forbidden' },
+  { field: 'denyUnrequested', locale: 'unrequested' },
+  { field: 'denySecretReads', locale: 'secretReads' },
+] as const
 
 /** Shared save state of one control: the value shown while saving, and whether the last save failed. */
 function useSaving<T>(save: (value: T) => Promise<boolean>) {
@@ -287,25 +304,34 @@ function TokensRow({ settings, save, disabled, t }: {
   )
 }
 
-function SafeCallsRow({ settings, save, disabled, t }: {
-  settings: AutoReviewSettings
+function SwitchRow({ field, value, label, hint, heldOff, nested = false, save, disabled, t }: {
+  field: SwitchField
+  /** Stored value of the field. */
+  value: boolean
+  label: string
+  hint: string
+  /** Why the switch shows off and cannot change whatever its stored value; undefined when it follows that value. */
+  heldOff?: string | undefined
+  /** Lay the switch out as one option of the row that contains it, instead of a row of its own. */
+  nested?: boolean
   save: ReviewSettingsInjected['save']
   disabled: boolean
   t: Translate
 }): ReactNode {
-  const { pending, failed, commit } = useSaving((value: boolean) => save({ field: 'safeCalls', value }))
+  const { pending, failed, commit } = useSaving((next: boolean) => save({ field, value: next }))
   return (
-    <div className={css.row}>
+    <div className={nested ? css.option : css.row}>
       <div className={css.text}>
-        <div className={css.label}>{t('settings.safe.label')}</div>
-        <p className={css.desc}>{t('settings.safe.hint')}</p>
+        <div className={nested ? css.optionLabel : css.label}>{label}</div>
+        <p className={css.desc}>{hint}</p>
+        {heldOff !== undefined && <p className={css.hint}>{heldOff}</p>}
         {failed && <p className={css.warn} role="alert">{t('settings.saveFailed')}</p>}
       </div>
       <div className={css.controls}>
         <Switch
-          checked={pending?.value ?? settings.safeCalls}
-          label={t('settings.safe.label')}
-          disabled={disabled || pending !== undefined}
+          checked={heldOff === undefined && (pending?.value ?? value)}
+          label={label}
+          disabled={disabled || pending !== undefined || heldOff !== undefined}
           onChange={(next) => { void commit(next) }}
         />
       </div>
@@ -316,7 +342,7 @@ function SafeCallsRow({ settings, save, disabled, t }: {
 /**
  * Render the settings section.
  * @param props - row configuration and catalog hooks, the save action, and copy.
- * @returns the three settings rows, or the reason they cannot be edited.
+ * @returns the settings rows, or the reason they cannot be edited.
  */
 export function ReviewSettings({ useSettings, useCatalog, save, retryCatalog, t }: ReviewSettingsProps): ReactNode {
   const snapshot = useSettings(current => current)
@@ -331,7 +357,37 @@ export function ReviewSettings({ useSettings, useCatalog, save, retryCatalog, t 
       {disabled && <p className={css.hint}>{t('settings.readOnly')}</p>}
       <ModelRow settings={settings} catalog={catalog} save={save} retryCatalog={retryCatalog} disabled={disabled} t={t} />
       <TokensRow settings={settings} save={save} disabled={disabled} t={t} />
-      <SafeCallsRow settings={settings} save={save} disabled={disabled} t={t} />
+      <SwitchRow
+        field="safeCalls"
+        value={settings.safeCalls}
+        label={t('settings.safe.label')}
+        hint={t('settings.safe.hint')}
+        heldOff={settings.denySecretReads ? t('settings.safe.overridden') : undefined}
+        save={save}
+        disabled={disabled}
+        t={t}
+      />
+      <div className={css.row}>
+        <div className={css.text}>
+          <div className={css.label} id="auto-review-rules-label">{t('settings.rules.label')}</div>
+          <p className={css.desc}>{t('settings.rules.hint')}</p>
+        </div>
+        <div className={css.options} role="group" aria-labelledby="auto-review-rules-label">
+          {RULES.map(rule => (
+            <SwitchRow
+              key={rule.field}
+              field={rule.field}
+              value={settings[rule.field]}
+              label={t(`settings.${rule.locale}.label`)}
+              hint={t(`settings.${rule.locale}.hint`)}
+              nested
+              save={save}
+              disabled={disabled}
+              t={t}
+            />
+          ))}
+        </div>
+      </div>
     </div>
   )
 }

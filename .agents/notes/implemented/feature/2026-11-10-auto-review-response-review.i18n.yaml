@@ -12,11 +12,14 @@
   en: 0d7a309eee221cd9
   zh: 0b5d51f5d6ea107e
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/one-review-per-response-from-the-whole-conversation:
-  en: 4cef719ed4cea014
-  zh: b104f9d26c49698f
+  en: d6f7510ed618ddb7
+  zh: 8f717abdee3bd52b
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/optional-denial-rules:
+  en: 18a789e96f5f7555
+  zh: 099c1bd36f6a2e1c
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/verdict:
-  en: d17e259aa43a1ea8
-  zh: 3fa41d4b51f06007
+  en: 6eb5de06616f534a
+  zh: 8f69889e62189a15
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/technical-failures-ask-the-user:
   en: f05390b7da9c0564
   zh: 025e8f1099eec96b
@@ -30,8 +33,8 @@
   en: 91607f51bd8c3fdd
   zh: 5c00c8ea30971e0b
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/alternatives-considered:
-  en: 79476a2cc049b5ef
-  zh: bb2a6b9a2a3c8686
+  en: 7bf410789cc032b8
+  zh: 3383668c275d4e34
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/consequences:
-  en: eabf902bc16b9eec
-  zh: 326d36955fa39dd6
+  en: 85cc677dd75be7b7
+  zh: 1524e9f40ecb90dd

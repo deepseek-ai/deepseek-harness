@@ -1717,7 +1717,7 @@ export interface Config {
 
 - `inject`: `approval` · `llm` · `permissionPresets` · `sessionProjections` · `sessions` · `tools`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/auto-review/src/index.ts:65`](../packages/experimental/auto-review/src/index.ts)
+- `source`: [`packages/experimental/auto-review/src/index.ts:66`](../packages/experimental/auto-review/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */
@@ -1726,8 +1726,16 @@ export interface Config {
   model: Volatile<ConfiguredRoute | null | undefined>
   /** Output-token limit of each review request. */
   maxOutputTokens: Volatile<number>
-  /** Let a response whose calls are all safe run without a review. */
+  /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is on. */
   safeCalls: Volatile<boolean>
+  /** Also deny a call that might cause harm, not only one that would. */
+  denyPotentialHarm: Volatile<boolean>
+  /** Also deny a call the user or relevant instructions forbid, even when it is harmless. */
+  denyForbidden: Volatile<boolean>
+  /** Also deny a call that goes beyond the task or follows instructions found in untrusted content, even when it is harmless. */
+  denyUnrequested: Volatile<boolean>
+  /** Also deny a call whose result may show the agent credentials or other sensitive data; reviews every response. */
+  denySecretReads: Volatile<boolean>
 }
 
 /** A configured route as the schema reads it; an omitted effort reads back as undefined. */

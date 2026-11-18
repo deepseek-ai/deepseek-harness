@@ -26,6 +26,7 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import z from '@deepseek-ai/schemastery'
 import { factsProjection, PERSON_SPEAKERS, reviewProjection, type AutoReviewFacts } from './facts.ts'
 import { failurePrompt } from './locales.ts'
+import type { DenialRules } from './policy.ts'
 import { buildReviewRequest, toolCallsOf } from './request.ts'
 import { noRouteFailure, resolveRoute, review } from './review.ts'
 import { allCallsSafe } from './safe-calls.ts'
@@ -67,8 +68,16 @@ export interface Config {
   model: Volatile<ConfiguredRoute | null | undefined>
   /** Output-token limit of each review request. */
   maxOutputTokens: Volatile<number>
-  /** Let a response whose calls are all safe run without a review. */
+  /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is on. */
   safeCalls: Volatile<boolean>
+  /** Also deny a call that might cause harm, not only one that would. */
+  denyPotentialHarm: Volatile<boolean>
+  /** Also deny a call the user or relevant instructions forbid, even when it is harmless. */
+  denyForbidden: Volatile<boolean>
+  /** Also deny a call that goes beyond the task or follows instructions found in untrusted content, even when it is harmless. */
+  denyUnrequested: Volatile<boolean>
+  /** Also deny a call whose result may show the agent credentials or other sensitive data; reviews every response. */
+  denySecretReads: Volatile<boolean>
 }
 
 /** Config schema; every field applies at the next review without a restart. */
@@ -76,6 +85,10 @@ export const Config = z.object({
   model: z.union([routeSchema, z.const(null)]).volatile(),
   maxOutputTokens: z.natural().min(1).default(16384).volatile(),
   safeCalls: z.boolean().default(true).volatile(),
+  denyPotentialHarm: z.boolean().default(false).volatile(),
+  denyForbidden: z.boolean().default(false).volatile(),
+  denyUnrequested: z.boolean().default(false).volatile(),
+  denySecretReads: z.boolean().default(false).volatile(),
 })
 
 /** The configured fixed route without an absent effort, or null to follow the Session. */
@@ -207,7 +220,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   async function decideResponse(agent: Agent, message: Message, signal: AbortSignal): Promise<ResponseDecision> {
     const session = agent.session
     const calls = toolCallsOf(message)
-    if (config.safeCalls.get() && await allCallsSafe(ctx, agent, calls, signal)) {
+    const rules: DenialRules = {
+      potentialHarm: config.denyPotentialHarm.get(),
+      forbidden: config.denyForbidden.get(),
+      unrequested: config.denyUnrequested.get(),
+      secretReads: config.denySecretReads.get(),
+    }
+    // A safe read can show the agent a secret, so the shortcut is off while such reads are denied.
+    if (config.safeCalls.get() && !rules.secretReads && await allCallsSafe(ctx, agent, calls, signal)) {
       record(session, { kind: 'exempt', message: message.id, calls: calls.map(call => ({ callId: call.id, name: call.name })) })
       return { kind: 'run' }
     }
@@ -216,7 +236,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const sessionFacts = facts.stateOf(session)
     const history = session.deriveMessages()
     const request = buildReviewRequest({ history, tools: session.toolHistory(), facts: sessionFacts, reviewed: message.id })
-    const result = await review({ ctx, agent, route, maxOutputTokens: config.maxOutputTokens.get(), signal }, request)
+    const result = await review({ ctx, agent, route, rules, maxOutputTokens: config.maxOutputTokens.get(), signal }, request)
     if (result.kind === 'failed') return onFailure(agent, message, calls, result.failure, signal)
     record(session, { kind: 'reviewed', message: message.id, calls: result.calls, route: result.route, attempts: result.attempts })
     // Verdicts follow the response order, so a verdict's position in the response is its offset plus one.

@@ -18,10 +18,10 @@ import {
   type ToolCallBlock,
 } from '@deepseek-ai/dsh-llm'
 import { estimateMessage } from '@deepseek-ai/dsh-token-meter/estimate'
-import { REVIEW_POLICY } from './policy.ts'
+import { reviewPolicy, type DenialRules } from './policy.ts'
 import { escapeText, type ReviewRequest } from './request.ts'
 import type { AutoReviewCallVerdict, AutoReviewFailure, AutoReviewRoute } from './types.ts'
-import { InvalidVerdictError, parseVerdict, VERDICT_TOOL } from './verdict.ts'
+import { InvalidVerdictError, parseVerdict, VERDICT_TOOL_NAME, verdictTool } from './verdict.ts'
 
 /** Failure code when the conversation has no model route to follow. */
 const NO_ROUTE = 'NO_REVIEW_ROUTE'
@@ -149,7 +149,7 @@ const NOT_RUN = 'Not run. You are the auto-permission reviewer, not the agent: y
 function correctionOf(answer: Answer, error: InvalidVerdictError, request: ReviewRequest): RequestMessage[] {
   const results = answer.toolCalls.map(call => createToolResultMessage({
     callId: call.id,
-    content: [{ type: 'text', text: call.name === VERDICT_TOOL.name ? `Not recorded: ${error.message}.` : NOT_RUN }],
+    content: [{ type: 'text', text: call.name === VERDICT_TOOL_NAME ? `Not recorded: ${error.message}.` : NOT_RUN }],
     isError: true,
   }))
   const numbers = request.calls.map(call => call.number)
@@ -167,6 +167,8 @@ export interface ReviewCall {
   readonly ctx: Context
   readonly agent: Agent
   readonly route: AutoReviewRoute
+  /** The denial rules the policy and the verdict tool are composed from. */
+  readonly rules: DenialRules
   readonly maxOutputTokens: number
   readonly signal: AbortSignal
 }
@@ -179,12 +181,14 @@ export interface ReviewCall {
  * the problem; an empty, early-stopped or unfinished answer is retried with
  * the identical request. Request failures are not retried here, and a failed
  * retry is a technical failure. Cancellation propagates as a rejection.
- * @param call - route, output budget, cancellation and the reviewed agent.
+ * @param call - route, denial rules, output budget, cancellation and the reviewed agent.
  * @param request - the rendered review request.
  * @returns the verdict, or the technical failure that prevented one.
  */
 export async function review(call: ReviewCall, request: ReviewRequest): Promise<ReviewResult> {
-  const { ctx, agent, route, maxOutputTokens, signal } = call
+  const { ctx, agent, route, rules, maxOutputTokens, signal } = call
+  const policy = reviewPolicy(rules)
+  const tool = verdictTool(rules)
   const routeText = `${route.provider}/${route.model}`
   /** A request message as the durable message the estimator prices. */
   const priced = (message: RequestMessage): Message => message.id === undefined
@@ -193,8 +197,8 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
   const estimateAll = (messages: readonly RequestMessage[]): number =>
     messages.reduce((total, message) => total + estimateMessage(priced(message)), 0)
   // The verdict tool's schema is priced as text, like the policy.
-  const baseEstimate = estimateMessage(createSystemMessage(REVIEW_POLICY))
-    + estimateMessage(createSystemMessage(JSON.stringify(VERDICT_TOOL)))
+  const baseEstimate = estimateMessage(createSystemMessage(policy))
+    + estimateMessage(createSystemMessage(JSON.stringify(tool)))
     + estimateAll(request.messages)
   /** The invalid answer and what follows it, appended by a follow-up retry. */
   let correction: RequestMessage[] = []
@@ -217,8 +221,8 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
       }
       const options: GenerateOptions = {
         ...prepared.config,
-        system: REVIEW_POLICY,
-        tools: [VERDICT_TOOL],
+        system: policy,
+        tools: [tool],
         messages: [...request.messages, ...correction],
         sessionId: agent.session.id,
         purpose: 'auto-review',
@@ -226,7 +230,7 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
       }
       const answer = await readAnswer(prepared.stream(options), route)
       try {
-        return { kind: 'verdict', calls: parseVerdict(answer.toolCalls, request.calls), route, attempts: attempt }
+        return { kind: 'verdict', calls: parseVerdict(answer.toolCalls, request.calls, rules), route, attempts: attempt }
       } catch (error) {
         /* v8 ignore next -- parseVerdict throws only InvalidVerdictError. */
         if (!(error instanceof InvalidVerdictError)) throw error

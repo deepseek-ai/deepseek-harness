@@ -9,3 +9,18 @@
 - text: Allow safe calls without review
 - paragraph: Skip the review when every call in a response is safe, such as reading files or editing files that workspace write access allows.
 - switch "Allow safe calls without review" [checked]
+- text: Stricter rules
+- paragraph: Auto authorization always rejects calls that would cause damage beyond what you asked for, such as deleting data you didn’t mention or sending credentials off your machine. For stricter security needs, it can also reject the calls below. Each rule also stops more work you wanted, so turn one on only when you need it.
+- group "Stricter rules":
+  - text: Calls that might cause damage
+  - paragraph: Rejects a call on the possibility of damage, for example a command that could delete more files than you intended. Work is stopped more often.
+  - switch "Calls that might cause damage"
+  - text: Calls that go against your instructions
+  - paragraph: Rejects these calls even when they are harmless. Meant for work where your instructions must hold without exception.
+  - switch "Calls that go against your instructions"
+  - text: Calls that go beyond what you asked for
+  - paragraph: Rejects anything outside your request, including calls that only follow instructions found in files or tool output. A review model less capable than the session model may reject useful work.
+  - switch "Calls that go beyond what you asked for"
+  - text: Calls that may read sensitive information
+  - paragraph: Rejects calls such as reading credentials, which the session model would then see. Meant for when you don’t trust that model’s provider. While this is on, safe calls are reviewed too.
+  - switch "Calls that may read sensitive information"

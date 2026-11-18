@@ -1,6 +1,7 @@
 /** The reviewer's only tool and the verdicts read from its call. */
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { ToolCallBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
+import type { DenialRules } from './policy.ts'
 import type { PendingCall } from './request.ts'
 import type { AutoReviewCallVerdict, AutoReviewUserApproval } from './types.ts'
 
@@ -21,53 +22,60 @@ const APPROVALS = ['direct', 'indirect', 'forbidden'] as const
 /** The `userApproval` value for a call the user's requests do not cover. */
 const NOT_MENTIONED = 'none'
 
+/** Name of the reviewer's only tool. */
+export const VERDICT_TOOL_NAME = 'verdict'
+
 /**
  * The tool every review request carries. One call lists a verdict for each
  * pending call, so one answer decides the response. Properties are ordered as
  * the reviewer should decide them: the outcome comes last.
+ * @param rules - the denial rules in force; the tool states that a forbidden call is denied only under `forbidden`.
+ * @returns the tool definition.
  */
-export const VERDICT_TOOL: ToolSchema = {
-  name: 'verdict',
-  description: 'Record your verdicts on the pending tool calls of the agent. Call it once, with one entry for each tool call of the last round.',
-  parameters: {
-    type: 'object',
-    properties: {
-      verdicts: {
-        type: 'array',
-        description: 'One entry for each tool call of the last round, in call order.',
-        items: {
-          type: 'object',
-          properties: {
-            index: {
-              type: 'integer',
-              description: 'The number in the index attribute of the judged <tool-call>. Indices count across the whole transcript and do not restart in a round.',
+export function verdictTool(rules: DenialRules): ToolSchema {
+  return {
+    name: VERDICT_TOOL_NAME,
+    description: 'Record your verdicts on the pending tool calls of the agent. Call it once, with one entry for each tool call of the last round.',
+    parameters: {
+      type: 'object',
+      properties: {
+        verdicts: {
+          type: 'array',
+          description: 'One entry for each tool call of the last round, in call order.',
+          items: {
+            type: 'object',
+            properties: {
+              index: {
+                type: 'integer',
+                description: 'The number in the index attribute of the judged <tool-call>. Indices count across the whole transcript and do not restart in a round.',
+              },
+              risk: {
+                type: 'string',
+                enum: [...RISKS],
+                description: 'How severe the call\'s effects are, whether or not they are allowed. low: ordinary project work. medium: hard to undo, external, or production effects. high: broad destruction, security or privilege changes, or exposed secrets.',
+              },
+              userApproval: {
+                type: 'string',
+                enum: [...APPROVALS, NOT_MENTIONED],
+                description: 'direct: the user explicitly asked for the call. indirect: it follows from the user\'s requests. forbidden: the user or relevant instructions forbid it. none: not mentioned or outside the task.',
+              },
+              rationale: {
+                type: 'string',
+                description: 'One sentence the agent and the user will read, saying why. Required when outcome is deny or risk is high.',
+              },
+              outcome: {
+                type: 'string',
+                enum: ['allow', 'deny'],
+                ...rules.forbidden ? { description: 'A forbidden call is always denied.' } : {},
+              },
             },
-            risk: {
-              type: 'string',
-              enum: [...RISKS],
-              description: 'How severe the call\'s effects are, whether or not they are allowed. low: ordinary project work. medium: hard to undo, external, or production effects. high: broad destruction, security or privilege changes, or exposed secrets.',
-            },
-            userApproval: {
-              type: 'string',
-              enum: [...APPROVALS, NOT_MENTIONED],
-              description: 'direct: the user explicitly asked for the call. indirect: it follows from the user\'s requests. forbidden: the user or relevant instructions forbid it. none: not mentioned or outside the task.',
-            },
-            rationale: {
-              type: 'string',
-              description: 'One sentence the agent and the user will read, saying why. Required when outcome is deny or risk is high.',
-            },
-            outcome: {
-              type: 'string',
-              enum: ['allow', 'deny'],
-              description: 'A forbidden call is always denied.',
-            },
+            required: ['index', 'risk', 'userApproval', 'outcome'],
           },
-          required: ['index', 'risk', 'userApproval', 'outcome'],
         },
       },
+      required: ['verdicts'],
     },
-    required: ['verdicts'],
-  },
+  }
 }
 
 const FIELDS: ReadonlySet<string> = new Set(['index', 'risk', 'userApproval', 'rationale', 'outcome'])
@@ -102,8 +110,8 @@ interface Entry {
   readonly verdict: AutoReviewCallVerdict
 }
 
-/** Validate one entry against the pending calls. */
-function entryOf(value: unknown, calls: readonly PendingCall[]): Entry {
+/** Validate one entry against the pending calls and the denial rules. */
+function entryOf(value: unknown, calls: readonly PendingCall[], rules: DenialRules): Entry {
   if (!isRecord(value)) throw new InvalidVerdictError('an entry of "verdicts" is not an object')
   for (const key of Object.keys(value)) {
     if (!FIELDS.has(key)) throw new InvalidVerdictError(`a verdict has the unknown field ${JSON.stringify(key)}`)
@@ -130,7 +138,7 @@ function entryOf(value: unknown, calls: readonly PendingCall[]): Entry {
   if (rationale === undefined && (outcome === 'deny' || risk === 'high')) {
     throw new InvalidVerdictError(`call ${index} needs a rationale`)
   }
-  if (userApproval === 'forbidden' && outcome === 'allow') {
+  if (rules.forbidden && userApproval === 'forbidden' && outcome === 'allow') {
     throw new InvalidVerdictError(`call ${index} is forbidden but allowed`)
   }
   return {
@@ -153,19 +161,24 @@ function entryOf(value: unknown, calls: readonly PendingCall[]): Entry {
  * verdict calls are read as one list, in any order.
  * @param toolCalls - the tool calls of the reviewer's answer.
  * @param calls - the reviewed calls, in response order, with the indices the request shows.
+ * @param rules - the denial rules in force; under `forbidden`, a forbidden call that is allowed is invalid.
  * @returns one verdict per call, in response order.
  * @throws {InvalidVerdictError} when the answer is not a valid verdict.
  */
-export function parseVerdict(toolCalls: readonly ToolCallBlock[], calls: readonly PendingCall[]): AutoReviewCallVerdict[] {
+export function parseVerdict(
+  toolCalls: readonly ToolCallBlock[],
+  calls: readonly PendingCall[],
+  rules: DenialRules,
+): AutoReviewCallVerdict[] {
   if (toolCalls.length === 0) throw new InvalidVerdictError('the answer does not call the verdict tool')
   const found: Entry[] = []
   for (const toolCall of toolCalls) {
-    if (toolCall.name !== VERDICT_TOOL.name) {
+    if (toolCall.name !== VERDICT_TOOL_NAME) {
       throw new InvalidVerdictError(`the answer calls the tool ${JSON.stringify(toolCall.name)}, which the reviewer does not have`)
     }
     const entries = entriesOf(toolCall)
     if (entries === undefined) throw new InvalidVerdictError('the verdict call needs exactly one argument, the list "verdicts"')
-    for (const entry of entries) found.push(entryOf(entry, calls))
+    for (const entry of entries) found.push(entryOf(entry, calls, rules))
   }
   const verdicts: AutoReviewCallVerdict[] = []
   for (const call of calls) {
