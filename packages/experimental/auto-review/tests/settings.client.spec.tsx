@@ -139,7 +139,7 @@ describe('settings section', () => {
     fireEvent.change(input, { target: { value: '100' } })
     fireEvent.blur(input)
     await waitFor(() => { expect(view.getAllByText('The setting wasn’t saved')).toHaveLength(3) })
-    fireEvent.click(view.getByRole('switch', { name: 'Calls that might cause damage' }))
+    fireEvent.click(view.getByRole('switch', { name: 'Rate risk by what could go wrong' }))
     await waitFor(() => { expect(view.getAllByText('The setting wasn’t saved')).toHaveLength(4) })
     fireEvent.change(input, { target: { value: ' 16384' } })
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -189,13 +189,13 @@ describe('settings section', () => {
   it('lists the stricter rules off in one group under what Auto always rejects, and saves each switch', async () => {
     const { view, save } = setup()
     // The rules are introduced as opt-in: what is always rejected, then who the stricter rules are for and what they cost.
-    expect(view.getByText(/^Auto authorization always rejects calls that would cause damage beyond what you asked for/u).textContent)
-      .toMatch(/For stricter security needs, it can also reject the calls below\. .* turn one on only when you need it\.$/u)
+    expect(view.getByText(/^Auto authorization weighs each call's risk against what you asked for/u).textContent)
+      .toMatch(/These rules tighten the limits\.$/u)
     const rules = [
-      ['Calls that might cause damage', 'denyPotentialHarm'],
-      ['Calls that go against your instructions', 'denyForbidden'],
-      ['Calls that go beyond what you asked for', 'denyUnrequested'],
-      ['Calls that may read sensitive information', 'denySecretReads'],
+      ['Rate risk by what could go wrong', 'denyPotentialHarm'],
+      ['Reject calls against your instructions', 'denyForbidden'],
+      ['Reject calls outside what you asked for', 'denyUnrequested'],
+      ['Reject calls that may read sensitive information', 'denySecretReads'],
     ] as const
     expect(view.getAllByRole('switch').map(toggle => [toggle.getAttribute('aria-label'), toggle.getAttribute('aria-checked')])).toEqual([
       [SAFE, 'true'], ...rules.map(([name]) => [name, 'false']),

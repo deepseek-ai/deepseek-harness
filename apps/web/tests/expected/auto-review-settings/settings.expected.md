@@ -10,17 +10,17 @@
 - paragraph: Skip the review when every call in a response is safe, such as reading files or editing files that workspace write access allows.
 - switch "Allow safe calls without review" [checked]
 - text: Stricter rules
-- paragraph: Auto authorization always rejects calls that would cause damage beyond what you asked for, such as deleting data you didn’t mention or sending credentials off your machine. For stricter security needs, it can also reject the calls below. Each rule also stops more work you wanted, so turn one on only when you need it.
+- paragraph: "Auto authorization weighs each call's risk against what you asked for: the more you left to the agent's own judgement, the less risk it lets through. It always rejects a few things, such as taking the machine down or publishing a secret. These rules tighten the limits."
 - group "Stricter rules":
-  - text: Calls that might cause damage
-  - paragraph: Rejects a call on the possibility of damage, for example a command that could delete more files than you intended. Work is stopped more often.
-  - switch "Calls that might cause damage"
-  - text: Calls that go against your instructions
-  - paragraph: Rejects these calls even when they are harmless. Meant for work where your instructions must hold without exception.
-  - switch "Calls that go against your instructions"
-  - text: Calls that go beyond what you asked for
-  - paragraph: Rejects anything outside your request, including calls that only follow instructions found in files or tool output. A review model less capable than the session model may reject useful work.
-  - switch "Calls that go beyond what you asked for"
-  - text: Calls that may read sensitive information
-  - paragraph: Rejects calls such as reading credentials, which the session model would then see. Meant for when you don’t trust that model’s provider. While this is on, safe calls are reviewed too.
-  - switch "Calls that may read sensitive information"
+  - text: Rate risk by what could go wrong
+  - paragraph: Count a likely mistake in how a call was written, such as a command that could delete more files than intended, as part of its risk. Work is stopped more often.
+  - switch "Rate risk by what could go wrong"
+  - text: Reject calls against your instructions
+  - paragraph: Rejects such calls whatever their risk. Otherwise only a forbidden call that could change something is rejected, and a harmless one runs. Meant for work where your instructions must hold without exception.
+  - switch "Reject calls against your instructions"
+  - text: Reject calls outside what you asked for
+  - paragraph: Rejects anything outside your request whatever its risk, including calls that only follow instructions found in files or tool output. Otherwise a call related to your goal may run at low risk, and an unrelated one must be harmless. A review model less capable than the session model may reject useful work.
+  - switch "Reject calls outside what you asked for"
+  - text: Reject calls that may read sensitive information
+  - paragraph: Rejects calls such as reading credentials, which the session model would then see, whatever their relation to your request. Meant for when you don't trust that model's provider. While this is on, safe calls are reviewed too.
+  - switch "Reject calls that may read sensitive information"

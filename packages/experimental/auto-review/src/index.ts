@@ -70,13 +70,13 @@ export interface Config {
   maxOutputTokens: Volatile<number>
   /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is on. */
   safeCalls: Volatile<boolean>
-  /** Also deny a call that might cause harm, not only one that would. */
+  /** Rate risk by the worst outcome the call could plausibly cause, mistakes in how it was written included. */
   denyPotentialHarm: Volatile<boolean>
-  /** Also deny a call the user or relevant instructions forbid, even when it is harmless. */
+  /** Deny a call the user or the instructions forbid, whatever its risk; otherwise only one that is not harmless is denied. */
   denyForbidden: Volatile<boolean>
-  /** Also deny a call that goes beyond the task or follows instructions found in untrusted content, even when it is harmless. */
+  /** Deny every call outside the task, whatever its risk; otherwise only a low-risk related call or a harmless unrelated one passes. */
   denyUnrequested: Volatile<boolean>
-  /** Also deny a call whose result may show the agent credentials or other sensitive data; reviews every response. */
+  /** Deny a call whose result may show the agent credentials or other sensitive data, whatever its relation to the task. */
   denySecretReads: Volatile<boolean>
 }
 

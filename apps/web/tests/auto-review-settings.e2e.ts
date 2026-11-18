@@ -75,12 +75,12 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
     await tokens.press('Enter')
     await expect.poll(configured).toMatchObject({ maxOutputTokens: 4096 })
 
-    await section.getByRole('switch', { name: 'Calls that go against your instructions', exact: true }).click()
+    await section.getByRole('switch', { name: 'Reject calls against your instructions', exact: true }).click()
     await expect.poll(configured).toMatchObject({ denyForbidden: true })
 
     // Rejecting calls that may read sensitive information holds the safe-call switch off without changing its stored value.
     const safe = section.getByRole('switch', { name: 'Allow safe calls without review', exact: true })
-    const secrets = section.getByRole('switch', { name: 'Calls that may read sensitive information', exact: true })
+    const secrets = section.getByRole('switch', { name: 'Reject calls that may read sensitive information', exact: true })
     await secrets.click()
     await expect.poll(configured).toMatchObject({ denySecretReads: true, safeCalls: true })
     await expect.poll(() => safe.getAttribute('aria-checked')).toBe('false')

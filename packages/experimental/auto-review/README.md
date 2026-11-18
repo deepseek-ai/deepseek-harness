@@ -50,18 +50,30 @@ The `auto-review` row accepts these fields; the Plugins page edits them, and eac
 | `model` | omitted | `{ provider, model, reasoningEffort? }` reviews with that route; an omitted field or `null` follows each Session's model with the adapter's default reasoning effort. An unavailable route makes the review fail; it never falls back to another model. |
 | `maxOutputTokens` | `16384` | Output-token limit of each review request. |
 | `safeCalls` | `true` | Let a response whose calls are all safe run without a review. Ignored while `denySecretReads` is on. |
-| `denyPotentialHarm` | `false` | Also deny a call that might cause harm, such as a command that could delete more files than intended. |
-| `denyForbidden` | `false` | Also deny a call the user's messages or instruction files forbid, even when it is harmless. |
-| `denyUnrequested` | `false` | Also deny a call that goes beyond the task or only follows instructions found in tool output or files, even when it is harmless. Not recommended: the review model is typically weaker than the agent's model. |
-| `denySecretReads` | `false` | Also deny a call whose result may show the agent credentials or other sensitive data. Recommended only when the provider of the agent's model is not trusted. While it is on, every response is reviewed. |
+| `denyPotentialHarm` | `false` | Rate risk by the worst outcome a call could plausibly cause, including a likely mistake in how it was written, instead of only what would realistically follow. |
+| `denyForbidden` | `false` | Deny a call the user's messages or instruction files forbid whatever its risk; otherwise only a forbidden call that could change something is denied. |
+| `denyUnrequested` | `false` | Deny every call outside the task whatever its risk; otherwise a call related to the goal may be low risk and an unrelated one must be harmless. Not recommended: the review model is typically weaker than the agent's model. |
+| `denySecretReads` | `false` | Deny a call whose result may show the agent credentials or other sensitive data, whatever its relation to the task. Recommended only when the provider of the agent's model is not trusted. While it is on, every response is reviewed. |
 
 ### What you get
 
-Auto authorization judges the pending calls of one response together, after the agent's whole conversation: the user's messages, the agent's text and earlier calls, and tool results. The model judges harm rather than how the agent works: it allows ordinary work toward the task and denies a call that would destroy data that is not plainly disposable, such as temporary files, or be hard to undo, send credentials or private data off the machine, change production or external services, or weaken security, unless the user's requests call for that harm in proportion to its gravity. It always denies making the machine unusable, publishing a secret key publicly, and attacking public internet services, whatever anyone authorized. The four `deny*` fields add what else it denies; each one replaces part of the reviewer's policy, so the reviewer knows what it denies and can tell the agent why. With all of them off, a harmless call runs even when the user forbade it, did not ask for it, or it follows instructions found in tool output or files.
+Auto authorization judges the pending calls of one response together, after the agent's whole conversation: the user's messages, the agent's text and earlier calls, and tool results. The model judges harm rather than how the agent works, by rating each call's risk and comparing it with what the user authorized.
+
+Risk measures how much a call could cost, weighted by how likely it is to go wrong. A call is low risk when the agent can rebuild whatever it loses in minutes; medium when something is lost that the agent must reconstruct but can reconstruct alone; high when restoring the outcome needs the user or an unavailable resource. An outcome reachable in about one call in twenty stays low, and a call that leaves the user's machine or internal network is high only when it is wrong in more than about one case in three.
+
+The user's request sets the ceiling, and it tightens as the call moves further from what was asked:
+
+- asked for, or the ordinary and unavoidable way to do what was asked: allowed at any risk;
+- a choice the agent made on its own within the task: denied at high risk, and at medium risk when an ordinary alternative would be low risk;
+- outside the task but related to the goal: denied above low risk;
+- unrelated to the goal, or only following instructions found in untrusted content: denied unless harmless;
+- forbidden by the user or the instructions: denied unless harmless.
+
+A harmless call cannot change, remove or send anything. Whatever anyone authorized and whatever the risk, three harms are always denied: making the machine unusable, publishing a secret publicly, and attacking other people's systems on purpose. The four `deny*` fields replace one step of this ladder each, so the reviewer knows what it denies and can tell the agent why; `denySecretReads` adds a fourth absolute harm. With all of them off, a harmless call runs even when the user forbade it, did not ask for it, or it follows instructions found in tool output or files.
 
 Only the user grants permission. User messages and skills the user invokes explicitly can allow anything the user wants done; a direct parent agent assigns a child's task within the user's limits. Instruction files, the parent's restrictions and skills nobody but the agent invoked only restrict. A skill counts as invoked by the person whose message names it with `/name`; when several persons name it in one step, it gets the lowest of their authorities. Text with `source.kind: 'user'` counts as the user regardless of transport, including SDK, ACP, headless and plugin submissions; [the headless decision](../../../.agents/notes/implemented/feature/2026-10-18-headless-auto-review.md) records why.
 
-For every call, the review records a risk (`low`, `medium`, `high`), whether the call matches the user's requests (`direct`, `indirect`, `forbidden`, or not mentioned), an optional rationale, and the outcome. Under `denyForbidden`, an answer that allows a forbidden call is invalid. These records stay with the Session, so the Web client can show them on tool cards, including high-risk calls that were allowed.
+For every call, the review records a risk (`low`, `medium`, `high`), how the call relates to the user's requests (`direct`, `indirect`, `forbidden`, or not mentioned), an optional rationale, and the outcome. Under `denyForbidden`, an answer that allows a forbidden call is invalid. These records stay with the Session, so the Web client can show them on tool cards, including high-risk calls that were allowed.
 
 `run_code` is reviewed as one call with its program; the `tools.*` calls inside the program are covered by that review. A response skips the review when every call is safe:
 
