@@ -75,6 +75,7 @@ it.each(['plain', 'signature'])('shows completed paragraph first lines with a ri
       const animatedWhale = whale.locator(':scope > span')
       const restingWhale = whale.locator(':scope > svg')
       await whale.waitFor()
+      expect(await page.locator('[data-chat-running]').evaluate(element => getComputedStyle(element).userSelect)).toBe('none')
       expect(await whale.locator('animate').count()).toBe(0)
       const expectStaticWhale = async () => {
         await expect.poll(() => animatedWhale.isVisible()).toBe(false)
