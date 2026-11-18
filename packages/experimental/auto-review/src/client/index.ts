@@ -26,6 +26,15 @@ const PACKAGE = '@deepseek-ai/dsh-experimental-auto-review'
 /** Host row id of the plugin, which is also its settings namespace. */
 const ROW_ID = 'auto-review'
 
+/**
+ * Host events after which the model catalog may list other models or reasoning
+ * efforts: the same events the conversation model picker reloads on.
+ */
+const CATALOG_EVENTS = [
+  'llm/adapters-updated', 'llm/models-updated', 'settings/document-updated',
+  'credentials/record-updated', 'credentials/reference-updated',
+] as const
+
 /** Browser services the mark and settings need. */
 export const inject = ['slots', 'locale', 'remote', 'remote.session', 'configForms']
 
@@ -41,7 +50,9 @@ export function apply(ctx: Context): void {
 
   const form = ctx.configForms.get<AutoReviewSettings>(ROW_ID)
   const catalog = createCatalogSource(() => ctx.remote.session.modelCatalog())
-  ctx.effect(() => ctx.remote.$on('llm/adapters-updated', () => { catalog.reload() }), 'auto-review: model invalidation')
+  for (const event of CATALOG_EVENTS) {
+    ctx.effect(() => ctx.remote.$on(event, () => { catalog.reload() }), `auto-review: model invalidation on ${event}`)
+  }
   ctx.on('connection/reset', () => { catalog.reset() })
   const settings: ReviewSettingsInjected = {
     hooks: { settings: form, catalog },

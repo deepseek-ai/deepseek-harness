@@ -80,9 +80,11 @@ it('registers only the tool mark and settings, without a sidebar tab or header e
     const off = settings.hooks.catalog.subscribe(() => {})
     await vi.waitFor(() => { expect(settings.hooks.catalog.getSnapshot().status).toBe('ready') })
     settings.retryCatalog()
-    f.handlers.get('llm/adapters-updated')!()
+    // Every event the conversation model picker reloads on reloads this catalog too.
+    const events = ['llm/adapters-updated', 'llm/models-updated', 'settings/document-updated', 'credentials/record-updated', 'credentials/reference-updated']
+    for (const event of events) f.handlers.get(event)!()
     f.ctx.emit('connection/reset' as never)
-    await vi.waitFor(() => { expect(f.modelCatalog).toHaveBeenCalledTimes(4) })
+    await vi.waitFor(() => { expect(f.modelCatalog).toHaveBeenCalledTimes(3 + events.length) })
     off()
 
     await fiber.dispose()
