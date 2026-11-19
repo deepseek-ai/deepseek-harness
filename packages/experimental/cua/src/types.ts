@@ -2,7 +2,7 @@
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { z } from 'zod'
-import type { ActionResult, CapabilitiesResult, FoundAppsResult, HoverResult, SystemPointerRequest, ShowResult, WindowsResult } from './protocol.ts'
+import type { ActionResult, AppsResult, CapabilitiesResult, HoverResult, SystemPointerRequest, ShowResult, WindowsResult } from './protocol.ts'
 
 /** Helper-issued application selection; public app objects hold only this opaque handle. */
 export type CuaAppHandle = Branded<'CuaAppHandle'>
@@ -35,13 +35,11 @@ export type CuaStartupCapabilities = Pick<
   CuaCapabilities,
   'platform' | 'methods' | 'appLevelAccessibility' | 'keyboard' | 'browser' | 'coordinateSpace'
 > & { systemPointer?: boolean }
-/** App discovery result accepted by getApp, including the provider-reported running state. */
-export type CuaAppInfo = Pick<CuaFoundAppInfo, 'id' | 'displayName' | 'isRunning'> & {
+/** App discovery result with its running state; identity is null when no distinguishing selector is provided. */
+export type CuaAppInfo = Pick<z.output<typeof AppsResult>[number], 'id' | 'identity' | 'displayName' | 'isRunning'> & {
   /** Running process selector on macOS. */
   pid?: number | undefined
 }
-/** An installed application match with its current running state. */
-export type CuaFoundAppInfo = z.output<typeof FoundAppsResult>[number]
 /** Window bounds in the provider's global native units. Local operations use an origin of [0,0]. */
 export type CuaBounds = CuaWindowInfo['bounds']
 /** Observed window metadata; identifiers are valid only while the window exists, and null Space membership is unknown. */
@@ -260,7 +258,7 @@ export interface CuaApi {
    * @param query - Nonempty name, provider-specific application identifier or absolute application path.
    * @returns Matching installed applications; overly broad queries reject instead of silently truncating.
    */
-  findApps(query: string): Promise<CuaFoundAppInfo[]>
+  findApps(query: string): Promise<CuaAppInfo[]>
   /**
    * Summarize provider application discovery.
    * @returns native apps with their running state and an empty browser list.
@@ -268,7 +266,7 @@ export interface CuaApi {
   getState(): Promise<{ apps: CuaAppInfo[]; browsers: [] }>
   /**
    * Select an app, obtain consent, and launch it only where the provider supports launch, without reading AX; selection never activates it.
-   * @param selector - Provider-issued ID, or a supported exact name, bundle ID or absolute path; ambiguous selectors reject.
+   * @param selector - Provider-issued id or identity, or a supported exact name, bundle ID or absolute path; ambiguous selectors reject.
    * @returns An application handle tied to this process lifetime; call getAccessibilityTree explicitly before element operations.
    */
   getApp(selector: string): Promise<CuaApp>

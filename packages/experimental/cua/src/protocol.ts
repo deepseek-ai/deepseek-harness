@@ -135,16 +135,17 @@ const appProcess = z.discriminatedUnion('isRunning', [
   z.object({ isRunning: z.literal(true), pid: processId.optional() }),
   z.object({ isRunning: z.literal(false) }),
 ])
-/** Application records exposed for selection. Running macOS records carry a process ID. */
-export const AppsResult = z.array(z.intersection(z.union([
+const appIdentity = z.string().min(1).nullable()
+/** Native list records before application names and identifiers are normalized. */
+export const NativeAppsResult = z.array(z.intersection(z.union([
   appProcess,
   z.object({ isRunning: z.literal(true).default(true), pid: processId }),
 ]), z.object({
-  id: z.string().min(1).optional(), name: z.string(), bundleId: z.string().optional(),
+  id: z.string().min(1).optional(), identity: appIdentity, name: z.string(), bundleId: z.string().optional(),
 })))
-/** Installed matches preserve their installation selector and the PID of a running macOS instance. */
-export const FoundAppsResult = z.array(z.intersection(appProcess, z.object({
-  id: z.string().min(1), displayName: z.string(), path: z.string().min(1),
+/** Application discovery records with opaque selectors distinguishing applications sharing an id. */
+export const AppsResult = z.array(z.intersection(appProcess, z.object({
+  id: z.string().min(1), identity: appIdentity, displayName: z.string(),
 })))
 /** Current windows and their global native bounds. */
 export const WindowsResult = z.array(z.object({

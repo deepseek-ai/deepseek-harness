@@ -224,6 +224,7 @@ actor AXWorker {
             return .result(.array(catalog.selectableApplications.map { app in
                 var value = app.json.object ?? [:]
                 value["isRunning"] = .bool(true)
+                value["identity"] = app.identity.map(JSONValue.string) ?? .null
                 return .object(value)
             }))
         }

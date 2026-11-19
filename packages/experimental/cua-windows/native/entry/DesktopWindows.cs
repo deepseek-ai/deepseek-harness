@@ -34,7 +34,7 @@ internal static class DesktopWindows
         var applications = await Discover(context);
         var result = applications.Select(application => new
         {
-            pid = 4, id = application.AppId, name = application.DisplayName, isRunning = application.IsRunning,
+            pid = 4, id = application.AppId, identity = (string?)null, name = application.DisplayName, isRunning = application.IsRunning,
         }).ToArray();
         context.Check();
         return result;

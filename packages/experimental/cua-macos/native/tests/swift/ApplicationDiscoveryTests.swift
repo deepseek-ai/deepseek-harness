@@ -77,7 +77,76 @@ func failedLaunchInspectionInvalidatesThePendingHandle(failure: String) async th
     let running = app.json(catalog: ApplicationCatalogSnapshot(applications: [process], frontPID: nil))
     #expect(running["isRunning"] == .bool(true))
     #expect(running["pid"] == .number(123))
-    #expect(running["path"] == .string(app.path))
+    #expect(running["identity"] == .string(app.path))
+}
+
+@Test func distinctInstallationsOfOneBundleKeepDistinctIdentities() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("dsh-cua-apps-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let identifier = "test.dsh.cua.installations." + UUID().uuidString
+    let first = try fixtureApplication(root.appendingPathComponent("One"), name: "Editor", identifier: identifier)
+    let second = try fixtureApplication(root.appendingPathComponent("Two"), name: "Editor", identifier: identifier)
+    let catalog = ApplicationCatalogSnapshot(applications: [], frontPID: nil)
+    let firstRow = first.json(catalog: catalog)
+    let secondRow = second.json(catalog: catalog)
+    #expect(firstRow["id"] == secondRow["id"])
+    #expect(firstRow["identity"] == .string(first.path))
+    #expect(secondRow["identity"] == .string(second.path))
+    #expect(firstRow["identity"] != secondRow["identity"])
+    #expect(firstRow["path"] == .null)
+    let alias = root.appendingPathComponent("Alias.app")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: URL(fileURLWithPath: first.path))
+    let linked = try #require(InstalledApplication.read(alias))
+    #expect(linked.json(catalog: catalog)["identity"] == firstRow["identity"])
+}
+
+@Test func listAppsReportsIdentityAndAcceptsTheBundlePathAsASelector() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("dsh-cua-apps-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let executable = try NativePlatform.executablePathResult(getpid()).get()
+    let installed = try fixtureApplication(root, name: "Listed Editor", identifier: "test.dsh.listed." + UUID().uuidString)
+    let alias = root.appendingPathComponent("Alias")
+    try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: root)
+    let aliasedBundle = alias.appendingPathComponent(URL(fileURLWithPath: installed.path).lastPathComponent).path
+    let bundled = ApplicationInfo(pid: getpid(), name: "Listed Editor", bundleID: installed.bundleID, path: aliasedBundle,
+                                  executablePath: executable, regular: true)
+    let pathlessPID: Int32 = getpid() == 4242 ? 4243 : 4242
+    let pathless = ApplicationInfo(pid: pathlessPID, name: "Pathless", bundleID: nil, path: nil,
+                                   executablePath: executable, regular: true)
+    let catalog = ApplicationCatalogSnapshot(applications: [bundled, pathless], frontPID: nil)
+    let worker = AXWorker(cancellation: CancellationLatch(), axTimeout: 1, textEventInterval: 0, maxClickHoldMs: 5000,
+                          sessionState: { false })
+    func parameters(_ method: String, _ values: [String: JSONValue] = [:]) throws -> RequestParameters {
+        try RequestParameters(NativeRequest(data: JSONEncoder().encode(JSONValue.object([
+            "id": .string("fixture"), "method": .string(method), "params": .object(values),
+        ]))))
+    }
+    do {
+        let listed = try await worker.execute("listApps", params: parameters("listApps"), catalog: catalog)
+        guard case .result(.array(let rows)) = listed else { throw NativeFailure(code: "TEST", message: "Expected listApps rows") }
+        let byPID = Dictionary(uniqueKeysWithValues: rows.map { (Int($0["pid"].number ?? 0), $0) })
+        let bundledRow = try #require(byPID[Int(getpid())])
+        let pathlessRow = try #require(byPID[Int(pathlessPID)])
+        let identity = try #require(bundledRow["identity"].string)
+        #expect(identity == installed.path)
+        #expect(bundled.matches(identity))
+        #expect(pathlessRow.object?.keys.contains("identity") == true)
+        #expect(pathlessRow["identity"] == .null)
+        #expect(pathlessRow["pid"] == .number(Double(pathlessPID)))
+        #expect(pathless.matches(String(pathlessPID)))
+        #expect(pathlessRow["isRunning"] == .bool(true))
+        let selected = try await worker.execute("getApp", params: parameters("getApp", ["selector": .string(identity)]),
+                                                catalog: catalog)
+        guard case .result(let application) = selected else {
+            throw NativeFailure(code: "TEST", message: "Expected application selection")
+        }
+        #expect(application["pid"] == .number(Double(getpid())))
+        #expect(application["identity"] == .null)
+    } catch {
+        await worker.shutdown()
+        throw error
+    }
+    await worker.shutdown()
 }
 
 @Test func selectsLocalizedProcessesByTheInstalledExecutable() async throws {

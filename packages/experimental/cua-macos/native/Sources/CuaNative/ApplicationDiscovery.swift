@@ -30,7 +30,7 @@ struct InstalledApplication: Sendable, Equatable {
     }
     func json(catalog: ApplicationCatalogSnapshot) -> JSONValue {
         let process = catalog.applications.first(where: matchesProcess)
-        var value: [String: JSONValue] = ["id": .string(bundleID ?? path), "displayName": .string(name), "path": .string(path),
+        var value: [String: JSONValue] = ["id": .string(bundleID ?? path), "displayName": .string(name), "identity": .string(path),
                                         "isRunning": .bool(process != nil)]
         if let process { value["pid"] = .number(Double(process.pid)) }
         return .object(value)
