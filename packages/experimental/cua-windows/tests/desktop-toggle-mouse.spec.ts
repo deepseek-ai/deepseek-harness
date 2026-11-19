@@ -20,7 +20,7 @@ const FixtureState = z.object({
 const Initial = z.object({ pid: z.number().int(), state: FixtureState })
 const Cover = z.object({ form: FixtureState, sibling: FixtureState })
 const App = z.object({ appHandle: z.string(), running: z.boolean() })
-const Windows = z.array(z.object({ windowId: z.string(), title: z.string() }))
+const Windows = z.array(z.object({ windowId: z.string(), title: z.string(), pid: z.never().optional() }))
 const ToggleResult = z.object({ dispatched: z.boolean() })
 
 interface Fixture {

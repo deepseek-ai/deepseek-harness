@@ -4,14 +4,12 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using DeepSeek.Cua.Protocol;
-using Microsoft.Win32.SafeHandles;
 
 namespace DeepSeek.Cua.Windows;
 
 internal sealed record ShellApplication(string AppId, string DisplayName, bool HasShellName);
 internal sealed record ShellCatalog(ShellApplication[] Applications, int Omitted);
-internal sealed record ResolvedWindow(nint Handle, string AppId, string? ExecutablePath, string ProcessName,
-    int ProcessId, long ProcessStarted);
+internal sealed record ResolvedWindow(nint Handle, string AppId, string? ExecutablePath, string ProcessName);
 internal sealed record WindowObservation(ResolvedWindow[] Windows, int Denied, int Gone);
 internal sealed record CatalogApplication(string AppId, string DisplayName, string? ExecutablePath, bool IsRunning);
 
@@ -224,12 +222,13 @@ internal static class DesktopWindows
         }
     }
 
-    internal static WindowObservation Observe(RequestContext context)
+    // Supplied HWNDs already belong to the caller's application and need no process metadata lookup.
+    internal static WindowObservation Observe(RequestContext context, IReadOnlySet<nint>? knownWindows = null)
     {
         var windows = new List<ResolvedWindow>();
         var denied = 0;
         var gone = 0;
-        foreach (var handle in EnumerateHandles(context))
+        foreach (var handle in EnumerateHandles(context, knownWindows))
         {
             context.Check();
             try
@@ -256,13 +255,14 @@ internal static class DesktopWindows
         return Win32.ProcessIdToSessionId(processId, out var session) && session == Applications.SessionId;
     }
 
-    private static IReadOnlyList<nint> EnumerateHandles(RequestContext context)
+    private static IReadOnlyList<nint> EnumerateHandles(RequestContext context, IReadOnlySet<nint>? knownWindows)
     {
         var handles = new List<nint>();
         var enumerated = Win32.EnumWindows((window, _) =>
         {
             // Cancellation cannot throw across the unmanaged callback; stop, then rethrow outside it.
             if (context.Cancellation.IsCancellationRequested) return false;
+            if (knownWindows?.Contains(window) == true) return true;
             if (Eligible(window)) handles.Add(window);
             return true;
         }, 0);
@@ -282,8 +282,6 @@ internal static class DesktopWindows
         if (process == 0) return OpenFailure();
         try
         {
-            using var native = new SafeProcessHandle(process, ownsHandle: false);
-            if (!Win32.GetProcessTimes(native, out var started, out _, out _, out _)) return null;
             var processName = ReadProcessName(processId);
             if (string.IsNullOrEmpty(processName)) return null;
             context.Check();
@@ -298,13 +296,8 @@ internal static class DesktopWindows
                 appId ??= executablePath;
             }
             if (appId is null) return null;
-            // A recycled handle must not inherit the identity resolved for its former process.
-            Win32.GetWindowThreadProcessId(handle, out var currentProcessId);
-            if (currentProcessId != rawProcessId) return null;
-            using var current = new SafeProcessHandle(process, ownsHandle: false);
-            if (!Win32.GetProcessTimes(current, out var currentStarted, out _, out _, out _) || currentStarted != started) return null;
             context.Check();
-            return new(handle, appId, executablePath, processName, processId, started);
+            return new(handle, appId, executablePath, processName);
         }
         finally { Win32.CloseHandle(process); }
     }
