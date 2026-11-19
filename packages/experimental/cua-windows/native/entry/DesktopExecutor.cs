@@ -86,7 +86,7 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
             DesktopSession.RequireInteractive();
             if (request.Method == "listApps") return await DesktopWindows.ListApps(context);
             if (request.Method == "findApps")
-                return await DesktopWindows.FindApps(String(parameters, "query"), parameters.GetProperty("maxAppMatches").GetInt32(), context);
+                return await DesktopWindows.FindApps(parameters.GetProperty("query").GetString(), parameters.GetProperty("maxAppMatches").GetInt32(), context);
             if (request.Method == "getApp")
             {
                 var selected = await DesktopWindows.Select(String(parameters, "selector"), context);

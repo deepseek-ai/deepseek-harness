@@ -76,6 +76,16 @@ it.skipIf(process.platform !== 'win32')('loads the Windows provider, rejects inv
   expect(found.results[0]!.result.value).toEqual(apps)
   expect(native.request).toHaveBeenCalledExactlyOnceWith('findApps',
     { query: 'Editor', maxAppMatches: 20 }, expect.any(AbortSignal), callId)
+  for (const query of ['', null]) {
+    native.request.mockResolvedValueOnce(apps)
+    const allCallId = brandString<ToolCallId>(query === null ? 'all-apps-null' : 'all-apps-empty')
+    const all = await ctx.tools.execute({ agent, signal: new AbortController().signal, calls: [{
+      type: 'tool-call', id: allCallId, name: 'cua', arguments: JSON.stringify({ method: 'findApps', params: { query } }),
+    }] })
+    expect(all.results[0]!.result.isError).toBe(false)
+    expect(all.results[0]!.result.value).toEqual(apps)
+    expect(native.request).toHaveBeenLastCalledWith('findApps', { query, maxAppMatches: 20 }, expect.any(AbortSignal), allCallId)
+  }
   await entry.fiber.dispose()
   expect(ctx.tools.get('cua', agent)).toBeUndefined()
 })

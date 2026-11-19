@@ -32,4 +32,8 @@ it.skipIf(!helperPath)('admits Windows desktop requests through managed WSL or n
     expect(app.identity).toBeNull()
     expect(app).not.toHaveProperty('pid')
   }
+  for (const query of ['', null]) {
+    const all = AppsResult.parse(await client.request('findApps', { query, maxAppMatches: 1 }, new AbortController().signal))
+    expect(all.length).toBeGreaterThan(0)
+  }
 }, 60_000)

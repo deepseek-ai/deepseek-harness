@@ -40,8 +40,9 @@ struct InstalledApplication: Sendable, Equatable {
 @MainActor enum ApplicationDiscovery {
     static func applications(matching query: String, exact: Bool, limit: Int, cancellation: CancellationLatch,
                              roots: [URL]? = nil) throws -> [InstalledApplication] {
-        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw RequestParameters.invalid("Application query must not be empty")
+        let all = !exact && query.isEmpty
+        guard all || !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw RequestParameters.invalid("Application query must contain non-whitespace characters")
         }
         if query.hasPrefix("/") {
             guard let app = InstalledApplication.read(URL(fileURLWithPath: query)) else { return [] }
@@ -59,12 +60,12 @@ struct InstalledApplication: Sendable, Equatable {
                 try cancellation.check()
                 if url.pathExtension.lowercased() == "app" {
                     entries.skipDescendants()
-                    if let app = InstalledApplication.read(url), app.matches(query, exact: exact) { apps[app.path] = app }
+                    if let app = InstalledApplication.read(url), all || app.matches(query, exact: exact) { apps[app.path] = app }
                 }
-                if apps.count > limit { throw NativeFailure(code: "AMBIGUOUS_APP", message: "Too many matching applications; use a more specific name or path") }
+                if !all && apps.count > limit { throw NativeFailure(code: "AMBIGUOUS_APP", message: "Too many matching applications; use a more specific name or path") }
             }
         }
-        if roots.isEmpty || apps.isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: query),
+        if !all, roots.isEmpty || apps.isEmpty, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: query),
            let app = InstalledApplication.read(url), app.matches(query, exact: exact) { apps[app.path] = app }
         return apps.values.sorted { $0.path < $1.path }
     }

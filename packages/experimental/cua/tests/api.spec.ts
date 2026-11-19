@@ -158,9 +158,19 @@ describe('application discovery', () => {
     await expect(f.api.findApps('Editor')).rejects.toThrow()
   })
 
-  it.each(['', '   '])('names the invalid search parameter without exposing schema internals: %j', async (query) => {
+  it.each(['', null, '   ', '\t\n'])('forwards application queries unchanged: %j', async (query) => {
     const f = fixture()
-    await expect(f.api.findApps(query)).rejects.toMatchObject({ name: 'Error', message: 'findApps query: Expected a non-empty search string' })
+    const apps = Array.from({ length: 25 }, (_, index) => ({
+      id: `app-${index}`, displayName: `App ${index}`, identity: null, isRunning: index % 2 === 0,
+    }))
+    f.dispatch.mockResolvedValueOnce(apps)
+    expect(await f.api.findApps(query)).toEqual(apps)
+    expect(f.dispatch).toHaveBeenCalledExactlyOnceWith({ method: 'findApps', params: { query } })
+  })
+
+  it.each([42, false, {}])('names the invalid search parameter without exposing schema internals: %j', async (query) => {
+    const f = fixture()
+    await expect(f.api.findApps(query as never)).rejects.toMatchObject({ name: 'Error', message: expect.stringContaining('findApps query:') })
     expect(f.dispatch).not.toHaveBeenCalled()
   })
 

@@ -64,9 +64,10 @@
           "type": "object",
           "properties": {
             "query": {
-              "type": "string",
-              "minLength": 1,
-              "pattern": "\\S"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "maxAppMatches": {
               "type": "integer",

@@ -254,11 +254,12 @@ export interface CuaApi {
    */
   listApps(): Promise<CuaAppInfo[]>
   /**
-   * Search the provider's installed application locations without launching an app.
-   * @param query - Nonempty name, provider-specific application identifier or absolute application path.
-   * @returns Matching installed applications; overly broad queries reject instead of silently truncating.
+   * Search discoverable applications without launching an app.
+   * @param query - Name, provider-specific application identifier or absolute application path;
+   * an empty string or null lists all discoverable apps.
+   * @returns Discovered applications; only nonempty queries enforce the configured match-count limit, rejecting rather than truncating.
    */
-  findApps(query: string): Promise<CuaAppInfo[]>
+  findApps(query: string | null): Promise<CuaAppInfo[]>
   /**
    * Summarize provider application discovery.
    * @returns native apps with their running state and an empty browser list.

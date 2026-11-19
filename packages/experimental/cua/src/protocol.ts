@@ -60,7 +60,7 @@ const toggle = z.object({ ...window, mouseButton: pointer.mouseButton.unwrap(), 
 function requestSchema<H extends z.ZodType, D extends z.ZodType, T extends z.ZodType>(hover: H, drag: D, button: T) {
   return z.discriminatedUnion('method', [
     operation('getCapabilities', {}), operation('listApps', {}),
-    operation('findApps', { query: z.string().min(1, 'Expected a non-empty search string').regex(/\S/, 'Expected a non-empty search string') }),
+    operation('findApps', { query: z.string().nullable() }),
     operation('getApp', { selector: z.string().min(1) }),
     operation('activate', app),
     operation('show', { ...app, windowId: windowId.optional() }),

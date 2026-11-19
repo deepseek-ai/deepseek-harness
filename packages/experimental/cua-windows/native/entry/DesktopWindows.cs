@@ -38,13 +38,14 @@ internal static class DesktopWindows
         return result;
     }
 
-    internal static async Task<object[]> FindApps(string query, int maxAppMatches, RequestContext context)
+    internal static async Task<object[]> FindApps(string? query, int maxAppMatches, RequestContext context)
     {
         context.Check();
-        if (string.IsNullOrWhiteSpace(query))
-            throw new NativeFailure("INVALID_ARGUMENT", "Application query must not be empty");
+        if (!string.IsNullOrEmpty(query) && string.IsNullOrWhiteSpace(query))
+            throw new NativeFailure("INVALID_ARGUMENT", "Application query must contain non-whitespace characters");
         CatalogApplication[] matches;
-        if (Path.IsPathFullyQualified(query))
+        if (string.IsNullOrEmpty(query)) matches = await Discover(context);
+        else if (Path.IsPathFullyQualified(query))
         {
             var application = FindExecutable(query, Observe(context).Windows);
             matches = application is null ? [] : [application];

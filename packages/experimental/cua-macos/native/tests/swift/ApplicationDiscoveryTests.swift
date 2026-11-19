@@ -197,11 +197,14 @@ func failedLaunchInspectionInvalidatesThePendingHandle(failure: String) async th
     await worker.shutdown()
 }
 
-@Test @MainActor func broadQueriesRejectInsteadOfHidingApplicationAmbiguity() throws {
+@Test @MainActor func emptySearchListsAllApplicationsWhileBroadQueriesReject() throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("dsh-cua-apps-" + UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     _ = try fixtureApplication(root, name: "Fixture One", identifier: "test.dsh.one." + UUID().uuidString)
     _ = try fixtureApplication(root, name: "Fixture Two", identifier: "test.dsh.two." + UUID().uuidString)
+    let all = try ApplicationDiscovery.applications(matching: "", exact: false, limit: 1,
+                                                   cancellation: CancellationLatch(), roots: [root])
+    #expect(all.map(\.name) == ["Fixture One", "Fixture Two"])
     #expect(throws: NativeFailure.self) {
         try ApplicationDiscovery.applications(matching: "Fixture", exact: false, limit: 1, cancellation: CancellationLatch(), roots: [root])
     }
