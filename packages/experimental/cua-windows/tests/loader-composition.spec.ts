@@ -4,14 +4,25 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
+import type { NativeClient } from '@deepseek-ai/dsh-cua/native-client'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SubprocessLocal from '@deepseek-ai/dsh-subprocess-local'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import * as WindowsProvider from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-it.skipIf(process.platform !== 'win32')('loads the Windows provider and rejects a numeric window ID before native dispatch', async () => {
+const native = vi.hoisted(() => ({ request: vi.fn<NativeClient['request']>() }))
+vi.mock('@deepseek-ai/dsh-cua/native-client', async original => ({
+  ...await original<typeof import('@deepseek-ai/dsh-cua/native-client')>(),
+  NativeClient: class {
+    disposed = false
+    request = native.request
+    async dispose() { this.disposed = true }
+  },
+}))
+
+it.skipIf(process.platform !== 'win32')('loads the Windows provider, rejects invalid input, and forwards application searches', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
@@ -50,6 +61,21 @@ it.skipIf(process.platform !== 'win32')('loads the Windows provider and rejects 
   expect(JSON.stringify(batch.results[1]?.result.content)).toContain('useSystemPointer')
   expect(batch.results[0]?.result.isError).toBe(true)
   expect(JSON.stringify(batch.results[0]?.result.content)).toContain('string')
+  const apps = [
+    { id: 'Fixture.Editor!App', displayName: 'Editor One', identity: null, isRunning: false },
+    { id: 'C:\\Tools\\Editor.exe', displayName: 'Editor Two', identity: null, isRunning: true },
+  ]
+  native.request.mockResolvedValueOnce([apps[0]!, { ...apps[1]!, pid: 4120 }])
+  const callId = brandString<ToolCallId>('find-apps')
+  const found = await ctx.tools.execute({ agent, signal: new AbortController().signal, calls: [{
+    type: 'tool-call', id: callId, name: 'cua',
+    arguments: JSON.stringify({ method: 'findApps', params: { query: 'Editor' } }),
+  }] })
+  expect(found.results).toHaveLength(1)
+  expect(found.results[0]!.result.isError).toBe(false)
+  expect(found.results[0]!.result.value).toEqual(apps)
+  expect(native.request).toHaveBeenCalledExactlyOnceWith('findApps',
+    { query: 'Editor', maxAppMatches: 20 }, expect.any(AbortSignal), callId)
   await entry.fiber.dispose()
   expect(ctx.tools.get('cua', agent)).toBeUndefined()
 })

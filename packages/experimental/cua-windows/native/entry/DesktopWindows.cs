@@ -34,10 +34,57 @@ internal static class DesktopWindows
         var applications = await Discover(context);
         var result = applications.Select(application => new
         {
-            pid = 4, id = application.AppId, identity = (string?)null, name = application.DisplayName, isRunning = application.IsRunning,
+            pid = (int?)null, id = application.AppId, identity = (string?)null, name = application.DisplayName, isRunning = application.IsRunning,
         }).ToArray();
         context.Check();
         return result;
+    }
+
+    internal static async Task<object[]> FindApps(string query, int maxAppMatches, RequestContext context)
+    {
+        context.Check();
+        if (string.IsNullOrWhiteSpace(query))
+            throw new NativeFailure("INVALID_ARGUMENT", "Application query must not be empty");
+        CatalogApplication[] matches;
+        if (Path.IsPathFullyQualified(query))
+        {
+            var application = FindExecutable(query, Observe(context).Windows);
+            matches = application is null ? [] : [application];
+        }
+        else matches = FindMatches(await Discover(context), query, maxAppMatches, context.Cancellation);
+        context.Check();
+        return matches.Select(application => new
+        {
+            id = application.AppId, displayName = application.DisplayName, identity = (string?)null, isRunning = application.IsRunning,
+        }).ToArray();
+    }
+
+    internal static CatalogApplication[] FindMatches(IEnumerable<CatalogApplication> applications, string query,
+        int maxAppMatches, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var matches = new List<CatalogApplication>();
+        foreach (var application in applications)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!application.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
+                && !application.AppId.Contains(query, StringComparison.OrdinalIgnoreCase)
+                && application.ExecutablePath?.Contains(query, StringComparison.OrdinalIgnoreCase) != true) continue;
+            matches.Add(application);
+            if (matches.Count > maxAppMatches)
+                throw new NativeFailure("AMBIGUOUS_APP", "Too many matching applications; use a more specific name or path");
+        }
+        cancellation.ThrowIfCancellationRequested();
+        return matches.ToArray();
+    }
+
+    internal static CatalogApplication? FindExecutable(string query, IReadOnlyList<ResolvedWindow> windows)
+    {
+        string path;
+        try { path = Applications.ResolveExecutable(query); }
+        catch (NativeFailure error) when (error.Code is "APP_NOT_FOUND" or "INVALID_ARGUMENT") { return null; }
+        return new(path, Path.GetFileName(path), path,
+            windows.Any(window => string.Equals(window.AppId, path, StringComparison.Ordinal)));
     }
 
     internal static async Task<AppState> Select(string selector, RequestContext context)
