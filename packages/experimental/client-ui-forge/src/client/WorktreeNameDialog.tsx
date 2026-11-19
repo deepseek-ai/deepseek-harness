@@ -18,7 +18,7 @@ export type WorktreeRequestResult = 'accepted' | 'invalid-name' | 'branch-exists
 export interface WorktreePrefixChoice {
   /** @returns whether the field of a request without a name starts with the prefix; true until the user unchecks it. */
   readonly get: () => boolean
-  /** @param prefixed - the choice the user made with the dialog's prefix checkbox. */
+  /** @param prefixed - whether the user's checkbox click or requested name keeps the prefix. */
   readonly set: (prefixed: boolean) => void
 }
 
@@ -30,7 +30,7 @@ export interface WorktreeNameDialogProps extends PropsLocale<typeof NS> {
   readonly initial: string | null
   /** Prefix of generated names; a field that holds only the prefix names no branch yet. */
   readonly prefix: string
-  /** Whether a field without a chosen name starts with the prefix; the prefix checkbox records each change. */
+  /** Whether a field without a chosen name starts with the prefix; the dialog records each checkbox click and each requested name. */
   readonly prefixChoice: WorktreePrefixChoice
   /** Base of the request, or null for HEAD. */
   readonly from: string | null
@@ -48,8 +48,8 @@ export interface WorktreeNameDialogProps extends PropsLocale<typeof NS> {
 /**
  * Render the dialog: one branch name field checked against Git's branch-name rules while it is typed, and checked by
  * the Host when it is confirmed, and, for a non-empty prefix, a checkbox that is checked while the field starts with
- * the prefix and adds or removes it. A refused name keeps the dialog open with the reason under the field; an
- * accepted request closes it.
+ * the prefix and adds or removes it. Each click and each requested name records whether the name starts with the
+ * prefix. A refused name keeps the dialog open with the reason under the field; an accepted request closes it.
  * @param props - mode, chosen name, prefix, the remembered prefix choice, base, the request, and copy.
  * @returns the dialog.
  */
@@ -69,6 +69,7 @@ export function WorktreeNameDialog({
   const error = problem !== null ? t(`branchName.${problem}`) : refusal?.name === value ? refusal.text : null
   const retry = mode === 'retry'
   const send = useCallback((name: string | null): void => {
+    if (name !== null && prefix !== '') prefixChoice.set(name.startsWith(prefix))
     setBusy(true)
     void submit(name).then((result) => {
       setBusy(false)
@@ -76,7 +77,7 @@ export function WorktreeNameDialog({
       else if (name !== null && result === 'branch-exists') setRefusal({ name, text: t('branchName.exists', { name }) })
       else if (name !== null && result === 'invalid-name') setRefusal({ name, text: t('branchName.invalid') })
     })
-  }, [close, submit, t])
+  }, [close, prefix, prefixChoice, submit, t])
   const confirmable = !busy && error === null && !blank
   const base = from === null ? null : branchLabel(from)
   const hint = blank && prefixed ? t('nameDialog.prefixOnly') : base === null ? t('nameDialog.hintHead') : t('nameDialog.hint', { branch: base })

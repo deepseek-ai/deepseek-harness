@@ -107,6 +107,27 @@ describe('WorktreeNameDialog prefix', () => {
     expect(d.submit).toHaveBeenCalledWith('dsh-fix')
   })
 
+  it('records the requested name, so a prefix deleted by typing is remembered too', async () => {
+    const d = mount()
+    d.type('fix-login')
+    expect(d.prefixChoice.set).not.toHaveBeenCalled()
+    await act(async () => { fireEvent.keyDown(d.field(), { key: 'Enter' }) })
+    expect(d.submit).toHaveBeenCalledWith('fix-login')
+    expect(d.prefixChoice.set).toHaveBeenCalledExactlyOnceWith(false)
+  })
+
+  it('records nothing for a return to generated names or an empty prefix', async () => {
+    const d = mount({ initial: 'fix', named: true })
+    await act(async () => { fireEvent.click(within(d.dialog()).getByRole('button', { name: en['nameDialog.auto'] })) })
+    expect(d.submit).toHaveBeenCalledWith(null)
+    expect(d.prefixChoice.set).not.toHaveBeenCalled()
+    cleanup()
+    const e = mount({ prefix: '' })
+    e.type('fix')
+    await act(async () => { fireEvent.click(e.confirm()) })
+    expect(e.prefixChoice.set).not.toHaveBeenCalled()
+  })
+
   it('reflects a chosen name without the prefix, whatever the browser chose', () => {
     const d = mount({ initial: 'fix', named: true })
     expect([d.field().value, d.prefix().checked]).toEqual(['fix', false])
