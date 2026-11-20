@@ -347,6 +347,33 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
       ? [{ id: 'delete', label: ctx.locale.bind(NS)('delete.workspace'), icon: { key: 'workspace.delete' }, danger: true, separatorBefore: true,
         run: () => { requestWorkspaceAction(workspaceId, displayTitle, 'delete') } }] : [],
   }), 'workspace: delete menu action')
+  // Archives every unarchived Session of the Workspace regardless of the current
+  // list filter; a Host refusal for running work archives none of them.
+  const archiveWorkspaceSessions = (workspaceId: WorkspaceId): void => {
+    uiWorkspace.archiveWorkspaceSessions(workspaceId).then((archived) => {
+      notify({ kind: 'workspaceSessionsArchived', count: archived.length })
+    }).catch((reason: unknown) => {
+      const active = activeWorkspaceSessionsRefusal(reason)
+      if (active !== undefined) {
+        notify({ kind: 'workspaceSessionsActive', count: active })
+        return
+      }
+      console.warn('workspace sessions archive rejected:', reason)
+      notify({ kind: 'workspaceSessionsArchiveFailed' })
+    })
+  }
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'workspace.archiveSessions', target: 'workspace', order: 250,
+    resolve: ({ workspaceId }) => {
+      if (!ctx.remoteAccess.source('workspace', workspaceId, 'workspace/archiveWorkspaceSessions').getSnapshot()) return []
+      const snapshot = workspaces.list.getSnapshot()
+      const archived = new Set(snapshot.archivedSessionIds)
+      const members = snapshot.items.find(row => row.workspaceId === workspaceId)?.sessionIds ?? []
+      return [{ id: 'archiveSessions', label: ctx.locale.bind(NS)('menu.archiveWorkspaceSessions'),
+        icon: { key: 'workspace.archive' }, disabled: members.every(id => archived.has(id)),
+        run: () => { archiveWorkspaceSessions(workspaceId) } }]
+    },
+  }), 'workspace: archive sessions menu action')
   const browserInjected = (): WorkspaceBrowserInjected => ({
     settleWorkspaceAction: () => { workspaceActionRequest.set(null) },
     // Explicit group actions keep their target; unscoped New Session inherits
@@ -450,4 +477,15 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
   if (!(reason instanceof Error) || reason.name !== 'WorkspaceArchiveError') return undefined
   const { rpcError } = reason as WorkspaceArchiveError
   return rpcError.code === 'workspace/session-active' ? rpcError.details.activity : undefined
+}
+
+/**
+ * How many Sessions a Host `workspace/sessions-active` refusal reported running,
+ * or nothing for any other failure. The class identity check goes by name, as
+ * in {@link activeSessionRefusal}.
+ */
+function activeWorkspaceSessionsRefusal(reason: unknown): number | undefined {
+  if (!(reason instanceof Error) || reason.name !== 'WorkspaceArchiveError') return undefined
+  const { rpcError } = reason as WorkspaceArchiveError
+  return rpcError.code === 'workspace/sessions-active' ? rpcError.details.sessions.length : undefined
 }

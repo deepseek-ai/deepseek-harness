@@ -90,14 +90,42 @@ export function registerToasts(
     for (const key of ['archived', 'stoppedAndArchived'] as const) {
       yield ctx.slots.register({
         name: 'workspace.toast', key, locale: 'workspace', store: viewStore,
-        inject: (): ArchiveToastInjected => ({
+        inject: (): ArchiveToastInjected<'archived' | 'stoppedAndArchived'> => ({
           display: (notice, t, dismiss) => ({
             text: notice.message ?? t(`toast.${notice.kind}`), tone: notice.tone ?? 'success', holdMs: 6000,
             actions: [{ label: t('toast.archivedUndo'), onClick: () => { dismiss(); actions.undoArchive(notice.sessionId) } }],
           }),
           filterAction: archiveFilterAction,
         }),
-      }, ArchiveToastEntry)
+      }, ArchiveToastEntry<PropsRuntime<'workspace.toast', 'archived' | 'stoppedAndArchived'>>)
     }
+    // Each archived Session is restored individually, so this notice offers no undo.
+    yield ctx.slots.register({
+      name: 'workspace.toast', key: 'workspaceSessionsArchived', locale: 'workspace', store: viewStore,
+      inject: (): ArchiveToastInjected<'workspaceSessionsArchived'> => ({
+        display: (notice, t) => ({
+          text: t(notice.count === 1 ? 'toast.workspaceSessionsArchived.one' : 'toast.workspaceSessionsArchived.other',
+            { n: notice.count }),
+          tone: 'success', holdMs: 6000,
+        }),
+        filterAction: (t, dismiss) => ({ ...archiveFilterAction(t, dismiss), prefix: t('toast.workspaceSessionsArchivedFilter') }),
+      }),
+    }, ArchiveToastEntry<PropsRuntime<'workspace.toast', 'workspaceSessionsArchived'>>)
+    yield ctx.slots.register({
+      name: 'workspace.toast', key: 'workspaceSessionsActive', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'workspaceSessionsActive'> => ({
+        display: (notice, t) => ({
+          text: t(notice.count === 1 ? 'toast.workspaceSessionsActive.one' : 'toast.workspaceSessionsActive.other',
+            { n: notice.count }),
+          tone: 'warning', holdMs: 6000,
+        }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'workspaceSessionsActive'>>)
+    yield ctx.slots.register({
+      name: 'workspace.toast', key: 'workspaceSessionsArchiveFailed', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'workspaceSessionsArchiveFailed'> => ({
+        display: (_notice, t) => ({ text: t('toast.workspaceSessionsArchiveFailed'), tone: 'warning' }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'workspaceSessionsArchiveFailed'>>)
   })
 }

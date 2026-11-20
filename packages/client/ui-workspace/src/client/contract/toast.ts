@@ -30,13 +30,17 @@ export type ToastEntryProps<P extends PropsRuntime<'workspace.toast'>> =
     display: (notice: P, t: PropsLocale<'workspace'>['t'], dismiss: () => void) => ToastDisplay
   }>
 /** Archive adapters additionally read the existing viewing store. */
-export interface ArchiveToastInjected extends ToastDisplayInjected<'archived' | 'stoppedAndArchived'> {
+export interface ArchiveToastInjected<K extends ArchiveToastKind = ArchiveToastKind> extends ToastDisplayInjected<K> {
   filterAction: (t: PropsLocale<'workspace'>['t'], dismiss: () => void) => NonNullable<ToastDisplay['actions']>[number]
 }
+/** Notices that offer the archived-Session filter while archived rows are hidden. */
+export type ArchiveToastKind = 'archived' | 'stoppedAndArchived' | 'workspaceSessionsArchived'
 /** Archive adapter props with its injected action and viewing-state seats. */
-export type ArchiveToastEntryProps =
-  PropsRuntime<'workspace.toast', 'archived' | 'stoppedAndArchived'> & PropsLocale<'workspace'> & PropsRenderFactories
-  & PropsStore<WorkspaceViewStoreHandle> & InjectFace<ArchiveToastInjected>
+export type ArchiveToastEntryProps<P extends PropsRuntime<'workspace.toast', ArchiveToastKind>> =
+  P & PropsLocale<'workspace'> & PropsRenderFactories & PropsStore<WorkspaceViewStoreHandle> & InjectFace<{
+    display: (notice: P, t: PropsLocale<'workspace'>['t'], dismiss: () => void) => ToastDisplay
+    filterAction: ArchiveToastInjected['filterAction']
+  }>
 
 /** Complete props of the shared Workspace Toast Factory. */
 export type WorkspaceToastProps = FactoryComponentPropsOf<'workspace.toast.content'>
