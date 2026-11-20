@@ -27,9 +27,12 @@ internal static class DesktopWindows
     private const int MaximumIdentityBuffer = 1_048_576;
     private static readonly Guid AppUserModelIdFormat = new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
 
-    internal static async Task<object[]> ListApps(RequestContext context)
+    internal static object[] ListApps(RequestContext context)
     {
-        var applications = await Discover(context);
+        context.Check();
+        var observation = Observe(context);
+        ReportWindowOmissions(observation);
+        var applications = Merge([], observation.Windows);
         var result = applications.Select(application => new
         {
             pid = (int?)null, id = application.AppId, identity = (string?)null, name = application.DisplayName, isRunning = application.IsRunning,
@@ -112,13 +115,18 @@ internal static class DesktopWindows
         var observation = Observe(context);
         if (catalog.Omitted > 0)
             Console.Error.WriteLine($"NATIVE_DISCOVERY: omitted {catalog.Omitted} AppsFolder items without an application identity");
+        ReportWindowOmissions(observation);
+        var applications = Merge(catalog.Applications, observation.Windows);
+        context.Check();
+        return applications;
+    }
+
+    private static void ReportWindowOmissions(WindowObservation observation)
+    {
         if (observation.Denied > 0)
             Console.Error.WriteLine($"NATIVE_DISCOVERY: omitted {observation.Denied} windows whose process or window access was denied");
         if (observation.Gone > 0)
             Console.Error.WriteLine($"NATIVE_DISCOVERY: omitted {observation.Gone} disappeared or identity-less windows");
-        var applications = Merge(catalog.Applications, observation.Windows);
-        context.Check();
-        return applications;
     }
 
     private static ShellCatalog ReadAppsFolder(RequestContext context)

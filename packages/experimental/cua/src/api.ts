@@ -61,7 +61,7 @@ export function createCuaApi(dispatch: CuaDispatch): CuaApi {
       return AppsResult.parse(await call('findApps', { query }))
     },
     async getState() {
-      return { apps: await api.listApps(), browsers: [] }
+      return { apps: await api.findApps(null), browsers: [] }
     },
     async getApp(selector) {
       const request = Request.safeParse({ method: 'getApp', params: { selector } })
