@@ -148,6 +148,17 @@ actor AXWorker {
     func validateIdentity(_ handle: String) throws -> ProcessIdentity {
         try runningSelection(handle).identity
     }
+    /// Advisory lookup leaves target validation and error ordering to the requested operation.
+    func activityTarget(_ params: RequestParameters) -> ActivityTarget? {
+        guard !closed, let handle = params.values["appHandle"]?.string,
+              case .running(let identity, _)? = targets[handle] else { return nil }
+        let window = params.values["windowId"]?.string.flatMap(UInt32.init)
+        let scope = snapshots.values.first {
+            $0.scope.appHandle == handle && $0.id == params.values["snapshotId"]?.string
+        }
+        guard let id = window ?? scope?.scope.windowID else { return nil }
+        return ActivityTarget(process: identity, windowID: id)
+    }
     func acquire(_ identity: ProcessIdentity, authorization: JSONValue, pendingHandle: String? = nil) throws -> String {
         // Reuse requires the same process and selected authorization; changed authorization must re-select.
         if let old = targets.first(where: { if case .running(let value, _) = $0.value { return value.pid == identity.pid }; return false }) {
