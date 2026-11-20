@@ -31,13 +31,13 @@ In a native Windows source checkout, activation uses the .NET 10 SDK on PATH to 
 
 ### Application discovery
 
-`cua.listApps()` aggregates applications from eligible visible top-level windows in the current Windows session. Empty `cua.findApps` queries return the union of AppsFolder entries and those window-associated applications.
+`cua.listApps()` aggregates applications from eligible visible top-level windows in the current Windows session. Name searches and empty `cua.findApps` queries return installed applications from the StartApps catalog, enumerated through AppsFolder. Window observations supplement those catalog entries with running state and known executable paths. The catalog may be incomplete; if an application is missing, ask the user for its location.
 
 Each result contains `id`, `displayName`, `identity: null`, and `isRunning`. The ID is an AUMID, or the full executable path when Windows supplies no window or process AUMID. Only identical ID strings merge, using case-sensitive equality. Pass the returned ID unchanged to `cua.getApp`, or supply an existing absolute `.exe` path.
 
 `listApps` results have `isRunning: true`. In `findApps` results, `isRunning` indicates an associated window; a catalog application without a window reports `false`. Inaccessible windows or processes are omitted. Failure to read the application catalog fails `findApps`. `cua.getState().apps` comes from `listApps()`.
 
-`cua.findApps(query)` uses case-insensitive literal substring matching on display names, IDs, and known executable paths, or checks an absolute `.exe` path directly. `""` and `null` return all discovered applications. Nonempty queries must contain a non-whitespace character and use `maxAppMatches` (default 20); excessive matches return `AMBIGUOUS_APP`. Response-size and time limits apply to all queries.
+`cua.findApps(query)` uses case-insensitive literal substring matching on display names, IDs, and known executable paths, or checks an absolute `.exe` path directly. `""` and `null` return all catalog applications. Nonempty queries must contain a non-whitespace character and use `maxAppMatches` (default 20); excessive matches return `AMBIGUOUS_APP`. Response-size and time limits apply to all queries.
 
 ### Application and window selection
 

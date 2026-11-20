@@ -32,8 +32,10 @@ it.skipIf(!helperPath)('admits Windows desktop requests through managed WSL or n
   const apps = NativeAppsResult.parse(rows.map(({ pid: _pid, ...app }) => app))
   expect(apps.length).toBeGreaterThan(0)
   for (const app of apps) expect(app.identity).toBeNull()
-  const matches = AppsResult.parse(await client.request('findApps', { query: apps[0]!.name, maxAppMatches: 1000 }, new AbortController().signal))
-  expect(matches.some(app => app.id === apps[0]!.id)).toBe(true)
+  const installed = AppsResult.parse(await client.request('findApps', { query: null, maxAppMatches: 1 }, new AbortController().signal))
+  expect(installed.length).toBeGreaterThan(0)
+  const matches = AppsResult.parse(await client.request('findApps', { query: installed[0]!.id, maxAppMatches: 1000 }, new AbortController().signal))
+  expect(matches.some(app => app.id === installed[0]!.id)).toBe(true)
   for (const app of matches) {
     expect(app.identity).toBeNull()
     expect(app).not.toHaveProperty('pid')

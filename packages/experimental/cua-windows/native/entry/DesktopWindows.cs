@@ -32,7 +32,7 @@ internal static class DesktopWindows
         context.Check();
         var observation = Observe(context);
         ReportWindowOmissions(observation);
-        var applications = Merge([], observation.Windows);
+        var applications = Merge([], observation.Windows, includeWindowOnly: true);
         var result = applications.Select(application => new
         {
             pid = (int?)null, id = application.AppId, identity = (string?)null, name = application.DisplayName, isRunning = application.IsRunning,
@@ -47,13 +47,13 @@ internal static class DesktopWindows
         if (!string.IsNullOrEmpty(query) && string.IsNullOrWhiteSpace(query))
             throw new NativeFailure("INVALID_ARGUMENT", "Application query must contain non-whitespace characters");
         CatalogApplication[] matches;
-        if (string.IsNullOrEmpty(query)) matches = await Discover(context);
+        if (string.IsNullOrEmpty(query)) matches = await Discover(context, includeWindowOnly: false);
         else if (Path.IsPathFullyQualified(query))
         {
             var application = FindExecutable(query, Observe(context).Windows);
             matches = application is null ? [] : [application];
         }
-        else matches = FindMatches(await Discover(context), query, maxAppMatches, context.Cancellation);
+        else matches = FindMatches(await Discover(context, includeWindowOnly: false), query, maxAppMatches, context.Cancellation);
         context.Check();
         return matches.Select(application => new
         {
@@ -101,7 +101,7 @@ internal static class DesktopWindows
             return new AppState(Guid.NewGuid().ToString("N"), path, Path.GetFileName(path),
                 ApplicationAuthorization.Create(path, path, path), windows.Any(window => string.Equals(window.AppId, path, StringComparison.Ordinal)));
         }
-        var applications = await Discover(context);
+        var applications = await Discover(context, includeWindowOnly: true);
         var application = SelectApplication(applications, selector);
         context.Check();
         return new AppState(Guid.NewGuid().ToString("N"), application.AppId, application.DisplayName,
@@ -109,14 +109,14 @@ internal static class DesktopWindows
             application.IsRunning);
     }
 
-    private static async Task<CatalogApplication[]> Discover(RequestContext context)
+    private static async Task<CatalogApplication[]> Discover(RequestContext context, bool includeWindowOnly)
     {
         var catalog = await context.Sta.Invoke(_ => ReadAppsFolder(context), context.Cancellation);
         var observation = Observe(context);
         if (catalog.Omitted > 0)
             Console.Error.WriteLine($"NATIVE_DISCOVERY: omitted {catalog.Omitted} AppsFolder items without an application identity");
         ReportWindowOmissions(observation);
-        var applications = Merge(catalog.Applications, observation.Windows);
+        var applications = Merge(catalog.Applications, observation.Windows, includeWindowOnly);
         context.Check();
         return applications;
     }
@@ -177,7 +177,7 @@ internal static class DesktopWindows
         throw new NativeFailure("APP_NOT_FOUND", "Use an exact application id from listApps or an existing absolute .exe file path");
     }
 
-    private static CatalogApplication[] Merge(ShellApplication[] shellApplications, ResolvedWindow[] windows)
+    private static CatalogApplication[] Merge(ShellApplication[] shellApplications, ResolvedWindow[] windows, bool includeWindowOnly)
     {
         var applications = new Dictionary<string, Builder>(StringComparer.Ordinal);
         foreach (var shell in shellApplications)
@@ -193,6 +193,7 @@ internal static class DesktopWindows
             if (string.IsNullOrEmpty(window.AppId) || string.IsNullOrEmpty(window.ProcessName)) continue;
             if (!applications.TryGetValue(window.AppId, out var builder))
             {
+                if (!includeWindowOnly) continue;
                 builder = new(window.AppId, window.ProcessName, hasShellName: false, shellNamed: false);
                 applications.Add(window.AppId, builder);
             }
