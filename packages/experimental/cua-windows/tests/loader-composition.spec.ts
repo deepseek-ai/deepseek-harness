@@ -97,6 +97,14 @@ it.skipIf(process.platform !== 'win32')('loads the Windows provider, rejects inv
     expect(all.results[0]!.result.value).toEqual(apps)
     expect(native.request).toHaveBeenLastCalledWith('findApps', { query, maxAppMatches: 20 }, expect.any(AbortSignal), allCallId)
   }
+  const requestsBeforeLaunch = native.request.mock.calls.length
+  const deniedLaunch = await ctx.tools.execute({ agent, signal: new AbortController().signal, calls: [{
+    type: 'tool-call', id: brandString<ToolCallId>('launch-without-consent'), name: 'cua',
+    arguments: JSON.stringify({ method: 'launchApp', params: { appHandle: 'unselected-app' } }),
+  }] })
+  expect(deniedLaunch.results[0]!.result.isError).toBe(true)
+  expect(JSON.stringify(deniedLaunch.results[0]!.result.content)).toContain('APP_ACCESS_REQUIRED')
+  expect(native.request).toHaveBeenCalledTimes(requestsBeforeLaunch)
   await entry.fiber.dispose()
   expect(ctx.tools.get('cua', agent)).toBeUndefined()
 })

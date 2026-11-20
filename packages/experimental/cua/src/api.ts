@@ -245,6 +245,7 @@ function createCuaObjects(call: ReturnType<typeof validatedCall>): {
     })
     return {
       ...base.surface, appHandle,
+      async launch() { return base.action('launchApp', {}) },
       async activate() { return base.action('activate', {}) },
       async getWindows() {
         return WindowsResult.parse(await base.call('listWindows', {}))

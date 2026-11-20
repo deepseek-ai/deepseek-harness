@@ -73,7 +73,7 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 | `listApps` | 运行中的普通应用数组，元素为 `{pid, name, bundleId?, identity, isRunning: true}`。`identity` 是规范化的 `.app` 路径，无法取得应用包路径时为 null。 |
 | `findApps` | 从标准应用目录或绝对应用路径返回安装匹配项 `{id, displayName, identity, isRunning, pid?}`，其中 `identity` 用于区分安装副本。空字符串或 null 列出全部扫描到的安装副本，不受匹配数量限制。发现过程不启动应用。 |
 | `getApp` | 运行中的选择返回 `{appHandle, pid, name, bundleId?, running: true, authorization}`。未运行的选择返回 `{appHandle, name, bundleId?, running: false, authorization}`，其中没有 `pid`，并等待 Host 授权。找到安装包后，按可执行文件路径查找运行进程。若匹配多个进程，返回 `AMBIGUOUS_APP`，可从 `listApps` 选择 PID。 |
-| `launchApp` | Host 授权后，打开指定安装副本，等待启动完成并将句柄绑定到已核实的进程，全程不请求激活。若授权或启动期间出现多个匹配实例，待启动句柄失效，返回 `AMBIGUOUS_APP`。 |
+| `launchApp` | Host 授权后，打开待启动的安装副本并将句柄绑定到已核实的进程，全程不请求激活；有歧义的待启动选择以 `AMBIGUOUS_APP` 失效。对已选定的运行应用，请求新实例并返回 `{dispatched: true}`，原句柄继续绑定原先选定的进程。 |
 | `listWindows` | WindowServer 返回所属窗口的 `{windowId, appName, title, bounds, isOnScreen, onCurrentSpace, cacheOnly?}`，Space 归属可能为 null。只有离屏、面积为零或已确定位于其他 Space 的辅助窗口带有 `cacheOnly: true`。Host 用这些记录更新尺寸，枚举时省略它们。窗口级观察仍可返回显式选中的目标，工具结果不含这个私有字段。 |
 | `getState` | `{appHandle, windowId, focusedWindowId, snapshotId, tree, elements, windows, truncated, hasUnreadableElements?}`。应用级观察的 `windowId` 为 null。元素包含不透明字符串 `elementId`、role、title、value、description、identifier、bounds、actions 和 enabled 状态。元素边界为 null 或屏幕 point 单位的 [x, y, width, height]，窗口输入使用局部 point。这些结构化元素诊断供原生检查保留，模型工具投影会移除它们。不可用的可选描述属性为 null，无法取得的动作列表为空；权限、通信和无法确定观察范围的错误仍会拒绝观察。 |
 | `listActions` | 一个元素由 provider 定义的动作名数组；元素可以不声明任何动作。 |

@@ -419,9 +419,11 @@ it.each([true, false])('classifies native cancellation by whether the caller can
     : { name: 'NativeError', code: 'NATIVE_CANCELLED' })
 })
 
-it('rejects a model attempt to call the private launch operation', async () => {
+it('rejects launchApp without a selected application', async () => {
   const f = await setup()
-  expect((await f.execute('launchApp', { appHandle: 'unapproved' })).isError).toBe(true)
+  const result = await f.execute('launchApp', { appHandle: 'unapproved' })
+  expect(result.isError).toBe(true)
+  expect(result.error?.info).toEqual({ name: 'NativeError', code: 'APP_ACCESS_REQUIRED' })
   expect(native.request).not.toHaveBeenCalled()
 })
 
@@ -441,7 +443,7 @@ it('merges startup capabilities into runtime native fields', async () => {
   expect(result.isError).toBe(false)
   expect(result.value).toEqual({ ...runtime, platform: 'macos', systemPointer: true, appLevelAccessibility: true, keyboard: ['app'], browser: false,
     coordinateSpace: 'screenshot-pixels', methods: [
-      'activate', 'click', 'drag', 'findApps', 'getApp', 'getCapabilities', 'getState', 'invoke',
+      'activate', 'click', 'drag', 'findApps', 'getApp', 'getCapabilities', 'getState', 'invoke', 'launchApp',
       'listActions', 'listApps', 'listWindows', 'mouseMove', 'paste', 'performAction', 'pressKey', 'screenshot', 'scroll',
       'selectText', 'sendKeyEvent', 'setValue', 'show', 'toggleMouse', 'typeText',
     ] })

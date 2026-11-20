@@ -62,6 +62,7 @@ function requestSchema<H extends z.ZodType, D extends z.ZodType, T extends z.Zod
     operation('getCapabilities', {}), operation('listApps', {}),
     operation('findApps', { query: z.string().nullable() }),
     operation('getApp', { selector: z.string().min(1) }),
+    operation('launchApp', app),
     operation('activate', app),
     operation('show', { ...app, windowId: windowId.optional() }),
     operation('listWindows', app),
@@ -117,9 +118,9 @@ export const NativeResourceParameters = {
   }).strict(),
   findApps: z.object({ maxAppMatches: z.number().int().min(1).max(1000) }).strict(),
 }
-/** Host-only launch continuation and user-facing system permission controls; absent from model arguments. */
+/** Native permission and application-icon operations; absent from model arguments. */
 export const NativeOnlyOperations = [
-  operation('launchApp', app), operation('permissionStatus', {}),
+  operation('permissionStatus', {}),
   operation('applicationIcons', { paths: z.array(z.string().min(1)) }),
   operation('requestPermission', { permission: z.enum(['accessibility', 'screenRecording']) }),
   operation('openPermissionSettings', { permission: z.enum(['accessibility', 'screenRecording']) }),

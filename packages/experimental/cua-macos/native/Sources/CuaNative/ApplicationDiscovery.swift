@@ -70,7 +70,7 @@ struct InstalledApplication: Sendable, Equatable {
         return apps.values.sorted { $0.path < $1.path }
     }
 
-    static func launch(_ app: InstalledApplication, cancellation: CancellationLatch) async throws -> Int32 {
+    static func launch(_ app: InstalledApplication, newInstance: Bool, cancellation: CancellationLatch) async throws -> Int32 {
         try cancellation.check()
         try NativePlatform.requireUnlocked(NativePlatform.sessionLocked())
         let configuration = NSWorkspace.OpenConfiguration()
@@ -78,6 +78,7 @@ struct InstalledApplication: Sendable, Equatable {
         configuration.addsToRecentItems = false
         // Reuse is limited to this installation, even if another copy has the same bundle identifier.
         configuration.allowsRunningApplicationSubstitution = false
+        configuration.createsNewApplicationInstance = newInstance
         let running = try await NSWorkspace.shared.openApplication(
             at: URL(fileURLWithPath: app.path), configuration: configuration)
         while !running.isFinishedLaunching {
@@ -93,5 +94,18 @@ struct InstalledApplication: Sendable, Equatable {
             throw NativeFailure(code: "APP_UNAVAILABLE", message: "Application exited during launch")
         }
         return pid
+    }
+
+    /// Resolve the installation behind a running process, rejecting bundle metadata changed since it started.
+    nonisolated static func installedApplication(for process: ApplicationInfo) throws -> InstalledApplication {
+        guard let path = process.path, let executable = process.executablePath,
+              let installed = InstalledApplication.read(URL(fileURLWithPath: path)) else {
+            throw NativeFailure(code: "APP_UNAVAILABLE", message: "Application bundle is unavailable; select the application again")
+        }
+        guard installed.executablePath == URL(fileURLWithPath: executable).resolvingSymlinksInPath().path,
+              process.bundleID == nil || installed.bundleID == process.bundleID else {
+            throw NativeFailure(code: "STALE_APP", message: "Application metadata changed after selection; select the application again")
+        }
+        return installed
     }
 }

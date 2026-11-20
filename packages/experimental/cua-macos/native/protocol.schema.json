@@ -128,6 +128,37 @@
         },
         "method": {
           "type": "string",
+          "const": "launchApp"
+        },
+        "params": {
+          "type": "object",
+          "properties": {
+            "appHandle": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "appHandle"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string",
           "const": "activate"
         },
         "params": {
@@ -1305,37 +1336,6 @@
           "required": [
             "appHandle",
             "windowId"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "required": [
-        "id",
-        "method",
-        "params"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "method": {
-          "type": "string",
-          "const": "launchApp"
-        },
-        "params": {
-          "type": "object",
-          "properties": {
-            "appHandle": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "appHandle"
           ],
           "additionalProperties": false
         }

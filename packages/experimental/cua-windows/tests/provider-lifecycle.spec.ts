@@ -51,6 +51,7 @@ it('uses an absolute fixture without compiling and disposes the Host runtime', a
   expect(backend.capabilities.methods).toContain('sendKeyEvent')
   expect(backend.capabilities.methods).toContain('toggleMouse')
   expect(backend.capabilities.methods).toContain('findApps')
+  expect(backend.capabilities.methods).toContain('launchApp')
   expect(backend.sendKeyEvent).toBeUndefined()
   const channel = { marker: 'native stream' }
   native.connect.mockReturnValue(channel)

@@ -109,13 +109,13 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                     while (true)
                     {
                         windows = Windows.Refresh(app, context);
-                        if (!before.SetEquals(windows.Select(window => window.Handle))) break;
+                        if (before.Count > 0 || !before.SetEquals(windows.Select(window => window.Handle))) break;
                         var remaining = config.LaunchWaitMs - elapsed.ElapsedMilliseconds;
                         if (remaining <= 0) break;
                         await Task.Delay((int)Math.Min(config.PollIntervalMs, remaining), cancellation);
                     }
                     context.Check();
-                    return new { appHandle = app.Handle, name = app.Name, running = windows.Length != 0 };
+                    return new { appHandle = app.Handle, name = app.Name, running = windows.Length != 0, dispatched = true };
                 }
                 case "listWindows":
                     return Windows.DescribeAll(app, Windows.Refresh(app, context), context).Values;

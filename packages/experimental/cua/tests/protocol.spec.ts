@@ -36,6 +36,16 @@ it.each(['', null, 'Editor', ' \t\n'])('admits explicit application discovery qu
   expect(Request.parse(request)).toEqual(request)
 })
 
+it('admits launchApp only for an application handle', () => {
+  const request = { method: 'launchApp', params: { appHandle: 'app' } }
+  for (const schema of [Request, SystemPointerRequest]) {
+    expect(schema.parse(request)).toEqual(request)
+    for (const params of [{}, { appHandle: '' }, { appHandle: 'app', windowId: '1' }, { selector: 'Editor' }])
+      expect(schema.safeParse({ method: 'launchApp', params }).success).toBe(false)
+    expect(schema.safeParse({ method: 'launch', params: { appHandle: 'app' } }).success).toBe(false)
+  }
+})
+
 const rejectedRequests: Array<{ reason: string; request: JsonValue }> = [
   { reason: 'missing application query', request: { method: 'findApps', params: {} } },
   { reason: 'numeric application query', request: { method: 'findApps', params: { query: 7 } } },

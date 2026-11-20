@@ -238,7 +238,10 @@ import Darwin
                 }
                 result = AXWorker.actionResult
             case .launch(let plan):
-                let pid = try await ApplicationDiscovery.launch(plan.application, cancellation: cancellation)
+                if plan.source != nil {
+                    try ApplicationAuthorization.requireLaunchSelection(plan.authorization, application: plan.application)
+                }
+                let pid = try await ApplicationDiscovery.launch(plan.application, newInstance: plan.source != nil, cancellation: cancellation)
                 result = try await worker.finishLaunch(plan, pid: pid, catalog: ApplicationCatalog.snapshot())
             }
         }

@@ -113,6 +113,24 @@ describe('application discovery', () => {
     expect(await app.getWindows()).toEqual([windowInfo('23')])
   })
 
+  it.each(['macos', 'windows'])('requests a new %s instance without changing the selected app or reading a tree', async (platform) => {
+    const f = fixture()
+    f.setCapabilities({ ...capabilities, platform, appLevelAccessibility: platform === 'macos',
+      keyboard: platform === 'macos' ? ['app'] : ['window'], methods: ['getCapabilities', 'getApp', 'launchApp'] })
+    const app = await f.api.getApp('Editor')
+    const window = await app.getWindow('23')
+    f.dispatch.mockClear()
+    expect(await app.launch()).toEqual(delivered)
+    expect(f.dispatch).toHaveBeenCalledExactlyOnceWith({ method: 'launchApp', params: { appHandle: 'app-17' } })
+    expect(app.appHandle).toBe('app-17')
+    expect(window).not.toHaveProperty('launch')
+    expectTypeOf<CuaWindow>().not.toHaveProperty('launch')
+    f.dispatch.mockClear()
+    f.dispatch.mockRejectedValueOnce(new NativeError('LAUNCH_FAILED', 'Launch request failed'))
+    await expect(app.launch()).rejects.toMatchObject({ code: 'LAUNCH_FAILED' })
+    expect(f.dispatch).toHaveBeenCalledOnce()
+  })
+
   it('searches installed applications without turning ordinary discovery into an installed-app inventory', async () => {
     const f = fixture()
     const matches = [

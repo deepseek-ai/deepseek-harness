@@ -225,6 +225,11 @@ export interface CuaWindow extends CuaSurface {
 export interface CuaApp extends CuaSurface {
   readonly appHandle: CuaAppHandle
   /**
+   * Request launch of a new instance of this application; the current App object keeps its selected target.
+   * @returns Dispatch evidence; discover applications and windows again to locate the resulting instance.
+   */
+  launch(): Promise<CuaActionResult>
+  /**
    * Activate this application explicitly, potentially changing the user's focused app and Space.
    * @returns Dispatch evidence; read fresh state before further interaction.
    */
