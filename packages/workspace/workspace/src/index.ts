@@ -471,7 +471,7 @@ export class WorkspaceRegistry extends Service {
         archivedSessionIds: [...state.archivedSessionIds, ...candidates],
         pinnedSessionIds: state.pinnedSessionIds.filter(id => !added.has(id)),
       })
-      for (const sessionId of candidates) await this.admitArchiveFollowUp(sessionId)
+      await Promise.all(candidates.map(sessionId => this.admitArchiveFollowUp(sessionId)))
       return candidates
     })
   }

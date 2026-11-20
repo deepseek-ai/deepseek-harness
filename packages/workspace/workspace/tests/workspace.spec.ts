@@ -1245,7 +1245,7 @@ describe('archiving one Workspace\'s sessions', () => {
     expect(storedState(result.pool).archivedSessionIds).toEqual(['done', ...archived!])
     expect(result.registry.pinnedSessionIds).toEqual(['elsewhere'])
     expect(result.changes.filter(change => change.table === '').length).toBe(writesBefore + 1)
-    expect(archivedFollowUps).toEqual(archived)
+    expect([...archivedFollowUps].sort()).toEqual([...archived!].sort())
     expect(result.registry.get(workspace.id)?.sessionIds).toEqual(workspace.sessionIds)
 
     // Nothing remains to archive: no write, an empty result.
