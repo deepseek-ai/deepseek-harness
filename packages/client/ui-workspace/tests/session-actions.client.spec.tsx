@@ -432,7 +432,7 @@ describe('RowActionToast', () => {
     const dismissToast = vi.fn()
     const showArchived = vi.fn()
     const filter = { label: 'Show archived', onClick: showArchived }
-    const renderFactorySlot = vi.fn<ArchiveToastEntryProps<PropsRuntime<'workspace.toast', 'archived'>>['renderFactorySlot']>(() => null)
+    const renderFactorySlot = vi.fn<ArchiveToastEntryProps['renderFactorySlot']>(() => null)
     render(<ArchiveToastEntry {...standard} kind="archived" sessionId={ROW.sessionId} seq={1}
       t={t} useStore={bindSnapshotSelector(instance.store)} actions={instance.actions}
       dismissToast={dismissToast} renderFactorySlot={renderFactorySlot}
@@ -647,6 +647,19 @@ describe('RowActionToast', () => {
     fireEvent.click(screen.getByRole('button', { name: '筛选已归档会话' }))
     expect(dismissToast).toHaveBeenCalledOnce()
     expect(showArchived).toHaveBeenCalledOnce()
+  })
+
+  it('treats a view without a persisted filter as hidden for the Workspace archive notice', async () => {
+    const { notify } = await toastSurface({})
+    notify({ kind: 'workspaceSessionsArchived', count: 2 })
+    expect(screen.getByRole('alert').textContent).toBe('已归档 2 个会话，可筛选已归档会话')
+  })
+
+  it.each(['show', 'only'] as const)('omits the Workspace archive filter action while the %s filter shows archived rows', async (archivedFilter) => {
+    const { notify } = await toastSurface({ archivedFilter })
+    notify({ kind: 'workspaceSessionsArchived', count: 2 })
+    expect(screen.getByRole('alert').textContent).toBe('已归档 2 个会话')
+    expect(screen.queryByRole('button')).toBeNull()
   })
 
   it.each([
