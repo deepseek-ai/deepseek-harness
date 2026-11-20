@@ -134,7 +134,7 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                     while (true)
                     {
                         windows = Windows.Refresh(app, context);
-                        if (before.Count > 0 || !before.SetEquals(windows.Select(window => window.Handle))) break;
+                        if (!before.SetEquals(windows.Select(window => window.Handle))) break;
                         var remaining = config.LaunchWaitMs - elapsed.ElapsedMilliseconds;
                         if (remaining <= 0) break;
                         await Task.Delay((int)Math.Min(config.PollIntervalMs, remaining), cancellation);
