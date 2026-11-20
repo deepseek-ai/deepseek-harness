@@ -35,7 +35,7 @@ internal static class DesktopWindows
         var applications = Merge([], observation.Windows, includeWindowOnly: true);
         var result = applications.Select(application => new
         {
-            pid = (int?)null, id = application.AppId, identity = (string?)null, name = application.DisplayName, isRunning = application.IsRunning,
+            id = application.AppId, identity = (string?)null, name = application.DisplayName, isRunning = application.IsRunning,
         }).ToArray();
         context.Check();
         return result;

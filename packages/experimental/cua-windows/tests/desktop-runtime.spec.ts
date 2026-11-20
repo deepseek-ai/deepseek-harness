@@ -4,7 +4,6 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import { NativeClient } from '@deepseek-ai/dsh-cua/native-client'
 import { AppsResult, NativeAppsResult } from '@deepseek-ai/dsh-cua/protocol'
 import { expect, it, onTestFinished } from 'vitest'
-import { z } from 'zod'
 import { Config } from '../src/index.ts'
 import { WindowsNativeRuntime } from '../src/native-runtime.ts'
 
@@ -27,11 +26,12 @@ it.skipIf(!helperPath)('admits Windows desktop requests through managed WSL or n
   const capabilities = await client.request('getCapabilities', {}, new AbortController().signal)
   expect(capabilities).toHaveProperty('permissions.accessibility', expect.any(Boolean))
   expect(capabilities).toHaveProperty('permissions.screenRecording', expect.any(Boolean))
-  const rows = z.array(z.looseObject({ pid: z.null() }))
-    .parse(await client.request('listApps', {}, new AbortController().signal))
-  const apps = NativeAppsResult.parse(rows.map(({ pid: _pid, ...app }) => app))
+  const apps = NativeAppsResult.parse(await client.request('listApps', {}, new AbortController().signal))
   expect(apps.length).toBeGreaterThan(0)
-  for (const app of apps) expect(app.identity).toBeNull()
+  for (const app of apps) {
+    expect(app.identity).toBeNull()
+    expect(app).not.toHaveProperty('pid')
+  }
   const installed = AppsResult.parse(await client.request('findApps', { query: null, maxAppMatches: 1 }, new AbortController().signal))
   expect(installed.length).toBeGreaterThan(0)
   const matches = AppsResult.parse(await client.request('findApps', { query: installed[0]!.id, maxAppMatches: 1000 }, new AbortController().signal))
