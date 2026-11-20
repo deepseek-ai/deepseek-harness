@@ -212,7 +212,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   const requestSchema = systemPointer ? SystemPointerRequest : Request
   const formatGuidance = (text: string): string => {
     const instructions = systemPointer ? withSystemPointerGuidance(text) : text
-    return `${instructions}\n\nAX read defaults: maxElements=${config.maxElements}, maxDepth=${config.maxDepth}.\n\nMaximum click holdMs: ${config.maxClickHoldMs} ms.`
+    return `${instructions}\n\nAccessibility tree defaults: maxElements=${config.maxElements}, maxDepth=${config.maxDepth}.\n\nMaximum click holdMs: ${config.maxClickHoldMs} ms.`
   }
   const guidance = formatGuidance(backend.getGuidance('raw'))
   const programGuidance = formatGuidance(backend.getGuidance('standalone'))
@@ -371,7 +371,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
     }
     const tool: ToolDefinition = {
       name: 'cua',
-      description: 'Inspect desktop access, select an application and window, read AX state, capture screenshots or dispatch input. Use appHandle from getApp; verify actions by reading fresh state.',
+      description: 'Inspect desktop access, select an application and window, read accessibility state, capture screenshots or dispatch input. Use appHandle from getApp; verify actions by reading fresh state.',
       parameters: { ...z.record(z.string(), z.json()).parse(z.toJSONSchema(requestSchema)), type: 'object' },
       output: { schema: {}, render: renderResult },
       async execute(args, execution) {
