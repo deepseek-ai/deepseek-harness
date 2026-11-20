@@ -27,7 +27,7 @@ it.skipIf(!helperPath)('admits Windows desktop requests through managed WSL or n
   const capabilities = await client.request('getCapabilities', {}, new AbortController().signal)
   expect(capabilities).toHaveProperty('permissions.accessibility', expect.any(Boolean))
   expect(capabilities).toHaveProperty('permissions.screenRecording', expect.any(Boolean))
-  const rows = z.array(z.object({ pid: z.null() }).passthrough())
+  const rows = z.array(z.looseObject({ pid: z.null() }))
     .parse(await client.request('listApps', {}, new AbortController().signal))
   const apps = NativeAppsResult.parse(rows.map(({ pid: _pid, ...app }) => app))
   expect(apps.length).toBeGreaterThan(0)

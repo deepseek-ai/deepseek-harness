@@ -194,7 +194,9 @@ describe('application discovery', () => {
 
   it.each([42, false, {}])('names the invalid search parameter without exposing schema internals: %j', async (query) => {
     const f = fixture()
-    await expect(f.api.findApps(query as never)).rejects.toMatchObject({ name: 'Error', message: expect.stringContaining('findApps query:') })
+    const result = f.api.findApps(query as never)
+    await expect(result).rejects.toMatchObject({ name: 'Error' })
+    await expect(result).rejects.toThrow('findApps query:')
     expect(f.dispatch).not.toHaveBeenCalled()
   })
 
