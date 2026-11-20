@@ -2,8 +2,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RowToastActions, WorkspaceViewStoreHandle } from '../contract/slots.ts'
-import type { ArchiveToastInjected, ToastDisplayInjected, WorkspaceSessionsArchivedToastInjected } from '../contract/toast.ts'
-import { ArchiveToastEntry, ToastEntry, WorkspaceSessionsArchivedToastEntry, WorkspaceToast } from './Toast.tsx'
+import type { ArchiveToastInjected, ToastDisplayInjected } from '../contract/toast.ts'
+import { ArchiveToastEntry, ToastEntry, WorkspaceToast } from './Toast.tsx'
 
 /** Register notice presentations with their business-owned display fields and actions.
  * @param ctx - Workspace plugin context.
@@ -15,9 +15,32 @@ export function registerToasts(
   viewStore: WorkspaceViewStoreHandle,
   actions: Pick<RowToastActions, 'undoArchive' | 'showArchived' | 'openForkSource'>,
 ): void {
-  const archiveFilterAction: ArchiveToastInjected['filterAction'] = (t, dismiss) => ({
-    prefix: t('toast.archivedOr'), label: t('toast.archivedFilter'),
-    onClick: () => { dismiss(); actions.showArchived() },
+  // One mapping serves every archive notice: a single Session offers undo, while a Workspace
+  // archive reports only its count because each Session is restored individually.
+  const archiveInjected = (): ArchiveToastInjected => ({
+    display: (notice, t, dismiss) => {
+      switch (notice.kind) {
+        case 'archived':
+        case 'stoppedAndArchived':
+          return {
+            text: notice.message ?? t(`toast.${notice.kind}`), tone: notice.tone ?? 'success', holdMs: 6000,
+            actions: [{ label: t('toast.archivedUndo'), onClick: () => { dismiss(); actions.undoArchive(notice.sessionId) } }],
+          }
+        case 'workspaceSessionsArchived':
+          return {
+            text: t(notice.count === 1 ? 'toast.workspaceSessionsArchived.one' : 'toast.workspaceSessionsArchived.other', { n: notice.count }),
+            tone: 'success', holdMs: 6000,
+          }
+        /* v8 ignore next 2 -- closed-union backstop. */
+        default:
+          return assertNever(notice)
+      }
+    },
+    filterAction: (notice, t, dismiss) => ({
+      prefix: t(notice.kind === 'workspaceSessionsArchived' ? 'toast.workspaceSessionsArchivedFilter' : 'toast.archivedOr'),
+      label: t('toast.archivedFilter'),
+      onClick: () => { dismiss(); actions.showArchived() },
+    }),
   })
   ctx.slots.registerFactory({ name: 'workspace.toast.content', scope: 'root' }, WorkspaceToast)
   ctx.slots.inject('workspace.toast', function* () {
@@ -87,33 +110,11 @@ export function registerToasts(
         }),
       }),
     }, ToastEntry<PropsRuntime<'workspace.toast', 'forkRequiresOpen'>>)
-    for (const key of ['archived', 'stoppedAndArchived'] as const) {
+    for (const key of ['archived', 'stoppedAndArchived', 'workspaceSessionsArchived'] as const) {
       yield ctx.slots.register({
-        name: 'workspace.toast', key, locale: 'workspace', store: viewStore,
-        inject: (): ArchiveToastInjected => ({
-          display: (notice, t, dismiss) => ({
-            text: notice.message ?? t(`toast.${notice.kind}`), tone: notice.tone ?? 'success', holdMs: 6000,
-            actions: [{ label: t('toast.archivedUndo'), onClick: () => { dismiss(); actions.undoArchive(notice.sessionId) } }],
-          }),
-          filterAction: archiveFilterAction,
-        }),
+        name: 'workspace.toast', key, locale: 'workspace', store: viewStore, inject: archiveInjected,
       }, ArchiveToastEntry)
     }
-    // Each archived Session is restored individually, so this notice offers no undo.
-    yield ctx.slots.register({
-      name: 'workspace.toast', key: 'workspaceSessionsArchived', locale: 'workspace', store: viewStore,
-      inject: (): WorkspaceSessionsArchivedToastInjected => ({
-        display: (notice, t) => ({
-          text: t(notice.count === 1 ? 'toast.workspaceSessionsArchived.one' : 'toast.workspaceSessionsArchived.other',
-            { n: notice.count }),
-          tone: 'success', holdMs: 6000,
-        }),
-        filterAction: (t, dismiss) => ({
-          prefix: t('toast.workspaceSessionsArchivedFilter'), label: t('toast.archivedFilter'),
-          onClick: () => { dismiss(); actions.showArchived() },
-        }),
-      }),
-    }, WorkspaceSessionsArchivedToastEntry)
     yield ctx.slots.register({
       name: 'workspace.toast', key: 'workspaceSessionsActive', locale: 'workspace',
       inject: (): ToastDisplayInjected<'workspaceSessionsActive'> => ({
@@ -131,4 +132,9 @@ export function registerToasts(
       }),
     }, ToastEntry<PropsRuntime<'workspace.toast', 'workspaceSessionsArchiveFailed'>>)
   })
+}
+
+/* v8 ignore next 3 -- closed-union backstop. */
+function assertNever(value: never): never {
+  throw new Error(`unreachable archive notice: ${JSON.stringify(value)}`)
 }

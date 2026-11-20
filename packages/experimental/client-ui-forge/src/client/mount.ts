@@ -120,6 +120,19 @@ function registerUi(ctx: Context): void {
   const notices = createNoticeSource()
   const lifetime = new AbortController()
   ctx.effect(() => () => { lifetime.abort() })
+  /**
+   * Wait for a scheduled cleanup to finish and report a failure; `retained` restores the plain
+   * single-Session notice only when that notice announced the cleanup.
+   */
+  const followCleanup = (sessionId: SessionId, revision: number, announced: boolean): void => {
+    void ctx.remote.forgePanel.worktreeCleanup(sessionId, revision).then((completed) => {
+      if (lifetime.signal.aborted || !completed.ok || completed.value === null) return
+      if (completed.value.status === 'failed') ctx.emit('workspace/archive-followup-failed', sessionId, t('toast.archiveCleanupFailed'))
+      else if (announced && completed.value.status === 'retained') ctx.emit('workspace/archive-followup-settled', sessionId)
+    }).catch((error: unknown) => {
+      if (!lifetime.signal.aborted) console.warn('archive worktree cleanup result unavailable:', error)
+    })
+  }
   ctx.on('workspace/archive-notice', async (sessionId, next) => {
     const fallback = await next()
     const result = await ctx.remote.forgePanel.worktreeCleanup(sessionId, null)
@@ -127,14 +140,21 @@ function registerUi(ctx: Context): void {
     const { revision, status } = result.value
     if (status === 'failed') return { text: t('toast.archiveCleanupFailed'), tone: 'warning' }
     if (status !== 'scheduled') return fallback
-    void ctx.remote.forgePanel.worktreeCleanup(sessionId, revision).then((completed) => {
-      if (lifetime.signal.aborted || !completed.ok || completed.value === null) return
-      if (completed.value.status === 'failed') ctx.emit('workspace/archive-followup-failed', sessionId, t('toast.archiveCleanupFailed'))
-      else if (completed.value.status === 'retained') ctx.emit('workspace/archive-followup-settled', sessionId)
-    }).catch((error: unknown) => {
-      if (!lifetime.signal.aborted) console.warn('archive worktree cleanup result unavailable:', error)
-    })
+    followCleanup(sessionId, revision, true)
     return { text: t('toast.archiveCleanupScheduled'), tone: 'success' }
+  })
+  // A Workspace archive announces only its count, so cleanup reports just failures, per Session.
+  ctx.on('workspace/sessions-archived', (sessionIds) => {
+    for (const sessionId of sessionIds) {
+      ctx.remote.forgePanel.worktreeCleanup(sessionId, null).then((result) => {
+        if (lifetime.signal.aborted || !result.ok || result.value === null) return
+        const { revision, status } = result.value
+        if (status === 'failed') ctx.emit('workspace/archive-followup-failed', sessionId, t('toast.archiveCleanupFailed'))
+        else if (status === 'scheduled') followCleanup(sessionId, revision, false)
+      }).catch((error: unknown) => {
+        if (!lifetime.signal.aborted) console.warn('archive worktree cleanup state unavailable:', error)
+      })
+    }
   })
   /**
    * Follow a Session's panel only after its own history connection opened: the Host resolves the `follow` argument

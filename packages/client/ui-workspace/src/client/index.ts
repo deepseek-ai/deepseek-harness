@@ -102,6 +102,14 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'workspace/archive-followup-settled'(sessionId: SessionId): void
+    /**
+     * Announce the Sessions one Workspace archive action archived. The action's own notice reports
+     * only the count; listeners own any per-Session follow-up and report failures through
+     * `workspace/archive-followup-failed`.
+     * @param sessionIds - Sessions this action archived, in Workspace order; never empty.
+     * @mode emit
+     */
+    'workspace/sessions-archived'(sessionIds: readonly SessionId[]): void
   }
 }
 
@@ -352,6 +360,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   const archiveAllSessions = (workspaceId: WorkspaceId): void => {
     uiWorkspace.archiveAllSessions(workspaceId).then((archived) => {
       notify({ kind: 'workspaceSessionsArchived', count: archived.length })
+      if (archived.length > 0) ctx.emit('workspace/sessions-archived', archived)
     }).catch((reason: unknown) => {
       // Client plugin bundles do not share error-class identity, so the check goes by name.
       const failure = reason instanceof Error && reason.name === 'WorkspaceArchiveError'

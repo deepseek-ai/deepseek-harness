@@ -653,7 +653,7 @@ describe('ui-workspace apply', () => {
     expect(view.getSnapshot().archivedFilter).toBe('default')
     const archived = b.slots.entries('workspace.toast').find(row => row.options.key === 'archived')!
     const archiveDisplay = faceOf(archived) as ArchiveToastInjected
-    archiveDisplay.filterAction(b.locale.bind('workspace'), toast.dismissToast).onClick()
+    archiveDisplay.filterAction({ kind: 'archived', sessionId: sid('one'), seq: 1 }, b.locale.bind('workspace'), toast.dismissToast).onClick()
     expect(view.getSnapshot().archivedFilter).toBe('show')
 
     archiveDisplay.display({ kind: 'archived', sessionId: sid('one'), seq: 1 }, b.locale.bind('workspace'), toast.dismissToast).actions![0]!.onClick()
@@ -1099,9 +1099,17 @@ it('archives a Workspace\'s Sessions from its menu and reports the outcome', asy
   expect((await itemOf('beta')).item).toMatchObject({ label: '归档所有会话', disabled: true })
   const alpha = await itemOf('alpha')
   expect(alpha.item).toMatchObject({ disabled: false })
+  const announced = vi.fn()
+  b.ctx.on('workspace/sessions-archived', announced)
   alpha.menu.select('workspace.archiveAllSessions/archiveAllSessions')
   expect(archiveAll).toHaveBeenCalledWith('alpha')
   await vi.waitFor(() => { expect(toast.hooks.toast.getSnapshot()).toMatchObject({ kind: 'workspaceSessionsArchived', count: 2 }) })
+  expect(announced).toHaveBeenCalledWith([sid('one'), sid('two')])
+  // Nothing archived announces nothing.
+  archiveAll.mockResolvedValueOnce([])
+  ;(await itemOf('alpha')).menu.select('workspace.archiveAllSessions/archiveAllSessions')
+  await vi.waitFor(() => { expect(toast.hooks.toast.getSnapshot()).toMatchObject({ kind: 'workspaceSessionsArchived', count: 0 }) })
+  expect(announced).toHaveBeenCalledTimes(1)
 
   const refusal = Object.assign(new Error('workspace session archive failed: workspace/sessions-active'), {
     name: 'WorkspaceArchiveError',
