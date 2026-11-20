@@ -353,9 +353,12 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     uiWorkspace.archiveAllSessions(workspaceId).then((archived) => {
       notify({ kind: 'workspaceSessionsArchived', count: archived.length })
     }).catch((reason: unknown) => {
-      const active = activeWorkspaceSessionsRefusal(reason)
-      if (active !== undefined) {
-        notify({ kind: 'workspaceSessionsActive', count: active })
+      // Client plugin bundles do not share error-class identity, so the check goes by name.
+      const failure = reason instanceof Error && reason.name === 'WorkspaceArchiveError'
+        ? (reason as WorkspaceArchiveError).rpcError
+        : undefined
+      if (failure?.code === 'workspace/sessions-active') {
+        notify({ kind: 'workspaceSessionsActive', count: failure.details.sessions.length })
         return
       }
       console.warn('workspace sessions archive rejected:', reason)
@@ -477,15 +480,4 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
   if (!(reason instanceof Error) || reason.name !== 'WorkspaceArchiveError') return undefined
   const { rpcError } = reason as WorkspaceArchiveError
   return rpcError.code === 'workspace/session-active' ? rpcError.details.activity : undefined
-}
-
-/**
- * How many Sessions a Host `workspace/sessions-active` refusal reported running,
- * or nothing for any other failure. The class identity check goes by name, as
- * in {@link activeSessionRefusal}.
- */
-function activeWorkspaceSessionsRefusal(reason: unknown): number | undefined {
-  if (!(reason instanceof Error) || reason.name !== 'WorkspaceArchiveError') return undefined
-  const { rpcError } = reason as WorkspaceArchiveError
-  return rpcError.code === 'workspace/sessions-active' ? rpcError.details.sessions.length : undefined
 }
