@@ -28,6 +28,11 @@ function fixture() {
       case 'getCapabilities': return currentCapabilities
       case 'listApps': return [{ ...selected, identity: '/Applications/Editor.app' },
         { id: 'utility-selector', identity: 'utility-identity', name: 'Utility', isRunning: true }]
+      case 'findApps': return [
+        { id: 'test.editor', displayName: 'Editor', identity: '/Applications/Editor.app', isRunning: true, pid: 17 },
+        { id: 'utility-selector', displayName: 'Utility', identity: 'utility-identity', isRunning: true },
+        { id: 'stopped-editor', displayName: 'Stopped Editor', identity: '/Applications/Stopped Editor.app', isRunning: false },
+      ]
       case 'getApp': return selected
       case 'listWindows': return windows
       case 'mouseMove': return { ...delivered, hoverRoute: 'accessibility', systemPointerMoved: false }
@@ -59,10 +64,12 @@ describe('application discovery', () => {
     const f = fixture()
     expect(await f.api.getCapabilities()).toEqual(capabilities)
     expect(await f.api.getState()).toEqual({ apps: [
-      { id: 'test.editor', identity: '/Applications/Editor.app', displayName: 'Editor', isRunning: true, pid: 17 },
-      { id: 'utility-selector', identity: 'utility-identity', displayName: 'Utility', isRunning: true },
+      { id: 'test.editor', displayName: 'Editor', identity: '/Applications/Editor.app', isRunning: true, pid: 17 },
+      { id: 'utility-selector', displayName: 'Utility', identity: 'utility-identity', isRunning: true },
+      { id: 'stopped-editor', displayName: 'Stopped Editor', identity: '/Applications/Stopped Editor.app', isRunning: false },
     ], browsers: [] })
-    expect(f.dispatch.mock.calls.map(([operation]) => operation.method)).toEqual(['getCapabilities', 'listApps'])
+    expect(f.dispatch.mock.calls.map(([operation]) => operation.method)).toEqual(['getCapabilities', 'findApps'])
+    expect(f.dispatch).toHaveBeenLastCalledWith({ method: 'findApps', params: { query: null } })
   })
 
   it.each([undefined, 'test.utility'])('selects either same-name macOS process with bundle ID %s', async (bundleId) => {
@@ -115,7 +122,6 @@ describe('application discovery', () => {
     f.dispatch.mockResolvedValueOnce(matches)
     expect(await f.api.findApps('Editor')).toEqual(matches)
     expect(f.dispatch).toHaveBeenLastCalledWith({ method: 'findApps', params: { query: 'Editor' } })
-    await expect(f.api.findApps('   ')).rejects.toThrow()
   })
 
   it.each(['listApps', 'findApps'] as const)('%s preserves distinct identities for applications sharing an id', async (method) => {

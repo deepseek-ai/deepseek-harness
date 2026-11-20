@@ -104,7 +104,7 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
         installCua(owner, config, { helperPath: process.execPath, createChannel: native.createChannel,
           getGuidance: () => 'Use the CUA object API to inspect and control the selected application.',
           acceptsPidSelector: selectorPid !== undefined,
-          capabilities: { platform, methods: ['getCapabilities', 'listApps', 'getApp', 'getState', 'click', 'screenshot'],
+          capabilities: { platform, methods: ['getCapabilities', 'listApps', 'findApps', 'getApp', 'getState', 'click', 'screenshot'],
             appLevelAccessibility: true, keyboard: ['app'], browser: false, coordinateSpace: 'screenshot-pixels' },
           permissionParameters: (_method, permission, locale) => ({ permission, locale }),
         })
@@ -342,8 +342,20 @@ it.each([
   const result = agent.session.deriveMessages().find(message => message.role === 'tool')
   expect(result?.isError).toBe(false)
   expect(JSON.parse(result!.content.filter(block => block.type === 'text').map(block => block.text).join('')))
-    .toEqual([{ id: 'test.fixture', displayName: 'Fixture', isRunning: true, ...expectedProcess }])
+    .toEqual([{ id: 'test.fixture', displayName: 'Fixture', identity: null, isRunning: true, ...expectedProcess }])
   expect(native.calls.filter(call => call.method === 'getApp').map(call => call.params.selector)).toEqual([selector])
+})
+
+it('uses full application discovery for the top-level state summary', async () => {
+  const { agent, run, native } = await setup(['inspect(JSON.stringify(await cua.getState()))'])
+  await run()
+  const result = agent.session.deriveMessages().find(message => message.role === 'tool')
+  expect(result?.isError).toBe(false)
+  expect(JSON.parse(result!.content.filter(block => block.type === 'text').map(block => block.text).join(''))).toEqual({
+    apps: [{ id: 'test.fixture', displayName: 'Fixture', identity: null, isRunning: true }], browsers: [],
+  })
+  expect(native.calls.map(({ method, params }) => ({ method, params })))
+    .toEqual([{ method: 'findApps', params: { query: null, maxAppMatches: 20 } }])
 })
 
 it('forwards per-read accessibility limits to the Windows backend', async () => {

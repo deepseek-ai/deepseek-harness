@@ -1,4 +1,8 @@
 /** Windows provider registration through the Loader without an interactive desktop. */
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -23,16 +27,21 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async original => ({
 }))
 
 it.skipIf(process.platform !== 'win32')('loads the Windows provider, rejects invalid input, and forwards application searches', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-cua-windows-loader-'))
   const ctx = new Context()
-  onTestFinished(() => ctx.fiber.dispose())
+  onTestFinished(async () => {
+    try { await ctx.fiber.dispose() } finally { await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) }
+  })
+  const configPath = join(directory, 'provider.yml')
+  await writeFile(configPath, await readFile(new URL('./fixtures/provider.yml', import.meta.url)))
   await mountAgentLoopTestDependencies(ctx)
   await mountAgentLoopTestHarness(ctx)
   await ctx.plugin(ComputerUseRegistry)
   await ctx.plugin(SubprocessLocal)
-  ctx.baseUrl = import.meta.url
+  ctx.baseUrl = `${pathToFileURL(directory).href}/`
   await ctx.plugin(Loader)
   Object.assign(ctx.loader.builtins, { include: Include, 'windows-provider': WindowsProvider })
-  await ctx.loader.create({ name: 'cordis:include', config: { path: new URL('./fixtures/provider.yml', import.meta.url).href } })
+  await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
   const entry = [...ctx.loader.entries()].find(entry => entry.options.id === 'windows-provider')
   if (!entry?.fiber) throw new Error('Loader did not activate the Windows provider')
@@ -40,14 +49,16 @@ it.skipIf(process.platform !== 'win32')('loads the Windows provider, rejects inv
   const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-windows-loader') })
   expect(ctx.tools.get('cua', agent)).toBeDefined()
   const prompt = await ctx.systemPrompt.assemble({ scope: agent })
-  expect(prompt.sections.find(section => section.name === 'computer-use:dsh-cua')?.text).toContain('Windows:')
-  expect(prompt.sections.find(section => section.name === 'computer-use:dsh-cua')?.text).not.toContain('useSystemPointer')
-  const toggleMouse = prompt.sections.find(section => section.name === 'computer-use:dsh-cua')?.text
-    .split('\n').find(line => line.startsWith('- toggleMouse('))
+  const promptText = prompt.sections.find(section => section.name === 'computer-use:dsh-cua')?.text
+  if (promptText === undefined) throw new Error('Windows CUA prompt section is missing')
+  expect(promptText).toContain('Windows:')
+  expect(promptText).not.toContain('useSystemPointer')
+  const toggleMouse = promptText.split('\n').find(line => line.startsWith('- toggleMouse('))
   expect(toggleMouse).toContain("toggleMouse(mouseButton: 'left' | 'right' | 'middle', direction: 'down' | 'up') -> ActionResult")
   expect(toggleMouse).toContain("Release held buttons explicitly with 'up'; the opposite event is not sent automatically.")
   expect(toggleMouse).toContain('press or release the specified mouse button at the current pointer position without moving it.')
   expect(toggleMouse).not.toContain('Not implemented')
+  expect(`${promptText}\n`).toBe(await readFile(new URL('./fixtures/provider-prompt.expected.md', import.meta.url), 'utf8'))
   expect(JSON.stringify(ctx.tools.get('cua', agent)!.parameters)).not.toContain('useSystemPointer')
   const batch = await ctx.tools.execute({ agent, signal: new AbortController().signal, calls: [{
     type: 'tool-call', id: brandString<ToolCallId>('invalid-window'), name: 'cua',
