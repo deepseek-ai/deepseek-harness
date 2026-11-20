@@ -141,7 +141,7 @@ it('reuses CuaAppInfo for running and discoverable application rows', () => {
   expect(entry('cua.listApps')).toBe('- cua.listApps() -> CuaAppInfo[] — list running applications exposed by the provider.')
   expect(entry('cua.findApps')).toContain('- cua.findApps(query: string | null) -> CuaAppInfo[] — query is a partial-match search string for discoverable applications, including stopped apps.')
   expect(entry('cua.findApps')).toContain('Pass an empty string or null to list all discoverable apps without a match-count limit.')
-  expect(entry('cua.getState')).toBe('- cua.getState() -> { apps: CuaAppInfo[], browsers: [] } — return the full application list from findApps(null), together with an empty browser list.')
+  expect(entry('cua.getState')).toBe('- cua.getState() -> { apps: CuaAppInfo[], browsers: [] } — return the running application list from listApps(), together with an empty browser list.')
   expect(GUIDANCE).toContain('Each row represents one running process.')
   expect(GUIDANCE).toContain('Each row represents an installation.')
   expect(GUIDANCE).toContain('On macOS, identity comes from the canonical application bundle path. Running records include a pid; stopped records omit it.')

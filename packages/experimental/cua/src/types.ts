@@ -292,8 +292,8 @@ export interface CuaApi {
    */
   findApps(query: string | null): Promise<CuaAppInfo[]>
   /**
-   * Summarize provider application discovery.
-   * @returns native apps with their running state and an empty browser list.
+   * Summarize running applications exposed by the provider.
+   * @returns running applications from listApps and an empty browser list.
    */
   getState(): Promise<{ apps: CuaAppInfo[]; browsers: [] }>
   /**

@@ -357,7 +357,7 @@ it.each([
   expect(native.calls.filter(call => call.method === 'getApp').map(call => call.params.selector)).toEqual([selector])
 })
 
-it('uses full application discovery for the top-level state summary', async () => {
+it('uses the running application list for the top-level state summary', async () => {
   const { agent, run, native } = await setup(['inspect(JSON.stringify(await cua.getState()))'])
   await run()
   const result = agent.session.deriveMessages().find(message => message.role === 'tool')
@@ -366,7 +366,7 @@ it('uses full application discovery for the top-level state summary', async () =
     apps: [{ id: 'test.fixture', displayName: 'Fixture', identity: null, isRunning: true }], browsers: [],
   })
   expect(native.calls.map(({ method, params }) => ({ method, params })))
-    .toEqual([{ method: 'findApps', params: { query: null, maxAppMatches: 20 } }])
+    .toEqual([{ method: 'listApps', params: {} }])
 })
 
 it('forwards per-read accessibility limits to the Windows backend', async () => {

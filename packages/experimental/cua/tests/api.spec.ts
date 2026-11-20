@@ -60,16 +60,15 @@ function state(overrides: Record<string, JsonValue> = {}): JsonValue {
 }
 
 describe('application discovery', () => {
-  it('reports permissions and discovers provider-issued selectors without activating an app', async () => {
+  it('reports permissions and lists running applications without activating an app', async () => {
     const f = fixture()
     expect(await f.api.getCapabilities()).toEqual(capabilities)
     expect(await f.api.getState()).toEqual({ apps: [
       { id: 'test.editor', displayName: 'Editor', identity: '/Applications/Editor.app', isRunning: true, pid: 17 },
       { id: 'utility-selector', displayName: 'Utility', identity: 'utility-identity', isRunning: true },
-      { id: 'stopped-editor', displayName: 'Stopped Editor', identity: '/Applications/Stopped Editor.app', isRunning: false },
     ], browsers: [] })
-    expect(f.dispatch.mock.calls.map(([operation]) => operation.method)).toEqual(['getCapabilities', 'findApps'])
-    expect(f.dispatch).toHaveBeenLastCalledWith({ method: 'findApps', params: { query: null } })
+    expect(f.dispatch.mock.calls.map(([operation]) => operation.method)).toEqual(['getCapabilities', 'listApps'])
+    expect(f.dispatch).toHaveBeenLastCalledWith({ method: 'listApps', params: {} })
   })
 
   it.each([undefined, 'test.utility'])('selects either same-name macOS process with bundle ID %s', async (bundleId) => {
