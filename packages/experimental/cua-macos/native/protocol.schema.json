@@ -1169,10 +1169,6 @@
                 "up"
               ]
             },
-            "runId": {
-              "type": "string",
-              "minLength": 1
-            },
             "useSystemInput": {
               "type": "boolean"
             }
@@ -1180,8 +1176,7 @@
           "required": [
             "appHandle",
             "key",
-            "direction",
-            "runId"
+            "direction"
           ],
           "additionalProperties": false
         }
@@ -1559,19 +1554,34 @@
         },
         "method": {
           "type": "string",
-          "const": "releaseHeldKeys"
+          "const": "getHeldInputs"
         },
         "params": {
           "type": "object",
-          "properties": {
-            "runId": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "runId"
-          ],
+          "properties": {},
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "method": {
+          "type": "string",
+          "const": "releaseHeldInputs"
+        },
+        "params": {
+          "type": "object",
+          "properties": {},
           "additionalProperties": false
         }
       },
@@ -1632,29 +1642,6 @@
         "method": {
           "type": "string",
           "const": "clearWindowActivity"
-        },
-        "params": {
-          "type": "object",
-          "properties": {},
-          "additionalProperties": false
-        }
-      },
-      "required": [
-        "id",
-        "method",
-        "params"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "method": {
-          "type": "string",
-          "const": "releaseSystemButton"
         },
         "params": {
           "type": "object",

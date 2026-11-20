@@ -117,12 +117,13 @@ export const NativeResourceParameters = {
   }).strict(),
   findApps: z.object({ maxAppMatches: z.number().int().min(1).max(1000) }).strict(),
 }
-/** Native permission and application-icon operations; absent from model arguments. */
+/** Native permission, application-icon, and held-input operations; absent from model arguments. */
 export const NativeOnlyOperations = [
   operation('permissionStatus', {}),
   operation('applicationIcons', { paths: z.array(z.string().min(1)) }),
   operation('requestPermission', { permission: z.enum(['accessibility', 'screenRecording']) }),
   operation('openPermissionSettings', { permission: z.enum(['accessibility', 'screenRecording']) }),
+  operation('getHeldInputs', {}), operation('releaseHeldInputs', {}),
 ] as const
 
 /** Application selection returned only after a successful app selection. */
