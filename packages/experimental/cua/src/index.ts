@@ -71,7 +71,7 @@ export interface CuaConfig {
   axTimeoutMs: number
   /** Maximum bytes retained for one helper response frame. */
   maxResponseBytes: number
-  /** Maximum installed application matches returned for one discovery query. */
+  /** Maximum matches when a search query is provided. */
   maxAppMatches: number
   /** Provider-specific clipboard byte limit for paste. */
   maxClipboardBytes: number
