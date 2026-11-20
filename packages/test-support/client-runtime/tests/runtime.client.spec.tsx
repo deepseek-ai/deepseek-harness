@@ -925,13 +925,13 @@ describe('workspaces action face', () => {
       draft.archivedSessionIds = ['b'] as never
       draft.pinnedSessionIds = ['a', 'z'] as never
     })
-    await expect(ws.archiveWorkspaceSessions('w1' as WorkspaceId)).resolves.toEqual(['a', 'c'])
+    await expect(ws.archiveAllSessions('w1' as WorkspaceId)).resolves.toEqual(['a', 'c'])
     expect(ws.list.getSnapshot().archivedSessionIds).toEqual(['b', 'a', 'c'])
     expect(ws.list.getSnapshot().pinnedSessionIds).toEqual(['z'])
-    await expect(ws.archiveWorkspaceSessions('missing' as WorkspaceId)).resolves.toEqual([])
-    ws.stub('archiveWorkspaceSessions', () => Promise.resolve(['x' as SessionId]))
-    await expect(ws.archiveWorkspaceSessions('w1' as WorkspaceId)).resolves.toEqual(['x'])
-    expect(ws.calls.map(c => c.method)).toEqual(['archiveWorkspaceSessions', 'archiveWorkspaceSessions', 'archiveWorkspaceSessions'])
+    await expect(ws.archiveAllSessions('missing' as WorkspaceId)).resolves.toEqual([])
+    ws.stub('archiveAllSessions', () => Promise.resolve(['x' as SessionId]))
+    await expect(ws.archiveAllSessions('w1' as WorkspaceId)).resolves.toEqual(['x'])
+    expect(ws.calls.map(c => c.method)).toEqual(['archiveAllSessions', 'archiveAllSessions', 'archiveAllSessions'])
     await runtime.dispose()
   })
 })

@@ -372,8 +372,8 @@ describe('WorkspaceController', () => {
     })
     await expect(controller.archiveSession(sid('session'))).resolves.toBeUndefined()
     await expect(controller.unarchiveSession(sid('session'))).resolves.toBeUndefined()
-    await expect(controller.archiveWorkspaceSessions(wid('one'))).resolves.toEqual([])
-    expect(mock.log.requests('workspace/archiveWorkspaceSessions')).toEqual([{ workspaceId: 'one' }])
+    await expect(controller.archiveAllSessions(wid('one'))).resolves.toEqual([])
+    expect(mock.log.requests('workspace/archiveAllSessions')).toEqual([{ workspaceId: 'one' }])
     await expect(controller.pinSession(sid('session'))).resolves.toBeUndefined()
     await expect(controller.unpinSession(sid('session'))).resolves.toBeUndefined()
     await expect(controller.delete(wid('one'))).resolves.toBeUndefined()
@@ -427,8 +427,8 @@ describe('WorkspaceController', () => {
     const sessionsActive = new RemoteError('workspace/sessions-active', 'sessions are active', {
       workspaceId: wid('one'), sessions: [{ sessionId: sid('session'), activity: [{ kind: 'probe' }] }],
     })
-    mock.remote.workspace.archiveWorkspaceSessions.mockResolvedValueOnce(err(sessionsActive))
-    await expect(controller.archiveWorkspaceSessions(wid('one'))).rejects.toMatchObject({
+    mock.remote.workspace.archiveAllSessions.mockResolvedValueOnce(err(sessionsActive))
+    await expect(controller.archiveAllSessions(wid('one'))).rejects.toMatchObject({
       name: 'WorkspaceArchiveError',
       rpcError: { code: 'workspace/sessions-active', details: { sessions: [{ sessionId: 'session' }] } },
     })

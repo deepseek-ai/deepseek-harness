@@ -314,23 +314,23 @@ describe('WorkspaceController commands', () => {
     }
     const stopReporting = ctx.on('workspace/session-activity', async ({ sessionId }, next) =>
       sessionId === 'busy' ? [{ kind: 'probe' as const }, ...(await next())] : next())
-    await expect(controller.archiveWorkspaceSessions({ workspaceId: created.workspace.workspaceId })).rejects.toMatchObject({
+    await expect(controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId })).rejects.toMatchObject({
       code: 'workspace/sessions-active',
       details: { workspaceId: created.workspace.workspaceId, sessions: [{ sessionId: 'busy', activity: [{ kind: 'probe' }] }] },
     })
     expect([...ctx.workspaceRegistry.archivedSessionIds]).toEqual([])
     stopReporting()
 
-    const archived = await controller.archiveWorkspaceSessions({ workspaceId: created.workspace.workspaceId })
+    const archived = await controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId })
     expect(new Set(archived.newlyArchivedSessionIds)).toEqual(new Set(['busy', 'idle']))
     expect(archived.archivedSessionIds).toEqual(archived.newlyArchivedSessionIds)
-    await expect(controller.archiveWorkspaceSessions({ workspaceId: created.workspace.workspaceId }))
+    await expect(controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId }))
       .resolves.toEqual({ archivedSessionIds: archived.archivedSessionIds, newlyArchivedSessionIds: [] })
-    await expect(controller.archiveWorkspaceSessions({ workspaceId: 'missing' as WorkspaceId }))
+    await expect(controller.archiveAllSessions({ workspaceId: 'missing' as WorkspaceId }))
       .rejects.toMatchObject({ code: 'workspace/not-found' })
     const failure = new Error('registry down')
-    vi.spyOn(ctx.workspaceRegistry, 'archiveWorkspaceSessions').mockRejectedValueOnce(failure)
-    await expect(controller.archiveWorkspaceSessions({ workspaceId: created.workspace.workspaceId })).rejects.toBe(failure)
+    vi.spyOn(ctx.workspaceRegistry, 'archiveAllSessions').mockRejectedValueOnce(failure)
+    await expect(controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId })).rejects.toBe(failure)
   })
 
   it('pins only known unarchived Sessions and unpins idempotently', async () => {

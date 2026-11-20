@@ -178,9 +178,9 @@ export class TestWorkspaces implements IWorkspaces {
    * @param workspaceId - workspace whose sessions are archived.
    * @returns the newly archived session ids.
    */
-  async archiveWorkspaceSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]> {
-    this.calls.push({ method: 'archiveWorkspaceSessions', args: [workspaceId] })
-    const stub = this.stubs.get('archiveWorkspaceSessions')
+  async archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]> {
+    this.calls.push({ method: 'archiveAllSessions', args: [workspaceId] })
+    const stub = this.stubs.get('archiveAllSessions')
     if (stub !== undefined) return await (stub(workspaceId) as Promise<readonly SessionId[]>)
     const snapshot = this.list.getSnapshot()
     const archived = new Set(snapshot.archivedSessionIds)

@@ -147,12 +147,12 @@ export interface WorkspaceArchiveValue {
 }
 
 /** Workspace whose unarchived Sessions are requested for archival. */
-export interface WorkspaceArchiveWorkspaceSessionsRequest {
+export interface WorkspaceArchiveAllSessionsRequest {
   readonly workspaceId: WorkspaceId
 }
 
 /** Archive result for one Workspace's Sessions. */
-export interface WorkspaceArchiveWorkspaceSessionsValue extends WorkspaceArchiveValue {
+export interface WorkspaceArchiveAllSessionsValue extends WorkspaceArchiveValue {
   /** Sessions this call archived, in Workspace order; empty when every member was already archived. */
   readonly newlyArchivedSessionIds: readonly SessionId[]
 }

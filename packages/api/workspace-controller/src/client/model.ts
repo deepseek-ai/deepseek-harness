@@ -7,8 +7,8 @@ import type { RemoteFailure, RemoteResult, TypertClientRemote } from '@deepseek-
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
-  WorkspaceArchiveWorkspaceSessionsRequest,
-  WorkspaceArchiveWorkspaceSessionsValue,
+  WorkspaceArchiveAllSessionsRequest,
+  WorkspaceArchiveAllSessionsValue,
   WorkspaceBaseline,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
@@ -232,11 +232,11 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    * @param workspaceId - Workspace whose Sessions are archived.
    * @returns generated Remote result.
    */
-  async archiveWorkspaceSessions(
-    workspaceId: WorkspaceArchiveWorkspaceSessionsRequest['workspaceId'],
-  ): Promise<RemoteResult<WorkspaceArchiveWorkspaceSessionsValue>> {
+  async archiveAllSessions(
+    workspaceId: WorkspaceArchiveAllSessionsRequest['workspaceId'],
+  ): Promise<RemoteResult<WorkspaceArchiveAllSessionsValue>> {
     const requestSeq = ++this.archiveRequestSeq
-    const result = await this.remote.archiveWorkspaceSessions({ workspaceId })
+    const result = await this.remote.archiveAllSessions({ workspaceId })
     if (result.ok && requestSeq === this.archiveRequestSeq) {
       this.installArchived(result.value.archivedSessionIds)
       // The Host drops the archived Sessions' pins in the same durable write.

@@ -5776,7 +5776,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the complete resulting archive set.',
       },
       {
-        signature: '@Remote(\'archiveWorkspaceSessions\') archiveWorkspaceSessions( request: WorkspaceArchiveWorkspaceSessionsRequest, ): Promise<WorkspaceArchiveWorkspaceSessionsValue>',
+        signature: '@Remote(\'archiveAllSessions\') archiveAllSessions( request: WorkspaceArchiveAllSessionsRequest, ): Promise<WorkspaceArchiveAllSessionsValue>',
         description: 'Hide every unarchived Session of one Workspace from grouping surfaces, keeping the Workspace. Refused as `workspace/sessions-active` without a write while any of them has running work.',
         parameters: [{ name: 'request', description: 'Workspace identity.' }],
         returns: 'the complete resulting archive set and the Sessions this call archived.',
@@ -5900,7 +5900,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'resolution after durability, any stop requests, and follow-up admission.',
       },
       {
-        signature: 'archiveWorkspaceSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | undefined>',
+        signature: 'archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | undefined>',
         description: 'Archive every unarchived Session the Workspace accounts, in one durable write that also drops those Sessions\' pins. Archived members, the Workspace itself, and every accounting slot stay as they are, so each Session can be unarchived individually back to its position. The `workspace/session-activity` waterfall is asked once per candidate; when any candidate is active the call rejects with WorkspaceActiveSessionsError and writes nothing. A later Workspace deletion leaves the archive set unchanged.',
         parameters: [{ name: 'workspaceId', description: 'The Workspace whose Sessions are archived.' }],
         returns: 'the newly archived Session ids in Workspace order (empty when none remained), or `undefined` when no Workspace has that id.',
@@ -12933,20 +12933,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface Workspace {\n    readonly id: WorkspaceId;\n    readonly path: string;\n    readonly title: string;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n    readonly sessionIds: readonly SessionId[];\n    getSessionHeaders(): readonly SessionHeader[];\n    setTitle(title: string): Promise<void>;\n    attachSession(sessionId: SessionId): Promise<void>;\n    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession(sessionId: SessionId): Promise<void>;\n    status(): Promise<\'ok\' | \'missing-dir\'>;\n}',
   },
   {
+    name: 'WorkspaceArchiveAllSessionsRequest',
+    declaration: 'export interface WorkspaceArchiveAllSessionsRequest {\n    readonly workspaceId: WorkspaceId;\n}',
+  },
+  {
+    name: 'WorkspaceArchiveAllSessionsValue',
+    declaration: 'export interface WorkspaceArchiveAllSessionsValue extends WorkspaceArchiveValue {\n    readonly newlyArchivedSessionIds: readonly SessionId[];\n}',
+  },
+  {
     name: 'WorkspaceArchiveSessionRequest',
     declaration: 'export interface WorkspaceArchiveSessionRequest {\n    readonly sessionId: SessionId;\n    readonly stopActivity?: boolean;\n}',
   },
   {
     name: 'WorkspaceArchiveValue',
     declaration: 'export interface WorkspaceArchiveValue {\n    readonly archivedSessionIds: readonly SessionId[];\n}',
-  },
-  {
-    name: 'WorkspaceArchiveWorkspaceSessionsRequest',
-    declaration: 'export interface WorkspaceArchiveWorkspaceSessionsRequest {\n    readonly workspaceId: WorkspaceId;\n}',
-  },
-  {
-    name: 'WorkspaceArchiveWorkspaceSessionsValue',
-    declaration: 'export interface WorkspaceArchiveWorkspaceSessionsValue extends WorkspaceArchiveValue {\n    readonly newlyArchivedSessionIds: readonly SessionId[];\n}',
   },
   {
     name: 'WorkspaceBaseline',

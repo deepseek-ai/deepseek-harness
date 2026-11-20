@@ -1238,7 +1238,7 @@ describe('archiving one Workspace\'s sessions', () => {
     result.ctx.on('workspace/session-archived', ({ sessionId }) => { archivedFollowUps.push(sessionId) })
     const writesBefore = result.changes.filter(change => change.table === '').length
 
-    const archived = await result.registry.archiveWorkspaceSessions(workspace.id)
+    const archived = await result.registry.archiveAllSessions(workspace.id)
     expect(archived).toEqual(workspace.sessionIds.filter(id => id !== 'done'))
     expect(new Set(archived)).toEqual(new Set(['one', 'two']))
     expect(result.registry.archivedSessionIds).toEqual(['done', ...archived!])
@@ -1249,7 +1249,7 @@ describe('archiving one Workspace\'s sessions', () => {
     expect(result.registry.get(workspace.id)?.sessionIds).toEqual(workspace.sessionIds)
 
     // Nothing remains to archive: no write, an empty result.
-    await expect(result.registry.archiveWorkspaceSessions(workspace.id)).resolves.toEqual([])
+    await expect(result.registry.archiveAllSessions(workspace.id)).resolves.toEqual([])
     expect(result.changes.filter(change => change.table === '').length).toBe(writesBefore + 1)
     // Deleting the Workspace keeps the archive set.
     await result.registry.delete(workspace.id)
@@ -1269,7 +1269,7 @@ describe('archiving one Workspace\'s sessions', () => {
       return rest
     })
 
-    const refusal = result.registry.archiveWorkspaceSessions(workspace.id)
+    const refusal = result.registry.archiveAllSessions(workspace.id)
     await expect(refusal).rejects.toBeInstanceOf(WorkspaceActiveSessionsError)
     await expect(refusal).rejects.toMatchObject({
       workspaceId: workspace.id,
@@ -1286,10 +1286,10 @@ describe('archiving one Workspace\'s sessions', () => {
   it('returns undefined for an unknown Workspace and logs a failing follow-up without undoing archival', async () => {
     const dir = await makeDir('archive-all-followup')
     const result = await harness({ sessions: [header('only', dir, 100)] })
-    await expect(result.registry.archiveWorkspaceSessions(brandString<WorkspaceId>('missing'))).resolves.toBeUndefined()
+    await expect(result.registry.archiveAllSessions(brandString<WorkspaceId>('missing'))).resolves.toBeUndefined()
     result.ctx.on('workspace/session-archived', () => { throw new Error('follow-up exploded') })
     const warn = vi.spyOn(result.ctx.logger, 'warn').mockImplementation(() => {})
-    await expect(result.registry.archiveWorkspaceSessions(result.registry.list()[0]!.id)).resolves.toEqual(['only'])
+    await expect(result.registry.archiveAllSessions(result.registry.list()[0]!.id)).resolves.toEqual(['only'])
     expect(result.registry.archivedSessionIds).toEqual(['only'])
     expect(warn).toHaveBeenCalled()
   })

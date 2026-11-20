@@ -83,7 +83,7 @@ export class WorkspaceArchivedSessionPinError extends Error {
   }
 }
 
-/** One active member that refused {@link WorkspaceRegistry.archiveWorkspaceSessions}. */
+/** One active member that refused {@link WorkspaceRegistry.archiveAllSessions}. */
 export interface ActiveWorkspaceSession {
   readonly sessionId: SessionId
   /** Activity the `workspace/session-activity` providers reported, in listener order. */
@@ -91,7 +91,7 @@ export interface ActiveWorkspaceSession {
 }
 
 /**
- * An archiveWorkspaceSessions request found at least one member that a
+ * An archiveAllSessions request found at least one member that a
  * `workspace/session-activity` listener reported active. Nothing was written;
  * `sessions` lists every active member with what must stop first.
  */
@@ -449,7 +449,7 @@ export class WorkspaceRegistry extends Service {
    * @returns the newly archived Session ids in Workspace order (empty when none
    *   remained), or `undefined` when no Workspace has that id.
    */
-  archiveWorkspaceSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | undefined> {
+  archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[] | undefined> {
     return this.enqueueOperation(async () => {
       const entity = this.entities.get(workspaceId)
       if (entity === undefined) return undefined

@@ -12,8 +12,8 @@ import { defaultWorkspaceDirectory, validateDocumentsDirectory } from './default
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
-  WorkspaceArchiveWorkspaceSessionsRequest,
-  WorkspaceArchiveWorkspaceSessionsValue,
+  WorkspaceArchiveAllSessionsRequest,
+  WorkspaceArchiveAllSessionsValue,
   WorkspaceBaseline,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
@@ -180,11 +180,11 @@ export class WorkspaceController extends TypertRemoteService {
    * @param request - Workspace identity.
    * @returns the complete resulting archive set and the Sessions this call archived.
    */
-  @Remote('archiveWorkspaceSessions')
-  archiveWorkspaceSessions(
-    request: WorkspaceArchiveWorkspaceSessionsRequest,
-  ): Promise<WorkspaceArchiveWorkspaceSessionsValue> {
-    return this.commands.archiveWorkspaceSessions(request)
+  @Remote('archiveAllSessions')
+  archiveAllSessions(
+    request: WorkspaceArchiveAllSessionsRequest,
+  ): Promise<WorkspaceArchiveAllSessionsValue> {
+    return this.commands.archiveAllSessions(request)
   }
 
   /**

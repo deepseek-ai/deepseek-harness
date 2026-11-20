@@ -18,8 +18,8 @@ import { workspaceView } from './feed.ts'
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
-  WorkspaceArchiveWorkspaceSessionsRequest,
-  WorkspaceArchiveWorkspaceSessionsValue,
+  WorkspaceArchiveAllSessionsRequest,
+  WorkspaceArchiveAllSessionsValue,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
@@ -194,12 +194,12 @@ export class WorkspaceCommands {
    * @param request - Workspace identity.
    * @returns the complete resulting archive set and the Sessions this call archived.
    */
-  async archiveWorkspaceSessions(
-    request: WorkspaceArchiveWorkspaceSessionsRequest,
-  ): Promise<WorkspaceArchiveWorkspaceSessionsValue> {
+  async archiveAllSessions(
+    request: WorkspaceArchiveAllSessionsRequest,
+  ): Promise<WorkspaceArchiveAllSessionsValue> {
     let archived: readonly SessionId[] | undefined
     try {
-      archived = await this.ctx.workspaceRegistry.archiveWorkspaceSessions(
+      archived = await this.ctx.workspaceRegistry.archiveAllSessions(
         brandString<WorkspaceId>(request.workspaceId),
       )
     } catch (error) {

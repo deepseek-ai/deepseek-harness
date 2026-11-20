@@ -108,7 +108,7 @@ export interface UiWorkspace {
    * @param workspaceId - Workspace whose Sessions are archived.
    * @returns the Sessions this call archived, in Workspace order.
    */
-  archiveWorkspaceSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]>
+  archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]>
   /**
    * Pin a Session on the Host, then lead it in its accounts' saved orders
    * (its Workspace group or Ungrouped, and the flat list). The order write
@@ -424,8 +424,8 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     await this.workspaces.unarchiveSession(sessionId)
   }
 
-  async archiveWorkspaceSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]> {
-    const archived = await this.workspaces.archiveWorkspaceSessions(workspaceId)
+  async archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]> {
+    const archived = await this.workspaces.archiveAllSessions(workspaceId)
     const current = this.mainReference?.sessionId
     if (current !== undefined && archived.includes(current)) this.clearMain()
     return archived

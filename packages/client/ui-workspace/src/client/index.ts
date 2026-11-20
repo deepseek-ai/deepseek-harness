@@ -349,8 +349,8 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   }), 'workspace: delete menu action')
   // Archives every unarchived Session of the Workspace regardless of the current
   // list filter; a Host refusal for running work archives none of them.
-  const archiveWorkspaceSessions = (workspaceId: WorkspaceId): void => {
-    uiWorkspace.archiveWorkspaceSessions(workspaceId).then((archived) => {
+  const archiveAllSessions = (workspaceId: WorkspaceId): void => {
+    uiWorkspace.archiveAllSessions(workspaceId).then((archived) => {
       notify({ kind: 'workspaceSessionsArchived', count: archived.length })
     }).catch((reason: unknown) => {
       const active = activeWorkspaceSessionsRefusal(reason)
@@ -363,15 +363,15 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     })
   }
   ctx.effect(() => ctx.contextMenus.register({
-    id: 'workspace.archiveSessions', target: 'workspace', order: 250,
+    id: 'workspace.archiveAllSessions', target: 'workspace', order: 250,
     resolve: ({ workspaceId }) => {
-      if (!ctx.remoteAccess.source('workspace', workspaceId, 'workspace/archiveWorkspaceSessions').getSnapshot()) return []
+      if (!ctx.remoteAccess.source('workspace', workspaceId, 'workspace/archiveAllSessions').getSnapshot()) return []
       const snapshot = workspaces.list.getSnapshot()
       const archived = new Set(snapshot.archivedSessionIds)
       const members = snapshot.items.find(row => row.workspaceId === workspaceId)?.sessionIds ?? []
-      return [{ id: 'archiveSessions', label: ctx.locale.bind(NS)('menu.archiveWorkspaceSessions'),
+      return [{ id: 'archiveAllSessions', label: ctx.locale.bind(NS)('menu.archiveAllSessions'),
         icon: { key: 'workspace.archive' }, disabled: members.every(id => archived.has(id)),
-        run: () => { archiveWorkspaceSessions(workspaceId) } }]
+        run: () => { archiveAllSessions(workspaceId) } }]
     },
   }), 'workspace: archive sessions menu action')
   const browserInjected = (): WorkspaceBrowserInjected => ({
