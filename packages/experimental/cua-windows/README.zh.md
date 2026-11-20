@@ -31,11 +31,11 @@ kind: "package-reference"
 
 ### 应用发现
 
-`cua.listApps()` 和空查询的 `cua.findApps` 返回 AppsFolder 条目与当前 Windows 会话中符合条件的可见顶层窗口所关联应用的并集。
+`cua.listApps()` 从当前 Windows 会话中符合条件的可见顶层窗口聚合应用。空查询的 `cua.findApps` 返回 AppsFolder 条目与这些窗口所关联应用的并集。
 
 每条结果包含 `id`、`displayName`、`identity: null` 和 `isRunning`。ID 是 AUMID；Windows 没有提供窗口或进程 AUMID 时，使用完整可执行文件路径。只有完全相同的 ID 字符串才按区分大小写的相等关系合并。将返回的 ID 原样传给 `cua.getApp`，也可以传入现有 `.exe` 文件的绝对路径。
 
-`isRunning` 表示本次发现存在关联窗口。目录中的应用没有窗口时返回 `false`。无法访问的窗口或进程会被忽略。应用目录读取失败时，请求整体失败。`cua.getState()` 汇总相同的应用发现结果。
+`listApps` 结果中的 `isRunning` 为 `true`。在 `findApps` 结果中，`isRunning` 表示存在关联窗口；目录中的应用没有窗口时返回 `false`。无法访问的窗口或进程会被忽略。应用目录读取失败时，`findApps` 请求失败。`cua.getState().apps` 来自 `findApps(null)`。
 
 `cua.findApps(query)` 对显示名称、ID 和已知可执行文件路径做不区分大小写的字面子串匹配，或直接检查 `.exe` 绝对路径。`""` 和 `null` 返回全部发现的应用。非空查询须包含非空白字符，并受 `maxAppMatches` 限制，默认 20；匹配过多时返回 `AMBIGUOUS_APP`。响应大小和时间限制适用于所有查询。
 
