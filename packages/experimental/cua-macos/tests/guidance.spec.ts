@@ -146,7 +146,9 @@ it('reuses CuaAppInfo for running and discoverable application rows', () => {
   expect(entry('cua.getState')).toBe('- cua.getState() -> { apps: CuaAppInfo[], browsers: [] } — return the running application list from listApps(), together with an empty browser list.')
   expect(GUIDANCE).toContain('Each row represents one running process.')
   expect(GUIDANCE).toContain('Each row represents an installation.')
-  expect(GUIDANCE).toContain('On macOS, identity comes from the canonical application bundle path. Running records include a pid; stopped records omit it.')
+  for (const catalog of [GUIDANCE, PROGRAM_GUIDANCE]) {
+    expect(catalog).toContain('On macOS, identity comes from the canonical application bundle path. For installations sharing an id, pass their non-null identity unchanged to cua.getApp. To select a specific running instance, pass String(pid); instances of the same installation can share both id and identity. Running records include a pid; stopped records omit it.')
+  }
 })
 
 it('names accessibility operations without AX abbreviations in shared guidance', () => {

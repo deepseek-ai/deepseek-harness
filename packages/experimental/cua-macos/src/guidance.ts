@@ -7,7 +7,7 @@ export const PLATFORM_GUIDANCE = 'macOS: accessibility tree operations are avail
 function operationGuidance(treeAdvice: string): string {
   const mouseGuidance = 'Leave useSystemInput unset for ordinary mouseMove, toggleMouse, click, drag, pressKey, and sendKeyEvent calls, even after approval. Prefer selectText for a supported text range and ordinary window-directed drag for a draggable control. If the effect is unclear, inspect the window before choosing another action. Request system input only when the user explicitly asks for it or the intended effect requires it.'
   const catalog = COMMON_GUIDANCE.replace(/^CuaAppInfo = .*$/m,
-    '$& On macOS, identity comes from the canonical application bundle path. Running records include a pid; stopped records omit it.')
+    '$& On macOS, identity comes from the canonical application bundle path. For installations sharing an id, pass their non-null identity unchanged to cua.getApp. To select a specific running instance, pass String(pid); instances of the same installation can share both id and identity. Running records include a pid; stopped records omit it.')
     .replace('## Simulated mouse\n', `## Simulated mouse\n${mouseGuidance}\n\n`)
   const methodDetails = new Map<string, string>([
     ['cua.listApps', 'Each row represents one running process.'],

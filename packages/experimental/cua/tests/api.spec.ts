@@ -74,10 +74,11 @@ describe('application discovery', () => {
   it.each([undefined, 'test.utility'])('selects either same-name macOS process with bundle ID %s', async (bundleId) => {
     const f = fixture()
     const pids = [101, 202]
-    f.dispatch.mockResolvedValueOnce(pids.map(pid => bundleId ? { name: 'Utility', identity: String(pid), isRunning: true, pid, bundleId } : { name: 'Utility', identity: String(pid), pid }))
+    const identity = '/Applications/Utility.app'
+    f.dispatch.mockResolvedValueOnce(pids.map(pid => bundleId ? { name: 'Utility', identity, isRunning: true, pid, bundleId } : { name: 'Utility', identity, pid }))
     const apps = await f.api.listApps()
     expect(f.dispatch).toHaveBeenCalledTimes(1)
-    expect(apps).toEqual(pids.map(pid => ({ id: bundleId ?? String(pid), identity: String(pid), displayName: 'Utility', isRunning: true, pid })))
+    expect(apps).toEqual(pids.map(pid => ({ id: bundleId ?? String(pid), identity, displayName: 'Utility', isRunning: true, pid })))
     for (const app of apps) await f.api.getApp(String(app.pid))
     expect(f.dispatch.mock.calls.flatMap(([call]) => call.method === 'getApp' ? [call.params.selector] : []))
       .toEqual(['101', '202'])
