@@ -7,7 +7,7 @@
   - paragraph: "Computer use requires the following system permissions to run:"
   - strong: Block requests to use the mouse and keyboard
   - paragraph: Prevent the agent from requesting or using system input.
-  - switch "Block requests to use the mouse and keyboard"
+  - switch "Block requests to use the mouse and keyboard" [checked]
   - group "Accessibility":
     - strong: Accessibility
     - paragraph: Allow DSH Computer Use.app to read interface content, click, and type.

@@ -1,0 +1,17 @@
+---
+kind: upgrade-guide
+description: "Computer Use profiles must now opt in before requesting system mouse or keyboard input."
+---
+
+# Explicit system input requires opt-in
+
+English | [中文](guide.zh.md)
+
+## Change
+
+On macOS, profiles that omit `blockSystemInput` now block explicit system input. The model no longer sees `useSystemInput`, and programs that pass this option fail before the agent can request permission. This also applies to profiles with `requireSystemInputApproval: false`.
+
+## Migration
+
+1. To allow requests again, turn off **Block requests to use the mouse and keyboard** in the Computer Use plugin details, or set `blockSystemInput: false` on the `cua-macos` entry in the profile’s `cordis.patch.yml`.
+2. Call `cua.getCapabilities()` and confirm that the returned `systemInput` field is `true`. The existing `requireSystemInputApproval` setting still determines whether the agent asks before using system input.

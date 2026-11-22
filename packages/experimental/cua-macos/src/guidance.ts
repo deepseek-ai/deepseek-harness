@@ -50,7 +50,7 @@ const activityGuidance = 'Recent activity notices identify when another agent or
  * @param systemInput - Whether the profile exposes explicit system input.
  * @returns Model-facing instructions for the configured operations.
  */
-export function macosGuidance(kind: 'raw' | 'standalone', activityEnabled: boolean, systemInput = true): string {
+export function macosGuidance(kind: 'raw' | 'standalone', activityEnabled: boolean, systemInput = false): string {
   const instructions = operationGuidance(treeAdvice[kind], systemInput)
   return activityEnabled ? `${instructions}\n\n${activityGuidance}` : instructions
 }

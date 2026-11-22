@@ -39,7 +39,8 @@ it('clears the shared input-notes slot without leaving platform input limits', (
   for (const catalog of [GUIDANCE, PROGRAM_GUIDANCE]) expect(catalog).not.toContain(PLATFORM_INPUT_NOTES)
 })
 
-it.each([GUIDANCE, PROGRAM_GUIDANCE])('explains when macOS mouse input needs a system-pointer prompt', (catalog) => {
+it.each(['raw', 'standalone'] as const)('explains when macOS mouse input needs a system-pointer prompt in %s', (mode) => {
+  const catalog = macosGuidance(mode, true, true)
   const instructions = withSystemInputGuidance(catalog)
   expect(catalog.split('- mouseMove(')[0]).toContain('Leave useSystemInput unset')
   expect(instructions).toContain('When approval is enabled, the first explicit system input requests permission;')
@@ -53,11 +54,11 @@ it.each([GUIDANCE, PROGRAM_GUIDANCE])('explains when macOS mouse input needs a s
 })
 
 it.each(['raw', 'standalone'] as const)('keeps only background and foreground guidance when system input is blocked in %s', (mode) => {
-  const guidance = macosGuidance(mode, true, false)
+  const guidance = macosGuidance(mode, true)
   expect(guidance).toContain('level 3')
   expect(guidance).toContain('level 2')
   expect(guidance).not.toMatch(/useSystemInput|system (?:hold|down|input requires)/i)
-  expect(withSystemInputGuidance(macosGuidance(mode, true))).toContain('level 1')
+  expect(withSystemInputGuidance(macosGuidance(mode, true, true))).toContain('level 1')
 })
 
 it('states the macOS accessibility, keyboard, and mouse levels', () => {
@@ -94,7 +95,8 @@ it('documents explicit mouse-button events immediately after mouseMove', () => {
   expect(index).toBeLessThan(lines.indexOf('## Simulated keyboard'))
 })
 
-it.each([GUIDANCE, PROGRAM_GUIDANCE])('documents the default window release and the optional system hold', (catalog) => {
+it.each(['raw', 'standalone'] as const)('documents the default window release and the optional system hold in %s', (mode) => {
+  const catalog = macosGuidance(mode, true, true)
   const entry = catalog.split('\n').find(line => line.startsWith('- toggleMouse('))
   expect(entry).toContain('By default the window receives the events, even a release outside it, and the system button stays up.')
   expect(entry).toContain('Pass useSystemInput: true on each down to hold multiple system buttons in the same window.')

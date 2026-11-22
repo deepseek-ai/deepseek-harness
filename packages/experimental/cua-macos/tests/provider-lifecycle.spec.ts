@@ -1050,7 +1050,8 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
   await writeFile(join(home, 'package.json'), '{"name":"test-installation"}\n')
   await writeFile(join(bundle, 'package.json'), JSON.stringify({ name: 'permission-fixture-bundle', version: '1.0.0',
     dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
-  await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'cua', name: 'cordis:cua', config: { ...config, allowedApps } }] }]))
+  const { blockSystemInput: _optIn, ...profileConfig } = config
+  await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'cua', name: 'cordis:cua', config: { ...profileConfig, allowedApps } }] }]))
   await writeFile(join(dir, 'cordis.yml'), '[]\n')
   const profile: ProfileContext = { name: 'test', startedBundles: ['permission-fixture-bundle'], dir,
     patchPath: join(dir, 'cordis.patch.yml'), installAnchor: join(home, 'package.json'), cwd: home, home,
@@ -1078,10 +1079,7 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
 
 it('changes the active profile input policy for an existing agent before any approval or native input', async () => {
   const f = await permissionProfile()
-  expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: false, writable: true })
-  await f.ctx.cuaAccess.setSystemInputBlocked(true)
   expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: true, writable: true })
-  expect(await readFile(f.profile.patchPath, 'utf8')).toContain('blockSystemInput: true')
   const interfaceText = async () => {
     const view = await f.ctx.systemPrompt.assemble({ scope: f.handle.agent })
     return JSON.stringify([view.sections, f.ctx.tools.get('cua', f.handle.agent)!.parameters])
@@ -1102,6 +1100,9 @@ it('changes the active profile input policy for an existing agent before any app
   await f.ctx.cuaAccess.setSystemInputBlocked(false)
   expect(await interfaceText()).toContain('useSystemInput')
   expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: true })
+  expect(await readFile(f.profile.patchPath, 'utf8')).toContain('blockSystemInput: false')
+  await f.ctx.cuaAccess.setSystemInputBlocked(true)
+  expect(await interfaceText()).not.toContain('useSystemInput')
 })
 
 it('stores revocation without entering the HMR configuration queue', async () => {
