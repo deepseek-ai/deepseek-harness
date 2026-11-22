@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Seitengespräche",
-    "description": "Verzweige das Gespräch an seinem aktuellen Punkt und setze es in der rechten Seitenleiste fort."
+    "description": "Geben Sie /side in das Eingabefeld ein, um das Gespräch an seinem aktuellen Punkt zu verzweigen und in der rechten Seitenleiste fortzusetzen. /side <Nachricht> sendet die Nachricht zusätzlich dorthin.",
+    "detail": "docs/DETAIL.md"
   }
 }

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add the **/side** command to the composer. It forks the conversation at its latest event through the plugin's own `sidechat.fork` Remote and opens the child as a tab in the right Sidebar of the conversation on screen, with the Chat view, composer and message actions. The child Session records `origin: 'side'` and its source Session, so the left sidebar does not list it and the source's Session panel does. Default profiles do not install this plugin.
+Add the **/side** command to the composer. It forks the conversation at its latest event through the plugin's own `sidechat.fork` Remote and opens the child as a tab in the right Sidebar of the conversation on screen, with the Chat view, composer and message actions. The child Session records `origin: 'side'` and its source Session, so the left sidebar does not list it and the source's Session panel does. The installation ships it switched off as an experimental plugin.
 
 ## Table of Contents
 
@@ -25,13 +25,7 @@ Add the **/side** command to the composer. It forks the conversation at its late
 <a id="use-this-package"></a>
 ## Use this package
 
-Add the plugin to an initialized Web profile:
-
-```sh
-dsh plugin --profile web add @deepseek-ai/dsh-client-ui-sidechat
-```
-
-The [patch](cordis.patch.yml) adds the `ui-sidechat` row after the Web layers; it has no configuration. Remove it with `dsh plugin --profile web remove @deepseek-ai/dsh-client-ui-sidechat`; created Sessions remain available through ordinary history.
+Open **Plugins → More → Side conversations** and turn it on; the page lists it under **Experimental plugins**. The [patch](cordis.patch.yml) adds the `ui-sidechat` row after the Web layers; it has no configuration. Turning the plugin off removes `/side` and the side tabs; created Sessions remain stored.
 
 **/side** appears in the composer's command menu and is always consumed as a command, so a typed `/side` never reaches the model as a message. It forks through the plugin's `sidechat.fork` Remote, which cuts at the last event the Host observes: a running Turn is inherited through its completed steps and closed in the child with the fork's synthetic results, and input queued in the source is canceled in the child. The Host refuses a conversation without a started Turn, such as a blank Session, which the plugin reports as having no started turn. A subagent conversation reports that it cannot start a side conversation: its child would inherit the delegated approval policy and preset without the delegation itself. A side conversation reports the same: side conversations do not nest, so a side conversation's source is the main conversation that lists it, and the Host refuses both sources as well. Each `/side` creates its own side conversation. The side conversation opens as a tab in the right Sidebar of the conversation on screen. **Branch into a new conversation** keeps its existing behavior and navigates the main area to the child.
 
