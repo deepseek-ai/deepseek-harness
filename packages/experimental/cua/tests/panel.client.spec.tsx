@@ -64,7 +64,7 @@ it('offers retry when the input setting cannot be read and keeps a failed write 
   const f = fixture()
   f.publish({ systemInput: { value: null, busy: true, error: null } })
   render(<PermissionPanel {...f.props} />)
-  expect(screen.queryByRole('switch')).toBeNull()
+  expect(screen.getByRole('switch', { hidden: true }).hasAttribute('disabled')).toBe(true)
   f.publish({ systemInput: { value: null, busy: false, error: 'offline' } })
   fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: en.retry }))
   expect(f.props.refresh).toHaveBeenCalledTimes(2)

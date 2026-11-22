@@ -35,10 +35,10 @@ function SystemInputSetting({ t, useCuaPermissions, setSystemInputBlocked, refre
   return <div>
     <div className={css.permission}>
       <div><strong>{t('blockInputTitle')}</strong><p>{t('blockInputBody')}</p></div>
-      {systemInput.value === null ? <span className={css.buttonPlaceholder} aria-hidden />
-        : <Switch checked={systemInput.value.blocked} label={t('blockInputTitle')}
-          disabled={!systemInput.value.writable || changing || saving || systemInput.busy || systemInput.error !== null}
-          onChange={(blocked) => { void save(blocked) }} />}
+      <Switch checked={systemInput.value?.blocked === true} label={t('blockInputTitle')}
+        className={systemInput.value === null ? css.pendingHint : undefined}
+        disabled={!systemInput.value?.writable || changing || saving || systemInput.busy || systemInput.error !== null}
+        onChange={(blocked) => { void save(blocked) }} />
     </div>
     {failure !== null && <div className={css.notice} role="alert">
       <span className={css.error}>{t('failed', { message: failure })}</span>
