@@ -60,6 +60,22 @@ it('shows the applied input policy, blocks duplicate writes and lets the user re
   expect(screen.queryByRole('switch')).toBeNull()
 })
 
+it('offers retry when the input setting cannot be read and keeps a failed write visible', async () => {
+  const f = fixture()
+  f.publish({ systemInput: { value: null, busy: true, error: null } })
+  render(<PermissionPanel {...f.props} />)
+  expect(screen.queryByRole('switch')).toBeNull()
+  f.publish({ systemInput: { value: null, busy: false, error: 'offline' } })
+  fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: en.retry }))
+  expect(f.props.refresh).toHaveBeenCalledTimes(2)
+  f.publish({ systemInput: { value: { blocked: true, writable: false }, busy: false, error: null } })
+  expect(screen.getByRole('switch').hasAttribute('disabled')).toBe(true)
+  f.publish({ systemInput: { value: { blocked: true, writable: true }, busy: false, error: null } })
+  f.props.setSystemInputBlocked.mockRejectedValueOnce('write refused')
+  fireEvent.click(screen.getByRole('switch'))
+  await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('write refused') })
+})
+
 it('requests only a missing privilege and leaves OS attribution to the system prompt', () => {
   const f = fixture()
   const shown = render(<PermissionPanel {...f.props} />)
