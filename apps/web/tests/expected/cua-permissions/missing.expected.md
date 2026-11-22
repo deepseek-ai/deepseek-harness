@@ -5,6 +5,9 @@
   - paragraph: We recommend using PTC mode so the agent can operate apps and call other tools in the same program. You can set it as the default in Settings → Agent presets.
   - heading "System permissions" [level=3]
   - paragraph: "Computer use requires the following system permissions to run:"
+  - strong: Block requests to use the mouse and keyboard
+  - paragraph: Prevent the agent from requesting or using system input.
+  - switch "Block requests to use the mouse and keyboard"
   - group "Accessibility":
     - strong: Accessibility
     - paragraph: Allow DSH Computer Use.app to read interface content, click, and type.
