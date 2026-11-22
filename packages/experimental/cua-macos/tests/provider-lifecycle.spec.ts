@@ -89,7 +89,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 }))
 
 const config = {
-  permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000, requireSystemInputApproval: true,
+  permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000, blockSystemInput: false, requireSystemInputApproval: true,
   agentPreset: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
@@ -1075,6 +1075,34 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
   await f.ctx.hmr.runExclusive(async () => {})
   return { ...f, profile }
 }
+
+it('changes the active profile input policy for an existing agent before any approval or native input', async () => {
+  const f = await permissionProfile()
+  expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: false, writable: true })
+  await f.ctx.cuaAccess.setSystemInputBlocked(true)
+  expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: true, writable: true })
+  expect(await readFile(f.profile.patchPath, 'utf8')).toContain('blockSystemInput: true')
+  const interfaceText = async () => {
+    const view = await f.ctx.systemPrompt.assemble({ scope: f.handle.agent })
+    return JSON.stringify([view.sections, f.ctx.tools.get('cua', f.handle.agent)!.parameters])
+  }
+  expect(await interfaceText()).not.toContain('useSystemInput')
+  expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: false })
+  await selectApplication(f)
+  const ask = vi.spyOn(f.ctx.userQuestions, 'ask')
+  native.request.mockClear()
+  for (const useSystemInput of [true, false]) {
+    const result = await f.execute('pressKey', { appHandle: 'app-one', key: 'Tab', modifiers: [], useSystemInput })
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain('useSystemInput')
+  }
+  expect(ask).not.toHaveBeenCalled()
+  expect(native.request).not.toHaveBeenCalled()
+  expect((await f.execute('pressKey', { appHandle: 'app-one', key: 'Tab', modifiers: [] })).isError).toBe(false)
+  await f.ctx.cuaAccess.setSystemInputBlocked(false)
+  expect(await interfaceText()).toContain('useSystemInput')
+  expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: true })
+})
 
 it('stores revocation without entering the HMR configuration queue', async () => {
   const grant = { id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' }

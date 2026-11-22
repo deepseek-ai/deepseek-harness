@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest'
 import type { CuaApi, CuaApp, CuaSurface, CuaWindow } from '@deepseek-ai/dsh-cua/api'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES, withHeldInputGuidance, withSystemInputGuidance } from '@deepseek-ai/dsh-cua/guidance'
-import { GUIDANCE, PLATFORM_GUIDANCE, PROGRAM_GUIDANCE } from '../src/guidance.ts'
+import { GUIDANCE, macosGuidance, PLATFORM_GUIDANCE, PROGRAM_GUIDANCE } from '../src/guidance.ts'
 
 const apiNames: Array<keyof CuaApi> = ['getCapabilities', 'listApps', 'findApps', 'getState', 'getApp']
 const accessibilityNames: Array<Exclude<keyof CuaSurface, 'sendKeyEvent'>> = [
@@ -50,6 +50,14 @@ it.each([GUIDANCE, PROGRAM_GUIDANCE])('explains when macOS mouse input needs a s
   expect(drag).toContain('useSystemInput?: boolean')
   expect(drag).toContain('Omitting useSystemInput or passing false directs the drag to the window without asking for mouse control.')
   expect(COMMON_GUIDANCE).not.toContain('window-directed drag')
+})
+
+it.each(['raw', 'standalone'] as const)('keeps only background and foreground guidance when system input is blocked in %s', (mode) => {
+  const guidance = macosGuidance(mode, true, false)
+  expect(guidance).toContain('level 3')
+  expect(guidance).toContain('level 2')
+  expect(guidance).not.toMatch(/useSystemInput|system (?:hold|down|input requires)/i)
+  expect(withSystemInputGuidance(macosGuidance(mode, true))).toContain('level 1')
 })
 
 it('states the macOS accessibility, keyboard, and mouse levels', () => {

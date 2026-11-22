@@ -5,7 +5,7 @@ import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-tes
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { CuaApplicationId, CuaApplicationState, CuaSystemPermissionState } from '../src/access-types.ts'
 import { afterEach, expect, it, vi } from 'vitest'
-import { PermissionPanel, PermissionSetup, PermissionToast, type PermissionProps } from '../src/client/PermissionPanel.tsx'
+import { PermissionPanel, PermissionSetup, PermissionToast, type PermissionPanelProps } from '../src/client/PermissionPanel.tsx'
 import type { PermissionView } from '../src/client/controller.ts'
 import { en, zh } from '../src/client/locales.ts'
 
@@ -22,19 +22,43 @@ function observe(value: CuaApplicationState & { system: CuaSystemPermissionState
 
 function fixture() {
   const state = createSnapshotStore<PermissionView>({
+    systemInput: { value: { blocked: false, writable: true }, busy: false, error: null },
     windowsProvider: { value: null, busy: false, error: null },
     system: { value: null, busy: true, error: null }, applications: { value: null, busy: true, error: null },
     icons: { value: null, busy: true, error: null }, busy: true, changing: false, toast: null,
   })
   const refresh = vi.fn()
   const props = { useCuaPermissions: bindSnapshotSelector(state), t: makeTranslate(en),
+    setSystemInputBlocked: vi.fn(async (_blocked: boolean) => {}),
     refresh, request: vi.fn(), openSettings: vi.fn(), revoke: vi.fn(),
     retryApproval: vi.fn(), dismissToast: vi.fn(),
-  } satisfies PermissionProps
+  } satisfies PermissionPanelProps
   return { state, props,
     publish(patch: Partial<PermissionView>) { act(() => { state.set({ ...state.getSnapshot(), ...patch }) }) },
   }
 }
+
+it('shows the applied input policy, blocks duplicate writes and lets the user retry a failed change', async () => {
+  const f = fixture()
+  render(<PermissionPanel {...f.props} />)
+  const control = screen.getByRole('switch', { name: en.blockInputTitle })
+  expect(control.getAttribute('aria-checked')).toBe('false')
+  const write = Promise.withResolvers<undefined>()
+  f.props.setSystemInputBlocked.mockReturnValueOnce(write.promise)
+  fireEvent.click(control)
+  expect(control.hasAttribute('disabled')).toBe(true)
+  await act(async () => { write.reject(new Error('read-only profile')); await Promise.allSettled([write.promise]) })
+  expect(screen.getByRole('alert').textContent).toContain('read-only profile')
+  expect(control.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(control)
+  await waitFor(() => { expect(control.hasAttribute('disabled')).toBe(false) })
+  f.publish({ systemInput: { value: { blocked: true, writable: true }, busy: false, error: null } })
+  expect(control.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(control)
+  await waitFor(() => { expect(f.props.setSystemInputBlocked.mock.calls).toEqual([[true], [true], [false]]) })
+  f.publish({ systemInput: { value: { blocked: null, writable: false }, busy: false, error: null } })
+  expect(screen.queryByRole('switch')).toBeNull()
+})
 
 it('requests only a missing privilege and leaves OS attribution to the system prompt', () => {
   const f = fixture()

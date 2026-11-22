@@ -94,7 +94,7 @@ export type CuaDragOptions = Pick<CuaParameters<'drag'>, 'mouseButton' | 'modifi
 export type CuaPasteOptions = Pick<CuaParameters<'paste'>, 'format'>
 /** System keyboard or mouse delivery for one supported input operation. */
 export interface CuaSystemInputOptions {
-  /** True requests system input, including keyboard modifiers, after approval; omitted or false uses the provider default. */
+  /** Level 1: use system input only when the task requires it. Omit for the provider default. */
   useSystemInput?: boolean
 }
 /** Adjacent literal context disambiguates repeated text; cursor modes collapse the matched range. */
@@ -108,6 +108,7 @@ export type CuaScrollOptions = Pick<CuaParameters<'scroll'>, 'x' | 'y' | 'deltaL
 export interface CuaSurface {
   /**
    * Show an application window at app scope, or the selected window at window scope.
+   * Level 3: prefer background restoration when a minimized window must be visible.
    * @returns Dispatch evidence, the selected window when available, and sampled foreground change; read fresh state before input.
    */
   show(): Promise<CuaShowResult>
@@ -268,7 +269,7 @@ export interface CuaApp extends CuaSurface {
    */
   launch(): Promise<CuaActionResult>
   /**
-   * Activate this application explicitly, potentially changing the user's focused app and Space.
+   * Level 2: activate this application only when the operation requires foreground focus. This may change the user's focused app and Space.
    * @returns Dispatch evidence; read fresh state before further interaction.
    */
   activate(): Promise<CuaActionResult>
