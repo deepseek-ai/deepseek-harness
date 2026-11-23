@@ -25,9 +25,36 @@
   line-height: 18px;
 }
 
+/* The action matches the other General rows' controls: a 36px filled control
+   without a border. */
 .rowAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
+  height: 36px;
+  min-width: 58px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .rowAction:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.rowAction:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
 }
 
 /* The dialog is 40px wider than the Modal default so an export file name
@@ -68,6 +95,8 @@
   flex-direction: column;
   justify-content: center;
   gap: 2px;
+  /* The icon and two text lines are 68px tall; 8px block padding keeps the zone at the shared 88px. */
+  padding-block: 8px;
   border: 1px dashed var(--dsw-alias-border-l3);
   font: inherit;
   text-align: center;

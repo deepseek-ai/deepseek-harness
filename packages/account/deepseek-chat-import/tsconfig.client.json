@@ -15,6 +15,7 @@
     { "path": "../../../vendor/cordis" },
     { "path": "../../api/remote-access/tsconfig.client.json" },
     { "path": "../../api/session-controller/tsconfig.client.json" },
+    { "path": "../../api/workspace-controller/tsconfig.client.json" },
     { "path": "../../client/locale/tsconfig.client.json" },
     { "path": "../../client/ui-primitives" },
     { "path": "../../client/ui-renderer" },

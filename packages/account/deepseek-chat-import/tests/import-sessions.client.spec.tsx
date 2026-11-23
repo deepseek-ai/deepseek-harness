@@ -28,7 +28,7 @@ const view = (id: string, title: string, sessionIds: SessionId[]) => ({
   createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 })
 const workspaces: WorkspaceSnapshot = {
-  items: [view('w1', 'project-one', [sid('s-current')]), view('w2', 'project-two', [])],
+  items: [view('w1', 'project-one', [sid('s-current')]), view('w2', 'project-two', []), view('w3', 'default-workspace', [sid('s-default')])],
   archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
 }
 
@@ -62,7 +62,9 @@ function bench(options: { allowed?: boolean; current?: string; importArchive?: I
     ...allowAllAccess, useRemoteAccess,
   }
   const importArchive = options.importArchive ?? vi.fn<ImportArchive>()
-  const props: ImportSessionsRowProps = { ...standard, importArchive, renderFactorySlot, t: makeTranslate(en) }
+  // The common vocabulary supplies the default Workspace's name, as the lookup chain does in the application.
+  const t = makeTranslate(en, { 'workspace.defaultName': 'Default workspace' })
+  const props: ImportSessionsRowProps = { ...standard, importArchive, renderFactorySlot, t }
   const rendered = render(<ImportSessionsRow {...props} />)
   return {
     view: rendered, useRemoteAccess, importArchive,
@@ -157,7 +159,7 @@ describe('ImportSessionsRow', () => {
     await act(async () => { pending.resolve({ ok: true, result: RESULT }) })
     expect(dialog.queryByRole('progressbar')).toBeNull()
     expect(dialog.getByRole('status').textContent).toBe([
-      'Imported 2 sessions into the project-two workspace.',
+      'Imported 2 sessions into project-two.',
       '1 older conversation exceeded the import limit and was not imported.',
       '1 conversation could not be imported.',
     ].join(''))
@@ -175,7 +177,7 @@ describe('ImportSessionsRow', () => {
     choose(view)
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
     expect(dialog.getByRole('status').textContent).toBe([
-      'Imported 1 session into the project-one workspace.',
+      'Imported 1 session into project-one.',
       '2 older conversations exceeded the import limit and were not imported.',
       '2 conversations could not be imported.',
     ].join(''))
@@ -214,7 +216,20 @@ describe('ImportSessionsRow', () => {
     expect(picker().open).toBe(false)
     choose(view)
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
-    expect(dialog.getByRole('status').textContent).toBe('Imported 2 sessions into the project-one workspace.')
+    expect(dialog.getByRole('status').textContent).toBe('Imported 2 sessions into project-one.')
+  })
+
+  it('labels the automatic first-use workspace by its localized name, in the field and in the summary', async () => {
+    const importArchive = vi.fn(() => Promise.resolve<DeepseekChatImportOutcome>({
+      ok: true, result: { ...RESULT, omittedByLimit: 0, skipped: [] },
+    }))
+    const { view } = bench({ current: 's-default', importArchive })
+    const dialog = open(view)
+    expect(dialog.getByRole('button', { name: 'Import into Default workspace' })).toBeTruthy()
+    choose(view)
+    await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
+    expect(importArchive).toHaveBeenCalledWith(expect.any(File), 'w3', expect.any(Function), expect.any(AbortSignal))
+    expect(dialog.getByRole('status').textContent).toBe('Imported 2 sessions into Default workspace.')
   })
 
   it('starts without a workspace when the current Session belongs to none', () => {

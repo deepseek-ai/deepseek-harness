@@ -10,6 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { DeepseekChatImportFailureReason, DeepseekChatImportResult } from '../types.ts'
 import type { UploadProgress } from './upload.ts'
@@ -66,7 +67,7 @@ export function ImportSessionsRow(props: ImportSessionsRowProps) {
         <div className={css.rowTitle}>{t('settings.title')}</div>
         <div className={css.rowDescription}>{t('settings.description')}</div>
       </div>
-      <Button className={css.rowAction} variant="outline" onClick={() => { setOpen(true) }}>{t('settings.action')}</Button>
+      <button type="button" className={css.rowAction} onClick={() => { setOpen(true) }}>{t('settings.action')}</button>
       {open && <ImportDialog {...props} onClose={() => { setOpen(false) }} />}
     </div>
   )
@@ -114,6 +115,8 @@ function ImportDialog(
   const ids = useId()
   useEffect(() => () => { request.current?.abort() }, [])
   const workspace = workspaces.find(item => item.workspaceId === workspaceId)
+  // The Workspace menu and the sidebar label the automatic first-use Workspace by its localized name.
+  const titleOf = (item: (typeof workspaces)[number]) => workspaceDisplayTitle(item.title, t('workspace.defaultName'))
   const close = () => {
     request.current?.abort()
     onClose()
@@ -156,7 +159,7 @@ function ImportDialog(
     }, controller.signal).then((outcome) => {
       if (controller.signal.aborted) return
       setState(outcome.ok
-        ? { phase: 'done', result: outcome.result, workspace: target.title }
+        ? { phase: 'done', result: outcome.result, workspace: titleOf(target) }
         : { phase: 'editing', error: { text: failureText(outcome, t), file: ARCHIVE_REASONS.has(outcome.reason) } })
     }, (error: unknown) => {
       if (controller.signal.aborted) return
@@ -263,7 +266,7 @@ function ImportDialog(
             onClick={() => { setPickerOpen(open => !open) }}
           >
             <IconFolderCloseRegular size={16} />
-            <span className={css.workspaceTitle} id={`${ids}-workspace-value`}>{workspace?.title ?? t('dialog.chooseWorkspace')}</span>
+            <span className={css.workspaceTitle} id={`${ids}-workspace-value`}>{workspace === undefined ? t('dialog.chooseWorkspace') : titleOf(workspace)}</span>
             <IconChevronDownOutlineRegular size={14} className={css.workspaceChevron} />
           </button>
           {renderFactorySlot('workspace.picker', {
