@@ -65,6 +65,30 @@ it('summarizes the argument that names what the action used', () => {
   expect(view.getByText('hello').closest('[data-tone]')).toBeNull()
 })
 
+it.each([
+  ['{"method":"click","params":{}}', 'cursor-outline'],
+  ['{"method":"selectText","params":{"text":"total"}}', 'cursor-outline'],
+  ['{"method":"pressKey","params":{"key":"s"}}', 'keyboard-outline'],
+  ['{"method":"setValue","params":{"value":"42"}}', 'keyboard-outline'],
+  ['{"method":"screenshot","params":{}}', 'screenshot-outline'],
+  ['{"method":"getState","params":{}}', 'window-outline'],
+  ['{"method":"launchApp","params":{}}', 'window-outline'],
+  ['{"method":"teleport","params":{}}', 'sparkle'],
+])('marks %s with the %s glyph', (argsRaw, glyph) => {
+  const view = render(<CuaActionRow {...props(settled({}, argsRaw))} />)
+  expect(root(view).querySelector('svg')?.getAttribute('data-icon')).toBe(`dsw-icon-${glyph}-regular`)
+})
+
+it('keeps the action glyph while the call is prepared and dispatched', () => {
+  const view = render(<CuaActionRow {...props(preparing(PartialArguments.fromText('{"method":"screenshot","params":{')))} />)
+  const glyph = () => root(view).querySelector('svg')?.getAttribute('data-icon')
+  expect(glyph()).toBe('dsw-icon-screenshot-outline-regular')
+  view.rerender(<CuaActionRow {...props(preparing(PartialArguments.fromText('{')))} />)
+  expect(glyph()).toBe('dsw-icon-sparkle-regular')
+  view.rerender(<CuaActionRow {...props(started())} />)
+  expect(glyph()).toBe('dsw-icon-cursor-outline-regular')
+})
+
 it('shows a dispatched call as the action in progress', () => {
   const view = render(<CuaActionRow {...props(started())} />)
   expect(root(view).getAttribute('data-state')).toBe('running')

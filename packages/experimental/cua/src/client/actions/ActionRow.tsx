@@ -1,8 +1,11 @@
 /** Computer Use action row: a localized action label over one logged `cua` call's arguments and result. */
-import { DisclosureRow, IconInspectOutlineRegular, IconSparkleRegular, TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  DisclosureRow, IconCursorOutlineRegular, IconInspectOutlineRegular, IconKeyboardOutlineRegular, IconScreenshotOutlineRegular,
+  IconSparkleRegular, IconWindowOutlineRegular, TextShimmer,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
-import { cuaActionModel } from './action-model.ts'
+import { cuaActionModel, type CuaActionKind } from './action-model.ts'
 import type { NS } from './locales.ts'
 import css from './ActionRow.module.css'
 
@@ -12,8 +15,27 @@ export type CuaActionRowProps = ToolCallViewProps & PropsLocale<typeof NS>
 type StartedProps = Exclude<CuaActionRowProps, { phase: 'preparing' }>
 type SettledBlock = Extract<CuaActionRowProps, { phase: 'result' }>['block']
 
-/** The generic Tool row's glyph, so a `cua` row keeps its place among other tool calls. */
-const ACTION_ICON = <IconSparkleRegular size={14} />
+const CURSOR = <IconCursorOutlineRegular size={14} />
+const KEYBOARD = <IconKeyboardOutlineRegular size={14} />
+const SCREENSHOT = <IconScreenshotOutlineRegular size={14} />
+const WINDOW = <IconWindowOutlineRegular size={14} />
+
+/** The generic Tool row's glyph, for a call whose method has no label. */
+const GENERIC_ICON = <IconSparkleRegular size={14} />
+
+/**
+ * Glyph of each action: the cursor for acting on something already on screen,
+ * the keyboard for entering content, and the window for finding, opening, or
+ * reading an application.
+ */
+const ACTION_ICONS: Readonly<Record<CuaActionKind, React.JSX.Element>> = {
+  click: CURSOR, doubleClick: CURSOR, rightClick: CURSOR, mouseMove: CURSOR, mouseDown: CURSOR, mouseUp: CURSOR,
+  drag: CURSOR, scroll: CURSOR, invoke: CURSOR, performAction: CURSOR, selectText: CURSOR,
+  typeText: KEYBOARD, paste: KEYBOARD, pressKey: KEYBOARD, keyDown: KEYBOARD, keyUp: KEYBOARD, setValue: KEYBOARD,
+  screenshot: SCREENSHOT,
+  getCapabilities: WINDOW, listApps: WINDOW, findApps: WINDOW, getApp: WINDOW, launchApp: WINDOW, activate: WINDOW,
+  show: WINDOW, listWindows: WINDOW, getState: WINDOW, listActions: WINDOW, getActionSchema: WINDOW,
+}
 
 /* v8 ignore next -- Non-expandable rows never invoke DisclosureRow's required toggle callback. */
 const noop = (): void => undefined
@@ -47,7 +69,7 @@ function resultText(block: SettledBlock, t: CuaActionRowProps['t']): string {
 
 /**
  * Render one `cua` call as an action label with its arguments and result on expansion.
- * The label is the same in every state; a failed or stopped call replaces the
+ * The label and its glyph are the same in every state; a failed or stopped call replaces the
  * argument excerpt in its summary with the outcome.
  * @param props - Keyed toolview payload and the action-row locale seat.
  * @returns The action row.
@@ -62,7 +84,7 @@ function PreparingActionRow({ toolName, block, t }: Extract<CuaActionRowProps, {
     <div className={css.root} data-tool={toolName} data-state="preparing">
       <span className={css.visuallyHidden}>{t('row.preparing')}</span>
       <DisclosureRow
-        icon={ACTION_ICON}
+        icon={kind === undefined ? GENERIC_ICON : ACTION_ICONS[kind]}
         title={kind === undefined ? t('row.title') : t(`action.${kind}`)}
         open={false}
         expandable={false}
@@ -101,7 +123,7 @@ function StartedActionRow({ toolName, block, inspect, useDisclosure, t }: Starte
     <div className={css.root} data-tool={toolName} data-state={state}>
       {state === 'running' && <span className={css.visuallyHidden}>{t('row.running')}</span>}
       <DisclosureRow
-        icon={ACTION_ICON}
+        icon={kind === undefined ? GENERIC_ICON : ACTION_ICONS[kind]}
         title={title}
         running={state === 'running'}
         open={open}
