@@ -1,4 +1,5 @@
 /** The `cua` action row and its dictionaries register with, and leave with, the owning plugin. */
+import assert from 'node:assert/strict'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -24,9 +25,14 @@ async function fixture(): Promise<Context> {
   return ctx
 }
 
+function faceOf(value: Record<string, unknown>): asserts value is Record<string, unknown> & CuaActionRowFace {
+  assert(typeof value.hooks === 'object' && value.hooks !== null && 'cuaHost' in value.hooks)
+}
+
 const hostOf = (ctx: Context) => {
-  const entry = ctx.slots.entries('tool.call.toolview').find(candidate => candidate.options.key === 'cua')
-  return (entry!.inject!() as unknown as CuaActionRowFace).hooks.cuaHost
+  const face = ctx.slots.entries('tool.call.toolview').find(candidate => candidate.options.key === 'cua')!.inject!()
+  faceOf(face)
+  return face.hooks.cuaHost
 }
 
 const provider = (name: 'macos' | 'windows' | 'mcp', enabled: boolean) => ({
