@@ -6,7 +6,7 @@ export const NS = 'deepseekChatImport'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'settings.title': '导入 DeepSeek 会话',
-  'settings.description': '上传 DeepSeek 官网导出的 ZIP 文件，把其中的对话存为会话',
+  'settings.description': '上传 DeepSeek 官网导出的 ZIP 文件，把聊天记录导入 DSH 并继续对话',
   'settings.action': '导入',
   'dialog.title': '导入 DeepSeek 会话',
   'dialog.drop': '将 ZIP 文件拖到此处，或点击选择',
@@ -48,7 +48,7 @@ export type DeepseekChatImportKey = keyof typeof zh
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
   'settings.title': 'Import DeepSeek chats',
-  'settings.description': 'Upload a ZIP export from the DeepSeek website and store its conversations as sessions.',
+  'settings.description': 'Upload a ZIP export from the DeepSeek website to bring your chats into DSH and continue them.',
   'settings.action': 'Import',
   'dialog.title': 'Import DeepSeek chats',
   'dialog.drop': 'Drop a ZIP file here, or click to choose',
@@ -87,7 +87,7 @@ export const en = {
 /** Japanese dictionary, checked complete against the zh key set. */
 export const ja = {
   'settings.title': 'DeepSeek のチャットをインポート',
-  'settings.description': 'DeepSeek の Web サイトからエクスポートした ZIP ファイルをアップロードし、会話をセッションとして保存します。',
+  'settings.description': 'DeepSeek の Web サイトからエクスポートした ZIP ファイルをアップロードし、チャット履歴を DSH に取り込んで続けられます。',
   'settings.action': 'インポート',
   'dialog.title': 'DeepSeek のチャットをインポート',
   'dialog.drop': 'ZIP ファイルをここにドロップするか、クリックして選択',
@@ -126,7 +126,7 @@ export const ja = {
 /** Spanish dictionary, checked complete against the zh key set. */
 export const es = {
   'settings.title': 'Importar chats de DeepSeek',
-  'settings.description': 'Sube un ZIP exportado desde el sitio web de DeepSeek y guarda sus conversaciones como sesiones.',
+  'settings.description': 'Sube un ZIP exportado desde el sitio web de DeepSeek para traer tus chats a DSH y continuarlos.',
   'settings.action': 'Importar',
   'dialog.title': 'Importar chats de DeepSeek',
   'dialog.drop': 'Suelta aquí un archivo ZIP o haz clic para elegirlo',
@@ -165,7 +165,7 @@ export const es = {
 /** French dictionary, checked complete against the zh key set. */
 export const fr = {
   'settings.title': 'Importer des discussions DeepSeek',
-  'settings.description': 'Téléversez un ZIP exporté depuis le site DeepSeek et enregistrez ses conversations comme séances.',
+  'settings.description': 'Téléversez un ZIP exporté depuis le site DeepSeek pour importer vos discussions dans DSH et les poursuivre.',
   'settings.action': 'Importer',
   'dialog.title': 'Importer des discussions DeepSeek',
   'dialog.drop': 'Déposez un fichier ZIP ici ou cliquez pour le choisir',
@@ -204,7 +204,7 @@ export const fr = {
 /** German dictionary, checked complete against the zh key set. */
 export const de = {
   'settings.title': 'DeepSeek-Chats importieren',
-  'settings.description': 'Lade einen ZIP-Export von der DeepSeek-Website hoch und speichere seine Unterhaltungen als Sitzungen.',
+  'settings.description': 'Lade einen ZIP-Export von der DeepSeek-Website hoch, um deine Chats in DSH zu übernehmen und fortzusetzen.',
   'settings.action': 'Importieren',
   'dialog.title': 'DeepSeek-Chats importieren',
   'dialog.drop': 'ZIP-Datei hier ablegen oder klicken, um sie auszuwählen',
@@ -243,7 +243,7 @@ export const de = {
 /** Russian dictionary, checked complete against the zh key set. */
 export const ru = {
   'settings.title': 'Импортировать чаты DeepSeek',
-  'settings.description': 'Загрузите ZIP-экспорт с сайта DeepSeek и сохраните его беседы как сеансы.',
+  'settings.description': 'Загрузите ZIP-экспорт с сайта DeepSeek, чтобы перенести чаты в DSH и продолжить их.',
   'settings.action': 'Импортировать',
   'dialog.title': 'Импорт чатов DeepSeek',
   'dialog.drop': 'Перетащите ZIP-файл сюда или нажмите, чтобы выбрать',
@@ -282,7 +282,7 @@ export const ru = {
 /** Portuguese dictionary, checked complete against the zh key set. */
 export const pt = {
   'settings.title': 'Importar conversas do DeepSeek',
-  'settings.description': 'Envie um ZIP exportado do site do DeepSeek e salve suas conversas como sessões.',
+  'settings.description': 'Envie um ZIP exportado do site do DeepSeek para trazer suas conversas para o DSH e continuá-las.',
   'settings.action': 'Importar',
   'dialog.title': 'Importar conversas do DeepSeek',
   'dialog.drop': 'Solte um arquivo ZIP aqui ou clique para escolher',

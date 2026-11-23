@@ -117,7 +117,7 @@ describe('ImportSessionsRow', () => {
   it('shows the title, the description, and the action that opens the dialog', () => {
     const { view } = bench()
     expect(view.getByText('Import DeepSeek chats')).toBeTruthy()
-    expect(view.getByText('Upload a ZIP export from the DeepSeek website and store its conversations as sessions.')).toBeTruthy()
+    expect(view.getByText('Upload a ZIP export from the DeepSeek website to bring your chats into DSH and continue them.')).toBeTruthy()
     expect(view.queryByRole('dialog')).toBeNull()
     const dialog = open(view)
     expect(dropZone(dialog).getAttribute('aria-describedby')).toBe(dialog.getByText('deepseek_data-*.zip, exported from the DeepSeek website').id)
