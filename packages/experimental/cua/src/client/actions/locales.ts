@@ -7,11 +7,15 @@ export const NS = 'cuaActions'
 /**
  * Keys shared by every dictionary. `action.*` names a call in the verb's base
  * form, so one label reads correctly while the call runs and after it
- * completes, fails, or is stopped.
+ * completes, fails, or is stopped. `scroll.*` states a direction and a line
+ * count, in the `one` form for a single line. `detail.quoted` wraps literal
+ * text in the language's quotation marks, and `detail.pair` joins the
+ * vertical and horizontal parts of a diagonal scroll.
  */
 export type CuaActionLocaleKey =
   | 'row.title' | 'row.preparing' | 'row.running' | 'row.failed' | 'row.failedWith' | 'row.stopped'
   | 'row.input' | 'row.output' | 'row.inspect' | 'row.imageSize'
+  | 'detail.quoted' | 'detail.pair' | `scroll.${'up' | 'down' | 'left' | 'right'}.${'one' | 'other'}`
   | `action.${CuaActionKind}`
 
 type Dictionary = Record<CuaActionLocaleKey, string>
@@ -28,6 +32,16 @@ export const en: Dictionary = {
   'row.output': 'OUT',
   'row.inspect': 'Inspect',
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
+  'detail.quoted': '“{text}”',
+  'detail.pair': '{first}, {second}',
+  'scroll.up.one': 'Up {count} line',
+  'scroll.up.other': 'Up {count} lines',
+  'scroll.down.one': 'Down {count} line',
+  'scroll.down.other': 'Down {count} lines',
+  'scroll.left.one': 'Left {count} line',
+  'scroll.left.other': 'Left {count} lines',
+  'scroll.right.one': 'Right {count} line',
+  'scroll.right.other': 'Right {count} lines',
   'action.getCapabilities': 'Check computer access',
   'action.listApps': 'List apps',
   'action.findApps': 'Search apps',
@@ -57,6 +71,13 @@ export const en: Dictionary = {
   'action.scroll': 'Scroll',
   'action.drag': 'Drag',
   'action.screenshot': 'Take screenshot',
+  'action.middleClick': 'Middle-click',
+  'action.rightDrag': 'Drag with right button',
+  'action.middleDrag': 'Drag with middle button',
+  'action.rightMouseDown': 'Press right mouse button',
+  'action.rightMouseUp': 'Release right mouse button',
+  'action.middleMouseDown': 'Press middle mouse button',
+  'action.middleMouseUp': 'Release middle mouse button',
 }
 
 /** Chinese action-row dictionary. */
@@ -71,6 +92,16 @@ export const zh: Dictionary = {
   'row.output': '输出',
   'row.inspect': '查看',
   'row.imageSize': '{width}x{height}px，{bytes} 字节',
+  'detail.quoted': '“{text}”',
+  'detail.pair': '{first}，{second}',
+  'scroll.up.one': '向上 {count} 行',
+  'scroll.up.other': '向上 {count} 行',
+  'scroll.down.one': '向下 {count} 行',
+  'scroll.down.other': '向下 {count} 行',
+  'scroll.left.one': '向左 {count} 行',
+  'scroll.left.other': '向左 {count} 行',
+  'scroll.right.one': '向右 {count} 行',
+  'scroll.right.other': '向右 {count} 行',
   'action.getCapabilities': '检查电脑访问状态',
   'action.listApps': '列出应用',
   'action.findApps': '搜索应用',
@@ -100,6 +131,13 @@ export const zh: Dictionary = {
   'action.scroll': '滚动',
   'action.drag': '拖动',
   'action.screenshot': '截图',
+  'action.middleClick': '中键点击',
+  'action.rightDrag': '右键拖动',
+  'action.middleDrag': '中键拖动',
+  'action.rightMouseDown': '按下鼠标右键',
+  'action.rightMouseUp': '松开鼠标右键',
+  'action.middleMouseDown': '按下鼠标中键',
+  'action.middleMouseUp': '松开鼠标中键',
 }
 
 /** Japanese action-row dictionary. */
@@ -114,6 +152,16 @@ export const ja: Dictionary = {
   'row.output': 'OUT',
   'row.inspect': '検査',
   'row.imageSize': '{width}x{height}px、{bytes} バイト',
+  'detail.quoted': '「{text}」',
+  'detail.pair': '{first}、{second}',
+  'scroll.up.one': '上へ {count} 行',
+  'scroll.up.other': '上へ {count} 行',
+  'scroll.down.one': '下へ {count} 行',
+  'scroll.down.other': '下へ {count} 行',
+  'scroll.left.one': '左へ {count} 行',
+  'scroll.left.other': '左へ {count} 行',
+  'scroll.right.one': '右へ {count} 行',
+  'scroll.right.other': '右へ {count} 行',
   'action.getCapabilities': 'コンピューターへのアクセスを確認',
   'action.listApps': 'アプリを一覧表示',
   'action.findApps': 'アプリを検索',
@@ -143,6 +191,13 @@ export const ja: Dictionary = {
   'action.scroll': 'スクロール',
   'action.drag': 'ドラッグ',
   'action.screenshot': 'スクリーンショットを撮る',
+  'action.middleClick': '中クリック',
+  'action.rightDrag': '右ボタンでドラッグ',
+  'action.middleDrag': '中ボタンでドラッグ',
+  'action.rightMouseDown': '右マウスボタンを押す',
+  'action.rightMouseUp': '右マウスボタンを離す',
+  'action.middleMouseDown': '中マウスボタンを押す',
+  'action.middleMouseUp': '中マウスボタンを離す',
 }
 
 /** Spanish action-row dictionary. */
@@ -157,6 +212,16 @@ export const es: Dictionary = {
   'row.output': 'OUT',
   'row.inspect': 'Inspeccionar',
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
+  'detail.quoted': '“{text}”',
+  'detail.pair': '{first}, {second}',
+  'scroll.up.one': '{count} línea hacia arriba',
+  'scroll.up.other': '{count} líneas hacia arriba',
+  'scroll.down.one': '{count} línea hacia abajo',
+  'scroll.down.other': '{count} líneas hacia abajo',
+  'scroll.left.one': '{count} línea hacia la izquierda',
+  'scroll.left.other': '{count} líneas hacia la izquierda',
+  'scroll.right.one': '{count} línea hacia la derecha',
+  'scroll.right.other': '{count} líneas hacia la derecha',
   'action.getCapabilities': 'Comprobar el acceso a la computadora',
   'action.listApps': 'Listar aplicaciones',
   'action.findApps': 'Buscar aplicaciones',
@@ -186,6 +251,13 @@ export const es: Dictionary = {
   'action.scroll': 'Desplazar',
   'action.drag': 'Arrastrar',
   'action.screenshot': 'Tomar captura de pantalla',
+  'action.middleClick': 'Hacer clic con el botón central',
+  'action.rightDrag': 'Arrastrar con el botón derecho',
+  'action.middleDrag': 'Arrastrar con el botón central',
+  'action.rightMouseDown': 'Pulsar botón derecho del ratón',
+  'action.rightMouseUp': 'Soltar botón derecho del ratón',
+  'action.middleMouseDown': 'Pulsar botón central del ratón',
+  'action.middleMouseUp': 'Soltar botón central del ratón',
 }
 
 /** French action-row dictionary. */
@@ -200,6 +272,16 @@ export const fr: Dictionary = {
   'row.output': 'OUT',
   'row.inspect': 'Inspecter',
   'row.imageSize': '{width}x{height}px, {bytes} octets',
+  'detail.quoted': '« {text} »',
+  'detail.pair': '{first}, {second}',
+  'scroll.up.one': '{count} ligne vers le haut',
+  'scroll.up.other': '{count} lignes vers le haut',
+  'scroll.down.one': '{count} ligne vers le bas',
+  'scroll.down.other': '{count} lignes vers le bas',
+  'scroll.left.one': '{count} ligne vers la gauche',
+  'scroll.left.other': '{count} lignes vers la gauche',
+  'scroll.right.one': '{count} ligne vers la droite',
+  'scroll.right.other': '{count} lignes vers la droite',
   'action.getCapabilities': "Vérifier l'accès à l'ordinateur",
   'action.listApps': 'Répertorier les applications',
   'action.findApps': 'Rechercher des applications',
@@ -229,6 +311,13 @@ export const fr: Dictionary = {
   'action.scroll': 'Faire défiler',
   'action.drag': 'Faire glisser',
   'action.screenshot': "Faire une capture d'écran",
+  'action.middleClick': 'Cliquer avec le bouton central',
+  'action.rightDrag': 'Faire glisser avec le bouton droit',
+  'action.middleDrag': 'Faire glisser avec le bouton central',
+  'action.rightMouseDown': 'Enfoncer le bouton droit de la souris',
+  'action.rightMouseUp': 'Relâcher le bouton droit de la souris',
+  'action.middleMouseDown': 'Enfoncer le bouton central de la souris',
+  'action.middleMouseUp': 'Relâcher le bouton central de la souris',
 }
 
 /** German action-row dictionary. */
@@ -243,6 +332,16 @@ export const de: Dictionary = {
   'row.output': 'OUT',
   'row.inspect': 'Inspizieren',
   'row.imageSize': '{width}x{height}px, {bytes} Bytes',
+  'detail.quoted': '„{text}“',
+  'detail.pair': '{first}, {second}',
+  'scroll.up.one': '{count} Zeile nach oben',
+  'scroll.up.other': '{count} Zeilen nach oben',
+  'scroll.down.one': '{count} Zeile nach unten',
+  'scroll.down.other': '{count} Zeilen nach unten',
+  'scroll.left.one': '{count} Zeile nach links',
+  'scroll.left.other': '{count} Zeilen nach links',
+  'scroll.right.one': '{count} Zeile nach rechts',
+  'scroll.right.other': '{count} Zeilen nach rechts',
   'action.getCapabilities': 'Computerzugriff prüfen',
   'action.listApps': 'Anwendungen auflisten',
   'action.findApps': 'Anwendungen suchen',
@@ -272,6 +371,13 @@ export const de: Dictionary = {
   'action.scroll': 'Scrollen',
   'action.drag': 'Ziehen',
   'action.screenshot': 'Screenshot aufnehmen',
+  'action.middleClick': 'Mit der mittleren Maustaste klicken',
+  'action.rightDrag': 'Mit der rechten Maustaste ziehen',
+  'action.middleDrag': 'Mit der mittleren Maustaste ziehen',
+  'action.rightMouseDown': 'Rechte Maustaste drücken',
+  'action.rightMouseUp': 'Rechte Maustaste loslassen',
+  'action.middleMouseDown': 'Mittlere Maustaste drücken',
+  'action.middleMouseUp': 'Mittlere Maustaste loslassen',
 }
 
 /** Russian action-row dictionary. */
@@ -286,6 +392,16 @@ export const ru: Dictionary = {
   'row.output': 'OUT',
   'row.inspect': 'Осмотреть',
   'row.imageSize': '{width}x{height}px, {bytes} байт',
+  'detail.quoted': '«{text}»',
+  'detail.pair': '{first}, {second}',
+  'scroll.up.one': 'Вверх, строк: {count}',
+  'scroll.up.other': 'Вверх, строк: {count}',
+  'scroll.down.one': 'Вниз, строк: {count}',
+  'scroll.down.other': 'Вниз, строк: {count}',
+  'scroll.left.one': 'Влево, строк: {count}',
+  'scroll.left.other': 'Влево, строк: {count}',
+  'scroll.right.one': 'Вправо, строк: {count}',
+  'scroll.right.other': 'Вправо, строк: {count}',
   'action.getCapabilities': 'Проверить доступ к компьютеру',
   'action.listApps': 'Получить список приложений',
   'action.findApps': 'Найти приложения',
@@ -315,6 +431,13 @@ export const ru: Dictionary = {
   'action.scroll': 'Прокрутить',
   'action.drag': 'Перетащить',
   'action.screenshot': 'Сделать снимок экрана',
+  'action.middleClick': 'Щёлкнуть средней кнопкой',
+  'action.rightDrag': 'Перетащить правой кнопкой',
+  'action.middleDrag': 'Перетащить средней кнопкой',
+  'action.rightMouseDown': 'Нажать правую кнопку мыши',
+  'action.rightMouseUp': 'Отпустить правую кнопку мыши',
+  'action.middleMouseDown': 'Нажать среднюю кнопку мыши',
+  'action.middleMouseUp': 'Отпустить среднюю кнопку мыши',
 }
 
 /** Portuguese action-row dictionary. */
@@ -329,6 +452,16 @@ export const pt: Dictionary = {
   'row.output': 'OUT',
   'row.inspect': 'Inspecionar',
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
+  'detail.quoted': '“{text}”',
+  'detail.pair': '{first}, {second}',
+  'scroll.up.one': '{count} linha para cima',
+  'scroll.up.other': '{count} linhas para cima',
+  'scroll.down.one': '{count} linha para baixo',
+  'scroll.down.other': '{count} linhas para baixo',
+  'scroll.left.one': '{count} linha para a esquerda',
+  'scroll.left.other': '{count} linhas para a esquerda',
+  'scroll.right.one': '{count} linha para a direita',
+  'scroll.right.other': '{count} linhas para a direita',
   'action.getCapabilities': 'Verificar acesso ao computador',
   'action.listApps': 'Listar aplicativos',
   'action.findApps': 'Pesquisar aplicativos',
@@ -358,4 +491,11 @@ export const pt: Dictionary = {
   'action.scroll': 'Rolar',
   'action.drag': 'Arrastar',
   'action.screenshot': 'Fazer captura de tela',
+  'action.middleClick': 'Clicar com o botão do meio',
+  'action.rightDrag': 'Arrastar com o botão direito',
+  'action.middleDrag': 'Arrastar com o botão do meio',
+  'action.rightMouseDown': 'Pressionar botão direito do mouse',
+  'action.rightMouseUp': 'Soltar botão direito do mouse',
+  'action.middleMouseDown': 'Pressionar botão do meio do mouse',
+  'action.middleMouseUp': 'Soltar botão do meio do mouse',
 }

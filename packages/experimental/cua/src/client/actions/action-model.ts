@@ -13,31 +13,56 @@ const METHOD_KINDS = [
 
 /**
  * Label identity of one call; every kind owns an `action.*` dictionary entry.
- * A click splits by button and count, and the held-input methods split by
- * direction, because each variant reads as a different action.
+ * Pointer actions split by button and click count, and the held-input methods
+ * split by direction, because each variant reads as a different action.
  */
 export type CuaActionKind = typeof METHOD_KINDS[number]
-  | 'doubleClick' | 'rightClick' | 'mouseDown' | 'mouseUp' | 'keyDown' | 'keyUp'
+  | 'doubleClick' | 'rightClick' | 'middleClick' | 'rightDrag' | 'middleDrag'
+  | 'mouseDown' | 'mouseUp' | 'rightMouseDown' | 'rightMouseUp' | 'middleMouseDown' | 'middleMouseUp'
+  | 'keyDown' | 'keyUp'
+
+/** What a call acted with, by how the row writes it. */
+export type CuaActionDetail =
+  | { readonly type: 'none' }
+  /** Literal text the action entered, selected, or searched for; the row quotes it. */
+  | { readonly type: 'text'; readonly text: string }
+  /** An identifier, a JSON value, or the raw name of a method without a label; written as is. */
+  | { readonly type: 'plain'; readonly text: string }
+  /** One keystroke, in the names the model wrote. */
+  | { readonly type: 'keys'; readonly modifiers: readonly string[]; readonly key: string }
+  /** Lines scrolled; a positive value reveals content above or to the left. */
+  | { readonly type: 'scroll'; readonly x: number; readonly y: number }
 
 /** Collapsed-row content derived from the call arguments alone. */
 export interface CuaActionModel {
   /** Undefined while `method` is still streaming, and for a method without a label. */
   readonly kind: CuaActionKind | undefined
-  /** One-line argument excerpt; the raw method name when it has no label. */
-  readonly detail: string
+  /** Modifier names held during a pointer action, as the model wrote them. */
+  readonly modifiers: readonly string[]
+  readonly detail: CuaActionDetail
 }
 
 /** Longest excerpt kept in the row; the row's own ellipsis handles narrower widths. */
 const DETAIL_MAX_LENGTH = 200
 
-/** The one argument that says what a call acted on, for methods that have one. */
-const DETAIL_FIELDS: Readonly<Record<string, string>> = {
-  typeText: 'text', paste: 'text', selectText: 'text', setValue: 'value', sendKeyEvent: 'key',
-  getApp: 'selector', findApps: 'query', performAction: 'action', getActionSchema: 'action',
-}
+const NONE: CuaActionDetail = { type: 'none' }
 
+/** The literal text a method enters, selects, or searches for. */
+const QUOTED_FIELDS: Readonly<Record<string, string>> = { typeText: 'text', paste: 'text', selectText: 'text', findApps: 'query' }
+
+/** The identifier that says what a method acted on. */
+const PLAIN_FIELDS: Readonly<Record<string, string>> = { getApp: 'selector', performAction: 'action', getActionSchema: 'action' }
+
+type Button = 'left' | 'right' | 'middle'
+
+const CLICK_KINDS = { left: 'click', right: 'rightClick', middle: 'middleClick' } as const
+const DRAG_KINDS = { left: 'drag', right: 'rightDrag', middle: 'middleDrag' } as const
 const HELD_INPUT_KINDS = {
-  toggleMouse: { down: 'mouseDown', up: 'mouseUp' },
+  toggleMouse: {
+    left: { down: 'mouseDown', up: 'mouseUp' },
+    right: { down: 'rightMouseDown', up: 'rightMouseUp' },
+    middle: { down: 'middleMouseDown', up: 'middleMouseUp' },
+  },
   sendKeyEvent: { down: 'keyDown', up: 'keyUp' },
 } as const
 
@@ -45,44 +70,72 @@ function isMethodKind(method: string): method is typeof METHOD_KINDS[number] {
   return (METHOD_KINDS as readonly string[]).includes(method)
 }
 
+/** The pressed button; the tool presses the left button when none is named. */
+function button(params: Params): Button {
+  return params.mouseButton === 'right' || params.mouseButton === 'middle' ? params.mouseButton : 'left'
+}
+
 function actionKind(method: string, params: Params): CuaActionKind | undefined {
-  if (method === 'click') {
-    if (params.clickCount === 2) return 'doubleClick'
-    return params.mouseButton === 'right' ? 'rightClick' : 'click'
-  }
+  if (method === 'click') return params.clickCount === 2 ? 'doubleClick' : CLICK_KINDS[button(params)]
+  if (method === 'drag') return DRAG_KINDS[button(params)]
   if (method === 'toggleMouse' || method === 'sendKeyEvent') {
     const direction = params.direction
-    return direction === 'down' || direction === 'up' ? HELD_INPUT_KINDS[method][direction] : undefined
+    if (direction !== 'down' && direction !== 'up') return undefined
+    return method === 'toggleMouse' ? HELD_INPUT_KINDS.toggleMouse[button(params)][direction] : HELD_INPUT_KINDS.sendKeyEvent[direction]
   }
   return isMethodKind(method) ? method : undefined
 }
 
-function excerpt(value: unknown): string {
-  if (value === undefined || value === null) return ''
-  const text = typeof value === 'string' ? value : JSON.stringify(value)
-  // Keep the first line only.
-  return text.trim().replace(/\r?\n[\s\S]*$/u, '').slice(0, DETAIL_MAX_LENGTH)
+/** First line only, marked with an ellipsis when a later line or the length limit cut it. */
+function excerpt(text: string): string {
+  const kept = text.replace(/\r?\n[\s\S]*$/u, '').slice(0, DETAIL_MAX_LENGTH)
+  return kept.length < text.length ? `${kept}…` : kept
 }
 
-function actionDetail(method: string, params: Params): string {
-  if (method === 'pressKey') {
-    const modifiers: readonly unknown[] = Array.isArray(params.modifiers) ? params.modifiers : []
-    return excerpt([...modifiers, params.key].filter(part => typeof part === 'string').join('+'))
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+function actionDetail(method: string, params: Params): CuaActionDetail {
+  if (method === 'pressKey' || method === 'sendKeyEvent') {
+    return typeof params.key === 'string' ? { type: 'keys', modifiers: strings(params.modifiers), key: params.key } : NONE
   }
-  const field = DETAIL_FIELDS[method]
-  return field === undefined ? '' : excerpt(params[field])
+  if (method === 'scroll') {
+    const x = typeof params.deltaLinesX === 'number' ? params.deltaLinesX : 0
+    const y = typeof params.deltaLinesY === 'number' ? params.deltaLinesY : 0
+    return x === 0 && y === 0 ? NONE : { type: 'scroll', x, y }
+  }
+  if (method === 'setValue') {
+    const value = params.value
+    if (value === undefined) return NONE
+    return typeof value === 'string' ? { type: 'text', text: excerpt(value) } : { type: 'plain', text: excerpt(JSON.stringify(value)) }
+  }
+  const textField = QUOTED_FIELDS[method]
+  if (textField !== undefined) {
+    const text = params[textField]
+    return typeof text === 'string' ? { type: 'text', text: excerpt(text) } : NONE
+  }
+  const plainField = PLAIN_FIELDS[method]
+  if (plainField !== undefined) {
+    const plain = params[plainField]
+    return typeof plain === 'string' ? { type: 'plain', text: excerpt(plain) } : NONE
+  }
+  return NONE
 }
 
 /**
- * Derive the label identity and argument excerpt of one `cua` call.
+ * Derive the label identity, held modifiers, and argument detail of one `cua` call.
  * @param args - Lazy argument view of a preparing, dispatched, or settled call.
- * @returns The label identity and excerpt; both are empty until `method` has fully arrived.
+ * @returns The row content; the kind is undefined and the detail empty until `method` has fully arrived.
  */
 export function cuaActionModel(args: CuaCallArguments): CuaActionModel {
   const method = args.complete('method') ? args.text('method') : undefined
-  if (method === undefined) return { kind: undefined, detail: '' }
+  if (method === undefined) return { kind: undefined, modifiers: [], detail: NONE }
   const value = args.value('params')
   const params: Params = typeof value === 'object' && value !== null && !Array.isArray(value) ? value : {}
   const kind = actionKind(method, params)
-  return { kind, detail: kind === undefined ? method : actionDetail(method, params) }
+  if (kind === undefined) return { kind, modifiers: [], detail: { type: 'plain', text: method } }
+  // Only click and drag hold modifiers; a keystroke's modifiers belong to its detail.
+  const modifiers = method === 'click' || method === 'drag' ? strings(params.modifiers) : []
+  return { kind, modifiers, detail: actionDetail(method, params) }
 }

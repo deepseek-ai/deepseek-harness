@@ -5,7 +5,7 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { CuaActionRow, type CuaActionRowProps } from '../src/client/actions/ActionRow.tsx'
+import { CuaActionRow, type CuaActionRowProps, type CuaHostView } from '../src/client/actions/ActionRow.tsx'
 import { en } from '../src/client/actions/locales.ts'
 
 afterEach(cleanup)
@@ -37,10 +37,15 @@ const useDisclosure: CuaActionRowProps['useDisclosure'] = () => {
   return { expanded, setExpanded, toggle: () => { setExpanded(open => !open) } }
 }
 
-function props(block: CuaActionRowProps['block'], inspect?: () => void): CuaActionRowProps {
+function props(block: CuaActionRowProps['block'], inspect?: () => void, platform: CuaHostView['platform'] = null): CuaActionRowProps {
   const phase = 'kind' in block ? { phase: 'result' as const, block } : { phase: block.phase, block }
-  return { ...phase, callId: 'c', toolName: 'cua', openFile: vi.fn(), loadImage: vi.fn(), useDisclosure, inspect, t: makeTranslate(en) } as CuaActionRowProps
+  const useCuaHost: CuaActionRowProps['useCuaHost'] = select => select({ platform })
+  return {
+    ...phase, callId: 'c', toolName: 'cua', openFile: vi.fn(), loadImage: vi.fn(), useDisclosure, useCuaHost, inspect, t: makeTranslate(en),
+  } as CuaActionRowProps
 }
+
+const call = (method: string, params: Record<string, unknown>) => JSON.stringify({ method, params })
 
 const root = (view: ReturnType<typeof render>) => view.container.querySelector('[data-tool="cua"]')!
 
@@ -59,10 +64,50 @@ it('names a completed action and discloses the logged arguments and result', () 
   expect(view.queryByText('IN')).toBeNull()
 })
 
-it('summarizes the argument that names what the action used', () => {
-  const view = render(<CuaActionRow {...props(settled({}, '{"method":"typeText","params":{"appHandle":"a","text":"hello"}}'))} />)
-  expect(view.getByRole('button').textContent).toBe('Type texthello')
-  expect(view.getByText('hello').closest('[data-tone]')).toBeNull()
+it('quotes the first line of literal text and writes other values as JSON', () => {
+  const view = render(<CuaActionRow {...props(settled({}, call('typeText', { appHandle: 'a', text: 'hello\nworld' })))} />)
+  expect(view.getByRole('button').textContent).toBe('Type text“hello…”')
+  expect(view.getByText('“hello…”').closest('[data-tone]')).toBeNull()
+  view.rerender(<CuaActionRow {...props(settled({}, call('setValue', { value: 42 })))} />)
+  expect(view.getByRole('button').textContent).toBe('Set value42')
+  view.rerender(<CuaActionRow {...props(settled({}, call('getApp', { selector: 'test.fixture' })))} />)
+  expect(view.getByRole('button').textContent).toBe('Select apptest.fixture')
+})
+
+it.each([
+  [call('pressKey', { key: 's', modifiers: ['shift', 'command'] }), null, 'Press key⇧⌘S'],
+  [call('pressKey', { key: 'tab', modifiers: ['shift'] }), null, 'Press keyShift+Tab'],
+  [call('pressKey', { key: 'tab', modifiers: ['shift'] }), 'macos', 'Press key⇧Tab'],
+  [call('pressKey', { key: 'return' }), 'macos', 'Press keyReturn'],
+  [call('pressKey', { key: 'return' }), 'windows', 'Press keyEnter'],
+  [call('pressKey', { key: 's', modifiers: ['shift', 'win'] }), 'macos', 'Press keyWin+Shift+S'],
+  [call('sendKeyEvent', { key: 'w', direction: 'down' }), null, 'Hold key downW'],
+  [call('sendKeyEvent', { key: 'option', direction: 'up' }), 'windows', 'Release key⌥'],
+] as const)('writes the keys of %s for the host %s as %j', (argsRaw, platform, text) => {
+  const view = render(<CuaActionRow {...props(settled({}, argsRaw), undefined, platform)} />)
+  expect(view.getByRole('button').textContent).toBe(text)
+})
+
+it.each([
+  [call('click', { mouseButton: 'middle', modifiers: ['command'] }), null, '⌘ Middle-click'],
+  [call('click', { modifiers: ['ctrl', 'shift'] }), 'windows', 'Ctrl+Shift+Click'],
+  [call('click', { modifiers: ['ctrl', 'shift'] }), 'macos', '⌃⇧ Click'],
+  [call('drag', { mouseButton: 'right', modifiers: ['alt'] }), null, 'Alt+Drag with right button'],
+  [call('toggleMouse', { mouseButton: 'right', direction: 'down' }), null, 'Press right mouse button'],
+] as const)('names the button and held modifiers of %s for the host %s as %j', (argsRaw, platform, title) => {
+  const view = render(<CuaActionRow {...props(settled({}, argsRaw), undefined, platform)} />)
+  expect(view.getByRole('button').textContent).toBe(title)
+})
+
+it.each([
+  [{ deltaLinesX: 0, deltaLinesY: -3 }, 'ScrollDown 3 lines'],
+  [{ deltaLinesX: 0, deltaLinesY: 1 }, 'ScrollUp 1 line'],
+  [{ deltaLinesX: 1, deltaLinesY: 0 }, 'ScrollLeft 1 line'],
+  [{ deltaLinesX: -2, deltaLinesY: 1 }, 'ScrollUp 1 line, Right 2 lines'],
+  [{}, 'Scroll'],
+])('states the direction and distance of the scroll %j as %j', (params, text) => {
+  const view = render(<CuaActionRow {...props(settled({}, call('scroll', params)))} />)
+  expect(view.getByRole('button').textContent).toBe(text)
 })
 
 it.each([
@@ -157,5 +202,7 @@ it('names the action as soon as the streamed method is complete', () => {
   expect(view.queryByRole('button')).toBeNull()
   view.rerender(<CuaActionRow {...props(preparing(PartialArguments.fromText('{"method":"screenshot","params":{')))} useDisclosure={unused} />)
   expect(root(view).textContent).toBe('Preparing computer actionTake screenshot')
+  view.rerender(<CuaActionRow {...props(preparing(PartialArguments.fromText('{"method":"click","params":{"modifiers":["command"]}}')))} useDisclosure={unused} />)
+  expect(root(view).textContent).toBe('Preparing computer action⌘ Click')
   expect(unused).not.toHaveBeenCalled()
 })

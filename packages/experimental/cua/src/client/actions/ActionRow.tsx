@@ -3,14 +3,28 @@ import {
   DisclosureRow, IconCursorOutlineRegular, IconInspectOutlineRegular, IconKeyboardOutlineRegular, IconScreenshotOutlineRegular,
   IconSparkleRegular, IconWindowOutlineRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
-import { cuaActionModel, type CuaActionKind } from './action-model.ts'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { cuaActionModel, type CuaActionDetail, type CuaActionKind, type CuaActionModel } from './action-model.ts'
+import { keyChord, keyPlatformOf, modifiedLabel, type CuaKeyPlatform } from './key-notation.ts'
 import type { NS } from './locales.ts'
 import css from './ActionRow.module.css'
 
-/** Keyed `cua` toolview props plus the action-row locale seat. */
-export type CuaActionRowProps = ToolCallViewProps & PropsLocale<typeof NS>
+/** What the browser knows about the computer the Host controls. */
+export interface CuaHostView {
+  /** Operating system of the enabled provider; null until it is known, and for a provider without a keyboard notation. */
+  platform: CuaKeyPlatform | null
+}
+
+/** Registrant-supplied observation behind the row's `useCuaHost` hook. */
+export interface CuaActionRowFace {
+  hooks: { cuaHost: SnapshotStore<CuaHostView> }
+}
+
+/** Keyed `cua` toolview props plus the action-row locale seat and the controlled computer's observation. */
+export type CuaActionRowProps = ToolCallViewProps & PropsLocale<typeof NS> & InjectFace<CuaActionRowFace>
 
 type StartedProps = Exclude<CuaActionRowProps, { phase: 'preparing' }>
 type SettledBlock = Extract<CuaActionRowProps, { phase: 'result' }>['block']
@@ -29,8 +43,9 @@ const GENERIC_ICON = <IconSparkleRegular size={14} />
  * reading an application.
  */
 const ACTION_ICONS: Readonly<Record<CuaActionKind, React.JSX.Element>> = {
-  click: CURSOR, doubleClick: CURSOR, rightClick: CURSOR, mouseMove: CURSOR, mouseDown: CURSOR, mouseUp: CURSOR,
-  drag: CURSOR, scroll: CURSOR, invoke: CURSOR, performAction: CURSOR, selectText: CURSOR,
+  click: CURSOR, doubleClick: CURSOR, rightClick: CURSOR, middleClick: CURSOR, mouseMove: CURSOR,
+  mouseDown: CURSOR, mouseUp: CURSOR, rightMouseDown: CURSOR, rightMouseUp: CURSOR, middleMouseDown: CURSOR, middleMouseUp: CURSOR,
+  drag: CURSOR, rightDrag: CURSOR, middleDrag: CURSOR, scroll: CURSOR, invoke: CURSOR, performAction: CURSOR, selectText: CURSOR,
   typeText: KEYBOARD, paste: KEYBOARD, pressKey: KEYBOARD, keyDown: KEYBOARD, keyUp: KEYBOARD, setValue: KEYBOARD,
   screenshot: SCREENSHOT,
   getCapabilities: WINDOW, listApps: WINDOW, findApps: WINDOW, getApp: WINDOW, launchApp: WINDOW, activate: WINDOW,
@@ -68,9 +83,49 @@ function resultText(block: SettledBlock, t: CuaActionRowProps['t']): string {
 }
 
 /**
+ * Choose the keyboard notation of one call: names only one system accepts
+ * decide it, then the enabled provider. Windows key names are the plain-word
+ * form, so they also serve when neither is known.
+ */
+function keyPlatform({ modifiers, detail }: CuaActionModel, host: CuaKeyPlatform | null): CuaKeyPlatform {
+  const names = detail.type === 'keys' ? [...detail.modifiers, detail.key] : modifiers
+  return keyPlatformOf(names) ?? host ?? 'windows'
+}
+
+/** Action label, prefixed with the modifiers held during a pointer action. */
+function actionTitle(model: CuaActionModel, platform: CuaKeyPlatform, t: CuaActionRowProps['t']): string {
+  return model.kind === undefined ? t('row.title') : modifiedLabel(model.modifiers, t(`action.${model.kind}`), platform)
+}
+
+/** Direction and line count of one scroll axis; a positive value reveals content above or to the left. */
+function scrollText(lines: number, positive: 'up' | 'left', negative: 'down' | 'right', t: CuaActionRowProps['t']): string {
+  if (lines === 0) return ''
+  const count = Math.abs(lines)
+  return t(`scroll.${lines > 0 ? positive : negative}.${count === 1 ? 'one' : 'other'}`, { count })
+}
+
+function detailText(detail: CuaActionDetail, platform: CuaKeyPlatform, t: CuaActionRowProps['t']): string {
+  switch (detail.type) {
+    case 'none': return ''
+    case 'plain': return detail.text
+    case 'text': return t('detail.quoted', { text: detail.text })
+    case 'keys': return keyChord(detail.modifiers, detail.key, platform)
+    case 'scroll': {
+      const vertical = scrollText(detail.y, 'up', 'down', t)
+      const horizontal = scrollText(detail.x, 'left', 'right', t)
+      if (vertical === '' || horizontal === '') return vertical + horizontal
+      return t('detail.pair', { first: vertical, second: horizontal })
+    }
+    /* v8 ignore next -- The action model produces only the closed detail union. */
+    default: return assertNever(detail)
+  }
+}
+
+/**
  * Render one `cua` call as an action label with its arguments and result on expansion.
  * The label and its glyph are the same in every state; a failed or stopped call replaces the
- * argument excerpt in its summary with the outcome.
+ * argument detail in its summary with the outcome. Keys and held modifiers use the notation of
+ * the controlled computer's operating system.
  * @param props - Keyed toolview payload and the action-row locale seat.
  * @returns The action row.
  */
@@ -78,14 +133,16 @@ export function CuaActionRow(props: CuaActionRowProps) {
   return props.phase === 'preparing' ? <PreparingActionRow {...props} /> : <StartedActionRow {...props} />
 }
 
-function PreparingActionRow({ toolName, block, t }: Extract<CuaActionRowProps, { phase: 'preparing' }>) {
-  const { kind } = cuaActionModel(block.args)
+function PreparingActionRow({ toolName, block, useCuaHost, t }: Extract<CuaActionRowProps, { phase: 'preparing' }>) {
+  const model = cuaActionModel(block.args)
+  const { kind } = model
+  const platform = keyPlatform(model, useCuaHost(host => host.platform))
   return (
     <div className={css.root} data-tool={toolName} data-state="preparing">
       <span className={css.visuallyHidden}>{t('row.preparing')}</span>
       <DisclosureRow
         icon={kind === undefined ? GENERIC_ICON : ACTION_ICONS[kind]}
-        title={kind === undefined ? t('row.title') : t(`action.${kind}`)}
+        title={actionTitle(model, platform, t)}
         open={false}
         expandable={false}
         onToggle={noop}
@@ -95,15 +152,17 @@ function PreparingActionRow({ toolName, block, t }: Extract<CuaActionRowProps, {
   )
 }
 
-function StartedActionRow({ toolName, block, inspect, useDisclosure, t }: StartedProps) {
+function StartedActionRow({ toolName, block, inspect, useDisclosure, useCuaHost, t }: StartedProps) {
   const { expanded, toggle } = useDisclosure()
-  const { kind, detail } = cuaActionModel(block.args)
+  const model = cuaActionModel(block.args)
+  const { kind } = model
+  const platform = keyPlatform(model, useCuaHost(host => host.platform))
   const settled = 'kind' in block
   const input = formatArguments((settled ? block.call?.argsRaw : block.argsRaw) ?? '')
   const output = settled ? resultText(block, t) : ''
 
   let state: 'running' | 'ok' | 'error' | 'stopped' = 'running'
-  let summary = detail
+  let summary = detailText(model.detail, platform, t)
   if (settled && block.error?.code === 'interrupted') {
     state = 'stopped'
     summary = t('row.stopped')
@@ -115,7 +174,6 @@ function StartedActionRow({ toolName, block, inspect, useDisclosure, t }: Starte
     state = 'ok'
   }
   const incomplete = state === 'error' || state === 'stopped'
-  const title = kind === undefined ? t('row.title') : t(`action.${kind}`)
 
   const expandable = input !== '' || output !== ''
   const open = expanded && expandable
@@ -124,7 +182,7 @@ function StartedActionRow({ toolName, block, inspect, useDisclosure, t }: Starte
       {state === 'running' && <span className={css.visuallyHidden}>{t('row.running')}</span>}
       <DisclosureRow
         icon={kind === undefined ? GENERIC_ICON : ACTION_ICONS[kind]}
-        title={title}
+        title={actionTitle(model, platform, t)}
         running={state === 'running'}
         open={open}
         expandable={expandable}

@@ -1,4 +1,4 @@
-/** Each `cua` method maps to an action label, with an excerpt where the arguments name what it used. */
+/** Each `cua` method maps to an action label, its held modifiers, and a typed detail where the arguments name what it used. */
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { expect, it } from 'vitest'
 import { cuaActionModel, type CuaActionKind } from '../src/client/actions/action-model.ts'
@@ -13,60 +13,85 @@ const METHODS = [
 
 const model = (call: unknown) => cuaActionModel(PartialArguments.fromObject(call))
 
-it('labels every method the tool accepts', () => {
+const NONE = { type: 'none' }
+const text = (value: string) => ({ type: 'text', text: value })
+const plain = (value: string) => ({ type: 'plain', text: value })
+
+it('labels every method the tool accepts, by button and direction', () => {
   const kinds = new Set<CuaActionKind>()
   for (const method of METHODS) {
     const directions = method === 'toggleMouse' || method === 'sendKeyEvent' ? ['down', 'up'] : [undefined]
     for (const direction of directions) {
-      const { kind } = model({ method, params: { direction } })
-      expect(kind, method).toBeDefined()
-      kinds.add(kind!)
+      for (const mouseButton of [undefined, 'left', 'right', 'middle']) {
+        const { kind } = model({ method, params: { direction, mouseButton } })
+        expect(kind, method).toBeDefined()
+        kinds.add(kind!)
+      }
     }
   }
   kinds.add(model({ method: 'click', params: { clickCount: 2, mouseButton: 'right' } }).kind!)
-  kinds.add(model({ method: 'click', params: { mouseButton: 'right' } }).kind!)
   expect([...kinds].map(kind => `action.${kind}`).sort()).toEqual(Object.keys(en).filter(key => key.startsWith('action.')).sort())
 })
 
 it.each([
-  [{ method: 'click', params: { elementId: '0' } }, 'click', ''],
-  [{ method: 'click', params: { clickCount: 2 } }, 'doubleClick', ''],
-  [{ method: 'click', params: { mouseButton: 'right' } }, 'rightClick', ''],
-  [{ method: 'toggleMouse', params: { mouseButton: 'left', direction: 'down' } }, 'mouseDown', ''],
-  [{ method: 'toggleMouse', params: { mouseButton: 'left', direction: 'up' } }, 'mouseUp', ''],
-  [{ method: 'sendKeyEvent', params: { key: 'w', direction: 'down' } }, 'keyDown', 'w'],
-  [{ method: 'sendKeyEvent', params: { key: 'w', direction: 'up' } }, 'keyUp', 'w'],
-  [{ method: 'typeText', params: { text: '  hello\nworld' } }, 'typeText', 'hello'],
-  [{ method: 'paste', params: { text: 'x'.repeat(300) } }, 'paste', 'x'.repeat(200)],
-  [{ method: 'selectText', params: { text: 'Total' } }, 'selectText', 'Total'],
-  [{ method: 'setValue', params: { value: 42 } }, 'setValue', '42'],
-  [{ method: 'setValue', params: { value: null } }, 'setValue', ''],
-  [{ method: 'pressKey', params: { key: 'c', modifiers: ['command', 'shift'] } }, 'pressKey', 'command+shift+c'],
-  [{ method: 'pressKey', params: { key: 'Enter' } }, 'pressKey', 'Enter'],
-  [{ method: 'getApp', params: { selector: 'test.fixture' } }, 'getApp', 'test.fixture'],
-  [{ method: 'findApps', params: { query: null } }, 'findApps', ''],
-  [{ method: 'performAction', params: { action: 'AXRaise' } }, 'performAction', 'AXRaise'],
-  [{ method: 'getActionSchema', params: { action: 'AXRaise' } }, 'getActionSchema', 'AXRaise'],
-  [{ method: 'screenshot', params: { appHandle: 'app', windowId: '7' } }, 'screenshot', ''],
-  [{ method: 'screenshot' }, 'screenshot', ''],
-  [{ method: 'screenshot', params: ['unexpected'] }, 'screenshot', ''],
-] as const)('derives %j as %s', (call, kind, detail) => {
-  expect(model(call)).toEqual({ kind, detail })
+  [{ method: 'click', params: { elementId: '0' } }, 'click', [], NONE],
+  [{ method: 'click', params: { clickCount: 2 } }, 'doubleClick', [], NONE],
+  [{ method: 'click', params: { mouseButton: 'right' } }, 'rightClick', [], NONE],
+  [{ method: 'click', params: { mouseButton: 'middle', modifiers: ['command', 7, 'shift'] } }, 'middleClick', ['command', 'shift'], NONE],
+  [{ method: 'drag', params: { fromX: 1, fromY: 2, toX: 3, toY: 4 } }, 'drag', [], NONE],
+  [{ method: 'drag', params: { mouseButton: 'right', modifiers: ['alt'] } }, 'rightDrag', ['alt'], NONE],
+  [{ method: 'drag', params: { mouseButton: 'middle', modifiers: 'alt' } }, 'middleDrag', [], NONE],
+  [{ method: 'toggleMouse', params: { mouseButton: 'left', direction: 'down' } }, 'mouseDown', [], NONE],
+  [{ method: 'toggleMouse', params: { mouseButton: 'left', direction: 'up' } }, 'mouseUp', [], NONE],
+  [{ method: 'toggleMouse', params: { mouseButton: 'right', direction: 'down' } }, 'rightMouseDown', [], NONE],
+  [{ method: 'toggleMouse', params: { mouseButton: 'middle', direction: 'up' } }, 'middleMouseUp', [], NONE],
+  [{ method: 'sendKeyEvent', params: { key: 'w', direction: 'down' } }, 'keyDown', [], { type: 'keys', modifiers: [], key: 'w' }],
+  [{ method: 'sendKeyEvent', params: { key: 'shift', direction: 'up' } }, 'keyUp', [], { type: 'keys', modifiers: [], key: 'shift' }],
+  [{ method: 'pressKey', params: { key: 'c', modifiers: ['command', 'shift'] } }, 'pressKey', [], { type: 'keys', modifiers: ['command', 'shift'], key: 'c' }],
+  [{ method: 'pressKey', params: { key: 'Enter' } }, 'pressKey', [], { type: 'keys', modifiers: [], key: 'Enter' }],
+  [{ method: 'pressKey', params: { modifiers: ['shift'] } }, 'pressKey', [], NONE],
+  [{ method: 'typeText', params: { text: '  hello\nworld' } }, 'typeText', [], text('  hello…')],
+  [{ method: 'typeText', params: { text: 'hello\r\n' } }, 'typeText', [], text('hello…')],
+  [{ method: 'typeText', params: { text: '' } }, 'typeText', [], text('')],
+  [{ method: 'typeText', params: { text: 5 } }, 'typeText', [], NONE],
+  [{ method: 'paste', params: { text: 'x'.repeat(300) } }, 'paste', [], text(`${'x'.repeat(200)}…`)],
+  [{ method: 'paste', params: { text: 'x'.repeat(200) } }, 'paste', [], text('x'.repeat(200))],
+  [{ method: 'selectText', params: { text: 'Total' } }, 'selectText', [], text('Total')],
+  [{ method: 'findApps', params: { query: 'Safari' } }, 'findApps', [], text('Safari')],
+  [{ method: 'findApps', params: { query: null } }, 'findApps', [], NONE],
+  [{ method: 'setValue', params: { value: 'draft' } }, 'setValue', [], text('draft')],
+  [{ method: 'setValue', params: { value: 42 } }, 'setValue', [], plain('42')],
+  [{ method: 'setValue', params: { value: null } }, 'setValue', [], plain('null')],
+  [{ method: 'setValue', params: { value: { checked: true } } }, 'setValue', [], plain('{"checked":true}')],
+  [{ method: 'setValue', params: {} }, 'setValue', [], NONE],
+  [{ method: 'getApp', params: { selector: 'test.fixture' } }, 'getApp', [], plain('test.fixture')],
+  [{ method: 'getApp', params: {} }, 'getApp', [], NONE],
+  [{ method: 'performAction', params: { action: 'AXRaise' } }, 'performAction', [], plain('AXRaise')],
+  [{ method: 'getActionSchema', params: { action: 'AXRaise' } }, 'getActionSchema', [], plain('AXRaise')],
+  [{ method: 'scroll', params: { deltaLinesX: 0, deltaLinesY: -3 } }, 'scroll', [], { type: 'scroll', x: 0, y: -3 }],
+  [{ method: 'scroll', params: { deltaLinesX: 2 } }, 'scroll', [], { type: 'scroll', x: 2, y: 0 }],
+  [{ method: 'scroll', params: { deltaLinesX: 0, deltaLinesY: 0 } }, 'scroll', [], NONE],
+  [{ method: 'scroll', params: { deltaLinesY: 'far' } }, 'scroll', [], NONE],
+  [{ method: 'screenshot', params: { appHandle: 'app', windowId: '7' } }, 'screenshot', [], NONE],
+  [{ method: 'screenshot' }, 'screenshot', [], NONE],
+  [{ method: 'screenshot', params: ['unexpected'] }, 'screenshot', [], NONE],
+] as const)('derives %j as %s', (call, kind, modifiers, detail) => {
+  expect(model(call)).toEqual({ kind, modifiers, detail })
 })
 
 it('keeps an unlabeled method name visible', () => {
-  expect(model({ method: 'teleport', params: {} })).toEqual({ kind: undefined, detail: 'teleport' })
+  expect(model({ method: 'teleport', params: {} })).toEqual({ kind: undefined, modifiers: [], detail: plain('teleport') })
   expect(model({ method: 'sendKeyEvent', params: { key: 'w', direction: 'sideways' } }))
-    .toEqual({ kind: undefined, detail: 'sendKeyEvent' })
+    .toEqual({ kind: undefined, modifiers: [], detail: plain('sendKeyEvent') })
 })
 
 it('waits for the complete method name while arguments stream', () => {
   const args = new PartialArguments()
   args.append('{"method":"cli')
-  expect(cuaActionModel(args)).toEqual({ kind: undefined, detail: '' })
+  expect(cuaActionModel(args)).toEqual({ kind: undefined, modifiers: [], detail: NONE })
   args.append('ck","params":{"clickCount":2')
-  expect(cuaActionModel(args)).toEqual({ kind: 'click', detail: '' })
+  expect(cuaActionModel(args)).toEqual({ kind: 'click', modifiers: [], detail: NONE })
   args.append('}}')
-  expect(cuaActionModel(args)).toEqual({ kind: 'doubleClick', detail: '' })
-  expect(model({ params: {} })).toEqual({ kind: undefined, detail: '' })
+  expect(cuaActionModel(args)).toEqual({ kind: 'doubleClick', modifiers: [], detail: NONE })
+  expect(model({ params: {} })).toEqual({ kind: undefined, modifiers: [], detail: NONE })
 })
