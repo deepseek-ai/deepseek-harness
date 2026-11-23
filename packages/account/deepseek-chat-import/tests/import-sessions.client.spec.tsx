@@ -96,6 +96,9 @@ function dragLeave(target: HTMLElement, to: Element) {
   fireEvent(target, event)
 }
 
+/** The note shown before an import starts. */
+const ONE_TIME_NOTE = 'The import runs once. Later chats on the DeepSeek website are not synced automatically.'
+
 /** The drop zone before a file is chosen. */
 const dropZone = (dialog: ReturnType<typeof within>) => dialog.getByRole('button', { name: /Drop a ZIP file here/ })
 
@@ -115,6 +118,7 @@ describe('ImportSessionsRow', () => {
     expect(view.queryByRole('dialog')).toBeNull()
     const dialog = open(view)
     expect(dropZone(dialog).getAttribute('aria-describedby')).toBe(dialog.getByText('deepseek_data-*.zip, exported from the DeepSeek website').id)
+    expect(dialog.getByText(ONE_TIME_NOTE)).toBeTruthy()
   })
 
   it('uploads the chosen file into the chosen workspace and summarizes the result', async () => {
@@ -142,6 +146,7 @@ describe('ImportSessionsRow', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
     expect(importArchive).toHaveBeenCalledWith(file, W2, expect.any(Function), expect.any(AbortSignal))
     // A running import shows the archive and its progress; the only action left cancels it.
+    expect(dialog.queryByText(ONE_TIME_NOTE)).toBeNull()
     expect(dialog.queryByRole('button', { name: 'Import' })).toBeNull()
     expect(dialog.queryByRole('button', { name: 'Change' })).toBeNull()
     expect(dialog.getByText('deepseek_data-2026-11-11.zip')).toBeTruthy()
@@ -158,6 +163,7 @@ describe('ImportSessionsRow', () => {
     expect([bar().getAttribute('value'), bar().getAttribute('max')]).toEqual(['1', '3'])
     await act(async () => { pending.resolve({ ok: true, result: RESULT }) })
     expect(dialog.queryByRole('progressbar')).toBeNull()
+    expect(dialog.queryByText(ONE_TIME_NOTE)).toBeNull()
     expect(dialog.getByRole('status').textContent).toBe([
       'Imported 2 sessions into project-two.',
       '1 older conversation exceeded the import limit and was not imported.',

@@ -281,6 +281,7 @@ function ImportDialog(
             onClose: () => { setPickerOpen(false) },
           })}
         </div>
+        <p className={css.note}>{t('dialog.oneTimeNote')}</p>
       </div>
     </Modal>
   )

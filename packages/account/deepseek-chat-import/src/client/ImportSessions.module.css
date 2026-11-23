@@ -245,6 +245,14 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* States before the import starts that it copies the export once and does not follow the website. */
+.note {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .progressBlock {
   display: flex;
   flex-direction: column;
