@@ -141,7 +141,8 @@ describe('Cordis tool failure icons', () => {
     } as Parameters<typeof CordisRunRow>[0]} />)
     const runHeader = run.container.querySelector('[data-tool="cordis_run"] [data-disclosure-row]')!
     expect(runHeader.getAttribute('role')).toBeNull()
-    expect(runHeader.textContent).toContain(zh['status.idle'])
+    expect(runHeader.textContent).not.toContain(zh['status.idle'])
+    expect(runHeader.nextElementSibling?.textContent).toBe(zh['status.idle'])
     expect(run.getAllByRole('button')).toHaveLength(1)
     fireEvent.click(run.getByRole('button', { name: zh['action.inspect'] }))
     expect(inspect).toHaveBeenCalledTimes(1)
@@ -181,7 +182,7 @@ describe('Cordis tool failure icons', () => {
     expect(view.container.querySelector('[data-state="stopped"] [data-state]')).toBeNull()
   })
 
-  it.each(['cordis_stop', 'cordis_undefine'] as const)('%s shows accessory content from its call in its row', (toolName) => {
+  it.each(['cordis_stop', 'cordis_undefine'] as const)('%s shows accessory content from its call between its summary and its inspect button', (toolName) => {
     const view = render(
       <DisclosureAccessoryProvider accessory={<span data-testid="mark">Reviewed</span>}>
         <CordisActionRow {...{
@@ -194,7 +195,8 @@ describe('Cordis tool failure icons', () => {
     const line = view.container.querySelector(`[data-tool="${toolName}"] [data-disclosure-row]`)
     expect(seat?.previousElementSibling).toBe(line)
     expect(line?.textContent).toContain('failed')
-    expect(view.getByRole('button', { name: zh['action.inspect'] }).closest('[data-disclosure-row]')).toBe(line)
+    expect(line?.querySelector('button')).toBeNull()
+    expect(seat?.nextElementSibling?.contains(view.getByRole('button', { name: zh['action.inspect'] }))).toBe(true)
   })
 
   it('shows accessory content in the run row and supplies none to the business view', () => {

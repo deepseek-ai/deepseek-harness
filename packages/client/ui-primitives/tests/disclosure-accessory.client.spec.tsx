@@ -29,14 +29,15 @@ describe('DisclosureAccessoryProvider', () => {
     expect(onToggle).toHaveBeenCalledOnce()
   })
 
-  it('places its content after the accessory the row owner supplies', () => {
+  it('places its content between the title row and the accessory the row owner supplies', () => {
     const view = render(
       <DisclosureAccessoryProvider accessory={mark}>
         {row({ headerAccessory: <button type="button">Open</button> })}
       </DisclosureAccessoryProvider>,
     )
-    const own = view.getByRole('button', { name: 'Open' })
-    expect(own.compareDocumentPosition(view.getByTestId('mark')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const seat = view.getByTestId('mark').closest('[data-disclosure-accessory]')
+    expect(seat?.previousElementSibling).toBe(view.container.querySelector('[data-disclosure-row]'))
+    expect(seat?.nextElementSibling).toBe(view.getByRole('button', { name: 'Open' }))
   })
 
   it('supplies nothing to the rows inside an expanded body', () => {

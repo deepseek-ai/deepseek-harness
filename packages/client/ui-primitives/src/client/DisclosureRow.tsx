@@ -22,8 +22,8 @@ export interface DisclosureRowProps {
   keepContentWhenOpen?: boolean | undefined
   collapsedContent?: ReactNode
   /**
-   * Independent action beside the title, outside the disclosure target and shimmer. Content from an
-   * enclosing `DisclosureAccessoryProvider` follows it in the same position.
+   * Independent content beside the title, outside the disclosure target and shimmer. Content from an
+   * enclosing `DisclosureAccessoryProvider` sits between the title row and this accessory.
    */
   headerAccessory?: ReactNode
   children?: ReactNode
@@ -126,8 +126,8 @@ export const DisclosureRow = memo(function DisclosureRow({
             {(keepContentWhenOpen || !open) && collapsedContent}
           </TextShimmer>
         </div>
-        {headerAccessory}
         <DisclosureAccessory />
+        {headerAccessory}
       </div>
       {open && <DisclosureAccessoryProvider accessory={null}>{children}</DisclosureAccessoryProvider>}
     </div>
