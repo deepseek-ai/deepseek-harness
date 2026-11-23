@@ -81,6 +81,9 @@ function open(view: ReturnType<typeof render>) {
   return within(view.getByRole('dialog', { name: 'Import DeepSeek chats' }))
 }
 
+/** Queries scoped to the import dialog. */
+type Dialog = ReturnType<typeof open>
+
 const archive = (name = 'deepseek_data-2026-11-11.zip', type = 'application/zip') => new File([new Uint8Array(2048)], name, { type })
 
 function choose(view: ReturnType<typeof render>, file = archive()) {
@@ -100,7 +103,7 @@ function dragLeave(target: HTMLElement, to: Element) {
 const ONE_TIME_NOTE = 'The import runs once. Later chats on the DeepSeek website are not synced automatically.'
 
 /** The drop zone before a file is chosen. */
-const dropZone = (dialog: ReturnType<typeof within>) => dialog.getByRole('button', { name: /Drop a ZIP file here/ })
+const dropZone = (dialog: Dialog) => dialog.getByRole('button', { name: /Drop a ZIP file here/ })
 
 afterEach(cleanup)
 
@@ -152,7 +155,7 @@ describe('ImportSessionsRow', () => {
     expect(dialog.queryByRole('button', { name: 'Change' })).toBeNull()
     expect(dialog.getByText('deepseek_data-2026-11-11.zip')).toBeTruthy()
     expect(dialog.getByRole('status').textContent).toBe('Uploading 0%')
-    const bar = () => dialog.getByRole('progressbar') as HTMLProgressElement
+    const bar = () => dialog.getByRole('progressbar')
     act(() => { report?.({ phase: 'uploading', fraction: 0.375 }) })
     expect(dialog.getByRole('status').textContent).toBe('Uploading 37%')
     expect([bar().getAttribute('value'), bar().getAttribute('max'), bar().getAttribute('aria-label')]).toEqual(['0.375', '1', 'Uploading 37%'])
