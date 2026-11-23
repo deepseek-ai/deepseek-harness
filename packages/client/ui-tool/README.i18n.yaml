@@ -20,6 +20,9 @@
 /deepseek-ai-dsh-client-ui-tool/use-this-package/registering-a-business-tool-view:
   en: 3dd6bd71dfc5527d
   zh: 9fe3c2135014bb7b
+/deepseek-ai-dsh-client-ui-tool/use-this-package/registering-a-call-annotation:
+  en: fdf97cc22ef94776
+  zh: b039b7032f4c584c
 /deepseek-ai-dsh-client-ui-tool/use-this-package/built-in-views:
   en: 38004285dcaa6d41
   zh: 3356ebc5a00a08b9
@@ -30,8 +33,8 @@
   en: dde96d8f63bb57d2
   zh: 0f53d95ecd94dd74
 /deepseek-ai-dsh-client-ui-tool/understand-the-implementation/cards:
-  en: f0a1107d4921d482
-  zh: bd9f36efac34dd09
+  en: ec697635141ba10f
+  zh: 6727606ac752a5c7
 /deepseek-ai-dsh-client-ui-tool/understand-the-implementation/declared-optional-capabilities:
   en: c1926deb4e5f3734
   zh: c5845f465b94a459
@@ -45,8 +48,8 @@
   en: ca75c51c89c2c9b0
   zh: de54f3467ef3b9be
 /deepseek-ai-dsh-client-ui-tool/known-limitations-and-deferred-work:
-  en: b4ce8b8b25c31119
-  zh: a82920fc9e1ac927
+  en: cef3780c6a64da9c
+  zh: b151e8a6fac2e1af
 /deepseek-ai-dsh-client-ui-tool/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

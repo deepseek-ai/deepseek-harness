@@ -51,6 +51,20 @@ ctx.slots.inject('tool.call.toolview', () =>
 
 owner 载荷为 `ToolCallOwnerProps`：`callId`、`toolName`、`phase` 判别字段及对应阶段的 `block`、可选 `cwd` 与 `home`、经 Gateway 授权的 `loadImage` loader（供结果携带持久图像的视图使用），以及普通的 `openFile`/`inspect` 回调。PTC dispatch 块保留事件的 `parentCallId`；根会话调用没有该字段，因此后代调用都走同一条按 key 分发路径：已注册视图的调用（如 `read_image`）也会在嵌套处渲染对应卡片，未注册的后代调用则保持通用压平形式。路径摘要先相对会话 cwd 缩短，再把剩余的 POSIX Host home 写成 `~`；`filePath` 与 Host 打开优先使用操作发生时记录的绝对结果路径，显示标签仍保留原始参数。成功的旧根调用结果继续回退到原参数；运行中的相对路径等待结果。注册项会收到常规的会话 slot 运行时共享数据，但不会收到 React 节点或运行时服务。 通用结果输出保留块的顺序，并以附件名称或 ID、尺寸和字节数展示图片引用。
 
+### 注册调用注解
+
+拥有调用相关信息（例如审查结论）的包向 `tool.call.annotation` 列表 slot 注册条目，即可在每个调用的行上显示该信息，而无需替换调用的视图：
+
+```text
+ctx.slots.inject('tool.call.annotation', () =>
+  ctx.slots.register({
+    name: 'tool.call.annotation',
+    id: '<annotation id>',
+  }, CallAnnotation))
+```
+
+owner 载荷为 `ToolCallAnnotationOwnerProps`：该调用的 `callId` 和 `toolName`。调用树为每个调用（根调用或嵌套调用）渲染一次该 slot，并通过 `DisclosureAccessoryProvider` 基础组件把结果提供给该调用的视图。基于 `DisclosureRow` 的视图（包括所有使用本包共享行的视图和通用行）无需放置任何内容即可显示这些注解：它们紧随摘要行，位于其展开触发区域和运行高光之外，并排在该行自身提供的附属内容之前。不基于 `DisclosureRow` 的视图不显示注解。调用显示注解时，其摘要行止于自身内容，因此该行剩余的空白处不再展开该行；没有注解的调用仍以整行作为触发区域。过长的摘要会在注解之前被截断。条目只渲染不高于该行的紧凑行内元素或不渲染。
+
 ### 内置视图
 
 每个注册视图都接收[工具 slot 类型](src/client/contract/slots.ts)声明的显式 `preparing`、`start` 和 `result` props。所有块都提供 `name` 和懒计算的 `args` 读器，原有 `argsRaw` 和 result 的 `call` 字段仍可使用。行模型统一选择标题，并组合通用工具名前缀与已有参数摘要，不按生命周期阶段改变前缀；专用标题不附带英文名。write/edit 和 Bash 在各阶段共用组件。自定义 renderer 可保留独立准备态分支；依赖参数的组件接收 `StartedToolCallViewProps`。
@@ -96,8 +110,6 @@ Tool Definition 拥有[懒计算参数视图](../../util/values/README.zh.md)。
 Chat diff 卡片在折叠前保留九行，足以容纳文件标题、一对删除与新增行及两侧各三行上下文。工具行显示原语提供的精确或粗粒度替换统计；展开卡片包含差异正文，不显示底部统计。悬停工具标题行时，新增数量显示绿色、删除数量显示红色；卡片展开期间保留这两种颜色。
 
 Auto 拒绝优先于按工具名选择的专门视图。其通用行保留调用身份、省略原始参数，并且只在显示时归一化存储的理由：去除首尾空白，把行分隔符折叠为空格，结果为空时使用本地化通用理由。Session 与 SDK 错误详情保留原始理由。
-
-调用树为每个调用（根调用或嵌套调用）渲染一次 `tool.call.annotation` 列表 slot，传入该调用的 `callId` 和 `toolName`，并通过 `DisclosureAccessoryProvider` 基础组件把结果提供给该调用的视图。因此其他包可以为任意调用显示信息（例如审查结论），而无需替换其视图。基于 `DisclosureRow` 的视图（包括所有使用本包共享行的视图和通用行）无需放置任何内容即可显示这些信息：它们紧随摘要行，位于其展开触发区域和运行高光之外。不基于 `DisclosureRow` 的视图不显示这些信息。调用显示这些信息时，其摘要行止于自身内容，因此该行剩余的空白处不再展开该行；没有这些信息的调用仍以整行作为触发区域。过长的摘要会在这些信息之前被截断。条目只渲染不高于该行的紧凑行内元素或不渲染。
 
 记录结果的工具详情覆盖目标和定时任务工具、Cordis 检查、Session 事件／搜索／轨迹查询、Agent 与 teammate 控制、后台作业、持久终端以及 LSP 导航。展开内容读取成功的记录结果，为失败或不支持的数据保留通用输入／输出，并保留 Inspect。日期包含查看者的时区，状态反映调用结果而非当前会话状态。Agent 控制回执显示记录的目标智能体名称，历史调用则显示 Session id。`wait_agent` 的行标题仅显示等待中、已结束或已超时，不重复追加摘要；历史 `noProgress` 结果保留记录中的说明。Session 轨迹保留后代的缩进。LSP 结果通过 Host 回调打开文件系统路径，其他 URI 则显示为文本。浏览器适配器消费已记录的 producer 文本与 JSON；Host service 对象和 presenter 回调不会进入 Client。
 
@@ -151,6 +163,7 @@ terminal model 使用浏览器安全入口 `@deepseek-ai/dsh-spill-policy/notice
 - **历史嵌套相对位置**——缺少展示元数据的旧 PTC dispatch 不推断相对文件目标或命令目录；绝对调用路径仍可使用。
 - **第一方工具视图集中在本包**：它们可以通过 keyed slot 独立迁移到各自所属的业务包。
 - **Web 工具链接总是打开新标签页**：折叠的 `web_fetch` URL 与展开的 web 卡片链接不遵循 `ui-chat` 的链接打开方式设置，因为工具视图没有外部链接回调。
+- **崩溃的注解条目会留下空的附属位**：slot 渲染器的崩溃标记是 slot 包裹元素内的一个元素，因此该行的摘要行仍止于自身内容，其后的空白处不再展开该行。
 - **工具文案复用 `ui-conversation` locale namespace**：工具标题、行 chrome 与无 Cordis 的 primitive label 使用该字典；展示转换器模型保留 locale key 或数据，而不是已渲染文案。
 
 <a id="dev-note"></a>

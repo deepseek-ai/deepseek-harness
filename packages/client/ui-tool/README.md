@@ -51,6 +51,20 @@ ctx.slots.inject('tool.call.toolview', () =>
 
 The owner payload is `ToolCallOwnerProps`: `callId`, `toolName`, the `phase` discriminant and its stage-specific `block`, optional `cwd` and `home`, the Gateway-authorized `loadImage` loader (for a view whose result carries durable images), and plain `openFile`/`inspect` callbacks. A PTC dispatch block retains its event's `parentCallId`; a root Session call has no such field, so descendants route through the same keyed dispatch — a registered view such as `read_image` renders its card there, and unregistered descendants keep the generic flattened form. Path summaries relativize to the Session cwd first, then replace a leftover POSIX Host home with `~`; `filePath` and Host open prefer the operation-time absolute result path while displayed labels keep the authored argument. Successful older root results retain their argument fallback; pending relative paths wait for a result. The registration receives the normal Session slot runtime share but no React node or Runtime service. Generic result output preserves block order and displays image attachment names or IDs with dimensions and byte counts.
 
+### Registering a call annotation
+
+A package that owns a fact about calls, such as a review verdict, registers an entry into the `tool.call.annotation` list slot to show it on every call's row without replacing the call's view:
+
+```text
+ctx.slots.inject('tool.call.annotation', () =>
+  ctx.slots.register({
+    name: 'tool.call.annotation',
+    id: '<annotation id>',
+  }, CallAnnotation))
+```
+
+The owner payload is `ToolCallAnnotationOwnerProps`: the call's `callId` and `toolName`. The call tree renders the slot once per call, root or nested, and supplies the result to the call's view through the `DisclosureAccessoryProvider` primitive. A view built on `DisclosureRow`, including every view that uses this package's shared row and the generic row, shows the annotations without placing anything: they follow the summary line, outside its disclosure target and its running highlight, and precede an accessory the row itself supplies. A view that is not built on `DisclosureRow` shows none. While a call shows an annotation, its summary line ends at its content, so the empty remainder of the line does not expand the row; a call without one keeps the whole line as its target. A long summary is cut before the annotations. Entries render a compact inline element no taller than that line, or nothing.
+
 ### Built-in views
 
 Every registered view receives the explicit `preparing`, `start`, and `result` props declared in [the Tool slot types](src/client/contract/slots.ts). All blocks expose `name` and a lazy `args` reader; legacy `argsRaw` and result `call` fields remain available. The row model selects the title and combines any generic tool-name prefix with the available argument summary independently of lifecycle state. Tool-owned titles omit the English name. Write/edit and Bash share their component across stages. Custom renderers may retain separate preparation branches; argument-dependent components accept `StartedToolCallViewProps`.
@@ -96,8 +110,6 @@ Search cards treat an exact empty `include` as omitted; invalid types, whitespac
 Chat diff cards keep nine rows before folding, enough for a file header, one removed/added pair, and three context lines on either side. The tool row shows the primitive's exact or coarse-replacement counts; the expanded card contains the diff body without a totals footer. Hovering the tool header colors its added count green and removed count red; both retain those colors while the card is expanded.
 
 An Auto denial takes precedence over keyed specialized views. Its generic row preserves the call identity, omits raw arguments, and normalizes the stored reason only for display: trim surrounding whitespace and collapse line separators to spaces, with localized fallback for an empty result. Session and SDK error details keep the original reason.
-
-The call tree renders the `tool.call.annotation` list slot once per call, root or nested, with the call's `callId` and `toolName`, and supplies the result to the call's view through the `DisclosureAccessoryProvider` primitive. Another package can therefore show a fact about any call, such as a review verdict, without replacing its view. A view built on `DisclosureRow`, including every view that uses this package's shared row and the generic row, shows the annotations without placing anything: they follow the summary line, outside its disclosure target and its running highlight. A view that is not built on `DisclosureRow` shows none. While a call shows an annotation, its summary line ends at its content, so the empty remainder of the line does not expand the row; a call without one keeps the whole line as its target. A long summary is cut before the annotations. Entries render a compact inline element no taller than that line, or nothing.
 
 Recorded tool details cover goal and schedule tools, Cordis inspection, Session event/search/trace queries, agent and teammate controls, background jobs, persistent terminals, and LSP navigation. These expanded bodies read successful logged results, preserve generic input/output for failures or unsupported data, and keep Inspect available. Dates include the viewer's time zone, and statuses reflect the call result rather than current session state. Agent control receipts display the recorded target agent name, or the Session id in historical calls. `wait_agent` shows a single waiting, ended, or timed-out header without a repeated summary; historical `noProgress` results keep their recorded explanation. Session traces preserve descendant indentation. LSP results open filesystem paths through the Host callback and display other URIs as text. The browser adapter consumes recorded producer text and JSON; Host service objects and presenter callbacks do not cross into the Client.
 
@@ -151,6 +163,7 @@ These limits define the dispatch depth and the view ownership; they are current 
 - **Historical nested relative locations** — Older PTC dispatches without presentation metadata do not infer relative file targets or command directories; absolute call paths remain usable.
 - **First-party Tool views are colocated here** — they can move to their owning business packages independently through the keyed slot.
 - **Web tool links always open a new tab** — the collapsed `web_fetch` URL and the expanded web card links ignore the `ui-chat` link-opening setting because Tool views receive no external-link callback.
+- **A crashed annotation entry leaves an empty seat** — the slot renderer's crash marker is an element inside the slot's wrapper, so the row's summary line still ends at its content and the blank space after it does not expand the row.
 - **Tool copy reuses the `ui-conversation` locale namespace** — tool titles, row chrome, and Cordis-free primitive labels use that dictionary; presenter models retain locale keys or data rather than rendered wording.
 
 <a id="dev-note"></a>
