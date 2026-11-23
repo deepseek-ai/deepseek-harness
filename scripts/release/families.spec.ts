@@ -75,7 +75,6 @@ describe('release families', () => {
       '@deepseek-ai/dsh-cua-mcp',
       '@deepseek-ai/dsh-cua-windows',
       '@deepseek-ai/dsh-cua',
-      '@deepseek-ai/dsh-deepseek-chat-import',
       '@deepseek-ai/dsh-environment-local',
       '@deepseek-ai/dsh-environment-ssh-config',
       '@deepseek-ai/dsh-environment-ssh',

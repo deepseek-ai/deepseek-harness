@@ -1222,7 +1222,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   ActionCardResult: 'packages/interaction/action-cards/README.md',
   ActionCardView: 'packages/interaction/action-cards/README.md',
   RecommendationDetails: 'packages/extensions/plugin-recommendations/README.md',
-  DeepseekChatImportLimits: 'upload limits returned to the browser are owned by packages/experimental/deepseek-chat-import/src/types.ts',
+  DeepseekChatImportLimits: 'upload limits returned to the browser are owned by packages/account/deepseek-chat-import/src/types.ts',
   SidechatForkRequest: 'side conversation fork request is owned by packages/experimental/client-ui-sidechat/README.md and src/types.ts',
   SidechatForkValue: 'side conversation fork value is owned by packages/experimental/client-ui-sidechat/README.md and src/types.ts',
   ProductEvent: 'Desktop event fields are owned by packages/client/product-analytics/README.md and src/events.ts',

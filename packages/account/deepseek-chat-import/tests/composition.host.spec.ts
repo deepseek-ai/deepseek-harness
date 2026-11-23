@@ -1,4 +1,4 @@
-/** The bundle's plugin row composes with real persistence and Workspace services through the Loader. */
+/** The plugin row composes with real persistence and Workspace services through the Loader. */
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

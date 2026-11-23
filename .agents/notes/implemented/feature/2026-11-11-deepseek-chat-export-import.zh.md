@@ -19,19 +19,19 @@ DeepSeek 官网（chat.deepseek.com）的“导出全部会话”产物是一个
 
 ## Decision
 
-实验性包 [`@deepseek-ai/dsh-deepseek-chat-import`](../../../../packages/experimental/deepseek-chat-import/README.zh.md) 同时提供 Host 与 Client 两个编译面：
+包 [`@deepseek-ai/dsh-deepseek-chat-import`](../../../../packages/account/deepseek-chat-import/README.zh.md) 同时提供 Host 与 Client 两个编译面：
 
 - Host 面：一个 `TypertRemoteService`，在 `ctx.connection.fetch` 上注册精确上传路由 `POST /api/deepseek-chat-import/archive?workspaceId=…`，并提供 `@Remote limits()` 方法。路由把上传的 ZIP 缓存在内存中，把最近的会话逐个写成所选工作区中的持久化 DSH Session，并以流式方式报告进度。
-- Client 面：在侧栏“新建会话”右侧放一个导入按钮。点击后弹出对话框，包含导出文件字段（浏览器原生文件输入，`accept=.zip`）和工作区字段（渲染 ui-workspace 的 `workspace.picker` Factory）；浏览器上传文件，显示上传与导入进度以及结果。
+- Client 面：在通用设置中放一行“导入 DeepSeek 会话”。点击其操作后弹出对话框，包含文件区域（接收拖入的压缩包，或打开浏览器原生文件输入，`accept=.zip`）和工作区字段（渲染 ui-workspace 的 `workspace.picker` Factory）；浏览器上传文件，显示上传与导入进度以及结果。
 
-按钮位置通过 ui-sidebar 的 HOC slot `sidebar.session.action` 提供：插件在那里包裹新建会话行的内容，原样返回后追加自己的按钮，因此装饰该行不新增包裹元素。不在 ui-sidebar 里写死按钮，因为那样侧栏外壳要直接调用导入插件的 Remote 命名空间，把业务逻辑放进了外壳。工作区字段复用新建会话的工作区菜单，即 `workspace.picker` Factory：列出已有工作区，并提供“添加工作区…”，通过 `workspace.picker.directoryFlow` 洞运行已组合的目录选择器。
+该行是 order 为 92 的 `settings.general.item` 贡献，位于 Session Log 上传行（90）之后、更新通道行与版本行（95、100）之前。不在 ui-settings-general 里写死这一行，因为那样设置外壳要直接调用导入插件的 Remote 命名空间，把业务逻辑放进了外壳。工作区字段复用新建会话的工作区菜单，即 `workspace.picker` Factory：列出已有工作区，并提供“添加工作区…”，通过 `workspace.picker.directoryFlow` 洞运行已组合的目录选择器。
 
-该能力作为 Official 实验性可选 bundle 发布：包本身声明 `dsh.bundle.patch` 并插入自己的 `deepseek-chat-import` 行，列入 `OPTIONAL_BUNDLES`，在用户于插件页启用之前保持关闭。默认 Web 组合不挂载它。
+Web 组合挂载该能力：`dsh-web-app` 在每个 Web 和桌面端 profile 中插入 `deepseek-chat-import` 行，包本身不声明 bundle patch。包名列入 `RETIRED_BUNDLES`，因此曾把它选为可选 bundle 的 profile 在加载时去掉该选项；profile 用 `disabled: true` 覆盖项关闭这一行。
 
 ### 用户流程
 
-1. 用户在插件页启用“DeepSeek 会话导入”，然后点击“新建会话”右侧的导入按钮（窄栏模式下是一个图标按钮，位于“新建会话”图标下方）。只有 owner 看得到这个按钮。
-2. 对话框需要 DeepSeek 官网导出的 ZIP 文件（`deepseek_data-*.zip`）以及接收会话的工作区。工作区字段预选当前会话所在的工作区；“添加工作区…”通过目录选择器添加新目录。
+1. 用户打开“设置 → 通用设置”，点击“导入 DeepSeek 会话”一行的“导入”。只有 owner 看得到这一行。
+2. 对话框需要 DeepSeek 官网导出的 ZIP 文件（`deepseek_data-*.zip`，拖入文件区域或经它选择）以及接收会话的工作区。文件名不以 `.zip` 结尾、浏览器也未报告为 ZIP 压缩包的文件会被直接拒绝，不上传。工作区字段预选当前会话所在的工作区；“添加工作区…”通过目录选择器添加新目录。
 3. 导入时，浏览器先调用 `limits()`；大于 `maxUploadBytes` 的文件在上传前就被拒绝。服务页面随后显示上传百分比、Host 读取压缩包时的不确定进度，以及写入会话时的“正在导入 n/K”。Host 跑在页面之外执行上下文中的页面经 `__DSH_TRANSPORT__.fetch` 携带压缩包，该载体不报告字节进度，因此对话框从读取阶段开始。关闭对话框会中止请求。
 4. 成功后对话框以单数或复数形式显示导入了多少个会话、导入到哪个工作区、多少个会话超出上限、多少个会话无法导入。
 5. 失败时对话框显示该失败原因的本地化说明，或意外错误的信息。
@@ -51,8 +51,7 @@ DeepSeek 官网（chat.deepseek.com）的“导出全部会话”产物是一个
 | `src/importer.ts` | `importDeepseekChatExport(deps, request, signal)`：索引选择、图片扫描、会话扫描、写入与附加工作区 |
 | `src/upload.ts` | `createUploadRoute(handler)`：请求校验、有界缓存、流式应答与取消 |
 | `src/index.ts` | `DeepseekChatImportService`、`Config`、单一导入槽位与 `@Remote limits()` |
-| `src/client/*` | 按钮、对话框、经页面载体或 XHR 的浏览器上传、locale 字典、slot 注册 |
-| `cordis.patch.yml` | 可选 bundle 的 `deepseek-chat-import` 行 |
+| `src/client/*` | 通用设置行、对话框、经页面载体或 XHR 的浏览器上传、locale 字典、slot 注册 |
 
 `src/conversation.ts` 不读文件、不访问服务、不取当前时间，所有 id 由调用方注入，可以确定性地单测。`src/importer.ts` 通过一个显式的依赖对象使用持久化、投影缓存、附件服务与工作区注册表，单测可以接真实的 JSONL 持久化。
 
@@ -187,8 +186,9 @@ Assistant 消息的 `source` 为 `{ kind: 'model', provider: 'deepseek-chat-expo
 
 ### Client
 
-- ui-sidebar 声明 HOC slot `sidebar.session.action`（`scope: 'root'`，owner `{ wide: boolean }`），包裹新建会话行的内容，占用方以 `children` 收到该内容，返回它（可再包裹）并附上自己的控件。导入按钮在“新建会话”按钮右侧渲染（宽栏同一行，“新建会话”按钮占剩余宽度；窄栏纵向排列在“新建会话”图标下方）。
-- 插件的 client 面 `$mount` 自己的 `/remote` 贡献（与 `dsh-api-remote-access` 相同的自挂载方式，不进入 `dsh-api-remotes` 聚合），作为 `sidebar.session.action` 层注册 `ImportSessionsAction`。它先渲染行内容，再渲染触发按钮，最后渲染对话框；不能导入的 Peer 会原样得到行内容，因此新建会话按钮继续渲染。按钮仅在 `useRemoteAccess('deepseekChatImport/limits')` 为真时显示；对话框是该层的本地状态，通过 `Modal` portal 渲染。
+- 插件的 client 面 `$mount` 自己的 `/remote` 贡献（与 `dsh-api-remote-access` 相同的自挂载方式，不进入 `dsh-api-remotes` 聚合），把 `ImportSessionsRow` 注册为 `settings.general.item` 条目。该行仅在 `useRemoteAccess('deepseekChatImport/limits')` 为真时渲染；对话框是该行的本地状态，通过 `Modal` portal 渲染，因此叠在设置面板之上，Escape 只关闭对话框。
+- 对话框用同一个 88px 高的框承载空的文件区域和已选文件，因此选择文件不改变对话框高度。导入进行中，表单换成该文件、一行状态文字和进度条，只保留“取消”一个操作。
+- ui-sidebar 声明 HOC slot `sidebar.session.action`（`scope: 'root'`，owner `{ wide: boolean }`），包裹新建会话行的内容，占用方以 `children` 收到该内容，返回它（可再包裹）并附上自己的控件。随产品发布的组合不注册占用方。
 - 服务页面上的上传使用 `XMLHttpRequest`，因为 Fetch 不提供上传进度。Host 跑在页面之外执行上下文中的页面（静态 Cloudflare Pages 预览）提供 `__DSH_TRANSPORT__.fetch`：压缩包经该载体传输，没有字节进度，直接进入读取与导入阶段。URL 是相对 `document.baseURI` 解析的 `UPLOAD_ROUTE`，因此加路径前缀的代理仍然可用。非 200 应答、没有 outcome 行的应答、不是合法协议值的行或连接失败归为 `upload-failed` 结果；抛出的错误以未知失败文案显示。
 - 载体选择没有复用 `@deepseek-ai/dsh-client-file-upload`。该包的服务会缓冲整个应答，流式 NDJSON 进度会丢失，而且它的 `post` 方法不在公开接口上；把选择留在本包内同时保住了进度行与包依赖边界。
 - 文案走 8 种语言的 locale 字典，英文用 sentence case；摘要行有 `.one` / `.other` 两种形式，按 `count === 1` 选择。
@@ -216,9 +216,8 @@ Assistant 消息的 `source` 为 `{ kind: 'model', provider: 'deepseek-chat-expo
 | 路由 | `tests/upload.host.spec.ts` | 请求校验；`too-large`；按声明长度分配缓冲区；一次一个导入；NDJSON 行；由应答、请求与卸载触发的取消 |
 | 恢复 | `tests/resume.host.spec.ts` | 生产 agent loop 继续导入的会话；模型请求包含导入的历史，不含被撤回的轮次 |
 | 组合 | `tests/composition.host.spec.ts` | 经 Loader 启动 Host；`limits()` 只允许 owner；上传后会话存入工作区；导入暂停时卸载会取消导入，并且只有在导入停止后才完成，不写入任何内容 |
-| Client | `tests/import-sessions.client.spec.tsx`、`tests/mount.client.spec.ts`、`tests/upload.client.spec.ts` | 按钮出现条件、工作区预选、进度条与文案、单复数摘要、失败与抛错文案、每次尝试后刷新、NDJSON 行读取与校验 |
-| Bundle | `scripts/optional-bundles.spec.ts` | bundle 能叠加在 Web profile 上组合，并解析出标题、描述与图标 |
-| 快照 | `apps/web/tests/deepseek-chat-import.e2e.ts`、`snapshots/web/deepseek-chat-import/` | 经路由上传一个 2026-11-12 结构的合成导出，其中包含分支、思考、一对搜索与抓取、一条读取链接记录、一个被内容过滤的轮次和一个未完成的回答；一个导入的会话以一轮录制的模型回复继续，持久化日志可 keyless 回放 |
+| Client | `tests/import-sessions.client.spec.tsx`、`tests/mount.client.spec.ts`、`tests/upload.client.spec.ts` | 设置行出现条件、拖入与选择压缩包、拒绝非 ZIP 压缩包的文件、工作区预选、进度条与文案、单复数摘要、失败与抛错文案、每次尝试后刷新、NDJSON 行读取与校验 |
+| 快照 | `apps/web/tests/deepseek-chat-import.e2e.ts`、`snapshots/web/deepseek-chat-import/` | 随产品发布的 Web 组合提供该路由：经路由上传一个 2026-11-12 结构的合成导出，其中包含分支、思考、一对搜索与抓取、一条读取链接记录、一个被内容过滤的轮次和一个未完成的回答；一个导入的会话以一轮录制的模型回复继续，持久化日志可 keyless 回放 |
 
 ## Alternatives considered
 
@@ -244,11 +243,13 @@ Assistant 消息的 `source` 为 `{ kind: 'model', provider: 'deepseek-chat-expo
 
 **把非 FINISHED 回答或模板回答写成 `assistant/attempt`，或写成 `interrupted` 的 `assistant/message`。** attempt 在 Web 中不可见，并会和可重试错误码一起触发“继续生成”；`interrupted` 的消息内容会进入模型上下文，违反导出文档的约束。
 
-**在 ui-sidebar 中写死导入按钮。** 侧栏外壳需要依赖导入插件的 Remote 命名空间，把业务分支放进外壳；slot 的成本是一个声明和少量布局改动。
+**在 ui-settings-general 中写死导入行。** 设置外壳需要依赖导入插件的 Remote 命名空间，把业务分支放进外壳；通用设置本来就渲染各功能插件贡献的行。
+
+**把触发按钮留在“新建会话”右侧。** 导入官网导出是偶尔才做的操作，而侧栏这一行放的是每个任务都要用的操作；`sidebar.session.action` slot 仍然对插件开放。
 
 **新增 Session 事件类型来展示 TIP / CONTENT_RISK 或记录导入来源。** 需要扩展 `SessionEventMap`、持久化目录和 Web 渲染器，超出小规模导入的范围；这些提示不影响回答内容。
 
-**在默认 Web 组合中挂载导入器。** 该能力是实验性的，而 release 包不能依赖实验性包。可选 bundle 让默认产品保持不变，并向启用它的用户提供导入功能。
+**把导入器作为可选 bundle 发布。** 用户要先在插件页找到并启用插件，入口才会出现，而对从 DeepSeek 官网过来的人来说，导入是第一步。
 
 ## Consequences
 

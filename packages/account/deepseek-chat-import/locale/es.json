@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Importación de chats de DeepSeek",
+    "description": "Sube un ZIP de exportación de chats del sitio web de DeepSeek desde los ajustes generales; cada conversación se convierte en una sesión del espacio de trabajo que elijas."
+  }
+}

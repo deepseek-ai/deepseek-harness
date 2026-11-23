@@ -1,6 +1,6 @@
 ---
-description: "Import DeepSeek website chat exports: upload a deepseek_data ZIP from the browser and store its recent conversations as Sessions in a chosen Workspace."
-kind: "package-bundle"
+description: "Import DeepSeek website chat exports: upload a deepseek_data ZIP from General settings and store its recent conversations as Sessions in a chosen Workspace."
+kind: "package-reference"
 ---
 
 # @deepseek-ai/dsh-deepseek-chat-import
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Bring the chats exported from the DeepSeek website (chat.deepseek.com) into DSH and continue them. After you enable this optional bundle, a button right of "New session" uploads the `deepseek_data-*.zip` file to the Host, which stores the most recent conversations as Sessions in the Workspace you choose. Imported Sessions keep their original titles and times and show the original questions with their attached files, reasoning, web search cards, read links, and answers. The [Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.md) records the design and its trade-offs.
+Bring the chats exported from the DeepSeek website (chat.deepseek.com) into DSH and continue them. Settings → General has an "Import DeepSeek chats" row whose dialog uploads the `deepseek_data-*.zip` file to the Host, which stores the most recent conversations as Sessions in the Workspace you choose. Imported Sessions keep their original titles and times and show the original questions with their attached files, reasoning, web search cards, read links, and answers. The [Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.md) records the design and its trade-offs.
 
 ## Table of Contents
 
@@ -24,23 +24,21 @@ Bring the chats exported from the DeepSeek website (chat.deepseek.com) into DSH 
 <a id="use-this-package"></a>
 ## Use this package
 
-In the GUI, open the Plugins page, click "More" to open "Experimental plugins", and switch on "DeepSeek chat import". The installation ships the bundle switched off; the [plugin manager page](../../client/ui-plugin-manager/README.md#use-this-package) owns how More bundles are listed and enabled. Switching it off removes the button and the upload route; imported Sessions stay.
-
-The bundle inserts one Host row, which an explicit composition can also mount:
+The [Web composition](../../bundle/web-app/README.md) mounts the plugin in every Web and Desktop profile. A profile switches it off with `- {id: deepseek-chat-import, disabled: true}` in its `cordis.patch.yml`, which removes the settings row and the upload route; imported Sessions stay. Other compositions mount the row themselves:
 
 ```yaml
 - id: deepseek-chat-import
   name: '@deepseek-ai/dsh-deepseek-chat-import'
 ```
 
-The Host half injects `typert`, `connection`, `sessionPersistence`, and `workspaceRegistry`, and reads `sessionProjectionCache` and `attachments` when they are mounted. The browser half injects `remote`, `slots`, `locale`, and `sessions`, and wraps the ui-sidebar New Session row through its `sidebar.session.action` HOC slot: it returns the row content followed by its own button, or the content alone for a Peer that may not import. Only the owner imports: the upload route admits only owner Peers, `limits()` refuses every other principal, and the button shows only for a Peer that may call `deepseekChatImport/limits`.
+The Host half injects `typert`, `connection`, `sessionPersistence`, and `workspaceRegistry`, and reads `sessionProjectionCache` and `attachments` when they are mounted. The browser half injects `remote`, `slots`, `locale`, and `sessions`, and registers one `settings.general.item` row with order 92, which places it after the Session-log upload row and before the version rows. Only the owner imports: the upload route admits only owner Peers, `limits()` refuses every other principal, and the row renders only for a Peer that may call `deepseekChatImport/limits`.
 
 ### Import a chat export
 
 1. On the DeepSeek website, export all chats and download the `deepseek_data-*.zip` file.
-2. Click the upload-arrow button right of "New session".
-3. Under "Export file", choose the ZIP file. Under "Workspace", keep the preselected Workspace of the current Session, pick another one, or choose "Add workspace…" to add a directory.
-4. Click "Import". On a served page the progress bar shows the upload percentage; a page that carries the archive over its own transport has no byte progress, so the bar starts with the Host reading the archive. Both then show "Importing n/K" while Sessions are written; closing the dialog cancels the request.
+2. Open Settings → General and click "Import" on the "Import DeepSeek chats" row.
+3. Drop the ZIP file on the dashed area, or click the area to choose it; the area then shows the file name and size, and "Change" or another drop replaces the file. A file that is neither named `.zip` nor reported as a ZIP archive by the browser is rejected without an upload. Under "Import into", keep the preselected Workspace of the current Session, pick another one, or choose "Add workspace…" to add a directory.
+4. Click "Import". The dialog then shows the file, a status line, and a progress bar, with "Cancel" as its only action. On a served page the bar shows the upload percentage; a page that carries the archive over its own transport has no byte progress, so the bar starts with the Host reading the archive. Both then show "Importing n/K" while Sessions are written; closing the dialog cancels the request.
 5. The dialog reports how many Sessions it imported into which Workspace, how many older conversations exceeded the limit, and how many conversations it could not import. However the attempt ends, the Session list refreshes, so Sessions written before a failure or cancellation appear.
 
 ### Configuration
@@ -67,7 +65,7 @@ The Host half injects `typert`, `connection`, `sessionPersistence`, and `workspa
 
 ### Failures
 
-Failures detected before the streaming pass write nothing. Each conversation is fully converted and seed-validated with `Session.create` before it is written; a conversation that fails is skipped and does not stop the others. An archive whose structure breaks during the pass fails as `unreadable-archive` after the Sessions delivered before the break were written, and the response does not list them. The dialog shows the localized explanation of each reason; a `too-large` failure reported by the Host instead shows the Host's own message, which names the limit it applied.
+Failures detected before the streaming pass write nothing. Each conversation is fully converted and seed-validated with `Session.create` before it is written; a conversation that fails is skipped and does not stop the others. An archive whose structure breaks during the pass fails as `unreadable-archive` after the Sessions delivered before the break were written, and the response does not list them. The dialog shows the localized explanation of each reason under the file area, and outlines that area in the error color for the first six reasons of the table, which name a defect of the archive; a `too-large` failure reported by the Host instead shows the Host's own message, which names the limit it applied.
 
 | Reason | When |
 |---|---|
@@ -101,8 +99,7 @@ A conversation file that is oversized, damaged, cannot be parsed or converted, o
 | [`src/conversation.ts`](src/conversation.ts) | Pure `selectBranch()` and `convertConversation()`: message tree to seed events |
 | [`src/importer.ts`](src/importer.ts) | `importDeepseekChatExport()`: index selection, the image pass, the conversation pass, writes, and Workspace attachment |
 | [`src/index.ts`](src/index.ts) | `DeepseekChatImportService`, its `Config`, the single import slot, the route registration, and `@Remote limits()` |
-| [`src/client/`](src/client/index.ts) | Button, dialog, browser upload over the page carrier or XHR, and locale dictionaries |
-| [`cordis.patch.yml`](cordis.patch.yml) | The optional bundle row |
+| [`src/client/`](src/client/index.ts) | General settings row, dialog, browser upload over the page carrier or XHR, and locale dictionaries |
 
 ### Upload
 
@@ -174,6 +171,6 @@ The first request after resume has no reusable cached prefix; later requests ext
 <details>
 <summary>Working context for maintainers — click to expand</summary>
 
-`tests/conversation.host.spec.ts` covers the mapping rules, `tests/archive.host.spec.ts` the archive view, `tests/upload.host.spec.ts` the route, `tests/importer.host.spec.ts` the orchestration with synthesized ZIPs, `tests/resume.host.spec.ts` continuing through the production agent loop, `tests/composition.host.spec.ts` the Loader composition, and `tests/*.client.spec.*` the button, dialog, upload, and mounting. The keyless Web snapshot `snapshots/web/deepseek-chat-import/` (driver `apps/web/tests/deepseek-chat-import.e2e.ts`) imports a synthetic export through the route and continues one imported Session with one recorded model turn. When the fragment mapping changes, update the Agent Note's mapping tables in the same change.
+`tests/conversation.host.spec.ts` covers the mapping rules, `tests/archive.host.spec.ts` the archive view, `tests/upload.host.spec.ts` the route, `tests/importer.host.spec.ts` the orchestration with synthesized ZIPs, `tests/resume.host.spec.ts` continuing through the production agent loop, `tests/composition.host.spec.ts` the Loader composition, and `tests/*.client.spec.*` the settings row, dialog, upload, and mounting. The keyless Web snapshot `snapshots/web/deepseek-chat-import/` (driver `apps/web/tests/deepseek-chat-import.e2e.ts`) imports a synthetic export through the route and continues one imported Session with one recorded model turn. When the fragment mapping changes, update the Agent Note's mapping tables in the same change.
 
 </details>

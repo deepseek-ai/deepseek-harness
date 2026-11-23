@@ -1,6 +1,6 @@
 ---
-description: "DeepSeek 官网会话导出导入：在浏览器中上传 deepseek_data ZIP，把其中最近的会话存为所选工作区中的会话。"
-kind: "package-bundle"
+description: "DeepSeek 官网会话导出导入：在通用设置中上传 deepseek_data ZIP，把其中最近的会话存为所选工作区中的会话。"
+kind: "package-reference"
 ---
 
 # @deepseek-ai/dsh-deepseek-chat-import
@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-把 DeepSeek 官网（chat.deepseek.com）导出的会话带进 DSH 并继续对话。启用这个可选 bundle 后，“新建会话”右侧的按钮把 `deepseek_data-*.zip` 文件上传到 Host，Host 把最近的会话存为你所选工作区中的会话。导入的会话保留原始标题和时间，显示原有的提问及其附带文件、思考、联网搜索卡片、阅读链接和回答。设计与取舍见 [Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.zh.md)。
+把 DeepSeek 官网（chat.deepseek.com）导出的会话带进 DSH 并继续对话。“设置 → 通用设置”中有“导入 DeepSeek 会话”一行，它打开的对话框把 `deepseek_data-*.zip` 文件上传到 Host，Host 把最近的会话存为你所选工作区中的会话。导入的会话保留原始标题和时间，显示原有的提问及其附带文件、思考、联网搜索卡片、阅读链接和回答。设计与取舍见 [Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.zh.md)。
 
 ## 目录
 
@@ -24,23 +24,21 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 GUI 中打开插件页，点击“更多”进入“实验性插件”，打开“DeepSeek 会话导入”。安装包默认附带该 bundle 但处于关闭状态；“更多”列表中 bundle 的展示与启用方式见[插件管理页面](../../client/ui-plugin-manager/README.zh.md#use-this-package)。关闭后按钮与上传路由随之移除，已导入的会话保留。
-
-该 bundle 插入一个 Host 行，显式组合也可以直接挂载：
+[Web 组合](../../bundle/web-app/README.zh.md)在每个 Web 和桌面端 profile 中挂载本插件。profile 在 `cordis.patch.yml` 中写入 `- {id: deepseek-chat-import, disabled: true}` 即可关闭它，设置行与上传路由随之移除，已导入的会话保留。其他组合自行挂载这一行：
 
 ```yaml
 - id: deepseek-chat-import
   name: '@deepseek-ai/dsh-deepseek-chat-import'
 ```
 
-Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceRegistry`，挂载了 `sessionProjectionCache` 与 `attachments` 时读取它们。浏览器半包注入 `remote`、`slots`、`locale` 和 `sessions`，通过 ui-sidebar 的 `sidebar.session.action` HOC 插槽包裹新建会话行：原样返回行内容并追加自己的按钮，对不能导入的 Peer 则只返回行内容。只有 owner 能导入：上传路由只接受 owner Peer，`limits()` 拒绝其他所有 principal，按钮也只对能调用 `deepseekChatImport/limits` 的 Peer 显示。
+Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceRegistry`，挂载了 `sessionProjectionCache` 与 `attachments` 时读取它们。浏览器半包注入 `remote`、`slots`、`locale` 和 `sessions`，注册一个 order 为 92 的 `settings.general.item` 行，位于 Session Log 上传行之后、版本行之前。只有 owner 能导入：上传路由只接受 owner Peer，`limits()` 拒绝其他所有 principal，该行也只对能调用 `deepseekChatImport/limits` 的 Peer 渲染。
 
 ### 导入会话导出
 
 1. 在 DeepSeek 官网导出全部会话，下载 `deepseek_data-*.zip` 文件。
-2. 点击“新建会话”右侧的上传箭头按钮。
-3. 在“导出文件”中选择该 ZIP 文件。在“工作区”中保留预选的当前会话所在工作区，或选择其他工作区，或选择“添加工作区…”添加一个目录。
-4. 点击“导入”。在服务页面上，进度条显示上传百分比；如果页面通过自己的传输通道携带压缩包，则没有字节进度，进度条直接从 Host 读取压缩包开始。两种情况下随后都显示写入会话时的“正在导入 n/K”；关闭对话框会取消请求。
+2. 打开“设置 → 通用设置”，点击“导入 DeepSeek 会话”一行的“导入”。
+3. 把 ZIP 文件拖到虚线区域，或点击该区域选择文件；区域随后显示文件名与大小，“重新选择”或再次拖入可替换文件。文件名不以 `.zip` 结尾、浏览器也未报告为 ZIP 压缩包的文件会被直接拒绝，不上传。在“导入到”中保留预选的当前会话所在工作区，或选择其他工作区，或选择“添加工作区…”添加一个目录。
+4. 点击“导入”。对话框随后显示该文件、一行状态文字和进度条，只保留“取消”一个操作。在服务页面上，进度条显示上传百分比；如果页面通过自己的传输通道携带压缩包，则没有字节进度，进度条直接从 Host 读取压缩包开始。两种情况下随后都显示写入会话时的“正在导入 n/K”；关闭对话框会取消请求。
 5. 对话框报告导入了多少个会话、导入到哪个工作区、多少个较早的会话超出上限、多少个会话无法导入。无论导入以何种方式结束，会话列表都会刷新，失败或取消之前已写入的会话随之出现。
 
 ### 配置
@@ -67,7 +65,7 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 
 ### 失败
 
-在流式扫描之前检测到的失败不写入任何内容。每个会话在写入前都完成转换，并经 `Session.create` 校验种子；失败的会话被跳过，不影响其他会话。压缩包结构在扫描中途损坏时，会以 `unreadable-archive` 失败，而在那之前交付的会话已经写入；失败应答不会列出它们。对话框显示每种原因的本地化说明；Host 报告的 `too-large` 失败改为显示 Host 自己的说明，其中给出它所应用的上限。
+在流式扫描之前检测到的失败不写入任何内容。每个会话在写入前都完成转换，并经 `Session.create` 校验种子；失败的会话被跳过，不影响其他会话。压缩包结构在扫描中途损坏时，会以 `unreadable-archive` 失败，而在那之前交付的会话已经写入；失败应答不会列出它们。对话框在文件区域下方显示每种原因的本地化说明，并在原因属于下表前六项（压缩包本身的缺陷）时把该区域的边框标为错误色；Host 报告的 `too-large` 失败改为显示 Host 自己的说明，其中给出它所应用的上限。
 
 | 原因 | 何时出现 |
 |---|---|
@@ -101,8 +99,7 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 | [`src/conversation.ts`](src/conversation.ts) | 纯函数 `selectBranch()` 与 `convertConversation()`：消息树到种子事件 |
 | [`src/importer.ts`](src/importer.ts) | `importDeepseekChatExport()`：索引选择、图片扫描、会话扫描、写入与附加工作区 |
 | [`src/index.ts`](src/index.ts) | `DeepseekChatImportService`、它的 `Config`、单一导入槽位、路由注册与 `@Remote limits()` |
-| [`src/client/`](src/client/index.ts) | 按钮、对话框、经页面载体或 XHR 的浏览器上传，以及 locale 字典 |
-| [`cordis.patch.yml`](cordis.patch.yml) | 可选 bundle 的行 |
+| [`src/client/`](src/client/index.ts) | 通用设置行、对话框、经页面载体或 XHR 的浏览器上传，以及 locale 字典 |
 
 ### 上传
 
@@ -174,6 +171,6 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 <details>
 <summary>维护者工作上下文——点击展开</summary>
 
-`tests/conversation.host.spec.ts` 覆盖映射规则，`tests/archive.host.spec.ts` 覆盖压缩包视图，`tests/upload.host.spec.ts` 覆盖路由，`tests/importer.host.spec.ts` 用合成 ZIP 覆盖编排，`tests/resume.host.spec.ts` 覆盖经生产 agent loop 继续对话，`tests/composition.host.spec.ts` 覆盖 Loader 组合，`tests/*.client.spec.*` 覆盖按钮、对话框、上传与挂载。keyless Web 快照 `snapshots/web/deepseek-chat-import/`（驱动为 `apps/web/tests/deepseek-chat-import.e2e.ts`）经路由导入一个合成导出，并以一轮录制的模型回复继续其中一个导入的会话。修改 fragment 映射时，在同一变更中更新 Agent Note 中的映射表。
+`tests/conversation.host.spec.ts` 覆盖映射规则，`tests/archive.host.spec.ts` 覆盖压缩包视图，`tests/upload.host.spec.ts` 覆盖路由，`tests/importer.host.spec.ts` 用合成 ZIP 覆盖编排，`tests/resume.host.spec.ts` 覆盖经生产 agent loop 继续对话，`tests/composition.host.spec.ts` 覆盖 Loader 组合，`tests/*.client.spec.*` 覆盖设置行、对话框、上传与挂载。keyless Web 快照 `snapshots/web/deepseek-chat-import/`（驱动为 `apps/web/tests/deepseek-chat-import.e2e.ts`）经路由导入一个合成导出，并以一轮录制的模型回复继续其中一个导入的会话。修改 fragment 映射时，在同一变更中更新 Agent Note 中的映射表。
 
 </details>

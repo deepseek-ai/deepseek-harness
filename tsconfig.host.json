@@ -494,7 +494,7 @@
     { "path": "./packages/session/session-stats" },
     { "path": "./packages/session-query/session-query" },
     { "path": "./packages/session-query/session-query-sqlite" },
-    { "path": "./packages/experimental/deepseek-chat-import/tsconfig.host.json" },
+    { "path": "./packages/account/deepseek-chat-import/tsconfig.host.json" },
     { "path": "./packages/session-query/session-log-export/tsconfig.host.json" },
     { "path": "./packages/settings/settings" },
     { "path": "./packages/credentials/credentials" },

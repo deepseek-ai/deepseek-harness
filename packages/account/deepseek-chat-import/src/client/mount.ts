@@ -1,12 +1,12 @@
-/** Remote contribution mounting and the `sidebar.session.action` layer. */
+/** Remote contribution mounting and the General settings row. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-deepseek-chat-import/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import { ImportSessionsAction } from './ImportSessions.tsx'
+import { ImportSessionsRow } from './ImportSessions.tsx'
 import type { DeepseekChatImportInjected, DeepseekChatImportOutcome } from './ImportSessions.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { uploadArchive } from './upload.ts'
@@ -15,7 +15,8 @@ import { uploadArchive } from './upload.ts'
 export const inject = ['remote', 'slots', 'locale', 'sessions']
 
 /**
- * Register the dictionaries and the `sidebar.session.action` layer.
+ * Register the dictionaries and the `settings.general.item` row, placed after the Session-log upload row
+ * (order 90) and before the update-channel and version rows (95, 100).
  * @param ctx - Context injecting the mounted `deepseekChatImport` Remote namespace.
  */
 function registerUi(ctx: Context): void {
@@ -40,12 +41,13 @@ function registerUi(ctx: Context): void {
       }
     },
   }
-  ctx.slots.inject('sidebar.session.action', () => ctx.slots.register({
-    name: 'sidebar.session.action',
+  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
+    name: 'settings.general.item',
     id: 'deepseek-chat-import',
+    order: 92,
     locale: NS,
     inject: () => injected,
-  }, ImportSessionsAction))
+  }, ImportSessionsRow))
 }
 
 /**

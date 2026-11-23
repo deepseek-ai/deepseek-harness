@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DeepSeek-Chatimport",
+    "description": "Laden Sie in den allgemeinen Einstellungen einen Chatexport (ZIP) der DeepSeek-Website hoch; jede Unterhaltung wird zu einer Sitzung im gewählten Arbeitsbereich."
+  }
+}

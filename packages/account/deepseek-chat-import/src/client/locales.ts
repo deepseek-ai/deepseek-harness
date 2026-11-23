@@ -1,17 +1,20 @@
-/** `deepseekChatImport` namespace dictionaries for the import action and dialog. */
+/** `deepseekChatImport` namespace dictionaries for the General settings row and the import dialog. */
 
 /** Dictionary namespace owned by this plugin. */
 export const NS = 'deepseekChatImport'
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
-  'action.label': '导入 DeepSeek 会话',
-  'dialog.title': '导入 DeepSeek 会话记录',
-  'dialog.description': '选择从 DeepSeek 官网导出的 ZIP 文件（deepseek_data-*.zip），以及接收这些会话的工作区。',
+  'settings.title': '导入 DeepSeek 会话',
+  'settings.description': '上传 DeepSeek 官网导出的 ZIP 文件，把其中的对话存为会话',
+  'settings.action': '导入',
+  'dialog.title': '导入 DeepSeek 会话',
+  'dialog.drop': '将 ZIP 文件拖到此处，或点击选择',
+  'dialog.dropActive': '松开以选择此文件',
+  'dialog.dropHint': 'DeepSeek 官网导出的 deepseek_data-*.zip',
   'dialog.file': '导出文件',
-  'dialog.chooseFile': '选择文件…',
   'dialog.changeFile': '重新选择',
-  'dialog.workspace': '工作区',
+  'dialog.workspace': '导入到',
   'dialog.chooseWorkspace': '选择工作区',
   'dialog.cancel': '取消',
   'dialog.close': '关闭',
@@ -43,13 +46,16 @@ export type DeepseekChatImportKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
-  'action.label': 'Import DeepSeek chats',
-  'dialog.title': 'Import DeepSeek chat history',
-  'dialog.description': 'Choose the ZIP file exported from the DeepSeek website (deepseek_data-*.zip) and the workspace that receives the sessions.',
+  'settings.title': 'Import DeepSeek chats',
+  'settings.description': 'Upload a ZIP export from the DeepSeek website and store its conversations as sessions.',
+  'settings.action': 'Import',
+  'dialog.title': 'Import DeepSeek chats',
+  'dialog.drop': 'Drop a ZIP file here, or click to choose',
+  'dialog.dropActive': 'Release to choose this file',
+  'dialog.dropHint': 'deepseek_data-*.zip, exported from the DeepSeek website',
   'dialog.file': 'Export file',
-  'dialog.chooseFile': 'Choose file…',
   'dialog.changeFile': 'Change',
-  'dialog.workspace': 'Workspace',
+  'dialog.workspace': 'Import into',
   'dialog.chooseWorkspace': 'Choose workspace',
   'dialog.cancel': 'Cancel',
   'dialog.close': 'Close',
@@ -78,13 +84,16 @@ export const en = {
 
 /** Japanese dictionary, checked complete against the zh key set. */
 export const ja = {
-  'action.label': 'DeepSeek のチャットをインポート',
-  'dialog.title': 'DeepSeek のチャット履歴をインポート',
-  'dialog.description': 'DeepSeek の Web サイトからエクスポートした ZIP ファイル（deepseek_data-*.zip）と、セッションを受け取るワークスペースを選択してください。',
+  'settings.title': 'DeepSeek のチャットをインポート',
+  'settings.description': 'DeepSeek の Web サイトからエクスポートした ZIP ファイルをアップロードし、会話をセッションとして保存します。',
+  'settings.action': 'インポート',
+  'dialog.title': 'DeepSeek のチャットをインポート',
+  'dialog.drop': 'ZIP ファイルをここにドロップするか、クリックして選択',
+  'dialog.dropActive': 'ドロップしてこのファイルを選択',
+  'dialog.dropHint': 'DeepSeek の Web サイトからエクスポートした deepseek_data-*.zip',
   'dialog.file': 'エクスポートファイル',
-  'dialog.chooseFile': 'ファイルを選択…',
   'dialog.changeFile': '変更',
-  'dialog.workspace': 'ワークスペース',
+  'dialog.workspace': 'インポート先',
   'dialog.chooseWorkspace': 'ワークスペースを選択',
   'dialog.cancel': 'キャンセル',
   'dialog.close': '閉じる',
@@ -113,13 +122,16 @@ export const ja = {
 
 /** Spanish dictionary, checked complete against the zh key set. */
 export const es = {
-  'action.label': 'Importar chats de DeepSeek',
-  'dialog.title': 'Importar el historial de chats de DeepSeek',
-  'dialog.description': 'Elige el archivo ZIP exportado desde el sitio web de DeepSeek (deepseek_data-*.zip) y el espacio de trabajo que recibirá las sesiones.',
+  'settings.title': 'Importar chats de DeepSeek',
+  'settings.description': 'Sube un ZIP exportado desde el sitio web de DeepSeek y guarda sus conversaciones como sesiones.',
+  'settings.action': 'Importar',
+  'dialog.title': 'Importar chats de DeepSeek',
+  'dialog.drop': 'Suelta aquí un archivo ZIP o haz clic para elegirlo',
+  'dialog.dropActive': 'Suelta para elegir este archivo',
+  'dialog.dropHint': 'deepseek_data-*.zip, exportado desde el sitio web de DeepSeek',
   'dialog.file': 'Archivo exportado',
-  'dialog.chooseFile': 'Elegir archivo…',
   'dialog.changeFile': 'Cambiar',
-  'dialog.workspace': 'Espacio de trabajo',
+  'dialog.workspace': 'Importar a',
   'dialog.chooseWorkspace': 'Elegir espacio de trabajo',
   'dialog.cancel': 'Cancelar',
   'dialog.close': 'Cerrar',
@@ -148,13 +160,16 @@ export const es = {
 
 /** French dictionary, checked complete against the zh key set. */
 export const fr = {
-  'action.label': 'Importer des discussions DeepSeek',
-  'dialog.title': 'Importer l’historique des discussions DeepSeek',
-  'dialog.description': 'Choisissez le fichier ZIP exporté depuis le site DeepSeek (deepseek_data-*.zip) et l’espace de travail qui recevra les sessions.',
+  'settings.title': 'Importer des discussions DeepSeek',
+  'settings.description': 'Téléversez un ZIP exporté depuis le site DeepSeek et enregistrez ses conversations comme séances.',
+  'settings.action': 'Importer',
+  'dialog.title': 'Importer des discussions DeepSeek',
+  'dialog.drop': 'Déposez un fichier ZIP ici ou cliquez pour le choisir',
+  'dialog.dropActive': 'Relâchez pour choisir ce fichier',
+  'dialog.dropHint': 'deepseek_data-*.zip, exporté depuis le site DeepSeek',
   'dialog.file': 'Fichier exporté',
-  'dialog.chooseFile': 'Choisir un fichier…',
   'dialog.changeFile': 'Changer',
-  'dialog.workspace': 'Espace de travail',
+  'dialog.workspace': 'Importer dans',
   'dialog.chooseWorkspace': 'Choisir un espace de travail',
   'dialog.cancel': 'Annuler',
   'dialog.close': 'Fermer',
@@ -183,13 +198,16 @@ export const fr = {
 
 /** German dictionary, checked complete against the zh key set. */
 export const de = {
-  'action.label': 'DeepSeek-Chats importieren',
-  'dialog.title': 'DeepSeek-Chatverlauf importieren',
-  'dialog.description': 'Wähle die von der DeepSeek-Website exportierte ZIP-Datei (deepseek_data-*.zip) und den Arbeitsbereich, der die Sitzungen erhält.',
+  'settings.title': 'DeepSeek-Chats importieren',
+  'settings.description': 'Lade einen ZIP-Export von der DeepSeek-Website hoch und speichere seine Unterhaltungen als Sitzungen.',
+  'settings.action': 'Importieren',
+  'dialog.title': 'DeepSeek-Chats importieren',
+  'dialog.drop': 'ZIP-Datei hier ablegen oder klicken, um sie auszuwählen',
+  'dialog.dropActive': 'Loslassen, um diese Datei auszuwählen',
+  'dialog.dropHint': 'deepseek_data-*.zip, von der DeepSeek-Website exportiert',
   'dialog.file': 'Exportdatei',
-  'dialog.chooseFile': 'Datei auswählen…',
   'dialog.changeFile': 'Ändern',
-  'dialog.workspace': 'Arbeitsbereich',
+  'dialog.workspace': 'Importieren in',
   'dialog.chooseWorkspace': 'Arbeitsbereich auswählen',
   'dialog.cancel': 'Abbrechen',
   'dialog.close': 'Schließen',
@@ -218,13 +236,16 @@ export const de = {
 
 /** Russian dictionary, checked complete against the zh key set. */
 export const ru = {
-  'action.label': 'Импортировать чаты DeepSeek',
-  'dialog.title': 'Импорт истории чатов DeepSeek',
-  'dialog.description': 'Выберите ZIP-файл, экспортированный с сайта DeepSeek (deepseek_data-*.zip), и рабочее пространство, в которое попадут сеансы.',
+  'settings.title': 'Импортировать чаты DeepSeek',
+  'settings.description': 'Загрузите ZIP-экспорт с сайта DeepSeek и сохраните его беседы как сеансы.',
+  'settings.action': 'Импортировать',
+  'dialog.title': 'Импорт чатов DeepSeek',
+  'dialog.drop': 'Перетащите ZIP-файл сюда или нажмите, чтобы выбрать',
+  'dialog.dropActive': 'Отпустите, чтобы выбрать этот файл',
+  'dialog.dropHint': 'deepseek_data-*.zip, экспортированный с сайта DeepSeek',
   'dialog.file': 'Файл экспорта',
-  'dialog.chooseFile': 'Выбрать файл…',
   'dialog.changeFile': 'Изменить',
-  'dialog.workspace': 'Рабочее пространство',
+  'dialog.workspace': 'Импортировать в',
   'dialog.chooseWorkspace': 'Выбрать рабочее пространство',
   'dialog.cancel': 'Отмена',
   'dialog.close': 'Закрыть',
@@ -253,13 +274,16 @@ export const ru = {
 
 /** Portuguese dictionary, checked complete against the zh key set. */
 export const pt = {
-  'action.label': 'Importar conversas do DeepSeek',
-  'dialog.title': 'Importar histórico de conversas do DeepSeek',
-  'dialog.description': 'Escolha o arquivo ZIP exportado do site do DeepSeek (deepseek_data-*.zip) e o espaço de trabalho que receberá as sessões.',
+  'settings.title': 'Importar conversas do DeepSeek',
+  'settings.description': 'Envie um ZIP exportado do site do DeepSeek e salve suas conversas como sessões.',
+  'settings.action': 'Importar',
+  'dialog.title': 'Importar conversas do DeepSeek',
+  'dialog.drop': 'Solte um arquivo ZIP aqui ou clique para escolher',
+  'dialog.dropActive': 'Solte para escolher este arquivo',
+  'dialog.dropHint': 'deepseek_data-*.zip, exportado do site do DeepSeek',
   'dialog.file': 'Arquivo exportado',
-  'dialog.chooseFile': 'Escolher arquivo…',
   'dialog.changeFile': 'Alterar',
-  'dialog.workspace': 'Espaço de trabalho',
+  'dialog.workspace': 'Importar para',
   'dialog.chooseWorkspace': 'Escolher espaço de trabalho',
   'dialog.cancel': 'Cancelar',
   'dialog.close': 'Fechar',

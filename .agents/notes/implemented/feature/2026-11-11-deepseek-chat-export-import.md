@@ -19,19 +19,19 @@ One export can contain thousands of conversations and hundreds of megabytes of i
 
 ## Decision
 
-The experimental package [`@deepseek-ai/dsh-deepseek-chat-import`](../../../../packages/experimental/deepseek-chat-import/README.md) has a Host face and a Client face:
+The package [`@deepseek-ai/dsh-deepseek-chat-import`](../../../../packages/account/deepseek-chat-import/README.md) has a Host face and a Client face:
 
 - Host face: a `TypertRemoteService` that registers the exact upload route `POST /api/deepseek-chat-import/archive?workspaceId=…` on `ctx.connection.fetch` and the `@Remote limits()` method. The route buffers the uploaded ZIP in memory, imports the most recent conversations one at a time as stored DSH Sessions in the chosen Workspace, and streams progress.
-- Client face: an import button right of "New session" in the sidebar. It opens a dialog with an export file field (the browser-native file input, `accept=.zip`) and a Workspace field that renders the `workspace.picker` Factory from ui-workspace; the browser uploads the file and shows upload and import progress and the result.
+- Client face: an "Import DeepSeek chats" row in General settings. Its action opens a dialog with a file area that takes a dropped archive or opens the browser-native file input (`accept=.zip`), and a Workspace field that renders the `workspace.picker` Factory from ui-workspace; the browser uploads the file and shows upload and import progress and the result.
 
-The button position comes from the ui-sidebar HOC slot `sidebar.session.action`; the plugin wraps the New-session row content there and returns it followed by its button, so decorating the row adds no wrapper element. ui-sidebar does not hard-code the button, because the sidebar shell would then call the import plugin's Remote namespace and carry business logic. The Workspace field reuses the New-session Workspace menu as the `workspace.picker` Factory: existing Workspaces plus "Add workspace…", which runs the composed directory picker through the `workspace.picker.directoryFlow` hole.
+The row is a `settings.general.item` contribution with order 92, after the Session-log upload row (90) and before the update-channel and version rows (95, 100). ui-settings-general does not hard-code the row, because the settings shell would then call the import plugin's Remote namespace and carry business logic. The Workspace field reuses the New-session Workspace menu as the `workspace.picker` Factory: existing Workspaces plus "Add workspace…", which runs the composed directory picker through the `workspace.picker.directoryFlow` hole.
 
-The capability ships as an Official experimental optional bundle: the package declares `dsh.bundle.patch` with its own `deepseek-chat-import` row, is listed in `OPTIONAL_BUNDLES`, and is switched off until the user enables it on the Plugins page. The default Web composition does not mount it.
+The Web composition mounts the capability: `dsh-web-app` inserts the `deepseek-chat-import` row in every Web and Desktop profile, and the package declares no bundle patch. The package name is listed in `RETIRED_BUNDLES`, so a profile that selected it as an optional bundle drops that selection when it loads; a profile disables the row with a `disabled: true` override.
 
 ### User flow
 
-1. The user enables "DeepSeek chat import" on the Plugins page, then clicks the import button right of "New session" (an icon button below the "New session" icon in the narrow sidebar). Only the owner sees the button.
-2. The dialog takes the ZIP file exported from the DeepSeek website (`deepseek_data-*.zip`) and the Workspace that receives the Sessions. The Workspace field preselects the current Session's Workspace; "Add workspace…" adds a new directory through the directory picker.
+1. The user opens Settings → General and clicks "Import" on the "Import DeepSeek chats" row. Only the owner sees the row.
+2. The dialog takes the ZIP file exported from the DeepSeek website (`deepseek_data-*.zip`), dropped on its file area or chosen through it, and the Workspace that receives the Sessions. A file that the browser neither names `.zip` nor reports as a ZIP archive is rejected without an upload. The Workspace field preselects the current Session's Workspace; "Add workspace…" adds a new directory through the directory picker.
 3. On import, the browser first calls `limits()`; a file larger than `maxUploadBytes` is rejected before upload. A served page then shows the upload percentage, an indeterminate phase while the Host reads the archive, and "Importing n/K" while Sessions are written. A page whose Host runs in another execution context carries the archive over `__DSH_TRANSPORT__.fetch`, which reports no byte progress, so the dialog starts at the reading phase. Closing the dialog aborts the request.
 4. On success the dialog shows how many Sessions were imported into which Workspace, how many conversations exceeded the limit, and how many could not be imported, in singular or plural form.
 5. On failure the dialog shows the localized explanation of the failure reason, or the message of an unexpected error.
@@ -51,8 +51,7 @@ The user then opens any imported Session and sees the original questions, reason
 | `src/importer.ts` | `importDeepseekChatExport(deps, request, signal)`: index selection, the image pass, the conversation pass, writes, and Workspace attachment |
 | `src/upload.ts` | `createUploadRoute(handler)`: request validation, bounded buffering, the streamed answer, and cancellation |
 | `src/index.ts` | `DeepseekChatImportService`, `Config`, the single import slot, and `@Remote limits()` |
-| `src/client/*` | Button, dialog, browser upload over the page carrier or XHR, locale dictionaries, slot registration |
-| `cordis.patch.yml` | The optional bundle row `deepseek-chat-import` |
+| `src/client/*` | General settings row, dialog, browser upload over the page carrier or XHR, locale dictionaries, slot registration |
 
 `src/conversation.ts` reads no files, uses no services, and reads no clock; the caller injects every id, so it is deterministic under unit tests. `src/importer.ts` uses persistence, the projection cache, attachments, and the Workspace registry through an explicit dependency object, so its tests can use real JSONL persistence.
 
@@ -187,8 +186,9 @@ The converted events are released before the next conversation, and the import y
 
 ### Client
 
-- ui-sidebar declares the HOC slot `sidebar.session.action` (`scope: 'root'`, owner `{ wide: boolean }`) around the New-session row content, so an occupant receives that content as `children` and returns it, possibly wrapped, plus its own controls. The trigger renders right of "New session" (on the same row in the wide sidebar, where "New session" takes the remaining width; stacked below the "New session" icon in the narrow sidebar).
-- The plugin's Client face `$mount`s its own `/remote` contribution (the self-mounting form of `dsh-api-remote-access`, outside the `dsh-api-remotes` aggregate) and registers `ImportSessionsAction` as the `sidebar.session.action` layer. It renders the row content first, then its trigger, then the dialog; a Peer that may not import gets the row content unchanged, so the New-session button keeps rendering. The button shows only when `useRemoteAccess('deepseekChatImport/limits')` is true; the dialog is local state of the layer rendered through the `Modal` portal.
+- The plugin's Client face `$mount`s its own `/remote` contribution (the self-mounting form of `dsh-api-remote-access`, outside the `dsh-api-remotes` aggregate) and registers `ImportSessionsRow` as a `settings.general.item` entry. The row renders only when `useRemoteAccess('deepseekChatImport/limits')` is true; the dialog is local state of the row rendered through the `Modal` portal, so it stacks above the settings panel and Escape closes only the dialog.
+- The dialog keeps one 88px box for the empty file area and the chosen file, so choosing a file does not change the dialog height. A running import replaces the form with the file, a status line, and the progress bar, and leaves "Cancel" as the only action.
+- ui-sidebar declares the HOC slot `sidebar.session.action` (`scope: 'root'`, owner `{ wide: boolean }`) around the New-session row content, so an occupant receives that content as `children` and returns it, possibly wrapped, plus its own controls. The shipped composition registers no occupant.
 - The upload uses `XMLHttpRequest` on a served page because Fetch exposes no upload progress. A page whose Host runs in another execution context (the static Cloudflare Pages preview) supplies `__DSH_TRANSPORT__.fetch`: the archive goes through that carrier with no byte progress, straight to the reading and importing phases. The URL is `UPLOAD_ROUTE` resolved against `document.baseURI`, so a path-prefixing proxy keeps working. A non-200 answer, an answer without an outcome line, a line that is not a valid protocol value, or a connection failure becomes the `upload-failed` outcome; a thrown error is shown with the unknown-failure copy.
 - The carrier selection does not reuse `@deepseek-ai/dsh-client-file-upload`. That package's service buffers the whole response, which would lose the streamed NDJSON progress, and its `post` method is not part of its public surface; keeping the selection here preserves both the progress lines and the package edge.
 - Copy goes through locale dictionaries in eight languages, with sentence case in English; summary lines have `.one` / `.other` forms chosen by `count === 1`.
@@ -216,9 +216,8 @@ The obligation is contract-only. An occupant that adds nothing, or may not act, 
 | Route | `tests/upload.host.spec.ts` | Request validation; `too-large`; buffer sizing from the declared length; one import at a time; NDJSON lines; cancellation by the answer, the request, and unloading |
 | Resume | `tests/resume.host.spec.ts` | The production agent loop continues an imported Session; the model request holds the imported history without the withdrawn round |
 | Composition | `tests/composition.host.spec.ts` | Host booted through the Loader; owner-only `limits()`; an upload stores the Session in the Workspace; unloading during a paused import cancels it and completes only after it stops, with nothing written |
-| Client | `tests/import-sessions.client.spec.tsx`, `tests/mount.client.spec.ts`, `tests/upload.client.spec.ts` | Button visibility, Workspace preselection, progress bar and texts, plural summaries, failure and thrown-error copy, refresh after every attempt, NDJSON line reading and validation |
-| Bundle | `scripts/optional-bundles.spec.ts` | The bundle composes over the Web profile and resolves its title, description, and icon |
-| Snapshot | `apps/web/tests/deepseek-chat-import.e2e.ts`, `snapshots/web/deepseek-chat-import/` | A synthetic 2026-11-12 export with a branch, reasoning, a search and fetch pair, a read-link record, a content-filtered round, and an incomplete reply is uploaded through the route; one imported Session continues with one recorded model turn, and the persisted log replays keyless |
+| Client | `tests/import-sessions.client.spec.tsx`, `tests/mount.client.spec.ts`, `tests/upload.client.spec.ts` | Row visibility, dropped and chosen archives, rejection of a file that is not a ZIP archive, Workspace preselection, progress bar and texts, plural summaries, failure and thrown-error copy, refresh after every attempt, NDJSON line reading and validation |
+| Snapshot | `apps/web/tests/deepseek-chat-import.e2e.ts`, `snapshots/web/deepseek-chat-import/` | The shipped Web composition serves the route: a synthetic 2026-11-12 export with a branch, reasoning, a search and fetch pair, a read-link record, a content-filtered round, and an incomplete reply is uploaded through the route; one imported Session continues with one recorded model turn, and the persisted log replays keyless |
 
 ## Alternatives considered
 
@@ -244,11 +243,13 @@ The obligation is contract-only. An occupant that adds nothing, or may not act, 
 
 **Write non-FINISHED or template replies as `assistant/attempt` or as `interrupted` `assistant/message`.** Attempts are invisible in the Web and, with retryable error codes, trigger "continue generating"; the content of an `interrupted` message enters the model context, which the export documentation forbids.
 
-**Hard-code the import button in ui-sidebar.** The sidebar shell would depend on the import plugin's Remote namespace and carry a business branch; the slot costs one declaration and a small layout change.
+**Hard-code the import row in ui-settings-general.** The settings shell would depend on the import plugin's Remote namespace and carry a business branch; the General section already renders rows that feature plugins contribute.
+
+**Keep the trigger right of "New session".** Importing a website export is an occasional action, and the sidebar row holds the action people use for every task; the `sidebar.session.action` slot stays available to plugins.
 
 **Add Session event types for TIP / CONTENT_RISK or the import origin.** That extends `SessionEventMap`, the persistence catalog, and the Web renderers beyond a small import; the notices do not change the answers.
 
-**Mount the importer in the default Web composition.** The capability is experimental, and release packages must not depend on experimental packages. The optional bundle keeps the default product unchanged and offers the import to users who enable it.
+**Ship the importer as an optional bundle.** The entry would appear only after the user finds and enables the plugin on the Plugins page, although the import is the first step for a person who arrives from the DeepSeek website.
 
 ## Consequences
 

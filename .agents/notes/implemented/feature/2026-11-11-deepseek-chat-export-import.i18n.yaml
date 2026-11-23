@@ -9,14 +9,14 @@
   en: bb08ceef4dc54b8b
   zh: ff1a4235fadd19ee
 /agent-note-import-deepseek-website-chat-exports/decision:
-  en: d80db86d5c5fb6c0
-  zh: 786606a16d47635c
+  en: 8048c443ea04958d
+  zh: 7ccbdf3c10062235
 /agent-note-import-deepseek-website-chat-exports/decision/user-flow:
-  en: 3bb8080e42c2da26
-  zh: eb67425c1715df6f
+  en: 67c778e56d45c71b
+  zh: ec02438adca903fa
 /agent-note-import-deepseek-website-chat-exports/decision/package-layout:
-  en: 08f6a8305084e5b3
-  zh: 779f957ba5193525
+  en: d6843ff061e11d87
+  zh: 75ac4178bd8bb93b
 /agent-note-import-deepseek-website-chat-exports/decision/host-route-and-remote:
   en: ff13a60cd73612a1
   zh: a0e625b6d7e05041
@@ -42,8 +42,8 @@
   en: b4d436e605cb2a24
   zh: e48735e9db5099ca
 /agent-note-import-deepseek-website-chat-exports/decision/client:
-  en: 382e0c201bcde038
-  zh: 710f67a5b0d89dc4
+  en: f38ab167df61824c
+  zh: f82b89051e7e5b98
 /agent-note-import-deepseek-website-chat-exports/decision/realization:
   en: 8803b6ec2edc20e3
   zh: 43dfee5ffcfff4a2
@@ -51,11 +51,11 @@
   en: 3c185fa06a8c0af3
   zh: d51787e832337107
 /agent-note-import-deepseek-website-chat-exports/decision/testing:
-  en: 7644a5531582a3d4
-  zh: a8153a60ca46815d
+  en: d160cf0f8b4f5857
+  zh: a5c2545256f6c3ee
 /agent-note-import-deepseek-website-chat-exports/alternatives-considered:
-  en: 94b324f44acde29b
-  zh: 549bdc73ae18a23a
+  en: b5c158a41da48372
+  zh: a1328a715a436806
 /agent-note-import-deepseek-website-chat-exports/consequences:
   en: ecbbfb4a245d89c9
   zh: 400f4469bf352ea0

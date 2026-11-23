@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Importação de conversas do DeepSeek",
+    "description": "Envie um ZIP de exportação de conversas do site do DeepSeek nas configurações gerais; cada conversa se torna uma sessão no espaço de trabalho escolhido."
+  }
+}
