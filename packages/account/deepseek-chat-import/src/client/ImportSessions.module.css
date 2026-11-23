@@ -247,10 +247,19 @@
 
 /* States before the import starts that it copies the export once and does not follow the website. */
 .note {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
   margin: 0;
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
+}
+
+/* Centers the 12px glyph on the first 18px line; the glyph takes the note's color. */
+.noteIcon {
+  flex: none;
+  margin-top: 3px;
 }
 
 .progressBlock {

@@ -118,7 +118,8 @@ describe('ImportSessionsRow', () => {
     expect(view.queryByRole('dialog')).toBeNull()
     const dialog = open(view)
     expect(dropZone(dialog).getAttribute('aria-describedby')).toBe(dialog.getByText('deepseek_data-*.zip, exported from the DeepSeek website').id)
-    expect(dialog.getByText(ONE_TIME_NOTE)).toBeTruthy()
+    // The note leads with the exclamation glyph.
+    expect(dialog.getByText(ONE_TIME_NOTE).previousElementSibling?.getAttribute('data-icon')).toBe('dsw-icon-warning-outline-regular')
   })
 
   it('uploads the chosen file into the chosen workspace and summarizes the result', async () => {

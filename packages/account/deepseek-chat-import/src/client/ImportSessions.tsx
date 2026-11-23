@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } fr
 import clsx from 'clsx'
 import {
   Button, fileSizeText, FileTypeIcon, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconFolderCloseRegular,
-  IconUploadOutlineMedium, Modal,
+  IconUploadOutlineMedium, IconWarningOutlineRegular, Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -281,7 +281,10 @@ function ImportDialog(
             onClose: () => { setPickerOpen(false) },
           })}
         </div>
-        <p className={css.note}>{t('dialog.oneTimeNote')}</p>
+        <p className={css.note}>
+          <IconWarningOutlineRegular size={12} className={css.noteIcon} />
+          <span>{t('dialog.oneTimeNote')}</span>
+        </p>
       </div>
     </Modal>
   )
