@@ -31,6 +31,7 @@ it.skipIf(mode === 'record')('shows standard CUA programs and their recorded sou
     provider: 'deepseek-official', model: 'deepseek-v4-flash-vision-exp',
   } }, { insert: [
     { id: 'computer-use', name: '@deepseek-ai/dsh-computer-use' },
+    { id: 'ui-cua', name: '@deepseek-ai/dsh-cua' },
     { id: 'cua-run-code-fixture', name: fileURLToPath(new URL('../../../snapshots/session/cua-run-code/provider.mjs', import.meta.url)),
       config: { allowedApps: [{ id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' }] } },
   ] }]))

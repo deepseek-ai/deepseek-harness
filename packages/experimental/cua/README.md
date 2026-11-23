@@ -63,6 +63,10 @@ To hold a button across calls, use `win.toggleMouse('left', 'down')`, then expli
 
 `click(target, { holdMs: 800 })` holds the mouse button for 800 milliseconds before release. `holdMs` applies only to `click`; it accepts nonnegative integers and applies to each press of a double-click; zero releases without an additional hold. The provider config `maxClickHoldMs` limits explicit holds and defaults to 5000 ms. Explicit holds use pointer input; omission preserves ordinary click behavior. The operation deadline includes the hold, and cancellation or timeout releases the button. Received input cannot be undone; forced helper termination cannot guarantee release.
 
+### Action rows in the conversation
+
+The Web conversation shows each `cua` call as a short action label, whether the model calls the tool directly or a `cua_run_code` program dispatches it. A call in progress and a completed call use the same label, for example **Clicked** or **Took a screenshot**. A failed or stopped call uses the action's base form with its outcome, for example **Click · Failed: …**. The row adds the argument that names what the action used: typed, pasted, or selected text, the key with its modifiers, the application selector, or the action name. A method without a label shows **Computer use** with the method name. Expanding a row shows the logged arguments and result; a screenshot result lists the image name and size.
+
 <a id="permission-controls"></a>
 ### Permission controls
 
