@@ -36,7 +36,12 @@ import { APPROVAL_POLICIES, setApprovalPolicy } from '@deepseek-ai/dsh-user-appr
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-commands'
 import type {} from '@deepseek-ai/dsh-tools'
-import type { PermissionCatalog, PermissionSelection, PresetOption } from './types.ts'
+import type {
+  PermissionCatalog,
+  PermissionPresetSetRequest,
+  PermissionSelection,
+  PresetOption,
+} from './types.ts'
 
 export type * from './types.ts'
 

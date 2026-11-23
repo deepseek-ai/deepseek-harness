@@ -1,15 +1,8 @@
 /* Skill toolview: a DisclosureRow header plus a bounded instructions disclosure. */
 
-/* The columns are the ones the DisclosureAccessory seat documents: the seat for
-   accessory content the call tree supplies follows the summary line, and
-   everything else spans the card. */
 .card {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) max-content minmax(0, 1fr);
-}
-
-.card > * {
-  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
 }
 
 .separator {

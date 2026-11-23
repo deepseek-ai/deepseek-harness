@@ -84,6 +84,7 @@ async function* meter(source: AsyncIterable<StreamChunk>, usages: TokenUsage[]):
 async function mount(ctx: Context, workspace: string, dshHome: string): Promise<void> {
   await mountAgentLoopTestDependencies(ctx, { systemPrompt: {}, tools: { mode: 'native' } })
   // No reasoning or output-budget override: the review follows each shipped model's defaults.
+  await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(LlmDeepSeek, { retryPolicy: { mode: 'normal', maxRetries: 0 } })
   await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
   await ctx.plugin(UnusedSandbox)

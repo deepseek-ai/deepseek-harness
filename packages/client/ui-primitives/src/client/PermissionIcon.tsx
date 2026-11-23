@@ -39,8 +39,8 @@ function FullAccessArtwork({ size = 16, className, strokeWidth }: PermissionIcon
 function AutoReviewArtwork({ size = 16, className, strokeWidth }: PermissionIconArtworkProps): ReactNode {
   return (
     <svg width={size} height={size} className={className} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" strokeWidth={strokeWidth}>
-      <path d="M6.59624 2.14853C7.50155 1.80917 8.49914 1.80919 9.40444 2.14859L13.9245 3.84317V7.11961C13.9245 11.6089 10.5565 13.5975 8.00035 14.5779C5.44423 13.5975 2.07544 11.6089 2.07544 7.11961V3.84317L6.59624 2.14853Z" stroke="currentColor" strokeLinejoin="round" />
-      <path d="M8 4.5C8.28 6.62 8.98 7.32 11.1 7.6C8.98 7.88 8.28 8.58 8 10.7C7.72 8.58 7.02 7.88 4.9 7.6C7.02 7.32 7.72 6.62 8 4.5Z" stroke="currentColor" strokeLinejoin="round" />
+      <path vectorEffect="non-scaling-stroke" d="M6.59624 2.14853C7.50155 1.80917 8.49914 1.80919 9.40444 2.14859L14 4V7.11961C14 11.6089 10.5565 13.5975 8.00035 14.5779C5.44423 13.5975 2 11.6089 2 7.11961V4L6.59624 2.14853Z" stroke="currentColor" strokeLinejoin="round" />
+      <path vectorEffect="non-scaling-stroke" d="M8 4.5C8.28 6.62 8.98 7.32 11.1 7.6C8.98 7.88 8.28 8.58 8 10.7C7.72 8.58 7.02 7.88 4.9 7.6C7.02 7.32 7.72 6.62 8 4.5Z" stroke="currentColor" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -53,8 +53,8 @@ function AutoReviewOffArtwork({ size = 16, className, strokeWidth }: PermissionI
       <clipPath id={clip}>
         <path d="M1.9 0H16V14.1Z M0 1.9L14.1 16H0Z" />
       </clipPath>
-      <path clipPath={`url(#${clip})`} d="M6.59624 2.14853C7.50155 1.80917 8.49914 1.80919 9.40444 2.14859L13.9245 3.84317V7.11961C13.9245 11.6089 10.5565 13.5975 8.00035 14.5779C5.44423 13.5975 2.07544 11.6089 2.07544 7.11961V3.84317L6.59624 2.14853Z" stroke="currentColor" strokeLinejoin="round" />
-      <path d="M2.5 2.5L13.5 13.5" stroke="currentColor" strokeLinecap="round" />
+      <path vectorEffect="non-scaling-stroke" clipPath={`url(#${clip})`} d="M6.59624 2.14853C7.50155 1.80917 8.49914 1.80919 9.40444 2.14859L14 4V7.11961C14 11.6089 10.5565 13.5975 8.00035 14.5779C5.44423 13.5975 2 11.6089 2 7.11961V4L6.59624 2.14853Z" stroke="currentColor" strokeLinejoin="round" />
+      <path vectorEffect="non-scaling-stroke" d="M2.5 2.5L13.5 13.5" stroke="currentColor" strokeLinecap="round" />
     </svg>
   )
 }
