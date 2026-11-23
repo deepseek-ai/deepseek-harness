@@ -55,7 +55,7 @@ kind: "package-reference"
 
 动作返回 `dispatched` 布尔值；`mouseMove` 还会返回 `hoverRoute` 和 `systemPointerMoved`，`show()` 还会返回 `windowId` 和 `foregroundChanged`。请读取新状态以验证结果。截图和指针操作只能通过显式窗口对象使用。坐标操作默认使用最近返回截图中的像素；成功读取覆盖该窗口的 AX 或取得截图后，传入 `relative: true` 可使用 0～999 的整数坐标。仅选择窗口不会建立该观察。数值除以 1000 后按窗口尺寸缩放，并限制在窗口内。Host 在返回截图前解析附件归一化和当前模型的图片缩放规则，再将输入换算为提供方的原生窗口坐标。窗口尺寸变化会使截图映射失效，绝对坐标遇到 `SCREENSHOT_REQUIRED` 时需要重新截图。窗口缩放后以 `WINDOW_CHANGED` 拒绝旧坐标；单纯移动窗口不改变窗口内坐标。
 
-优先选择能完成任务且对用户打扰最小的操作。先尝试后台读取和辅助功能操作。三级打扰用 `window.show()` 在后台恢复最小化窗口。二级打扰用 `app.activate()` 将目标应用切到前台。一级打扰用 `useSystemInput: true` 操作系统鼠标或键盘。
+优先选择能完成任务且对用户打扰最小的操作。先在后台读取辅助功能树。如果目标控件的默认动作能完成任务，优先调用 `invoke(id)`。这样可以直接操作控件，无需把应用切到前台或移动鼠标。三级打扰用 `window.show()` 在后台恢复最小化窗口。二级打扰用 `app.activate()` 将目标应用切到前台。一级打扰用 `useSystemInput: true` 操作系统鼠标或键盘。
 
 关闭禁用开关后，支持系统输入的提供方允许 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 和 `sendKeyEvent` 传入 `useSystemInput`。`true` 请求系统键鼠输入，省略或传 `false` 保留提供方的默认方式。`pressKey(key, modifiers, options)` 和 `sendKeyEvent(key, direction, options)` 的选项是第三个参数。
 

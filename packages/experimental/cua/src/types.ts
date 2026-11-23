@@ -143,7 +143,7 @@ export interface CuaSurface {
    */
   performAction(elementId: CuaElementId, action: string, argument?: JsonValue): Promise<CuaActionResult>
   /**
-   * Invoke the element's default action.
+   * Perform the element's default accessibility action without requesting foreground focus or moving the pointer.
    * If the element's type does not support a default action, the result's dispatched field is false.
    * @param elementId - Element id from the application's current snapshot.
    * @returns Whether the provider successfully executed the requested operation.
