@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The `cua` row names the action, states a failed or stopped outcome, and keeps the logged call on expansion. */
+/** The `cua` row names the action in every state, states a failed or stopped outcome, and keeps the logged call on expansion. */
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
@@ -48,7 +48,7 @@ it('names a completed action and discloses the logged arguments and result', () 
   const inspect = vi.fn()
   const view = render(<CuaActionRow {...props(settled(), inspect)} />)
   expect(root(view).getAttribute('data-state')).toBe('ok')
-  const row = view.getByRole('button', { name: 'Clicked' })
+  const row = view.getByRole('button', { name: 'Click' })
   expect(view.queryByText('{"dispatched":true}')).toBeNull()
   fireEvent.click(row)
   expect(view.getByText('IN').nextElementSibling?.textContent).toContain('"elementId": "0"')
@@ -61,7 +61,7 @@ it('names a completed action and discloses the logged arguments and result', () 
 
 it('summarizes the argument that names what the action used', () => {
   const view = render(<CuaActionRow {...props(settled({}, '{"method":"typeText","params":{"appHandle":"a","text":"hello"}}'))} />)
-  expect(view.getByRole('button').textContent).toBe('Typed texthello')
+  expect(view.getByRole('button').textContent).toBe('Type texthello')
   expect(view.getByText('hello').closest('[data-tone]')).toBeNull()
 })
 
@@ -69,7 +69,7 @@ it('shows a dispatched call as the action in progress', () => {
   const view = render(<CuaActionRow {...props(started())} />)
   expect(root(view).getAttribute('data-state')).toBe('running')
   expect(view.getByText('Running')).toBeTruthy()
-  fireEvent.click(view.getByRole('button', { name: 'Clicked' }))
+  fireEvent.click(view.getByRole('button', { name: 'Click' }))
   expect(view.getByText('IN')).toBeTruthy()
   expect(view.queryByText('OUT')).toBeNull()
   expect(view.queryByRole('button', { name: 'Inspect' })).toBeNull()
@@ -81,7 +81,6 @@ it('reports a failed attempt with the first line of its error', () => {
   expect(root(view).getAttribute('data-state')).toBe('error')
   expect(view.getByRole('button').textContent).toBe('ClickFailed: Element 0 is stale')
   expect(view.getByText('Failed: Element 0 is stale').closest('[data-tone]')?.getAttribute('data-tone')).toBe('error')
-  expect(view.queryByText('Clicked')).toBeNull()
   fireEvent.click(view.getByRole('button'))
   expect(view.getByText('OUT').nextElementSibling?.hasAttribute('data-error')).toBe(true)
 })
@@ -93,7 +92,7 @@ it('reports a failure without result text by its recorded error', () => {
   expect(view.getByRole('button').textContent).toBe('ClickFailed')
 })
 
-it('reports a stopped attempt without claiming the action completed', () => {
+it('reports a stopped attempt by its outcome', () => {
   const stopped = settled({ isError: true, content: [{ type: 'text', text: 'Interrupted' }], error: { name: 'Interrupted', code: 'interrupted' } })
   const view = render(<CuaActionRow {...props(stopped)} />)
   expect(root(view).getAttribute('data-state')).toBe('stopped')
@@ -108,7 +107,7 @@ it('shows a screenshot result as its metadata and image size', () => {
     { type: 'reasoning', text: 'kept' },
   ] as Settled['content'] }, '{"method":"screenshot","params":{"appHandle":"a","windowId":"7"}}')
   const view = render(<CuaActionRow {...props(shot)} />)
-  fireEvent.click(view.getByRole('button', { name: 'Took a screenshot' }))
+  fireEvent.click(view.getByRole('button', { name: 'Take screenshot' }))
   const output = view.getByText('OUT').nextElementSibling?.textContent
   expect(output).toContain('{"pixelWidth":1}\nsha256:abc (1x1px, 90 bytes)\nwindow.png (1x1px, 90 bytes)')
   expect(output).toContain('"text": "kept"')
@@ -121,7 +120,7 @@ it('falls back to the tool title for a call without a labeled method', () => {
   expect(view.queryByRole('button')).toBeNull()
   expect(root(view).textContent).toBe('Computer use')
   view.rerender(<CuaActionRow {...props(settled({ content: [] }, '{"method":"click"'))} />)
-  fireEvent.click(view.getByRole('button', { name: 'Clicked' }))
+  fireEvent.click(view.getByRole('button', { name: 'Click' }))
   expect(view.getByText('IN').nextElementSibling?.textContent).toBe('{"method":"click"')
 })
 
@@ -133,6 +132,6 @@ it('names the action as soon as the streamed method is complete', () => {
   expect(root(view).textContent).toBe('Preparing computer actionComputer use')
   expect(view.queryByRole('button')).toBeNull()
   view.rerender(<CuaActionRow {...props(preparing(PartialArguments.fromText('{"method":"screenshot","params":{')))} useDisclosure={unused} />)
-  expect(root(view).textContent).toBe('Preparing computer actionTook a screenshot')
+  expect(root(view).textContent).toBe('Preparing computer actionTake screenshot')
   expect(unused).not.toHaveBeenCalled()
 })

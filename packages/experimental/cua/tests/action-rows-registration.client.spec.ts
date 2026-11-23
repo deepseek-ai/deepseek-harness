@@ -20,7 +20,7 @@ it('registers the cua toolview and removes it with the plugin', async () => {
     const entry = ctx.slots.entries('tool.call.toolview').find(candidate => candidate.options.key === 'cua')
     expect(entry?.component).toBe(CuaActionRow)
     expect(entry?.locale).toBe(NS)
-    expect(ctx.locale.bind(NS)('action.click')).toBe('Clicked')
+    expect(ctx.locale.bind(NS)('action.click')).toBe('Click')
     await fiber.dispose()
     expect(ctx.slots.entries('tool.call.toolview')).toHaveLength(0)
     expect(ctx.locale.bind(NS)('action.click')).toBe('action.click')

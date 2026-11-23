@@ -26,7 +26,6 @@ it('labels every method the tool accepts', () => {
   kinds.add(model({ method: 'click', params: { clickCount: 2, mouseButton: 'right' } }).kind!)
   kinds.add(model({ method: 'click', params: { mouseButton: 'right' } }).kind!)
   expect([...kinds].map(kind => `action.${kind}`).sort()).toEqual(Object.keys(en).filter(key => key.startsWith('action.')).sort())
-  expect([...kinds].map(kind => `attempt.${kind}`).sort()).toEqual(Object.keys(en).filter(key => key.startsWith('attempt.')).sort())
 })
 
 it.each([

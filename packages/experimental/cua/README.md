@@ -65,7 +65,7 @@ To hold a button across calls, use `win.toggleMouse('left', 'down')`, then expli
 
 ### Action rows in the conversation
 
-The Web conversation shows each `cua` call as a short action label, whether the model calls the tool directly or a `cua_run_code` program dispatches it. A call in progress and a completed call use the same label, for example **Clicked** or **Took a screenshot**. A failed or stopped call uses the action's base form with its outcome, for example **Click · Failed: …**. The row adds the argument that names what the action used: typed, pasted, or selected text, the key with its modifiers, the application selector, or the action name. A method without a label shows **Computer use** with the method name. Expanding a row shows the logged arguments and result; a screenshot result lists the image name and size.
+The Web conversation shows each `cua` call as a short action label, whether the model calls the tool directly or a `cua_run_code` program dispatches it. The label names the action in the same words in every state, for example **Click** or **Take screenshot**. A failed or stopped call adds its outcome, for example **Click · Failed: …**. The row adds the argument that names what the action used: typed, pasted, or selected text, the key with its modifiers, the application selector, or the action name. A method without a label shows **Computer use** with the method name. Expanding a row shows the logged arguments and result; a screenshot result lists the image name and size.
 
 <a id="permission-controls"></a>
 ### Permission controls

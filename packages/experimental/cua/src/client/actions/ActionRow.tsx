@@ -47,8 +47,8 @@ function resultText(block: SettledBlock, t: CuaActionRowProps['t']): string {
 
 /**
  * Render one `cua` call as an action label with its arguments and result on expansion.
- * A dispatched or completed call uses the `action.*` label; a failed or stopped
- * call uses the `attempt.*` label and states the outcome in its summary.
+ * The label is the same in every state; a failed or stopped call replaces the
+ * argument excerpt in its summary with the outcome.
  * @param props - Keyed toolview payload and the action-row locale seat.
  * @returns The action row.
  */
@@ -93,8 +93,7 @@ function StartedActionRow({ toolName, block, inspect, useDisclosure, t }: Starte
     state = 'ok'
   }
   const incomplete = state === 'error' || state === 'stopped'
-  let title = t('row.title')
-  if (kind !== undefined) title = incomplete ? t(`attempt.${kind}`) : t(`action.${kind}`)
+  const title = kind === undefined ? t('row.title') : t(`action.${kind}`)
 
   const expandable = input !== '' || output !== ''
   const open = expanded && expandable

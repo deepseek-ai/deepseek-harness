@@ -12,10 +12,9 @@ const METHOD_KINDS = [
 ] as const
 
 /**
- * Label identity of one call. Every kind owns an `action.*` entry for a
- * dispatched or completed call and an `attempt.*` entry for one that failed or
- * was stopped. A click splits by button and count, and the held-input methods
- * split by direction, because each variant reads as a different action.
+ * Label identity of one call; every kind owns an `action.*` dictionary entry.
+ * A click splits by button and count, and the held-input methods split by
+ * direction, because each variant reads as a different action.
  */
 export type CuaActionKind = typeof METHOD_KINDS[number]
   | 'doubleClick' | 'rightClick' | 'mouseDown' | 'mouseUp' | 'keyDown' | 'keyUp'
