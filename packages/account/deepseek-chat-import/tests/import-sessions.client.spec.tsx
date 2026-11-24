@@ -292,6 +292,12 @@ describe('ImportSessionsRow', () => {
     // A browser that reports no MIME type is recognized by the file name, and the reverse.
     const card = dialog.getByText('first.zip').closest('div')?.parentElement
     if (!(card instanceof HTMLElement)) throw new Error('chosen-file card not rendered')
+    // A file dragged over the chosen-file card marks it as the place a drop replaces.
+    fireEvent.dragOver(card, files(archive()))
+    expect(card.className).toContain('dragging')
+    dragLeave(card, document.body)
+    expect(card.className).not.toContain('dragging')
+    fireEvent.dragOver(card, files(archive()))
     fireEvent.drop(card, files(archive('SECOND.ZIP', '')))
     expect(dialog.getByText('SECOND.ZIP')).toBeTruthy()
     fireEvent.drop(card, files(archive('export', 'application/x-zip-compressed')))
