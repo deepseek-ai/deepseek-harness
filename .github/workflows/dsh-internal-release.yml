@@ -62,7 +62,7 @@ jobs:
               print('GitHub read access:', json.load(response)['repository'])
           with request('/v1/contract') as response:
               etag = response.headers['ETag']
-          key = 'internal-release:' + os.environ['GITHUB_REPOSITORY'] + ':' + os.environ['GITHUB_RUN_ID'] + ':' + os.environ['GITHUB_RUN_ATTEMPT']
+          key = 'internal-release:' + os.environ['GITHUB_REPOSITORY_ID'] + ':' + os.environ['GITHUB_RUN_ID'] + ':' + os.environ['GITHUB_RUN_ATTEMPT']
           body = {'harness_commit': os.environ['HARNESS_COMMIT'],
                   'platforms': ['linux-x64', 'macos-arm64', 'macos-x64', 'win-x64'],
                   'experimental_plugins': [], 'source_patches': [],
