@@ -10,7 +10,7 @@ import type { InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import {
-  ImChatKey, ImMessageKey, ImSourceId, type ImChat, type ImConfig, type ImMessageEvent,
+  ImChatKey, ImMessageKey, ImSourceId, type ImChat, type ImMessageEvent,
   type ImOutcome, type ImSourceInput,
 } from '../src/api.ts'
 import { Config, SourceConfig } from '../src/config.ts'

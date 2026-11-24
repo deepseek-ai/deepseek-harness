@@ -2494,16 +2494,15 @@ export interface TlsConfig {
 ## `@deepseek-ai/dsh-im`
 
 - `inject`: `satori` · `agents` · `sessions` · `sessionPersistence` · `storageDomain` · `attachments`
-- `source`: [`packages/experimental/im/src/api.ts:314`](../packages/experimental/im/src/api.ts)
+- `source`: [`packages/experimental/im/src/api.ts:392`](../packages/experimental/im/src/api.ts)
 
 ```ts config-catalog
 /**
- * Deployment configuration of the IM host: the admission rules plus the limits the store, the send pipeline and the
- * `im_*` tools enforce. The schemastery value with the field defaults lives in `config.ts`.
+ * Deployment configuration of the IM host: the limits the store, the send pipeline and the `im_*` tools enforce.
+ * Admission rules are not configured here; plugins provide them through `ctx.im.sources.provide`. The schemastery
+ * value with the field defaults lives in `config.ts`.
  */
 export interface ImConfig {
-  /** Ordered admission rules; the first match admits. Chats matched by no source are neither stored nor emitted. */
-  sources: ImSourceConfig[]
   /** Minimum age before settled records may expire, ms. */
   retentionMs: number
   /** Maximum retained message records per chat. */
@@ -2519,6 +2518,12 @@ export interface ImConfig {
    * recovery remain held (default 30 s).
    */
   compositionWarnMs: number
+  /**
+   * How long after start a pending message whose source is not registered stays pending, ms: plugins that provide
+   * sources start after the host, and a message they admitted before a restart waits for its rule instead of settling
+   * as `ignored`. Once the wait has passed, such a message settles as `ignored` with reason `source <id> removed`.
+   */
+  sourceWaitMs: number
   /** Inbound media admission: whether admitted images and files are downloaded for the model, and their bounds. */
   media: {
     /** Download admitted images and files so the model can read them; `false` keeps only their labels. */
@@ -2567,72 +2572,7 @@ export interface ImConfig {
      */
     fileDir: string
   }
-  /**
-   * Default dispatcher: the innermost `im/message` listener. Absent, a message no listener handled is ignored;
-   * present, every addressed message no listener handled reaches one shared hosted session (`im:dispatcher`).
-   */
-  defaultDispatch?: ImDispatcherConfig | undefined
 }
-
-/**
- * One ordered admission rule: the first rule matching a chat admits it, and a chat matched by no rule is neither
- * stored nor emitted. `writable` grants sessions the right to publish into the chat.
- */
-export interface ImSourceConfig {
-  /** Stable operator id (branded as {@link ImSourceId} on `ImChat.source`). */
-  id: string
-  /** Bot id `lark:cli_xxx` | `qq:102106848` | `*`. */
-  bot: string
-  /** Platform chat ids; absent or empty = any chat of the bot. */
-  chats?: string[]
-  /** Sender allowlist (platform user ids); absent or empty = any. */
-  users?: string[]
-  /** Sessions may publish into these chats. */
-  writable: boolean
-  /** `all` (default; history needs non-addressed messages) or only addressed messages. */
-  store: 'all' | 'addressed'
-}
-
-/**
- * The default dispatcher of messages no other listener handled: one hosted session (key `im:dispatcher`, owner
- * `dispatcher`) that accumulates a binding per chat it hears and reads every message with a chat header.
- */
-export interface ImDispatcherConfig {
-  /** Agent preset of the dispatcher session. */
-  agentPreset: string
-  /** Explicit model-provider route. */
-  provider: string
-  /** Model id on the configured provider route. */
-  model: string
-  /** Absolute working directory of the dispatcher session. */
-  cwd: string
-  /** Output renderer id (default `none`: only the agent's own IM tools publish). */
-  output: string
-  /** How a dispatched message reaches the agent (default `steer`). */
-  delivery: ImDeliveryMode
-  /**
-   * Global tools the dispatcher session keeps visible (the composition's `restrict`). The dispatcher answers chats
-   * that share one history, so an operator can withdraw tools that must not act for every chat at once.
-   */
-  restrict?: {
-    /** Global tool names that stay visible; everything else is removed. */
-    allow?: string[]
-    /** Global tool names removed from visibility. */
-    deny?: string[]
-  } | undefined
-  /** The prompt section rendered for the dispatcher session only. */
-  prompt: {
-    /** Unique section name in the system prompt (default `im:dispatcher`). */
-    name: string
-    /** Position among the sections (default 81, right after `tool:im`). */
-    order: number
-    /** Guidance text of the dispatcher session. */
-    text: string
-  }
-}
-
-/** How a delivery reaches the session's agent: wake or join the running turn, queue a turn, or add context without waking. */
-export type ImDeliveryMode = 'steer' | 'followup' | 'inject'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-im -->
 
