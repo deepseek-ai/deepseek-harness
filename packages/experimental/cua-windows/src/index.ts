@@ -3,7 +3,7 @@ import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import { CuaConfig, installCua, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
+import { CuaConfig, installCua, registerCuaTargetNames, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
 import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
 import { prepareNativeExecutable, nativeHostArchitecture } from './native-build.ts'
 import { WindowsNativeRuntime } from './native-runtime.ts'
@@ -27,7 +27,7 @@ const CAPABILITIES: CuaStartupCapabilities = {
 /** Loader identity of the Windows provider. */
 export const name = 'cua-windows'
 /** Services required by shared CUA execution and managed native preparation. */
-export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'agents']
+export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'agents', 'sessionProjections']
 
 /** Windows native waiting policy, alongside shared CUA resource limits. */
 export interface Config extends CuaConfig {
@@ -90,6 +90,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const helperPath = await prepared
   controller.signal.throwIfAborted()
   const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, config.timeoutMs, host === 'wsl' ? 'stdio' : 'pipe')
+  await registerCuaTargetNames(ctx)
   installCua(ctx, config, {
     helperPath, createChannel: (_owner, native) => runtime.connect({ ...native, maxDiffNotifications: config.maxDiffNotifications }),
     getGuidance: (_kind, systemInput) => windowsGuidance(systemInput), capabilities: CAPABILITIES,

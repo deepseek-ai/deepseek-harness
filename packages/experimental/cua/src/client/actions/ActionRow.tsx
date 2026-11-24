@@ -10,6 +10,7 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { cuaActionModel, type CuaActionDetail, type CuaActionKind, type CuaActionModel } from './action-model.ts'
 import { keyChord, keyPlatformOf, modifiedLabel, type CuaKeyPlatform } from './key-notation.ts'
 import type { NS } from './locales.ts'
+import type { CuaTargetNames } from '../../target-names-types.ts'
 import css from './ActionRow.module.css'
 
 /** What the browser knows about the computer the Host controls. */
@@ -107,7 +108,20 @@ function scrollText(lines: number, positive: 'up' | 'left', negative: 'down' | '
   return t(`scroll.${lines > 0 ? positive : negative}.${count === 1 ? 'one' : 'other'}`, { count })
 }
 
-function detailText(detail: CuaActionDetail, platform: CuaKeyPlatform, t: CuaActionRowProps['t']): string {
+/**
+ * Latest observed name of the targeted window, joined with its application's, or of the application alone.
+ * A target that no inspection named has no text.
+ */
+function targetText(names: CuaTargetNames | undefined, appHandle: string, windowId: string | undefined, t: CuaActionRowProps['t']): string {
+  if (names === undefined) return ''
+  const app = Object.hasOwn(names.apps, appHandle) ? names.apps[appHandle] : undefined
+  const titles = Object.hasOwn(names.windows, appHandle) ? names.windows[appHandle] : undefined
+  const title = windowId !== undefined && titles !== undefined && Object.hasOwn(titles, windowId) ? titles[windowId] : undefined
+  if (app !== undefined && title !== undefined) return t('target.window', { app, title })
+  return title ?? app ?? ''
+}
+
+function detailText(detail: CuaActionDetail, platform: CuaKeyPlatform, t: CuaActionRowProps['t'], names: CuaTargetNames | undefined): string {
   switch (detail.type) {
     case 'none': return ''
     case 'plain': return detail.text
@@ -119,6 +133,7 @@ function detailText(detail: CuaActionDetail, platform: CuaKeyPlatform, t: CuaAct
       if (vertical === '' || horizontal === '') return vertical + horizontal
       return t('detail.pair', { first: vertical, second: horizontal })
     }
+    case 'target': return targetText(names, detail.appHandle, detail.windowId, t)
     /* v8 ignore next -- The action model produces only the closed detail union. */
     default: return assertNever(detail)
   }
@@ -155,7 +170,7 @@ function PreparingActionRow({ toolName, block, useCuaHost, t }: Extract<CuaActio
   )
 }
 
-function StartedActionRow({ toolName, block, inspect, useDisclosure, useCuaHost, t }: StartedProps) {
+function StartedActionRow({ toolName, block, inspect, useDisclosure, useCuaHost, useProjection, t }: StartedProps) {
   const { expanded, toggle } = useDisclosure()
   const model = cuaActionModel(block.args)
   const { kind } = model
@@ -165,7 +180,8 @@ function StartedActionRow({ toolName, block, inspect, useDisclosure, useCuaHost,
   const output = settled ? resultText(block, t) : ''
 
   let state: 'running' | 'ok' | 'error' | 'stopped' = 'running'
-  let summary = detailText(model.detail, platform, t)
+  const names = useProjection('cuaTargets')
+  let summary = detailText(model.detail, platform, t, names)
   if (settled && block.error?.code === 'interrupted') {
     state = 'stopped'
     summary = t('row.stopped')

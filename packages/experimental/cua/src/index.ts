@@ -35,6 +35,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 export { CuaAccess } from './access.ts'
 export type { CuaStartupCapabilities } from './types.ts'
 export type { CuaPrograms } from './tool-registration.ts'
+export { registerCuaTargetNames } from './target-names.ts'
+export type { CuaTargetNames } from './target-names-types.ts'
 
 /** Native executable and per-operation resource bounds. */
 export interface CuaConfig {

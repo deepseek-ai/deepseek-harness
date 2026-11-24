@@ -10,12 +10,13 @@ export const NS = 'cuaActions'
  * completes, fails, or is stopped. `scroll.*` states a direction and a line
  * count, in the `one` form for a single line. `detail.quoted` wraps literal
  * text in the language's quotation marks, and `detail.pair` joins the
- * vertical and horizontal parts of a diagonal scroll.
+ * vertical and horizontal parts of a diagonal scroll. `target.window` joins an
+ * application name and one of its window titles.
  */
 export type CuaActionLocaleKey =
   | 'row.title' | 'row.preparing' | 'row.running' | 'row.failed' | 'row.failedWith' | 'row.stopped'
   | 'row.input' | 'row.output' | 'row.inspect' | 'row.imageSize'
-  | 'detail.quoted' | 'detail.pair'
+  | 'detail.quoted' | 'detail.pair' | 'target.window'
   | `scroll.${'up' | 'down' | 'left' | 'right'}.${'one' | 'other'}`
   | `action.${CuaActionKind}`
 
@@ -35,6 +36,7 @@ export const en: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}, {second}',
+  'target.window': '{app} — {title}',
   'scroll.up.one': 'Up {count} line',
   'scroll.up.other': 'Up {count} lines',
   'scroll.down.one': 'Down {count} line',
@@ -105,6 +107,7 @@ export const zh: Dictionary = {
   'row.imageSize': '{width}x{height}px，{bytes} 字节',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}，{second}',
+  'target.window': '{app} — {title}',
   'scroll.up.one': '向上 {count} 行',
   'scroll.up.other': '向上 {count} 行',
   'scroll.down.one': '向下 {count} 行',
@@ -175,6 +178,7 @@ export const ja: Dictionary = {
   'row.imageSize': '{width}x{height}px、{bytes} バイト',
   'detail.quoted': '「{text}」',
   'detail.pair': '{first}、{second}',
+  'target.window': '{app} — {title}',
   'scroll.up.one': '上へ {count} 行',
   'scroll.up.other': '上へ {count} 行',
   'scroll.down.one': '下へ {count} 行',
@@ -245,6 +249,7 @@ export const es: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}, {second}',
+  'target.window': '{app} — {title}',
   'scroll.up.one': '{count} línea hacia arriba',
   'scroll.up.other': '{count} líneas hacia arriba',
   'scroll.down.one': '{count} línea hacia abajo',
@@ -315,6 +320,7 @@ export const fr: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} octets',
   'detail.quoted': '« {text} »',
   'detail.pair': '{first}, {second}',
+  'target.window': '{app} — {title}',
   'scroll.up.one': '{count} ligne vers le haut',
   'scroll.up.other': '{count} lignes vers le haut',
   'scroll.down.one': '{count} ligne vers le bas',
@@ -385,6 +391,7 @@ export const de: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} Bytes',
   'detail.quoted': '„{text}“',
   'detail.pair': '{first}, {second}',
+  'target.window': '{app} — {title}',
   'scroll.up.one': '{count} Zeile nach oben',
   'scroll.up.other': '{count} Zeilen nach oben',
   'scroll.down.one': '{count} Zeile nach unten',
@@ -455,6 +462,7 @@ export const ru: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} байт',
   'detail.quoted': '«{text}»',
   'detail.pair': '{first}, {second}',
+  'target.window': '{app} — {title}',
   'scroll.up.one': 'Вверх, строк: {count}',
   'scroll.up.other': 'Вверх, строк: {count}',
   'scroll.down.one': 'Вниз, строк: {count}',
@@ -525,6 +533,7 @@ export const pt: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}, {second}',
+  'target.window': '{app} — {title}',
   'scroll.up.one': '{count} linha para cima',
   'scroll.up.other': '{count} linhas para cima',
   'scroll.down.one': '{count} linha para baixo',

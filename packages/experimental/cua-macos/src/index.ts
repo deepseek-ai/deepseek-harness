@@ -3,7 +3,7 @@ import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import { installCua, type CuaConfig, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
+import { installCua, registerCuaTargetNames, type CuaConfig, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
 import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
 import { createPermissionParameters } from './permission-guide.ts'
 import { nativeHostArchitecture, prepareNativeExecutable, type SourceSigning } from './native-build.ts'
@@ -30,7 +30,7 @@ const CAPABILITIES: CuaStartupCapabilities = {
 /** Loader plugin identity. */
 export const name = 'cua-macos'
 /** Services required by the shared CUA executor and the native launcher. */
-export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'agents']
+export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'agents', 'sessionProjections']
 /** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
   /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
@@ -63,7 +63,7 @@ export const Config = Schema.object({
 
 /**
  * Mount logged native operations with separate Agent connections to the shared helper.
- * @param ctx - Host context with computer-use, subprocess and tool services.
+ * @param ctx - Host context with computer-use, subprocess, tool and session-projection services.
  * @param config - Validated native preparation and operation bounds.
  * @returns Completion after native preparation and tool registration.
  */
@@ -75,6 +75,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     acceptsPidSelector: true, permissionParameters: createPermissionParameters(config.permissionPollIntervalMs) }
   if (config.helperPath !== undefined) {
     if (!isAbsolute(config.helperPath)) throw new Error('macOS CUA helperPath must be absolute')
+    await registerCuaTargetNames(ctx)
     installCua(ctx, config, { helperPath: config.helperPath, ...backend })
     return
   }
@@ -92,5 +93,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }, 'cua-macos.native-preparation')
   const helperPath = await prepared
   controller.signal.throwIfAborted()
+  await registerCuaTargetNames(ctx)
   installCua(ctx, config, { helperPath, ...backend })
 }

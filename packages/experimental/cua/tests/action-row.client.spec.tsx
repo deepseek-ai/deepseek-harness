@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CuaActionRow, type CuaActionRowProps, type CuaHostView } from '../src/client/actions/ActionRow.tsx'
 import { en } from '../src/client/actions/locales.ts'
+import type { CuaTargetNames } from '../src/target-names-types.ts'
 
 afterEach(cleanup)
 
@@ -37,11 +38,15 @@ const useDisclosure: CuaActionRowProps['useDisclosure'] = () => {
   return { expanded, setExpanded, toggle: () => { setExpanded(open => !open) } }
 }
 
-function props(block: CuaActionRowProps['block'], inspect?: () => void, platform: CuaHostView['platform'] = null): CuaActionRowProps {
+function props(
+  block: CuaActionRowProps['block'], inspect?: () => void, platform: CuaHostView['platform'] = null, names?: CuaTargetNames,
+): CuaActionRowProps {
   const phase = 'kind' in block ? { phase: 'result' as const, block } : { phase: block.phase, block }
   const useCuaHost: CuaActionRowProps['useCuaHost'] = select => select({ platform })
+  const useProjection = (key: string) => key === 'cuaTargets' ? names : undefined
   return {
-    ...phase, callId: 'c', toolName: 'cua', openFile: vi.fn(), loadImage: vi.fn(), useDisclosure, useCuaHost, inspect, t: makeTranslate(en),
+    ...phase, callId: 'c', toolName: 'cua', openFile: vi.fn(), loadImage: vi.fn(), useDisclosure, useCuaHost, useProjection, inspect,
+    t: makeTranslate(en),
   } as CuaActionRowProps
 }
 
@@ -120,6 +125,34 @@ it.each([
 ])('writes %s as %j', (argsRaw, text) => {
   const view = render(<CuaActionRow {...props(settled({}, argsRaw))} />)
   expect(view.getByRole('button').textContent).toBe(text)
+})
+
+const NAMES: CuaTargetNames = {
+  apps: { a: 'Safari', b: 'Notes' },
+  windows: { a: { 7: 'Start page' }, c: { 3: 'Orphan' } },
+}
+
+it.each([
+  [call('getState', { appHandle: 'a', windowId: '7' }), 'Read window contentSafari — Start page'],
+  [call('getState', { appHandle: 'a' }), 'Read app contentSafari'],
+  [call('screenshot', { appHandle: 'a', windowId: '9' }), 'Take screenshotSafari'],
+  [call('screenshot', { appHandle: 'c', windowId: '3' }), 'Take screenshotOrphan'],
+  [call('show', { appHandle: 'b' }), 'Show windowNotes'],
+  [call('launchApp', { appHandle: 'b' }), 'Launch appNotes'],
+  [call('activate', { appHandle: 'constructor' }), 'Activate app'],
+  [call('activate', { appHandle: 'z' }), 'Activate app'],
+  [call('click', { appHandle: 'a', windowId: '7', elementId: '0' }), 'Click'],
+])('names the target of %s from the observed names as %j', (argsRaw, text) => {
+  const view = render(<CuaActionRow {...props(settled({}, argsRaw), undefined, null, NAMES)} />)
+  expect(view.getByRole('button').textContent).toBe(text)
+})
+
+it('shows no target name before any inspection named it, and the latest name once one does', () => {
+  const argsRaw = call('screenshot', { appHandle: 'a', windowId: '7' })
+  const view = render(<CuaActionRow {...props(settled({}, argsRaw))} />)
+  expect(view.getByRole('button').textContent).toBe('Take screenshot')
+  view.rerender(<CuaActionRow {...props(settled({}, argsRaw), undefined, null, { apps: {}, windows: { a: { 7: 'Renamed' } } })} />)
+  expect(view.getByRole('button').textContent).toBe('Take screenshotRenamed')
 })
 
 it.each([

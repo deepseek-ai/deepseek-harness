@@ -1067,7 +1067,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-cua-macos`
 
-- `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
+- `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents` · `sessionProjections`
 - `refs`: [`CuaConfig`](../packages/experimental/cua/src/index.ts)
 - `source`: [`packages/experimental/cua-macos/src/index.ts:35`](../packages/experimental/cua-macos/src/index.ts)
 
@@ -1130,7 +1130,7 @@ export type ConsentMode = 'allow' | 'elicit'
 
 ## `@deepseek-ai/dsh-cua-windows`
 
-- `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
+- `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents` · `sessionProjections`
 - `refs`: [`CuaConfig`](../packages/experimental/cua/src/index.ts)
 - `source`: [`packages/experimental/cua-windows/src/index.ts:33`](../packages/experimental/cua-windows/src/index.ts)
 
