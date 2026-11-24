@@ -10,12 +10,14 @@ export const NS = 'cuaActions'
  * completes, fails, or is stopped. `scroll.*` states a direction and a line
  * count, in the `one` form for a single line. `detail.quoted` wraps literal
  * text in the language's quotation marks, and `detail.pair` joins the
- * vertical and horizontal parts of a diagonal scroll.
+ * vertical and horizontal parts of a diagonal scroll. `tree.*` names the
+ * optional content an accessibility-tree read requested.
  */
 export type CuaActionLocaleKey =
   | 'row.title' | 'row.preparing' | 'row.running' | 'row.failed' | 'row.failedWith' | 'row.stopped'
   | 'row.input' | 'row.output' | 'row.inspect' | 'row.imageSize'
-  | 'detail.quoted' | 'detail.pair' | `scroll.${'up' | 'down' | 'left' | 'right'}.${'one' | 'other'}`
+  | 'detail.quoted' | 'detail.pair' | `tree.${'menus' | 'details' | 'menusAndDetails'}`
+  | `scroll.${'up' | 'down' | 'left' | 'right'}.${'one' | 'other'}`
   | `action.${CuaActionKind}`
 
 type Dictionary = Record<CuaActionLocaleKey, string>
@@ -34,6 +36,9 @@ export const en: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}, {second}',
+  'tree.menus': 'With menus',
+  'tree.details': 'With details',
+  'tree.menusAndDetails': 'With menus and details',
   'scroll.up.one': 'Up {count} line',
   'scroll.up.other': 'Up {count} lines',
   'scroll.down.one': 'Down {count} line',
@@ -78,6 +83,16 @@ export const en: Dictionary = {
   'action.rightMouseUp': 'Release right mouse button',
   'action.middleMouseDown': 'Press middle mouse button',
   'action.middleMouseUp': 'Release middle mouse button',
+  'action.clickAndHold': 'Click and hold',
+  'action.doubleClickAndHold': 'Double-click and hold',
+  'action.rightClickAndHold': 'Right-click and hold',
+  'action.middleClickAndHold': 'Middle-click and hold',
+  'action.findAllApps': 'List all apps',
+  'action.getAppState': 'Read app content',
+  'action.getStateChanges': 'Read window changes',
+  'action.getAppStateChanges': 'Read app changes',
+  'action.placeCursorBefore': 'Place cursor before',
+  'action.placeCursorAfter': 'Place cursor after',
 }
 
 /** Chinese action-row dictionary. */
@@ -94,6 +109,9 @@ export const zh: Dictionary = {
   'row.imageSize': '{width}x{height}px，{bytes} 字节',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}，{second}',
+  'tree.menus': '含菜单',
+  'tree.details': '含详细信息',
+  'tree.menusAndDetails': '含菜单和详细信息',
   'scroll.up.one': '向上 {count} 行',
   'scroll.up.other': '向上 {count} 行',
   'scroll.down.one': '向下 {count} 行',
@@ -138,6 +156,16 @@ export const zh: Dictionary = {
   'action.rightMouseUp': '松开鼠标右键',
   'action.middleMouseDown': '按下鼠标中键',
   'action.middleMouseUp': '松开鼠标中键',
+  'action.clickAndHold': '点击并按住',
+  'action.doubleClickAndHold': '双击并按住',
+  'action.rightClickAndHold': '右键点击并按住',
+  'action.middleClickAndHold': '中键点击并按住',
+  'action.findAllApps': '列出所有应用',
+  'action.getAppState': '读取应用内容',
+  'action.getStateChanges': '读取窗口变化',
+  'action.getAppStateChanges': '读取应用变化',
+  'action.placeCursorBefore': '将光标移到文本前',
+  'action.placeCursorAfter': '将光标移到文本后',
 }
 
 /** Japanese action-row dictionary. */
@@ -154,6 +182,9 @@ export const ja: Dictionary = {
   'row.imageSize': '{width}x{height}px、{bytes} バイト',
   'detail.quoted': '「{text}」',
   'detail.pair': '{first}、{second}',
+  'tree.menus': 'メニューを含む',
+  'tree.details': '詳細を含む',
+  'tree.menusAndDetails': 'メニューと詳細を含む',
   'scroll.up.one': '上へ {count} 行',
   'scroll.up.other': '上へ {count} 行',
   'scroll.down.one': '下へ {count} 行',
@@ -198,6 +229,16 @@ export const ja: Dictionary = {
   'action.rightMouseUp': '右マウスボタンを離す',
   'action.middleMouseDown': '中マウスボタンを押す',
   'action.middleMouseUp': '中マウスボタンを離す',
+  'action.clickAndHold': 'クリックして長押し',
+  'action.doubleClickAndHold': 'ダブルクリックして長押し',
+  'action.rightClickAndHold': '右クリックして長押し',
+  'action.middleClickAndHold': '中クリックして長押し',
+  'action.findAllApps': 'すべてのアプリを一覧表示',
+  'action.getAppState': 'アプリの内容を読み取り',
+  'action.getStateChanges': 'ウィンドウの変更を読み取り',
+  'action.getAppStateChanges': 'アプリの変更を読み取り',
+  'action.placeCursorBefore': 'テキストの前にカーソルを置く',
+  'action.placeCursorAfter': 'テキストの後にカーソルを置く',
 }
 
 /** Spanish action-row dictionary. */
@@ -214,6 +255,9 @@ export const es: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}, {second}',
+  'tree.menus': 'Con menús',
+  'tree.details': 'Con detalles',
+  'tree.menusAndDetails': 'Con menús y detalles',
   'scroll.up.one': '{count} línea hacia arriba',
   'scroll.up.other': '{count} líneas hacia arriba',
   'scroll.down.one': '{count} línea hacia abajo',
@@ -258,6 +302,16 @@ export const es: Dictionary = {
   'action.rightMouseUp': 'Soltar botón derecho del ratón',
   'action.middleMouseDown': 'Pulsar botón central del ratón',
   'action.middleMouseUp': 'Soltar botón central del ratón',
+  'action.clickAndHold': 'Hacer clic y mantener',
+  'action.doubleClickAndHold': 'Hacer doble clic y mantener',
+  'action.rightClickAndHold': 'Hacer clic derecho y mantener',
+  'action.middleClickAndHold': 'Hacer clic con el botón central y mantener',
+  'action.findAllApps': 'Listar todas las aplicaciones',
+  'action.getAppState': 'Leer el contenido de la aplicación',
+  'action.getStateChanges': 'Leer los cambios de la ventana',
+  'action.getAppStateChanges': 'Leer los cambios de la aplicación',
+  'action.placeCursorBefore': 'Colocar el cursor antes',
+  'action.placeCursorAfter': 'Colocar el cursor después',
 }
 
 /** French action-row dictionary. */
@@ -274,6 +328,9 @@ export const fr: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} octets',
   'detail.quoted': '« {text} »',
   'detail.pair': '{first}, {second}',
+  'tree.menus': 'Avec les menus',
+  'tree.details': 'Avec les détails',
+  'tree.menusAndDetails': 'Avec les menus et les détails',
   'scroll.up.one': '{count} ligne vers le haut',
   'scroll.up.other': '{count} lignes vers le haut',
   'scroll.down.one': '{count} ligne vers le bas',
@@ -318,6 +375,16 @@ export const fr: Dictionary = {
   'action.rightMouseUp': 'Relâcher le bouton droit de la souris',
   'action.middleMouseDown': 'Enfoncer le bouton central de la souris',
   'action.middleMouseUp': 'Relâcher le bouton central de la souris',
+  'action.clickAndHold': 'Cliquer et maintenir',
+  'action.doubleClickAndHold': 'Double-cliquer et maintenir',
+  'action.rightClickAndHold': 'Faire un clic droit et maintenir',
+  'action.middleClickAndHold': 'Cliquer avec le bouton central et maintenir',
+  'action.findAllApps': 'Répertorier toutes les applications',
+  'action.getAppState': "Lire le contenu de l'application",
+  'action.getStateChanges': 'Lire les modifications de la fenêtre',
+  'action.getAppStateChanges': "Lire les modifications de l'application",
+  'action.placeCursorBefore': 'Placer le curseur avant',
+  'action.placeCursorAfter': 'Placer le curseur après',
 }
 
 /** German action-row dictionary. */
@@ -334,6 +401,9 @@ export const de: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} Bytes',
   'detail.quoted': '„{text}“',
   'detail.pair': '{first}, {second}',
+  'tree.menus': 'Mit Menüs',
+  'tree.details': 'Mit Details',
+  'tree.menusAndDetails': 'Mit Menüs und Details',
   'scroll.up.one': '{count} Zeile nach oben',
   'scroll.up.other': '{count} Zeilen nach oben',
   'scroll.down.one': '{count} Zeile nach unten',
@@ -378,6 +448,16 @@ export const de: Dictionary = {
   'action.rightMouseUp': 'Rechte Maustaste loslassen',
   'action.middleMouseDown': 'Mittlere Maustaste drücken',
   'action.middleMouseUp': 'Mittlere Maustaste loslassen',
+  'action.clickAndHold': 'Klicken und halten',
+  'action.doubleClickAndHold': 'Doppelklicken und halten',
+  'action.rightClickAndHold': 'Rechtsklicken und halten',
+  'action.middleClickAndHold': 'Mit der mittleren Maustaste klicken und halten',
+  'action.findAllApps': 'Alle Anwendungen auflisten',
+  'action.getAppState': 'Anwendungsinhalt lesen',
+  'action.getStateChanges': 'Fensteränderungen lesen',
+  'action.getAppStateChanges': 'Anwendungsänderungen lesen',
+  'action.placeCursorBefore': 'Cursor davor setzen',
+  'action.placeCursorAfter': 'Cursor dahinter setzen',
 }
 
 /** Russian action-row dictionary. */
@@ -394,6 +474,9 @@ export const ru: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} байт',
   'detail.quoted': '«{text}»',
   'detail.pair': '{first}, {second}',
+  'tree.menus': 'С меню',
+  'tree.details': 'С подробностями',
+  'tree.menusAndDetails': 'С меню и подробностями',
   'scroll.up.one': 'Вверх, строк: {count}',
   'scroll.up.other': 'Вверх, строк: {count}',
   'scroll.down.one': 'Вниз, строк: {count}',
@@ -438,6 +521,16 @@ export const ru: Dictionary = {
   'action.rightMouseUp': 'Отпустить правую кнопку мыши',
   'action.middleMouseDown': 'Нажать среднюю кнопку мыши',
   'action.middleMouseUp': 'Отпустить среднюю кнопку мыши',
+  'action.clickAndHold': 'Щёлкнуть и удерживать',
+  'action.doubleClickAndHold': 'Дважды щёлкнуть и удерживать',
+  'action.rightClickAndHold': 'Щёлкнуть правой кнопкой и удерживать',
+  'action.middleClickAndHold': 'Щёлкнуть средней кнопкой и удерживать',
+  'action.findAllApps': 'Получить список всех приложений',
+  'action.getAppState': 'Прочитать содержимое приложения',
+  'action.getStateChanges': 'Прочитать изменения окна',
+  'action.getAppStateChanges': 'Прочитать изменения приложения',
+  'action.placeCursorBefore': 'Поставить курсор перед',
+  'action.placeCursorAfter': 'Поставить курсор после',
 }
 
 /** Portuguese action-row dictionary. */
@@ -454,6 +547,9 @@ export const pt: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}, {second}',
+  'tree.menus': 'Com menus',
+  'tree.details': 'Com detalhes',
+  'tree.menusAndDetails': 'Com menus e detalhes',
   'scroll.up.one': '{count} linha para cima',
   'scroll.up.other': '{count} linhas para cima',
   'scroll.down.one': '{count} linha para baixo',
@@ -498,4 +594,14 @@ export const pt: Dictionary = {
   'action.rightMouseUp': 'Soltar botão direito do mouse',
   'action.middleMouseDown': 'Pressionar botão do meio do mouse',
   'action.middleMouseUp': 'Soltar botão do meio do mouse',
+  'action.clickAndHold': 'Clicar e manter pressionado',
+  'action.doubleClickAndHold': 'Clicar duas vezes e manter pressionado',
+  'action.rightClickAndHold': 'Clicar com o botão direito e manter pressionado',
+  'action.middleClickAndHold': 'Clicar com o botão do meio e manter pressionado',
+  'action.findAllApps': 'Listar todos os aplicativos',
+  'action.getAppState': 'Ler conteúdo do aplicativo',
+  'action.getStateChanges': 'Ler alterações da janela',
+  'action.getAppStateChanges': 'Ler alterações do aplicativo',
+  'action.placeCursorBefore': 'Posicionar cursor antes',
+  'action.placeCursorAfter': 'Posicionar cursor depois',
 }

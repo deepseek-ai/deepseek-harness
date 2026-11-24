@@ -44,12 +44,15 @@ const GENERIC_ICON = <IconSparkleRegular size={14} />
  */
 const ACTION_ICONS: Readonly<Record<CuaActionKind, React.JSX.Element>> = {
   click: CURSOR, doubleClick: CURSOR, rightClick: CURSOR, middleClick: CURSOR, mouseMove: CURSOR,
+  clickAndHold: CURSOR, doubleClickAndHold: CURSOR, rightClickAndHold: CURSOR, middleClickAndHold: CURSOR,
   mouseDown: CURSOR, mouseUp: CURSOR, rightMouseDown: CURSOR, rightMouseUp: CURSOR, middleMouseDown: CURSOR, middleMouseUp: CURSOR,
   drag: CURSOR, rightDrag: CURSOR, middleDrag: CURSOR, scroll: CURSOR, invoke: CURSOR, performAction: CURSOR, selectText: CURSOR,
+  placeCursorBefore: CURSOR, placeCursorAfter: CURSOR,
   typeText: KEYBOARD, paste: KEYBOARD, pressKey: KEYBOARD, keyDown: KEYBOARD, keyUp: KEYBOARD, setValue: KEYBOARD,
   screenshot: SCREENSHOT,
-  getCapabilities: WINDOW, listApps: WINDOW, findApps: WINDOW, getApp: WINDOW, launchApp: WINDOW, activate: WINDOW,
-  show: WINDOW, listWindows: WINDOW, getState: WINDOW, listActions: WINDOW, getActionSchema: WINDOW,
+  getCapabilities: WINDOW, listApps: WINDOW, findApps: WINDOW, findAllApps: WINDOW, getApp: WINDOW, launchApp: WINDOW, activate: WINDOW,
+  show: WINDOW, listWindows: WINDOW, getState: WINDOW, getAppState: WINDOW, getStateChanges: WINDOW, getAppStateChanges: WINDOW,
+  listActions: WINDOW, getActionSchema: WINDOW,
 }
 
 /* v8 ignore next -- Non-expandable rows never invoke DisclosureRow's required toggle callback. */
@@ -115,6 +118,10 @@ function detailText(detail: CuaActionDetail, platform: CuaKeyPlatform, t: CuaAct
       const horizontal = scrollText(detail.x, 'left', 'right', t)
       if (vertical === '' || horizontal === '') return vertical + horizontal
       return t('detail.pair', { first: vertical, second: horizontal })
+    }
+    case 'tree': {
+      if (detail.menus && detail.details) return t('tree.menusAndDetails')
+      return t(detail.menus ? 'tree.menus' : 'tree.details')
     }
     /* v8 ignore next -- The action model produces only the closed detail union. */
     default: return assertNever(detail)

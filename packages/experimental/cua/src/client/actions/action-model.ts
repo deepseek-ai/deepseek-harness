@@ -14,12 +14,17 @@ const METHOD_KINDS = [
 /**
  * Label identity of one call; every kind owns an `action.*` dictionary entry.
  * Pointer actions split by button and click count, and the held-input methods
- * split by direction, because each variant reads as a different action.
+ * split by direction, because each variant reads as a different action. A
+ * click with a hold, an empty app search, an app-scoped or changes-only tree
+ * read, and a cursor placement also read as their own actions.
  */
 export type CuaActionKind = typeof METHOD_KINDS[number]
   | 'doubleClick' | 'rightClick' | 'middleClick' | 'rightDrag' | 'middleDrag'
+  | 'clickAndHold' | 'doubleClickAndHold' | 'rightClickAndHold' | 'middleClickAndHold'
   | 'mouseDown' | 'mouseUp' | 'rightMouseDown' | 'rightMouseUp' | 'middleMouseDown' | 'middleMouseUp'
   | 'keyDown' | 'keyUp'
+  | 'findAllApps' | 'getAppState' | 'getStateChanges' | 'getAppStateChanges'
+  | 'placeCursorBefore' | 'placeCursorAfter'
 
 /** What a call acted with, by how the row writes it. */
 export type CuaActionDetail =
@@ -32,6 +37,8 @@ export type CuaActionDetail =
   | { readonly type: 'keys'; readonly modifiers: readonly string[]; readonly key: string }
   /** Lines scrolled; a positive value reveals content above or to the left. */
   | { readonly type: 'scroll'; readonly x: number; readonly y: number }
+  /** Optional content an accessibility-tree read requested; at least one is true. */
+  | { readonly type: 'tree'; readonly menus: boolean; readonly details: boolean }
 
 /** Collapsed-row content derived from the call arguments alone. */
 export interface CuaActionModel {
@@ -47,8 +54,8 @@ const DETAIL_MAX_LENGTH = 200
 
 const NONE: CuaActionDetail = { type: 'none' }
 
-/** The literal text a method enters, selects, or searches for. */
-const QUOTED_FIELDS: Readonly<Record<string, string>> = { typeText: 'text', paste: 'text', selectText: 'text', findApps: 'query' }
+/** The literal text a method enters or selects. */
+const QUOTED_FIELDS: Readonly<Record<string, string>> = { typeText: 'text', paste: 'text', selectText: 'text' }
 
 /** The identifier that says what a method acted on. */
 const PLAIN_FIELDS: Readonly<Record<string, string>> = { getApp: 'selector', performAction: 'action', getActionSchema: 'action' }
@@ -56,7 +63,9 @@ const PLAIN_FIELDS: Readonly<Record<string, string>> = { getApp: 'selector', per
 type Button = 'left' | 'right' | 'middle'
 
 const CLICK_KINDS = { left: 'click', right: 'rightClick', middle: 'middleClick' } as const
+const HOLD_KINDS = { left: 'clickAndHold', right: 'rightClickAndHold', middle: 'middleClickAndHold' } as const
 const DRAG_KINDS = { left: 'drag', right: 'rightDrag', middle: 'middleDrag' } as const
+const CURSOR_KINDS: Readonly<Record<string, CuaActionKind>> = { cursor_before: 'placeCursorBefore', cursor_after: 'placeCursorAfter' }
 const HELD_INPUT_KINDS = {
   toggleMouse: {
     left: { down: 'mouseDown', up: 'mouseUp' },
@@ -76,8 +85,24 @@ function button(params: Params): Button {
 }
 
 function actionKind(method: string, params: Params): CuaActionKind | undefined {
-  if (method === 'click') return params.clickCount === 2 ? 'doubleClick' : CLICK_KINDS[button(params)]
-  if (method === 'drag') return DRAG_KINDS[button(params)]
+  switch (method) {
+    case 'click': {
+      // A zero hold releases immediately, as an ordinary click does.
+      const held = typeof params.holdMs === 'number' && params.holdMs > 0
+      if (params.clickCount === 2) return held ? 'doubleClickAndHold' : 'doubleClick'
+      return (held ? HOLD_KINDS : CLICK_KINDS)[button(params)]
+    }
+    case 'drag': return DRAG_KINDS[button(params)]
+    // A null or empty query lists every discoverable application.
+    case 'findApps': return params.query === null || params.query === '' ? 'findAllApps' : 'findApps'
+    case 'getState': {
+      const app = params.windowId === undefined
+      if (params.showDiff === true) return app ? 'getAppStateChanges' : 'getStateChanges'
+      return app ? 'getAppState' : 'getState'
+    }
+    case 'selectText':
+      return typeof params.selectionType === 'string' ? CURSOR_KINDS[params.selectionType] ?? 'selectText' : 'selectText'
+  }
   if (method === 'toggleMouse' || method === 'sendKeyEvent') {
     const direction = params.direction
     if (direction !== 'down' && direction !== 'up') return undefined
@@ -104,6 +129,15 @@ function actionDetail(method: string, params: Params): CuaActionDetail {
     const x = typeof params.deltaLinesX === 'number' ? params.deltaLinesX : 0
     const y = typeof params.deltaLinesY === 'number' ? params.deltaLinesY : 0
     return x === 0 && y === 0 ? NONE : { type: 'scroll', x, y }
+  }
+  if (method === 'getState') {
+    const menus = params.includeMenus === true
+    const details = params.details === true
+    return menus || details ? { type: 'tree', menus, details } : NONE
+  }
+  if (method === 'findApps') {
+    // An empty query lists every app, which its label already says.
+    return typeof params.query === 'string' && params.query !== '' ? { type: 'text', text: excerpt(params.query) } : NONE
   }
   if (method === 'setValue') {
     const value = params.value

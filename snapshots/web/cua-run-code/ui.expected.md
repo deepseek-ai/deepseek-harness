@@ -34,10 +34,10 @@
 - button "Reuse the retained application and window 7 tool calls" [expanded]
 - button "Source code"
 - button "Release key W"
-- button "Read window content"
+- button "Read window changes"
 - button "Click"
-- button "Read window content"
-- button "Read window content"
+- button "Read window changes"
+- button "Read window changes"
 - button "Press mouse button"
 - button "Hold key down D"
 - button "Context injection cua-held-inputs CUA inputs remain held"

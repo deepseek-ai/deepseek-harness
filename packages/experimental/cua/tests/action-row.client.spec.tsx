@@ -94,6 +94,7 @@ it.each([
   [call('click', { modifiers: ['ctrl', 'shift'] }), 'macos', '⌃⇧ Click'],
   [call('drag', { mouseButton: 'right', modifiers: ['alt'] }), null, 'Alt+Drag with right button'],
   [call('toggleMouse', { mouseButton: 'right', direction: 'down' }), null, 'Press right mouse button'],
+  [call('click', { holdMs: 500, modifiers: ['shift'] }), 'macos', '⇧ Click and hold'],
 ] as const)('names the button and held modifiers of %s for the host %s as %j', (argsRaw, platform, title) => {
   const view = render(<CuaActionRow {...props(settled({}, argsRaw), undefined, platform)} />)
   expect(view.getByRole('button').textContent).toBe(title)
@@ -107,6 +108,17 @@ it.each([
   [{}, 'Scroll'],
 ])('states the direction and distance of the scroll %j as %j', (params, text) => {
   const view = render(<CuaActionRow {...props(settled({}, call('scroll', params)))} />)
+  expect(view.getByRole('button').textContent).toBe(text)
+})
+
+it.each([
+  [call('getState', { appHandle: 'a', windowId: '7', includeMenus: true }), 'Read window contentWith menus'],
+  [call('getState', { appHandle: 'a', details: true }), 'Read app contentWith details'],
+  [call('getState', { appHandle: 'a', windowId: '7', showDiff: true, includeMenus: true, details: true }), 'Read window changesWith menus and details'],
+  [call('findApps', { query: '' }), 'List all apps'],
+  [call('selectText', { text: 'Total', selectionType: 'cursor_after' }), 'Place cursor after“Total”'],
+])('writes %s as %j', (argsRaw, text) => {
+  const view = render(<CuaActionRow {...props(settled({}, argsRaw))} />)
   expect(view.getByRole('button').textContent).toBe(text)
 })
 

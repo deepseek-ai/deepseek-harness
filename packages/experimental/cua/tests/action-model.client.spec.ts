@@ -30,6 +30,16 @@ it('labels every method the tool accepts, by button and direction', () => {
     }
   }
   kinds.add(model({ method: 'click', params: { clickCount: 2, mouseButton: 'right' } }).kind!)
+  for (const params of [{ holdMs: 500 }, { holdMs: 500, clickCount: 2 }, { holdMs: 500, mouseButton: 'right' }, { holdMs: 500, mouseButton: 'middle' }]) {
+    kinds.add(model({ method: 'click', params }).kind!)
+  }
+  for (const params of [{ windowId: '7' }, { showDiff: true }, { windowId: '7', showDiff: true }]) {
+    kinds.add(model({ method: 'getState', params }).kind!)
+  }
+  kinds.add(model({ method: 'findApps', params: { query: null } }).kind!)
+  for (const selectionType of ['cursor_before', 'cursor_after']) {
+    kinds.add(model({ method: 'selectText', params: { selectionType } }).kind!)
+  }
   expect([...kinds].map(kind => `action.${kind}`).sort()).toEqual(Object.keys(en).filter(key => key.startsWith('action.')).sort())
 })
 
@@ -38,6 +48,12 @@ it.each([
   [{ method: 'click', params: { clickCount: 2 } }, 'doubleClick', [], NONE],
   [{ method: 'click', params: { mouseButton: 'right' } }, 'rightClick', [], NONE],
   [{ method: 'click', params: { mouseButton: 'middle', modifiers: ['command', 7, 'shift'] } }, 'middleClick', ['command', 'shift'], NONE],
+  [{ method: 'click', params: { holdMs: 800 } }, 'clickAndHold', [], NONE],
+  [{ method: 'click', params: { holdMs: 0 } }, 'click', [], NONE],
+  [{ method: 'click', params: { holdMs: '800' } }, 'click', [], NONE],
+  [{ method: 'click', params: { clickCount: 2, holdMs: 800 } }, 'doubleClickAndHold', [], NONE],
+  [{ method: 'click', params: { mouseButton: 'right', holdMs: 800 } }, 'rightClickAndHold', [], NONE],
+  [{ method: 'click', params: { mouseButton: 'middle', holdMs: 800, modifiers: ['shift'] } }, 'middleClickAndHold', ['shift'], NONE],
   [{ method: 'drag', params: { fromX: 1, fromY: 2, toX: 3, toY: 4 } }, 'drag', [], NONE],
   [{ method: 'drag', params: { mouseButton: 'right', modifiers: ['alt'] } }, 'rightDrag', ['alt'], NONE],
   [{ method: 'drag', params: { mouseButton: 'middle', modifiers: 'alt' } }, 'middleDrag', [], NONE],
@@ -57,8 +73,22 @@ it.each([
   [{ method: 'paste', params: { text: 'x'.repeat(300) } }, 'paste', [], text(`${'x'.repeat(200)}…`)],
   [{ method: 'paste', params: { text: 'x'.repeat(200) } }, 'paste', [], text('x'.repeat(200))],
   [{ method: 'selectText', params: { text: 'Total' } }, 'selectText', [], text('Total')],
+  [{ method: 'selectText', params: { text: 'Total', selectionType: 'text' } }, 'selectText', [], text('Total')],
+  [{ method: 'selectText', params: { text: 'Total', selectionType: 'cursor_before' } }, 'placeCursorBefore', [], text('Total')],
+  [{ method: 'selectText', params: { text: 'Total', selectionType: 'cursor_after' } }, 'placeCursorAfter', [], text('Total')],
+  [{ method: 'selectText', params: { text: 'Total', selectionType: 'sideways' } }, 'selectText', [], text('Total')],
   [{ method: 'findApps', params: { query: 'Safari' } }, 'findApps', [], text('Safari')],
-  [{ method: 'findApps', params: { query: null } }, 'findApps', [], NONE],
+  [{ method: 'findApps', params: { query: null } }, 'findAllApps', [], NONE],
+  [{ method: 'findApps', params: { query: '' } }, 'findAllApps', [], NONE],
+  [{ method: 'findApps', params: {} }, 'findApps', [], NONE],
+  [{ method: 'getState', params: { appHandle: 'a', windowId: '7' } }, 'getState', [], NONE],
+  [{ method: 'getState', params: { appHandle: 'a' } }, 'getAppState', [], NONE],
+  [{ method: 'getState', params: { appHandle: 'a', windowId: '7', showDiff: true } }, 'getStateChanges', [], NONE],
+  [{ method: 'getState', params: { appHandle: 'a', showDiff: true } }, 'getAppStateChanges', [], NONE],
+  [{ method: 'getState', params: { windowId: '7', showDiff: false, includeMenus: true } }, 'getState', [], { type: 'tree', menus: true, details: false }],
+  [{ method: 'getState', params: { windowId: '7', details: true } }, 'getState', [], { type: 'tree', menus: false, details: true }],
+  [{ method: 'getState', params: { windowId: '7', includeMenus: true, details: true } }, 'getState', [], { type: 'tree', menus: true, details: true }],
+  [{ method: 'getState', params: { windowId: '7', includeMenus: false, details: 'yes' } }, 'getState', [], NONE],
   [{ method: 'setValue', params: { value: 'draft' } }, 'setValue', [], text('draft')],
   [{ method: 'setValue', params: { value: 42 } }, 'setValue', [], plain('42')],
   [{ method: 'setValue', params: { value: null } }, 'setValue', [], plain('null')],
