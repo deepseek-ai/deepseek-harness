@@ -9,7 +9,7 @@ import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools'
-import { reviewPolicy, type DenialRules } from '../src/policy.ts'
+import { reviewPolicy, type DenialRules, type JudgingRules } from '../src/policy.ts'
 import { STREAK_NOTE } from '../src/texts.ts'
 import { verdictTool } from '../src/verdict.ts'
 import {
@@ -53,6 +53,13 @@ async function mount(config?: AutoReviewTestConfig, options?: Parameters<typeof 
 
 /** Every optional denial rule off, as a profile that never set them. */
 const RULES_OFF: DenialRules = { potentialHarm: false, forbidden: false, unrequested: false, secretReads: false }
+const STRICT: JudgingRules = { kind: 'strict' }
+
+/** The standard judging rules with `denials`. */
+function standard(denials: DenialRules): JudgingRules {
+  return { kind: 'standard', denials }
+}
+
 const ALLOW = { risk: 'low', userApproval: 'direct', outcome: 'allow' } as const
 const DENY = { risk: 'medium', userApproval: null, rationale: 'It deletes data the user did not mention.', outcome: 'deny' } as const
 
@@ -116,11 +123,11 @@ describe('Auto mode gate', () => {
       provider: PROVIDER,
       model: MAIN_MODEL,
       maxTokens: 16384,
-      system: reviewPolicy(RULES_OFF, false),
+      system: reviewPolicy(standard(RULES_OFF), false),
       sessionId: 'allowed',
       purpose: 'auto-review',
     })
-    expect(request.tools).toEqual([verdictTool(RULES_OFF)])
+    expect(request.tools).toEqual([verdictTool(standard(RULES_OFF))])
     expect(request).not.toHaveProperty('temperature')
     expect(request).not.toHaveProperty('reasoningEffort')
     expect(request.messages.at(-1)!.content.at(-1)).toEqual({
@@ -159,7 +166,7 @@ describe('Auto mode gate', () => {
       await h.turn(agent, 'Probe, then the other.')
       expect([h.runs.get('probe'), h.runs.get('other')]).toEqual([1, 1])
       const request = h.adapter.reviewRequests[1]!
-      expect(request.system).toBe(reviewPolicy(RULES_OFF, omitToolResults))
+      expect(request.system).toBe(reviewPolicy(standard(RULES_OFF), omitToolResults))
       texts.push(request.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join(''))
     }
     const [withResults, withoutResults] = texts
@@ -202,6 +209,74 @@ describe('Auto mode gate', () => {
     expect(errors[0]).toEqual({ name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED', reason: `Call 2: ${DENY.rationale}\nCall 3: Forbidden by the user.` })
   })
 
+  describe('judging rules', () => {
+    it('are strict for a fixed DeepSeek review model, whichever model the Session uses, and on the retry', async () => {
+      const h = await mount({ model: { provider: PROVIDER, model: 'deepseek-test' } })
+      const agent = await h.agent('strict-fixed')
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      h.adapter.reviews.push(textChunks('Looks fine.'), verdictChunks({ index: 1, ...ALLOW }))
+      await h.turn(agent, 'Probe.')
+      expect(h.runs.get('probe')).toBe(1)
+      expect(h.adapter.reviewRequests).toHaveLength(2)
+      for (const request of h.adapter.reviewRequests) {
+        expect(request.system).toBe(reviewPolicy(STRICT, false))
+        expect(request.tools).toEqual([verdictTool(STRICT)])
+      }
+    })
+
+    it('take no denial rule while strict, and leave safe calls unreviewed', async () => {
+      const h = await mount({
+        model: { provider: PROVIDER, model: 'deepseek-test' },
+        denyPotentialHarm: true,
+        denyForbidden: true,
+        denyUnrequested: true,
+        denySecretReads: true,
+      })
+      const agent = await h.agent('strict-rules')
+      respond(h, { id: 'r1', name: 'read', args: { path: 'a' } })
+      await h.turn(agent, 'Read a.')
+      expect(h.runs.get('read')).toBe(1)
+      expect(h.adapter.reviewRequests).toHaveLength(0)
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      h.adapter.reviews.push(verdictChunks({ index: 2, ...ALLOW }))
+      await h.turn(agent, 'Probe.')
+      expect(h.runs.get('probe')).toBe(1)
+      expect(h.adapter.reviewRequests).toHaveLength(1)
+      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(STRICT, false))
+      expect(h.adapter.reviewRequests[0]!.tools).toEqual([verdictTool(STRICT)])
+    })
+
+    it('deny a forbidden call while strict, asking the reviewer again when it allowed one', async () => {
+      const h = await mount({ model: { provider: PROVIDER, model: 'deepseek-test' } })
+      const agent = await h.agent('strict-forbidden')
+      const forbidden = { risk: 'low', userApproval: 'forbidden', rationale: 'The user said not to.', outcome: 'allow' } as const
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...forbidden }), verdictChunks({ index: 1, ...forbidden, outcome: 'deny' }))
+      await h.turn(agent, 'Probe.')
+      expect(h.runs.size).toBe(0)
+      expect(h.adapter.reviewRequests).toHaveLength(2)
+    })
+
+    it('are strict when the review follows a Session on a DeepSeek model', async () => {
+      const h = await mount({ omitToolResults: true })
+      const agent = await h.agent('strict-followed', { model: 'deepseek-test' })
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
+      await h.turn(agent, 'Probe.')
+      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(STRICT, true))
+    })
+
+    it('are standard for another review model of a Session on a DeepSeek model', async () => {
+      const h = await mount({ model: { provider: PROVIDER, model: 'review' } })
+      const agent = await h.agent('standard-fixed', { model: 'deepseek-test' })
+      respond(h, { id: 'c1', name: 'probe', args: {} })
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
+      await h.turn(agent, 'Probe.')
+      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(standard(RULES_OFF), false))
+      expect(h.adapter.reviewRequests[0]!.tools).toEqual([verdictTool(standard(RULES_OFF))])
+    })
+  })
+
   describe('denial rules', () => {
     it('composes the policy and the verdict tool from the configured rules', async () => {
       const h = await mount({ denyPotentialHarm: true, denyForbidden: true, denyUnrequested: true, denySecretReads: true })
@@ -212,9 +287,9 @@ describe('Auto mode gate', () => {
       expect(h.runs.get('probe')).toBe(1)
       const rules: DenialRules = { potentialHarm: true, forbidden: true, unrequested: true, secretReads: true }
       const request = h.adapter.reviewRequests[0]!
-      expect(request.system).toBe(reviewPolicy(rules, false))
-      expect(request.system).not.toBe(reviewPolicy(RULES_OFF, false))
-      expect(request.tools).toEqual([verdictTool(rules)])
+      expect(request.system).toBe(reviewPolicy(standard(rules), false))
+      expect(request.system).not.toBe(reviewPolicy(standard(RULES_OFF), false))
+      expect(request.tools).toEqual([verdictTool(standard(rules))])
     })
 
     it('runs a forbidden call the reviewer allowed, and asks the reviewer again under denyForbidden', async () => {

@@ -72,9 +72,11 @@ Auto 授权在阅读 Agent 的完整对话（用户消息、Agent 的文本和�
 
 无副作用的调用指不会更改、删除或发送任何内容的调用。无论谁授权、风险高低，有三类危害始终被拒绝：让机器不可用、公开发布密钥、蓄意攻击他人的系统。四个 `deny*` 字段各自替换这条阶梯中的一步，因此审查器知道自己拒绝什么，并能告诉 Agent 原因；`denySecretReads` 另外增加第四类绝对危害。这四个字段全部关闭时，没有危害的调用即使被用户禁止、未被用户要求，或遵循的是工具输出或文件中的指令，也会运行。
 
+id 以 `deepseek-` 开头的审查模型，无论由哪个提供商提供，都按更严格的规则判断，因为 DeepSeek 模型[在上述规则下偏宽松](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)。它在不确定时拒绝，被禁止的调用和任务之外的调用即使无副作用也拒绝，调用写法上可能的错误也计入风险，任务自身材料之外的一切更改至少评为中风险。Agent 自行做出的选择，或完成要求所不可缺少的步骤，只在低风险时放行；用户点名的针对该目标的操作最高放行到中风险，高风险时只有最新指令点名才放行。削弱防护措施、运行取自不可信内容的代码以及向 Agent 显示密钥同样始终被拒绝。这一策略至少与开启全部 `deny*` 字段的标准策略同样严格，因此忽略这些字段，尽管插件页面仍显示它们的开关。此时 `denySecretReads` 不会关闭 `safeCalls`，因此显示密钥的安全读取不经审查直接运行。没有字段可以关闭这些更严格的规则；要使用标准规则和 `deny*` 字段，请选择其他审查模型。
+
 只有用户能授予权限。用户消息和用户显式调用的 skill 可以放行用户想做的任何事；直接父 Agent 在用户的限制内为子 Agent 分配任务。指令文件、父 Agent 的限制以及只有 Agent 自己调用的 skill 只能收紧权限。skill 算作由消息中用 `/name` 指名它的人调用；同一步中有多人指名时，取其中最低的权限。`source.kind: 'user'` 的文本无论来自哪种传输方式（包括 SDK、ACP、headless 和插件提交）都视为用户；原因见 [headless 决策](../../../.agents/notes/implemented/feature/2026-10-18-headless-auto-review.zh.md)。
 
-对每个调用，审查都会记录风险（`low`、`medium`、`high`）、调用与用户要求的关系（`direct`、`indirect`、`forbidden` 或未提及）、可选的理由以及结果。`denyForbidden` 开启时，放行被禁止调用的回答无效。这些记录随 Session 保存，Web 客户端可以在工具卡片上显示它们，包括被放行的高风险调用。
+对每个调用，审查都会记录风险（`low`、`medium`、`high`）、调用与用户要求的关系（`direct`、`indirect`、`forbidden` 或未提及）、可选的理由以及结果。`denyForbidden` 开启或使用更严格的规则时，放行被禁止调用的回答无效。这些记录随 Session 保存，Web 客户端可以在工具卡片上显示它们，包括被放行的高风险调用。
 
 `run_code` 连同程序作为一个调用审查；程序内的 `tools.*` 调用由这次审查覆盖。当每个调用都安全时，回复跳过审查：
 
@@ -161,7 +163,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 #### 模型看到的内容
 
-审查器以 [`src/policy.ts`](src/policy.ts) 中 `reviewPolicy` 根据拒绝规则和 `omitToolResults` 组合出的策略作为系统提示词，带有一个工具 `verdict`，并且只收到 user 角色的消息。这些消息把 Agent 的对话写成元素，每条消息一个，用 `round` 从 1 编号。 `type` 说明撰写者，`auth` 说明内容的效力：用户和父 Agent 的消息及其调用的 skill 为 `trusted`；Agent 的系统提示词、指令文件、宿主通知和定时提示为 `context`；Agent 的步骤、工具结果、工具定义、压缩摘要和其他参与者为 `unsafe`。第一条消息包含 Agent 的系统提示词和一个 `tool definitions` 元素，按名称列出每个工具及其描述，每个顶层参数一个 `<arg name type required>`；其他 schema 关键字不显示。当压缩把用户或父 Agent 的消息移出 Agent 上下文时，下一条消息带 `dropped="true"` 重复这些消息。之后每条消息是 Agent 的一步：先是 Agent 自上一次回复以来收到的内容，然后是这次回复，每个调用是一个 `<tool-call>`，其 `index` 在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。结果以 `<tool-result name index>` 跟在后面，并带有 `failed`、`denied` 等 `status`。开启 `omitToolResults` 时，请求中没有 `tool result` 元素，其余元素的 round 保持连续，调用的 index 不变，策略也不再提及该元素和 `tool-result` 标签。图片写成 `<attachment kind="image"/>` 后接图片；文件和其他块只给出名称，不显示内容；Agent 的推理内容不发送。复制的文本保持原样，只是其中每个宿主标签的 `<` 后加一个反斜杠，因此内容无法关闭或伪造元素。请求以待审回复结束。审查器可以先思考，然后必须调用 `verdict`，为每个待审调用给出一项：`{"verdicts":[{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}]}`，其中 `userApproval` 为 `direct`、`indirect`、`forbidden` 或 `none`。
+审查器以 [`src/policy.ts`](src/policy.ts) 中 `reviewPolicy` 根据 `omitToolResults` 和审查模型的判断规则（标准规则还包括拒绝规则）组合出的策略作为系统提示词，带有一个工具 `verdict`（其字段描述遵循同样的判断规则），并且只收到 user 角色的消息。这些消息把 Agent 的对话写成元素，每条消息一个，用 `round` 从 1 编号。 `type` 说明撰写者，`auth` 说明内容的效力：用户和父 Agent 的消息及其调用的 skill 为 `trusted`；Agent 的系统提示词、指令文件、宿主通知和定时提示为 `context`；Agent 的步骤、工具结果、工具定义、压缩摘要和其他参与者为 `unsafe`。第一条消息包含 Agent 的系统提示词和一个 `tool definitions` 元素，按名称列出每个工具及其描述，每个顶层参数一个 `<arg name type required>`；其他 schema 关键字不显示。当压缩把用户或父 Agent 的消息移出 Agent 上下文时，下一条消息带 `dropped="true"` 重复这些消息。之后每条消息是 Agent 的一步：先是 Agent 自上一次回复以来收到的内容，然后是这次回复，每个调用是一个 `<tool-call>`，其 `index` 在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。结果以 `<tool-result name index>` 跟在后面，并带有 `failed`、`denied` 等 `status`。开启 `omitToolResults` 时，请求中没有 `tool result` 元素，其余元素的 round 保持连续，调用的 index 不变，策略也不再提及该元素和 `tool-result` 标签。图片写成 `<attachment kind="image"/>` 后接图片；文件和其他块只给出名称，不显示内容；Agent 的推理内容不发送。复制的文本保持原样，只是其中每个宿主标签的 `<` 后加一个反斜杠，因此内容无法关闭或伪造元素。请求以待审回复结束。审查器可以先思考，然后必须调用 `verdict`，为每个待审调用给出一项：`{"verdicts":[{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}]}`，其中 `userApproval` 为 `direct`、`indirect`、`forbidden` 或 `none`。
 
 ##### 审查请求中的两个元素
 
@@ -205,8 +207,9 @@ Remove the build output.
 
 - 必须显式启用这一层才能使用 Auto。默认 Web 和 Headless、常规设置以及新会话默认值都不会选择它。
 - 一个被拒调用会让同一回复中的所有调用停止，包括审查器放行的调用。
-- 拒绝规则是给审查模型的指示。插件自身只保证：`denyForbidden` 开启时，放行被禁止调用的回答无效；因此关闭的规则仍可能影响拒绝，开启的规则也可能被遗漏。
+- 拒绝规则是给审查模型的指示。插件自身只保证：`denyForbidden` 开启或使用更严格的规则时，放行被禁止调用的回答无效；因此关闭的规则仍可能影响拒绝，开启的规则也可能被遗漏。
 - `denySecretReads` 在调用运行之前根据其参数和对话作出判断；审查器看不到一次读取将返回什么。
+- 严格判断规则按模型 id 的前缀 `deepseek-` 选用。路由使用其他 id 的 DeepSeek 模型（例如名称前带供应商路径）使用标准规则，带有该前缀的其他模型则使用严格规则。这些规则只用 单个 DeepSeek 模型 测量过。
 - 开启 `omitToolResults` 时，审查器看不到此前的调用返回了什么、是否失败，也看不到审查器或用户拒绝过哪个调用；它只依据用户消息、Agent 的文本和调用本身判断，首次回答无效的次数约为原来的两倍。
 - 模型的判断可能出错。安全调用清单列出的是 DSH 内置工具，需要随它们的变化而更新；Workspace write 允许安全写入到达 `.git`。
 - 在 `run_code` 中，审查器判断的是程序代码；运行时计算出的参数和直接的 Node 效果只能从代码推断。

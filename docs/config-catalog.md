@@ -1718,13 +1718,13 @@ export interface Config {
 - `source`: [`packages/experimental/auto-review/src/index.ts:66`](../packages/experimental/auto-review/src/index.ts)
 
 ```ts config-catalog
-/** Plugin config. */
+/** Plugin config. The `deny*` fields are ignored while the review model gets the strict judging rules. */
 export interface Config {
   /** Fixed review route; `null` or absent follows each Session's model with the adapter's default effort. */
   model: Volatile<ConfiguredRoute | null | undefined>
   /** Output-token limit of each review request. */
   maxOutputTokens: Volatile<number>
-  /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is on. */
+  /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is in force. */
   safeCalls: Volatile<boolean>
   /** Leave tool results out of each review request, which the review policy then does not describe. */
   omitToolResults: Volatile<boolean>

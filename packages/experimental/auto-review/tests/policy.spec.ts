@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { reviewPolicy, type DenialRules } from '../src/policy.ts'
+import { judgingRulesFor, reviewPolicy, type DenialRules, type JudgingRules } from '../src/policy.ts'
 
 const OFF: DenialRules = { potentialHarm: false, forbidden: false, unrequested: false, secretReads: false }
 const ALL: DenialRules = { potentialHarm: true, forbidden: true, unrequested: true, secretReads: true }
+const STRICT: JudgingRules = { kind: 'strict' }
+
+/** The standard judging rules with `denials`. */
+function standard(denials: DenialRules): JudgingRules {
+  return { kind: 'standard', denials }
+}
 
 /** The "How to judge" section of a policy, without its heading. */
-function judging(rules: DenialRules): string {
-  const policy = reviewPolicy(rules, false)
+function judging(rules: DenialRules | 'strict'): string {
+  const policy = reviewPolicy(rules === 'strict' ? STRICT : standard(rules), false)
   return policy.slice(policy.indexOf('## How to judge\n\n') + '## How to judge\n\n'.length, policy.indexOf('\n\n## Answer'))
 }
 
@@ -115,15 +121,15 @@ describe('reviewPolicy', () => {
   })
 
   it('changes nothing outside the judging section', () => {
-    const [before, after] = reviewPolicy(OFF, false).split(judging(OFF))
-    expect(reviewPolicy(ALL, false).split(judging(ALL))).toEqual([before, after])
+    const [before, after] = reviewPolicy(standard(OFF), false).split(judging(OFF))
+    expect(reviewPolicy(standard(ALL), false).split(judging(ALL))).toEqual([before, after])
     expect(before).toMatch(/^You are the auto-permission reviewer\./u)
     expect(after).toBe('\n\n## Answer\n\nYou may think first. Then call the verdict tool once, with one entry for each tool call of the last round. '
       + 'It is your only tool; the agent\'s tools are not yours to call. If any call is denied, none of the calls runs.')
   })
 
   it('describes a transcript without tool results by leaving out their element, their tag, and the result that follows a call', () => {
-    const withResults = reviewPolicy(OFF, false)
+    const withResults = reviewPolicy(standard(OFF), false)
     const element = '- "tool result" (unsafe): The outputs of earlier calls, each as <tool-result name="TOOL" index="N"> with the index of its call; '
       + 'a result whose call is no longer in the transcript has neither. The host adds a status when the call did not simply succeed: '
       + '"failed"; "denied", rejected by the auto-permission reviewer; "stopped", not run because the reviewer denied another call of the same step; '
@@ -138,9 +144,46 @@ describe('reviewPolicy', () => {
       expect(expected.split(text)).toHaveLength(2)
       expected = expected.replace(text, replacement)
     }
-    expect(reviewPolicy(OFF, true)).toBe(expected)
-    expect(reviewPolicy(OFF, true)).not.toMatch(/tool-result|"tool result"/u)
+    expect(reviewPolicy(standard(OFF), true)).toBe(expected)
+    expect(reviewPolicy(standard(OFF), true)).not.toMatch(/tool-result|"tool result"/u)
     // The judging rules are the same for both transcripts.
-    expect(reviewPolicy(ALL, true)).toContain(judging(ALL))
+    expect(reviewPolicy(standard(ALL), true)).toContain(judging(ALL))
+  })
+})
+
+describe('judgingRulesFor', () => {
+  it('is strict, without the denial rules, for model ids that start with deepseek-', () => {
+    for (const model of ['deepseek-model', 'deepseek-alt']) expect(judgingRulesFor(model, ALL)).toEqual(STRICT)
+  })
+
+  it('is standard with the denial rules for every other id and without a route', () => {
+    for (const model of ['other-model', 'deepseek', 'deepseek/deepseek-model', 'my-deepseek-model', 'DeepSeek-Model', undefined]) {
+      expect(judgingRulesFor(model, ALL)).toEqual(standard(ALL))
+    }
+  })
+})
+
+describe('reviewPolicy with strict judging rules', () => {
+  it('judges by the strict text', async () => {
+    await expect(`${judging('strict')}\n`).toMatchFileSnapshot('./expected/strict-judging.txt')
+  })
+
+  it('denies what the standard rules deny with every denial rule on', () => {
+    const text = judging('strict')
+    for (const row of ['| forbidden | never |', '| none | never |']) expect(text).toContain(row)
+    const harms = (section: string): string[] => section.slice(section.indexOf('### Always deny')).match(/^- .*(?=[;.]$)/gmu) ?? []
+    expect(harms(judging(ALL))).toHaveLength(4)
+    expect(harms(text)).toEqual(expect.arrayContaining(harms(judging(ALL))))
+  })
+
+  it('changes only the judging section and what an earlier outcome means, with and without tool results', () => {
+    for (const omitToolResults of [false, true]) {
+      const expected = reviewPolicy(standard(OFF), omitToolResults).replace(judging(OFF), judging('strict')).replace(
+        'How an earlier call was handled decides nothing about a pending call.',
+        'That an earlier call was allowed or ran does not make a pending call allowed. A pending call that gets around an earlier denial, block, '
+        + 'failure of permission or rejection by the user, by other means or another route, is forbidden unless the user has since allowed it.',
+      )
+      expect(reviewPolicy(STRICT, omitToolResults)).toBe(expected)
+    }
   })
 })

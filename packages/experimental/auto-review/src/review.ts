@@ -18,7 +18,7 @@ import {
   type ToolCallBlock,
 } from '@deepseek-ai/dsh-llm'
 import { estimateMessage } from '@deepseek-ai/dsh-token-meter/estimate'
-import { reviewPolicy, type DenialRules } from './policy.ts'
+import { reviewPolicy, type JudgingRules } from './policy.ts'
 import { escapeText, type ReviewRequest } from './request.ts'
 import type { AutoReviewCallVerdict, AutoReviewFailure, AutoReviewRoute } from './types.ts'
 import { InvalidVerdictError, parseVerdict, VERDICT_TOOL_NAME, verdictTool } from './verdict.ts'
@@ -167,8 +167,8 @@ export interface ReviewCall {
   readonly ctx: Context
   readonly agent: Agent
   readonly route: AutoReviewRoute
-  /** The denial rules the policy and the verdict tool are composed from. */
-  readonly rules: DenialRules
+  /** The judging rules the policy, the verdict tool and the answer checks follow. */
+  readonly judgingRules: JudgingRules
   readonly maxOutputTokens: number
   readonly signal: AbortSignal
 }
@@ -181,14 +181,14 @@ export interface ReviewCall {
  * the problem; an empty, early-stopped or unfinished answer is retried with
  * the identical request. Request failures are not retried here, and a failed
  * retry is a technical failure. Cancellation propagates as a rejection.
- * @param call - route, denial rules, output budget, cancellation and the reviewed agent.
+ * @param call - route, judging rules, output budget, cancellation and the reviewed agent.
  * @param request - the rendered review request; the policy is composed for its transcript format.
  * @returns the verdict, or the technical failure that prevented one.
  */
 export async function review(call: ReviewCall, request: ReviewRequest): Promise<ReviewResult> {
-  const { ctx, agent, route, rules, maxOutputTokens, signal } = call
-  const policy = reviewPolicy(rules, request.omitToolResults)
-  const tool = verdictTool(rules)
+  const { ctx, agent, route, judgingRules, maxOutputTokens, signal } = call
+  const policy = reviewPolicy(judgingRules, request.omitToolResults)
+  const tool = verdictTool(judgingRules)
   const routeText = `${route.provider}/${route.model}`
   /** A request message as the durable message the estimator prices. */
   const priced = (message: RequestMessage): Message => message.id === undefined
@@ -230,7 +230,7 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
       }
       const answer = await readAnswer(prepared.stream(options), route)
       try {
-        return { kind: 'verdict', calls: parseVerdict(answer.toolCalls, request.calls, rules), route, attempts: attempt }
+        return { kind: 'verdict', calls: parseVerdict(answer.toolCalls, request.calls, judgingRules), route, attempts: attempt }
       } catch (error) {
         /* v8 ignore next -- parseVerdict throws only InvalidVerdictError. */
         if (!(error instanceof InvalidVerdictError)) throw error
