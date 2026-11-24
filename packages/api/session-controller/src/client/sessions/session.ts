@@ -669,8 +669,8 @@ export class Session implements SessionFace {
   }
 
   /**
-   * Set whether the Host Session list omits this Session; the resident instance is retained.
-   * @param removed - true after `api-session/removed`, false once a Host addition or list baseline names the Session.
+   * Set `SessionSnapshot.removed`; the resident instance is retained.
+   * @param removed - whether the Host Session list omits this Session.
    */
   handleRemoved(removed: boolean): void {
     if (this.removed === removed) return
