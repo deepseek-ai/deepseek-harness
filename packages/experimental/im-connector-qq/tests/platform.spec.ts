@@ -10,11 +10,13 @@ import { Satori } from '@deepseek-ai/cordis-plugin-im-core'
 import QQBot, { type QQConfig } from '@deepseek-ai/cordis-plugin-im-adapter-qq'
 import { ImService } from '@deepseek-ai/dsh-im'
 import { Config } from '@deepseek-ai/dsh-im/src/config.ts'
-import { ImConnector, type ImBot, type ImBotAccess } from '@deepseek-ai/dsh-experimental-im-connector'
+import { ImConnector, type ImBot, type ImBotAccess } from '@deepseek-ai/dsh-im-connector'
 import type { AuthorizationNotice } from '@deepseek-ai/dsh-authorization/types'
 import { MemoryCredentials } from '../../../credentials/credentials/tests/memory.ts'
 import { boot, cleanRoots } from '../../im/tests/support/sessions-harness.ts'
 import * as plugin from '../src/index.ts'
+import { QqBotOptions } from '../src/options.ts'
+import { qqPlatform, systemDelay } from '../src/platform.ts'
 import type { BindingPoster } from '../src/index.ts'
 
 const ACCESS: ImBotAccess = { chats: [], users: [], writable: false }
@@ -71,16 +73,16 @@ const BOT: ImBot = {
 
 describe('qqPlatform', () => {
   it('runs one QQ adapter per bot with the bot options', () => {
-    const platform = plugin.qqPlatform(() => Promise.resolve({}))
+    const platform = qqPlatform(() => Promise.resolve({}))
     expect(platform).toMatchObject({ id: 'qq', adapter: QQBot })
     expect(platform.satoriId('102030')).toBe('qq:102030')
-    const config = platform.adapterConfig(BOT, plugin.QqBotOptions({ markdown: true }), 'sec')
+    const config = platform.adapterConfig(BOT, QqBotOptions({ markdown: true }), 'sec')
     expect(config).toEqual({ appId: '102030', secret: 'sec', sandbox: false, markdown: true, keyboard: false, stream: false })
     expect(QQBot.Config(config as QQConfig)).toMatchObject({ transport: 'ws', baseUrl: 'https://api.sgroup.qq.com/' })
   })
 
   it('derives a user avatar from the application id and the user openid', () => {
-    expect(plugin.qqPlatform(() => Promise.resolve({})).userAvatar!(BOT, 'EE27/88'))
+    expect(qqPlatform(() => Promise.resolve({})).userAvatar!(BOT, 'EE27/88'))
       .toBe(`https://thirdqq.qlogo.cn/qqapp/${BOT.appId}/EE27%2F88/100`)
   })
 
@@ -93,7 +95,7 @@ describe('qqPlatform', () => {
       calls.push({ url, data })
       return Promise.resolve(answers.shift())
     }
-    const check = () => plugin.qqPlatform(post).check!(BOT, plugin.QqBotOptions({}), 'sec', new AbortController().signal)
+    const check = () => qqPlatform(post).check!(BOT, QqBotOptions({}), 'sec', new AbortController().signal)
     expect(await check()).toEqual({ kind: 'ready' })
     expect(calls[0]).toEqual({ url: 'https://bots.qq.com/app/getAppAccessToken', data: { appId: '102030', clientSecret: 'sec' } })
     expect(await check()).toEqual({
@@ -105,24 +107,24 @@ describe('qqPlatform', () => {
   })
 
   it('is unknown when the token request fails and throws the reason when aborted', async () => {
-    const options = plugin.QqBotOptions({})
-    expect(await plugin.qqPlatform(() => Promise.reject(new Error('down'))).check!(BOT, options, 's', new AbortController().signal))
+    const options = QqBotOptions({})
+    expect(await qqPlatform(() => Promise.reject(new Error('down'))).check!(BOT, options, 's', new AbortController().signal))
       .toEqual({ kind: 'unknown', error: 'down' })
-    expect(await plugin.qqPlatform(() => { throw 'down' }).check!(BOT, options, 's', new AbortController().signal))
+    expect(await qqPlatform(() => { throw 'down' }).check!(BOT, options, 's', new AbortController().signal))
       .toEqual({ kind: 'unknown', error: 'down' })
     const controller = new AbortController()
     const aborting: BindingPoster = () => {
       controller.abort(new Error('closed'))
       return Promise.reject(new Error('aborted'))
     }
-    await expect(plugin.qqPlatform(aborting).check!(BOT, options, 's', controller.signal)).rejects.toThrow('closed')
+    await expect(qqPlatform(aborting).check!(BOT, options, 's', controller.signal)).rejects.toThrow('closed')
   })
 
   it('waits on the system timer until its signal aborts', async () => {
-    await plugin.systemDelay(0, new AbortController().signal)
+    await systemDelay(0, new AbortController().signal)
     const controller = new AbortController()
     controller.abort(new Error('stop'))
-    await expect(plugin.systemDelay(60_000, controller.signal)).rejects.toThrow('stop')
+    await expect(systemDelay(60_000, controller.signal)).rejects.toThrow('stop')
   })
 })
 

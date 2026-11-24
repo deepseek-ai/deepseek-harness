@@ -16,9 +16,10 @@ import { MemoryCredentials } from '../../../credentials/credentials/tests/memory
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import { boot, cleanRoots, COMPOSITION, type SessionsHarness } from '../../im/tests/support/sessions-harness.ts'
 import {
-  botCredentialKey, botSourceId, ImConnector, ImConnectorError, type ImBotAccess, type ImBotInput, type ImConnectorPlatform,
+  ImConnector, ImConnectorError, type ImBotAccess, type ImBotInput, type ImConnectorPlatform,
   type ImProvisioned, type ImProvisionInteraction, type ImProvisionRequest, type ImProvisionSession,
 } from '../src/index.ts'
+import { botCredentialKey, botSourceId } from '../src/keys.ts'
 
 interface FakeOptions { selfId: string }
 

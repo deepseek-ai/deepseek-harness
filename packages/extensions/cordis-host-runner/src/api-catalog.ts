@@ -2527,7 +2527,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'source(id: string): ImSourceConfig | undefined',
-        description: 'Admission rule by id, configured or provided.',
+        description: 'Admission rule by id, among the rules plugins provide.',
         parameters: [{ name: 'id', description: 'the id of the source.' }],
         returns: 'the source, or undefined when no source carries that id.',
       },

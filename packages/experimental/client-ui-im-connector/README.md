@@ -3,7 +3,7 @@ description: "Manage IM bots on the Bots page in the sidebar: add Feishu/Lark or
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-experimental-client-ui-im-connector
+# @deepseek-ai/dsh-client-ui-im-connector
 
 English | [中文](README.zh.md)
 
@@ -25,11 +25,11 @@ Add, edit, check and remove the run-time bots of the [IM connector](../im-connec
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin after [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.md) and the IM host. Its browser half registers the Bots entry in `sidebar.panellist` and its page under the same key (`im-bots`) of the `main` slot, one outcome notice in `shell.overlay`, and, under the key `@deepseek-ai/dsh-im-bundle` of `plugins.bundle.config`, a summary on that bundle's detail page with the bot count and a button that opens the Bots page through `ctx.layout.selectPanel`.
+Mount the plugin after [`@deepseek-ai/dsh-im-connector`](../im-connector/README.md) and the IM host. Its browser half registers the Bots entry in `sidebar.panellist` and its page under the same key (`im-bots`) of the `main` slot, one outcome notice in `shell.overlay`, and, under the key `@deepseek-ai/dsh-im-bundle` of `plugins.bundle.config`, a summary on that bundle's detail page with the bot count and a button that opens the Bots page through `ctx.layout.selectPanel`.
 
 ```yaml
 - id: im-connector-ui
-  name: '@deepseek-ai/dsh-experimental-client-ui-im-connector'
+  name: '@deepseek-ai/dsh-client-ui-im-connector'
 ```
 
 The only configuration field is `refreshIntervalMs` (default 5000, at least 1000): how often an open page reads the bots and their run states again. The generated [configuration catalog](../../../docs/config-catalog.md) owns its schema.

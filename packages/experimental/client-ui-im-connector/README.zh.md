@@ -3,7 +3,7 @@ description: "在侧边栏的机器人页面管理 IM 机器人：在对话框�
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-experimental-client-ui-im-connector
+# @deepseek-ai/dsh-client-ui-im-connector
 
 [English](README.md) | 中文
 
@@ -25,11 +25,11 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.zh.md) 和 IM host 之后挂载本插件。其浏览器端在 `sidebar.panellist` 中注册机器人入口，在 `main` 槽位的同一键（`im-bots`）下注册页面，在 `shell.overlay` 中注册一个结果提示，并在 `plugins.bundle.config` 的 `@deepseek-ai/dsh-im-bundle` 键下，于该 Bundle 的详情页注册一个摘要：显示机器人数量，以及通过 `ctx.layout.selectPanel` 打开机器人页面的按钮。
+在 [`@deepseek-ai/dsh-im-connector`](../im-connector/README.zh.md) 和 IM host 之后挂载本插件。其浏览器端在 `sidebar.panellist` 中注册机器人入口，在 `main` 槽位的同一键（`im-bots`）下注册页面，在 `shell.overlay` 中注册一个结果提示，并在 `plugins.bundle.config` 的 `@deepseek-ai/dsh-im-bundle` 键下，于该 Bundle 的详情页注册一个摘要：显示机器人数量，以及通过 `ctx.layout.selectPanel` 打开机器人页面的按钮。
 
 ```yaml
 - id: im-connector-ui
-  name: '@deepseek-ai/dsh-experimental-client-ui-im-connector'
+  name: '@deepseek-ai/dsh-client-ui-im-connector'
 ```
 
 唯一的配置字段是 `refreshIntervalMs`（默认 5000，最小 1000）：打开的页面每隔多久重新读取机器人及其运行状态。生成的[配置目录](../../../docs/config-catalog.zh.md)拥有其完整 schema。

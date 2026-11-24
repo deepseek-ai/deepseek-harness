@@ -3,13 +3,13 @@ description: "Feishu / Lark bots for the IM connector: the lark platform, app cr
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-experimental-im-connector-lark
+# @deepseek-ai/dsh-im-connector-lark
 
 English | [中文](README.zh.md)
 
 ## Summary
 
-Run Feishu and Lark bots through [`@deepseek-ai/dsh-experimental-im-connector`](../im-connector/README.md). The plugin registers the `lark` platform: each bot runs one [`@deepseek-ai/cordis-plugin-im-adapter-lark`](../../../vendor/im/adapter-lark/README.md) instance with the bot's own application. A human creates the application by scanning a QR code with the Feishu or Lark app, and a readiness check reports what the application still lacks before its bot can receive messages.
+Run Feishu and Lark bots through [`@deepseek-ai/dsh-im-connector`](../im-connector/README.md). The plugin registers the `lark` platform: each bot runs one [`@deepseek-ai/cordis-plugin-im-adapter-lark`](../../../vendor/im/adapter-lark/README.md) instance with the bot's own application. A human creates the application by scanning a QR code with the Feishu or Lark app, and a readiness check reports what the application still lacks before its bot can receive messages.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Mount the plugin after the connector, with `@deepseek-ai/cordis-plugin-http` and
 
 ```yaml
 - id: im-connector-lark
-  name: '@deepseek-ai/dsh-experimental-im-connector-lark'
+  name: '@deepseek-ai/dsh-im-connector-lark'
 ```
 
 ### Bot options
@@ -115,7 +115,7 @@ Independent: the plugin starts no model request and adds no text to one.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-The following constraints apply to `@deepseek-ai/dsh-experimental-im-connector-lark`:
+The following constraints apply to `@deepseek-ai/dsh-im-connector-lark`:
 
 - **Requested items depend on the platform** — the creation page adds the requested scopes, events and callbacks only where the platform enables extra configuration for the page, and drops names it does not know; the readiness check reports what is still missing.
 - **The long connection is not checked** — whether the application delivers events over the long connection is set in its console and is not part of the readiness report.

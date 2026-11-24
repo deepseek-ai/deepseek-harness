@@ -9,8 +9,9 @@ import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/
 import { ImService } from '@deepseek-ai/dsh-im'
 import { Config as ImConfig } from '@deepseek-ai/dsh-im/src/config.ts'
 import {
-  botCredentialKey, ImConnector, type ImConnectorPlatform, type ImProvisioned, type ImProvisionSession,
-} from '@deepseek-ai/dsh-experimental-im-connector'
+  ImConnector, type ImConnectorPlatform, type ImProvisioned, type ImProvisionSession,
+} from '@deepseek-ai/dsh-im-connector'
+import { botCredentialKey } from '@deepseek-ai/dsh-im-connector/src/keys.ts'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import z from '@deepseek-ai/schemastery'
 import { MemoryCredentials } from '../../../credentials/credentials/tests/memory.ts'

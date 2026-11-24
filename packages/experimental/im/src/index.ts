@@ -273,7 +273,7 @@ export class ImService extends Service implements ImApi {
   }
 
   /**
-   * Admission rule by id, configured or provided.
+   * Admission rule by id, among the rules plugins provide.
    * @param id - the id of the source.
    * @returns the source, or undefined when no source carries that id.
    */

@@ -51,6 +51,12 @@ export class ImSourceRegistry implements ImSources {
     return now < this.waitUntil
   }
 
+  /**
+   * Add one admission rule until the returned function withdraws it.
+   * @param input - the rule; omitted fields take the schema defaults of `SourceConfig`.
+   * @returns the function that withdraws the rule; calling it again does nothing.
+   * @throws ImError `configuration` for an empty id or bot, a duplicate id, or a dispatcher with a relative `cwd`.
+   */
   provide(input: ImSourceInput): () => void {
     const source: ImSourceConfig = SourceConfig(input)
     checkIdentity(source, this.provided.has(source.id))

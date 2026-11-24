@@ -1,6 +1,6 @@
 /** Browser entry of the IM bots page, its sidebar entry and its summary on the IM bundle's Plugins page. */
 import type { Context } from '@deepseek-ai/cordis'
-import remote from '@deepseek-ai/dsh-experimental-client-ui-im-connector/remote'
+import remote from '@deepseek-ai/dsh-client-ui-im-connector/remote'
 import { mountImConnector } from './mount.ts'
 
 export { inject } from './mount.ts'

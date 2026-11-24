@@ -29,7 +29,7 @@ kind: "package-bundle"
 
 ### 创建机器人
 
-在侧边栏的机器人页面上创建、编辑、检查和移除机器人（插件管理器中本组合包的页面也链接到该页面；由 [`@deepseek-ai/dsh-experimental-client-ui-im-connector`](../client-ui-im-connector/README.zh.md) 提供），或通过 `ctx.imConnector` 操作。借助 [`@deepseek-ai/dsh-experimental-im-connector-lark`](../im-connector-lark/README.zh.md)，用飞书或 Lark App 扫码即可创建新应用；借助 [`@deepseek-ai/dsh-experimental-im-connector-qq`](../im-connector-qq/README.zh.md)，用手机 QQ 扫码即可绑定 QQ 机器人。已有凭据的机器人通过应用 ID 与密钥创建。密钥保存在该 profile 的凭据存储中。
+在侧边栏的机器人页面上创建、编辑、检查和移除机器人（插件管理器中本组合包的页面也链接到该页面；由 [`@deepseek-ai/dsh-client-ui-im-connector`](../client-ui-im-connector/README.zh.md) 提供），或通过 `ctx.imConnector` 操作。借助 [`@deepseek-ai/dsh-im-connector-lark`](../im-connector-lark/README.zh.md)，用飞书或 Lark App 扫码即可创建新应用；借助 [`@deepseek-ai/dsh-im-connector-qq`](../im-connector-qq/README.zh.md)，用手机 QQ 扫码即可绑定 QQ 机器人。已有凭据的机器人通过应用 ID 与密钥创建。密钥保存在该 profile 的凭据存储中。
 
 机器人的 `access` 决定它接纳哪些聊天与发送者、托管会话能否向这些聊天发送消息，以及它的消息交给哪个分派会话（`dispatch`：agent 预设、模型路由与绝对工作目录）。没有 `dispatch` 的机器人仍会接纳并保存消息，但在设置 agent 之前不会把消息交给任何 agent。机器人创建后，`ctx.imConnector.check(id)` 会报告其平台应用还缺少什么。
 

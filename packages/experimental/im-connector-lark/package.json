@@ -1,5 +1,5 @@
 {
-  "name": "@deepseek-ai/dsh-experimental-im-connector-lark",
+  "name": "@deepseek-ai/dsh-im-connector-lark",
   "description": "Feishu / Lark bots for the IM connector: the lark platform, QR-code app registration and readiness checks",
   "version": "0.2.3-alpha.3",
   "publishConfig": {
@@ -36,7 +36,7 @@
     "@deepseek-ai/cordis-plugin-http": "workspace:~",
     "@deepseek-ai/cordis-plugin-im-adapter-lark": "workspace:~",
     "@deepseek-ai/cordis-plugin-im-core": "workspace:~",
-    "@deepseek-ai/dsh-experimental-im-connector": "workspace:*"
+    "@deepseek-ai/dsh-im-connector": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -46,7 +46,7 @@
     "@deepseek-ai/dsh-authorization": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-im": "workspace:*",
-    "@deepseek-ai/dsh-experimental-im-connector": "workspace:*",
+    "@deepseek-ai/dsh-im-connector": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*"
   },
   "dependencies": {

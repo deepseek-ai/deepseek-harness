@@ -124,10 +124,10 @@ describe('IM bundle rows', () => {
       ['im-markdown', '@deepseek-ai/cordis-plugin-im-markdown'],
       ['im', '@deepseek-ai/dsh-im'],
       ['im-session-commands', '@deepseek-ai/dsh-im-session-commands'],
-      ['im-connector', '@deepseek-ai/dsh-experimental-im-connector'],
-      ['im-connector-ui', '@deepseek-ai/dsh-experimental-client-ui-im-connector'],
-      ['im-connector-lark', '@deepseek-ai/dsh-experimental-im-connector-lark'],
-      ['im-connector-qq', '@deepseek-ai/dsh-experimental-im-connector-qq'],
+      ['im-connector', '@deepseek-ai/dsh-im-connector'],
+      ['im-connector-ui', '@deepseek-ai/dsh-client-ui-im-connector'],
+      ['im-connector-lark', '@deepseek-ai/dsh-im-connector-lark'],
+      ['im-connector-qq', '@deepseek-ai/dsh-im-connector-qq'],
     ])
   })
 
@@ -233,11 +233,11 @@ async function boot(): Promise<Booted> {
     ['@deepseek-ai/cordis-plugin-im-markdown', Markdown],
     ['@deepseek-ai/dsh-im', fake('im', [], (child) => { child.provide('im', im) })],
     ['@deepseek-ai/dsh-im-session-commands', fake('im-session-commands', ['im'])],
-    ['@deepseek-ai/dsh-experimental-im-connector', fake('im-connector', ['im', 'satori'], (child) => {
+    ['@deepseek-ai/dsh-im-connector', fake('im-connector', ['im', 'satori'], (child) => {
       child.provide('imConnector', connector)
     })],
-    ['@deepseek-ai/dsh-experimental-client-ui-im-connector', fake('im-connector-ui', ['imConnector', 'im'])],
-    ...['lark', 'qq'].map(id => [`@deepseek-ai/dsh-experimental-im-connector-${id}`, fake(`im-connector-${id}`, ['imConnector'], (child) => {
+    ['@deepseek-ai/dsh-client-ui-im-connector', fake('im-connector-ui', ['imConnector', 'im'])],
+    ...['lark', 'qq'].map(id => [`@deepseek-ai/dsh-im-connector-${id}`, fake(`im-connector-${id}`, ['imConnector'], (child) => {
       child.effect(() => connector.registerPlatform({ id }))
     })] as const),
   ])

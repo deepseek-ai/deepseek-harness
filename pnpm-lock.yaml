@@ -11054,12 +11054,12 @@ importers:
       '@deepseek-ai/dsh-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
-      '@deepseek-ai/dsh-experimental-im-connector':
-        specifier: workspace:*
-        version: link:../im-connector
       '@deepseek-ai/dsh-im':
         specifier: workspace:*
         version: link:../im
+      '@deepseek-ai/dsh-im-connector':
+        specifier: workspace:*
+        version: link:../im-connector
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
@@ -13078,21 +13078,21 @@ importers:
       '@deepseek-ai/cordis-plugin-im-markdown':
         specifier: workspace:~
         version: link:../../../vendor/im/markdown
-      '@deepseek-ai/dsh-experimental-client-ui-im-connector':
+      '@deepseek-ai/dsh-client-ui-im-connector':
         specifier: workspace:*
         version: link:../client-ui-im-connector
-      '@deepseek-ai/dsh-experimental-im-connector':
-        specifier: workspace:*
-        version: link:../im-connector
-      '@deepseek-ai/dsh-experimental-im-connector-lark':
-        specifier: workspace:*
-        version: link:../im-connector-lark
-      '@deepseek-ai/dsh-experimental-im-connector-qq':
-        specifier: workspace:*
-        version: link:../im-connector-qq
       '@deepseek-ai/dsh-im':
         specifier: workspace:*
         version: link:../im
+      '@deepseek-ai/dsh-im-connector':
+        specifier: workspace:*
+        version: link:../im-connector
+      '@deepseek-ai/dsh-im-connector-lark':
+        specifier: workspace:*
+        version: link:../im-connector-lark
+      '@deepseek-ai/dsh-im-connector-qq':
+        specifier: workspace:*
+        version: link:../im-connector-qq
       '@deepseek-ai/dsh-im-session-commands':
         specifier: workspace:*
         version: link:../im-session-commands
@@ -13219,12 +13219,12 @@ importers:
       '@deepseek-ai/dsh-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
-      '@deepseek-ai/dsh-experimental-im-connector':
-        specifier: workspace:*
-        version: link:../im-connector
       '@deepseek-ai/dsh-im':
         specifier: workspace:*
         version: link:../im
+      '@deepseek-ai/dsh-im-connector':
+        specifier: workspace:*
+        version: link:../im-connector
       '@deepseek-ai/dsh-storage-domain':
         specifier: workspace:*
         version: link:../../storage/storage-domain
@@ -13256,12 +13256,12 @@ importers:
       '@deepseek-ai/dsh-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
-      '@deepseek-ai/dsh-experimental-im-connector':
-        specifier: workspace:*
-        version: link:../im-connector
       '@deepseek-ai/dsh-im':
         specifier: workspace:*
         version: link:../im
+      '@deepseek-ai/dsh-im-connector':
+        specifier: workspace:*
+        version: link:../im-connector
       '@deepseek-ai/dsh-storage-domain':
         specifier: workspace:*
         version: link:../../storage/storage-domain

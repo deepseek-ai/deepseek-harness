@@ -83,7 +83,7 @@ Single-process IM host; module wiring only — behaviour lives in the per-concer
 
 ```ts cordis-catalog
 /**
- * Admission rule by id, configured or provided.
+ * Admission rule by id, among the rules plugins provide.
  * @param id - the id of the source.
  * @returns the source, or undefined when no source carries that id.
  */

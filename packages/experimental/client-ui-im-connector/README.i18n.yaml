@@ -5,42 +5,42 @@
 /:
   en: dc4132861c7229dd
   zh: de1496e505e9a3ca
-/deepseek-ai-dsh-experimental-client-ui-im-connector:
-  en: 547786b0a77ecea9
-  zh: 5f26488b5bcc0ba8
-/deepseek-ai-dsh-experimental-client-ui-im-connector/summary:
+/deepseek-ai-dsh-client-ui-im-connector:
+  en: d55914230df0258f
+  zh: c6582b2a9dda4b53
+/deepseek-ai-dsh-client-ui-im-connector/summary:
   en: 9dd6b3d2f5baad1c
   zh: 33ff8b3a965a5ea9
-/deepseek-ai-dsh-experimental-client-ui-im-connector/table-of-contents:
+/deepseek-ai-dsh-client-ui-im-connector/table-of-contents:
   en: d152484eb41ac6b4
   zh: ce40cab8e7534137
-/deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package:
-  en: 14a96549826fdcf8
-  zh: 860a22c976dbbe66
-/deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package/the-page:
+/deepseek-ai-dsh-client-ui-im-connector/use-this-package:
+  en: 47f52568badeab6c
+  zh: 8bf90474f21569c5
+/deepseek-ai-dsh-client-ui-im-connector/use-this-package/the-page:
   en: 4d8ea78f43a1144f
   zh: 12b833d3081f606c
-/deepseek-ai-dsh-experimental-client-ui-im-connector/use-this-package/remote-imconnector:
+/deepseek-ai-dsh-client-ui-im-connector/use-this-package/remote-imconnector:
   en: c72e5ae6d2f76751
   zh: d1a851fb67539e03
-/deepseek-ai-dsh-experimental-client-ui-im-connector/understand-the-implementation:
+/deepseek-ai-dsh-client-ui-im-connector/understand-the-implementation:
   en: 6923980f9f858301
   zh: b4d3868e8824b8f7
-/deepseek-ai-dsh-experimental-client-ui-im-connector/understand-the-implementation/source-map:
+/deepseek-ai-dsh-client-ui-im-connector/understand-the-implementation/source-map:
   en: 48327bca8a18f13f
   zh: 73cfdb6e366e1fd5
-/deepseek-ai-dsh-experimental-client-ui-im-connector/further-exploration:
+/deepseek-ai-dsh-client-ui-im-connector/further-exploration:
   en: 1ea864d953297d0b
   zh: 3b0e59019673ae26
-/deepseek-ai-dsh-experimental-client-ui-im-connector/model-experience:
+/deepseek-ai-dsh-client-ui-im-connector/model-experience:
   en: 1827472b05771dbd
   zh: 43dd26d2828b23f8
-/deepseek-ai-dsh-experimental-client-ui-im-connector/model-experience/kv-cache-effect:
+/deepseek-ai-dsh-client-ui-im-connector/model-experience/kv-cache-effect:
   en: af7aa08af0cfad38
   zh: 94846c8d8ef6dd91
-/deepseek-ai-dsh-experimental-client-ui-im-connector/known-limitations-and-deferred-work:
+/deepseek-ai-dsh-client-ui-im-connector/known-limitations-and-deferred-work:
   en: 5d58a3c3ec38763c
   zh: 99373624ca79fb86
-/deepseek-ai-dsh-experimental-client-ui-im-connector/known-limitations-and-deferred-work/dev-note:
+/deepseek-ai-dsh-client-ui-im-connector/known-limitations-and-deferred-work/dev-note:
   en: 0225ba087c5266f3
   zh: 0400e21a2683a23c

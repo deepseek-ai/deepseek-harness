@@ -1,5 +1,5 @@
 /**
- * `@deepseek-ai/dsh-experimental-im-connector` — IM bots created at run time. Platform plugins register how a bot of
+ * `@deepseek-ai/dsh-im-connector` — IM bots created at run time. Platform plugins register how a bot of
  * their platform runs; the connector stores each bot's record and secret, runs every enabled bot as one adapter
  * instance in the context of its platform's plugin, and provides the bot's admission rule to `ctx.im.sources`.
  *
@@ -21,11 +21,12 @@
 import { randomBytes } from 'node:crypto'
 import { type Context, type Fiber, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-im-core'
-import { credentialKey, type CredentialKey } from '@deepseek-ai/dsh-credentials'
+import type {} from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-im'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { ImConnectorError } from './error.ts'
+import { botCredentialKey, botSourceId } from './keys.ts'
 import { connectorDomain, type ConnectorDomain } from './state.ts'
 import type {
   ImBot, ImBotId, ImBotInput, ImBotPatch, ImBotReadiness, ImBotState, ImConnectorPlatform, ImProvisionRequest,
@@ -39,27 +40,6 @@ declare module '@deepseek-ai/cordis' {
     /** Run-time IM bots: platform registrations, bot records and secrets, adapters and admission rules. */
     imConnector: ImConnector
   }
-}
-
-/** Credential scope of every bot secret. */
-const CREDENTIAL_SCOPE = 'im-connector'
-
-/**
- * Admission rule id of one bot.
- * @param id - the bot id.
- * @returns `im-connector:<bot id>`.
- */
-export function botSourceId(id: ImBotId): string {
-  return `${CREDENTIAL_SCOPE}:${id}`
-}
-
-/**
- * Credential record key of one bot's secret.
- * @param id - the bot id.
- * @returns the key `im-connector/<bot id>`.
- */
-export function botCredentialKey(id: ImBotId): CredentialKey {
-  return credentialKey(CREDENTIAL_SCOPE, id)
 }
 
 /** One active platform registration and the context its bots run in. */

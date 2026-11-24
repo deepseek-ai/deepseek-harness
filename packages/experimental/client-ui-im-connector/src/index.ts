@@ -1,5 +1,5 @@
 /**
- * `@deepseek-ai/dsh-experimental-client-ui-im-connector` Host face: the `imConnector` Remote over `ctx.imConnector`,
+ * `@deepseek-ai/dsh-client-ui-im-connector` Host face: the `imConnector` Remote over `ctx.imConnector`,
  * which the IM bots page uses to list, create, provision, edit, check and remove bots.
  *
  * Contract:
@@ -17,7 +17,7 @@ import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { Status } from '@deepseek-ai/cordis-plugin-im-core'
 import type { ImSourceDispatchInput } from '@deepseek-ai/dsh-im'
-import { ImConnectorError, type ImBot, type ImBotAccess, type ImBotPatch } from '@deepseek-ai/dsh-experimental-im-connector'
+import { ImConnectorError, type ImBot, type ImBotAccess, type ImBotPatch } from '@deepseek-ai/dsh-im-connector'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {

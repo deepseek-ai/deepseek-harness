@@ -111,7 +111,7 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-mcp-manager/server': ['Config'],
   // The IM bot page maps connector failures with `instanceof ImConnectorError`; Status is a stateless constant of the
   // IM core peer the connector already requires.
-  '@deepseek-ai/dsh-experimental-im-connector': ['ImConnectorError'],
+  '@deepseek-ai/dsh-im-connector': ['ImConnectorError'],
   '@deepseek-ai/cordis-plugin-im-core': ['Status'],
   // The forge panel matches ctx.fs failures with `instanceof FsError`.
   '@deepseek-ai/dsh-fs': ['FsError'],

@@ -46,24 +46,24 @@
 
     # Bot records, secrets in the credential store, one adapter per enabled bot.
     - id: im-connector
-      name: '@deepseek-ai/dsh-experimental-im-connector'
+      name: '@deepseek-ai/dsh-im-connector'
       isolate:
         http: im
 
     # The plugin page of this bundle: create bots by scanning or from
     # credentials, edit their access and agent, check and remove them.
     - id: im-connector-ui
-      name: '@deepseek-ai/dsh-experimental-client-ui-im-connector'
+      name: '@deepseek-ai/dsh-client-ui-im-connector'
 
     # Platforms: Feishu / Lark applications created by scanning, and QQ bots
     # bound by scanning. Each runs no adapter until a bot of it exists. The
     # connector and both platforms share the IM `http` isolation, so their
     # registration requests and the adapters they start use `im-http`.
     - id: im-connector-lark
-      name: '@deepseek-ai/dsh-experimental-im-connector-lark'
+      name: '@deepseek-ai/dsh-im-connector-lark'
       isolate:
         http: im
     - id: im-connector-qq
-      name: '@deepseek-ai/dsh-experimental-im-connector-qq'
+      name: '@deepseek-ai/dsh-im-connector-qq'
       isolate:
         http: im

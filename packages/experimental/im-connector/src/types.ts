@@ -1,5 +1,5 @@
 /**
- * Public types of `@deepseek-ai/dsh-experimental-im-connector`: bot records, platform registrations and bot states.
+ * Public types of `@deepseek-ai/dsh-im-connector`: bot records, platform registrations and bot states.
  * Runtime code lives in `index.ts`.
  */
 import type { Plugin } from '@deepseek-ai/cordis'

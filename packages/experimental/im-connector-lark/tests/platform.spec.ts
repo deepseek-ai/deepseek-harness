@@ -9,11 +9,13 @@ import { Satori } from '@deepseek-ai/cordis-plugin-im-core'
 import LarkBot, { type LarkConfig } from '@deepseek-ai/cordis-plugin-im-adapter-lark'
 import { ImService } from '@deepseek-ai/dsh-im'
 import { Config } from '@deepseek-ai/dsh-im/src/config.ts'
-import { ImConnector, type ImBot, type ImBotAccess } from '@deepseek-ai/dsh-experimental-im-connector'
+import { ImConnector, type ImBot, type ImBotAccess } from '@deepseek-ai/dsh-im-connector'
 import type { AuthorizationNotice } from '@deepseek-ai/dsh-authorization/types'
 import { MemoryCredentials } from '../../../credentials/credentials/tests/memory.ts'
 import { boot, cleanRoots } from '../../im/tests/support/sessions-harness.ts'
 import * as plugin from '../src/index.ts'
+import { LarkBotOptions } from '../src/manifest.ts'
+import { larkPlatform, systemClock } from '../src/platform.ts'
 import { httpTransport } from '../src/transport.ts'
 
 const ACCESS: ImBotAccess = { chats: [], users: [], writable: false }
@@ -65,15 +67,15 @@ const BOT: ImBot = {
 
 describe('larkPlatform', () => {
   it('runs one Lark adapter per bot with the bot options', () => {
-    const platform = plugin.larkPlatform(httpTransport(fakeHttp(() => ({})).http))
+    const platform = larkPlatform(httpTransport(fakeHttp(() => ({})).http))
     expect(platform).toMatchObject({ id: 'lark', adapter: LarkBot })
     expect(platform.satoriId('cli_1')).toBe('lark:cli_1')
-    expect(platform.adapterConfig(BOT, plugin.LarkBotOptions({}), 'sec')).toEqual({
+    expect(platform.adapterConfig(BOT, LarkBotOptions({}), 'sec')).toEqual({
       platform: 'feishu', appId: 'cli_1', appSecret: 'sec', cardStreaming: true, callbacks: true,
     })
-    expect(platform.adapterConfig(BOT, plugin.LarkBotOptions({ platform: 'lark', allowAtAll: false, callbacks: false }), 'sec'))
+    expect(platform.adapterConfig(BOT, LarkBotOptions({ platform: 'lark', allowAtAll: false, callbacks: false }), 'sec'))
       .toMatchObject({ platform: 'lark', allowAtAll: false, callbacks: false })
-    expect(LarkBot.Config(platform.adapterConfig(BOT, plugin.LarkBotOptions({}), 'sec') as LarkConfig)).toMatchObject({ ws: { retryTimes: 6 } })
+    expect(LarkBot.Config(platform.adapterConfig(BOT, LarkBotOptions({}), 'sec') as LarkConfig)).toMatchObject({ ws: { retryTimes: 6 } })
   })
 
   it('waits between registration polls on its clock', async () => {
@@ -82,9 +84,9 @@ describe('larkPlatform', () => {
     ]
     const transport = { post: () => Promise.resolve(answers.shift()), get: () => Promise.reject(new Error('unused')) }
     const waits: number[] = []
-    const platform = plugin.larkPlatform(transport, { now: () => 0, delay: (ms) => { waits.push(ms); return Promise.resolve() } })
+    const platform = larkPlatform(transport, { now: () => 0, delay: (ms) => { waits.push(ms); return Promise.resolve() } })
     const provisioned = await platform.provision!({
-      options: plugin.LarkBotOptions({}), label: 'Bot', signal: new AbortController().signal,
+      options: LarkBotOptions({}), label: 'Bot', signal: new AbortController().signal,
       notify: () => {}, prompt: () => Promise.reject(new Error('unused')),
     })
     expect(provisioned).toEqual({ appId: 'cli_2', secret: 'sec', owner: undefined, options: { platform: 'feishu' } })
@@ -92,11 +94,11 @@ describe('larkPlatform', () => {
   })
 
   it('waits on the system clock until its signal aborts', async () => {
-    expect(plugin.systemClock.now()).toBeGreaterThan(0)
-    await plugin.systemClock.delay(0, new AbortController().signal)
+    expect(systemClock.now()).toBeGreaterThan(0)
+    await systemClock.delay(0, new AbortController().signal)
     const controller = new AbortController()
     controller.abort(new Error('stop'))
-    await expect(plugin.systemClock.delay(60_000, controller.signal)).rejects.toThrow('stop')
+    await expect(systemClock.delay(60_000, controller.signal)).rejects.toThrow('stop')
   })
 })
 
