@@ -47,7 +47,7 @@ const ACTION_ICONS: Readonly<Record<CuaActionKind, React.JSX.Element>> = {
   click: CURSOR, doubleClick: CURSOR, rightClick: CURSOR, middleClick: CURSOR, mouseMove: CURSOR,
   clickAndHold: CURSOR, doubleClickAndHold: CURSOR, rightClickAndHold: CURSOR, middleClickAndHold: CURSOR,
   mouseDown: CURSOR, mouseUp: CURSOR, rightMouseDown: CURSOR, rightMouseUp: CURSOR, middleMouseDown: CURSOR, middleMouseUp: CURSOR,
-  drag: CURSOR, rightDrag: CURSOR, middleDrag: CURSOR, scroll: CURSOR, invoke: CURSOR, performAction: CURSOR, selectText: CURSOR,
+  drag: CURSOR, rightDrag: CURSOR, middleDrag: CURSOR, scroll: CURSOR, performAction: CURSOR, selectText: CURSOR,
   placeCursorBefore: CURSOR, placeCursorAfter: CURSOR,
   typeText: KEYBOARD, paste: KEYBOARD, pressKey: KEYBOARD, keyDown: KEYBOARD, keyUp: KEYBOARD, setValue: KEYBOARD,
   screenshot: SCREENSHOT,

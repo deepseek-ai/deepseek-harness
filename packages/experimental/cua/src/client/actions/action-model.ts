@@ -7,7 +7,7 @@ type Params = Readonly<Record<string, unknown>>
 /** Methods whose label identity is the method name itself. */
 const METHOD_KINDS = [
   'getCapabilities', 'listApps', 'findApps', 'getApp', 'launchApp', 'activate', 'show', 'listWindows', 'getState',
-  'listActions', 'getActionSchema', 'performAction', 'invoke', 'mouseMove', 'click', 'setValue', 'selectText',
+  'listActions', 'getActionSchema', 'performAction', 'mouseMove', 'click', 'setValue', 'selectText',
   'typeText', 'paste', 'pressKey', 'scroll', 'drag', 'screenshot',
 ] as const
 
@@ -61,7 +61,7 @@ const TARGET_METHODS: ReadonlySet<string> = new Set(['launchApp', 'activate', 's
 const QUOTED_FIELDS: Readonly<Record<string, string>> = { typeText: 'text', paste: 'text', selectText: 'text' }
 
 /** The identifier that says what a method acted on. */
-const PLAIN_FIELDS: Readonly<Record<string, string>> = { getApp: 'selector', performAction: 'action' }
+const PLAIN_FIELDS: Readonly<Record<string, string>> = { getApp: 'selector' }
 
 type Button = 'left' | 'right' | 'middle'
 
@@ -96,6 +96,8 @@ function actionKind(method: string, params: Params): CuaActionKind | undefined {
       return (held ? HOLD_KINDS : CLICK_KINDS)[button(params)]
     }
     case 'drag': return DRAG_KINDS[button(params)]
+    // A default action and a named one read the same; the name stays in the expanded arguments.
+    case 'invoke': return 'performAction'
     // A null or empty query lists every discoverable application.
     case 'findApps': return params.query === null || params.query === '' ? 'findAllApps' : 'findApps'
     case 'getState': {
