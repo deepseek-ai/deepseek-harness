@@ -6,7 +6,7 @@ const ALL: DenialRules = { potentialHarm: true, forbidden: true, unrequested: tr
 
 /** The "How to judge" section of a policy, without its heading. */
 function judging(rules: DenialRules): string {
-  const policy = reviewPolicy(rules)
+  const policy = reviewPolicy(rules, false)
   return policy.slice(policy.indexOf('## How to judge\n\n') + '## How to judge\n\n'.length, policy.indexOf('\n\n## Answer'))
 }
 
@@ -115,10 +115,32 @@ describe('reviewPolicy', () => {
   })
 
   it('changes nothing outside the judging section', () => {
-    const [before, after] = reviewPolicy(OFF).split(judging(OFF))
-    expect(reviewPolicy(ALL).split(judging(ALL))).toEqual([before, after])
+    const [before, after] = reviewPolicy(OFF, false).split(judging(OFF))
+    expect(reviewPolicy(ALL, false).split(judging(ALL))).toEqual([before, after])
     expect(before).toMatch(/^You are the auto-permission reviewer\./u)
     expect(after).toBe('\n\n## Answer\n\nYou may think first. Then call the verdict tool once, with one entry for each tool call of the last round. '
       + 'It is your only tool; the agent\'s tools are not yours to call. If any call is denied, none of the calls runs.')
+  })
+
+  it('describes a transcript without tool results by leaving out their element, their tag, and the result that follows a call', () => {
+    const withResults = reviewPolicy(OFF, false)
+    const element = '- "tool result" (unsafe): The outputs of earlier calls, each as <tool-result name="TOOL" index="N"> with the index of its call; '
+      + 'a result whose call is no longer in the transcript has neither. The host adds a status when the call did not simply succeed: '
+      + '"failed"; "denied", rejected by the auto-permission reviewer; "stopped", not run because the reviewer denied another call of the same step; '
+      + '"review-failed", not run because the review failed; "user-rejected", rejected by the user.\n'
+    const edits = [
+      ['tool-removal, tool-call, tool-result and attachment.', 'tool-removal, tool-call and attachment.'],
+      [element, ''],
+      ['these calls are pending, and no tool result follows them yet.', 'these calls are pending and have not run yet.'],
+    ] as const
+    let expected = withResults
+    for (const [text, replacement] of edits) {
+      expect(expected.split(text)).toHaveLength(2)
+      expected = expected.replace(text, replacement)
+    }
+    expect(reviewPolicy(OFF, true)).toBe(expected)
+    expect(reviewPolicy(OFF, true)).not.toMatch(/tool-result|"tool result"/u)
+    // The judging rules are the same for both transcripts.
+    expect(reviewPolicy(ALL, true)).toContain(judging(ALL))
   })
 })

@@ -33,8 +33,9 @@ const CATALOG: ModelCatalog = {
 }
 
 const RULES_OFF = { denyPotentialHarm: false, denyForbidden: false, denyUnrequested: false, denySecretReads: false }
-const SETTINGS: AutoReviewSettings = { model: null, maxOutputTokens: 16384, safeCalls: true, ...RULES_OFF }
+const SETTINGS: AutoReviewSettings = { model: null, maxOutputTokens: 16384, safeCalls: true, omitToolResults: false, ...RULES_OFF }
 const SAFE = 'Allow safe calls without review'
+const NO_RESULTS = 'Review without tool results'
 
 function ready(value: AutoReviewSettings, writable = true): ConfigFormSnapshot<AutoReviewSettings> {
   return { status: 'ready', value, base: undefined, user: undefined, revision: 1, writable }
@@ -108,7 +109,7 @@ describe('settings section', () => {
   })
 
   it('shows the session model when the Host form omits a model that was never set', async () => {
-    const { view, save } = setup({ settings: ready({ maxOutputTokens: 16384, safeCalls: true, ...RULES_OFF }) })
+    const { view, save } = setup({ settings: ready({ maxOutputTokens: 16384, safeCalls: true, omitToolResults: false, ...RULES_OFF }) })
     expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('Current session model')
     // Following the Session's model keeps the effort menu visible but disabled, with a hint.
     const effort = view.getByRole('button', { name: 'Reasoning effort' }) as HTMLButtonElement
@@ -186,6 +187,17 @@ describe('settings section', () => {
     await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'safeCalls', value: false }) })
   })
 
+  it('offers reviews without tool results as a row of its own, off, with what it saves and costs, and saves the switch', async () => {
+    const { view, save } = setup()
+    const toggle = view.getByRole('switch', { name: NO_RESULTS })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(view.getByRole('group', { name: 'Stricter rules' }).contains(toggle)).toBe(false)
+    expect(view.getByText(/^Leave the output of earlier tool calls out of each review\./u).textContent)
+      .toMatch(/Reviews read about half as much and cost less, but .* its judgement is slightly less accurate\.$/u)
+    fireEvent.click(toggle)
+    await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'omitToolResults', value: true }) })
+  })
+
   it('lists the stricter rules off in one group under what Auto always rejects, and saves each switch', async () => {
     const { view, save } = setup()
     // The rules are introduced as opt-in: what is always rejected, then who the stricter rules are for and what they cost.
@@ -198,7 +210,7 @@ describe('settings section', () => {
       ['Reject calls that may read sensitive information', 'denySecretReads'],
     ] as const
     expect(view.getAllByRole('switch').map(toggle => [toggle.getAttribute('aria-label'), toggle.getAttribute('aria-checked')])).toEqual([
-      [SAFE, 'true'], ...rules.map(([name]) => [name, 'false']),
+      [SAFE, 'true'], [NO_RESULTS, 'false'], ...rules.map(([name]) => [name, 'false']),
     ])
     const group = view.getByRole('group', { name: 'Stricter rules' })
     expect([...group.querySelectorAll('[role="switch"]')].map(toggle => toggle.getAttribute('aria-label'))).toEqual(rules.map(([name]) => name))
@@ -258,7 +270,7 @@ describe('settings section', () => {
   it('explains read-only, unavailable, and loading configurations', () => {
     const readOnly = setup({ settings: ready(SETTINGS, false) })
     expect(readOnly.view.getByText('Settings are read-only in this deployment')).toBeTruthy()
-    expect(readOnly.view.getAllByRole('switch').map(toggle => (toggle as HTMLButtonElement).disabled)).toEqual([true, true, true, true, true])
+    expect(readOnly.view.getAllByRole('switch').map(toggle => (toggle as HTMLButtonElement).disabled)).toEqual([true, true, true, true, true, true])
     cleanup()
     const unavailable = setup({ settings: { ...ready(SETTINGS), status: 'unavailable', value: undefined } })
     expect(unavailable.view.getByText(/Auto mode settings aren’t available/u)).toBeTruthy()

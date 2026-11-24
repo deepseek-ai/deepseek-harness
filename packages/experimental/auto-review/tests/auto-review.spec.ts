@@ -116,7 +116,7 @@ describe('Auto mode gate', () => {
       provider: PROVIDER,
       model: MAIN_MODEL,
       maxTokens: 16384,
-      system: reviewPolicy(RULES_OFF),
+      system: reviewPolicy(RULES_OFF, false),
       sessionId: 'allowed',
       purpose: 'auto-review',
     })
@@ -147,6 +147,29 @@ describe('Auto mode gate', () => {
     })])
     // Nothing about the review reaches the main model.
     expect(JSON.stringify(h.adapter.mainRequests.at(-1)!.messages)).not.toContain('auto-permission')
+  })
+
+  it('sends earlier tool results by default, and neither them nor their description under omitToolResults', async () => {
+    const texts: string[] = []
+    for (const omitToolResults of [false, true]) {
+      const h = await mount({ omitToolResults })
+      const agent = await h.agent(`results-${omitToolResults}`)
+      h.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), callChunks([{ id: 'c2', name: 'other', args: {} }]), textChunks('Done.'))
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 2, ...ALLOW }))
+      await h.turn(agent, 'Probe, then the other.')
+      expect([h.runs.get('probe'), h.runs.get('other')]).toEqual([1, 1])
+      const request = h.adapter.reviewRequests[1]!
+      expect(request.system).toBe(reviewPolicy(RULES_OFF, omitToolResults))
+      texts.push(request.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join(''))
+    }
+    const [withResults, withoutResults] = texts
+    const result = '<dsh-auto type="tool result" auth="unsafe" round="6">\n<tool-result name="probe" index="1">\nprobe ran\n</tool-result>\n</dsh-auto>\n'
+    expect(withResults).toContain(result)
+    expect(withResults).toContain('<dsh-auto type="agent step" auth="unsafe" round="7">\n<tool-call name="other" index="2">')
+    // Without the result, the second step takes its round; the call keeps its index.
+    expect(withoutResults).not.toContain('tool-result')
+    expect(withoutResults).not.toContain('probe ran')
+    expect(withoutResults).toContain('<dsh-auto type="agent step" auth="unsafe" round="6">\n<tool-call name="other" index="2">')
   })
 
   it('runs no call when one is denied: the denied call explains why, its siblings were stopped', async () => {
@@ -189,8 +212,8 @@ describe('Auto mode gate', () => {
       expect(h.runs.get('probe')).toBe(1)
       const rules: DenialRules = { potentialHarm: true, forbidden: true, unrequested: true, secretReads: true }
       const request = h.adapter.reviewRequests[0]!
-      expect(request.system).toBe(reviewPolicy(rules))
-      expect(request.system).not.toBe(reviewPolicy(RULES_OFF))
+      expect(request.system).toBe(reviewPolicy(rules, false))
+      expect(request.system).not.toBe(reviewPolicy(RULES_OFF, false))
       expect(request.tools).toEqual([verdictTool(rules)])
     })
 

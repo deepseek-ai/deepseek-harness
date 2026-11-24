@@ -1,8 +1,8 @@
 /**
  * Auto mode settings on the bundle's Plugins page: review model and reasoning
- * effort, max output tokens, the safe-call shortcut, and the optional denial
- * rules. Each control saves its field to the `auto-review` row configuration as
- * soon as it changes.
+ * effort, max output tokens, the safe-call shortcut, the tool-result switch,
+ * and the optional denial rules. Each control saves its field to the
+ * `auto-review` row configuration as soon as it changes.
  */
 import { useState, type ReactNode } from 'react'
 import { Button, IconChevronDownOutlineRegular, Input, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -23,6 +23,7 @@ export interface AutoReviewSettings {
   readonly maxOutputTokens: number
   /** Stored safe-call choice; the Host ignores it while `denySecretReads` is on. */
   readonly safeCalls: boolean
+  readonly omitToolResults: boolean
   readonly denyPotentialHarm: boolean
   readonly denyForbidden: boolean
   readonly denyUnrequested: boolean
@@ -30,7 +31,7 @@ export interface AutoReviewSettings {
 }
 
 /** Fields edited by one switch each. */
-type SwitchField = 'safeCalls' | 'denyPotentialHarm' | 'denyForbidden' | 'denyUnrequested' | 'denySecretReads'
+type SwitchField = 'safeCalls' | 'omitToolResults' | 'denyPotentialHarm' | 'denyForbidden' | 'denyUnrequested' | 'denySecretReads'
 
 /** One field write. */
 export type AutoReviewSettingsWrite =
@@ -363,6 +364,15 @@ export function ReviewSettings({ useSettings, useCatalog, save, retryCatalog, t 
         label={t('settings.safe.label')}
         hint={t('settings.safe.hint')}
         heldOff={settings.denySecretReads ? t('settings.safe.overridden') : undefined}
+        save={save}
+        disabled={disabled}
+        t={t}
+      />
+      <SwitchRow
+        field="omitToolResults"
+        value={settings.omitToolResults}
+        label={t('settings.results.label')}
+        hint={t('settings.results.hint')}
         save={save}
         disabled={disabled}
         t={t}

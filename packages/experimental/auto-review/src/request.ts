@@ -24,6 +24,8 @@ export interface ReviewRequest {
   readonly calls: readonly PendingCall[]
   /** Round of the last element, the agent step under review. */
   readonly round: number
+  /** Whether the messages omit tool results; the review policy sent with them must describe the same transcript. */
+  readonly omitToolResults: boolean
 }
 
 /** Durable inputs of one review. */
@@ -36,6 +38,8 @@ export interface ReviewInput {
   readonly facts: AutoReviewFacts
   /** The assistant message under review. */
   readonly reviewed: MessageId
+  /** Write no `tool result` element: earlier calls appear without their output, their status, and the images in it. */
+  readonly omitToolResults: boolean
 }
 
 /** Whether the content of an element can grant permission, is host-supplied context, or is neither. */
@@ -248,7 +252,9 @@ export function toolCallsOf(message: Message): ToolCallBlock[] {
  * holds the agent's system prompt and tools, each omitted when the agent has
  * none; the next holds the user's and parent agent's messages that left the
  * agent's context, when there are any; each later message is one agent step.
- * @param input - the agent's current history, tool history, facts, and the reviewed message.
+ * With `omitToolResults`, tool results are skipped and the other elements keep
+ * consecutive rounds, so the prefix property holds within either format.
+ * @param input - the agent's current history, tool history, facts, the reviewed message, and whether to omit tool results.
  * @returns the user-role review messages, the reviewed calls, and the round of the reviewed step.
  * @throws when the reviewed message is not in the agent's current history or has no tool calls.
  */
@@ -338,6 +344,7 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
         break
       }
       case 'tool': {
+        if (input.omitToolResults) break
         if (!inResults) {
           writer.open('tool result', 'unsafe')
           inResults = true
@@ -375,5 +382,6 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
     messages,
     calls: reviewedCalls.map((call, offset) => ({ callId: call.id, name: call.name, number: calls - reviewedCalls.length + offset + 1 })),
     round: writer.round,
+    omitToolResults: input.omitToolResults,
   }
 }

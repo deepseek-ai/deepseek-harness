@@ -17,6 +17,9 @@
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/optional-denial-rules:
   en: 513d8d6685a0f1e3
   zh: 7e255c4daefeef5f
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/reviews-without-tool-results:
+  en: 213bb747a2fc6ec6
+  zh: 5ac7c9e243e5a0f7
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/verdict:
   en: 6eb5de06616f534a
   zh: 8f69889e62189a15
@@ -36,5 +39,5 @@
   en: 7bf410789cc032b8
   zh: 3383668c275d4e34
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/consequences:
-  en: 85cc677dd75be7b7
-  zh: 1524e9f40ecb90dd
+  en: 636fa9f56d45e7b3
+  zh: 5e9f4822b0a97160

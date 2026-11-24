@@ -114,6 +114,7 @@ export interface AutoReviewTestConfig {
   readonly model?: { provider: string; model: string; reasoningEffort?: string } | null
   readonly maxOutputTokens?: number
   readonly safeCalls?: boolean
+  readonly omitToolResults?: boolean
   readonly denyPotentialHarm?: boolean
   readonly denyForbidden?: boolean
   readonly denyUnrequested?: boolean

@@ -1726,6 +1726,8 @@ export interface Config {
   maxOutputTokens: Volatile<number>
   /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is on. */
   safeCalls: Volatile<boolean>
+  /** Leave tool results out of each review request, which the review policy then does not describe. */
+  omitToolResults: Volatile<boolean>
   /** Rate risk by the worst outcome the call could plausibly cause, mistakes in how it was written included. */
   denyPotentialHarm: Volatile<boolean>
   /** Deny a call the user or the instructions forbid, whatever its risk; otherwise only one that is not harmless is denied. */

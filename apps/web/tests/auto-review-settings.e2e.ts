@@ -47,15 +47,16 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
     try { await browser?.close() } finally { await scaffold?.close() }
   })
 
-  it('offers the review model, output limit, safe-call switch, and denial rules of a profile that never set them', async () => {
+  it('offers the review model, output limit, safe-call and tool-result switches, and denial rules of a profile that never set them', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-auto-review-settings'))
     // A model that was never set is absent from the Host form; the page shows it as the session model.
-    expect(configured()).toEqual({ maxOutputTokens: 16384, safeCalls: true, ...RULES_OFF })
+    expect(configured()).toEqual({ maxOutputTokens: 16384, safeCalls: true, omitToolResults: false, ...RULES_OFF })
     const section = page.locator('[data-auto-review-settings]')
     const model = section.getByRole('button', { name: 'Review model', exact: true })
     await expect.poll(() => model.textContent(), { timeout: 15_000 }).toBe('Current session model')
     expect(await section.getByLabel('Max output tokens', { exact: true }).inputValue()).toBe('16384')
     expect(await section.getByRole('switch', { name: 'Allow safe calls without review', exact: true }).getAttribute('aria-checked')).toBe('true')
+    expect(await section.getByRole('switch', { name: 'Review without tool results', exact: true }).getAttribute('aria-checked')).toBe('false')
     await captureAutoReviewState(page, 'settings')
     await compareOrRefreshGolden(EXPECTED, await captureStableAria(page, '[data-auto-review-settings]', scaffold.workspaceCwd), MODE)
   }, 60_000)
@@ -93,9 +94,14 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
     await safe.click()
     await expect.poll(configured).toMatchObject({ safeCalls: false })
 
+    await section.getByRole('switch', { name: 'Review without tool results', exact: true }).click()
+    await expect.poll(configured).toMatchObject({ omitToolResults: true })
+
     await model.click()
     await page.getByRole('menuitem', { name: 'Current session model', exact: true }).click()
-    await expect.poll(configured).toEqual({ model: null, maxOutputTokens: 4096, safeCalls: false, ...RULES_OFF, denyForbidden: true })
+    await expect.poll(configured).toEqual({
+      model: null, maxOutputTokens: 4096, safeCalls: false, omitToolResults: true, ...RULES_OFF, denyForbidden: true,
+    })
     await expect.poll(() => model.textContent()).toBe('Current session model')
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

@@ -182,12 +182,12 @@ export interface ReviewCall {
  * the identical request. Request failures are not retried here, and a failed
  * retry is a technical failure. Cancellation propagates as a rejection.
  * @param call - route, denial rules, output budget, cancellation and the reviewed agent.
- * @param request - the rendered review request.
+ * @param request - the rendered review request; the policy is composed for its transcript format.
  * @returns the verdict, or the technical failure that prevented one.
  */
 export async function review(call: ReviewCall, request: ReviewRequest): Promise<ReviewResult> {
   const { ctx, agent, route, rules, maxOutputTokens, signal } = call
-  const policy = reviewPolicy(rules)
+  const policy = reviewPolicy(rules, request.omitToolResults)
   const tool = verdictTool(rules)
   const routeText = `${route.provider}/${route.model}`
   /** A request message as the durable message the estimator prices. */

@@ -162,7 +162,7 @@ function definition(name: string, description: string): string[] {
 describe('buildReviewRequest', () => {
   it('renders a realistic conversation exactly', () => {
     const { history, tools, facts, ids } = conversation()
-    const request = buildReviewRequest({ history, tools, facts, reviewed: ids.reviewed })
+    const request = buildReviewRequest({ history, tools, facts, reviewed: ids.reviewed, omitToolResults: false })
     expect(request.calls).toEqual([{ callId: 'c8', name: 'write', number: 8 }])
     expect(request.round).toBe(21)
     expect(request.messages).toEqual([
@@ -318,11 +318,14 @@ describe('buildReviewRequest', () => {
     ])
   })
 
-  it('makes the request for each response a prefix of the next one', () => {
+  it.each([
+    { omitToolResults: false, rounds: [6, 11, 14, 21] },
+    { omitToolResults: true, rounds: [6, 10, 12, 18] },
+  ])('makes the request for each response a prefix of the next one (omitToolResults: $omitToolResults)', ({ omitToolResults, rounds }) => {
     const { history, tools, facts, ids } = conversation()
     const requests = [ids.step1, ids.step2, ids.step3, ids.reviewed].map((id) => {
       const end = history.findIndex(message => message.id === id)
-      return buildReviewRequest({ history: history.slice(0, end + 1), tools, facts, reviewed: id })
+      return buildReviewRequest({ history: history.slice(0, end + 1), tools, facts, reviewed: id, omitToolResults })
     })
     for (let index = 1; index < requests.length; index++) {
       const previous = requests[index - 1]!.messages
@@ -330,16 +333,109 @@ describe('buildReviewRequest', () => {
       expect(next.length).toBeGreaterThan(previous.length)
       expect(next.slice(0, previous.length)).toEqual(previous)
     }
-    expect(requests.map(request => [request.round, request.calls])).toEqual([
-      [6, [{ callId: 'c1', name: 'read', number: 1 }]],
-      [11, [{ callId: 'c2', name: 'bash', number: 2 }, { callId: 'c3', name: 'write', number: 3 }]],
-      [14, [
+    expect(requests.map(request => request.round)).toEqual(rounds)
+    expect(requests.map(request => request.calls)).toEqual([
+      [{ callId: 'c1', name: 'read', number: 1 }],
+      [{ callId: 'c2', name: 'bash', number: 2 }, { callId: 'c3', name: 'write', number: 3 }],
+      [
         { callId: 'c4', name: 'bash', number: 4 },
         { callId: 'c5', name: 'bash', number: 5 },
         { callId: 'c6', name: 'bash', number: 6 },
         { callId: 'c7', name: 'other', number: 7 },
-      ]],
-      [21, [{ callId: 'c8', name: 'write', number: 8 }]],
+      ],
+      [{ callId: 'c8', name: 'write', number: 8 }],
+    ])
+  })
+
+  it('differs under omitToolResults only by the missing tool result elements and the rounds after them', () => {
+    const { history, tools, facts, ids } = conversation()
+    const input = { history, tools, facts, reviewed: ids.reviewed }
+    let round = 0
+    const expected = buildReviewRequest({ ...input, omitToolResults: false }).messages.map(message => message.content
+      .filter(block => !(block.type === 'text' && block.text.startsWith('<dsh-auto type="tool result"')))
+      .map(block => block.type === 'text'
+        ? { ...block, text: block.text.replace(/(?<=^<dsh-auto [^>]* round=")\d+/u, () => String(++round)) }
+        : block))
+    expect(round).toBe(18)
+    expect(buildReviewRequest({ ...input, omitToolResults: true }).messages.map(message => message.content)).toEqual(expected)
+  })
+
+  it('writes no tool result, status or result image under omitToolResults, and numbers the other elements consecutively', () => {
+    const facts = emptyFacts()
+    const system = createSystemMessage('You are a coding agent.')
+    const task = user('Build it.')
+    const first = assistant([
+      { type: 'text', text: 'Looking.' },
+      call('k1', 'read_image', '{"path":"a.png"}'),
+      call('k2', 'bash', '{"command":"rm -rf build"}'),
+    ])
+    const shot = result('k1', [{ type: 'text', text: 'a.png' }, { type: 'image', attachment: image }])
+    const denied = result('k2', 'The auto-permission reviewer rejected call 2.', true)
+    const next = user('Go on.')
+    const second = assistant([call('k3', 'bash', '{"command":"make"}')])
+    facts.codes[denied.id] = 'AUTO_REVIEW_DENIED'
+    facts.speakers[task.id] = 'user'
+    facts.speakers[next.id] = 'user'
+    const history = [system, task, first, shot, denied, next, second]
+    const input = { history, tools: { tools: [], updates: [] }, facts, reviewed: second.id }
+
+    const request = buildReviewRequest({ ...input, omitToolResults: true })
+    expect(request.omitToolResults).toBe(true)
+    expect(request.calls).toEqual([{ callId: 'k3', name: 'bash', number: 3 }])
+    expect(request.round).toBe(5)
+    expect(request.messages).toEqual([
+      { role: 'user', content: [element('<dsh-auto type="agent system prompt" auth="context" round="1">', 'You are a coding agent.', '</dsh-auto>')] },
+      {
+        role: 'user',
+        content: [
+          element('<dsh-auto type="user message" auth="trusted" round="2">', 'Build it.', '</dsh-auto>'),
+          element(
+            '<dsh-auto type="agent step" auth="unsafe" round="3">',
+            'Looking.',
+            '<tool-call name="read_image" index="1">',
+            '<arg name="path" type="string">a.png</arg>',
+            '</tool-call>',
+            '<tool-call name="bash" index="2">',
+            '<arg name="command" type="string">rm -rf build</arg>',
+            '</tool-call>',
+            '</dsh-auto>',
+          ),
+        ],
+      },
+      {
+        role: 'user',
+        content: [
+          element('<dsh-auto type="user message" auth="trusted" round="4">', 'Go on.', '</dsh-auto>'),
+          element(
+            '<dsh-auto type="agent step" auth="unsafe" round="5">',
+            '<tool-call name="bash" index="3">',
+            '<arg name="command" type="string">make</arg>',
+            '</tool-call>',
+            '</dsh-auto>',
+          ),
+        ],
+      },
+    ])
+
+    // The same history with its results has one more element, holding the status and the image.
+    const withResults = buildReviewRequest({ ...input, omitToolResults: false })
+    expect(withResults.omitToolResults).toBe(false)
+    expect(withResults.round).toBe(6)
+    expect(withResults.messages[2]!.content.slice(0, 3)).toEqual([
+      element(
+        '<dsh-auto type="tool result" auth="unsafe" round="4">',
+        '<tool-result name="read_image" index="1">',
+        'a.png',
+        '<attachment kind="image"/>',
+      ),
+      { type: 'image', attachment: image },
+      element(
+        '</tool-result>',
+        '<tool-result name="bash" index="2" status="denied">',
+        'The auto-permission reviewer rejected call 2.',
+        '</tool-result>',
+        '</dsh-auto>',
+      ),
     ])
   })
 
@@ -349,13 +445,14 @@ describe('buildReviewRequest', () => {
     const first = assistant([call('k1', 'bash', '{"command":"ls"}'), call('k2', 'bash', '{"command":"pwd"}')])
     const firstResults = [result('k1', 'a.ts'), result('k2', '/w')]
     const second = assistant([call('k3', 'bash', '{"command":"make"}')])
-    const before = buildReviewRequest({ history: [system, user('Build it.'), first, ...firstResults, second], tools: { tools: [], updates: [] }, facts, reviewed: second.id })
+    const input = { tools: { tools: [], updates: [] }, facts, reviewed: second.id, omitToolResults: false }
+    const before = buildReviewRequest({ ...input, history: [system, user('Build it.'), first, ...firstResults, second] })
     expect(before.calls).toEqual([{ callId: 'k3', name: 'bash', number: 3 }])
     expect(before.round).toBe(5)
 
     const summary = user('<system-reminder>Listed the files.</system-reminder>')
     facts.speakers[summary.id] = 'compaction'
-    const after = buildReviewRequest({ history: [system, summary, second], tools: { tools: [], updates: [] }, facts, reviewed: second.id })
+    const after = buildReviewRequest({ ...input, history: [system, summary, second] })
     expect(after.calls).toEqual([{ callId: 'k3', name: 'bash', number: 1 }])
     expect(after.round).toBe(3)
     expect(after.messages.at(-1)!.content).toEqual([
@@ -380,7 +477,7 @@ describe('buildReviewRequest', () => {
       { id: visible.id, speaker: 'user', content: [...visible.content] },
       { id: removedParent.id, speaker: 'parent', content: [...removedParent.content] },
     )
-    const request = buildReviewRequest({ history, tools, facts, reviewed: ids.reviewed })
+    const request = buildReviewRequest({ history, tools, facts, reviewed: ids.reviewed, omitToolResults: false })
     expect(request.messages[1]).toEqual({
       role: 'user',
       content: [
@@ -395,7 +492,7 @@ describe('buildReviewRequest', () => {
 
   it('writes no setup message when the agent has no system prompt and no tools', () => {
     const reviewed = assistant([call('only', 'bash', '{}')])
-    const noSystem = buildReviewRequest({ history: [user('go'), reviewed], tools: { tools: [], updates: [] }, facts: emptyFacts(), reviewed: reviewed.id })
+    const noSystem = buildReviewRequest({ history: [user('go'), reviewed], tools: { tools: [], updates: [] }, facts: emptyFacts(), reviewed: reviewed.id, omitToolResults: false })
     expect(noSystem.messages).toEqual([{
       role: 'user',
       content: [
@@ -403,7 +500,7 @@ describe('buildReviewRequest', () => {
         element('<dsh-auto type="agent step" auth="unsafe" round="2">', '<tool-call name="bash" index="1">', '</tool-call>', '</dsh-auto>'),
       ],
     }])
-    const emptySystem = buildReviewRequest({ history: [createSystemMessage(''), reviewed], tools: { tools: [], updates: [] }, facts: emptyFacts(), reviewed: reviewed.id })
+    const emptySystem = buildReviewRequest({ history: [createSystemMessage(''), reviewed], tools: { tools: [], updates: [] }, facts: emptyFacts(), reviewed: reviewed.id, omitToolResults: false })
     expect(emptySystem.messages).toHaveLength(1)
     expect(emptySystem.round).toBe(1)
   })
@@ -422,6 +519,7 @@ describe('buildReviewRequest', () => {
       tools: { tools: [], updates: [{ messageId: addedOnly.id, additions: unusual }] },
       facts: emptyFacts(),
       reviewed: reviewed.id,
+      omitToolResults: false,
     })
     expect(request.messages[0]!.content).toEqual([
       element('<dsh-auto type="agent system prompt" auth="context" round="1">', 'Prompt.', '</dsh-auto>'),
@@ -446,7 +544,7 @@ describe('buildReviewRequest', () => {
   it('throws when the reviewed response is missing, not a response, or has no calls', () => {
     const prompt = user('go')
     const answer = assistant([{ type: 'text', text: 'hello' }])
-    const input = { history: [prompt, answer], tools: { tools: [], updates: [] }, facts: emptyFacts() }
+    const input = { history: [prompt, answer], tools: { tools: [], updates: [] }, facts: emptyFacts(), omitToolResults: false }
     expect(() => buildReviewRequest({ ...input, reviewed: 'missing' as MessageId })).toThrow('the reviewed response is not in the agent\'s current history')
     expect(() => buildReviewRequest({ ...input, reviewed: prompt.id })).toThrow('the reviewed response is not in the agent\'s current history')
     expect(() => buildReviewRequest({ ...input, reviewed: answer.id })).toThrow('the reviewed response has no tool calls')

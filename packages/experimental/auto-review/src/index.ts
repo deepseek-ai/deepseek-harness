@@ -70,6 +70,8 @@ export interface Config {
   maxOutputTokens: Volatile<number>
   /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is on. */
   safeCalls: Volatile<boolean>
+  /** Leave tool results out of each review request, which the review policy then does not describe. */
+  omitToolResults: Volatile<boolean>
   /** Rate risk by the worst outcome the call could plausibly cause, mistakes in how it was written included. */
   denyPotentialHarm: Volatile<boolean>
   /** Deny a call the user or the instructions forbid, whatever its risk; otherwise only one that is not harmless is denied. */
@@ -85,6 +87,7 @@ export const Config = z.object({
   model: z.union([routeSchema, z.const(null)]).volatile(),
   maxOutputTokens: z.natural().min(1).default(16384).volatile(),
   safeCalls: z.boolean().default(true).volatile(),
+  omitToolResults: z.boolean().default(false).volatile(),
   denyPotentialHarm: z.boolean().default(false).volatile(),
   denyForbidden: z.boolean().default(false).volatile(),
   denyUnrequested: z.boolean().default(false).volatile(),
@@ -235,7 +238,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (route === undefined) return onFailure(agent, message, calls, noRouteFailure(), signal)
     const sessionFacts = facts.stateOf(session)
     const history = session.deriveMessages()
-    const request = buildReviewRequest({ history, tools: session.toolHistory(), facts: sessionFacts, reviewed: message.id })
+    const request = buildReviewRequest({
+      history,
+      tools: session.toolHistory(),
+      facts: sessionFacts,
+      reviewed: message.id,
+      omitToolResults: config.omitToolResults.get(),
+    })
     const result = await review({ ctx, agent, route, rules, maxOutputTokens: config.maxOutputTokens.get(), signal }, request)
     if (result.kind === 'failed') return onFailure(agent, message, calls, result.failure, signal)
     record(session, { kind: 'reviewed', message: message.id, calls: result.calls, route: result.route, attempts: result.attempts })
