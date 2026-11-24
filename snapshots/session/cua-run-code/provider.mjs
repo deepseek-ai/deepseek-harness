@@ -1,5 +1,6 @@
 /** Real CUA registration with an isolated fixture at the native byte-stream boundary. */
-import { CuaConfig, installCua, registerCuaTargetNames } from '@deepseek-ai/dsh-cua'
+import { CuaConfig, installCua } from '@deepseek-ai/dsh-cua'
+import { registerCuaTargetNames } from '@deepseek-ai/dsh-cua/target-names'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
 import { createNativeFixture } from './native-channel.mjs'
 

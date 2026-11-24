@@ -168,6 +168,7 @@
       "@deepseek-ai/dsh-cua/native-schema": ["./packages/experimental/cua/src/native-schema.ts"],
       "@deepseek-ai/dsh-cua/native-build": ["./packages/experimental/cua/src/native-build.ts"],
       "@deepseek-ai/dsh-cua/guidance": ["./packages/experimental/cua/src/guidance.ts"],
+      "@deepseek-ai/dsh-cua/target-names": ["./packages/experimental/cua/src/target-names.ts"],
       "@deepseek-ai/dsh-cua/native-client": ["./packages/experimental/cua/src/native-client.ts"],
       "@deepseek-ai/dsh-cua/protocol": ["./packages/experimental/cua/src/protocol.ts"],
       "@deepseek-ai/dsh-cua": ["./packages/experimental/cua/src/index.ts"],

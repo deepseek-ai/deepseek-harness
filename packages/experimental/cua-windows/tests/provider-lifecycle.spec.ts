@@ -22,8 +22,9 @@ vi.mock('../src/native-build.ts', async original => ({
   prepareNativeExecutable: native.prepare, nativeHostArchitecture: native.architecture,
 }))
 vi.mock('@deepseek-ai/dsh-cua', async original => ({
-  ...await original<typeof import('@deepseek-ai/dsh-cua')>(), installCua: native.install, registerCuaTargetNames: native.register,
+  ...await original<typeof import('@deepseek-ai/dsh-cua')>(), installCua: native.install,
 }))
+vi.mock('@deepseek-ai/dsh-cua/target-names', () => ({ registerCuaTargetNames: native.register }))
 vi.mock('../src/native-runtime.ts', () => ({ WindowsNativeRuntime: class {
   constructor(...args: unknown[]) { native.construct(...args) }
   connect = native.connect

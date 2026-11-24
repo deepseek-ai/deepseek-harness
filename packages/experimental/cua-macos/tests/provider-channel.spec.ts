@@ -11,8 +11,8 @@ import { createSharedNativeChannel } from '../src/shared-native.ts'
 vi.mock('@deepseek-ai/dsh-cua', async importOriginal => ({
   ...await importOriginal<typeof import('@deepseek-ai/dsh-cua')>(),
   installCua: vi.fn(),
-  registerCuaTargetNames: vi.fn(async () => {}),
 }))
+vi.mock('@deepseek-ai/dsh-cua/target-names', () => ({ registerCuaTargetNames: vi.fn(async () => {}) }))
 vi.mock('../src/shared-native.ts', () => ({ createSharedNativeChannel: vi.fn() }))
 
 it.each([1001, 'off'] as const)('forwards activity setting %s to each channel and its guidance', async (lookback) => {
