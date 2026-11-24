@@ -37,8 +37,6 @@ export type CuaActionDetail =
   | { readonly type: 'keys'; readonly modifiers: readonly string[]; readonly key: string }
   /** Lines scrolled; a positive value reveals content above or to the left. */
   | { readonly type: 'scroll'; readonly x: number; readonly y: number }
-  /** Optional content an accessibility-tree read requested; at least one is true. */
-  | { readonly type: 'tree'; readonly menus: boolean; readonly details: boolean }
 
 /** Collapsed-row content derived from the call arguments alone. */
 export interface CuaActionModel {
@@ -58,7 +56,7 @@ const NONE: CuaActionDetail = { type: 'none' }
 const QUOTED_FIELDS: Readonly<Record<string, string>> = { typeText: 'text', paste: 'text', selectText: 'text' }
 
 /** The identifier that says what a method acted on. */
-const PLAIN_FIELDS: Readonly<Record<string, string>> = { getApp: 'selector', performAction: 'action', getActionSchema: 'action' }
+const PLAIN_FIELDS: Readonly<Record<string, string>> = { getApp: 'selector', performAction: 'action' }
 
 type Button = 'left' | 'right' | 'middle'
 
@@ -129,11 +127,6 @@ function actionDetail(method: string, params: Params): CuaActionDetail {
     const x = typeof params.deltaLinesX === 'number' ? params.deltaLinesX : 0
     const y = typeof params.deltaLinesY === 'number' ? params.deltaLinesY : 0
     return x === 0 && y === 0 ? NONE : { type: 'scroll', x, y }
-  }
-  if (method === 'getState') {
-    const menus = params.includeMenus === true
-    const details = params.details === true
-    return menus || details ? { type: 'tree', menus, details } : NONE
   }
   if (method === 'findApps') {
     // An empty query lists every app, which its label already says.

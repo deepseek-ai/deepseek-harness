@@ -112,9 +112,9 @@ it.each([
 })
 
 it.each([
-  [call('getState', { appHandle: 'a', windowId: '7', includeMenus: true }), 'Read window contentWith menus'],
-  [call('getState', { appHandle: 'a', details: true }), 'Read app contentWith details'],
-  [call('getState', { appHandle: 'a', windowId: '7', showDiff: true, includeMenus: true, details: true }), 'Read window changesWith menus and details'],
+  [call('getState', { appHandle: 'a', windowId: '7', includeMenus: true, details: true }), 'Read window content'],
+  [call('getState', { appHandle: 'a', showDiff: true }), 'Read app changes'],
+  [call('getActionSchema', { action: 'AXRaise' }), 'Check action parameters'],
   [call('findApps', { query: '' }), 'List all apps'],
   [call('selectText', { text: 'Total', selectionType: 'cursor_after' }), 'Place cursor after“Total”'],
 ])('writes %s as %j', (argsRaw, text) => {

@@ -10,13 +10,12 @@ export const NS = 'cuaActions'
  * completes, fails, or is stopped. `scroll.*` states a direction and a line
  * count, in the `one` form for a single line. `detail.quoted` wraps literal
  * text in the language's quotation marks, and `detail.pair` joins the
- * vertical and horizontal parts of a diagonal scroll. `tree.*` names the
- * optional content an accessibility-tree read requested.
+ * vertical and horizontal parts of a diagonal scroll.
  */
 export type CuaActionLocaleKey =
   | 'row.title' | 'row.preparing' | 'row.running' | 'row.failed' | 'row.failedWith' | 'row.stopped'
   | 'row.input' | 'row.output' | 'row.inspect' | 'row.imageSize'
-  | 'detail.quoted' | 'detail.pair' | `tree.${'menus' | 'details' | 'menusAndDetails'}`
+  | 'detail.quoted' | 'detail.pair'
   | `scroll.${'up' | 'down' | 'left' | 'right'}.${'one' | 'other'}`
   | `action.${CuaActionKind}`
 
@@ -36,9 +35,6 @@ export const en: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}, {second}',
-  'tree.menus': 'With menus',
-  'tree.details': 'With details',
-  'tree.menusAndDetails': 'With menus and details',
   'scroll.up.one': 'Up {count} line',
   'scroll.up.other': 'Up {count} lines',
   'scroll.down.one': 'Down {count} line',
@@ -109,9 +105,6 @@ export const zh: Dictionary = {
   'row.imageSize': '{width}x{height}px，{bytes} 字节',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}，{second}',
-  'tree.menus': '含菜单',
-  'tree.details': '含详细信息',
-  'tree.menusAndDetails': '含菜单和详细信息',
   'scroll.up.one': '向上 {count} 行',
   'scroll.up.other': '向上 {count} 行',
   'scroll.down.one': '向下 {count} 行',
@@ -182,9 +175,6 @@ export const ja: Dictionary = {
   'row.imageSize': '{width}x{height}px、{bytes} バイト',
   'detail.quoted': '「{text}」',
   'detail.pair': '{first}、{second}',
-  'tree.menus': 'メニューを含む',
-  'tree.details': '詳細を含む',
-  'tree.menusAndDetails': 'メニューと詳細を含む',
   'scroll.up.one': '上へ {count} 行',
   'scroll.up.other': '上へ {count} 行',
   'scroll.down.one': '下へ {count} 行',
@@ -255,9 +245,6 @@ export const es: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}, {second}',
-  'tree.menus': 'Con menús',
-  'tree.details': 'Con detalles',
-  'tree.menusAndDetails': 'Con menús y detalles',
   'scroll.up.one': '{count} línea hacia arriba',
   'scroll.up.other': '{count} líneas hacia arriba',
   'scroll.down.one': '{count} línea hacia abajo',
@@ -328,9 +315,6 @@ export const fr: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} octets',
   'detail.quoted': '« {text} »',
   'detail.pair': '{first}, {second}',
-  'tree.menus': 'Avec les menus',
-  'tree.details': 'Avec les détails',
-  'tree.menusAndDetails': 'Avec les menus et les détails',
   'scroll.up.one': '{count} ligne vers le haut',
   'scroll.up.other': '{count} lignes vers le haut',
   'scroll.down.one': '{count} ligne vers le bas',
@@ -401,9 +385,6 @@ export const de: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} Bytes',
   'detail.quoted': '„{text}“',
   'detail.pair': '{first}, {second}',
-  'tree.menus': 'Mit Menüs',
-  'tree.details': 'Mit Details',
-  'tree.menusAndDetails': 'Mit Menüs und Details',
   'scroll.up.one': '{count} Zeile nach oben',
   'scroll.up.other': '{count} Zeilen nach oben',
   'scroll.down.one': '{count} Zeile nach unten',
@@ -474,9 +455,6 @@ export const ru: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} байт',
   'detail.quoted': '«{text}»',
   'detail.pair': '{first}, {second}',
-  'tree.menus': 'С меню',
-  'tree.details': 'С подробностями',
-  'tree.menusAndDetails': 'С меню и подробностями',
   'scroll.up.one': 'Вверх, строк: {count}',
   'scroll.up.other': 'Вверх, строк: {count}',
   'scroll.down.one': 'Вниз, строк: {count}',
@@ -547,9 +525,6 @@ export const pt: Dictionary = {
   'row.imageSize': '{width}x{height}px, {bytes} bytes',
   'detail.quoted': '“{text}”',
   'detail.pair': '{first}, {second}',
-  'tree.menus': 'Com menus',
-  'tree.details': 'Com detalhes',
-  'tree.menusAndDetails': 'Com menus e detalhes',
   'scroll.up.one': '{count} linha para cima',
   'scroll.up.other': '{count} linhas para cima',
   'scroll.down.one': '{count} linha para baixo',

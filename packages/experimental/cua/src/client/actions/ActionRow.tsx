@@ -119,10 +119,6 @@ function detailText(detail: CuaActionDetail, platform: CuaKeyPlatform, t: CuaAct
       if (vertical === '' || horizontal === '') return vertical + horizontal
       return t('detail.pair', { first: vertical, second: horizontal })
     }
-    case 'tree': {
-      if (detail.menus && detail.details) return t('tree.menusAndDetails')
-      return t(detail.menus ? 'tree.menus' : 'tree.details')
-    }
     /* v8 ignore next -- The action model produces only the closed detail union. */
     default: return assertNever(detail)
   }
