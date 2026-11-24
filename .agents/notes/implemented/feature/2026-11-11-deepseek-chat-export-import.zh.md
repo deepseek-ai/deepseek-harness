@@ -22,15 +22,15 @@ DeepSeek 官网（chat.deepseek.com）的“导出全部会话”产物是一个
 包 [`@deepseek-ai/dsh-deepseek-chat-import`](../../../../packages/account/deepseek-chat-import/README.zh.md) 同时提供 Host 与 Client 两个编译面：
 
 - Host 面：一个 `TypertRemoteService`，在 `ctx.connection.fetch` 上注册精确上传路由 `POST /api/deepseek-chat-import/archive?workspaceId=…`，并提供 `@Remote limits()` 方法。路由把上传的 ZIP 缓存在内存中，把最近的会话逐个写成所选工作区中的持久化 DSH Session，并以流式方式报告进度。
-- Client 面：在通用设置中放一行“导入 DeepSeek 会话”。点击其操作后弹出对话框，包含文件区域（接收拖入的压缩包，或打开浏览器原生文件输入，`accept=.zip`）和工作区字段（渲染 ui-workspace 的 `workspace.picker` Factory）；浏览器上传文件，显示上传与导入进度以及结果。
+- Client 面：在通用设置的“数据管理”分组中放一行“导入 DeepSeek 会话”。点击其操作后弹出对话框，包含文件区域（接收拖入的压缩包，或打开浏览器原生文件输入，`accept=.zip`）和工作区字段（渲染 ui-workspace 的 `workspace.picker` Factory）；浏览器上传文件，显示上传与导入进度以及结果。
 
-该行是 order 为 92 的 `settings.general.item` 贡献，位于 Session Log 上传行（90）之后、更新通道行与版本行（95、100）之前。不在 ui-settings-general 里写死这一行，因为那样设置外壳要直接调用导入插件的 Remote 命名空间，把业务逻辑放进了外壳。工作区字段复用新建会话的工作区菜单，即 `workspace.picker` Factory：列出已有工作区，并提供“添加工作区…”，通过 `workspace.picker.directoryFlow` 洞运行已组合的目录选择器。
+该行是 order 为 92 的 `settings.general.group.data.item` 贡献，位于该分组的 Session Log 上传行（90）之后。不在 ui-settings-general 里写死这一行，因为那样设置外壳要直接调用导入插件的 Remote 命名空间，把业务逻辑放进了外壳。工作区字段复用新建会话的工作区菜单，即 `workspace.picker` Factory：列出已有工作区，并提供“添加工作区…”，通过 `workspace.picker.directoryFlow` 洞运行已组合的目录选择器。
 
 Web 组合挂载该能力：`dsh-web-app` 在每个 Web 和桌面端 profile 中插入 `deepseek-chat-import` 行，包本身不声明 bundle patch。包名列入 `RETIRED_BUNDLES`，因此曾把它选为可选 bundle 的 profile 在加载时去掉该选项；profile 用 `disabled: true` 覆盖项关闭这一行。
 
 ### 用户流程
 
-1. 用户打开“设置 → 通用设置”，点击“导入 DeepSeek 会话”一行的“导入”。只有 owner 看得到这一行。
+1. 用户打开“设置 → 通用设置”，在“数据管理”下点击“导入 DeepSeek 会话”一行的“导入”。只有 owner 看得到这一行。
 2. 对话框需要 DeepSeek 官网导出的 ZIP 文件（`deepseek_data-*.zip`，拖入文件区域或经它选择）以及接收会话的工作区。文件名不以 `.zip` 结尾、浏览器也未报告为 ZIP 压缩包的文件会被直接拒绝，不上传。工作区字段预选当前会话所在的工作区；“添加工作区…”通过目录选择器添加新目录。
 3. 导入时，浏览器先调用 `limits()`；大于 `maxUploadBytes` 的文件在上传前就被拒绝。服务页面随后显示上传百分比、Host 读取压缩包时的不确定进度，以及写入会话时的“正在导入 n/K”。Host 跑在页面之外执行上下文中的页面经 `__DSH_TRANSPORT__.fetch` 携带压缩包，该载体不报告字节进度，因此对话框从读取阶段开始。关闭对话框会中止请求。
 4. 成功后对话框以单数或复数形式显示导入了多少个会话、导入到哪个工作区、多少个会话超出上限、多少个会话无法导入。
@@ -186,7 +186,7 @@ Assistant 消息的 `source` 为 `{ kind: 'model', provider: 'deepseek-chat-expo
 
 ### Client
 
-- 插件的 client 面 `$mount` 自己的 `/remote` 贡献（与 `dsh-api-remote-access` 相同的自挂载方式，不进入 `dsh-api-remotes` 聚合），把 `ImportSessionsRow` 注册为 `settings.general.item` 条目。该行仅在 `useRemoteAccess('deepseekChatImport/limits')` 为真时渲染；对话框是该行的本地状态，通过 `Modal` portal 渲染，因此叠在设置面板之上，Escape 只关闭对话框。
+- 插件的 client 面 `$mount` 自己的 `/remote` 贡献（与 `dsh-api-remote-access` 相同的自挂载方式，不进入 `dsh-api-remotes` 聚合），把 `ImportSessionsRow` 注册为 `settings.general.group.data.item` 条目。该行仅在 `useRemoteAccess('deepseekChatImport/limits')` 为真时渲染；对话框是该行的本地状态，通过 `Modal` portal 渲染，因此叠在设置面板之上，Escape 只关闭对话框。
 - 对话框用同一个 88px 高的框承载空的文件区域和已选文件，因此选择文件不改变对话框高度。导入进行中，表单换成该文件、一行状态文字和进度条，只保留“取消”一个操作。
 - ui-sidebar 声明 HOC slot `sidebar.session.action`（`scope: 'root'`，owner `{ wide: boolean }`），包裹新建会话行的内容，占用方以 `children` 收到该内容，返回它（可再包裹）并附上自己的控件。随产品发布的组合不注册占用方。
 - 服务页面上的上传使用 `XMLHttpRequest`，因为 Fetch 不提供上传进度。Host 跑在页面之外执行上下文中的页面（静态 Cloudflare Pages 预览）提供 `__DSH_TRANSPORT__.fetch`：压缩包经该载体传输，没有字节进度，直接进入读取与导入阶段。URL 是相对 `document.baseURI` 解析的 `UPLOAD_ROUTE`，因此加路径前缀的代理仍然可用。非 200 应答、没有 outcome 行的应答、不是合法协议值的行或连接失败归为 `upload-failed` 结果；抛出的错误以未知失败文案显示。

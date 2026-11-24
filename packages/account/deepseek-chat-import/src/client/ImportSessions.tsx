@@ -1,4 +1,4 @@
-/** General settings row that imports a DeepSeek chat export uploaded from the browser into a chosen Workspace. */
+/** Data management row of General settings that imports a DeepSeek chat export uploaded from the browser into a chosen Workspace. */
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -42,9 +42,9 @@ export interface DeepseekChatImportInjected {
   ) => Promise<DeepseekChatImportOutcome>
 }
 
-/** Props composed by the `settings.general.item` slot. */
+/** Props composed by the `settings.general.group.data.item` slot. */
 export type ImportSessionsRowProps =
-  PropsRuntime<'settings.general.item'>
+  PropsRuntime<'settings.general.group.data.item'>
   & PropsRenderFactories
   & InjectFace<DeepseekChatImportInjected>
   & PropsLocale<'deepseekChatImport'>
@@ -52,7 +52,7 @@ export type ImportSessionsRowProps =
 type Translate = ImportSessionsRowProps['t']
 
 /**
- * Render the General settings row and, while open, its import dialog.
+ * Render the Data management row and, while open, its import dialog.
  * @param props - global hooks, the import callback, and the locale seat.
  * @returns the row, or nothing when the Peer may not import.
  */

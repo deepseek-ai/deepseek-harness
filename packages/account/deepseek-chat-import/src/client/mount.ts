@@ -15,8 +15,8 @@ import { uploadArchive } from './upload.ts'
 export const inject = ['remote', 'slots', 'locale', 'sessions']
 
 /**
- * Register the dictionaries and the `settings.general.item` row, placed after the Session-log upload row
- * (order 90) and before the update-channel and version rows (95, 100).
+ * Register the dictionaries and the `settings.general.group.data.item` row, which General settings shows in its Data management
+ * group; order 92 places it after the Session-log upload row (order 90).
  * @param ctx - Context injecting the mounted `deepseekChatImport` Remote namespace.
  */
 function registerUi(ctx: Context): void {
@@ -41,8 +41,8 @@ function registerUi(ctx: Context): void {
       }
     },
   }
-  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item',
+  ctx.slots.inject('settings.general.group.data.item', () => ctx.slots.register({
+    name: 'settings.general.group.data.item',
     id: 'deepseek-chat-import',
     order: 92,
     locale: NS,

@@ -46,6 +46,8 @@
     - heading "Data management" [level=3]
     - text: Upload session log when using the official model API Help improve DeepSeek models and products.
     - switch "Upload session log when using the official model API"
+    - text: Import DeepSeek chats Upload a ZIP export from the DeepSeek website to bring your chats into DSH and continue them.
+    - button "Import"
   - region "Version and updates":
     - heading "Version and updates" [level=3]
     - text: "Current version: {{version}}"

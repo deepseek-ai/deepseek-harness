@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Bring the chats exported from the DeepSeek website (chat.deepseek.com) into DSH and continue them. Settings → General has an "Import DeepSeek chats" row whose dialog uploads the `deepseek_data-*.zip` file to the Host, which stores the most recent conversations as Sessions in the Workspace you choose. Imported Sessions keep their original titles and times and show the original questions with their attached files, reasoning, web search cards, read links, and answers. The [Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.md) records the design and its trade-offs.
+Bring the chats exported from the DeepSeek website (chat.deepseek.com) into DSH and continue them. The Data management group of Settings → General has an "Import DeepSeek chats" row whose dialog uploads the `deepseek_data-*.zip` file to the Host, which stores the most recent conversations as Sessions in the Workspace you choose. Imported Sessions keep their original titles and times and show the original questions with their attached files, reasoning, web search cards, read links, and answers. The [Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.md) records the design and its trade-offs.
 
 ## Table of Contents
 
@@ -31,12 +31,12 @@ The [Web composition](../../bundle/web-app/README.md) mounts the plugin in every
   name: '@deepseek-ai/dsh-deepseek-chat-import'
 ```
 
-The Host half injects `typert`, `connection`, `sessionPersistence`, and `workspaceRegistry`, and reads `sessionProjectionCache` and `attachments` when they are mounted. The browser half injects `remote`, `slots`, `locale`, and `sessions`, and registers one `settings.general.item` row with order 92, which places it after the Session-log upload row and before the version rows. Only the owner imports: the upload route admits only owner Peers, `limits()` refuses every other principal, and the row renders only for a Peer that may call `deepseekChatImport/limits`.
+The Host half injects `typert`, `connection`, `sessionPersistence`, and `workspaceRegistry`, and reads `sessionProjectionCache` and `attachments` when they are mounted. The browser half injects `remote`, `slots`, `locale`, and `sessions`, and registers one `settings.general.group.data.item` row with order 92, which places it after the Session-log upload row in the [Data management group](../../client/ui-settings-general/README.md#the-general-section). Only the owner imports: the upload route admits only owner Peers, `limits()` refuses every other principal, and the row renders only for a Peer that may call `deepseekChatImport/limits`.
 
 ### Import a chat export
 
 1. On the DeepSeek website, export all chats and download the `deepseek_data-*.zip` file.
-2. Open Settings → General and click "Import" on the "Import DeepSeek chats" row.
+2. Open Settings → General and, under Data management, click "Import" on the "Import DeepSeek chats" row.
 3. Drop the ZIP file on the dashed area, or click the area to choose it; the area then shows the file name and size, and "Change" or another drop replaces the file. A file that is neither named `.zip` nor reported as a ZIP archive by the browser is rejected without an upload. Under "Import into", keep the preselected Workspace of the current Session, pick another one, or choose "Add workspace…" to add a directory. A note below states that the import runs once: later chats on the DeepSeek website are not synced.
 4. Click "Import". The dialog then shows the file, a status line, and a progress bar, with "Cancel" as its only action. On a served page the bar shows the upload percentage; a page that carries the archive over its own transport has no byte progress, so the bar starts with the Host reading the archive. Both then show "Importing n/K" while Sessions are written; closing the dialog cancels the request.
 5. The dialog reports how many Sessions it imported into which Workspace, how many older conversations exceeded the limit, and how many conversations it could not import. However the attempt ends, the Session list refreshes, so Sessions written before a failure or cancellation appear.
