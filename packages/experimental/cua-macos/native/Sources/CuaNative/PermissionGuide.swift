@@ -314,7 +314,7 @@ enum PermissionGuidePlacement {
     override func cancelOperation(_ sender: Any?) { onDismiss?() }
 }
 
-@MainActor private final class PermissionApplicationView: NSView, NSDraggingSource {
+@MainActor final class PermissionApplicationView: NSView, NSDraggingSource {
     private let application: PermissionGuideApplication
     private let reportFailure: () -> Void
     private let dragBegan: () -> Void
@@ -364,6 +364,8 @@ enum PermissionGuidePlacement {
     required init?(coder: NSCoder) { return nil }
     override var acceptsFirstResponder: Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
+    /// AppKit otherwise spends the first press on the non-key guide making it key, so dragging would need a second press.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateColors() }
