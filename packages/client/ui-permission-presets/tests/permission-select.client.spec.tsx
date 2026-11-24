@@ -34,6 +34,8 @@ function setup(options: {
   selection?: PermissionSelection | undefined
   catalog?: PermissionCatalog | null
   locked?: boolean
+  navigable?: boolean
+  openAutoSettings?: () => void
   select?: (preset: string) => Promise<boolean>
 } = {}) {
   const selection = createSnapshotStore<{ value: PermissionSelection | undefined }>({
@@ -42,18 +44,22 @@ function setup(options: {
   const catalog = createSnapshotStore<PermissionCatalogState>({
     value: options.catalog === undefined ? CATALOG : options.catalog,
   })
+  const autoSettingsAvailable = createSnapshotStore(options.navigable ?? false)
   const useProjection = (_key: string, selector?: (value: unknown) => unknown) =>
     bindSnapshotSelector(selection)(state => (selector ?? (value => value))(state.value))
+  const openAutoSettings = vi.fn(options.openAutoSettings ?? (() => {}))
   const select = vi.fn(options.select ?? (() => Promise.resolve(true)))
   const props = {
     locked: options.locked ?? false,
     useProjection,
     usePermissionCatalog: bindSnapshotSelector(catalog),
+    useAutoSettingsAvailable: bindSnapshotSelector(autoSettingsAvailable),
+    openAutoSettings,
     select,
     t,
   } as unknown as PermissionSelectProps
   const view = render(<PermissionSelect {...props} />)
-  return { catalog, props, select, selection, view }
+  return { autoSettingsAvailable, catalog, openAutoSettings, props, select, selection, view }
 }
 
 function trigger(): HTMLButtonElement {
@@ -141,7 +147,7 @@ describe('PermissionSelect', () => {
   })
 
   it('marks Auto experimental and uses the current-session risk copy', async () => {
-    const { select, selection } = setup()
+    const { autoSettingsAvailable, openAutoSettings, select, selection } = setup()
     fireEvent.click(trigger())
     const autoOption = screen.getByRole('menuitem', { name: '自动 EXP' })
     const autoGlyph = autoOption.querySelector('svg[aria-hidden="true"]')
@@ -151,9 +157,19 @@ describe('PermissionSelect', () => {
     fireEvent.click(autoOption)
 
     const dialog = screen.getByRole('dialog', { name: '确认启用自动模式（实验）？' })
-    expect(dialog.textContent).toContain('不使用沙箱')
-    expect(dialog.textContent).toContain('误放行或误拒绝')
-    fireEvent.click(screen.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }))
+    expect(dialog.textContent).toContain('自动审查并拦截危险操作')
+    expect(dialog.textContent).toContain('40%–80% 的 token 花销')
+    expect(dialog.textContent).toContain('在设置中更换自动审查模型')
+    expect(screen.queryByRole('button', { name: '前往设置' })).toBeNull()
+    act(() => { autoSettingsAvailable.set(true) })
+    fireEvent.click(screen.getByRole('button', { name: '前往设置' }))
+    expect(openAutoSettings).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(select).not.toHaveBeenCalled()
+
+    fireEvent.click(trigger())
+    fireEvent.click(screen.getByRole('menuitem', { name: '自动 EXP' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '我已了解并愿意继续' }))
     fireEvent.click(screen.getByRole('button', { name: '启用自动模式' }))
     expect(select).toHaveBeenCalledExactlyOnceWith('auto')
     act(() => { selection.set({ value: { currentValue: 'auto' } }) })
@@ -162,7 +178,7 @@ describe('PermissionSelect', () => {
     expect(trigger().getAttribute('aria-label')).toBe('访问模式，当前：自动')
     expect(trigger().textContent).toBe('自动')
     expect(trigger().querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2)
-    expect(trigger().getAttribute('title')).toBe('无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。仅含安全调用（如读取文件、编辑工作区内的文件）的回复跳过检查。')
+    expect(trigger().getAttribute('title')).toBe('无沙箱运行，操作执行前由模型自动判断是否危险。')
   })
 
   it('revokes open UI when locked or either source disappears', () => {

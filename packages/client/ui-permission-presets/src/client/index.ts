@@ -5,6 +5,7 @@
  * @see [The picker](../../README.md#the-picker)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { PermissionCatalog, PermissionSelection } from '@deepseek-ai/dsh-permission-presets/client'
@@ -33,7 +34,7 @@ import {
   accessEn, accessJa, accessEs, accessFr, accessDe, accessRu, accessPt, accessZh, en, ja, es, fr, de, ru, pt, PERMISSION_ACCESS_NS, zh,
 } from './locales.ts'
 import {
-  AUTO_REVIEW_PRESET, displayPermissionPreset, FULL_ACCESS_PRESET,
+  AUTO_REVIEW_PRESET, confirmationFor, displayPermissionPreset,
 } from './presentation.ts'
 import { PermissionPresetSettingsController } from './settings-store.ts'
 
@@ -50,6 +51,15 @@ export const inject = [
   'remote:permissionPresets', 'remote:settings',
   'configForms', 'settingsSchema',
 ]
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Optional navigation contributed by the Auto mode browser plugin while its settings page is reachable. */
+    autoPermissionSettings: {
+      open(): void
+    }
+  }
+}
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -68,30 +78,24 @@ function optionsOf(
   catalog: PermissionCatalog,
   currentValue: string,
   t: TranslateNS<typeof PERMISSION_ACCESS_NS>,
+  openAutoSettings?: () => void,
 ): SelectOption[] {
   return catalog.options
-    .map(option => ({
-      id: option.value,
-      label: option.value === AUTO_REVIEW_PRESET
-        ? t('auto.label')
-        : displayPermissionPreset(option.value, option.name, t),
-      ...(option.value === AUTO_REVIEW_PRESET ? { badge: t('auto.badge') } : {}),
-      ...(option.value === AUTO_REVIEW_PRESET
-        ? { detail: t('auto.description') }
-        : option.description !== undefined ? { detail: option.description } : {}),
-      ...(option.value === currentValue ? { active: true } : {}),
-      ...(option.value === FULL_ACCESS_PRESET || option.value === AUTO_REVIEW_PRESET
-        ? {
-          confirmation: {
-            title: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.title' : 'confirm.title'),
-            description: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.description' : 'confirm.description'),
-            acknowledgeLabel: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.acknowledge' : 'confirm.acknowledge'),
-            cancelLabel: t('confirm.cancel'),
-            confirmLabel: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.enable' : 'confirm.enable'),
-          },
-        }
-        : {}),
-    }))
+    .map((option) => {
+      const confirmation = confirmationFor(option.value, key => t(key), openAutoSettings)
+      return {
+        id: option.value,
+        label: option.value === AUTO_REVIEW_PRESET
+          ? t('auto.label')
+          : displayPermissionPreset(option.value, option.name, t),
+        ...(option.value === AUTO_REVIEW_PRESET ? { badge: t('auto.badge') } : {}),
+        ...(option.value === AUTO_REVIEW_PRESET
+          ? { detail: t('auto.description') }
+          : option.description !== undefined ? { detail: option.description } : {}),
+        ...(option.value === currentValue ? { active: true } : {}),
+        ...(confirmation === undefined ? {} : { confirmation }),
+      }
+    })
 }
 
 /**
@@ -117,6 +121,14 @@ export function apply(ctx: ClientContext): void {
     'ui-permission: current-session dictionaries',
   )
   const t = ctx.locale.bind(PERMISSION_ACCESS_NS)
+  const autoSettingsAvailable = createSnapshotStore(false)
+  ctx.inject(['autoPermissionSettings'], (scope: ClientContext) => {
+    scope.effect(() => {
+      autoSettingsAvailable.set(true)
+      return () => { autoSettingsAvailable.set(false) }
+    }, 'ui-permission: auto settings navigation presence')
+  })
+  const openAutoSettings = (): void => { ctx.get('autoPermissionSettings')?.open() }
   const sessionFor = (session: ClientSessionContext): SessionFace | undefined =>
     sessions.binding(session.sessionId)?.session
   const submit = async (sessionId: SessionId, preset: string): Promise<boolean> => {
@@ -167,7 +179,8 @@ export function apply(ctx: ClientContext): void {
     name: 'conversation.input.permission',
     locale: PERMISSION_ACCESS_NS,
     inject: (sessionId: SessionId): PermissionSelectInjected => ({
-      hooks: { permissionCatalog: catalog.store },
+      hooks: { permissionCatalog: catalog.store, autoSettingsAvailable },
+      openAutoSettings,
       select: preset => submit(sessionId, preset),
     }),
   }, PermissionSelect))
@@ -183,7 +196,8 @@ export function apply(ctx: ClientContext): void {
       options: async (session) => {
         const selection = selectionOf(sessionFor(session))
         if (selection === undefined) throw new Error('permission presets are not available on this host')
-        return optionsOf(await catalog.load(), selection.currentValue, t)
+        const navigate = autoSettingsAvailable.getSnapshot() ? openAutoSettings : undefined
+        return optionsOf(await catalog.load(), selection.currentValue, t, navigate)
       },
       onSelect: (option, session) => submit(session.sessionId, option.id).then(() => undefined),
     },

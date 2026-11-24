@@ -1,4 +1,5 @@
-import { en } from './locales.ts'
+import type { SelectConfirmation } from '@deepseek-ai/dsh-client-ui-commands/client'
+import { en, type PermissionAccessKey } from './locales.ts'
 
 /** Machine value of the preset that requires an explicit GUI risk gate. */
 export const FULL_ACCESS_PRESET = 'danger-full-access'
@@ -51,4 +52,30 @@ export function displayPermissionPreset(
     return t?.(key) ?? DEFAULT_PRESET_LABELS[key]
   }
   return displayPresetName(name)
+}
+
+/**
+ * Build the shared risk confirmation descriptor for Full access or Auto.
+ * @param preset - selected preset value.
+ * @param t - current-session access translator.
+ * @param openAutoSettings - optional callback to open Auto mode settings.
+ * @returns confirmation copy and optional settings action, or undefined when ungated.
+ */
+export function confirmationFor(
+  preset: string,
+  t: (key: PermissionAccessKey) => string,
+  openAutoSettings?: () => void,
+): SelectConfirmation | undefined {
+  if (preset !== FULL_ACCESS_PRESET && preset !== AUTO_REVIEW_PRESET) return undefined
+  const isAuto = preset === AUTO_REVIEW_PRESET
+  return {
+    title: t(isAuto ? 'auto.confirm.title' : 'confirm.title'),
+    description: t(isAuto ? 'auto.confirm.description' : 'confirm.description'),
+    acknowledgeLabel: t(isAuto ? 'auto.confirm.acknowledge' : 'confirm.acknowledge'),
+    cancelLabel: t('confirm.cancel'),
+    confirmLabel: t(isAuto ? 'auto.confirm.enable' : 'confirm.enable'),
+    ...(isAuto && openAutoSettings !== undefined
+      ? { secondaryAction: { label: t('auto.confirm.settings'), onSelect: openAutoSettings } }
+      : {}),
+  }
 }

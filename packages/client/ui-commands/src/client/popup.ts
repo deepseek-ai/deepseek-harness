@@ -260,6 +260,15 @@ export class PopupSelectController<TCtx = unknown> {
     this.state.set({ ...s, confirming: null, acknowledged: false })
   }
 
+  /** Dismiss the popup without consuming the draft and run the pending confirmation's secondary action. */
+  runConfirmationAction(): void {
+    const s = this.state.getSnapshot()
+    const action = s.confirming?.confirmation?.secondaryAction
+    if (!s.open || s.submitting || action === undefined) return
+    this.dismiss()
+    action.onSelect()
+  }
+
   /** Settle the gated option only after the checkbox is acknowledged. */
   async confirm(): Promise<void> {
     const binding = this.binding

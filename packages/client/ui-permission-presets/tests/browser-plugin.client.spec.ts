@@ -183,6 +183,15 @@ describe('ui-permission browser plugin', () => {
     b.values.set(sid('s1'), { currentValue: 'workspace-write' })
     const selectInjected = injectSelect(sid('s1'))
     expect(selectInjected?.hooks.permissionCatalog.getSnapshot().value).toEqual(CATALOG)
+    expect(selectInjected?.hooks.autoSettingsAvailable.getSnapshot()).toBe(false)
+    selectInjected.openAutoSettings()
+    const open = vi.fn()
+    const navFiber = b.ctx.plugin({ apply: (child: Context) => { child.provide('autoPermissionSettings', { open }) } })
+    await vi.waitFor(() => { expect(selectInjected.hooks.autoSettingsAvailable.getSnapshot()).toBe(true) })
+    selectInjected.openAutoSettings()
+    expect(open).toHaveBeenCalledOnce()
+    await navFiber.dispose()
+    expect(selectInjected.hooks.autoSettingsAvailable.getSnapshot()).toBe(false)
     await expect(selectInjected.select('auto')).resolves.toBe(true)
     expect(b.commands).toEqual(['/permission auto'])
     expect(b.catalogCalls()).toBe(1)
@@ -203,7 +212,7 @@ describe('ui-permission browser plugin', () => {
     expect(again.find(option => option.id === 'workspace-write')?.active).toBe(true)
     expect(again.find(option => option.id === 'read-only')?.detail).toBe('Reads only.')
     expect(again.find(option => option.id === 'auto')?.detail)
-      .toBe('Run without a sandbox after an experimental model check of each response’s tool calls against your requests. Responses with only safe calls, such as reading files or editing files inside the workspace, skip the check.')
+      .toBe('Automatically judge whether the agent’s actions are dangerous before they run, without a sandbox.')
     // English built-ins use product labels; other kebab-case names title-case.
     expect(again.map(option => option.label)).toEqual(['Read Only', 'Workspace Write', 'Full access', 'Auto'])
     expect(again.find(option => option.id === 'danger-full-access')?.confirmation).toEqual({
@@ -218,11 +227,21 @@ describe('ui-permission browser plugin', () => {
       confirmation: {
         title: 'Enable Auto (experimental)?',
         description: accessEn['auto.confirm.description'],
-        acknowledgeLabel: 'I understand these risks and want to continue',
+        acknowledgeLabel: 'I understand and want to continue',
         cancelLabel: 'Cancel',
         confirmLabel: 'Enable Auto',
       },
     })
+    expect(again.find(option => option.id === 'auto')?.confirmation?.secondaryAction).toBeUndefined()
+    const open = vi.fn()
+    const navFiber = b.ctx.plugin({ apply: (child: Context) => { child.provide('autoPermissionSettings', { open }) } })
+    await navFiber.await()
+    const withNav = await b.popup().options(proj, new AbortController().signal)
+    const action = withNav.find(option => option.id === 'auto')?.confirmation?.secondaryAction
+    expect(action?.label).toBe('Open settings')
+    action?.onSelect()
+    expect(open).toHaveBeenCalledOnce()
+    await navFiber.dispose()
     b.locale.setLocale('zh')
     const localized = await b.popup().options(proj, new AbortController().signal)
     expect(localized.map(option => option.label)).toEqual(['仅可查看', '工作区内修改', '完全权限', '自动'])
@@ -309,7 +328,7 @@ describe('ui-permission browser plugin', () => {
     b.values.set(sid('s1'), { currentValue: 'workspace-write' })
     const options = await b.popup().options(proj, new AbortController().signal)
     expect(options.find(option => option.id === 'auto')?.detail)
-      .toBe('无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。仅含安全调用（如读取文件、编辑工作区内的文件）的回复跳过检查。')
+      .toBe('无沙箱运行，操作执行前由模型自动判断是否危险。')
   })
 
   it('a pick submits the /permission line; rejection and unmatched throw', async () => {

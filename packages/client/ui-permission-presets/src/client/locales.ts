@@ -52,11 +52,12 @@ export const accessZh = {
   'confirm.enable': '启用完全权限',
   'auto.label': '自动',
   'auto.badge': 'EXP',
-  'auto.description': '无沙箱运行；每次回复的工具调用运行前，先由模型对照你的要求进行实验性检查。仅含安全调用（如读取文件、编辑工作区内的文件）的回复跳过检查。',
+  'auto.description': '无沙箱运行，操作执行前由模型自动判断是否危险。',
   'auto.confirm.title': '确认启用自动模式（实验）？',
-  'auto.confirm.description': '自动模式不使用沙箱。每次回复中的工具调用运行前，审查模型会对照你的要求检查它们。仅含安全调用（如读取文件、编辑工作区内的文件）的回复不经检查直接运行。只要拒绝其中任一调用，这些调用都不会运行；检查无法进行时会询问你。此功能仍属实验性，可能误放行或误拒绝，并会消耗额外 token。',
-  'auto.confirm.acknowledge': '我已了解这些风险，并愿意继续',
+  'auto.confirm.description': '自动模式下，由另一个模型自动审查并拦截危险操作。这会降低风险，但无法拦下所有问题。使用与对话相同的模型会增加 40%–80% 的 token 花销，你可以在设置中更换自动审查模型。',
+  'auto.confirm.acknowledge': '我已了解并愿意继续',
   'auto.confirm.enable': '启用自动模式',
+  'auto.confirm.settings': '前往设置',
 } satisfies Record<string, string>
 
 /** Current-session popup-gate key union. */
@@ -76,11 +77,12 @@ export const accessEn = {
   'confirm.enable': 'Enable Full access',
   'auto.label': 'Auto',
   'auto.badge': 'EXP',
-  'auto.description': 'Run without a sandbox after an experimental model check of each response’s tool calls against your requests. Responses with only safe calls, such as reading files or editing files inside the workspace, skip the check.',
+  'auto.description': 'Automatically judge whether the agent’s actions are dangerous before they run, without a sandbox.',
   'auto.confirm.title': 'Enable Auto (experimental)?',
-  'auto.confirm.description': 'Auto mode runs without a sandbox. Before the tool calls of each response run, a review model checks them against what you asked for. Responses with only safe calls, such as reading files or editing files inside the workspace, run without the check. If it rejects any call, none of them runs; if the check can’t run, you’re asked. This feature is experimental, can wrongly allow or reject actions, and uses additional tokens.',
-  'auto.confirm.acknowledge': 'I understand these risks and want to continue',
+  'auto.confirm.description': 'In Auto mode, another model automatically reviews and blocks dangerous actions. This reduces risk, though it can’t catch everything. Using the same model as the conversation adds 40–80% in token costs, and you can change the review model in settings.',
+  'auto.confirm.acknowledge': 'I understand and want to continue',
   'auto.confirm.enable': 'Enable Auto',
+  'auto.confirm.settings': 'Open settings',
 } satisfies Record<PermissionAccessKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -193,11 +195,12 @@ export const accessJa = {
   'confirm.enable': 'フルアクセスを有効にする',
   'auto.label': '自動',
   'auto.badge': 'EXP',
-  'auto.description': 'サンドボックスなしで実行します。各応答のツール呼び出しは、実行前にモデルがあなたの依頼内容と照らし合わせて実験的に確認します。安全な呼び出し（ファイルの読み取りやワークスペース内のファイル編集など）だけの応答は確認を省略します。',
+  'auto.description': 'サンドボックスなしで実行し、操作の実行前にモデルが危険かどうかを自動判定します。',
   'auto.confirm.title': '自動モード（実験的）を有効にしますか？',
-  'auto.confirm.description': '自動モードはサンドボックスなしで実行されます。各応答のツール呼び出しを実行する前に、レビューモデルがあなたの依頼内容と照らし合わせて確認します。安全な呼び出し（ファイルの読み取りやワークスペース内のファイル編集など）だけの応答は、確認なしで実行されます。1 件でも拒否されるとその応答の呼び出しはどれも実行されず、確認を実行できない場合はあなたに確認します。この機能は実験的であり、操作を誤って許可・拒否する可能性があり、追加のトークンを消費します。',
-  'auto.confirm.acknowledge': 'これらのリスクを理解し、続行します',
+  'auto.confirm.description': '自動モードでは、別のモデルが危険な操作を自動的にレビューしてブロックします。これによりリスクは下がりますが、すべての問題を防げるわけではありません。会話と同じモデルを使うとトークン費用が 40〜80% 増えますが、自動レビューに使うモデルは設定で変更できます。',
+  'auto.confirm.acknowledge': '理解したうえで続行します',
   'auto.confirm.enable': '自動モードを有効にする',
+  'auto.confirm.settings': '設定を開く',
 } satisfies Record<keyof typeof accessEn, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -214,11 +217,12 @@ export const accessEs = {
   'confirm.enable': 'Habilitar acceso completo',
   'auto.label': 'Automático',
   'auto.badge': 'EXP',
-  'auto.description': 'Se ejecuta sin zona de pruebas; un modelo comprueba de forma experimental las llamadas a herramientas de cada respuesta frente a lo que pediste. Las respuestas con solo llamadas seguras, como leer archivos o editar archivos del espacio de trabajo, omiten la comprobación.',
+  'auto.description': 'Ejecuta sin zona de pruebas y evalúa automáticamente con un modelo si las acciones del agente son peligrosas antes de ejecutarlas.',
   'auto.confirm.title': '¿Habilitar el modo automático (experimental)?',
-  'auto.confirm.description': 'El modo automático se ejecuta sin zona de pruebas. Antes de ejecutar las llamadas a herramientas de cada respuesta, un modelo de revisión las comprueba frente a lo que pediste. Las respuestas con solo llamadas seguras, como leer archivos o editar archivos del espacio de trabajo, se ejecutan sin comprobación. Si rechaza alguna llamada, no se ejecuta ninguna; si la comprobación no puede realizarse, se te pregunta. Esta función es experimental, puede permitir o rechazar acciones por error y usa tokens adicionales.',
-  'auto.confirm.acknowledge': 'Entiendo estos riesgos y quiero continuar',
+  'auto.confirm.description': 'En el modo automático, otro modelo revisa y bloquea automáticamente las acciones peligrosas. Esto reduce el riesgo, aunque no puede detectarlo todo. Usar el mismo modelo que la conversación añade entre un 40 % y un 80 % al coste de tokens, y puedes cambiar el modelo de revisión en los ajustes.',
+  'auto.confirm.acknowledge': 'Lo entiendo y quiero continuar',
   'auto.confirm.enable': 'Habilitar el modo automático',
+  'auto.confirm.settings': 'Abrir ajustes',
 } satisfies typeof accessEn
 
 /** French dictionary, checked against the English keys. */
@@ -235,11 +239,12 @@ export const accessFr = {
   'confirm.enable': "Activer l'accès complet",
   'auto.label': 'Automatique',
   'auto.badge': 'EXP',
-  'auto.description': 'S’exécute sans bac à sable ; un modèle vérifie à titre expérimental les appels d’outils de chaque réponse au regard de vos demandes. Les réponses ne contenant que des appels sûrs, comme lire des fichiers ou modifier des fichiers de l’espace de travail, ne sont pas vérifiées.',
+  'auto.description': 'S’exécute sans bac à sable et évalue automatiquement avec un modèle si les actions de l’agent sont dangereuses avant leur exécution.',
   'auto.confirm.title': 'Activer le mode automatique (expérimental) ?',
-  'auto.confirm.description': 'Le mode automatique s’exécute sans bac à sable. Avant l’exécution des appels d’outils de chaque réponse, un modèle d’examen les vérifie au regard de ce que vous avez demandé. Les réponses ne contenant que des appels sûrs, comme lire des fichiers ou modifier des fichiers de l’espace de travail, s’exécutent sans vérification. S’il rejette un appel, aucun ne s’exécute ; si la vérification ne peut pas avoir lieu, vous êtes consulté. Cette fonctionnalité est expérimentale, peut autoriser ou rejeter des actions à tort et utilise des jetons supplémentaires.',
-  'auto.confirm.acknowledge': 'Je comprends ces risques et je veux continuer',
+  'auto.confirm.description': 'En mode automatique, un autre modèle examine et bloque automatiquement les actions dangereuses. Cela réduit les risques, sans pouvoir tout intercepter. Utiliser le même modèle que la conversation augmente le coût en jetons de 40 à 80 %, et vous pouvez changer le modèle d’examen dans les réglages.',
+  'auto.confirm.acknowledge': 'Je comprends et je veux continuer',
   'auto.confirm.enable': 'Activer le mode automatique',
+  'auto.confirm.settings': 'Ouvrir les réglages',
 } satisfies typeof accessEn
 
 /** German dictionary, checked against the English keys. */
@@ -256,11 +261,12 @@ export const accessDe = {
   'confirm.enable': 'Aktivieren Sie Vollzugriff',
   'auto.label': 'Automatisch',
   'auto.badge': 'EXP',
-  'auto.description': 'Läuft ohne Sandbox; ein Modell prüft die Tool-Aufrufe jeder Antwort experimentell anhand Ihrer Anforderungen. Antworten mit ausschließlich sicheren Aufrufen, etwa Dateien lesen oder Dateien im Arbeitsbereich bearbeiten, werden nicht geprüft.',
+  'auto.description': 'Läuft ohne Sandbox und beurteilt vor der Ausführung mithilfe eines Modells automatisch, ob Aktionen des Agenten gefährlich sind.',
   'auto.confirm.title': 'Automatikmodus aktivieren (experimentell)?',
-  'auto.confirm.description': 'Der Automatikmodus läuft ohne Sandbox. Bevor die Tool-Aufrufe einer Antwort laufen, prüft ein Prüfmodell sie anhand Ihrer Anforderungen. Antworten mit ausschließlich sicheren Aufrufen, etwa Dateien lesen oder Dateien im Arbeitsbereich bearbeiten, laufen ohne Prüfung. Lehnt es einen Aufruf ab, läuft keiner davon; kann die Prüfung nicht laufen, werden Sie gefragt. Diese Funktion ist experimentell, kann Aktionen fälschlich zulassen oder ablehnen und verbraucht zusätzliche Token.',
-  'auto.confirm.acknowledge': 'Ich verstehe diese Risiken und möchte weitermachen',
+  'auto.confirm.description': 'Im Automatikmodus prüft und blockiert ein weiteres Modell gefährliche Aktionen automatisch. Das senkt das Risiko, kann aber nicht jedes Problem abfangen. Die Nutzung desselben Modells wie im Gespräch erhöht die Token-Kosten um 40–80 %; das Prüfmodell lässt sich in den Einstellungen ändern.',
+  'auto.confirm.acknowledge': 'Ich habe verstanden und möchte fortfahren',
   'auto.confirm.enable': 'Automatikmodus aktivieren',
+  'auto.confirm.settings': 'Einstellungen öffnen',
 } satisfies typeof accessEn
 
 /** Russian dictionary, checked against the English keys. */
@@ -277,11 +283,12 @@ export const accessRu = {
   'confirm.enable': 'Включить полный доступ',
   'auto.label': 'Авто',
   'auto.badge': 'EXP',
-  'auto.description': 'Работает без песочницы; модель в экспериментальном режиме сверяет вызовы инструментов каждого ответа с вашими запросами. Ответы только с безопасными вызовами, например чтением файлов или изменением файлов в рабочей области, не проверяются.',
+  'auto.description': 'Работает без песочницы и перед выполнением с помощью модели автоматически определяет, опасны ли действия агента.',
   'auto.confirm.title': 'Включить автоматический режим (экспериментально)?',
-  'auto.confirm.description': 'Автоматический режим работает без песочницы. Перед выполнением вызовов инструментов каждого ответа модель проверки сверяет их с вашими запросами. Ответы только с безопасными вызовами, например чтением файлов или изменением файлов в рабочей области, выполняются без проверки. Если она отклоняет хотя бы один вызов, не выполняется ни один; если проверку выполнить не удаётся, вас спросят. Эта функция экспериментальная, может ошибочно разрешать или отклонять действия и расходует дополнительные токены.',
-  'auto.confirm.acknowledge': 'Я понимаю эти риски и хочу продолжить',
+  'auto.confirm.description': 'В автоматическом режиме другая модель автоматически проверяет и блокирует опасные действия. Это снижает риски, но не позволяет перехватить все проблемы. Использование той же модели, что и в диалоге, увеличивает расход токенов на 40–80 %; модель проверки можно сменить в настройках.',
+  'auto.confirm.acknowledge': 'Я понимаю и хочу продолжить',
   'auto.confirm.enable': 'Включить автоматический режим',
+  'auto.confirm.settings': 'Открыть настройки',
 } satisfies typeof accessEn
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -298,9 +305,10 @@ export const accessPt = {
   'confirm.enable': 'Ativar acesso total',
   'auto.label': 'Automático',
   'auto.badge': 'EXP',
-  'auto.description': 'Executa sem sandbox; um modelo verifica de forma experimental as chamadas de ferramentas de cada resposta em relação ao que você pediu. Respostas apenas com chamadas seguras, como ler arquivos ou editar arquivos do espaço de trabalho, dispensam a verificação.',
+  'auto.description': 'Executa sem sandbox e avalia automaticamente com um modelo se as ações do agente são perigosas antes da execução.',
   'auto.confirm.title': 'Ativar o modo automático (experimental)?',
-  'auto.confirm.description': 'O modo automático é executado sem sandbox. Antes de executar as chamadas de ferramentas de cada resposta, um modelo de revisão as verifica em relação ao que você pediu. Respostas apenas com chamadas seguras, como ler arquivos ou editar arquivos do espaço de trabalho, são executadas sem verificação. Se rejeitar alguma chamada, nenhuma é executada; se a verificação não puder ser feita, você é consultado. Este recurso é experimental, pode permitir ou rejeitar ações por engano e usa tokens adicionais.',
-  'auto.confirm.acknowledge': 'Entendo esses riscos e quero continuar',
+  'auto.confirm.description': 'No modo automático, outro modelo revisa e bloqueia automaticamente ações perigosas. Isso reduz os riscos, embora não consiga barrar todos os problemas. Usar o mesmo modelo da conversa aumenta o gasto de tokens em 40%–80%, e você pode alterar o modelo de revisão nas configurações.',
+  'auto.confirm.acknowledge': 'Entendi e quero continuar',
   'auto.confirm.enable': 'Ativar o modo automático',
+  'auto.confirm.settings': 'Abrir configurações',
 } satisfies typeof accessEn

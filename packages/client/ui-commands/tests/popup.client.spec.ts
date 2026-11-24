@@ -295,6 +295,29 @@ describe('select', () => {
     expect(deps.consume).not.toHaveBeenCalled()
   })
 
+  it('runs a confirmation secondary action after dismissing without settling or consuming', async () => {
+    const onSelect = vi.fn()
+    const onSecondary = vi.fn()
+    const deps = makeDeps()
+    const withAction: SelectOption = {
+      ...GATED,
+      confirmation: { ...GATED.confirmation!, secondaryAction: { label: 'Open settings', onSelect: onSecondary } },
+    }
+    const { popup } = await readyPopup({ options: () => Promise.resolve([withAction, GATED]), onSelect }, deps)
+    // No-op before a confirmation with a secondary action is open.
+    popup.runConfirmationAction()
+    await popup.select(1)
+    popup.runConfirmationAction()
+    expect(onSecondary).not.toHaveBeenCalled()
+    popup.cancelConfirmation()
+    await popup.select(0)
+    popup.runConfirmationAction()
+    expect(popup.state.getSnapshot().open).toBe(false)
+    expect(onSecondary).toHaveBeenCalledOnce()
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(deps.consume).not.toHaveBeenCalled()
+  })
+
   it('runs onSelect with the filtered option and the open-time context, consumes, closes, refocuses', async () => {
     const seen: Array<{ option: SelectOption; context: Ctx }> = []
     const deps = makeDeps()

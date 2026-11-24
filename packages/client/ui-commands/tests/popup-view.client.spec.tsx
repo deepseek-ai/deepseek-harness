@@ -329,6 +329,22 @@ describe('PopupSelectView', () => {
     expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false)
   })
 
+  it('clicking a gated option secondary action dismisses the popup and invokes the action', async () => {
+    const onSecondary = vi.fn()
+    const onSelect = vi.fn()
+    const option: SelectOption = {
+      ...GATED,
+      confirmation: { ...GATED.confirmation!, secondaryAction: { label: 'Open settings', onSelect: onSecondary } },
+    }
+    const { popup, consume } = await mountOpen({ options: () => Promise.resolve([option]), onSelect })
+    await act(async () => { fireEvent.click(screen.getByRole('option', { name: 'Full access' })) })
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
+    expect(onSecondary).toHaveBeenCalledOnce()
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(consume).not.toHaveBeenCalled()
+    expect(popup.state.getSnapshot().open).toBe(false)
+  })
+
   it('submitting shows pending, locks the search input, and further Enter/click no-op', async () => {
     let release!: () => void
     const onSelect = vi.fn(() => new Promise<void>((resolve) => { release = resolve }))

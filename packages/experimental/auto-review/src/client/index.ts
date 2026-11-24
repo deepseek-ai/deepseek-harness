@@ -14,6 +14,15 @@ import { ReviewBadge } from './ReviewBadge.tsx'
 import { ReviewSettings, type AutoReviewSettings, type ReviewSettingsInjected } from './ReviewSettings.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type AutoReviewLocaleKey } from './locales.ts'
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Opens Auto permission mode settings on the Plugins page while navigation is available. */
+    autoPermissionSettings: {
+      open(): void
+    }
+  }
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
     /** Auto mode marks and settings. */
@@ -69,4 +78,10 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.configForms.whileServed([ROW_ID], () => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config', key: PACKAGE, locale: NS, inject: () => settings,
   }, ReviewSettings))), 'auto-review: settings section')
+  ctx.inject(['pluginNavigation'], (scope: Context) => {
+    const dispose = scope.reflect.provide('autoPermissionSettings', {
+      open: () => { scope.pluginNavigation.openBundle(PACKAGE) },
+    })
+    scope.effect(() => () => { void dispose() }, 'auto-review: settings navigation')
+  })
 }

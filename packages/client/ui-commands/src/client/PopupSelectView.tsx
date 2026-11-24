@@ -198,6 +198,9 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
           cancelLabel={confirmation.cancelLabel}
           closeLabel={t('close')}
           confirmLabel={confirmation.confirmLabel}
+          secondaryAction={confirmation.secondaryAction === undefined
+            ? undefined
+            : { label: confirmation.secondaryAction.label, onAction: () => { popup.runConfirmationAction() } }}
           acknowledged={state.acknowledged}
           onAcknowledgedChange={acknowledgeRisk}
           onCancel={cancelRisk}

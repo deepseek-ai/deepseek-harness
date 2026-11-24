@@ -1,5 +1,5 @@
 - listitem:
   - button "Ver Modo de permisos automático": Modo de permisos automático
-  - text: "Experimental Añade el modo de acceso automático: antes de ejecutar las llamadas a herramientas de cada respuesta, un modelo las comprueba frente a lo que pediste. Las respuestas con solo llamadas seguras, como leer archivos o editar archivos del espacio de trabajo, omiten la comprobación. Las llamadas permitidas se ejecutan de inmediato; si se rechaza alguna, no se ejecuta ninguna."
+  - text: Experimental Añade el modo automático, que usa un modelo para evaluar automáticamente si las acciones del agente son peligrosas antes de ejecutarlas.
   - status
   - switch "Habilitar Modo de permisos automático"

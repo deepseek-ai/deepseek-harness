@@ -2,7 +2,7 @@
 import { createRef, useLayoutEffect, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { Button, ConnectionIndicator, Input, Menu, MenuItemButton, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, ConnectionIndicator, Input, Menu, MenuItemButton, Modal, Pill, RiskConfirmation } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { POINTER_GRACE_MS } from '../src/client/pointer-grace.ts'
 import { focusWithoutRing } from '../src/client/focus.ts'
 import buttonCss from '../src/client/Button.module.css'
@@ -977,6 +977,36 @@ describe('Modal', () => {
     expect((screen.getByRole('dialog').previousElementSibling as HTMLElement).style.backdropFilter).toBe('none')
     expect(screen.getByText('Custom body')).toBeDefined()
     expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('renders an optional secondary action in RiskConfirmation without requiring acknowledgement', () => {
+    const onAction = vi.fn()
+    const onCancel = vi.fn()
+    const onConfirm = vi.fn()
+    const onAcknowledgedChange = vi.fn()
+    render(
+      <RiskConfirmation
+        open
+        title="Enable Auto?"
+        description="Review model check."
+        acknowledgeLabel="I understand"
+        cancelLabel="Cancel"
+        closeLabel="Close"
+        confirmLabel="Enable Auto"
+        secondaryAction={{ label: 'Open settings', onAction }}
+        acknowledged={false}
+        onAcknowledgedChange={onAcknowledgedChange}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      />,
+    )
+    const settings = screen.getByRole('button', { name: 'Open settings' }) as HTMLButtonElement
+    const confirm = screen.getByRole('button', { name: 'Enable Auto' }) as HTMLButtonElement
+    expect(settings.disabled).toBe(false)
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(settings)
+    expect(onAction).toHaveBeenCalledOnce()
+    expect(onConfirm).not.toHaveBeenCalled()
   })
 })
 

@@ -3,6 +3,14 @@ import type { ComponentType } from 'react'
 import type { ClientSessionContext } from '@deepseek-ai/dsh-client-input-trigger/client'
 import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
+/** Auxiliary action offered inside a {@link SelectConfirmation} dialog. */
+export interface SelectConfirmationAction {
+  /** Localized button label. */
+  readonly label: string
+  /** Invoked after the popup dismisses without settling or consuming the draft. */
+  readonly onSelect: () => void
+}
+
 /** Copy for an option that must be acknowledged before onSelect can run. */
 export interface SelectConfirmation {
   readonly title: string
@@ -10,6 +18,8 @@ export interface SelectConfirmation {
   readonly acknowledgeLabel: string
   readonly cancelLabel: string
   readonly confirmLabel: string
+  /** Optional auxiliary action shown at the leading edge of the confirmation footer. */
+  readonly secondaryAction?: SelectConfirmationAction
 }
 
 /** Caller-owned group name and localized heading for popup options. */

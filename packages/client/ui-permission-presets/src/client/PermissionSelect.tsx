@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -19,8 +19,9 @@ import type { PermissionCatalogState } from './catalog.ts'
 import { PERMISSION_ACCESS_NS } from './locales.ts'
 import {
   AUTO_REVIEW_PRESET as AUTO_REVIEW,
+  confirmationFor,
   displayPermissionPreset,
-  FULL_ACCESS_PRESET as FULL_ACCESS,
+  FULL_ACCESS_PRESET,
 } from './presentation.ts'
 import css from './PermissionSelect.module.css'
 
@@ -30,7 +31,7 @@ import css from './PermissionSelect.module.css'
 const permissionGlyphs = new Map<string, { menu: ReactNode; trigger: ReactNode }>([
   ['read-only', { menu: <PermissionIconReadOnlyRegular />, trigger: <PermissionIconReadOnlyMedium /> }],
   ['workspace-write', { menu: <PermissionIconWorkspaceWriteRegular />, trigger: <PermissionIconWorkspaceWriteMedium /> }],
-  [FULL_ACCESS, { menu: <PermissionIconFullAccessRegular />, trigger: <PermissionIconFullAccessMedium /> }],
+  [FULL_ACCESS_PRESET, { menu: <PermissionIconFullAccessRegular />, trigger: <PermissionIconFullAccessMedium /> }],
   [AUTO_REVIEW, { menu: <PermissionIconAutoReviewRegular />, trigger: <PermissionIconAutoReviewMedium /> }],
 ])
 
@@ -65,7 +66,11 @@ export interface PermissionSelectInjected {
   hooks: {
     /** One process catalog shared with the slash popup. */
     permissionCatalog: HostObservable<PermissionCatalogState>
+    /** Whether Auto mode settings navigation is available to the current Peer. */
+    autoSettingsAvailable: HostObservable<boolean>
   }
+  /** Open Auto permission mode settings on the Plugins page. */
+  openAutoSettings: () => void
   /** Submit one current-session preset through the existing command writer. */
   select: (preset: string) => Promise<boolean>
 }
@@ -77,10 +82,11 @@ export type PermissionSelectProps =
   & PropsLocale<typeof PERMISSION_ACCESS_NS>
 
 export function PermissionSelect({
-  locked, select, usePermissionCatalog, useProjection, t,
+  locked, openAutoSettings, select, useAutoSettingsAvailable, usePermissionCatalog, useProjection, t,
 }: PermissionSelectProps) {
   const selection = useProjection('permissions')
   const catalog = usePermissionCatalog(state => state.value)
+  const navigable = useAutoSettingsAvailable(present => present)
   const [pick, setPick] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [confirmation, setConfirmation] = useState<string | null>(null)
@@ -94,39 +100,6 @@ export function PermissionSelect({
     setConfirmation(null)
   }, [catalog, confirmation, locked, selection])
 
-  const submit = useCallback((id: string): void => {
-    setPick(id)
-    void select(id)
-      .catch(() => false)
-      .then(() => { setPick(null) })
-  }, [select])
-
-  const closeConfirmation = useCallback((): void => {
-    setAcknowledged(false)
-    setConfirmation(null)
-  }, [])
-
-  // The dialog opens only for the two presets that need a risk acknowledgement.
-  const confirmationPreset = confirmation === AUTO_REVIEW ? AUTO_REVIEW : FULL_ACCESS
-  const confirmSelection = useCallback((): void => {
-    closeConfirmation()
-    submit(confirmationPreset)
-  }, [closeConfirmation, confirmationPreset, submit])
-
-  const closeMenu = useCallback((): void => { setOpen(false) }, [])
-
-  const choose = useCallback((id: string): void => {
-    /* v8 ignore next -- the menu renders only after the selection and catalog load */
-    if (selection === undefined) return
-    setOpen(false)
-    if (id === selection.currentValue) return
-    if (id === FULL_ACCESS || id === AUTO_REVIEW) {
-      setAcknowledged(false)
-      setConfirmation(id)
-      return
-    }
-    submit(id)
-  }, [selection, submit])
   if (selection === undefined || catalog === null) return null
 
   const currentValue = pick !== null && catalog.options.some(option => option.value === pick)
@@ -155,19 +128,41 @@ export function PermissionSelect({
     }
   })
 
+  const submit = (id: string): void => {
+    setPick(id)
+    void select(id)
+      .catch(() => false)
+      .then(() => { setPick(null) })
+  }
 
-  const confirmationTitle = confirmation === AUTO_REVIEW
-    ? t('auto.confirm.title')
-    : t('confirm.title')
-  const confirmationDescription = confirmation === AUTO_REVIEW
-    ? t('auto.confirm.description')
-    : t('confirm.description')
-  const confirmationAcknowledge = confirmation === AUTO_REVIEW
-    ? t('auto.confirm.acknowledge')
-    : t('confirm.acknowledge')
-  const confirmationEnable = confirmation === AUTO_REVIEW
-    ? t('auto.confirm.enable')
-    : t('confirm.enable')
+  const choose = (id: string): void => {
+    setOpen(false)
+    if (id === selection.currentValue) return
+    if (confirmationFor(id, key => t(key)) !== undefined) {
+      setAcknowledged(false)
+      setConfirmation(id)
+      return
+    }
+    submit(id)
+  }
+
+  const closeConfirmation = (): void => {
+    setAcknowledged(false)
+    setConfirmation(null)
+  }
+
+  const confirmSelection = (id: string): void => {
+    closeConfirmation()
+    submit(id)
+  }
+
+  const activeConfirmation = confirmation === null
+    ? undefined
+    : confirmationFor(
+      confirmation,
+      key => t(key),
+      navigable ? () => { closeConfirmation(); openAutoSettings() } : undefined,
+    )
 
   return (
     <>
@@ -176,7 +171,7 @@ export function PermissionSelect({
         items={items}
         selectedId={currentValue}
         onSelect={choose}
-        onClose={closeMenu}
+        onClose={() => { setOpen(false) }}
         side="top"
         portal
         anchor={
@@ -198,20 +193,23 @@ export function PermissionSelect({
           </button>
         }
       />
-      {confirmation !== null && (
+      {confirmation !== null && activeConfirmation !== undefined && (
         <RiskConfirmation
           open
-          title={confirmationTitle}
-          description={confirmationDescription}
-          acknowledgeLabel={confirmationAcknowledge}
-          cancelLabel={t('confirm.cancel')}
+          title={activeConfirmation.title}
+          description={activeConfirmation.description}
+          acknowledgeLabel={activeConfirmation.acknowledgeLabel}
+          cancelLabel={activeConfirmation.cancelLabel}
           closeLabel={t('close')}
-          confirmLabel={confirmationEnable}
+          confirmLabel={activeConfirmation.confirmLabel}
+          secondaryAction={activeConfirmation.secondaryAction === undefined
+            ? undefined
+            : { label: activeConfirmation.secondaryAction.label, onAction: activeConfirmation.secondaryAction.onSelect }}
           acknowledged={acknowledged}
           disabled={locked}
           onAcknowledgedChange={setAcknowledged}
           onCancel={closeConfirmation}
-          onConfirm={confirmSelection}
+          onConfirm={() => { confirmSelection(confirmation) }}
         />
       )}
     </>

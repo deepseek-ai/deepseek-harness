@@ -87,6 +87,15 @@ it('registers only the tool mark and settings, without a sidebar tab or header e
     await vi.waitFor(() => { expect(f.modelCatalog).toHaveBeenCalledTimes(3 + events.length) })
     off()
 
+    expect(f.ctx.get('autoPermissionSettings')).toBeUndefined()
+    const openBundle = vi.fn()
+    const navFiber = f.ctx.plugin({ apply: (child: Context) => { child.provide('pluginNavigation', { openBundle, openList: vi.fn() }) } })
+    await vi.waitFor(() => { expect(f.ctx.get('autoPermissionSettings')).toBeDefined() })
+    f.ctx.autoPermissionSettings.open()
+    expect(openBundle).toHaveBeenCalledExactlyOnceWith(PACKAGE)
+    await navFiber.dispose()
+    expect(f.ctx.get('autoPermissionSettings')).toBeUndefined()
+
     await fiber.dispose()
     for (const name of ['tool.call.annotation', 'sidebar.right.pane.tab', 'conversation.session.header.utilities', 'plugins.bundle.config'] as const) {
       expect(f.ctx.slots.entries(name)).toHaveLength(0)
