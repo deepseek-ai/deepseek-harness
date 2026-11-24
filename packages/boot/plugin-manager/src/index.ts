@@ -594,7 +594,10 @@ export class PluginManager extends TypertRemoteService {
         const compatibility = evaluatePluginCompatibility(info, exemptions)
         if (compatibility !== undefined && !compatibility.exempted) throw new ManagementFailure('incompatible-version', [incompatiblePlugin(compatibility)])
         const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
-        const read: BundleInfo['meta'] = offered?.meta ?? readPluginMeta(info.name ?? name, pathToFileURL(join(dir, 'package.json')).href)
+        const [metaName, metaBase] = [info.name ?? name, pathToFileURL(join(dir, 'package.json')).href]
+        const packages = this.ctx.get('pluginPackages')
+        const read: BundleInfo['meta'] = offered?.meta
+          ?? (packages === undefined ? readPluginMeta(metaName, metaBase) : packages.metaOf(metaName, metaBase))
         const meta = listingDiagnostic === undefined
           ? read
           : { ...read, error: read?.error === undefined ? listingDiagnostic : `${read.error}; ${listingDiagnostic}` }
