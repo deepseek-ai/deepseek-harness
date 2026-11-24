@@ -28,6 +28,7 @@ env:
 
 jobs:
   runtime:
+    name: Submit runtime build
     # Reuse the existing in-house Mac runner for access to the internal API.
     runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
     timeout-minutes: 10
@@ -65,13 +66,14 @@ jobs:
           key = 'internal-release:' + os.environ['GITHUB_REPOSITORY_ID'] + ':' + os.environ['GITHUB_RUN_ID'] + ':' + os.environ['GITHUB_RUN_ATTEMPT']
           body = {'harness_commit': os.environ['HARNESS_COMMIT'],
                   'platforms': ['linux-x64', 'macos-arm64', 'macos-x64', 'win-x64'],
-                  'experimental_plugins': [], 'source_patches': [],
+                  'experimental_plugins': [], 'source_patches': ['internal-wheel-size.patch'],
                   'note': 'GitHub internal release run ' + os.environ['GITHUB_RUN_ID']}
           with request('/v1/builds', body, {'Idempotency-Key': key, 'If-Match': etag}) as response:
               job = json.load(response)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('build-id=' + job['build_id'] + '\n')
-          print('Runtime build:', job['build_id'], 'Harness:', body['harness_commit'])
+          print('Submitted runtime build:', job['build_id'], 'Harness:', body['harness_commit'])
+          print('The delivery job waits for the runtime build to finish.')
           PY
 
   cua-helper-macos:
