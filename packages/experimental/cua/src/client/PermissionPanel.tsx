@@ -24,21 +24,21 @@ function SystemInputSetting({ t, useCuaPermissions, setSystemInputBlocked, refre
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   if (systemInput.value?.blocked === null) return null
-  const save = async (blocked: boolean) => {
+  const save = async (allowed: boolean) => {
     setSaving(true)
     setError(null)
-    try { await setSystemInputBlocked(blocked) }
+    try { await setSystemInputBlocked(!allowed) }
     catch (error) { setError(error instanceof Error ? error.message : String(error)) }
     finally { setSaving(false) }
   }
   const failure = systemInput.error ?? error
   return <div>
     <div className={css.permission}>
-      <div><strong>{t('blockInputTitle')}</strong><p>{t('blockInputBody')}</p></div>
-      <Switch checked={systemInput.value?.blocked === true} label={t('blockInputTitle')}
+      <div><strong>{t('allowInputTitle')}</strong><p>{t('allowInputBody')}</p></div>
+      <Switch checked={systemInput.value?.blocked === false} label={t('allowInputTitle')}
         className={systemInput.value === null ? css.pendingHint : undefined}
         disabled={!systemInput.value?.writable || changing || saving || systemInput.busy || systemInput.error !== null}
-        onChange={(blocked) => { void save(blocked) }} />
+        onChange={(allowed) => { void save(allowed) }} />
     </div>
     {failure !== null && <div className={css.notice} role="alert">
       <span className={css.error}>{t('failed', { message: failure })}</span>

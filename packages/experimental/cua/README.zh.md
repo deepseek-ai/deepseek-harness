@@ -57,7 +57,7 @@ kind: "package-reference"
 
 优先选择能完成任务且对用户打扰最小的操作。先在后台读取辅助功能树。如果目标控件的默认动作能完成任务，优先调用 `invoke(id)`。这样可以直接操作控件，无需把应用切到前台或移动鼠标。三级打扰用 `window.show()` 在后台恢复最小化窗口。二级打扰用 `app.activate()` 将目标应用切到前台。一级打扰用 `useSystemInput: true` 操作系统鼠标或键盘。
 
-关闭禁用开关后，支持系统输入的提供方允许 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 和 `sendKeyEvent` 传入 `useSystemInput`。`true` 请求系统键鼠输入，省略或传 `false` 保留提供方的默认方式。`pressKey(key, modifiers, options)` 和 `sendKeyEvent(key, direction, options)` 的选项是第三个参数。
+允许请求后，支持系统输入的提供方允许 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 和 `sendKeyEvent` 传入 `useSystemInput`。`true` 请求系统键鼠输入，省略或传 `false` 保留提供方的默认方式。`pressKey(key, modifiers, options)` 和 `sendKeyEvent(key, direction, options)` 的选项是第三个参数。
 
 要在两次调用之间保持按下状态，可先调用 `win.toggleMouse('left', 'down')`，再对同一窗口调用 `win.toggleMouse('left', 'up')`。左键、右键和中键均可单独按下或松开。每次调用只在当前指针位置发送一个事件。
 
@@ -72,7 +72,7 @@ Computer Use 详情页的权限卡片、组件列表和来源信息使用 l3 边
 
 [Computer Use 组合](../cua-bundle/README.zh.md)将本页与原生 provider 一起挂载。在 macOS 上，“系统权限”先说明运行所需权限，再将辅助功能和屏幕录制放在同一个边框内。每条权限要求显示责任应用的名称和图标。“申请权限”将所选权限和当前界面语言交给 provider；原生拖动引导由 [macOS provider](../cua-macos/README.zh.md)负责。“已允许”描边按钮打开设置以撤销权限；未知状态使用“未确认”。应用访问授权保持独立分组。
 
-**禁止请求使用鼠标和键盘**默认开启。开启时，模型看到的接口说明和工具参数会隐藏 `useSystemInput`。显式传入该参数会在询问用户和发送输入前报错，之前获准使用系统输入的会话也受此限制。关闭开关后，当前 profile 保存 `blockSystemInput: false`，智能体可按现有授权设置申请系统输入。切换开关会重新加载提供方，清除会话中的系统输入授权，之前取得的应用句柄也会失效。
+**允许请求使用鼠标和键盘**默认关闭。关闭时，模型看到的接口说明和工具参数会隐藏 `useSystemInput`。显式传入该参数会在询问用户和发送输入前报错，之前获准使用系统输入的会话也受此限制。打开开关后，当前 profile 保存 `blockSystemInput: false`，智能体可按现有授权设置申请系统输入。切换开关会重新加载提供方，清除会话中的系统输入授权，之前取得的应用句柄也会失效。
 
 启用组合包后，页面高亮显示实验性功能提示，并另起一段给出 PTC 模式建议，提示可在**设置 → Agent 预设**中将其设为默认。macOS 在“系统权限”下提供辅助功能和屏幕录制授权操作；Windows 不展示系统权限分区，改为在实验性提示上方展示当前异常警告（辅助程序连接失败、桌面锁定或不可用、窗口截图不可用），并在实验性提示与 PTC 建议之间说明保持桌面解锁与普通用户权限限制。
 

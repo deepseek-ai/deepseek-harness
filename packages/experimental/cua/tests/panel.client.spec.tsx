@@ -38,22 +38,23 @@ function fixture() {
   }
 }
 
-it('shows the applied input policy, blocks duplicate writes and lets the user retry a failed change', async () => {
+it('shows whether requests are allowed and saves the inverse block policy when toggled', async () => {
   const f = fixture()
   render(<PermissionPanel {...f.props} />)
-  const control = screen.getByRole('switch', { name: en.blockInputTitle })
-  expect(control.getAttribute('aria-checked')).toBe('true')
+  const control = screen.getByRole('switch', { name: en.allowInputTitle })
+  expect(control.getAttribute('aria-checked')).toBe('false')
+  expect(screen.getByText(en.allowInputBody)).toBeTruthy()
   const write = Promise.withResolvers<undefined>()
   f.props.setSystemInputBlocked.mockReturnValueOnce(write.promise)
   fireEvent.click(control)
   expect(control.hasAttribute('disabled')).toBe(true)
   await act(async () => { write.reject(new Error('read-only profile')); await Promise.allSettled([write.promise]) })
   expect(screen.getByRole('alert').textContent).toContain('read-only profile')
-  expect(control.getAttribute('aria-checked')).toBe('true')
+  expect(control.getAttribute('aria-checked')).toBe('false')
   fireEvent.click(control)
   await waitFor(() => { expect(control.hasAttribute('disabled')).toBe(false) })
   f.publish({ systemInput: { value: { blocked: false, writable: true }, busy: false, error: null } })
-  expect(control.getAttribute('aria-checked')).toBe('false')
+  expect(control.getAttribute('aria-checked')).toBe('true')
   fireEvent.click(control)
   await waitFor(() => { expect(f.props.setSystemInputBlocked.mock.calls).toEqual([[false], [false], [true]]) })
   f.publish({ systemInput: { value: { blocked: null, writable: false }, busy: false, error: null } })
