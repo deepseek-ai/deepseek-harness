@@ -9,7 +9,7 @@ description: "ToolExecutionInput 和 ToolExecution 不再携带 PTC 绑定时 sc
 
 ## 变更
 
-在 v0.2.2-rc.1 中，`run_code` 分派的 PTC 内部调用会在 `@deepseek-ai/dsh-tools` 的 `ToolExecutionInput` 可选字段 `schema` 中传入所绑定工具 `ToolSchema` 的冻结副本，共享流水线再把它复制到 `ToolExecution`。两个类型都移除了该字段：PTC 执行器不再捕获绑定时 schema，`tools/pre-execute`、`tools/post-execute` 和 `tools/result` 监听器收到的执行不含 `schema`。Session 日志从未存储该字段，持久数据不受影响。读取或设置 `exec.schema` 的插件和自定义执行器会受到影响。
+在 v0.2.3-alpha.2 中，`run_code` 分派的 PTC 内部调用会在 `@deepseek-ai/dsh-tools` 的 `ToolExecutionInput` 可选字段 `schema` 中传入所绑定工具 `ToolSchema` 的冻结副本，共享流水线再把它复制到 `ToolExecution`。两个类型都移除了该字段：PTC 执行器不再捕获绑定时 schema，`tools/pre-execute`、`tools/post-execute` 和 `tools/result` 监听器收到的执行不含 `schema`。Session 日志从未存储该字段，持久数据不受影响。读取或设置 `exec.schema` 的插件和自定义执行器会受到影响。
 
 ## 迁移
 

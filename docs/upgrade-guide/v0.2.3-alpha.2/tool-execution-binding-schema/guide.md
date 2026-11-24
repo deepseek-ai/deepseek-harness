@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-In v0.2.2-rc.1, PTC inner calls dispatched by `run_code` passed a frozen copy of the bound tool's `ToolSchema` in the optional `schema` field of `ToolExecutionInput` from `@deepseek-ai/dsh-tools`, and the shared pipeline copied it onto `ToolExecution`. The field is removed from both types: the PTC executor no longer captures binding-time schemas, and `tools/pre-execute`, `tools/post-execute`, and `tools/result` listeners receive executions without `schema`. Session logs never stored the field, so persisted data is unaffected. Plugins and custom executors that read or set `exec.schema` are affected.
+In v0.2.3-alpha.2, PTC inner calls dispatched by `run_code` passed a frozen copy of the bound tool's `ToolSchema` in the optional `schema` field of `ToolExecutionInput` from `@deepseek-ai/dsh-tools`, and the shared pipeline copied it onto `ToolExecution`. The field is removed from both types: the PTC executor no longer captures binding-time schemas, and `tools/pre-execute`, `tools/post-execute`, and `tools/result` listeners receive executions without `schema`. Session logs never stored the field, so persisted data is unaffected. Plugins and custom executors that read or set `exec.schema` are affected.
 
 ## Migration
 
