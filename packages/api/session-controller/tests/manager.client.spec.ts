@@ -754,6 +754,30 @@ describe('Host Remote event routing', () => {
     expect(session.getSnapshot().removed).toBe(true)
     expect(manager.get(S1)).toBe(session) // resident-instance rule survives removal
   })
+
+  it('clears removal when the Host lists the Session again', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    manager.handleSessionAdded(summary(S1))
+    const session = manager.get(S1)
+
+    manager.handleSessionRemoved(S1)
+    manager.handleSessionAdded(summary(S1))
+    expect(session.getSnapshot().removed).toBe(false)
+
+    manager.handleSessionRemoved(S1)
+    remote.session.list.mockResolvedValueOnce(ok({ items: [summary(S1)] }))
+    await manager.refreshList()
+    expect(session.getSnapshot().removed).toBe(false)
+
+    const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.list>>>()
+    remote.session.list.mockReturnValueOnce(response.promise)
+    const refresh = manager.refreshList()
+    manager.handleSessionRemoved(S1)
+    response.resolve(ok({ items: [summary(S1)] }))
+    await refresh
+    expect(session.getSnapshot().removed).toBe(true)
+  })
 })
 
 describe('subagent catalogs', () => {
