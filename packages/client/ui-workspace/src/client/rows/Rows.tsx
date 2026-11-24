@@ -563,7 +563,7 @@ export function SessionNodeItem({
   const dragPreview = useRowDragPreview(css.dragPreview as string, DRAG_PREVIEW_PROPERTIES)
   const rowRef = useRef<HTMLDivElement>(null)
   const titleRef = useRef<HTMLSpanElement>(null)
-  // A host may withhold the click that activates the window, and the next
+  // A browser or desktop shell may withhold the click that activates the window, and the next
   // click then arrives with detail 2 and fires dblclick, so rename requires a
   // detail-1 press on this title since the window last lost focus.
   const renameArmed = useRef(false)
