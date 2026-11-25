@@ -7,8 +7,7 @@
  *
  * - where a paragraph could start, the formula runs to the next closing delimiter, across line endings and
  *   blank lines, like a code fence;
- * - inside a paragraph, which it ends, the formula is on one line, or it is a fence: each delimiter alone
- *   on its line, with no blank line between them.
+ * - inside a paragraph, which it ends, the formula holds no blank line.
  *
  * Inline math, written with `$…$`, `$$…$$`, or `\(…\)`, lies within one paragraph, heading, or table cell
  * and may span line endings that are not hard breaks. `$$…$$` that is not display math is inline math,
@@ -302,8 +301,8 @@ export function math(source: string): Extension {
    * attempt fails and leaves the lines to a paragraph, where `$$…$$` is inline math.
    *
    * Where a paragraph could start, the formula runs to the next closing delimiter, and an attempt that
-   * finds none records its opening delimiter in `unclosed`. Where the formula would end a paragraph, it is
-   * on one line, or it is a fence: each delimiter alone on its line, with no blank line between them.
+   * finds none records its opening delimiter in `unclosed`. Where the formula would end a paragraph, it
+   * holds no blank line.
    *
    * The construct is concrete, like fenced code: formula lines such as `- c` or `> d` start no list or
    * block quote. An attempt that fails after it read such lines leaves their markers as text.
@@ -314,13 +313,6 @@ export function math(source: string): Extension {
     const tokenize: Tokenizer = function (effects, ok, nok) {
       const endsParagraph = this.interrupt === true
       const offset = this.now().offset
-      const position = (): number => this.now().offset
-      /** Where the delimiter that was tokenized last starts. */
-      const delimiterStart = (): number | undefined => this.events.at(-1)?.[1].start.offset
-      /** Whether only whitespace follows the opening delimiter on its line. */
-      let opensFence = false
-      /** Where the text of the current formula line starts, after its indentation. */
-      let lineStart = -1
 
       const fail: State = (code) => {
         if (!endsParagraph) unclosed.add(offset)
@@ -328,16 +320,9 @@ export function math(source: string): Extension {
       }
 
       const lineEnding: LineEnding = (_hardBreak, next, lineNok) => {
-        // A formula that ends a paragraph spans lines only as a fence.
-        if (endsParagraph && !opensFence) return lineNok
-        return effects.attempt(nonLazyContinuation, factorySpace(effects, afterIndentation, types.linePrefix), lineNok)
-
-        function afterIndentation(code: Code): State | undefined {
-          // A blank line ends the paragraph that a formula would end, and the formula with it.
-          if (endsParagraph && markdownLineEnding(code)) return lineNok(code)
-          lineStart = position()
-          return next(code)
-        }
+        // A blank line ends the paragraph that a formula would end, and the formula with it.
+        const lineStart: State = code => (endsParagraph && markdownLineEnding(code) ? lineNok(code) : next(code))
+        return effects.attempt(nonLazyContinuation, factorySpace(effects, lineStart, types.linePrefix), lineNok)
       }
 
       return start
@@ -359,21 +344,13 @@ export function math(source: string): Extension {
       function afterOpen(code: Code): State | undefined {
         // Three or more dollars open nothing.
         if (marker === codes.dollarSign && code === codes.dollarSign) return nok(code)
-        return factorySpace(effects, afterOpenWhitespace, types.whitespace)(code)
-      }
-
-      function afterOpenWhitespace(code: Code): State | undefined {
-        opensFence = markdownLineEnding(code)
         // Read ahead before taking any line: lines that a failed attempt read keep their markers as text.
         if (!closes(text, offset + 2, closer, endsParagraph)) return fail(code)
         return formula(effects, closer, lineEnding, afterClose, fail)(code)
       }
 
       function afterClose(code: Code): State | undefined {
-        const closesFence = delimiterStart() === lineStart
         effects.exit('mathFlow')
-        // A formula that ends a paragraph has both delimiters alone on their lines, or neither.
-        if (endsParagraph && closesFence !== opensFence) return nok(code)
         return factorySpace(effects, afterFormula, types.whitespace)(code)
       }
 

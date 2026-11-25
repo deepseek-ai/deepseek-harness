@@ -84,22 +84,20 @@ describe('display math where a paragraph could start', () => {
 })
 
 describe('display math on a line of a paragraph or heading', () => {
-  it('ends the paragraph when it is the only content of one source line', () => {
-    for (const source of ['abc\n$$1$$\ndef', 'abc\n  $$1$$  \ndef', 'abc\n\\[1\\]\ndef']) {
-      expect(blocks(source)).toEqual(['paragraph', 'math', 'paragraph'])
-      expect(formulas(source)).toEqual([['math', '1']])
-    }
-  })
-
-  it('ends the paragraph as a fence whose delimiters are alone on their lines', () => {
-    const fences = [
-      'text\n$$\n1\n$$\ntext',
-      'text\n$$ \n  1\n  $$  \ntext',
-      'text\n\\[\n1\n\\]\ntext',
-      'text\r\n$$\r\n1\r\n$$\r\ntext',
-      'text\r$$\r1\r$$\rtext',
+  it('ends the paragraph when it starts a line and its closing delimiter ends a line', () => {
+    const sources = [
+      'abc\n$$1$$\ndef',
+      'abc\n  $$1$$  \ndef',
+      'abc\n\\[1\\]\ndef',
+      'abc\n$$\n1\n$$\ndef',
+      'abc\n$$ \n  1\n  $$  \ndef',
+      'abc\n\\[\n1\n\\]\ndef',
+      'abc\n$$1\n$$\ndef',
+      'abc\n$$\n1$$\ndef',
+      'abc\r\n$$\r\n1\r\n$$\r\ndef',
+      'abc\r$$\r1\r$$\rdef',
     ]
-    for (const source of fences) {
+    for (const source of sources) {
       expect(blocks(source)).toEqual(['paragraph', 'math', 'paragraph'])
       expect(formulas(source)).toEqual([['math', '1']])
     }
@@ -109,26 +107,20 @@ describe('display math on a line of a paragraph or heading', () => {
     expect(formulas('- a\n  $$\n  x\n  $$\n  b')).toEqual([['math', 'x']])
   })
 
-  it('stays inline math when a delimiter shares its line with other text', () => {
-    const sources = ['abc\n$$1\n2\n$$\ndef', 'text\n$$\n1\n2 $$\nmore', 'text\n$$\n1\n2\n$$ tail', 'abc\n$$1\n2$$ tail', 'abc\nsee $$1\n2$$']
-    for (const source of sources) {
+  it('stays inline math when text precedes it on its first line or follows it on its last', () => {
+    for (const source of ['abc\n$$1\n2\n$$ tail', 'abc\n$$1\n2$$ tail', 'abc\nsee $$1\n2$$', 'abc\nsee $$\n1\n2\n$$']) {
       expect(blocks(source)).toEqual(['paragraph'])
       expect(formulas(source)).toEqual([['inlineMath', '1\n2']])
     }
     expect(formulas('abc\n$$1$$ and $$2$$\ndef')).toEqual([['inlineMath', '1'], ['inlineMath', '2']])
     // Brackets have no inline form.
-    expect(formulas('abc\n\\[\n1 \\]')).toEqual([])
+    expect(formulas('abc\n\\[\n1\n\\] tail')).toEqual([])
   })
-
-  it('is no fence across a blank line, and leaves the lines after it to the rest of the grammar', () => {
+  it('holds no blank line, and leaves the lines after a failed attempt to the rest of the grammar', () => {
     expect(formulas('text\n$$\na\n\nb\n$$')).toEqual([])
     expect(blocks('text\n$$\na\n- b\n\nmore $$x$$')).toEqual(['paragraph', 'list', 'paragraph'])
     expect(blocks('text\r\n$$\r\na\\\r\n- b\r\n\r\n$$')).toEqual(['paragraph', 'list', 'paragraph'])
     expect(formulas('> text\n> $$\n> a\n>\n> b\n> $$')).toEqual([])
-  })
-  it('stays inline math on a paragraph line between hard breaks', () => {
-    expect(blocks('abc  \n$$x\ny$$')).toEqual(['paragraph'])
-    expect(formulas('abc  \n$$x\ny$$')).toEqual([['inlineMath', 'x\ny']])
   })
   it('is the whole content of a heading, and inline math in a table cell', () => {
     expect(parseGfmWithMath('## $$abc$$').children).toMatchObject([
