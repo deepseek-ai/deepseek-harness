@@ -1150,6 +1150,9 @@
                 "down",
                 "up"
               ]
+            },
+            "useSystemInput": {
+              "type": "boolean"
             }
           },
           "required": [

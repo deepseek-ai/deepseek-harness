@@ -7,8 +7,11 @@ namespace DeepSeek.Cua.Windows;
 internal static class Input
 {
     private const ushort VkShift = 0x10;
+    private const ushort VkLeftShift = 0xA0;
     private const ushort VkControl = 0x11;
+    private const ushort VkLeftControl = 0xA2;
     private const ushort VkAlt = 0x12;
+    private const ushort VkLeftAlt = 0xA4;
     private const ushort VkLeftWin = 0x5B;
 
     private static ushort Modifier(string name) => name switch
@@ -52,7 +55,9 @@ internal static class Input
         finally { foreach (var key in attempted.AsEnumerable().Reverse()) Release(Keyboard(key, flags: 2u | (key == VkLeftWin ? 1u : 0))); }
     }
 
-    private static (ushort Key, bool Extended, string[] Modifiers) ResolveKey(string name, bool includeModifiers = false)
+    private static nint KeyboardLayout(nint window) => Win32.GetKeyboardLayout(Win32.GetWindowThreadProcessId(window, out _));
+
+    private static (ushort Key, bool Extended, string[] Modifiers) ResolveKey(string name, nint layout, bool includeModifiers = false)
     {
         var key = name.ToLowerInvariant();
         if (includeModifiers && key is ("shift" or "ctrl" or "control" or "alt" or "win" or "fn"))
@@ -82,9 +87,7 @@ internal static class Input
         if (named != 0) return (named, named is >= 0x21 and <= 0x2E || named == 0x90, []);
         var character = key == "plus" ? '+' : name.Length == 1 ? char.IsAsciiLetter(name[0]) ? char.ToLowerInvariant(name[0]) : name[0] : '\0';
         if (character == '\0') throw new NativeFailure("UNSUPPORTED", "Unknown key name; use typeText for text input");
-        var foreground = Win32.GetForegroundWindow();
-        var thread = Win32.GetWindowThreadProcessId(foreground, out _);
-        var mapped = Win32.VkKeyScanEx(character, Win32.GetKeyboardLayout(thread));
+        var mapped = Win32.VkKeyScanEx(character, layout);
         if (mapped == -1) throw new NativeFailure("UNSUPPORTED", "This character has no key in the target keyboard layout; use typeText");
         var modifiers = new List<string>();
         if ((mapped & 0x100) != 0) modifiers.Add("shift");
@@ -104,10 +107,74 @@ internal static class Input
         var key => key,
     };
 
+    private static void UpdateKeyboardState(byte[] state, ushort key, bool down)
+    {
+        ReadOnlySpan<ushort> codes = key switch
+        {
+            VkShift => [VkShift, VkLeftShift],
+            VkControl => [VkControl, VkLeftControl],
+            VkAlt => [VkAlt, VkLeftAlt],
+            _ => [key],
+        };
+        foreach (var code in codes)
+            state[code] = (byte)(down ? state[code] | 0x80 : state[code] & 0x7F);
+    }
+
+    internal static void SendWindowKeyEvent(WindowState window, string name, bool down, RequestContext context)
+    {
+        var targetThread = Win32.GetWindowThreadProcessId(window.Handle, out _);
+        if (targetThread == 0)
+            throw new NativeFailure("WINDOW_CHANGED", "The selected window is no longer available; read fresh application state");
+        context.Check();
+        var thread = Win32.GetCurrentThreadId();
+        if (!Win32.AttachThreadInput(thread, targetThread, true))
+            throw new NativeFailure("UNSUPPORTED", $"Windows could not attach to the target UI thread (Win32 error {Marshal.GetLastWin32Error()}). Possible causes include UWP restrictions, an inactive or different desktop, or a missing input queue");
+
+        try
+        {
+            // SetFocus will fail for minimized window. Send to top level window anyway.
+            Win32.SetFocus(window.Handle);
+            var info = new Win32.GuiThreadInfo { Size = (uint)Marshal.SizeOf<Win32.GuiThreadInfo>() };
+            var recipient = Win32.GetGUIThreadInfo(targetThread, ref info) && info.Focus != 0
+                ? info.Focus : window.Handle;
+
+            var layout = Win32.GetKeyboardLayout(targetThread);
+            var key = ResolveKey(name, layout, includeModifiers: true);
+            if (key.Modifiers.Length != 0)
+                throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
+            var state = new byte[256];
+            if (!Win32.GetKeyboardState(state))
+                throw new NativeFailure("INPUT_UNAVAILABLE", $"Windows could not read the attached keyboard state (Win32 error {Marshal.GetLastWin32Error()})");
+            foreach (var pressed in window.PressedKeys) UpdateKeyboardState(state, pressed, down: true);
+            UpdateKeyboardState(state, key.Key, down);
+            Win32.SetKeyboardState(state);
+            var scan = Win32.MapVirtualKeyEx(key.Key, 4, layout);
+            var parameter = 1u | ((scan & 0xFF) << 16);
+            if (key.Extended || (scan & 0xFF00) == 0xE000) parameter |= 1u << 24;
+            if (!down) parameter |= (1u << 30) | (1u << 31);
+            var message = down ? 0x0100u : 0x0101u;
+            Win32.PostMessage(recipient, message, key.Key, unchecked((nint)(int)parameter));
+
+            // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
+            // SendMessage invokes target WndProc directly and behaves differently. The best thing we can do is to wait for some time for target window to process the message.
+
+            // TODO: refactor
+            // If we use a persistant thread attached to the input queue, we can return immediately because the keyboard state is held.
+            Thread.Sleep(50);
+
+            if (down) window.PressedKeys.Add(key.Key);
+            else window.PressedKeys.Remove(key.Key);
+        }
+        finally
+        {
+            Win32.AttachThreadInput(thread, targetThread, false);
+        }
+    }
+
     internal static bool KeyDown(Guid connection, AppState app, WindowState window, string name, RequestContext context)
     {
         Windows.RequireForeground(app, window, context);
-        var key = ResolveKey(name, includeModifiers: true);
+        var key = ResolveKey(name, KeyboardLayout(Win32.GetForegroundWindow()), includeModifiers: true);
         if (key.Modifiers.Length != 0)
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
         var flags = key.Extended ? 1u : 0;
@@ -119,7 +186,7 @@ internal static class Input
     {
         Windows.RequireForeground(app, window, context);
         var held = KeyChord.ModifiersForPress(key, modifiers);
-        var resolved = ResolveKey(key);
+        var resolved = ResolveKey(key, KeyboardLayout(Win32.GetForegroundWindow()));
         WithModifiers(held.Concat(resolved.Modifiers), context, () =>
         {
             Windows.RequireForeground(app, window, context);

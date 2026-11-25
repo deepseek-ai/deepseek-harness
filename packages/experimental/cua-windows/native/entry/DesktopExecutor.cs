@@ -90,6 +90,14 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
             if (request.Method == "releaseHeldInputs")
                 return inputs.Release(state.Connection, cancellation);
 
+            if (request.Method == "sendKeyEvent" && !Flag(parameters, "useSystemInput"))
+            {
+                var recipient = state.App(String(parameters, "appHandle"));
+                var target = Selected(recipient, parameters, context);
+                await sta.Invoke(() => Input.SendWindowKeyEvent(target, String(parameters, "key"),
+                    String(parameters, "direction") == "down", context), cancellation);
+                return ActionResult();
+            }
             if (request.Method is "sendKeyEvent" or "toggleMouse")
             {
                 var handle = String(parameters, "appHandle");

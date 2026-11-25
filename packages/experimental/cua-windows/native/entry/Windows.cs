@@ -16,6 +16,7 @@ internal sealed class WindowState(nint handle)
 {
     internal nint Id => Handle;
     internal nint Handle { get; } = handle;
+    internal HashSet<ushort> PressedKeys { get; } = [];
     private WindowGeometry? observation;
 
     internal void RequireCurrent(AppState app, RequestContext context)
@@ -57,6 +58,7 @@ internal sealed class WindowState(nint handle)
     }
 
     internal void Observe(WindowGeometry value) => observation = value;
+    internal void InvalidateObservation() => observation = null;
 
     internal WindowGeometry RequireObservation(AppState app, RequestContext context)
     {
@@ -116,7 +118,8 @@ internal static class Windows
             context.Check();
             if (!string.Equals(window.AppId, app.AppId, StringComparison.Ordinal)) continue;
             app.Snapshots.Remove(window.Handle);
-            app.Windows[window.Handle] = new WindowState(window.Handle);
+            if (app.Windows.TryGetValue(window.Handle, out var current)) current.InvalidateObservation();
+            else app.Windows[window.Handle] = new WindowState(window.Handle);
         }
         return app.Windows.Values.OrderBy(window => (long)window.Handle).ToArray();
     }
