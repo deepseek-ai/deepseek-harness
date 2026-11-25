@@ -2,23 +2,6 @@ name: dsh internal release
 
 on:
   workflow_dispatch:
-  workflow_call:
-    secrets:
-      DSH_PACKAGE_API_TOKEN:
-        required: true
-    outputs:
-      build-id:
-        description: '四平台 runtime 构建编号'
-        value: ${{ jobs.runtime.outputs.build-id }}
-      api-url:
-        description: '本次构建使用的内部服务地址'
-        value: ${{ jobs.runtime.outputs.api-url }}
-      macos-run-id:
-        description: 'macOS helper 的运行编号'
-        value: ${{ jobs.cua-helper-macos.outputs.run-id }}
-      macos-artifact-id:
-        description: 'macOS helper 的产物编号'
-        value: ${{ jobs.cua-helper-macos.outputs.artifact-id }}
 
 permissions:
   contents: read
