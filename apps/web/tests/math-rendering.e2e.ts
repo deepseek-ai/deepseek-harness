@@ -63,14 +63,20 @@ function mathFixture(): string {
           '',
           'Amounts such as $5 and $10 or US$18 stay text, and $$a^2 + b^2$$ within a line stays inline.',
           '',
-          '$$',
-          'a = b',
+          '$$a = b',
           '',
-          'c = d',
-          '$$',
+          'c = d$$ and the text after the formula.',
+          '',
+          'A formula that is one line of a paragraph:',
+          '$$e = f$$',
+          'ends that paragraph.',
+          '',
+          '## $$g = h$$',
           '',
           '$$',
-          'An opening line without a closing line stays text.',
+          'An opening delimiter without a closing delimiter is marked.',
+          '',
+          '- The list after it still renders.',
           '',
           DONE,
         ].join('\n'),
@@ -130,9 +136,21 @@ describe('web e2e: settled Markdown math rendering', () => {
 
   it.skipIf(MODE === 'record')('renders the settled reply without KaTeX errors', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-math-rendering'))
-    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(8)
-    await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(3)
+    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(10)
+    await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(5)
     expect(await page.locator('.katex-error').count()).toBe(0)
+    // The unclosed display delimiter is the only marked text, in the theme's error color.
+    const marked = await page.evaluate(() => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--dsw-alias-state-error-primary)'
+      document.body.append(probe)
+      const errorColor = getComputedStyle(probe).color
+      probe.remove()
+      return [...document.querySelectorAll('p span')]
+        .filter(span => span.closest('.katex') === null && getComputedStyle(span).color === errorColor)
+        .map(span => span.textContent)
+    })
+    expect(marked).toEqual(['$$'])
     const fonts = await page.evaluate(async () => {
       const faces = [...document.fonts].filter(face => face.family.includes('KaTeX_'))
       await Promise.all(faces.map(face => face.load()))

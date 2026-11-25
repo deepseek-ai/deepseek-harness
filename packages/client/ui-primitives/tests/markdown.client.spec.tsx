@@ -464,13 +464,14 @@ describe('MarkdownText', () => {
   })
 
   it('typesets a formula alone on its line as a block and one within a line inline', () => {
-    const { container } = render(<MarkdownText text={'Before\n$$a$$\nwith $$b$$ inside\n\n$$\nc\n$$'} />)
+    const { container } = render(<MarkdownText text={'Before\n$$a$$\nwith $$b$$ inside\n\n$$\nc\n$$ $$d$$ tail'} />)
     const display = [...container.querySelectorAll('.katex-display annotation')].map(node => node.textContent)
     const all = [...container.querySelectorAll('annotation')].map(node => node.textContent)
 
-    expect(display).toEqual(['a', 'c'])
-    expect(all).toEqual(['a', 'b', 'c'])
+    expect(display).toEqual(['a', 'c', 'd'])
+    expect(all).toEqual(['a', 'b', 'c', 'd'])
     expect(container.querySelector('p .katex-display')).toBeNull()
+    expect([...container.querySelectorAll('p')].map(node => node.textContent?.replace(/\s+/g, ' '))).toContain('tail')
   })
 
   it('keeps Markdown markers inside a formula as TeX', () => {
@@ -497,13 +498,23 @@ describe('MarkdownText', () => {
     expect(container.querySelector('p')?.textContent).toBe('Tail')
   })
 
-  it('leaves a display delimiter line without a closing line as text and renders the blocks after it', () => {
-    const { container } = render(<MarkdownText text={'$$\nx = 1\n\n## Next\n\nTail'} />)
+  it('marks a display delimiter without a closing delimiter and renders the Markdown after it', () => {
+    const { container } = render(<MarkdownText text={'$$\nx = 1\n\n- first\n- second\n\nTail \\(x and $y'} />)
 
     expect(container.querySelector('.katex, .katex-error')).toBeNull()
     expect(container.querySelector('p')?.textContent).toBe('$$\nx = 1')
-    expect(screen.getByRole('heading', { level: 2, name: 'Next' })).toBeTruthy()
-    expect(container.textContent).toContain('Tail')
+    // Only the display delimiter is marked; an unclosed inline delimiter is plain text.
+    expect([...container.querySelectorAll('p span')].map(node => node.textContent)).toEqual(['$$'])
+    expect(container.querySelectorAll('li')).toHaveLength(2)
+    expect(container.textContent).toContain('Tail (x and $y')
+  })
+
+  it('typesets a formula that is the whole content of a heading as a block inside the heading', () => {
+    const { container } = render(<MarkdownText text={'## $$E = mc^2$$\n\n## Energy $$E$$'} />)
+    const headings = [...container.querySelectorAll('h2')]
+
+    expect(headings.map(heading => heading.querySelectorAll('.katex-display').length)).toEqual([1, 0])
+    expect(headings.map(heading => heading.querySelectorAll('.katex').length)).toEqual([1, 1])
   })
 
   it('leaves TeX-looking fenced code literal', () => {

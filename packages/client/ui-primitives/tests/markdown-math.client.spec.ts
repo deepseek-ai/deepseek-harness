@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest'
 import type {} from '../src/client/markdown/math.ts'
 import { parseGfmWithMath } from '../src/client/markdown/parse.ts'
 
-/** Every math node of the settled parse in document order, as `[type, TeX source]`. */
+/** Every math node of the settled parse in document order, as `[type, value]`. */
 function formulas(source: string): [string, string][] {
   const found: [string, string][] = []
   const visit = (node: Nodes): void => {
-    if (node.type === 'math' || node.type === 'inlineMath') found.push([node.type, node.value])
+    if (node.type === 'math' || node.type === 'inlineMath' || node.type === 'unclosedMath') found.push([node.type, node.value])
     if ('children' in node) node.children.forEach(visit)
   }
   visit(parseGfmWithMath(source))
@@ -19,186 +19,222 @@ function blocks(source: string): string[] {
   return parseGfmWithMath(source).children.map(node => node.type)
 }
 
-describe('display math', () => {
+describe('display math where a paragraph could start', () => {
   it.each([
-    ['$$x$$', 'x'],
-    [String.raw`\[x\]`, 'x'],
-    ['$$ x = 1 $$  ', 'x = 1 '],
-    ['  $$x$$', 'x'],
-    // A backslash keeps the next character from closing the formula.
-    [String.raw`$$100\$$$`, String.raw`100\$`],
-    [String.raw`\[b\\\]`, String.raw`b\\`],
-    // Markdown markers inside the delimiters stay TeX.
-    ['$$`1`$$', '`1`'],
-    ['$$a*b*c$$', 'a*b*c'],
-  ])('reads %j as one formula on its own line', (source, value) => {
-    expect(formulas(source)).toEqual([['math', value]])
-  })
-
-  it.each([
-    ['$$\nabc\n$$', 'abc'],
-    [String.raw`\[` + '\ny\n' + String.raw`\]`, 'y'],
-    ['$$  \na\nb\n$$  ', 'a\nb'],
-    // Leading whitespace of a formula line and of the closing line is not part of the formula.
-    ['  $$\n    a\n\tb\n      $$', 'a\nb'],
-    // Formula lines never start a list, a block quote, or a heading.
-    ['$$\nf(x) = a\n+ b\n- c\n> d\n# e\n$$', 'f(x) = a\n+ b\n- c\n> d\n# e'],
-    ['$$\n`1`\n$$', '`1`'],
-    // Blank lines may separate formula lines, as in a code fence; they are not part of the formula.
-    ['$$\na\n\nb\n$$', 'a\nb'],
-    ['$$\n\n\na\n\n\n  \n\nb\n\n$$', 'a\nb'],
-    [String.raw`\[` + '\na\n\nb\n' + String.raw`\]`, 'a\nb'],
-    // A lone dollar, an escaped delimiter, and a TeX row end before an optional argument are formula text.
-    [String.raw`$$` + '\n' + String.raw`\text{costs $5 or \$$}` + '\n$$', String.raw`\text{costs $5 or \$$}`],
-    [String.raw`\[` + '\n' + String.raw`a \\[2pt] b \\` + '\nc\n' + String.raw`\]`, String.raw`a \\[2pt] b \\` + '\nc'],
-  ])('reads %j as one formula between delimiter lines', (source, value) => {
-    expect(formulas(source)).toEqual([['math', value]])
+    ['$$x$$', ['x']],
+    ['\\[x\\]', ['x']],
+    ['$$ x = 1 $$  ', ['x = 1']],
+    ['  $$x$$', ['x']],
+    // The formula runs to the next closing delimiter, wherever the delimiters sit on their lines.
+    ['$$\nabc\n$$', ['abc']],
+    ['\\[\ny\n\\]', ['y']],
+    ['$$abc\ndef$$', ['abc\ndef']],
+    ['$$\n\\begin{aligned}a\\end{aligned}$$', ['\\begin{aligned}a\\end{aligned}']],
+    ['  $$\n    a\n\tb\n      $$', ['a\n\tb']],
+    // Blank lines and hard breaks are formula text, as in a code fence.
+    ['$$\na\n\n\nb\n$$', ['a\n\n\nb']],
+    ['\\[\na\n\nb\n\\]', ['a\n\nb']],
+    ['$$a  \nb\\\nc$$', ['a  \nb\\\nc']],
+    // Markdown markers are formula text.
+    ['$$\nf(x) = a\n+ b\n- c\n> d\n# e\n$$', ['f(x) = a\n+ b\n- c\n> d\n# e']],
+    ['$$`1`$$', ['`1`']],
+    ['$$a*b*c$$', ['a*b*c']],
+    // A backslash keeps the next character from closing the formula, and one dollar is formula text.
+    ['$$100\\$$$', ['100\\$']],
+    ['\\[b\\\\\\]', ['b\\\\']],
+    ['$$\n\\text{costs $5 or \\$$}\n$$', ['\\text{costs $5 or \\$$}']],
+    ['\\[\na \\\\[2pt] b \\\\\nc\n\\]', ['a \\\\[2pt] b \\\\\nc']],
+  ])('reads %j as one formula', (source, values) => {
+    expect(formulas(source)).toEqual(values.map(value => ['math', value]))
     expect(blocks(source)).toEqual(['math'])
   })
 
-  it('ends the paragraph before it and starts one after it without blank lines', () => {
-    for (const source of ['intro:\n$$\nx\n$$\noutro', 'intro:\n$$x$$\noutro', 'intro:\n\\[\nx\n\\]\noutro', 'intro:\n\\[x\\]\noutro']) {
+  it('parses the text after the closing delimiter on its line as a new line', () => {
+    expect(formulas('$$ 1 $$ $$ 2 $$')).toEqual([['math', '1'], ['math', '2']])
+    expect(blocks('$$x$$ is the variable\nwe solve for')).toEqual(['math', 'paragraph'])
+    expect(blocks('\\[x\\] # Title')).toEqual(['math', 'heading'])
+    expect(formulas('$$a$$ and $$b$$')).toEqual([['math', 'a'], ['inlineMath', 'b']])
+  })
+
+  it('starts directly after another block', () => {
+    expect(blocks('---\n$$x$$')).toEqual(['thematicBreak', 'math'])
+    expect(blocks('# Title\n$$\nx\n$$')).toEqual(['heading', 'math'])
+    expect(blocks('```\ncode\n```\n$$\ny\n$$')).toEqual(['code', 'math'])
+    expect(blocks('$$x$$\n$$y$$\nprose')).toEqual(['math', 'math', 'paragraph'])
+  })
+
+  it('belongs to the block quote, list item, or footnote whose lines hold it', () => {
+    expect(formulas('> $$\n> x\n>\n> y\n> $$')).toEqual([['math', 'x\n\ny']])
+    expect(blocks('> $$\n> x\n> $$\n\nafter')).toEqual(['blockquote', 'paragraph'])
+    expect(formulas('- $$\n  x\n\n  y\n  $$\n- next $$b$$')).toEqual([['math', 'x\n\ny'], ['inlineMath', 'b']])
+    expect(blocks('1. step\n\n   $$\n   a\n   $$\n2. next')).toEqual(['list'])
+    expect(formulas('[^1]: $$x\ny$$\n\nUse[^1].')).toEqual([['math', 'x\ny']])
+  })
+
+  it('takes a paragraph that continues lazily after its container as display math when it is whole', () => {
+    expect(formulas('1. $$abc\ndef$$')).toEqual([['math', 'abc\ndef']])
+    expect(formulas('> $$\n> 1\n$$')).toEqual([['math', '1']])
+  })
+})
+
+describe('display math on a line of a paragraph or heading', () => {
+  it('ends the paragraph when it is the only content of one source line', () => {
+    for (const source of ['abc\n$$1$$\ndef', 'abc\n  $$1$$  \ndef', 'abc\n\\[1\\]\ndef']) {
       expect(blocks(source)).toEqual(['paragraph', 'math', 'paragraph'])
-      expect(formulas(source)).toEqual([['math', 'x']])
+      expect(formulas(source)).toEqual([['math', '1']])
     }
   })
 
-  it('belongs to the block quote or list item whose lines hold it', () => {
-    expect(formulas('> $$\n> x\n>\n> y\n> $$')).toEqual([['math', 'x\ny']])
-    expect(formulas('- $$\n  x\n\n  y\n  $$')).toEqual([['math', 'x\ny']])
-    expect(blocks('> $$\n> x\n> $$\n\nafter')).toEqual(['blockquote', 'paragraph'])
-    expect(formulas('1. step\n   $$\n   a\n   $$\n2. next $$b$$')).toEqual([['math', 'a'], ['inlineMath', 'b']])
-    expect(blocks('1. step\n   $$\n   a\n   $$\n2. next')).toEqual(['list'])
+  it('stays inline math when it spans source lines or shares its line', () => {
+    for (const source of ['abc\n$$1\n2\n$$\ndef', 'intro:\n$$\n1\n2\n$$', 'abc\n$$1\n2$$ tail', 'abc\nsee $$1\n2$$']) {
+      expect(blocks(source)).toEqual(['paragraph'])
+      expect(formulas(source)).toEqual([['inlineMath', '1\n2']])
+    }
+    expect(formulas('abc\n$$1$$ and $$2$$\ndef')).toEqual([['inlineMath', '1'], ['inlineMath', '2']])
+    // A bracket pair that continues a paragraph is display math only on one line.
+    expect(formulas('abc\n\\[\n1\n\\]')).toEqual([])
+  })
+
+  it('is the whole content of a paragraph line between hard breaks', () => {
+    expect(blocks('abc  \n$$x\ny$$')).toEqual(['paragraph', 'math'])
+    expect(blocks('abc  \n$$x\ny$$  \ntail')).toEqual(['paragraph', 'math', 'paragraph'])
+    const source = 'a  \n$$x\ny$$  \nb  \nc\\\n$$z\nw$$'
+    expect(blocks(source)).toEqual(['paragraph', 'math', 'paragraph', 'math'])
+    expect(formulas(source)).toEqual([['math', 'x\ny'], ['math', 'z\nw']])
+    expect(parseGfmWithMath(source).children[2]).toMatchObject({
+      children: [{ type: 'text', value: 'b' }, { type: 'break' }, { type: 'text', value: 'c' }],
+    })
+  })
+
+  it('is the whole content of a heading, and inline math in a table cell', () => {
+    expect(parseGfmWithMath('## $$abc$$').children).toMatchObject([
+      { type: 'heading', children: [{ type: 'math', value: 'abc' }] },
+    ])
+    expect(formulas('## Energy $$E$$')).toEqual([['inlineMath', 'E']])
+    expect(formulas('| $$x$$ |\n| --- |')).toEqual([['inlineMath', 'x']])
+  })
+})
+
+describe('display math without a closing delimiter', () => {
+  it.each([
+    // No closing delimiter up to the end of the document.
+    ['$$', '$$'],
+    ['$$\nabc', '$$'],
+    ['$$abc\\$$', '$$'],
+    ['\\[x', '['],
+    ['\\[\nx\n\n- a', '['],
+    // The enclosing block quote or list item ends first.
+    ['> $$\n> 1\n\nend of quote', '$$'],
+    ['- $$\n  y\n\nnot indented', '$$'],
+    // A hard break in a paragraph that continues lazily after its container.
+    ['1. $$abc  \ndef$$', '$$'],
+    // A longer dollar run, or a second opening bracket, comes first.
+    ['$$a $$$ b', '$$'],
+    ['\\[a \\[b', '['],
+    // No formula between the delimiters.
+    ['$$\n$$', '$$'],
+    ['\\[ \\]', '['],
+  ])('marks the opening delimiter of %j', (source, delimiter) => {
+    expect(formulas(source)).toEqual([['unclosedMath', delimiter]])
+  })
+
+  it('leaves the lines after the opening delimiter to the rest of the grammar', () => {
+    const source = '$$\nx = 1\n\n- a\n- b\n\n> q\n\n# h\n\n| a |\n| - |\n\n```\ncode\n```'
+    expect(blocks(source)).toEqual(['paragraph', 'list', 'blockquote', 'heading', 'table', 'code'])
+    expect(formulas(source)).toEqual([['unclosedMath', '$$']])
+  })
+
+  it('still reads inline math later in the paragraph', () => {
+    expect(formulas('$$a $$$ b $$ c $$ and $d$')).toEqual([['unclosedMath', '$$'], ['inlineMath', 'c'], ['inlineMath', 'd']])
+    expect(formulas('$$ 1 $$ $$ 2')).toEqual([['math', '1'], ['unclosedMath', '$$']])
+  })
+
+  it('keeps list and quote markers as text on the lines it read inside a block quote or list item', () => {
+    const source = '> $$\n> - a\n\n$$\ny\n$$'
+    expect(parseGfmWithMath(source).children).toMatchObject([
+      { type: 'blockquote', children: [{ type: 'paragraph' }] },
+      { type: 'math', value: 'y' },
+    ])
   })
 
   it.each([
-    // The opening or the closing delimiter shares its line with the formula.
-    '$$abc\ndef$$',
-    '$$\nabc$$',
-    '$$abc\n$$',
-    '$$\na\n$$ trailing',
-    // A formula line of a fence holds a delimiter.
-    '$$\na $$ b\n$$',
-    String.raw`\[` + '\n' + String.raw`a \] b` + '\n' + String.raw`\]`,
-    // No formula between the delimiters.
-    '$$\n$$',
-    '$$\n\n  \n$$',
-    '$$$$',
-    '$$ $$',
-    String.raw`\[\]`,
-    // No closing delimiter.
-    '$$',
-    '$$\n',
-    '$$\nabc',
-    '$$\nabc\n\ndef\n',
-    '$$\nabc\\',
-    '$$abc',
-    String.raw`$$abc\$$`,
-    '$$a\\',
-    '$$a\\\nb$$',
-    String.raw`\[x`,
-    // More than two dollars, or a dollar that does not start the closing delimiter.
+    // Three or more dollars open nothing.
     '$$$x$$$',
-    '$$x$$$',
-    '$$a$b$$',
-    // Text after the first closing bracket delimiter.
-    String.raw`\[a \] b\]`,
-    // A second opening delimiter before the closing one.
-    String.raw`\[a \[b\] c\]`,
-    String.raw`\[` + '\na\n' + String.raw`\[` + '\nb\n\n',
-    // A blank line ends the block quote of the opening line.
-    '> $$\n> x\n\n> $$',
-    // The closing line is outside the block quote or list item of the opening line.
-    '> $$\n> x\n$$',
-    '> $$\nx\n$$',
-    '- $$\n  y\n$$',
-  ])('leaves %j as text', (source) => {
+    '$$$\nx\n$$$',
+    // Indented code.
+    '    $$x$$',
+    // Inline math without a closing delimiter is plain text.
+    'text $$ unclosed',
+    '## $$abc\ndef$$',
+    '| $$ | $$ |\n| --- | --- |',
+    '$$ | a\n| --- | --- |',
+  ])('leaves %j as plain text', (source) => {
     expect(formulas(source)).toEqual([])
-  })
-
-  it('reads a dollar formula that shares its line with text as inline math', () => {
-    expect(formulas('$$x$$ trailing')).toEqual([['inlineMath', 'x']])
-    expect(formulas('leading $$x$$')).toEqual([['inlineMath', 'x']])
-  })
-
-  it('leaves an opening line without a closing line as text, and parses the blocks after it', () => {
-    const source = '$$\nx = 1\n\n# h\n\n| a |\n| - |\n\n```\ncode\n```\n\nafter'
-    expect(blocks(source)).toEqual(['paragraph', 'heading', 'table', 'code', 'paragraph'])
-    expect(formulas(source)).toEqual([])
-  })
-
-  it('keeps list and quote markers on the lines an unclosed opening line read as text', () => {
-    expect(blocks('$$\nfoo\n\n- a\n- b\n\n> c')).toEqual(['paragraph', 'paragraph', 'paragraph'])
-    // The enclosing list item bounds what its unclosed opening line reads.
-    expect(blocks('- $$\n  foo\n\n> c\n\n- d')).toEqual(['list', 'blockquote', 'list'])
-  })
-
-  it('ends a fence at a formula line that holds a delimiter, so a later fence keeps its own pair', () => {
-    const source = '$$\nx = 1$$\n\nprose\n\n$$\ny\n$$\n\n- a'
-    expect(formulas(source)).toEqual([['math', 'y']])
-    expect(blocks(source)).toEqual(['paragraph', 'paragraph', 'math', 'list'])
-    // The line that ended the attempt can be a formula on its own line.
-    expect(formulas(String.raw`\[` + '\n' + String.raw`\[x\]` + '\n' + String.raw`\]`)).toEqual([['math', 'x']])
-  })
-
-  it('pairs an opening line with the next closing line, however far', () => {
-    expect(formulas('$$\n\nprose\n\n- a\n\n$$\ny\n$$')).toEqual([['math', 'prose\n- a']])
   })
 })
 
 describe('inline math', () => {
   it.each([
     ['text $$x$$ text', ['x']],
-    ['$$a$$ and $$b$$', ['a', 'b']],
-    ['text $$ x $$ text', [' x ']],
+    ['text $$ x $$ text', ['x']],
     ['us$$x$$', ['x']],
-    [String.raw`a \(x\) b`, ['x']],
-    [String.raw`\(\alpha \, \beta\)`, [String.raw`\alpha \, \beta`]],
-    // Markdown markers inside the delimiters stay TeX.
+    ['a \\(x\\) b', ['x']],
+    ['\\(\\alpha \\, \\beta\\)', ['\\alpha \\, \\beta']],
+    // Line endings that are not hard breaks are formula text.
+    ['a $$x\ny$$ b', ['x\ny']],
+    ['a \\(x\ny\\) b', ['x\ny']],
+    ['a $x\ny$ b', ['x\ny']],
+    ['a $$x \\\\\ny$$ b', ['x \\\\\ny']],
+    ['> a $$x\n> y$$ b', ['x\ny']],
+    // Markdown markers inside the delimiters are formula text.
     ['text $$`1`$$ text', ['`1`']],
-    ['a $$x*y*z$$ and ' + String.raw`\(a_b_ + [c](d)\)`, ['x*y*z', 'a_b_ + [c](d)']],
-    // A backslash keeps the next character from closing the formula.
-    [String.raw`a $$100\$$$ b`, [String.raw`100\$`]],
-    [String.raw`\(a\\\)`, [String.raw`a\\`]],
-    [String.raw`\\\(x\)`, ['x']],
+    ['a $$x*y*z$$ and \\(a_b_ + [c](d)\\)', ['x*y*z', 'a_b_ + [c](d)']],
+    // A backslash keeps the next character from closing the formula, and one dollar in `$$…$$` is formula text.
+    ['a $$100\\$$$ b', ['100\\$']],
+    ['\\(a\\\\\\)', ['a\\\\']],
+    ['\\\\\\(x\\)', ['x']],
+    ['a $$x$y$$ b', ['x$y']],
     // Inline math nests in other inline and block constructs.
     ['**$$x$$** and [$y$](https://example.com)', ['x', 'y']],
     ['# Title $x$', ['x']],
-    ['| $a$ | ' + String.raw`\(b\)` + ' |\n| --- | --- |\n| $$c$$ | d |', ['a', 'b', 'c']],
+    ['| $a$ | \\(b\\) |\n| --- | --- |\n| $$c$$ | d |', ['a', 'b', 'c']],
+    // A longer run ends an attempt, and a later run of the same length opens its own.
+    ['$ 1 $$ 2 $$ 3 $', ['2']],
+    ['a \\(x \\(y\\) z', ['y']],
   ])('reads the formulas of %j', (source, values) => {
     expect(formulas(source)).toEqual(values.map(value => ['inlineMath', value]))
   })
 
   it.each([
-    // Inline math stays on one line.
-    'a $$x\ny$$ b',
-    'a ' + String.raw`\(x` + '\n' + String.raw`y\) b`,
-    'a $x\ny$ b',
+    // A hard break: two or more spaces, or an unescaped backslash, before the line ending.
+    'a $$x  \ny$$ b',
+    'a $$x\\\ny$$ b',
+    'a \\(x  \ny\\) b',
+    'a \\(x\\\ny\\) b',
+    'a $x  \ny$ b',
+    'a $x\\\ny$ b',
     // No formula between the delimiters.
     'a $$$$ b',
     'a $$ $$ b',
-    'a ' + String.raw`\(\) b`,
-    'a ' + String.raw`\( \) b`,
-    // No closing delimiter.
+    'a $$\n$$ b',
+    'a \\(\\) b',
+    'a \\( \\) b',
+    // No closing delimiter in the paragraph.
     'a $$x',
-    'a ' + String.raw`\(x`,
-    'a ' + String.raw`\(x\\)`,
+    'a $$x\n\ny$$',
+    'a \\(x',
+    'a \\(x\\\\)',
     'a \\(x\\',
-    // More than two dollars, or a dollar that does not start the closing delimiter.
+    // Three or more dollars open nothing, and a longer run than the opening one ends the attempt.
     'a $$$x$$$ b',
     'a $$x$$$ b',
-    'a $$x$ y$$ b',
-    '$$a$ b',
+    'a $x$$y$ b',
     // An escaped backslash before the parenthesis, a bracket escape within a line, and other escapes.
-    String.raw`\\(x\)`,
-    String.raw`see \[1\] and \[2\]`,
-    String.raw`\*not math\*`,
-  ])('leaves %j as text', (source) => {
+    '\\\\(x\\)',
+    'see \\[1\\] and \\[2\\]',
+    '\\*not math\\*',
+  ])('leaves %j as plain text', (source) => {
     expect(formulas(source)).toEqual([])
-  })
-
-  it('leaves a second parenthesis opener to start its own formula', () => {
-    expect(formulas(String.raw`a \(x \(y\) z`)).toEqual([['inlineMath', 'y']])
   })
 })
 
@@ -210,47 +246,40 @@ describe('single-dollar inline math', () => {
     ['($x$), "$y$", $z$: and the $n$-th', ['x', 'y', 'z', 'n']],
     ['**$x$** and $a*b*c$ and $a_b_c$', ['x', 'a*b*c', 'a_b_c']],
     ['$a$ and $b$', ['a', 'b']],
-    // A backslash keeps the next character from closing the formula; a control space may precede the close.
-    [String.raw`$a\$b$`, [String.raw`a\$b`]],
-    [String.raw`$a\ $`, [String.raw`a\ `]],
+    // Whitespace inside the delimiters is allowed.
+    ['$ x $ and $y $ and $ z$', ['x', 'y', 'z']],
+    // A backslash keeps the next character from closing the formula.
+    ['$a\\$b$', ['a\\$b']],
     // An escaped dollar is text and opens nothing.
-    [String.raw`\$5 and $x$`, ['x']],
+    ['\\$5 and $x$', ['x']],
+    ['\\$$x$', ['x']],
   ])('reads the formulas of %j', (source, values) => {
     expect(formulas(source)).toEqual(values.map(value => ['inlineMath', value]))
   })
 
   it.each([
-    // Amounts: the closing candidate follows whitespace or precedes a digit.
+    // Amounts: a digit follows the first closing candidate.
     '$1-$2 dollars',
     'cost $5 and $10 total',
     '预算 $2400，已用 $135。',
     '先充 ≥$5 才有余额……$300 welcome credit',
     '($100)/($200)',
-    // Amounts: the opening candidate follows a letter or a digit.
+    // Amounts: a letter or digit precedes the opening candidate.
     'us$14 and us$15',
     'US$ 12,60/mês ... US$ 18',
     'R$100 and R$200',
     '10$, 20$',
-    // Shell variables: the closing candidate precedes a letter.
+    // Shell variables: a letter follows the first closing candidate.
     '$HOME/bin:$PATH',
     'the $i$th item',
-    // Whitespace inside the delimiters.
-    '$ x $',
-    '$x $',
-    'a $\tx$',
-    'a $\u3000x$',
-    // No closing dollar on the line.
+    // No closing dollar in the paragraph.
     'a $x',
-    String.raw`a $x\$`,
-    'a $x\\',
-    'a $x\\\ny$',
-    // A dollar directly before or after another dollar.
-    '$x$$y$',
-    String.raw`\$$x$`,
+    'a $x\\$',
+    'a $x\n\ny$',
     // A backtick before the closing dollar: a later code span keeps its dollars.
     'a $`1`$ b',
     'costs $20. Use the regex `^abc$` to match',
-  ])('leaves %j as text', (source) => {
+  ])('leaves %j as plain text', (source) => {
     expect(formulas(source)).toEqual([])
   })
 })
@@ -259,14 +288,17 @@ describe('math among other Markdown', () => {
   it('leaves delimiters inside code spans and fences as code', () => {
     expect(formulas('a `$x$` and `$$y$$` b')).toEqual([])
     expect(formulas('```tex\n$$\nx\n$$\n\\[y\\]\n```')).toEqual([])
-    expect(formulas('    $$x$$')).toEqual([])
+  })
+
+  it('reads a byte order mark and CRLF line endings', () => {
+    expect(formulas('\uFEFF$$\r\nx\r\n$$\r\n\r\n$$\r\ny')).toEqual([['math', 'x'], ['unclosedMath', '$$']])
   })
 
   it('bounds parsing work for repeated unclosed openers', () => {
-    const openers = ['$x ', '$$x$ ', '$$ x\n', '$$\nx$$\n\n', '- $$\n  x\n\n', String.raw`\(x `, String.raw`\[` + '\nx\n\n']
+    const openers = ['$x ', '$$x$$$ ', '$$$\n', '- $$\n  x\n\n', '> $$\n> x\n\n', '\\(x ', '\\[\nx\n\n']
     for (const opener of openers) {
       const startedAt = performance.now()
-      expect(formulas(opener.repeat(6_400))).toEqual([])
+      expect(formulas(opener.repeat(6_400)).filter(([type]) => type !== 'unclosedMath')).toEqual([])
       expect(performance.now() - startedAt).toBeLessThan(3_000)
     }
   })

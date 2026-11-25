@@ -1,22 +1,31 @@
 /**
- * TeX math grammar for settled Markdown. The micromark constructs tokenize math in the same pass as code
- * spans and emphasis, so Markdown markers inside a formula stay TeX; {@link mathFromMarkdown} compiles
- * their tokens to mdast nodes that the renderer typesets.
+ * TeX math grammar for settled Markdown: micromark constructs that tokenize math in the same pass as code
+ * spans, emphasis, and lists, so Markdown markers inside a formula stay TeX, and the mdast compiler for their
+ * tokens.
  *
- * The rules prefer leaving a malformed formula as text over typesetting prose or currency amounts:
+ * Display math, written with `$$…$$` or `\[…\]`:
  *
- * - Display math owns its lines: `$$…$$` or `\[…\]` alone on one line, or a fence of a delimiter alone on a
- *   line, formula lines, and the closing delimiter alone on a line. A fence without a closing line leaves
- *   its opening delimiter as text.
- * - Inline math stays on one line: `$$…$$` and `\(…\)` anywhere in a line, and `$…$` under the adjacency
- *   rules of {@link tokenizeDollarText}.
+ * - starts where a paragraph could start and runs to the next closing delimiter, across line endings and
+ *   blank lines, like a code fence. Text after the closing delimiter on its line is parsed as a new line.
+ * - or is the only content of one source line that continues a paragraph, and ends that paragraph.
+ * - or is `$$…$$` as the only content of a heading, or of a paragraph line between hard breaks.
  *
- * Every attempt ends at the first delimiter that can decide it or at the end of its container, so parsing
- * work stays linear in the source length.
+ * Inline math, written with `$…$`, `$$…$$`, or `\(…\)`, lies within one paragraph, heading, or table cell
+ * and may span line endings that are not hard breaks. `$$…$$` that is not display math is inline math.
+ *
+ * In every form a backslash keeps the next character from closing the formula, and a formula needs a
+ * non-whitespace character. A run of dollars counts as a whole: only a run of exactly one or two dollars
+ * opens a formula, a longer run than the opening one ends the attempt, and one dollar inside `$$…$$` is
+ * formula text. Inside `\(…\)` and `\[…\]`, a second opening delimiter ends the attempt.
+ *
+ * An opening delimiter without its closing delimiter is text. {@link UnclosedMath} marks the opening
+ * delimiter of display math that found none, so that the renderer can tell the author where a formula
+ * failed.
  */
 
-import type { Literal } from 'mdast'
+import type { Literal, Nodes, Paragraph, Parent, PhrasingContent, Root } from 'mdast'
 import type { CompileContext, Extension as FromMarkdownExtension } from 'mdast-util-from-markdown'
+import { content } from 'micromark-core-commonmark'
 import { factorySpace } from 'micromark-factory-space'
 import {
   asciiAlphanumeric,
@@ -25,7 +34,7 @@ import {
   unicodeWhitespace,
 } from 'micromark-util-character'
 import { codes, types } from 'micromark-util-symbol'
-import type { Code, Construct, Effects, Extension, Previous, State, Token, Tokenizer } from 'micromark-util-types'
+import type { Code, Construct, Effects, Extension, Point, Previous, State, Token, Tokenizer } from 'micromark-util-types'
 
 /** Display math: a formula typeset as its own block. `value` is the TeX source without delimiters. */
 export interface DisplayMath extends Literal {
@@ -37,16 +46,28 @@ export interface InlineMath extends Literal {
   type: 'inlineMath'
 }
 
+/**
+ * The opening delimiter of display math that has no closing delimiter. `value` is the text to show: `$$`,
+ * or `[` for `\[`, as Markdown shows an escaped bracket.
+ */
+export interface UnclosedMath extends Literal {
+  type: 'unclosedMath'
+}
+
 declare module 'mdast' {
   interface BlockContentMap {
     math: DisplayMath
   }
   interface PhrasingContentMap {
     inlineMath: InlineMath
+    /** Display math is the only child of a heading whose whole content is `$$…$$`. */
+    math: DisplayMath
+    unclosedMath: UnclosedMath
   }
   interface RootContentMap {
     math: DisplayMath
     inlineMath: InlineMath
+    unclosedMath: UnclosedMath
   }
 }
 
@@ -58,31 +79,36 @@ declare module 'micromark-util-types' {
     mathText: 'mathText'
     /** An opening or closing delimiter. */
     mathDelimiter: 'mathDelimiter'
-    /** The TeX source on one non-blank line of a formula; a formula has exactly one per such line. */
+    /** Formula text within one line. */
     mathValue: 'mathValue'
+    /** The opening delimiter of display math that has no closing delimiter. */
+    mathUnclosed: 'mathUnclosed'
   }
 }
 
-/** The two-character opening and closing sequences of one delimiter pair. */
-interface DelimiterPair {
-  readonly open: readonly [Code, Code]
-  readonly close: readonly [Code, Code]
+declare module 'mdast-util-from-markdown' {
+  interface CompileData {
+    /** Where the text of the formula being compiled starts: the end of its opening delimiter. */
+    mathValueStart?: Point | undefined
+  }
 }
 
-const dollarPair: DelimiterPair = {
-  open: [codes.dollarSign, codes.dollarSign],
-  close: [codes.dollarSign, codes.dollarSign],
-}
+/** How a formula closes: with a run of exactly `dollars` dollar signs, or with a backslash before `close`. */
+type Closer =
+  | { readonly dollars: 1 | 2 }
+  | { readonly open: NonNullable<Code>; readonly close: NonNullable<Code> }
 
-const parenthesisPair: DelimiterPair = {
-  open: [codes.backslash, codes.leftParenthesis],
-  close: [codes.backslash, codes.rightParenthesis],
-}
+const singleDollar: Closer = { dollars: 1 }
+const doubleDollar: Closer = { dollars: 2 }
+const parenthesis: Closer = { open: codes.leftParenthesis, close: codes.rightParenthesis }
+const bracket: Closer = { open: codes.leftSquareBracket, close: codes.rightSquareBracket }
 
-const bracketPair: DelimiterPair = {
-  open: [codes.backslash, codes.leftSquareBracket],
-  close: [codes.backslash, codes.rightSquareBracket],
-}
+/**
+ * What a formula does at a line ending: a state that consumes the line ending and continues with `next`, or
+ * fails with `nok`. `hardBreak` tells whether Markdown reads the line ending as a hard break: after two or
+ * more spaces, or after an unescaped backslash.
+ */
+type LineEnding = (hardBreak: boolean, next: State, nok: State) => State
 
 /** Whether `code` is a space, a tab, a line ending, or other Unicode whitespace. */
 function whitespace(code: Code): boolean {
@@ -90,167 +116,138 @@ function whitespace(code: Code): boolean {
   return markdownLineEndingOrSpace(code) || unicodeWhitespace(code)
 }
 
-/** Tokenize the two characters of `sequence` as one delimiter; any other input fails. */
-function delimiter(effects: Effects, sequence: readonly [Code, Code], ok: State, nok: State): State {
-  return first
-
-  function first(code: Code): State | undefined {
-    if (code !== sequence[0]) return nok(code)
-    effects.enter('mathDelimiter')
-    effects.consume(code)
-    return second
-  }
-
-  function second(code: Code): State | undefined {
-    if (code !== sequence[1]) return nok(code)
-    effects.consume(code)
-    effects.exit('mathDelimiter')
-    return ok
-  }
-}
-
 /**
- * Tokenize a formula and its closing delimiter on the current line. A backslash keeps the character after
- * it from closing the formula, and the first unescaped closing sequence closes it. The attempt fails at the
- * end of the line, at a formula without a non-whitespace character, at a `$` inside `$$…$$` that does not
- * start the closing `$$`, and at a second opening backslash delimiter, which bounds the work of repeated
- * unclosed openers.
+ * Tokenize formula text and the closing delimiter, starting after the opening delimiter. Fails at the end
+ * of the content, where `lineEnding` fails, at a dollar run longer than the closing one, at a second
+ * opening backslash delimiter, at a backtick in a single-dollar formula, and at a formula without a
+ * non-whitespace character.
  */
-function sameLineFormula(effects: Effects, pair: DelimiterPair, ok: State, nok: State): State {
-  const closing: Construct = {
-    partial: true,
-    tokenize: (closeEffects, closeOk, closeNok) => delimiter(closeEffects, pair.close, closeOk, closeNok),
-  }
+function formula(effects: Effects, closer: Closer, lineEnding: LineEnding, ok: State, nok: State): State {
+  const marker = 'dollars' in closer ? codes.dollarSign : codes.backslash
   let hasContent = false
+  /** Spaces directly before the current position on this line. */
+  let trailingSpaces = 0
+  /** Whether an unescaped backslash sits directly before the current position. */
+  let afterLoneBackslash = false
+  /** The token of a marker sequence that may be the closing delimiter. */
+  let candidate: Token
+  let run = 0
+  const afterMarker = 'dollars' in closer ? dollarRun(closer.dollars) : backslashPair(closer.open, closer.close)
 
-  return start
+  return next
 
-  function start(code: Code): State | undefined {
+  function next(code: Code): State | undefined {
+    if (code === codes.eof) return nok(code)
+    if (markdownLineEnding(code)) {
+      const hardBreak = trailingSpaces > 1 || afterLoneBackslash
+      trailingSpaces = 0
+      afterLoneBackslash = false
+      return lineEnding(hardBreak, next, nok)(code)
+    }
+    if (code === marker) {
+      candidate = effects.enter('mathDelimiter')
+      effects.consume(code)
+      run = 1
+      return afterMarker
+    }
     effects.enter('mathValue')
     return value(code)
   }
 
   function value(code: Code): State | undefined {
-    if (code === codes.eof || markdownLineEnding(code)) return nok(code)
-    // Look ahead with the value token open so that it ends directly before the closing delimiter.
-    if (code === pair.close[0]) return effects.check(closing, close, notClosing)(code)
-    return consume(code)
-  }
-
-  function notClosing(code: Code): State | undefined {
-    return code === codes.backslash ? consume(code) : nok(code)
-  }
-
-  function consume(code: Code): State | undefined {
+    if (code === codes.eof || markdownLineEnding(code) || code === marker) {
+      effects.exit('mathValue')
+      return next(code)
+    }
+    // A later code span keeps its dollars: `$5 for the regex `a$``.
+    if (code === codes.graveAccent && closer === singleDollar) return nok(code)
     effects.consume(code)
-    if (code === codes.backslash) return escaped
+    trailingSpaces = code === codes.space ? trailingSpaces + 1 : 0
+    if (code === codes.backslash) {
+      afterLoneBackslash = true
+      return escaped
+    }
     if (!whitespace(code)) hasContent = true
     return value
   }
 
+  /** After a backslash in a dollar formula: the next character is formula text. */
   function escaped(code: Code): State | undefined {
-    if (code === codes.eof || markdownLineEnding(code)) return nok(code)
-    if (pair.open[0] === codes.backslash && code === pair.open[1]) return nok(code)
+    if (code === codes.eof || markdownLineEnding(code)) return value(code)
     effects.consume(code)
+    afterLoneBackslash = false
     hasContent = true
     return value
   }
 
-  function close(code: Code): State | undefined {
-    if (!hasContent) return nok(code)
+  /** After a dollar: a run of exactly `length` dollars closes the formula, and a longer one ends the attempt. */
+  function dollarRun(length: number): State {
+    return function afterDollar(code: Code): State | undefined {
+      if (code === codes.dollarSign) {
+        effects.consume(code)
+        run++
+        return afterDollar
+      }
+      if (run > length) return nok(code)
+      return run === length ? close(code) : formulaText(code)
+    }
+  }
+
+  /** After a backslash: `close` closes the formula, `open` ends the attempt, and other characters are escaped. */
+  function backslashPair(open: Code, closing: Code): State {
+    return (code) => {
+      if (code === closing) {
+        effects.consume(code)
+        return close
+      }
+      if (code === open) return nok(code)
+      if (code === codes.eof || markdownLineEnding(code)) {
+        afterLoneBackslash = true
+        return formulaText(code)
+      }
+      effects.consume(code)
+      return formulaText
+    }
+  }
+  /** The marker sequence does not close the formula: it is formula text. */
+  function formulaText(code: Code): State | undefined {
+    candidate.type = 'mathValue'
     effects.exit('mathValue')
-    return delimiter(effects, pair.close, ok, nok)(code)
+    trailingSpaces = 0
+    hasContent = true
+    return next(code)
+  }
+
+  function close(code: Code): State | undefined {
+    effects.exit('mathDelimiter')
+    return hasContent ? ok(code) : nok(code)
   }
 }
 
 /**
- * `$…$` and `$$…$$` within a line. `$$…$$` follows {@link sameLineFormula}. `$…$` additionally separates
- * formulas from currency amounts and shell variables:
- *
- * - the opening `$` does not follow an ASCII letter or digit, and a non-whitespace character follows it;
- * - the first unescaped `$` closes the formula only when it follows a non-whitespace character and precedes
- *   neither an ASCII letter or digit nor another `$`; otherwise the opening `$` stays text;
- * - a backtick leaves the opening `$` as text, so a `$` inside a later code span cannot close the formula.
+ * Whether `source` holds the closing delimiter of a formula whose text starts at `from`, by the rules of
+ * {@link formula} without its line ending and content rules.
  */
-const tokenizeDollarText: Tokenizer = function (effects, ok, nok) {
-  const before = this.previous
-  /** Whether the last formula character was unescaped whitespace, which a closing `$` may not follow. */
-  let afterWhitespace = false
-
-  return start
-
-  function start(code: Code): State | undefined {
-    effects.enter('mathText')
-    effects.enter('mathDelimiter')
-    effects.consume(code)
-    return afterFirstDollar
-  }
-
-  function afterFirstDollar(code: Code): State | undefined {
-    if (code === codes.dollarSign) {
-      effects.consume(code)
-      effects.exit('mathDelimiter')
-      return sameLineFormula(effects, dollarPair, afterDoubleClose, nok)
+function closes(source: string, from: number, closer: Closer): boolean {
+  for (let index = from; index < source.length; index++) {
+    const code = source.charCodeAt(index)
+    if (code === codes.backslash) {
+      const next = source.charCodeAt(index + 1)
+      if (!('dollars' in closer)) {
+        if (next === closer.close) return true
+        if (next === closer.open) return false
+      }
+      // The next character closes nothing; a line ending there closes nothing either way.
+      index++
+    } else if (code === codes.dollarSign && 'dollars' in closer) {
+      let end = index + 1
+      while (source.charCodeAt(end) === codes.dollarSign) end++
+      if (end - index === closer.dollars) return true
+      if (end - index > closer.dollars) return false
+      index = end - 1
     }
-    effects.exit('mathDelimiter')
-    if (asciiAlphanumeric(before) || whitespace(code)) return nok(code)
-    effects.enter('mathValue')
-    return single(code)
   }
-
-  function afterDoubleClose(code: Code): State | undefined {
-    if (code === codes.dollarSign) return nok(code)
-    effects.exit('mathText')
-    return ok(code)
-  }
-
-  function single(code: Code): State | undefined {
-    if (code === codes.eof || markdownLineEnding(code) || code === codes.graveAccent) return nok(code)
-    if (code === codes.dollarSign) {
-      if (afterWhitespace) return nok(code)
-      effects.exit('mathValue')
-      effects.enter('mathDelimiter')
-      effects.consume(code)
-      effects.exit('mathDelimiter')
-      return afterSingleClose
-    }
-    effects.consume(code)
-    if (code === codes.backslash) return singleEscaped
-    afterWhitespace = whitespace(code)
-    return single
-  }
-
-  function singleEscaped(code: Code): State | undefined {
-    if (code === codes.eof || markdownLineEnding(code)) return nok(code)
-    effects.consume(code)
-    // An escaped space is a TeX control space, which a closing `$` may follow.
-    afterWhitespace = false
-    return single
-  }
-
-  function afterSingleClose(code: Code): State | undefined {
-    if (code === codes.dollarSign || asciiAlphanumeric(code)) return nok(code)
-    effects.exit('mathText')
-    return ok(code)
-  }
-}
-
-/** A `$` directly after another `$` belongs to a longer run and opens nothing. */
-const notAfterDollar: Previous = code => code !== codes.dollarSign
-
-/** `\(…\)` within a line, following {@link sameLineFormula}. */
-const tokenizeParenthesisText: Tokenizer = function (effects, ok, nok) {
-  return start
-
-  function start(code: Code): State | undefined {
-    effects.enter('mathText')
-    return delimiter(effects, parenthesisPair.open, sameLineFormula(effects, parenthesisPair, close, nok), nok)(code)
-  }
-
-  function close(code: Code): State | undefined {
-    effects.exit('mathText')
-    return ok(code)
-  }
+  return false
 }
 
 /** Consume one line ending and fail when the next line only lazily continues the enclosing container. */
@@ -268,166 +265,324 @@ const nonLazyContinuation: Construct = {
   },
 }
 
-/** A line that holds only `sequence`, with optional whitespace around it. */
-function delimiterLine(sequence: readonly [Code, Code]): Construct {
-  return {
-    partial: true,
-    tokenize(effects, ok, nok) {
-      const lineEnd: State = code => (code === codes.eof || markdownLineEnding(code) ? ok(code) : nok(code))
-
-      return factorySpace(
-        effects,
-        delimiter(effects, sequence, factorySpace(effects, lineEnd, types.whitespace), nok),
-        types.linePrefix,
-      )
-    },
-  }
+/** A `$` directly after an unescaped `$` belongs to a run that an earlier attempt read as a whole. */
+const startsDollarRun: Previous = function (code) {
+  return code !== codes.dollarSign || this.events.at(-1)?.[1].type === types.characterEscape
 }
 
 /**
- * Display math for one delimiter pair, in two forms:
- *
- * - the whole formula on one line between the delimiters, following {@link sameLineFormula}, with nothing
- *   but whitespace after the closing delimiter;
- * - a fence, like a code fence: the opening delimiter alone on a line, formula lines, and the closing
- *   delimiter alone on a line. Blank lines may separate formula lines; they and the leading whitespace of a
- *   formula line are not part of the formula.
- *
- * Unlike a code fence, a fence needs its closing line: the end of the document or of the enclosing container
- * leaves the opening delimiter as text. So does a formula line that contains an unescaped delimiter of the
- * pair, which TeX does not allow there: it ends the attempt of an opening line whose formula closes on the
- * same line as its last formula line, before a later fence can close it. Repeated unclosed `\[` lines
- * therefore cost linear work.
- *
- * The construct is concrete: formula lines such as `- c` or `> d` never start a list or a block quote. When
- * a fence fails, the lines it read keep their list and block quote markers as text for the same reason.
+ * The math grammar as a micromark syntax extension for one parse; pair it with {@link mathFromMarkdown}.
+ * @param source - The Markdown source of that parse. Display math reads ahead in it for its closing
+ * delimiter before it takes any line, so that an opening delimiter without one leaves the lines after it to
+ * the rest of the Markdown grammar.
+ * @returns The micromark syntax extension.
  */
-function displayMath(name: string, pair: DelimiterPair): Construct {
-  const closingLine = delimiterLine(pair.close)
+export function math(source: string): Extension {
+  // micromark drops a byte order mark, and its offsets count from the character after it.
+  const text = source.charCodeAt(0) === codes.byteOrderMarker ? source.slice(1) : source
+  /** Offsets of opening delimiters where display math started and found no closing delimiter. */
+  const unclosed = new Set<number>()
 
-  const tokenize: Tokenizer = function (effects, ok, nok) {
-    let hasFormulaLine = false
+  /**
+   * Display math for one delimiter pair. Where a paragraph could start, it runs to the next closing
+   * delimiter and parses the text after it on that line as a new line. Where it would end a paragraph, it
+   * must be the only content of its line. An attempt that starts no paragraph-ending line and fails is
+   * recorded in `unclosed`.
+   *
+   * The construct is concrete, like fenced code: formula lines such as `- c` or `> d` start no list or
+   * block quote. An attempt whose closing delimiter lies outside the enclosing block quote or list item
+   * fails where that container ends, and such markers on the lines it read stay text.
+   */
+  function displayMath(name: string, open: Code, closer: Closer): Construct {
+    const marker = 'dollars' in closer ? codes.dollarSign : codes.backslash
+
+    const tokenize: Tokenizer = function (effects, ok, nok) {
+      const flow = this.parser.constructs.flow
+      const endsParagraph = this.interrupt === true
+      const offset = this.now().offset
+      const fail: State = (code) => {
+        if (!endsParagraph) unclosed.add(offset)
+        return nok(code)
+      }
+      const lineEnding: LineEnding = (_hardBreak, next, lineNok) =>
+        endsParagraph ? lineNok : effects.attempt(nonLazyContinuation, next, lineNok)
+
+      return start
+
+      function start(code: Code): State | undefined {
+        effects.enter('mathFlow')
+        effects.enter('mathDelimiter')
+        effects.consume(code)
+        return second
+      }
+
+      function second(code: Code): State | undefined {
+        if (code !== open) return nok(code)
+        effects.consume(code)
+        effects.exit('mathDelimiter')
+        return afterOpen
+      }
+
+      function afterOpen(code: Code): State | undefined {
+        // Three or more dollars open nothing.
+        if (marker === codes.dollarSign && code === codes.dollarSign) return nok(code)
+        if (!endsParagraph && !closes(text, offset + 2, closer)) return fail(code)
+        return formula(effects, closer, lineEnding, afterClose, fail)(code)
+      }
+
+      function afterClose(code: Code): State | undefined {
+        effects.exit('mathFlow')
+        return factorySpace(effects, afterFormula, types.whitespace)(code)
+      }
+
+      function afterFormula(code: Code): State | undefined {
+        if (code === codes.eof || markdownLineEnding(code)) return ok(code)
+        if (endsParagraph) return nok(code)
+        // The rest of the line is a line of its own: another construct, or else a paragraph.
+        return effects.attempt(flow, ok, effects.attempt(content, ok, nok))(code)
+      }
+    }
+
+    return { concrete: true, name, tokenize }
+  }
+
+  /**
+   * The two characters of an opening delimiter recorded in `unclosed`. Registered after the inline math of
+   * its character, which reads `$$…$$` in a paragraph whose lines display math could not take, such as one
+   * that continues lazily after a block quote.
+   */
+  const tokenizeUnclosed: Tokenizer = function (effects, ok, nok) {
+    const isUnclosed = unclosed.has(this.now().offset)
+
+    return (first) => {
+      if (!isUnclosed) return nok(first)
+      effects.enter('mathUnclosed')
+      effects.consume(first)
+      return (second) => {
+        effects.consume(second)
+        effects.exit('mathUnclosed')
+        return ok
+      }
+    }
+  }
+  /** A line ending inside inline math: formula text unless Markdown reads it as a hard break. */
+  function softLineEnding(effects: Effects): LineEnding {
+    return (hardBreak, next, nok) => (code) => {
+      if (hardBreak) return nok(code)
+      effects.enter(types.lineEnding)
+      effects.consume(code)
+      effects.exit(types.lineEnding)
+      return next
+    }
+  }
+
+  /**
+   * `$…$` and `$$…$$` as inline math. `$…$` additionally separates formulas from currency amounts and shell
+   * variables: the opening `$` does not follow an ASCII letter or digit, and the first unescaped `$` after
+   * it closes the formula only when no ASCII letter or digit follows it; otherwise the opening `$` is text.
+   */
+  const tokenizeDollarText: Tokenizer = function (effects, ok, nok) {
+    const before = this.previous
 
     return start
 
     function start(code: Code): State | undefined {
-      effects.enter('mathFlow')
-      return delimiter(effects, pair.open, factorySpace(effects, afterOpen, types.whitespace), nok)(code)
+      effects.enter('mathText')
+      effects.enter('mathDelimiter')
+      effects.consume(code)
+      return afterFirstDollar
     }
 
-    function afterOpen(code: Code): State | undefined {
-      if (markdownLineEnding(code)) return nextLine(code)
-      if (code === codes.eof) return nok(code)
-      return sameLineFormula(effects, pair, factorySpace(effects, afterSameLineClose, types.whitespace), nok)(code)
-    }
-
-    function afterSameLineClose(code: Code): State | undefined {
-      if (code !== codes.eof && !markdownLineEnding(code)) return nok(code)
-      effects.exit('mathFlow')
-      return ok(code)
-    }
-
-    function nextLine(code: Code): State | undefined {
-      return effects.attempt(nonLazyContinuation, lineStart, nok)(code)
-    }
-
-    function lineStart(code: Code): State | undefined {
-      return effects.attempt(
-        closingLine,
-        afterClosingLine,
-        factorySpace(effects, formulaLineStart, types.linePrefix),
-      )(code)
-    }
-
-    function formulaLineStart(code: Code): State | undefined {
-      if (code === codes.eof) return nok(code)
-      // A blank line.
-      if (markdownLineEnding(code)) return nextLine(code)
-      effects.enter('mathValue')
-      hasFormulaLine = true
-      return formulaLine(code)
-    }
-
-    function formulaLine(code: Code): State | undefined {
-      if (code === codes.eof) return nok(code)
-      if (markdownLineEnding(code)) {
-        effects.exit('mathValue')
-        return nextLine(code)
+    function afterFirstDollar(code: Code): State | undefined {
+      if (code === codes.dollarSign) {
+        effects.consume(code)
+        return afterSecondDollar
       }
-      effects.consume(code)
-      if (code === pair.open[0]) return afterDelimiterStart
-      if (code === codes.backslash) return escaped
-      return formulaLine
+      effects.exit('mathDelimiter')
+      if (asciiAlphanumeric(before)) return nok(code)
+      return formula(effects, singleDollar, softLineEnding(effects), afterSingleClose, nok)(code)
     }
 
-    function afterDelimiterStart(code: Code): State | undefined {
-      if (code === pair.open[1] || code === pair.close[1]) return nok(code)
-      return pair.open[0] === codes.backslash ? escaped(code) : formulaLine(code)
+    function afterSecondDollar(code: Code): State | undefined {
+      // Three or more dollars open nothing.
+      if (code === codes.dollarSign) return nok(code)
+      effects.exit('mathDelimiter')
+      return formula(effects, doubleDollar, softLineEnding(effects), close, nok)(code)
     }
 
-    function escaped(code: Code): State | undefined {
-      if (code === codes.eof || markdownLineEnding(code)) return formulaLine(code)
-      effects.consume(code)
-      return formulaLine
+    function afterSingleClose(code: Code): State | undefined {
+      return asciiAlphanumeric(code) ? nok(code) : close(code)
     }
 
-    function afterClosingLine(code: Code): State | undefined {
-      if (!hasFormulaLine) return nok(code)
-      effects.exit('mathFlow')
+    function close(code: Code): State | undefined {
+      effects.exit('mathText')
       return ok(code)
     }
   }
 
-  return { concrete: true, name, tokenize }
-}
-const syntax: Extension = {
-  flow: {
-    [codes.dollarSign]: displayMath('mathDollarFlow', dollarPair),
-    [codes.backslash]: displayMath('mathBracketFlow', bracketPair),
-  },
-  text: {
-    [codes.dollarSign]: { name: 'mathDollarText', previous: notAfterDollar, tokenize: tokenizeDollarText },
-    [codes.backslash]: { name: 'mathParenthesisText', tokenize: tokenizeParenthesisText },
-  },
+  /** `\(…\)` as inline math. `\[…\]` within a line stays a pair of Markdown escapes. */
+  const tokenizeParenthesisText: Tokenizer = function (effects, ok, nok) {
+    return start
+
+    function start(code: Code): State | undefined {
+      effects.enter('mathText')
+      effects.enter('mathDelimiter')
+      effects.consume(code)
+      return open
+    }
+
+    function open(code: Code): State | undefined {
+      if (code !== codes.leftParenthesis) return nok(code)
+      effects.consume(code)
+      effects.exit('mathDelimiter')
+      return formula(effects, parenthesis, softLineEnding(effects), close, nok)
+    }
+
+    function close(code: Code): State | undefined {
+      effects.exit('mathText')
+      return ok(code)
+    }
+  }
+
+  return {
+    flow: {
+      [codes.dollarSign]: displayMath('mathDollarFlow', codes.dollarSign, doubleDollar),
+      [codes.backslash]: displayMath('mathBracketFlow', codes.leftSquareBracket, bracket),
+    },
+    text: {
+      [codes.dollarSign]: [
+        { name: 'mathDollarText', previous: startsDollarRun, tokenize: tokenizeDollarText },
+        // micromark attempts every construct of a character when the `previous` of any one allows it.
+        { name: 'mathUnclosedDollar', previous: startsDollarRun, tokenize: tokenizeUnclosed },
+      ],
+      [codes.backslash]: [
+        { name: 'mathParenthesisText', tokenize: tokenizeParenthesisText },
+        { name: 'mathUnclosedBracket', tokenize: tokenizeUnclosed },
+      ],
+    },
+  }
 }
 
 /**
- * The math grammar as a micromark syntax extension; pair it with {@link mathFromMarkdown} on the same parse.
- * @returns The micromark syntax extension.
- */
-export function math(): Extension {
-  return syntax
-}
-
-function exitMath(this: CompileContext, token: Token): void {
-  this.exit(token)
-}
-
-const compiler: FromMarkdownExtension = {
-  enter: {
-    mathFlow(token) {
-      this.enter({ type: 'math', value: '' }, token)
-    },
-    mathText(token) {
-      this.enter({ type: 'inlineMath', value: '' }, token)
-    },
-  },
-  exit: {
-    mathValue(token) {
-      // Value tokens occur only inside the math node that the enclosing formula token entered.
-      const node = this.stack.at(-1) as DisplayMath | InlineMath
-      // One non-empty value token per non-blank formula line: a non-empty value means an earlier line.
-      node.value += node.value === '' ? this.sliceSerialize(token) : `\n${this.sliceSerialize(token)}`
-    },
-    mathFlow: exitMath,
-    mathText: exitMath,
-  },
-}
-
-/**
- * Compile the tokens of {@link math} to `math` and `inlineMath` mdast nodes.
+ * Compile the tokens of {@link math} to `math`, `inlineMath`, and `unclosedMath` mdast nodes, for one parse.
  * @returns The mdast-util-from-markdown extension.
  */
 export function mathFromMarkdown(): FromMarkdownExtension {
-  return compiler
+  /** Inline math nodes written with `$$…$$`: display math when they are the whole content of a line. */
+  const doubleDollarInline = new WeakSet<Nodes>()
+
+  function exitMath(this: CompileContext, token: Token): void {
+    this.exit(token)
+  }
+
+  /** The display math for an inline math node written with `$$…$$`. */
+  function display(node: InlineMath): DisplayMath {
+    return { type: 'math', value: node.value, position: node.position }
+  }
+
+  function paragraph(children: PhrasingContent[]): Paragraph {
+    const start = children[0]?.position?.start
+    const end = children.at(-1)?.position?.end
+    /* v8 ignore next -- `fromMarkdown` positions every node it creates. */
+    if (start === undefined || end === undefined) return { type: 'paragraph', children }
+    return { type: 'paragraph', children, position: { start, end } }
+  }
+
+  /**
+   * Split a paragraph at each line between hard breaks whose only content is `$$…$$`: that line becomes
+   * display math, and the lines before and after it become paragraphs of their own.
+   * @returns The replacement blocks, or undefined when the paragraph has no such line.
+   */
+  function splitAtDisplayLines(node: Paragraph): (Paragraph | DisplayMath)[] | undefined {
+    const blocks: (Paragraph | DisplayMath)[] = []
+    /** Children of the paragraph being collected, with the hard breaks between its lines. */
+    let pending: PhrasingContent[] = []
+    let line: PhrasingContent[] = []
+    let lineBreak: PhrasingContent | undefined
+    const endLine = (): void => {
+      const only = line[0]
+      if (line.length === 1 && only !== undefined && doubleDollarInline.has(only)) {
+        if (pending.length > 0) blocks.push(paragraph(pending))
+        pending = []
+        blocks.push(display(only as InlineMath))
+      } else {
+        if (pending.length > 0 && lineBreak !== undefined) pending.push(lineBreak)
+        pending.push(...line)
+      }
+      line = []
+    }
+    for (const child of node.children) {
+      if (child.type === 'break') {
+        endLine()
+        lineBreak = child
+      } else {
+        line.push(child)
+      }
+    }
+    endLine()
+    // Only a display line moves collected children into `blocks`.
+    if (blocks.length === 0) return undefined
+    if (pending.length > 0) blocks.push(paragraph(pending))
+    return blocks
+  }
+
+  /** Turn `$$…$$` that is the whole content of a heading or of a paragraph line into display math. */
+  function displayWholeLines(node: Nodes): void {
+    if (node.type === 'heading') {
+      const only = node.children[0]
+      if (node.children.length === 1 && only !== undefined && doubleDollarInline.has(only)) {
+        node.children = [display(only as InlineMath)]
+      }
+      return
+    }
+    if (!('children' in node)) return
+    const children: Nodes[] = []
+    for (const child of node.children) {
+      const blocks = child.type === 'paragraph' ? splitAtDisplayLines(child) : undefined
+      if (blocks === undefined) {
+        displayWholeLines(child)
+        children.push(child)
+      } else {
+        children.push(...blocks)
+      }
+    }
+    // Display math takes the place of a paragraph, wherever its parent allows one.
+    ;(node as Parent).children = children as Parent['children']
+  }
+  return {
+    enter: {
+      mathFlow(token) {
+        this.enter({ type: 'math', value: '' }, token)
+      },
+      mathText(token) {
+        this.enter({ type: 'inlineMath', value: '' }, token)
+      },
+      mathUnclosed(token) {
+        const delimiter = this.sliceSerialize(token)
+        const value = delimiter === '$$' ? delimiter : delimiter.slice(1)
+        // A table row is read before math, so display math cannot start in a cell: the delimiter is plain text there.
+        const inTableCell = this.stack.some(node => node.type === 'tableCell')
+        this.enter(inTableCell ? { type: 'text', value } : { type: 'unclosedMath', value }, token)
+      },
+    },
+    exit: {
+      mathDelimiter(token) {
+        // Delimiter tokens occur only inside the math node that the enclosing formula token entered.
+        const node = this.stack.at(-1) as DisplayMath | InlineMath
+        const start = this.data.mathValueStart
+        if (start === undefined) {
+          this.data.mathValueStart = token.end
+          if (node.type === 'inlineMath' && this.sliceSerialize(token) === '$$') doubleDollarInline.add(node)
+        } else {
+          // The slice holds the formula's lines without the markers of enclosing block quotes and lists.
+          node.value = this.sliceSerialize({ start, end: token.start }).trim()
+          this.data.mathValueStart = undefined
+        }
+      },
+      mathFlow: exitMath,
+      mathText: exitMath,
+      mathUnclosed: exitMath,
+    },
+    transforms: [(tree: Root) => { displayWholeLines(tree) }],
+  }
 }

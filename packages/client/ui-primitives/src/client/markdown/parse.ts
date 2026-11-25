@@ -40,7 +40,7 @@ export function parseGfm(text: string): Root {
  */
 export function parseGfmWithMath(text: string): Root {
   return recoverLocalImages(fromMarkdown(text, {
-    extensions: [gfm(gfmOptions), cjkFriendlyStrong(), math()],
+    extensions: [gfm(gfmOptions), cjkFriendlyStrong(), math(text)],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown(), windowsPathDestinations()],
   }), text)
 }
