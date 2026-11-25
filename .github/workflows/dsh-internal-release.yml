@@ -1,6 +1,7 @@
 name: dsh internal release
 
 on:
+  workflow_dispatch:
   workflow_call:
     secrets:
       DSH_PACKAGE_API_TOKEN:
@@ -24,7 +25,7 @@ permissions:
   actions: read
 
 env:
-  DSH_INTERNAL_API_URL: ${{ vars.DSH_INTERNAL_API_URL || 'https://dsh-internal-builder.test.dsrd.cloud' }}
+  DSH_INTERNAL_API_URL: ${{ vars.DSH_INTERNAL_API_URL }}
 
 jobs:
   runtime:
@@ -49,6 +50,8 @@ jobs:
           if not token:
               raise SystemExit('Configure the repository Actions secret DSH_PACKAGE_API_TOKEN')
           base = os.environ['DSH_INTERNAL_API_URL'].rstrip('/')
+          if not base:
+              raise SystemExit('Configure the repository Actions variable DSH_INTERNAL_API_URL')
           endpoint = urlsplit(base)
           if endpoint.scheme != 'https' or not endpoint.hostname or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment:
               raise SystemExit('DSH_INTERNAL_API_URL must be an HTTPS service URL without credentials or query')
@@ -82,3 +85,62 @@ jobs:
     with:
       preset: production
       reuse: false
+
+  cua-helper-windows:
+    uses: ./.github/workflows/cua-helper-package-windows.yml
+
+  delivery:
+    needs: [runtime, cua-helper-macos, cua-helper-windows]
+    runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
+    timeout-minutes: 190
+    steps:
+      - name: Wait for runtime and publish helper delivery
+        env:
+          DSH_PACKAGE_API_TOKEN: ${{ secrets.DSH_PACKAGE_API_TOKEN }}
+          DSH_INTERNAL_API_URL: ${{ needs.runtime.outputs.api-url }}
+          BUILD_ID: ${{ needs.runtime.outputs.build-id }}
+          MACOS_RUN_ID: ${{ needs.cua-helper-macos.outputs.run-id }}
+          MACOS_ARTIFACT_ID: ${{ needs.cua-helper-macos.outputs.artifact-id }}
+          WINDOWS_RUN_ID: ${{ needs.cua-helper-windows.outputs.run-id }}
+          WINDOWS_ARTIFACT_ID: ${{ needs.cua-helper-windows.outputs.artifact-id }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          from urllib.parse import urlsplit
+          base = os.environ['DSH_INTERNAL_API_URL'].rstrip('/')
+          endpoint = urlsplit(base)
+          if endpoint.scheme != 'https' or not endpoint.hostname or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment:
+              raise SystemExit('DSH_INTERNAL_API_URL must be an HTTPS service URL without credentials or query')
+          token = os.environ['DSH_PACKAGE_API_TOKEN']
+          opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+          path = '/v1/builds/' + os.environ['BUILD_ID']
+          def request(path, body=None):
+              req = urllib.request.Request(base + path,
+                  headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'},
+                  data=None if body is None else json.dumps(body).encode())
+              with opener.open(req, timeout=600) as response:
+                  return json.load(response)
+          deadline = time.monotonic() + 10800
+          while True:
+              job = request(path)
+              print('Runtime:', job['status'], job.get('phase', ''), flush=True)
+              if job['status'] == 'succeeded':
+                  break
+              if job['status'] in ('failed', 'attention') or time.monotonic() >= deadline:
+                  raise SystemExit('Runtime did not complete; inspect build ' + os.environ['BUILD_ID'])
+              time.sleep(20)
+          refs = {'macos': {'run_id': os.environ['MACOS_RUN_ID'], 'artifact_id': os.environ['MACOS_ARTIFACT_ID']},
+                  'windows': {'run_id': os.environ['WINDOWS_RUN_ID'], 'artifact_id': os.environ['WINDOWS_ARTIFACT_ID']}}
+          result = request(path + '/helpers', refs)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write('## dsh internal release\n\nHarness: `' + result['harness_commit'] + '`\n\n')
+              summary.write('- Runtime wheelhouse: `' + result['runtime']['wheelhouse_dir'] + '`\n')
+              for platform, helper in result['helpers'].items():
+                  summary.write('- ' + platform + ' helper: `' + helper['path'] + '`\n')
+              summary.write('\nRuntime version: `' + result['runtime']['layer_version'] + '`\n\n')
+              summary.write('### agent-code-cli-env pipeline variables\n\n```text\n')
+              for key, value in result['env_pipeline_variables'].items():
+                  summary.write(key + '=' + value + '\n')
+              summary.write('```\n')
+          print(json.dumps(result, ensure_ascii=False, indent=2))
+          PY
