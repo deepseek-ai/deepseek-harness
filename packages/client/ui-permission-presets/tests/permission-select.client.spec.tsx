@@ -35,6 +35,8 @@ function setup(options: {
   catalog?: PermissionCatalog | null
   locked?: boolean
   navigable?: boolean
+  reviewModel?: string | null | undefined
+  autoConfirmationSetting?: { skipped: boolean; writable: boolean } | undefined
   openAutoSettings?: () => void
   select?: (preset: string) => Promise<boolean>
 } = {}) {
@@ -45,6 +47,11 @@ function setup(options: {
     value: options.catalog === undefined ? CATALOG : options.catalog,
   })
   const autoSettingsAvailable = createSnapshotStore(options.navigable ?? false)
+  const reviewModel = createSnapshotStore<string | null | undefined>('reviewModel' in options ? options.reviewModel : null)
+  const autoConfirmationSetting = createSnapshotStore<{ skipped: boolean; writable: boolean } | undefined>(
+    'autoConfirmationSetting' in options ? options.autoConfirmationSetting : { skipped: false, writable: true },
+  )
+  const skipAutoConfirmation = vi.fn(() => { autoConfirmationSetting.set({ skipped: true, writable: true }) })
   const useProjection = (_key: string, selector?: (value: unknown) => unknown) =>
     bindSnapshotSelector(selection)(state => (selector ?? (value => value))(state.value))
   const openAutoSettings = vi.fn(options.openAutoSettings ?? (() => {}))
@@ -54,12 +61,18 @@ function setup(options: {
     useProjection,
     usePermissionCatalog: bindSnapshotSelector(catalog),
     useAutoSettingsAvailable: bindSnapshotSelector(autoSettingsAvailable),
+    useReviewModel: bindSnapshotSelector(reviewModel),
+    useAutoConfirmationSetting: bindSnapshotSelector(autoConfirmationSetting),
+    skipAutoConfirmation,
     openAutoSettings,
     select,
     t,
   } as unknown as PermissionSelectProps
   const view = render(<PermissionSelect {...props} />)
-  return { autoSettingsAvailable, catalog, openAutoSettings, props, select, selection, view }
+  return {
+    autoConfirmationSetting, autoSettingsAvailable, catalog, skipAutoConfirmation, openAutoSettings, props, reviewModel,
+    select, selection, view,
+  }
 }
 
 function trigger(): HTMLButtonElement {
@@ -147,7 +160,7 @@ describe('PermissionSelect', () => {
   })
 
   it('marks Auto experimental and uses the current-session risk copy', async () => {
-    const { autoSettingsAvailable, openAutoSettings, select, selection } = setup()
+    const { autoSettingsAvailable, openAutoSettings, reviewModel, select, selection } = setup()
     fireEvent.click(trigger())
     const autoOption = screen.getByRole('menuitem', { name: '自动 EXP' })
     const autoGlyph = autoOption.querySelector('svg[aria-hidden="true"]')
@@ -156,12 +169,22 @@ describe('PermissionSelect', () => {
       .not.toBe(screen.getByRole('menuitem', { name: '完全权限' }).querySelector('svg')!.innerHTML)
     fireEvent.click(autoOption)
 
-    const dialog = screen.getByRole('dialog', { name: '确认启用自动模式（实验）？' })
+    const dialog = screen.getByRole('dialog', { name: '确认启用自动权限（实验）？' })
     expect(dialog.textContent).toContain('自动审查并拦截危险操作')
+    expect(dialog.textContent).toContain('这能降低风险，但无法拦下所有不安全的操作。')
+    expect(dialog.querySelector('strong')).toBeNull()
     expect(dialog.textContent).toContain('40%–80% 的 token 花销')
-    expect(dialog.textContent).toContain('在设置中更换自动审查模型')
+    // Without settings navigation, the review-model row and its action stay hidden.
+    expect(screen.queryByText('审查模型：')).toBeNull()
     expect(screen.queryByRole('button', { name: '前往设置' })).toBeNull()
     act(() => { autoSettingsAvailable.set(true) })
+    expect(screen.getByText('审查模型：')).toBeDefined()
+    expect(screen.getByText('与对话相同')).toBeDefined()
+    act(() => { reviewModel.set('DeepSeek V4 Flash') })
+    expect(screen.getByText('DeepSeek V4 Flash')).toBeDefined()
+    act(() => { reviewModel.set(undefined) })
+    expect(screen.queryByText('审查模型：')).toBeNull()
+    act(() => { reviewModel.set(null) })
     fireEvent.click(screen.getByRole('button', { name: '前往设置' }))
     expect(openAutoSettings).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -179,6 +202,40 @@ describe('PermissionSelect', () => {
     expect(trigger().textContent).toBe('自动')
     expect(trigger().querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2)
     expect(trigger().getAttribute('title')).toBe('无沙箱运行，操作执行前由模型自动判断是否危险。')
+  })
+
+  it('offers a reminder opt-out for Auto that applies only on confirm and then skips the dialog', async () => {
+    const { skipAutoConfirmation: dismissAutoConfirmation, select, selection } = setup({ navigable: true })
+    fireEvent.click(trigger())
+    fireEvent.click(screen.getByRole('menuitem', { name: '完全权限' }))
+    // Full access keeps its gate without an opt-out.
+    expect(screen.queryByRole('checkbox', { name: '下次不再提醒' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    fireEvent.click(trigger())
+    fireEvent.click(screen.getByRole('menuitem', { name: '自动 EXP' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '下次不再提醒' }))
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(dismissAutoConfirmation).not.toHaveBeenCalled()
+
+    fireEvent.click(trigger())
+    fireEvent.click(screen.getByRole('menuitem', { name: '自动 EXP' }))
+    // Cancelling reset the opt-out.
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '下次不再提醒' }).checked).toBe(false)
+    fireEvent.click(screen.getByRole('checkbox', { name: '下次不再提醒' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '我已了解并愿意继续' }))
+    fireEvent.click(screen.getByRole('button', { name: '启用自动模式' }))
+    expect(dismissAutoConfirmation).toHaveBeenCalledOnce()
+    expect(select).toHaveBeenCalledExactlyOnceWith('auto')
+    act(() => { selection.set({ value: { currentValue: 'workspace-write' } }) })
+    await act(async () => {})
+
+    // Dismissed: a later pick switches without the dialog.
+    fireEvent.click(trigger())
+    fireEvent.click(screen.getByRole('menuitem', { name: '自动 EXP' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(select).toHaveBeenCalledTimes(2)
+    await act(async () => {})
   })
 
   it('revokes open UI when locked or either source disappears', () => {
@@ -202,9 +259,20 @@ describe('PermissionSelect', () => {
     expect(missingSelection.view.container.innerHTML).toBe('')
   })
 
+  it('offers no opt-out while the Auto settings are unknown or read-only', () => {
+    const { autoConfirmationSetting } = setup({ navigable: true, autoConfirmationSetting: undefined })
+    fireEvent.click(trigger())
+    fireEvent.click(screen.getByRole('menuitem', { name: '自动 EXP' }))
+    expect(screen.queryByRole('checkbox', { name: '下次不再提醒' })).toBeNull()
+    act(() => { autoConfirmationSetting.set({ skipped: false, writable: false }) })
+    expect(screen.queryByRole('checkbox', { name: '下次不再提醒' })).toBeNull()
+    act(() => { autoConfirmationSetting.set({ skipped: false, writable: true }) })
+    expect(screen.getByRole('checkbox', { name: '下次不再提醒' })).toBeDefined()
+  })
+
   it('revokes Auto confirmation and its optimistic label when the catalog withdraws it', async () => {
     const submitted = Promise.withResolvers<boolean>()
-    const { catalog, select, selection } = setup({ select: () => submitted.promise })
+    const { catalog, select, selection } = setup({ navigable: true, select: () => submitted.promise })
     const withoutAuto = { ...CATALOG, options: CATALOG.options.filter(option => option.value !== 'auto') }
     const chooseAuto = () => {
       fireEvent.click(trigger())
@@ -212,7 +280,8 @@ describe('PermissionSelect', () => {
     }
     try {
       chooseAuto()
-      fireEvent.click(screen.getByRole('checkbox'))
+      fireEvent.click(screen.getByRole('checkbox', { name: '我已了解并愿意继续' }))
+      fireEvent.click(screen.getByRole('checkbox', { name: '下次不再提醒' }))
       act(() => { catalog.set({ value: withoutAuto }) })
       expect(screen.queryByRole('dialog')).toBeNull()
       expect(select).not.toHaveBeenCalled()
@@ -221,8 +290,9 @@ describe('PermissionSelect', () => {
       act(() => { catalog.set({ value: CATALOG }) })
       expect(screen.queryByRole('dialog')).toBeNull()
       chooseAuto()
-      expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false)
-      fireEvent.click(screen.getByRole('checkbox'))
+      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '我已了解并愿意继续' }).checked).toBe(false)
+      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '下次不再提醒' }).checked).toBe(false)
+      fireEvent.click(screen.getByRole('checkbox', { name: '我已了解并愿意继续' }))
       fireEvent.click(screen.getByRole('button', { name: '启用自动模式' }))
       expect(select).toHaveBeenCalledExactlyOnceWith('auto')
       expect(trigger().textContent).toBe('自动')

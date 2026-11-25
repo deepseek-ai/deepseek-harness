@@ -8,7 +8,7 @@ import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-tes
 import { en } from '../src/client/locales.ts'
 import type { CatalogState } from '../src/client/catalog-source.ts'
 import {
-  ReviewSettings, findModel, modelMenuItems, parseTokens, routeFromMenu,
+  ReviewSettings, findModel, modelMenuItems, routeFromMenu,
   type AutoReviewSettings, type AutoReviewSettingsWrite, type ReviewSettingsProps,
 } from '../src/client/ReviewSettings.tsx'
 
@@ -33,9 +33,12 @@ const CATALOG: ModelCatalog = {
 }
 
 const RULES_OFF = { denyPotentialHarm: false, denyForbidden: false, denyUnrequested: false, denySecretReads: false }
-const SETTINGS: AutoReviewSettings = { model: null, maxOutputTokens: 16384, safeCalls: true, omitToolResults: false, ...RULES_OFF }
+const SETTINGS: AutoReviewSettings = {
+  model: null, safeCalls: true, omitToolResults: false, ...RULES_OFF, skipConfirmation: false,
+}
 const SAFE = 'Allow safe calls without review'
 const NO_RESULTS = 'Review without tool results'
+const SKIP_CONFIRMATION = 'Don’t remind before switching to Auto'
 
 function ready(value: AutoReviewSettings, writable = true): ConfigFormSnapshot<AutoReviewSettings> {
   return { status: 'ready', value, base: undefined, user: undefined, revision: 1, writable }
@@ -66,7 +69,7 @@ afterEach(cleanup)
 describe('settings helpers', () => {
   it('group the session model before each provider and save a picked model without an effort', () => {
     expect(modelMenuItems(CATALOG, t).map(item => 'text' in item ? `# ${item.text}` : 'label' in item ? item.label : '')).toEqual([
-      '# Session', 'Current session model', '# DeepSeek', 'DeepSeek Chat', 'DeepSeek Reasoner', '# Other', 'Other one',
+      '# Conversation', 'Same as conversation', '# DeepSeek', 'DeepSeek Chat', 'DeepSeek Reasoner', '# Other', 'Other one',
     ])
     expect(modelMenuItems(null, t)).toHaveLength(2)
     expect(routeFromMenu('session')).toBeNull()
@@ -75,13 +78,6 @@ describe('settings helpers', () => {
     expect(findModel(null, { provider: 'deepseek', model: 'chat' })).toBeUndefined()
   })
 
-  it('accept only positive whole token counts', () => {
-    expect(parseTokens(' 8192 ')).toBe(8192)
-    expect(parseTokens('0')).toBeUndefined()
-    expect(parseTokens('1.5')).toBeUndefined()
-    expect(parseTokens('-3')).toBeUndefined()
-    expect(parseTokens('99999999999999999999')).toBeUndefined()
-  })
 })
 
 describe('settings section', () => {
@@ -102,21 +98,23 @@ describe('settings section', () => {
     fireEvent.click(view.getByRole('menuitem', { name: 'High' }))
     expect(save).toHaveBeenCalledTimes(3)
     fireEvent.click(view.getByRole('button', { name: 'Review model' }))
-    fireEvent.click(view.getByRole('menuitem', { name: 'Current session model' }))
+    fireEvent.click(view.getByRole('menuitem', { name: 'Same as conversation' }))
     await waitFor(() => { expect(save).toHaveBeenLastCalledWith({ field: 'model', value: null }) })
     fireEvent.click(view.getByRole('button', { name: 'Review model' }))
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
   })
 
   it('shows the session model when the Host form omits a model that was never set', async () => {
-    const { view, save } = setup({ settings: ready({ maxOutputTokens: 16384, safeCalls: true, omitToolResults: false, ...RULES_OFF }) })
-    expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('Current session model')
+    const { view, save } = setup({
+      settings: ready({ safeCalls: true, omitToolResults: false, ...RULES_OFF, skipConfirmation: false }),
+    })
+    expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('Same as conversation')
     // Following the Session's model keeps the effort menu visible but disabled, with a hint.
     const effort = view.getByRole('button', { name: 'Reasoning effort' }) as HTMLButtonElement
     expect([effort.disabled, effort.textContent]).toEqual([true, 'Model default'])
     expect(view.getByText('Choose a fixed review model to set its reasoning effort.')).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: 'Review model' }))
-    fireEvent.click(view.getByRole('menuitem', { name: 'Current session model' }))
+    fireEvent.click(view.getByRole('menuitem', { name: 'Same as conversation' }))
     expect(save).not.toHaveBeenCalled()
     fireEvent.click(view.getByRole('button', { name: 'Review model' }))
     fireEvent.click(view.getByRole('menuitem', { name: 'Other one' }))
@@ -136,15 +134,16 @@ describe('settings section', () => {
     fireEvent.click(view.getByRole('menuitem', { name: 'Other one' }))
     await waitFor(() => { expect(view.getByText('The setting wasn’t saved')).toBeTruthy() })
     fireEvent.click(view.getByRole('switch', { name: SAFE }))
-    const input = view.getByLabelText('Max output tokens') as HTMLInputElement
-    fireEvent.change(input, { target: { value: '100' } })
-    fireEvent.blur(input)
-    await waitFor(() => { expect(view.getAllByText('The setting wasn’t saved')).toHaveLength(3) })
+    await waitFor(() => { expect(view.getAllByText('The setting wasn’t saved')).toHaveLength(2) })
+    fireEvent.click(view.getByRole('button', { name: /^Stricter rules/u }))
     fireEvent.click(view.getByRole('switch', { name: 'Rate risk by what could go wrong' }))
-    await waitFor(() => { expect(view.getAllByText('The setting wasn’t saved')).toHaveLength(4) })
-    fireEvent.change(input, { target: { value: ' 16384' } })
-    fireEvent.keyDown(input, { key: 'Enter' })
-    expect(input.value).toBe('16384')
+    await waitFor(() => { expect(view.getAllByText('The setting wasn’t saved')).toHaveLength(3) })
+  })
+
+  it('offers no output-token limit, which reviews fix', () => {
+    const { view } = setup()
+    expect(view.queryByRole('textbox')).toBeNull()
+    expect(view.queryByText(/output tokens/iu)).toBeNull()
   })
 
   it('reports catalog loading, failure with retry, partial and empty catalogs', () => {
@@ -161,48 +160,47 @@ describe('settings section', () => {
     expect(view.getByText('No models are available')).toBeTruthy()
   })
 
-  it('saves max output tokens on Enter or blur, rejects invalid text, and restores on Escape', async () => {
-    const { view, save } = setup()
-    const input = view.getByLabelText('Max output tokens') as HTMLInputElement
-    expect(input.value).toBe('16384')
-    fireEvent.blur(input)
-    fireEvent.change(input, { target: { value: 'abc' } })
-    expect(view.getByText('Enter a whole number greater than 0')).toBeTruthy()
-    fireEvent.keyDown(input, { key: 'Enter' })
-    expect(save).not.toHaveBeenCalled()
-    fireEvent.keyDown(input, { key: 'Escape' })
-    expect(input.value).toBe('16384')
-    fireEvent.change(input, { target: { value: ' 16384' } })
-    fireEvent.blur(input)
-    expect(save).not.toHaveBeenCalled()
-    fireEvent.change(input, { target: { value: '4096' } })
-    fireEvent.keyDown(input, { key: 'Tab' })
-    fireEvent.keyDown(input, { key: 'Enter' })
-    await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'maxOutputTokens', value: 4096 }) })
-  })
-
   it('saves the safe-call switch', async () => {
     const { view, save } = setup()
     fireEvent.click(view.getByRole('switch', { name: SAFE }))
     await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'safeCalls', value: false }) })
   })
 
-  it('offers reviews without tool results as a row of its own, off, with what it saves and costs, and saves the switch', async () => {
+  it('offers reviews without tool results as an unstable row of its own, off, with what it saves and costs, and saves the switch', async () => {
     const { view, save } = setup()
     const toggle = view.getByRole('switch', { name: NO_RESULTS })
     expect(toggle.getAttribute('aria-checked')).toBe('false')
-    expect(view.getByRole('group', { name: 'Stricter rules' }).contains(toggle)).toBe(false)
+    expect(view.getByText(NO_RESULTS, { selector: 'span' }).nextElementSibling?.textContent).toBe('Unstable')
+    // The rules stay folded, so no other switch joins this row.
+    expect(view.queryByRole('group', { name: 'Stricter rules' })).toBeNull()
     expect(view.getByText(/^Leave the output of earlier tool calls out of each review\./u).textContent)
       .toMatch(/Reviews read about half as much and cost less, but .* its judgement is slightly less accurate\.$/u)
     fireEvent.click(toggle)
     await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'omitToolResults', value: true }) })
   })
 
-  it('lists the stricter rules off in one group under what Auto always rejects, and saves each switch', async () => {
+  it('offers skipping the Auto confirmation as a row of its own, off, and saves the switch', async () => {
     const { view, save } = setup()
-    // The rules are introduced as opt-in: what is always rejected, then who the stricter rules are for and what they cost.
-    expect(view.getByText(/^Auto authorization weighs each call's risk against what you asked for/u).textContent)
-      .toMatch(/These rules tighten the limits\.$/u)
+    const toggle = view.getByRole('switch', { name: SKIP_CONFIRMATION })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    // The rules stay folded, so no other switch joins this row.
+    expect(view.queryByRole('group', { name: 'Stricter rules' })).toBeNull()
+    expect(view.getByText('Switch a session to Auto without the confirmation dialog.')).toBeDefined()
+    fireEvent.click(toggle)
+    await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'skipConfirmation', value: true }) })
+  })
+
+  it('folds the unstable stricter rules by default, then lists them off in one group and saves each switch', async () => {
+    const { view, save } = setup()
+    // The rules promise nothing: an Unstable tag and a description that says they may not work.
+    const disclosure = view.getByRole('button', { name: /^Stricter rules/u })
+    expect(disclosure.getAttribute('aria-expanded')).toBe('false')
+    expect(disclosure.textContent).toContain('Unstable')
+    expect(view.getByText(/^By default, Auto mode blocks risky actions you didn’t authorize\./u).textContent)
+      .toMatch(/aren’t guaranteed to work\.$/u)
+    expect(view.queryByRole('switch', { name: 'Rate risk by what could go wrong' })).toBeNull()
+    fireEvent.click(disclosure)
+    expect(disclosure.getAttribute('aria-expanded')).toBe('true')
     const rules = [
       ['Rate risk by what could go wrong', 'denyPotentialHarm'],
       ['Reject calls against your instructions', 'denyForbidden'],
@@ -210,7 +208,7 @@ describe('settings section', () => {
       ['Reject calls that may read sensitive information', 'denySecretReads'],
     ] as const
     expect(view.getAllByRole('switch').map(toggle => [toggle.getAttribute('aria-label'), toggle.getAttribute('aria-checked')])).toEqual([
-      [SAFE, 'true'], [NO_RESULTS, 'false'], ...rules.map(([name]) => [name, 'false']),
+      [SAFE, 'true'], [SKIP_CONFIRMATION, 'false'], [NO_RESULTS, 'false'], ...rules.map(([name]) => [name, 'false']),
     ])
     const group = view.getByRole('group', { name: 'Stricter rules' })
     expect([...group.querySelectorAll('[role="switch"]')].map(toggle => toggle.getAttribute('aria-label'))).toEqual(rules.map(([name]) => name))
@@ -218,6 +216,19 @@ describe('settings section', () => {
       fireEvent.click(view.getByRole('switch', { name }))
       await waitFor(() => { expect(save).toHaveBeenLastCalledWith({ field, value: true }) })
     }
+    fireEvent.click(disclosure)
+    expect(view.queryByRole('group', { name: 'Stricter rules' })).toBeNull()
+  })
+
+  it('counts the rules that are on while folded', () => {
+    const { view, settings } = setup({ settings: ready({ ...SETTINGS, denyForbidden: true, denyUnrequested: true }) })
+    const disclosure = view.getByRole('button', { name: /^Stricter rules/u })
+    expect(disclosure.textContent).toContain('2 on')
+    fireEvent.click(disclosure)
+    expect(disclosure.textContent).not.toContain('2 on')
+    fireEvent.click(disclosure)
+    act(() => { settings.set(ready(SETTINGS)) })
+    expect(disclosure.textContent).not.toContain('on')
   })
 
   it('holds the safe-call switch off while calls that may read sensitive information are rejected', () => {
@@ -240,11 +251,6 @@ describe('settings section', () => {
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     expect(toggle.disabled).toBe(true)
-    const input = view.getByLabelText('Max output tokens') as HTMLInputElement
-    fireEvent.change(input, { target: { value: '2048' } })
-    fireEvent.keyDown(input, { key: 'Enter' })
-    expect(input.value).toBe('2048')
-    expect(input.disabled).toBe(true)
     await act(async () => { answer.resolve(true); await answer.promise })
     await waitFor(() => { expect(toggle.disabled).toBe(false) })
   })
@@ -270,7 +276,8 @@ describe('settings section', () => {
   it('explains read-only, unavailable, and loading configurations', () => {
     const readOnly = setup({ settings: ready(SETTINGS, false) })
     expect(readOnly.view.getByText('Settings are read-only in this deployment')).toBeTruthy()
-    expect(readOnly.view.getAllByRole('switch').map(toggle => (toggle as HTMLButtonElement).disabled)).toEqual([true, true, true, true, true, true])
+    fireEvent.click(readOnly.view.getByRole('button', { name: /^Stricter rules/u }))
+    expect(readOnly.view.getAllByRole('switch').map(toggle => (toggle as HTMLButtonElement).disabled)).toEqual([true, true, true, true, true, true, true])
     cleanup()
     const unavailable = setup({ settings: { ...ready(SETTINGS), status: 'unavailable', value: undefined } })
     expect(unavailable.view.getByText(/Auto mode settings aren’t available/u)).toBeTruthy()

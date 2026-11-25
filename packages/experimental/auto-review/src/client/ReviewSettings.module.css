@@ -51,6 +51,49 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
+/* Header of the folded rules: the whole line toggles, and the chevron takes
+   the trailing edge where the other rows keep their switches. */
+.disclosure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.disclosureChevron {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.disclosure .hint {
+  margin: 0;
+}
+
+@media (hover: hover) {
+  .disclosure:hover .disclosureChevron {
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+
+/* A setting's label with an optional tag after it. */
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
 .inline {
   display: flex;
   flex-wrap: wrap;
@@ -95,16 +138,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  min-width: 0;
-}
-
-.number {
-  display: flex;
-  width: 120px;
-}
-
-.number > * {
-  flex: 1 1 auto;
   min-width: 0;
 }
 

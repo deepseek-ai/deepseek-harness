@@ -22,9 +22,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face
 // (the settings invalidation rides the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { SelectOption } from '@deepseek-ai/dsh-client-commands/client'
-import type { ClientSessionContext } from '@deepseek-ai/dsh-client-input-trigger/client'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { CommandUiContract, SelectOption } from '@deepseek-ai/dsh-client-ui-commands/client'
+import type { ClientSessionContext } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { HostObservable, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PermissionCatalogDirectory } from './catalog.ts'
 import { PermissionSelect } from './PermissionSelect.tsx'
 import type { PermissionSelectInjected } from './PermissionSelect.tsx'
@@ -34,7 +34,7 @@ import {
   accessEn, accessJa, accessEs, accessFr, accessDe, accessRu, accessPt, accessZh, en, ja, es, fr, de, ru, pt, PERMISSION_ACCESS_NS, zh,
 } from './locales.ts'
 import {
-  AUTO_REVIEW_PRESET, confirmationFor, displayPermissionPreset,
+  AUTO_REVIEW_PRESET, confirmationFor, displayPermissionPreset, reminderOf, type AutoConfirmationOptions,
 } from './presentation.ts'
 import { PermissionPresetSettingsController } from './settings-store.ts'
 
@@ -57,6 +57,15 @@ declare module '@deepseek-ai/cordis' {
     /** Optional navigation contributed by the Auto mode browser plugin while its settings page is reachable. */
     autoPermissionSettings: {
       open(): void
+      /** Review model display name; null follows the Session's model, and undefined while the settings are unknown. */
+      reviewModel: HostObservable<string | null | undefined>
+      /**
+       * Whether switching to Auto skips the confirmation, and whether this client may change that setting;
+       * undefined while the settings are unknown.
+       */
+      confirmationSetting: HostObservable<{ readonly skipped: boolean; readonly writable: boolean } | undefined>
+      /** Turn on the plugin page's setting that skips the confirmation; a refused or failed save leaves it off. */
+      skipConfirmation(): void
     }
   }
 }
@@ -78,11 +87,11 @@ function optionsOf(
   catalog: PermissionCatalog,
   currentValue: string,
   t: TranslateNS<typeof PERMISSION_ACCESS_NS>,
-  openAutoSettings?: () => void,
+  auto: AutoConfirmationOptions,
 ): SelectOption[] {
   return catalog.options
     .map((option) => {
-      const confirmation = confirmationFor(option.value, key => t(key), openAutoSettings)
+      const confirmation = confirmationFor(option.value, key => t(key), auto)
       return {
         id: option.value,
         label: option.value === AUTO_REVIEW_PRESET
@@ -121,14 +130,44 @@ export function apply(ctx: ClientContext): void {
     'ui-permission: current-session dictionaries',
   )
   const t = ctx.locale.bind(PERMISSION_ACCESS_NS)
-  const autoSettingsAvailable = createSnapshotStore(false)
+  /** The Auto mode settings service while its plugin provides it. */
+  const autoSettings = createSnapshotStore<ClientContext['autoPermissionSettings'] | undefined>(undefined)
   ctx.inject(['autoPermissionSettings'], (scope: ClientContext) => {
     scope.effect(() => {
-      autoSettingsAvailable.set(true)
-      return () => { autoSettingsAvailable.set(false) }
+      autoSettings.set(scope.autoPermissionSettings)
+      return () => { autoSettings.set(undefined) }
     }, 'ui-permission: auto settings navigation presence')
   })
-  const openAutoSettings = (): void => { ctx.get('autoPermissionSettings')?.open() }
+  const autoSettingsAvailable: HostObservable<boolean> = {
+    getSnapshot: () => autoSettings.getSnapshot() !== undefined,
+    subscribe: listener => autoSettings.subscribe(listener),
+  }
+  /** Observe one source of whichever Auto settings service is current; undefined while none is. */
+  const followAutoSettings = <T>(
+    pick: (service: ClientContext['autoPermissionSettings']) => HostObservable<T>,
+  ): HostObservable<T | undefined> => ({
+    getSnapshot: () => {
+      const service = autoSettings.getSnapshot()
+      return service === undefined ? undefined : pick(service).getSnapshot()
+    },
+    subscribe: (listener) => {
+      const attach = (): (() => void) | undefined => {
+        const service = autoSettings.getSnapshot()
+        return service === undefined ? undefined : pick(service).subscribe(listener)
+      }
+      let detach = attach()
+      const off = autoSettings.subscribe(() => {
+        detach?.()
+        detach = attach()
+        listener()
+      })
+      return () => { off(); detach?.() }
+    },
+  })
+  const reviewModel = followAutoSettings(service => service.reviewModel)
+  const autoConfirmationSetting = followAutoSettings(service => service.confirmationSetting)
+  const openAutoSettings = (): void => { autoSettings.getSnapshot()?.open() }
+  const skipAutoConfirmation = (): void => { autoSettings.getSnapshot()?.skipConfirmation() }
   const sessionFor = (session: ClientSessionContext): SessionFace | undefined =>
     sessions.binding(session.sessionId)?.session
   const submit = async (sessionId: SessionId, preset: string): Promise<boolean> => {
@@ -179,7 +218,8 @@ export function apply(ctx: ClientContext): void {
     name: 'conversation.input.permission',
     locale: PERMISSION_ACCESS_NS,
     inject: (sessionId: SessionId): PermissionSelectInjected => ({
-      hooks: { permissionCatalog: catalog.store, autoSettingsAvailable },
+      hooks: { permissionCatalog: catalog.store, autoSettingsAvailable, reviewModel, autoConfirmationSetting },
+      skipAutoConfirmation,
       openAutoSettings,
       select: preset => submit(sessionId, preset),
     }),
@@ -196,8 +236,14 @@ export function apply(ctx: ClientContext): void {
       options: async (session) => {
         const selection = selectionOf(sessionFor(session))
         if (selection === undefined) throw new Error('permission presets are not available on this host')
-        const navigate = autoSettingsAvailable.getSnapshot() ? openAutoSettings : undefined
-        return optionsOf(await catalog.load(), selection.currentValue, t, navigate)
+        const service = autoSettings.getSnapshot()
+        const auto: AutoConfirmationOptions = service === undefined
+          ? {}
+          : {
+            settings: { reviewModel: service.reviewModel.getSnapshot(), open: openAutoSettings },
+            reminder: reminderOf(service.confirmationSetting.getSnapshot(), skipAutoConfirmation),
+          }
+        return optionsOf(await catalog.load(), selection.currentValue, t, auto)
       },
       onSelect: (option, session) => submit(session.sessionId, option.id).then(() => undefined),
     },

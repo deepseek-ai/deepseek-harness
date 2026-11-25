@@ -662,11 +662,11 @@ describe('Auto mode gate', () => {
     })
 
     it('fails before sending a request that does not fit the review model\'s context window', async () => {
-      const failure = await cause((h) => { h.adapter.windows.set('small', 16_500) }, { model: { provider: PROVIDER, model: 'small' }, maxOutputTokens: 16_000 })
+      const failure = await cause((h) => { h.adapter.windows.set('small', 16_500) }, { model: { provider: PROVIDER, model: 'small' } })
       expect(failure?.code).toBe('CONTEXT_WINDOW_EXCEEDED')
       expect(failure?.message).toMatch(new RegExp(
         '^the conversation does not fit the context window of the review model test/small \\(CONTEXT_WINDOW_EXCEEDED: '
-        + 'the request needs about \\d+ input tokens plus 16000 output tokens, but the model\'s context window is 16500 tokens\\)$',
+        + 'the request needs about \\d+ input tokens plus 16384 output tokens, but the model\'s context window is 16500 tokens\\)$',
         'u',
       ))
     })
@@ -702,14 +702,14 @@ describe('Auto mode gate', () => {
     })
   })
 
-  it('uses a fixed review route with its reasoning effort and output limit', async () => {
-    const h = await mount({ model: { provider: PROVIDER, model: 'review', reasoningEffort: 'high' }, maxOutputTokens: 2048 })
+  it('uses a fixed review route with its reasoning effort and the fixed output limit', async () => {
+    const h = await mount({ model: { provider: PROVIDER, model: 'review', reasoningEffort: 'high' } })
     h.adapter.windows.set('review', 1_000_000)
     const agent = await h.agent('fixed')
     respond(h, { id: 'c1', name: 'probe', args: {} })
     h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
     await h.turn(agent, 'Probe.')
-    expect(h.adapter.reviewRequests[0]).toMatchObject({ provider: PROVIDER, model: 'review', reasoningEffort: 'high', maxTokens: 2048 })
+    expect(h.adapter.reviewRequests[0]).toMatchObject({ provider: PROVIDER, model: 'review', reasoningEffort: 'high', maxTokens: 16384 })
     expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({ route: { provider: PROVIDER, model: 'review', reasoningEffort: 'high' } })])
   })
 

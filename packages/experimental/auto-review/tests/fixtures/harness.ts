@@ -112,7 +112,6 @@ export function failureChunks(code: string, message: string): StreamChunk[] {
 /** Auto mode plugin config as cordis.yml would supply it. */
 export interface AutoReviewTestConfig {
   readonly model?: { provider: string; model: string; reasoningEffort?: string } | null
-  readonly maxOutputTokens?: number
   readonly safeCalls?: boolean
   readonly omitToolResults?: boolean
   readonly denyPotentialHarm?: boolean

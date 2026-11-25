@@ -10,6 +10,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
@@ -185,13 +186,38 @@ describe('ui-permission browser plugin', () => {
     expect(selectInjected?.hooks.permissionCatalog.getSnapshot().value).toEqual(CATALOG)
     expect(selectInjected?.hooks.autoSettingsAvailable.getSnapshot()).toBe(false)
     selectInjected.openAutoSettings()
+    selectInjected.skipAutoConfirmation()
+    const reviewModel = selectInjected.hooks.reviewModel
+    expect(reviewModel.getSnapshot()).toBeUndefined()
+    const availability = vi.fn()
+    const offAvailability = selectInjected.hooks.autoSettingsAvailable.subscribe(availability)
+    const changes = vi.fn()
+    const offReviewModel = reviewModel.subscribe(changes)
     const open = vi.fn()
-    const navFiber = b.ctx.plugin({ apply: (child: Context) => { child.provide('autoPermissionSettings', { open }) } })
+    const model = createSnapshotStore<string | null | undefined>(null)
+    const navFiber = b.ctx.plugin({
+      apply: (child: Context) => {
+        child.provide('autoPermissionSettings', {
+          open, reviewModel: model, confirmationSetting: createSnapshotStore(undefined), skipConfirmation: vi.fn(),
+        })
+      },
+    })
     await vi.waitFor(() => { expect(selectInjected.hooks.autoSettingsAvailable.getSnapshot()).toBe(true) })
+    expect(reviewModel.getSnapshot()).toBeNull()
+    model.set('DeepSeek V4 Flash')
+    expect(reviewModel.getSnapshot()).toBe('DeepSeek V4 Flash')
     selectInjected.openAutoSettings()
     expect(open).toHaveBeenCalledOnce()
     await navFiber.dispose()
     expect(selectInjected.hooks.autoSettingsAvailable.getSnapshot()).toBe(false)
+    expect(reviewModel.getSnapshot()).toBeUndefined()
+    // Presence and model changes both notify; a withdrawn service's model no longer does.
+    expect(changes).toHaveBeenCalledTimes(3)
+    model.set('Other')
+    expect(changes).toHaveBeenCalledTimes(3)
+    offReviewModel()
+    expect(availability).toHaveBeenCalledTimes(2)
+    offAvailability()
     await expect(selectInjected.select('auto')).resolves.toBe(true)
     expect(b.commands).toEqual(['/permission auto'])
     expect(b.catalogCalls()).toBe(1)
@@ -225,22 +251,59 @@ describe('ui-permission browser plugin', () => {
     expect(again.find(option => option.id === 'auto')).toMatchObject({
       badge: 'EXP',
       confirmation: {
-        title: 'Enable Auto (experimental)?',
+        title: 'Enable Auto permission (experimental)?',
         description: accessEn['auto.confirm.description'],
+        note: accessEn['auto.confirm.cost'],
         acknowledgeLabel: 'I understand and want to continue',
         cancelLabel: 'Cancel',
         confirmLabel: 'Enable Auto',
       },
     })
-    expect(again.find(option => option.id === 'auto')?.confirmation?.secondaryAction).toBeUndefined()
+    // Without the Auto settings plugin there is no review-model row and no opt-out.
+    expect(again.find(option => option.id === 'auto')?.confirmation?.detail).toBeUndefined()
+    expect(again.find(option => option.id === 'auto')?.confirmation?.remember).toBeUndefined()
     const open = vi.fn()
-    const navFiber = b.ctx.plugin({ apply: (child: Context) => { child.provide('autoPermissionSettings', { open }) } })
+    const model = createSnapshotStore<string | null | undefined>(undefined)
+    const setting = createSnapshotStore<{ skipped: boolean; writable: boolean } | undefined>({ skipped: false, writable: false })
+    const skipConfirmation = vi.fn(() => { setting.set({ skipped: true, writable: true }) })
+    const navFiber = b.ctx.plugin({
+      apply: (child: Context) => {
+        child.provide('autoPermissionSettings', { open, reviewModel: model, confirmationSetting: setting, skipConfirmation })
+      },
+    })
     await navFiber.await()
+    // Unknown settings show no review-model row.
+    const unknown = await b.popup().options(proj, new AbortController().signal)
+    expect(unknown.find(option => option.id === 'auto')?.confirmation?.detail).toBeUndefined()
+    model.set(null)
     const withNav = await b.popup().options(proj, new AbortController().signal)
-    const action = withNav.find(option => option.id === 'auto')?.confirmation?.secondaryAction
-    expect(action?.label).toBe('Open settings')
-    action?.onSelect()
+    const detail = withNav.find(option => option.id === 'auto')?.confirmation?.detail
+    expect(detail).toMatchObject({ label: 'Review model:', value: 'Same as conversation', action: { label: 'Open settings' } })
+    detail?.action?.onSelect()
     expect(open).toHaveBeenCalledOnce()
+    // Read-only settings offer no opt-out.
+    expect(withNav.find(option => option.id === 'auto')?.confirmation?.remember).toBeUndefined()
+    setting.set({ skipped: false, writable: true })
+    model.set('DeepSeek V4 Flash')
+    const fixed = await b.popup().options(proj, new AbortController().signal)
+    expect(fixed.find(option => option.id === 'auto')?.confirmation?.detail?.value).toBe('DeepSeek V4 Flash')
+    // Opting out turns on the Auto settings switch, which removes the Auto gate from both pickers.
+    const selectInjected = (b.permissionSelect()!.inject as unknown as (sessionId: SessionId) => PermissionSelectInjected)(sid('s1'))
+    expect(selectInjected.hooks.autoConfirmationSetting.getSnapshot()).toEqual({ skipped: false, writable: true })
+    const reminderChanges = vi.fn()
+    const offReminder = selectInjected.hooks.autoConfirmationSetting.subscribe(reminderChanges)
+    const remember = fixed.find(option => option.id === 'auto')?.confirmation?.remember
+    expect(remember?.label).toBe('Don’t remind me next time')
+    remember?.onRemember()
+    expect(skipConfirmation).toHaveBeenCalledOnce()
+    expect(selectInjected.hooks.autoConfirmationSetting.getSnapshot()).toEqual({ skipped: true, writable: true })
+    expect(reminderChanges).toHaveBeenCalledOnce()
+    offReminder()
+    const dismissed = await b.popup().options(proj, new AbortController().signal)
+    expect(dismissed.find(option => option.id === 'auto')?.confirmation).toBeUndefined()
+    expect(dismissed.find(option => option.id === 'danger-full-access')?.confirmation).toBeDefined()
+    selectInjected.skipAutoConfirmation()
+    expect(skipConfirmation).toHaveBeenCalledTimes(2)
     await navFiber.dispose()
     b.locale.setLocale('zh')
     const localized = await b.popup().options(proj, new AbortController().signal)

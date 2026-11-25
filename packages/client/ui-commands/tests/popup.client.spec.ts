@@ -295,16 +295,62 @@ describe('select', () => {
     expect(deps.consume).not.toHaveBeenCalled()
   })
 
-  it('runs a confirmation secondary action after dismissing without settling or consuming', async () => {
+  it('applies a checked opt-out only on confirm, and resets it when the gate closes', async () => {
+    const onSelect = vi.fn()
+    const onRemember = vi.fn()
+    const deps = makeDeps()
+    const withRemember: SelectOption = {
+      ...GATED,
+      confirmation: { ...GATED.confirmation!, remember: { label: 'Don’t remind me', onRemember } },
+    }
+    const { popup } = await readyPopup({ options: () => Promise.resolve([withRemember, GATED]), onSelect }, deps)
+    // No-op without a confirmation that offers the opt-out.
+    popup.remember(true)
+    await popup.select(1)
+    popup.remember(true)
+    expect(popup.state.getSnapshot().remembered).toBe(false)
+    popup.cancelConfirmation()
+    await popup.select(0)
+    popup.remember(true)
+    popup.remember(true)
+    expect(popup.state.getSnapshot().remembered).toBe(true)
+    popup.cancelConfirmation()
+    expect(popup.state.getSnapshot().remembered).toBe(false)
+    expect(onRemember).not.toHaveBeenCalled()
+    await popup.select(0)
+    popup.remember(true)
+    popup.acknowledge(true)
+    await popup.confirm()
+    expect(onRemember).toHaveBeenCalledOnce()
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(withRemember, CTX_A)
+  })
+
+  it('does not apply an unchecked opt-out', async () => {
+    const onRemember = vi.fn()
+    const withRemember: SelectOption = {
+      ...GATED,
+      confirmation: { ...GATED.confirmation!, remember: { label: 'Don’t remind me', onRemember } },
+    }
+    const { popup } = await readyPopup({ options: () => Promise.resolve([withRemember]), onSelect: vi.fn() }, makeDeps())
+    await popup.select(0)
+    popup.acknowledge(true)
+    await popup.confirm()
+    expect(onRemember).not.toHaveBeenCalled()
+  })
+
+  it('runs a confirmation detail action after dismissing without settling or consuming', async () => {
     const onSelect = vi.fn()
     const onSecondary = vi.fn()
     const deps = makeDeps()
     const withAction: SelectOption = {
       ...GATED,
-      confirmation: { ...GATED.confirmation!, secondaryAction: { label: 'Open settings', onSelect: onSecondary } },
+      confirmation: {
+        ...GATED.confirmation!,
+        detail: { label: 'Model:', value: 'Default', action: { label: 'Open settings', onSelect: onSecondary } },
+      },
     }
     const { popup } = await readyPopup({ options: () => Promise.resolve([withAction, GATED]), onSelect }, deps)
-    // No-op before a confirmation with a secondary action is open.
+    // No-op before a confirmation with a detail action is open.
     popup.runConfirmationAction()
     await popup.select(1)
     popup.runConfirmationAction()

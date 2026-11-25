@@ -162,6 +162,14 @@ function correctionOf(answer: Answer, error: InvalidVerdictError, request: Revie
   return [answer.message, ...results, { role: 'user', content: [{ type: 'text', text }] }]
 }
 
+/**
+ * Output-token limit of every review request. It is not configurable: the limit
+ * caps the reviewer's reasoning and verdict rather than what a review costs, so
+ * a lower value saves little and makes reviews fail more often when an answer
+ * stops early.
+ */
+export const REVIEW_MAX_OUTPUT_TOKENS = 16384
+
 /** Inputs of one review besides the rendered request. */
 export interface ReviewCall {
   readonly ctx: Context
@@ -169,7 +177,6 @@ export interface ReviewCall {
   readonly route: AutoReviewRoute
   /** The judging rules the policy, the verdict tool and the answer checks follow. */
   readonly judgingRules: JudgingRules
-  readonly maxOutputTokens: number
   readonly signal: AbortSignal
 }
 
@@ -181,12 +188,12 @@ export interface ReviewCall {
  * the problem; an empty, early-stopped or unfinished answer is retried with
  * the identical request. Request failures are not retried here, and a failed
  * retry is a technical failure. Cancellation propagates as a rejection.
- * @param call - route, judging rules, output budget, cancellation and the reviewed agent.
+ * @param call - route, judging rules, cancellation and the reviewed agent.
  * @param request - the rendered review request; the policy is composed for its transcript format.
  * @returns the verdict, or the technical failure that prevented one.
  */
 export async function review(call: ReviewCall, request: ReviewRequest): Promise<ReviewResult> {
-  const { ctx, agent, route, judgingRules, maxOutputTokens, signal } = call
+  const { ctx, agent, route, judgingRules, signal } = call
   const policy = reviewPolicy(judgingRules, request.omitToolResults)
   const tool = verdictTool(judgingRules)
   const routeText = `${route.provider}/${route.model}`
@@ -209,12 +216,12 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
         provider: route.provider,
         model: route.model,
         ...route.reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(route.reasoningEffort) },
-        maxTokens: maxOutputTokens,
+        maxTokens: REVIEW_MAX_OUTPUT_TOKENS,
       }, signal)
       const window = prepared.context?.contextWindow
-      if (window !== undefined && estimate + maxOutputTokens > window) {
+      if (window !== undefined && estimate + REVIEW_MAX_OUTPUT_TOKENS > window) {
         throw new HarnessError(
-          `the request needs about ${estimate} input tokens plus ${maxOutputTokens} output tokens, `
+          `the request needs about ${estimate} input tokens plus ${REVIEW_MAX_OUTPUT_TOKENS} output tokens, `
           + `but the model's context window is ${window} tokens`,
           CONTEXT_WINDOW_EXCEEDED_CODE,
         )

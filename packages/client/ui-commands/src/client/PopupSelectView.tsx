@@ -194,13 +194,21 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
           open
           title={confirmation.title}
           description={confirmation.description}
+          detail={confirmation.detail === undefined
+            ? undefined
+            : {
+              label: confirmation.detail.label,
+              value: confirmation.detail.value,
+              action: { label: confirmation.detail.action.label, onAction: () => { popup.runConfirmationAction() } },
+            }}
+          note={confirmation.note}
+          remember={confirmation.remember === undefined
+            ? undefined
+            : { label: confirmation.remember.label, checked: state.remembered, onChange: (value) => { popup.remember(value) } }}
           acknowledgeLabel={confirmation.acknowledgeLabel}
           cancelLabel={confirmation.cancelLabel}
           closeLabel={t('close')}
           confirmLabel={confirmation.confirmLabel}
-          secondaryAction={confirmation.secondaryAction === undefined
-            ? undefined
-            : { label: confirmation.secondaryAction.label, onAction: () => { popup.runConfirmationAction() } }}
           acknowledged={state.acknowledged}
           onAcknowledgedChange={acknowledgeRisk}
           onCancel={cancelRisk}

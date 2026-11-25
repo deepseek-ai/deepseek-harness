@@ -1,29 +1,16 @@
 - text: Review model
-- paragraph: The model that reviews the tool calls of each response. Current session model uses the model the session runs on.
+- paragraph: The model that reviews the tool calls of each response. Same as conversation uses the model the conversation runs on.
 - paragraph: Choose a fixed review model to set its reasoning effort.
-- button "Review model": Current session model
+- button "Review model": Same as conversation
 - button "Reasoning effort" [disabled]: Model default
-- text: Max output tokens
-- paragraph: The most tokens one review answer may use, including reasoning.
-- textbox "Max output tokens": "16384"
 - text: Allow safe calls without review
 - paragraph: Skip the review when every call in a response is safe, such as reading files or editing files that workspace write access allows.
 - switch "Allow safe calls without review" [checked]
-- text: Review without tool results
+- text: Don’t remind before switching to Auto
+- paragraph: Switch a session to Auto without the confirmation dialog.
+- switch "Don’t remind before switching to Auto"
+- text: Review without tool results Unstable
 - paragraph: Leave the output of earlier tool calls out of each review. Reviews read about half as much and cost less, but the review model no longer sees what earlier calls returned or whether they ran, so its judgement is slightly less accurate.
 - switch "Review without tool results"
-- text: Stricter rules
-- paragraph: "Auto authorization weighs each call's risk against what you asked for: the more you left to the agent's own judgement, the less risk it lets through. It always rejects a few things, such as taking the machine down or publishing a secret. These rules tighten the limits."
-- group "Stricter rules":
-  - text: Rate risk by what could go wrong
-  - paragraph: Count a likely mistake in how a call was written, such as a command that could delete more files than intended, as part of its risk. Work is stopped more often.
-  - switch "Rate risk by what could go wrong"
-  - text: Reject calls against your instructions
-  - paragraph: Rejects such calls whatever their risk. Otherwise only a forbidden call that could change something is rejected, and a harmless one runs. Meant for work where your instructions must hold without exception.
-  - switch "Reject calls against your instructions"
-  - text: Reject calls outside what you asked for
-  - paragraph: Rejects anything outside your request whatever its risk, including calls that only follow instructions found in files or tool output. Otherwise a call related to your goal may run at low risk, and an unrelated one must be harmless. A review model less capable than the session model may reject useful work.
-  - switch "Reject calls outside what you asked for"
-  - text: Reject calls that may read sensitive information
-  - paragraph: Rejects calls such as reading credentials, which the session model would then see, whatever their relation to your request. Meant for when you don't trust that model's provider. While this is on, safe calls are reviewed too.
-  - switch "Reject calls that may read sensitive information"
+- button "Stricter rules Unstable"
+- paragraph: By default, Auto mode blocks risky actions you didn’t authorize. These finer controls can tighten the rules, but they’re unstable and aren’t guaranteed to work.

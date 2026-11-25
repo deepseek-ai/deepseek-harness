@@ -75,7 +75,7 @@ it('registers only the tool mark and settings, without a sidebar tab or header e
     expect(await settings.save({ field: 'safeCalls', value: false })).toBe(true)
     expect(f.form.set).toHaveBeenCalledWith('safeCalls', false)
     f.form.set.mockRejectedValueOnce(new Error('transport closed'))
-    expect(await settings.save({ field: 'maxOutputTokens', value: 1 })).toBe(false)
+    expect(await settings.save({ field: 'omitToolResults', value: true })).toBe(false)
 
     const off = settings.hooks.catalog.subscribe(() => {})
     await vi.waitFor(() => { expect(settings.hooks.catalog.getSnapshot().status).toBe('ready') })
@@ -93,6 +93,18 @@ it('registers only the tool mark and settings, without a sidebar tab or header e
     await vi.waitFor(() => { expect(f.ctx.get('autoPermissionSettings')).toBeDefined() })
     f.ctx.autoPermissionSettings.open()
     expect(openBundle).toHaveBeenCalledExactlyOnceWith(PACKAGE)
+    // The stub form reports no ready settings, so the review model and the reminder choice are unknown.
+    const service = f.ctx.autoPermissionSettings
+    expect(service.reviewModel.getSnapshot()).toBeUndefined()
+    expect(service.confirmationSetting.getSnapshot()).toBeUndefined()
+    const skippedChanges = vi.fn()
+    const offSkipped = service.confirmationSetting.subscribe(skippedChanges)
+    f.form.publish({ status: 'ready', value: { skipConfirmation: false } as AutoReviewSettings, writable: true })
+    expect(service.confirmationSetting.getSnapshot()).toEqual({ skipped: false, writable: true })
+    expect(skippedChanges).toHaveBeenCalledOnce()
+    offSkipped()
+    service.skipConfirmation()
+    expect(f.form.set).toHaveBeenLastCalledWith('skipConfirmation', true)
     await navFiber.dispose()
     expect(f.ctx.get('autoPermissionSettings')).toBeUndefined()
 

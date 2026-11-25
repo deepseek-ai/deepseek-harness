@@ -1724,8 +1724,6 @@ export interface Config {
 export interface Config {
   /** Fixed review route; `null` or absent follows each Session's model with the adapter's default effort. */
   model: Volatile<ConfiguredRoute | null | undefined>
-  /** Output-token limit of each review request. */
-  maxOutputTokens: Volatile<number>
   /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is in force. */
   safeCalls: Volatile<boolean>
   /** Leave tool results out of each review request, which the review policy then does not describe. */
@@ -1738,6 +1736,8 @@ export interface Config {
   denyUnrequested: Volatile<boolean>
   /** Deny a call whose result may show the agent credentials or other sensitive data, whatever its relation to the task. */
   denySecretReads: Volatile<boolean>
+  /** Switch a Session to Auto in the Web permission pickers without their confirmation; reviews do not read it. */
+  skipConfirmation: Volatile<boolean>
 }
 
 /** A configured route as the schema reads it; an omitted effort reads back as undefined. */

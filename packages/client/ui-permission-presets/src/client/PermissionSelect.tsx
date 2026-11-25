@@ -22,6 +22,7 @@ import {
   confirmationFor,
   displayPermissionPreset,
   FULL_ACCESS_PRESET,
+  reminderOf,
 } from './presentation.ts'
 import css from './PermissionSelect.module.css'
 
@@ -68,7 +69,13 @@ export interface PermissionSelectInjected {
     permissionCatalog: HostObservable<PermissionCatalogState>
     /** Whether Auto mode settings navigation is available to the current Peer. */
     autoSettingsAvailable: HostObservable<boolean>
+    /** Review model display name of Auto mode settings; null follows the Session's model, undefined while unknown. */
+    reviewModel: HostObservable<string | null | undefined>
+    /** The Auto settings switch that skips the Auto confirmation, and its writability; undefined while unknown or unavailable. */
+    autoConfirmationSetting: HostObservable<{ readonly skipped: boolean; readonly writable: boolean } | undefined>
   }
+  /** Turn on the Auto settings choice that skips the Auto confirmation. */
+  skipAutoConfirmation: () => void
   /** Open Auto permission mode settings on the Plugins page. */
   openAutoSettings: () => void
   /** Submit one current-session preset through the existing command writer. */
@@ -82,21 +89,26 @@ export type PermissionSelectProps =
   & PropsLocale<typeof PERMISSION_ACCESS_NS>
 
 export function PermissionSelect({
-  locked, openAutoSettings, select, useAutoSettingsAvailable, usePermissionCatalog, useProjection, t,
+  locked, openAutoSettings, select, skipAutoConfirmation, useAutoConfirmationSetting, useAutoSettingsAvailable,
+  usePermissionCatalog, useProjection, useReviewModel, t,
 }: PermissionSelectProps) {
   const selection = useProjection('permissions')
   const catalog = usePermissionCatalog(state => state.value)
   const navigable = useAutoSettingsAvailable(present => present)
+  const reviewModel = useReviewModel(name => name)
+  const autoConfirmationSetting = useAutoConfirmationSetting(setting => setting)
   const [pick, setPick] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [confirmation, setConfirmation] = useState<string | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
+  const [remembered, setRemembered] = useState(false)
 
   useEffect(() => {
     if (!locked && selection !== undefined && catalog !== null
       && (confirmation === null || catalog.options.some(option => option.value === confirmation))) return
     setOpen(false)
     setAcknowledged(false)
+    setRemembered(false)
     setConfirmation(null)
   }, [catalog, confirmation, locked, selection])
 
@@ -135,11 +147,14 @@ export function PermissionSelect({
       .then(() => { setPick(null) })
   }
 
+  const reminder = reminderOf(autoConfirmationSetting, skipAutoConfirmation)
+
   const choose = (id: string): void => {
     setOpen(false)
     if (id === selection.currentValue) return
-    if (confirmationFor(id, key => t(key)) !== undefined) {
+    if (confirmationFor(id, key => t(key), { reminder }) !== undefined) {
       setAcknowledged(false)
+      setRemembered(false)
       setConfirmation(id)
       return
     }
@@ -148,20 +163,28 @@ export function PermissionSelect({
 
   const closeConfirmation = (): void => {
     setAcknowledged(false)
+    setRemembered(false)
     setConfirmation(null)
   }
 
-  const confirmSelection = (id: string): void => {
+  const confirmSelection = (id: string, remember: (() => void) | undefined): void => {
+    if (remembered) remember?.()
     closeConfirmation()
     submit(id)
   }
 
+  // The dialog stays up for its whole decision even if another view dismisses the reminder meanwhile.
   const activeConfirmation = confirmation === null
     ? undefined
     : confirmationFor(
       confirmation,
       key => t(key),
-      navigable ? () => { closeConfirmation(); openAutoSettings() } : undefined,
+      {
+        settings: navigable
+          ? { reviewModel, open: () => { closeConfirmation(); openAutoSettings() } }
+          : undefined,
+        reminder: reminder === undefined ? undefined : { ...reminder, dismissed: false },
+      },
     )
 
   return (
@@ -198,18 +221,26 @@ export function PermissionSelect({
           open
           title={activeConfirmation.title}
           description={activeConfirmation.description}
+          detail={activeConfirmation.detail === undefined
+            ? undefined
+            : {
+              label: activeConfirmation.detail.label,
+              value: activeConfirmation.detail.value,
+              action: { label: activeConfirmation.detail.action.label, onAction: activeConfirmation.detail.action.onSelect },
+            }}
+          note={activeConfirmation.note}
+          remember={activeConfirmation.remember === undefined
+            ? undefined
+            : { label: activeConfirmation.remember.label, checked: remembered, onChange: setRemembered }}
           acknowledgeLabel={activeConfirmation.acknowledgeLabel}
           cancelLabel={activeConfirmation.cancelLabel}
           closeLabel={t('close')}
           confirmLabel={activeConfirmation.confirmLabel}
-          secondaryAction={activeConfirmation.secondaryAction === undefined
-            ? undefined
-            : { label: activeConfirmation.secondaryAction.label, onAction: activeConfirmation.secondaryAction.onSelect }}
           acknowledged={acknowledged}
           disabled={locked}
           onAcknowledgedChange={setAcknowledged}
           onCancel={closeConfirmation}
-          onConfirm={() => { confirmSelection(confirmation) }}
+          onConfirm={() => { confirmSelection(confirmation, activeConfirmation.remember?.onRemember) }}
         />
       )}
     </>

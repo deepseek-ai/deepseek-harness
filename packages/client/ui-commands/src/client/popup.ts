@@ -74,13 +74,15 @@ export interface PopupState {
   readonly confirming: SelectOption | null
   /** Caller-controlled checkbox state for the pending confirmation. */
   readonly acknowledged: boolean
+  /** Opt-out checkbox state for the pending confirmation's {@link SelectConfirmation.remember}. */
+  readonly remembered: boolean
   /** Surfaced settlement failure (options load or onSelect); null when none. */
   readonly error: string | null
 }
 
 const CLOSED: PopupState = {
   open: false, command: null, status: 'pending', options: [], search: '', searchLabels: null, active: 0,
-  submitting: false, confirming: null, acknowledged: false, error: null,
+  submitting: false, confirming: null, acknowledged: false, remembered: false, error: null,
 }
 
 /**
@@ -237,7 +239,7 @@ export class PopupSelectController<TCtx = unknown> {
     const option = filterOptions(s.options, s.search)[index]
     if (option === undefined) return
     if (option.confirmation !== undefined) {
-      this.state.set({ ...s, confirming: option, acknowledged: false, error: null })
+      this.state.set({ ...s, confirming: option, acknowledged: false, remembered: false, error: null })
       return
     }
     await this.settle(binding, option)
@@ -253,27 +255,38 @@ export class PopupSelectController<TCtx = unknown> {
     this.state.set({ ...s, acknowledged })
   }
 
+  /**
+   * Update the opt-out checkbox for the currently pending risk gate.
+   * @param remembered - whether confirming should also run the gate's onRemember.
+   */
+  remember(remembered: boolean): void {
+    const s = this.state.getSnapshot()
+    if (!s.open || s.submitting || s.confirming?.confirmation?.remember === undefined || s.remembered === remembered) return
+    this.state.set({ ...s, remembered })
+  }
+
   /** Cancel only the risk gate and return to the still-open option picker. */
   cancelConfirmation(): void {
     const s = this.state.getSnapshot()
     if (!s.open || s.submitting || s.confirming === null) return
-    this.state.set({ ...s, confirming: null, acknowledged: false })
+    this.state.set({ ...s, confirming: null, acknowledged: false, remembered: false })
   }
 
-  /** Dismiss the popup without consuming the draft and run the pending confirmation's secondary action. */
+  /** Dismiss the popup without consuming the draft and run the pending confirmation's detail action. */
   runConfirmationAction(): void {
     const s = this.state.getSnapshot()
-    const action = s.confirming?.confirmation?.secondaryAction
+    const action = s.confirming?.confirmation?.detail?.action
     if (!s.open || s.submitting || action === undefined) return
     this.dismiss()
     action.onSelect()
   }
 
-  /** Settle the gated option only after the checkbox is acknowledged. */
+  /** Settle the gated option only after the checkbox is acknowledged, first applying a checked opt-out. */
   async confirm(): Promise<void> {
     const binding = this.binding
     const s = this.state.getSnapshot()
     if (binding === null || !s.open || s.submitting || s.confirming === null || !s.acknowledged) return
+    if (s.remembered) s.confirming.confirmation?.remember?.onRemember()
     await this.settle(binding, s.confirming)
   }
 
@@ -281,7 +294,7 @@ export class PopupSelectController<TCtx = unknown> {
   private async settle(binding: OpenBinding<TCtx>, option: SelectOption): Promise<void> {
     const s = this.state.getSnapshot()
     if (this.binding !== binding || !s.open || s.submitting) return
-    this.state.set({ ...s, submitting: true, confirming: null, acknowledged: false, error: null })
+    this.state.set({ ...s, submitting: true, confirming: null, acknowledged: false, remembered: false, error: null })
     try {
       await binding.spec.onSelect(option, binding.context)
     } catch (error) {

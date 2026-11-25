@@ -66,8 +66,6 @@ interface ConfiguredRoute {
 export interface Config {
   /** Fixed review route; `null` or absent follows each Session's model with the adapter's default effort. */
   model: Volatile<ConfiguredRoute | null | undefined>
-  /** Output-token limit of each review request. */
-  maxOutputTokens: Volatile<number>
   /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is in force. */
   safeCalls: Volatile<boolean>
   /** Leave tool results out of each review request, which the review policy then does not describe. */
@@ -80,18 +78,20 @@ export interface Config {
   denyUnrequested: Volatile<boolean>
   /** Deny a call whose result may show the agent credentials or other sensitive data, whatever its relation to the task. */
   denySecretReads: Volatile<boolean>
+  /** Switch a Session to Auto in the Web permission pickers without their confirmation; reviews do not read it. */
+  skipConfirmation: Volatile<boolean>
 }
 
 /** Config schema; every field applies at the next review without a restart. */
 export const Config = z.object({
   model: z.union([routeSchema, z.const(null)]).volatile(),
-  maxOutputTokens: z.natural().min(1).default(16384).volatile(),
   safeCalls: z.boolean().default(true).volatile(),
   omitToolResults: z.boolean().default(false).volatile(),
   denyPotentialHarm: z.boolean().default(false).volatile(),
   denyForbidden: z.boolean().default(false).volatile(),
   denyUnrequested: z.boolean().default(false).volatile(),
   denySecretReads: z.boolean().default(false).volatile(),
+  skipConfirmation: z.boolean().default(false).volatile(),
 })
 
 /** The configured fixed route without an absent effort, or null to follow the Session. */
@@ -246,7 +246,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       reviewed: message.id,
       omitToolResults: config.omitToolResults.get(),
     })
-    const result = await review({ ctx, agent, route, judgingRules, maxOutputTokens: config.maxOutputTokens.get(), signal }, request)
+    const result = await review({ ctx, agent, route, judgingRules, signal }, request)
     if (result.kind === 'failed') return onFailure(agent, message, calls, result.failure, signal)
     record(session, { kind: 'reviewed', message: message.id, calls: result.calls, route: result.route, attempts: result.attempts })
     // Verdicts follow the response order, so a verdict's position in the response is its offset plus one.

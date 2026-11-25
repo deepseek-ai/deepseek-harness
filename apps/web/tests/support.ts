@@ -114,7 +114,8 @@ export async function assertWarningDialogLayout(dialog: Locator): Promise<void> 
   expect(layout.matchesWarningColor).toBe(true)
   expect(layout.leftGap).toBeLessThan(1)
   expect(layout.topGap).toBeGreaterThanOrEqual(0)
-  expect(layout.topGap).toBeLessThanOrEqual(16)
+  // RiskConfirmation adds 4px above its body, so its gap is the largest of the warning dialogs.
+  expect(layout.topGap).toBeLessThanOrEqual(20)
 }
 
 /**

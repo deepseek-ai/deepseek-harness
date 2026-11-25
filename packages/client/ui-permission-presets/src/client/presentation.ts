@@ -54,28 +54,91 @@ export function displayPermissionPreset(
   return displayPresetName(name)
 }
 
+/** Auto mode settings that the Auto confirmation shows while the Auto mode browser plugin provides them. */
+export interface AutoSettingsLink {
+  /** Review model display name; null follows the Session's model, and undefined while the settings are unknown. */
+  readonly reviewModel: string | null | undefined
+  /** Open Auto mode settings on the Plugins page. */
+  readonly open: () => void
+}
+
+/** The Auto settings choice to skip the Auto confirmation. */
+export interface AutoReminder {
+  /** Whether the Auto settings skip the confirmation. */
+  readonly dismissed: boolean
+  /** Turn that setting on; absent while this client cannot change it, which hides the opt-out. */
+  readonly dismiss?: (() => void) | undefined
+}
+
+/**
+ * Build the reminder from the Auto settings switch.
+ * @param setting - the switch and its writability, or undefined while unknown.
+ * @param dismiss - turns the switch on.
+ * @returns the reminder, or undefined while the switch is unknown.
+ */
+export function reminderOf(
+  setting: { readonly skipped: boolean; readonly writable: boolean } | undefined,
+  dismiss: () => void,
+): AutoReminder | undefined {
+  if (setting === undefined) return undefined
+  return { dismissed: setting.skipped, ...(setting.writable ? { dismiss } : {}) }
+}
+
+/** Auto-only inputs to {@link confirmationFor}. */
+export interface AutoConfirmationOptions {
+  /** Settings link; the review-model row appears only when it knows the model. */
+  readonly settings?: AutoSettingsLink | undefined
+  /** Reminder choice; a dismissed reminder skips the Auto confirmation, and an undismissed one that can dismiss offers the opt-out. */
+  readonly reminder?: AutoReminder | undefined
+}
+
 /**
  * Build the shared risk confirmation descriptor for Full access or Auto.
  * @param preset - selected preset value.
  * @param t - current-session access translator.
- * @param openAutoSettings - optional callback to open Auto mode settings.
- * @returns confirmation copy and optional settings action, or undefined when ungated.
+ * @param auto - Auto settings link and reminder choice; ignored for other presets.
+ * @returns confirmation copy with any review-model row and opt-out, or undefined when ungated.
  */
 export function confirmationFor(
   preset: string,
   t: (key: PermissionAccessKey) => string,
-  openAutoSettings?: () => void,
+  auto: AutoConfirmationOptions,
 ): SelectConfirmation | undefined {
-  if (preset !== FULL_ACCESS_PRESET && preset !== AUTO_REVIEW_PRESET) return undefined
-  const isAuto = preset === AUTO_REVIEW_PRESET
-  return {
-    title: t(isAuto ? 'auto.confirm.title' : 'confirm.title'),
-    description: t(isAuto ? 'auto.confirm.description' : 'confirm.description'),
-    acknowledgeLabel: t(isAuto ? 'auto.confirm.acknowledge' : 'confirm.acknowledge'),
-    cancelLabel: t('confirm.cancel'),
-    confirmLabel: t(isAuto ? 'auto.confirm.enable' : 'confirm.enable'),
-    ...(isAuto && openAutoSettings !== undefined
-      ? { secondaryAction: { label: t('auto.confirm.settings'), onSelect: openAutoSettings } }
-      : {}),
+  switch (preset) {
+    case FULL_ACCESS_PRESET:
+      return {
+        title: t('confirm.title'),
+        description: t('confirm.description'),
+        acknowledgeLabel: t('confirm.acknowledge'),
+        cancelLabel: t('confirm.cancel'),
+        confirmLabel: t('confirm.enable'),
+      }
+    case AUTO_REVIEW_PRESET: {
+      const { settings, reminder } = auto
+      if (reminder?.dismissed === true) return undefined
+      const reviewModel = settings?.reviewModel
+      return {
+        title: t('auto.confirm.title'),
+        description: t('auto.confirm.description'),
+        ...(settings !== undefined && reviewModel !== undefined
+          ? {
+            detail: {
+              label: t('auto.confirm.reviewModel'),
+              value: reviewModel ?? t('auto.confirm.reviewModel.session'),
+              action: { label: t('auto.confirm.settings'), onSelect: settings.open },
+            },
+          }
+          : {}),
+        note: t('auto.confirm.cost'),
+        ...(reminder?.dismiss === undefined
+          ? {}
+          : { remember: { label: t('auto.confirm.dontRemind'), onRemember: reminder.dismiss } }),
+        acknowledgeLabel: t('auto.confirm.acknowledge'),
+        cancelLabel: t('confirm.cancel'),
+        confirmLabel: t('auto.confirm.enable'),
+      }
+    }
+    default:
+      return undefined
   }
 }

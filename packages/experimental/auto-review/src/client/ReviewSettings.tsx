@@ -1,11 +1,14 @@
 /**
  * Auto mode settings on the bundle's Plugins page: review model and reasoning
- * effort, max output tokens, the safe-call shortcut, the tool-result switch,
- * and the optional denial rules. Each control saves its field to the
+ * effort, the safe-call shortcut, the switch that skips the Auto confirmation,
+ * and two unstable settings: the tool-result switch and the denial rules,
+ * folded by default. Each control saves its field to the
  * `auto-review` row configuration as soon as it changes.
  */
 import { useState, type ReactNode } from 'react'
-import { Button, IconChevronDownOutlineRegular, Input, Menu, Switch, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, Menu, Switch, Tag, type MenuEntry,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import type { HostObservable, InjectFace, PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ModelCatalog, ModelCatalogModel } from '@deepseek-ai/dsh-api-remotes/client'
@@ -20,7 +23,6 @@ type Translate = TranslateNS<typeof NS>
 export interface AutoReviewSettings {
   /** Fixed review route; null or absent follows the reviewed Session's model. The Host omits a field that was never set. */
   readonly model?: AutoReviewRoute | null
-  readonly maxOutputTokens: number
   /** Stored safe-call choice; the Host ignores it while `denySecretReads` is on. */
   readonly safeCalls: boolean
   readonly omitToolResults: boolean
@@ -28,15 +30,18 @@ export interface AutoReviewSettings {
   readonly denyForbidden: boolean
   readonly denyUnrequested: boolean
   readonly denySecretReads: boolean
+  /** Switch to Auto without the permission pickers' confirmation. */
+  readonly skipConfirmation: boolean
 }
 
 /** Fields edited by one switch each. */
-type SwitchField = 'safeCalls' | 'omitToolResults' | 'denyPotentialHarm' | 'denyForbidden' | 'denyUnrequested' | 'denySecretReads'
+type SwitchField =
+  | 'safeCalls' | 'omitToolResults' | 'denyPotentialHarm' | 'denyForbidden' | 'denyUnrequested' | 'denySecretReads'
+  | 'skipConfirmation'
 
 /** One field write. */
 export type AutoReviewSettingsWrite =
   | { readonly field: 'model'; readonly value: AutoReviewRoute | null }
-  | { readonly field: 'maxOutputTokens'; readonly value: number }
   | { readonly field: SwitchField; readonly value: boolean }
 
 /** Business face of the settings page. */
@@ -83,6 +88,16 @@ export function findModel(catalog: ModelCatalog | null, route: AutoReviewRoute |
 }
 
 /**
+ * Display name of a fixed route.
+ * @param catalog - loaded catalog, or null.
+ * @param route - fixed route.
+ * @returns the catalog name, or the model id while the catalog does not list it.
+ */
+export function routeName(catalog: ModelCatalog | null, route: AutoReviewRoute): string {
+  return findModel(catalog, route)?.name ?? route.model
+}
+
+/**
  * Build the grouped model menu: the session model first, then each provider's models.
  * @param catalog - loaded catalog, or null before the first load.
  * @param t - Auto mode translator.
@@ -110,18 +125,6 @@ export function routeFromMenu(id: string): AutoReviewRoute | null {
   if (id === SESSION_MODEL) return null
   const [provider, model] = JSON.parse(id) as [string, string]
   return { provider, model }
-}
-
-/**
- * Parse the max-output-tokens draft.
- * @param draft - typed text.
- * @returns a positive safe integer, or undefined when the text is not one.
- */
-export function parseTokens(draft: string): number | undefined {
-  const text = draft.trim()
-  if (!/^\d+$/u.test(text)) return undefined
-  const value = Number(text)
-  return Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
 
 function sameRoute(left: AutoReviewRoute | null, right: AutoReviewRoute | null): boolean {
@@ -181,7 +184,7 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
       title={route === null ? undefined : `${route.provider}/${route.model}`}
       onClick={() => { setMenu(menu === 'model' ? null : 'model') }}
     >
-      <span className={css.value}>{route === null ? t('settings.model.session') : found?.name ?? route.model}</span>
+      <span className={css.value}>{route === null ? t('settings.model.session') : routeName(catalog.value, route)}</span>
       <IconChevronDownOutlineRegular className={css.chevron} />
     </button>
   )
@@ -258,59 +261,14 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
   )
 }
 
-function TokensRow({ settings, save, disabled, t }: {
-  settings: AutoReviewSettings
-  save: ReviewSettingsInjected['save']
-  disabled: boolean
-  t: Translate
-}): ReactNode {
-  const [draft, setDraft] = useState<string | undefined>(undefined)
-  const { pending, failed, commit } = useSaving((value: number) => save({ field: 'maxOutputTokens', value }))
-  const text = draft ?? String(pending?.value ?? settings.maxOutputTokens)
-  const invalid = draft !== undefined && parseTokens(draft) === undefined
-  const submit = (): void => {
-    if (draft === undefined) return
-    const value = parseTokens(draft)
-    if (value === undefined) return
-    setDraft(undefined)
-    if (value === settings.maxOutputTokens) return
-    void commit(value)
-  }
-  return (
-    <div className={css.row}>
-      <div className={css.text}>
-        <label className={css.label} htmlFor="auto-review-max-output-tokens">{t('settings.tokens.label')}</label>
-        <p className={css.desc}>{t('settings.tokens.hint')}</p>
-        {invalid && <p className={css.warn} role="alert">{t('settings.tokens.invalid')}</p>}
-        {failed && <p className={css.warn} role="alert">{t('settings.saveFailed')}</p>}
-      </div>
-      <div className={css.controls}>
-        <span className={css.number}>
-          <Input
-            id="auto-review-max-output-tokens"
-            inputMode="numeric"
-            value={text}
-            disabled={disabled || pending !== undefined}
-            aria-invalid={invalid || undefined}
-            onChange={(event) => { setDraft(event.target.value) }}
-            onBlur={submit}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') submit()
-              else if (event.key === 'Escape') setDraft(undefined)
-            }}
-          />
-        </span>
-      </div>
-    </div>
-  )
-}
-
-function SwitchRow({ field, value, label, hint, heldOff, nested = false, save, disabled, t }: {
+function SwitchRow({ field, value, label, hint, badge, heldOff, nested = false, save, disabled, t }: {
   field: SwitchField
   /** Stored value of the field. */
   value: boolean
   label: string
   hint: string
+  /** Tag after the label, such as the mark of an unstable setting. */
+  badge?: string | undefined
   /** Why the switch shows off and cannot change whatever its stored value; undefined when it follows that value. */
   heldOff?: string | undefined
   /** Lay the switch out as one option of the row that contains it, instead of a row of its own. */
@@ -323,7 +281,10 @@ function SwitchRow({ field, value, label, hint, heldOff, nested = false, save, d
   return (
     <div className={nested ? css.option : css.row}>
       <div className={css.text}>
-        <div className={nested ? css.optionLabel : css.label}>{label}</div>
+        <div className={css.heading}>
+          <span className={nested ? css.optionLabel : css.label}>{label}</span>
+          {badge !== undefined && <Tag tone="warning">{badge}</Tag>}
+        </div>
         <p className={css.desc}>{hint}</p>
         {heldOff !== undefined && <p className={css.hint}>{heldOff}</p>}
         {failed && <p className={css.warn} role="alert">{t('settings.saveFailed')}</p>}
@@ -336,6 +297,58 @@ function SwitchRow({ field, value, label, hint, heldOff, nested = false, save, d
           onChange={(next) => { void commit(next) }}
         />
       </div>
+    </div>
+  )
+}
+
+/**
+ * The unstable denial rules, folded until the reader opens them. While folded, the header counts the rules
+ * that are on, so a folded group never hides that it changes reviews.
+ */
+function RulesRow({ settings, save, disabled, t }: {
+  settings: AutoReviewSettings
+  save: ReviewSettingsInjected['save']
+  disabled: boolean
+  t: Translate
+}): ReactNode {
+  const [open, setOpen] = useState(false)
+  const active = RULES.filter(rule => settings[rule.field]).length
+  return (
+    <div className={css.row}>
+      <div className={css.text}>
+        <button
+          type="button"
+          className={css.disclosure}
+          aria-expanded={open}
+          aria-controls="auto-review-rules"
+          onClick={() => { setOpen(!open) }}
+        >
+          <span className={css.label} id="auto-review-rules-label">{t('settings.rules.label')}</span>
+          <Tag tone="warning">{t('settings.unstable')}</Tag>
+          {!open && active > 0 && <span className={css.hint}>{t('settings.rules.active', { count: String(active) })}</span>}
+          {open
+            ? <IconChevronUpOutlineRegular className={css.disclosureChevron} aria-hidden />
+            : <IconChevronDownOutlineRegular className={css.disclosureChevron} aria-hidden />}
+        </button>
+        <p className={css.desc}>{t('settings.rules.hint')}</p>
+      </div>
+      {open && (
+        <div className={css.options} id="auto-review-rules" role="group" aria-labelledby="auto-review-rules-label">
+          {RULES.map(rule => (
+            <SwitchRow
+              key={rule.field}
+              field={rule.field}
+              value={settings[rule.field]}
+              label={t(`settings.${rule.locale}.label`)}
+              hint={t(`settings.${rule.locale}.hint`)}
+              nested
+              save={save}
+              disabled={disabled}
+              t={t}
+            />
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -357,7 +370,6 @@ export function ReviewSettings({ useSettings, useCatalog, save, retryCatalog, t 
     <div className={css.section} data-auto-review-settings="">
       {disabled && <p className={css.hint}>{t('settings.readOnly')}</p>}
       <ModelRow settings={settings} catalog={catalog} save={save} retryCatalog={retryCatalog} disabled={disabled} t={t} />
-      <TokensRow settings={settings} save={save} disabled={disabled} t={t} />
       <SwitchRow
         field="safeCalls"
         value={settings.safeCalls}
@@ -369,35 +381,25 @@ export function ReviewSettings({ useSettings, useCatalog, save, retryCatalog, t 
         t={t}
       />
       <SwitchRow
-        field="omitToolResults"
-        value={settings.omitToolResults}
-        label={t('settings.results.label')}
-        hint={t('settings.results.hint')}
+        field="skipConfirmation"
+        value={settings.skipConfirmation}
+        label={t('settings.skipConfirmation.label')}
+        hint={t('settings.skipConfirmation.hint')}
         save={save}
         disabled={disabled}
         t={t}
       />
-      <div className={css.row}>
-        <div className={css.text}>
-          <div className={css.label} id="auto-review-rules-label">{t('settings.rules.label')}</div>
-          <p className={css.desc}>{t('settings.rules.hint')}</p>
-        </div>
-        <div className={css.options} role="group" aria-labelledby="auto-review-rules-label">
-          {RULES.map(rule => (
-            <SwitchRow
-              key={rule.field}
-              field={rule.field}
-              value={settings[rule.field]}
-              label={t(`settings.${rule.locale}.label`)}
-              hint={t(`settings.${rule.locale}.hint`)}
-              nested
-              save={save}
-              disabled={disabled}
-              t={t}
-            />
-          ))}
-        </div>
-      </div>
+      <SwitchRow
+        field="omitToolResults"
+        value={settings.omitToolResults}
+        label={t('settings.results.label')}
+        hint={t('settings.results.hint')}
+        badge={t('settings.unstable')}
+        save={save}
+        disabled={disabled}
+        t={t}
+      />
+      <RulesRow settings={settings} save={save} disabled={disabled} t={t} />
     </div>
   )
 }
