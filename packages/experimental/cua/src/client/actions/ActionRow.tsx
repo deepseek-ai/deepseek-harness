@@ -49,6 +49,7 @@ const GENERIC_ICON = <IconSparkleRegular size={14} />
  */
 const ACTION_ICONS: Readonly<Record<CuaActionKind, React.JSX.Element>> = {
   click: CURSOR, doubleClick: CURSOR, rightClick: CURSOR, middleClick: CURSOR, mouseMove: CURSOR,
+  rightDoubleClick: CURSOR, middleDoubleClick: CURSOR, rightDoubleClickAndHold: CURSOR, middleDoubleClickAndHold: CURSOR,
   clickAndHold: CURSOR, doubleClickAndHold: CURSOR, rightClickAndHold: CURSOR, middleClickAndHold: CURSOR,
   mouseDown: CURSOR, mouseUp: CURSOR, rightMouseDown: CURSOR, rightMouseUp: CURSOR, middleMouseDown: CURSOR, middleMouseUp: CURSOR,
   drag: CURSOR, rightDrag: CURSOR, middleDrag: CURSOR, scroll: CURSOR, performAction: CURSOR, selectText: CURSOR,

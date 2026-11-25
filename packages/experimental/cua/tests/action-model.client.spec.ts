@@ -30,9 +30,12 @@ it('labels every method the tool accepts, by button and direction', () => {
       }
     }
   }
-  kinds.add(model({ method: 'click', params: { clickCount: 2, mouseButton: 'right' } }).kind!)
-  for (const params of [{ holdMs: 500 }, { holdMs: 500, clickCount: 2 }, { holdMs: 500, mouseButton: 'right' }, { holdMs: 500, mouseButton: 'middle' }]) {
-    kinds.add(model({ method: 'click', params }).kind!)
+  for (const clickCount of [undefined, 2]) {
+    for (const holdMs of [undefined, 500]) {
+      for (const mouseButton of [undefined, 'right', 'middle']) {
+        kinds.add(model({ method: 'click', params: { clickCount, holdMs, mouseButton } }).kind!)
+      }
+    }
   }
   for (const params of [{ windowId: '7' }, { showDiff: true }, { windowId: '7', showDiff: true }]) {
     kinds.add(model({ method: 'getState', params }).kind!)
@@ -49,12 +52,17 @@ it.each([
   [{ method: 'click', params: { clickCount: 2 } }, 'doubleClick', [], NONE],
   [{ method: 'click', params: { mouseButton: 'right' } }, 'rightClick', [], NONE],
   [{ method: 'click', params: { mouseButton: 'middle', modifiers: ['command', 7, 'shift'] } }, 'middleClick', ['command', 'shift'], NONE],
+  [{ method: 'click', params: { clickCount: 2, mouseButton: 'right' } }, 'rightDoubleClick', [], NONE],
+  [{ method: 'click', params: { clickCount: 2, mouseButton: 'middle', modifiers: ['shift'] } }, 'middleDoubleClick', ['shift'], NONE],
   [{ method: 'click', params: { holdMs: 800 } }, 'clickAndHold', [], NONE],
   [{ method: 'click', params: { holdMs: 0 } }, 'click', [], NONE],
   [{ method: 'click', params: { holdMs: '800' } }, 'click', [], NONE],
   [{ method: 'click', params: { clickCount: 2, holdMs: 800 } }, 'doubleClickAndHold', [], NONE],
   [{ method: 'click', params: { mouseButton: 'right', holdMs: 800 } }, 'rightClickAndHold', [], NONE],
   [{ method: 'click', params: { mouseButton: 'middle', holdMs: 800, modifiers: ['shift'] } }, 'middleClickAndHold', ['shift'], NONE],
+  [{ method: 'click', params: { clickCount: 2, mouseButton: 'right', holdMs: 800 } }, 'rightDoubleClickAndHold', [], NONE],
+  [{ method: 'click', params: { clickCount: 2, mouseButton: 'middle', holdMs: 800 } }, 'middleDoubleClickAndHold', [], NONE],
+  [{ method: 'click', params: { clickCount: 2, mouseButton: 'right', holdMs: 0 } }, 'rightDoubleClick', [], NONE],
   [{ method: 'drag', params: { fromX: 1, fromY: 2, toX: 3, toY: 4 } }, 'drag', [], NONE],
   [{ method: 'drag', params: { mouseButton: 'right', modifiers: ['alt'] } }, 'rightDrag', ['alt'], NONE],
   [{ method: 'drag', params: { mouseButton: 'middle', modifiers: 'alt' } }, 'middleDrag', [], NONE],

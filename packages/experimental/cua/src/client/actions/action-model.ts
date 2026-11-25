@@ -19,8 +19,9 @@ const METHOD_KINDS = [
  * read, and a cursor placement also read as their own actions.
  */
 export type CuaActionKind = typeof METHOD_KINDS[number]
-  | 'doubleClick' | 'rightClick' | 'middleClick' | 'rightDrag' | 'middleDrag'
+  | 'doubleClick' | 'rightClick' | 'middleClick' | 'rightDoubleClick' | 'middleDoubleClick' | 'rightDrag' | 'middleDrag'
   | 'clickAndHold' | 'doubleClickAndHold' | 'rightClickAndHold' | 'middleClickAndHold'
+  | 'rightDoubleClickAndHold' | 'middleDoubleClickAndHold'
   | 'mouseDown' | 'mouseUp' | 'rightMouseDown' | 'rightMouseUp' | 'middleMouseDown' | 'middleMouseUp'
   | 'keyDown' | 'keyUp'
   | 'findAllApps' | 'getAppState' | 'getStateChanges' | 'getAppStateChanges'
@@ -66,7 +67,9 @@ const PLAIN_FIELDS: Readonly<Record<string, string>> = { getApp: 'selector' }
 type Button = 'left' | 'right' | 'middle'
 
 const CLICK_KINDS = { left: 'click', right: 'rightClick', middle: 'middleClick' } as const
+const DOUBLE_CLICK_KINDS = { left: 'doubleClick', right: 'rightDoubleClick', middle: 'middleDoubleClick' } as const
 const HOLD_KINDS = { left: 'clickAndHold', right: 'rightClickAndHold', middle: 'middleClickAndHold' } as const
+const DOUBLE_HOLD_KINDS = { left: 'doubleClickAndHold', right: 'rightDoubleClickAndHold', middle: 'middleDoubleClickAndHold' } as const
 const DRAG_KINDS = { left: 'drag', right: 'rightDrag', middle: 'middleDrag' } as const
 const CURSOR_KINDS: Readonly<Record<string, CuaActionKind>> = { cursor_before: 'placeCursorBefore', cursor_after: 'placeCursorAfter' }
 const HELD_INPUT_KINDS = {
@@ -92,7 +95,7 @@ function actionKind(method: string, params: Params): CuaActionKind | undefined {
     case 'click': {
       // A zero hold releases immediately, as an ordinary click does.
       const held = typeof params.holdMs === 'number' && params.holdMs > 0
-      if (params.clickCount === 2) return held ? 'doubleClickAndHold' : 'doubleClick'
+      if (params.clickCount === 2) return (held ? DOUBLE_HOLD_KINDS : DOUBLE_CLICK_KINDS)[button(params)]
       return (held ? HOLD_KINDS : CLICK_KINDS)[button(params)]
     }
     case 'drag': return DRAG_KINDS[button(params)]
