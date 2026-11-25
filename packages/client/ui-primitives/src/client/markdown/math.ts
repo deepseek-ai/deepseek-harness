@@ -5,14 +5,14 @@
  *
  * The rules prefer leaving a malformed formula as text over typesetting prose or currency amounts:
  *
- * - Display math owns its lines: `$$…$$` or `\[…\]` alone on one line, or a delimiter alone on a line,
- *   formula lines, and the closing delimiter alone on a line. A blank line, the end of the document, or the
- *   end of the enclosing container before the closing line leaves the opening delimiter as text.
+ * - Display math owns its lines: `$$…$$` or `\[…\]` alone on one line, or a fence of a delimiter alone on a
+ *   line, formula lines, and the closing delimiter alone on a line. A fence without a closing line leaves
+ *   its opening delimiter as text.
  * - Inline math stays on one line: `$$…$$` and `\(…\)` anywhere in a line, and `$…$` under the adjacency
  *   rules of {@link tokenizeDollarText}.
  *
- * Every attempt stops at the first delimiter that can decide it, so parsing work stays linear in the
- * source length.
+ * Every attempt ends at the first delimiter that can decide it or at the end of its container, so parsing
+ * work stays linear in the source length.
  */
 
 import type { Literal } from 'mdast'
@@ -58,7 +58,7 @@ declare module 'micromark-util-types' {
     mathText: 'mathText'
     /** An opening or closing delimiter. */
     mathDelimiter: 'mathDelimiter'
-    /** The TeX source on one line of a formula; a formula has exactly one per line, and none is empty. */
+    /** The TeX source on one non-blank line of a formula; a formula has exactly one per such line. */
     mathValue: 'mathValue'
   }
 }
@@ -289,18 +289,20 @@ function delimiterLine(sequence: readonly [Code, Code]): Construct {
  *
  * - the whole formula on one line between the delimiters, following {@link sameLineFormula}, with nothing
  *   but whitespace after the closing delimiter;
- * - the opening delimiter alone on a line, one or more formula lines, and the closing delimiter alone on a
- *   line. Leading whitespace of a formula line is not part of the formula.
+ * - a fence, like a code fence: the opening delimiter alone on a line, formula lines, and the closing
+ *   delimiter alone on a line. Blank lines may separate formula lines; they and the leading whitespace of a
+ *   formula line are not part of the formula.
  *
- * The second form fails at a blank line, at the end of the document or of the enclosing container, and at a
- * second line that holds only the opening `\[`, so an unclosed opener hides no later Markdown and repeated
- * unclosed openers cost linear work.
+ * Unlike a code fence, a fence needs its closing line: the end of the document or of the enclosing container
+ * leaves the opening delimiter as text. So does a formula line that contains an unescaped delimiter of the
+ * pair, which TeX does not allow there: it ends the attempt of an opening line whose formula closes on the
+ * same line as its last formula line, before a later fence can close it. Repeated unclosed `\[` lines
+ * therefore cost linear work.
  *
  * The construct is concrete: formula lines such as `- c` or `> d` never start a list or a block quote. When
- * the second form fails, the lines it read stay one paragraph for the same reason.
+ * a fence fails, the lines it read keep their list and block quote markers as text for the same reason.
  */
 function displayMath(name: string, pair: DelimiterPair): Construct {
-  const openingLine = delimiterLine(pair.open)
   const closingLine = delimiterLine(pair.close)
 
   const tokenize: Tokenizer = function (effects, ok, nok) {
@@ -330,15 +332,17 @@ function displayMath(name: string, pair: DelimiterPair): Construct {
     }
 
     function lineStart(code: Code): State | undefined {
-      return effects.attempt(closingLine, afterClosingLine, notClosingLine)(code)
-    }
-
-    function notClosingLine(code: Code): State | undefined {
-      return effects.check(openingLine, nok, factorySpace(effects, formulaLineStart, types.linePrefix))(code)
+      return effects.attempt(
+        closingLine,
+        afterClosingLine,
+        factorySpace(effects, formulaLineStart, types.linePrefix),
+      )(code)
     }
 
     function formulaLineStart(code: Code): State | undefined {
-      if (code === codes.eof || markdownLineEnding(code)) return nok(code)
+      if (code === codes.eof) return nok(code)
+      // A blank line.
+      if (markdownLineEnding(code)) return nextLine(code)
       effects.enter('mathValue')
       hasFormulaLine = true
       return formulaLine(code)
@@ -350,6 +354,19 @@ function displayMath(name: string, pair: DelimiterPair): Construct {
         effects.exit('mathValue')
         return nextLine(code)
       }
+      effects.consume(code)
+      if (code === pair.open[0]) return afterDelimiterStart
+      if (code === codes.backslash) return escaped
+      return formulaLine
+    }
+
+    function afterDelimiterStart(code: Code): State | undefined {
+      if (code === pair.open[1] || code === pair.close[1]) return nok(code)
+      return pair.open[0] === codes.backslash ? escaped(code) : formulaLine(code)
+    }
+
+    function escaped(code: Code): State | undefined {
+      if (code === codes.eof || markdownLineEnding(code)) return formulaLine(code)
       effects.consume(code)
       return formulaLine
     }
@@ -363,7 +380,6 @@ function displayMath(name: string, pair: DelimiterPair): Construct {
 
   return { concrete: true, name, tokenize }
 }
-
 const syntax: Extension = {
   flow: {
     [codes.dollarSign]: displayMath('mathDollarFlow', dollarPair),
@@ -400,7 +416,7 @@ const compiler: FromMarkdownExtension = {
     mathValue(token) {
       // Value tokens occur only inside the math node that the enclosing formula token entered.
       const node = this.stack.at(-1) as DisplayMath | InlineMath
-      // One non-empty value token per formula line: a non-empty value means an earlier line.
+      // One non-empty value token per non-blank formula line: a non-empty value means an earlier line.
       node.value += node.value === '' ? this.sliceSerialize(token) : `\n${this.sliceSerialize(token)}`
     },
     mathFlow: exitMath,

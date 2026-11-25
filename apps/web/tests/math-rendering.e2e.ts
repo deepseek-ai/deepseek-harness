@@ -64,7 +64,13 @@ function mathFixture(): string {
           'Amounts such as $5 and $10 or US$18 stay text, and $$a^2 + b^2$$ within a line stays inline.',
           '',
           '$$',
-          'An opener without a closing line stays text.',
+          'a = b',
+          '',
+          'c = d',
+          '$$',
+          '',
+          '$$',
+          'An opening line without a closing line stays text.',
           '',
           DONE,
         ].join('\n'),
@@ -124,8 +130,8 @@ describe('web e2e: settled Markdown math rendering', () => {
 
   it.skipIf(MODE === 'record')('renders the settled reply without KaTeX errors', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-math-rendering'))
-    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(7)
-    await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(2)
+    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(8)
+    await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(3)
     expect(await page.locator('.katex-error').count()).toBe(0)
     const fonts = await page.evaluate(async () => {
       const faces = [...document.fonts].filter(face => face.family.includes('KaTeX_'))

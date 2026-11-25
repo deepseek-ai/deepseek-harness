@@ -489,12 +489,20 @@ describe('MarkdownText', () => {
     expect([...container.querySelectorAll('p')].map(node => node.textContent)).toEqual(source)
   })
 
-  it('leaves an unclosed display delimiter as text and renders the Markdown after it', () => {
-    const { container } = render(<MarkdownText text={'$$\nx = 1\n\n- first\n- second\n\nTail'} />)
+  it('typesets a fenced formula whose lines are separated by blank lines', () => {
+    const { container } = render(<MarkdownText text={'$$\n\\begin{aligned}\na &= b \\\\\n\nc &= d\n\\end{aligned}\n$$\n\nTail'} />)
+
+    expect(container.querySelectorAll('.katex-display')).toHaveLength(1)
+    expect(container.querySelector('.katex-error')).toBeNull()
+    expect(container.querySelector('p')?.textContent).toBe('Tail')
+  })
+
+  it('leaves a display delimiter line without a closing line as text and renders the blocks after it', () => {
+    const { container } = render(<MarkdownText text={'$$\nx = 1\n\n## Next\n\nTail'} />)
 
     expect(container.querySelector('.katex, .katex-error')).toBeNull()
     expect(container.querySelector('p')?.textContent).toBe('$$\nx = 1')
-    expect(container.querySelectorAll('li')).toHaveLength(2)
+    expect(screen.getByRole('heading', { level: 2, name: 'Next' })).toBeTruthy()
     expect(container.textContent).toContain('Tail')
   })
 
