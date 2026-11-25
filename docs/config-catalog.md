@@ -2693,6 +2693,28 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-jobs-local -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-latest-reminder -->
+<a id="deepseek-aidsh-latest-reminder"></a>
+
+## `@deepseek-ai/dsh-latest-reminder`
+
+- `inject`: `agents`
+- `source`: [`packages/context/latest-reminder/src/index.ts:36`](../packages/context/latest-reminder/src/index.ts)
+
+```ts config-catalog
+/** Reminder language and fallback zone. Invalid values fail plugin load. */
+export interface Config {
+  /** Language of the weekday and language segments. Omit to use the Host process language, or English when it has no entry. */
+  language?: ReminderLanguage
+  /** Zone of the date when the user input reports no browser zone. Omit to use the process zone. */
+  timeZone?: string
+}
+
+/** One language the reminder can be written in. */
+export type ReminderLanguage = typeof REMINDER_LANGUAGES[number]
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-latest-reminder -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-linear -->
 <a id="deepseek-aidsh-linear"></a>
 

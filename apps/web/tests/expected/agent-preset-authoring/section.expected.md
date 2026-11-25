@@ -21,6 +21,14 @@
       - 'button "如何使用: 标准模式"': 如何使用
       - 'button "查看配置: 标准模式"': 查看配置
     - listitem:
+      - 'button "设为新任务默认: 聊天模式"':
+        - text: 聊天模式 内置
+        - code: chat
+        - text: 直接与模型对话。Agent 只使用联网搜索和网页读取，不读写文件，也不运行命令；支持上下文压缩。
+      - 'button "模式说明: 聊天模式"': 模式说明
+      - 'button "如何使用: 聊天模式"': 如何使用
+      - 'button "查看配置: 聊天模式"': 查看配置
+    - listitem:
       - 'button "设为新任务默认: PTC 模式"':
         - text: PTC 模式 内置
         - code: ptc

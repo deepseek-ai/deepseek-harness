@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Date and language reminder",
+    "description": "Tells the model the date, weekday, platform, and language with each message, in the format the DeepSeek chat app uses."
+  }
+}

@@ -15,6 +15,8 @@ export type AgentPresetSettingsKey =
   | 'view'
   | 'presetStandardName'
   | 'presetStandardDescription'
+  | 'presetChatName'
+  | 'presetChatDescription'
   | 'presetPtcName'
   | 'presetPtcDescription'
   | 'presetMinimalName'
@@ -50,6 +52,9 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   presetStandardName: 'Standard mode',
   presetStandardDescription:
     'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
+  presetChatName: 'Chat mode',
+  presetChatDescription:
+    'Talk with the model directly. The agent uses only web search and web page reading, with context compaction. It does not read or change files or run commands.',
   presetPtcName: 'PTC mode',
   presetPtcDescription:
     'Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.',
@@ -94,6 +99,9 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
 
   presetStandardName: '标准模式',
   presetStandardDescription: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。',
+  presetChatName: '聊天模式',
+  presetChatDescription:
+    '直接与模型对话。Agent 只使用联网搜索和网页读取，不读写文件，也不运行命令；支持上下文压缩。',
   presetPtcName: 'PTC 模式',
   presetPtcDescription: '包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。',
   presetMinimalName: '极简模式',
@@ -139,6 +147,9 @@ export const ja = {
   'view': '設定を表示',
   'presetStandardName': '標準モード',
   'presetStandardDescription': 'コード、ファイル、情報を扱います。検索、編集、ターミナルコマンドなどのツールを必要に応じて利用でき、ほとんどのタスクに適しています。',
+  'presetChatName': 'チャットモード',
+  'presetChatDescription':
+    'モデルと直接対話します。エージェントはウェブ検索とウェブページの読み取りだけを使い、コンテキスト圧縮にも対応します。ファイルの読み書きやコマンドの実行は行いません。',
   'presetPtcName': 'PTC モード',
   'presetPtcDescription': '標準モードのすべての機能を含みます。ツールを一括で呼び出し、その結果を絞り込み、整理、重複排除、集計、要約するタスクに適しています。',
   'presetMinimalName': '最小モード',
@@ -175,6 +186,9 @@ export const es = {
   presetStandardName: 'Modo estándar',
   presetStandardDescription:
     'Trabaje con código, archivos e información. Adecuado para la mayoría de las tareas, con búsqueda, edición, comandos de terminal y otras herramientas disponibles según sea necesario.',
+  presetChatName: 'Modo chat',
+  presetChatDescription:
+    'Converse directamente con el modelo. El agente solo usa la búsqueda web y la lectura de páginas web, con compactación del contexto. No lee ni modifica archivos ni ejecuta comandos.',
   presetPtcName: 'Modo PTC',
   presetPtcDescription:
     'Incluye todas las capacidades del modo Estándar. Más adecuado para tareas que llaman a herramientas en lotes y luego filtran, organizan, deduplican, cuentan o resumen los resultados.',
@@ -220,6 +234,9 @@ export const fr = {
   presetStandardName: 'Mode standard',
   presetStandardDescription:
     'Travaillez avec du code, des fichiers et des informations. Convient à la plupart des tâches, avec recherche, édition, commandes de terminal et autres outils disponibles selon les besoins.',
+  presetChatName: 'Mode discussion',
+  presetChatDescription:
+    "Discutez directement avec le modèle. L'agent utilise uniquement la recherche web et la lecture de pages web, avec compactage du contexte. Il ne lit ni ne modifie de fichiers et n'exécute aucune commande.",
   presetPtcName: 'Mode PTC',
   presetPtcDescription:
     'Inclut toutes les fonctionnalités du mode Standard. Mieux adapté aux tâches qui appellent des outils par lots, puis filtrent, organisent, dédupliquent, comptent ou résument les résultats.',
@@ -265,6 +282,9 @@ export const de = {
   presetStandardName: 'Standardmodus',
   presetStandardDescription:
     'Arbeiten Sie mit Code, Dateien und Informationen. Geeignet für die meisten Aufgaben, da bei Bedarf Suche, Bearbeitung, Terminalbefehle und andere Tools verfügbar sind.',
+  presetChatName: 'Chatmodus',
+  presetChatDescription:
+    'Sprechen Sie direkt mit dem Modell. Der Agent nutzt nur die Websuche und das Lesen von Webseiten, mit Kontextkomprimierung. Er liest und ändert keine Dateien und führt keine Befehle aus.',
   presetPtcName: 'PTC-Modus',
   presetPtcDescription:
     'Beinhaltet alle Funktionen des Standardmodus. Besser geeignet für Aufgaben, bei denen Tools stapelweise aufgerufen und die Ergebnisse dann gefiltert, organisiert, dedupliziert, gezählt oder zusammengefasst werden.',
@@ -310,6 +330,9 @@ export const ru = {
   presetStandardName: 'Стандартный режим',
   presetStandardDescription:
     'Работайте с кодом, файлами и информацией. Подходит для большинства задач, с поиском, редактированием, командами терминала и другими инструментами, доступными по мере необходимости.',
+  presetChatName: 'Режим чата',
+  presetChatDescription:
+    'Общайтесь с моделью напрямую. Агент использует только веб-поиск и чтение веб-страниц, со сжатием контекста. Он не читает и не изменяет файлы и не выполняет команды.',
   presetPtcName: 'Режим PTC',
   presetPtcDescription:
     'Включает все возможности стандартного режима. Лучше подходит для задач, которые вызывают инструменты в пакетном режиме, а затем фильтруют, организуют, дедуплицируют, подсчитывают или суммируют результаты.',
@@ -355,6 +378,9 @@ export const pt = {
   presetStandardName: 'Modo padrão',
   presetStandardDescription:
     'Trabalhe com código, arquivos e informações. Adequado para a maioria das tarefas, com pesquisa, edição, comandos de terminal e outras ferramentas disponíveis conforme necessário.',
+  presetChatName: 'Modo de conversa',
+  presetChatDescription:
+    'Converse diretamente com o modelo. O agente usa apenas a pesquisa na web e a leitura de páginas da web, com compactação de contexto. Ele não lê nem altera arquivos e não executa comandos.',
   presetPtcName: 'modo PTC',
   presetPtcDescription:
     'Inclui todos os recursos do modo Padrão. Mais adequado para tarefas que chamam ferramentas em lotes e depois filtram, organizam, desduplicam, contam ou resumem os resultados.',
