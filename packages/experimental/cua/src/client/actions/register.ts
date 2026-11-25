@@ -7,8 +7,8 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { CuaActionRow, type CuaActionRowFace, type CuaHostView } from './ActionRow.tsx'
-import type { CuaKeyPlatform } from './key-notation.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type CuaActionLocaleKey } from './locales.ts'
+import { readNativePlatforms } from '../native-provider.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -16,12 +16,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     cuaActions: CuaActionLocaleKey
   }
 }
-
-/** Operating system each native provider package controls. */
-const PROVIDER_PLATFORMS: ReadonlyMap<string, CuaKeyPlatform> = new Map([
-  ['@deepseek-ai/dsh-cua-macos', 'macos'],
-  ['@deepseek-ai/dsh-cua-windows', 'windows'],
-])
 
 /**
  * Show every `cua` call, issued directly or by a `cua_run_code` program, as a
@@ -39,12 +33,9 @@ export function registerCuaActionRows(ctx: Context): void {
     let current = true
     scope.effect(() => () => { current = false })
     const read = async (): Promise<void> => {
-      const result = await scope.remote.pluginInventory.list()
+      const result = await readNativePlatforms(scope.remote.pluginInventory)
       if (!current || !result.ok) return
-      let platform: CuaKeyPlatform | null = null
-      for (const entry of result.value.entries) {
-        if (entry.enabled) platform = PROVIDER_PLATFORMS.get(entry.moduleName) ?? platform
-      }
+      const platform = result.value.at(-1) ?? null
       host.update((state) => { state.platform = platform })
     }
     // An unanswered read keeps the last observation; rows then use it or plain key names.
