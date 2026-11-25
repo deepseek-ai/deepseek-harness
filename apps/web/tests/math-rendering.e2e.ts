@@ -65,7 +65,7 @@ function mathFixture(): string {
           '',
           '$$a = b',
           '',
-          'c = d$$ and the text after the formula.',
+          'c = d$$',
           '',
           'A formula that is one line of a paragraph:',
           '$$e = f$$',

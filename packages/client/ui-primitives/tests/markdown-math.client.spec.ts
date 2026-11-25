@@ -55,19 +55,12 @@ describe('display math where a paragraph could start', () => {
       expect(formulas(source).map(([type]) => type)).toEqual(['inlineMath'])
     }
     expect(formulas('$$a$$ and $$b$$')).toEqual([['inlineMath', 'a'], ['inlineMath', 'b']])
-    expect(formulas('$$ 1 $$ $$ 2 $$ tail')).toEqual([['inlineMath', '1'], ['inlineMath', '2']])
+    expect(formulas('$$ 1 $$ $$ 2 $$')).toEqual([['inlineMath', '1'], ['inlineMath', '2']])
     expect(formulas('$$ 1 $$ $$ 2')).toEqual([['inlineMath', '1']])
-    // A hard break keeps the paragraph from holding the formula, and brackets have no inline form.
+    // No paragraph holds a hard break or a blank line inside a formula, and brackets have no inline form.
     expect(formulas('$$a  \nb$$ tail')).toEqual([])
+    expect(formulas('$$a\n\nb$$ tail')).toEqual([])
     expect(formulas('\\[1\\] Smith et al.\n\\[2\\] Jones')).toEqual([])
-  })
-
-  it('stays display math when the text after it is display math, or when it holds a blank line', () => {
-    expect(formulas('$$ 1 $$ $$ 2 $$')).toEqual([['math', '1'], ['math', '2']])
-    expect(formulas('$$a$$ \\[b\\] $$c$$')).toEqual([['math', 'a'], ['math', 'b'], ['math', 'c']])
-    expect(blocks('$$a\n\nb$$ tail')).toEqual(['math', 'paragraph'])
-    expect(blocks('$$a\n\nb$$ # Title')).toEqual(['math', 'heading'])
-    expect(blocks('$$x$$ $$y\n\nz$$ tail')).toEqual(['math', 'math', 'paragraph'])
   })
   it('starts directly after another block', () => {
     expect(blocks('---\n$$x$$')).toEqual(['thematicBreak', 'math'])
@@ -133,22 +126,16 @@ describe('display math on a line of a paragraph or heading', () => {
     expect(blocks('text\r\n$$\r\na\\\r\n- b\r\n\r\n$$')).toEqual(['paragraph', 'list', 'paragraph'])
     expect(formulas('> text\n> $$\n> a\n>\n> b\n> $$')).toEqual([])
   })
-  it('is the whole content of a paragraph line between hard breaks', () => {
-    expect(blocks('abc  \n$$x\ny$$')).toEqual(['paragraph', 'math'])
-    expect(blocks('abc  \n$$x\ny$$  \ntail')).toEqual(['paragraph', 'math', 'paragraph'])
-    const source = 'a  \n$$x\ny$$  \nb  \nc\\\n$$z\nw$$'
-    expect(blocks(source)).toEqual(['paragraph', 'math', 'paragraph', 'math'])
-    expect(formulas(source)).toEqual([['math', 'x\ny'], ['math', 'z\nw']])
-    expect(parseGfmWithMath(source).children[2]).toMatchObject({
-      children: [{ type: 'text', value: 'b' }, { type: 'break' }, { type: 'text', value: 'c' }],
-    })
+  it('stays inline math on a paragraph line between hard breaks', () => {
+    expect(blocks('abc  \n$$x\ny$$')).toEqual(['paragraph'])
+    expect(formulas('abc  \n$$x\ny$$')).toEqual([['inlineMath', 'x\ny']])
   })
-
   it('is the whole content of a heading, and inline math in a table cell', () => {
     expect(parseGfmWithMath('## $$abc$$').children).toMatchObject([
       { type: 'heading', children: [{ type: 'math', value: 'abc' }] },
     ])
     expect(formulas('## Energy $$E$$')).toEqual([['inlineMath', 'E']])
+    expect(formulas('## $x$\n\n#\n\n$y$')).toEqual([['inlineMath', 'x'], ['inlineMath', 'y']])
     expect(formulas('| $$x$$ |\n| --- |')).toEqual([['inlineMath', 'x']])
   })
 })
@@ -288,9 +275,8 @@ describe('single-dollar inline math', () => {
     ['$ x $ and $y $ and $ z$', ['x', 'y', 'z']],
     // A backslash keeps the next character from closing the formula.
     ['$a\\$b$', ['a\\$b']],
-    // A backtick is formula text, and the first unescaped dollar closes, also inside a later code span.
+    // A backtick is formula text.
     ['a $`1`$ b', ['`1`']],
-    ['costs $20 for `a$`', ['20 for `a']],
     // An escaped dollar is text and opens nothing.
     ['\\$5 and $x$', ['x']],
     ['\\$$x$', ['x']],
@@ -313,6 +299,9 @@ describe('single-dollar inline math', () => {
     // Shell variables: a letter follows the first closing candidate.
     '$HOME/bin:$PATH',
     'the $i$th item',
+    // Code spans: a backtick precedes the opening candidate or follows the first closing candidate.
+    'costs $20 for the regex `^a$` here',
+    'a `b`$x$ c',
     // No closing dollar in the paragraph.
     'a $x',
     'a $x\\$',

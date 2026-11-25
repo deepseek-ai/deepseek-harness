@@ -36,7 +36,6 @@
   - math: a 2 + b 2
   - text: within a line stays inline.
 - math: a = b c = d
-- paragraph: and the text after the formula.
 - paragraph: "A formula that is one line of a paragraph:"
 - math: e = f
 - paragraph: "ends that paragraph. A fence does too:"

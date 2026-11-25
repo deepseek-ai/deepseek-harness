@@ -468,7 +468,7 @@ describe('MarkdownText', () => {
     const display = [...container.querySelectorAll('.katex-display annotation')].map(node => node.textContent)
     const all = [...container.querySelectorAll('annotation')].map(node => node.textContent)
 
-    expect(display).toEqual(['a', 'c', 'd', 'e'])
+    expect(display).toEqual(['a', 'c'])
     expect(all).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
     expect(container.querySelector('p .katex-display')).toBeNull()
     expect([...container.querySelectorAll('p')].at(-1)?.querySelector('.katex')).not.toBeNull()
