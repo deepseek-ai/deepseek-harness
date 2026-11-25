@@ -27,9 +27,9 @@ const PROVIDER_PLATFORMS: ReadonlyMap<string, CuaKeyPlatform> = new Map([
  * Show every `cua` call, issued directly or by a `cua_run_code` program, as a
  * localized action row. The row writes keys in the notation of the enabled
  * native provider's operating system, read from the plugin inventory when that
- * Remote is available and again after a reconnection; until then, and when the
- * read fails, rows use plain key names. Every registration leaves with the
- * caller's plugin fiber.
+ * Remote is available and again after a reconnection. Rows use plain key names
+ * until a read answers; a failed read keeps the last answer. Every registration
+ * leaves with the caller's plugin fiber.
  * @param ctx Browser plugin context providing `slots` and `locale`.
  */
 export function registerCuaActionRows(ctx: Context): void {
