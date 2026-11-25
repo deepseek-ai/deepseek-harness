@@ -61,6 +61,11 @@ function mathFixture(): string {
           '| --- | --- |',
           '| $\\theta$ | \\(\\frac{1}{5}\\) |',
           '',
+          'Amounts such as $5 and $10 or US$18 stay text, and $$a^2 + b^2$$ within a line stays inline.',
+          '',
+          '$$',
+          'An opener without a closing line stays text.',
+          '',
           DONE,
         ].join('\n'),
       }],
@@ -119,7 +124,7 @@ describe('web e2e: settled Markdown math rendering', () => {
 
   it.skipIf(MODE === 'record')('renders the settled reply without KaTeX errors', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-math-rendering'))
-    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(6)
+    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(7)
     await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(2)
     expect(await page.locator('.katex-error').count()).toBe(0)
     const fonts = await page.evaluate(async () => {

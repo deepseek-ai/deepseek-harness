@@ -31,6 +31,11 @@
         - math: θ
       - cell:
         - math: 1 5
+- paragraph:
+  - text: Amounts such as $5 and $10 or US$18 stay text, and
+  - math: a 2 + b 2
+  - text: within a line stays inline.
+- paragraph: $$ An opener without a closing line stays text.
 - paragraph: MATH_RENDERING_DONE
 - button "Copy"
 - button "Good response"
