@@ -39,7 +39,11 @@
 - paragraph: and the text after the formula.
 - paragraph: "A formula that is one line of a paragraph:"
 - math: e = f
-- paragraph: ends that paragraph.
+- paragraph: "ends that paragraph. A fence does too:"
+- math: p = q
+- paragraph:
+  - math: r = s
+  - text: at the start of a sentence stays inline.
 - heading [level=2]:
   - math: g = h
 - paragraph: $$ An opening delimiter without a closing delimiter is marked.

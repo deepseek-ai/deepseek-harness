@@ -464,14 +464,14 @@ describe('MarkdownText', () => {
   })
 
   it('typesets a formula alone on its line as a block and one within a line inline', () => {
-    const { container } = render(<MarkdownText text={'Before\n$$a$$\nwith $$b$$ inside\n\n$$\nc\n$$ $$d$$ tail'} />)
+    const { container } = render(<MarkdownText text={'Before\n$$a$$\nwith $$b$$ inside:\n$$\nc\n$$\n\n$$d$$ $$e$$\n\n$$f$$ starts a sentence'} />)
     const display = [...container.querySelectorAll('.katex-display annotation')].map(node => node.textContent)
     const all = [...container.querySelectorAll('annotation')].map(node => node.textContent)
 
-    expect(display).toEqual(['a', 'c', 'd'])
-    expect(all).toEqual(['a', 'b', 'c', 'd'])
+    expect(display).toEqual(['a', 'c', 'd', 'e'])
+    expect(all).toEqual(['a', 'b', 'c', 'd', 'e', 'f'])
     expect(container.querySelector('p .katex-display')).toBeNull()
-    expect([...container.querySelectorAll('p')].map(node => node.textContent?.replace(/\s+/g, ' '))).toContain('tail')
+    expect([...container.querySelectorAll('p')].at(-1)?.querySelector('.katex')).not.toBeNull()
   })
 
   it('keeps Markdown markers inside a formula as TeX', () => {

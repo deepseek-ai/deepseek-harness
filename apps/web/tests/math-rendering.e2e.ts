@@ -69,7 +69,12 @@ function mathFixture(): string {
           '',
           'A formula that is one line of a paragraph:',
           '$$e = f$$',
-          'ends that paragraph.',
+          'ends that paragraph. A fence does too:',
+          '$$',
+          'p = q',
+          '$$',
+          '',
+          '$$r = s$$ at the start of a sentence stays inline.',
           '',
           '## $$g = h$$',
           '',
@@ -136,8 +141,8 @@ describe('web e2e: settled Markdown math rendering', () => {
 
   it.skipIf(MODE === 'record')('renders the settled reply without KaTeX errors', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-math-rendering'))
-    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(10)
-    await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(5)
+    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(12)
+    await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(6)
     expect(await page.locator('.katex-error').count()).toBe(0)
     // The unclosed display delimiter is the only marked text, in the theme's error color.
     const marked = await page.evaluate(() => {
