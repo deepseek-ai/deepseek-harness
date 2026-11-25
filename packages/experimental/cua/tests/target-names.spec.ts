@@ -8,6 +8,8 @@ import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
 import { expect, it } from 'vitest'
 import * as CuaPlugin from '../src/index.ts'
 import { applyCuaTargetEvent, cuaTargetNamesProjection, type CuaTargetNamesState } from '../src/target-names.ts'
+// Type-only: merges the cuaTargets key into SessionProjectionMap for the snapshot read.
+import type {} from '../src/target-names-types.ts'
 
 let seq = 0
 function event<K extends SessionEvent['type']>(type: K, data: SessionEvent<K>['data']): SessionEvent {
@@ -150,7 +152,7 @@ it('restores a checkpoint, including a call awaiting its result, to the same nam
   expect(() => cuaTargetNamesProjection.stateSchema.parse({ ...full, extra: true })).toThrow()
 })
 
-it('serves the names outside Session summaries while the plugin is loaded, and drops the key when it unloads', async () => {
+it('serves the names outside Session summaries while the plugin is loaded, installs no native service, and drops the key when it unloads', async () => {
   expect(cuaTargetNamesProjection.wire.summary).toBe(false)
   const ctx = new Context()
   await ctx.plugin(SessionStore)
@@ -158,6 +160,8 @@ it('serves the names outside Session summaries while the plugin is loaded, and d
   const session = ctx.sessions.create(brandString<SessionId>('targets'))
   expect('cuaTargets' in ctx.sessionProjections.snapshot(session).values).toBe(false)
   const fiber = await ctx.plugin(CuaPlugin)
+  expect(ctx.get('cuaAccess')).toBeUndefined()
+  expect(ctx.get('computerUse')).toBeUndefined()
   session.append('tool/ptc-dispatch', {
     rootCallId: id('program'), parentCallId: id('program'), subCallId: id('program:ptc:0'), name: 'cua', arguments: getApp,
     isError: false, content: [{ type: 'text', text: JSON.stringify(safari) }],
