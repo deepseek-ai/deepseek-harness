@@ -115,6 +115,28 @@ function useLoadableImages(images: readonly StoredImage[], loadImage: MessageIma
   return loadable
 }
 
+/** Logged arguments and result of one call. The row renders it only while open, so a closed row formats nothing. */
+function IoCard({ argsRaw, output, failed, t }: { argsRaw: string; output: string; failed: boolean; t: CuaActionRowProps['t'] }) {
+  const input = useMemo(() => formatArguments(argsRaw), [argsRaw])
+  return (
+    <div className={css.ioCard}>
+      {argsRaw !== '' && (
+        <div className={css.ioSection}>
+          <span className={css.ioLabel}>{t('row.input')}</span>
+          <span className={css.ioText}>{input}</span>
+        </div>
+      )}
+      {argsRaw !== '' && output !== '' && <span className={css.ioDivider} aria-hidden />}
+      {output !== '' && (
+        <div className={css.ioSection}>
+          <span className={css.ioLabel}>{t('row.output')}</span>
+          <span className={css.ioText} data-error={failed || undefined}>{output}</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 /**
  * Choose the keyboard notation of one call: names only one system accepts
  * decide it, then the enabled provider. Windows key names are the plain-word
@@ -208,7 +230,7 @@ function StartedActionRow({
   const { kind, detail } = model
   const platform = keyPlatform(model, useCuaHost(host => host.platform))
   const settled = 'kind' in block
-  const input = formatArguments((settled ? block.call?.argsRaw : block.argsRaw) ?? '')
+  const argsRaw = (settled ? block.call?.argsRaw : block.argsRaw) ?? ''
   const output = settled ? resultText(block, t) : ''
 
   let state: 'running' | 'ok' | 'error' | 'stopped' = 'running'
@@ -231,7 +253,7 @@ function StartedActionRow({
   }
   const incomplete = state === 'error' || state === 'stopped'
 
-  const expandable = input !== '' || output !== ''
+  const expandable = argsRaw !== '' || output !== ''
   const open = expanded && expandable
   // A successful screenshot opens to the captured image while its stored file loads.
   const screenshots = useMemo(
@@ -239,23 +261,7 @@ function StartedActionRow({
     [block, settled, state, kind],
   )
   const loadable = useLoadableImages(screenshots, loadImage, open)
-  const io = (
-    <div className={css.ioCard}>
-      {input !== '' && (
-        <div className={css.ioSection}>
-          <span className={css.ioLabel}>{t('row.input')}</span>
-          <span className={css.ioText}>{input}</span>
-        </div>
-      )}
-      {input !== '' && output !== '' && <span className={css.ioDivider} aria-hidden />}
-      {output !== '' && (
-        <div className={css.ioSection}>
-          <span className={css.ioLabel}>{t('row.output')}</span>
-          <span className={css.ioText} data-error={state === 'error' || undefined}>{output}</span>
-        </div>
-      )}
-    </div>
-  )
+  const io = <IoCard argsRaw={argsRaw} output={output} failed={state === 'error'} t={t} />
   return (
     <div className={css.root} data-tool={toolName} data-state={state}>
       {state === 'running' && <span className={css.visuallyHidden}>{t('row.running')}</span>}
