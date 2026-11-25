@@ -309,11 +309,6 @@
   font-style: italic;
 }
 
-/* The opening delimiter of display math that has no closing delimiter. */
-.unclosedMath {
-  color: var(--dsw-alias-state-error-primary);
-}
-
 .image {
   display: block;
   width: auto;

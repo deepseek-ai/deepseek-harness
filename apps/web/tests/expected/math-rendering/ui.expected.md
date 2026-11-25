@@ -45,7 +45,7 @@
   - text: at the start of a sentence stays inline.
 - heading [level=2]:
   - math: g = h
-- paragraph: $$ An opening delimiter without a closing delimiter is marked.
+- paragraph: $$ An opening delimiter without a closing delimiter stays text.
 - list:
   - listitem: The list after it still renders.
 - paragraph: MATH_RENDERING_DONE

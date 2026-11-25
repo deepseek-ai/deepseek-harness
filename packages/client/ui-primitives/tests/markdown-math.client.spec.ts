@@ -7,7 +7,7 @@ import { parseGfmWithMath } from '../src/client/markdown/parse.ts'
 function formulas(source: string): [string, string][] {
   const found: [string, string][] = []
   const visit = (node: Nodes): void => {
-    if (node.type === 'math' || node.type === 'inlineMath' || node.type === 'unclosedMath') found.push([node.type, node.value])
+    if (node.type === 'math' || node.type === 'inlineMath') found.push([node.type, node.value])
     if ('children' in node) node.children.forEach(visit)
   }
   visit(parseGfmWithMath(source))
@@ -50,7 +50,7 @@ describe('display math where a paragraph could start', () => {
   })
 
   it('is inline math instead when text follows the closing delimiter on its line', () => {
-    for (const source of ['$$x$$ is the variable\nwe solve for', '$$\nx\n$$ tail', '$$\nx\n- y\n$$ tail\n\n- item']) {
+    for (const source of ['$$x$$ is the variable\nwe solve for', '$$\nx\n$$ tail', '$$\nx\ny\n$$ tail\n\n- item']) {
       expect(blocks(source)[0]).toBe('paragraph')
       expect(formulas(source).map(([type]) => type)).toEqual(['inlineMath'])
     }
@@ -62,6 +62,15 @@ describe('display math where a paragraph could start', () => {
     expect(formulas('$$a\n\nb$$ tail')).toEqual([])
     expect(formulas('\\[1\\] Smith et al.\n\\[2\\] Jones')).toEqual([])
   })
+
+  it('leaves the lines to the rest of the grammar when text follows its first closing delimiter', () => {
+    expect(blocks('$$\nx\n- y\n$$ tail')).toEqual(['paragraph', 'list'])
+    expect(blocks('\\[\na\n- b\n\\] tail')).toEqual(['paragraph', 'list'])
+    const source = '$$\nx = 1\n\n- a\n- b\n\n> q\n\nThe result is $$y$$ here.'
+    expect(blocks(source)).toEqual(['paragraph', 'list', 'blockquote', 'paragraph'])
+    expect(formulas(source)).toEqual([['inlineMath', 'y']])
+  })
+
   it('starts directly after another block', () => {
     expect(blocks('---\n$$x$$')).toEqual(['thematicBreak', 'math'])
     expect(blocks('# Title\n$$\nx\n$$')).toEqual(['heading', 'math'])
@@ -121,6 +130,9 @@ describe('display math on a line of a paragraph or heading', () => {
     expect(blocks('text\n$$\na\n- b\n\nmore $$x$$')).toEqual(['paragraph', 'list', 'paragraph'])
     expect(blocks('text\r\n$$\r\na\\\r\n- b\r\n\r\n$$')).toEqual(['paragraph', 'list', 'paragraph'])
     expect(formulas('> text\n> $$\n> a\n>\n> b\n> $$')).toEqual([])
+    expect(parseGfmWithMath('> text\n> $$\n> a\n> - b\n>\n> c\n> $$').children).toMatchObject([
+      { type: 'blockquote', children: [{ type: 'paragraph' }, { type: 'list' }, { type: 'paragraph' }] },
+    ])
   })
   it('is the whole content of a heading, and inline math in a table cell', () => {
     expect(parseGfmWithMath('## $$abc$$').children).toMatchObject([
@@ -135,35 +147,35 @@ describe('display math on a line of a paragraph or heading', () => {
 describe('display math without a closing delimiter', () => {
   it.each([
     // No closing delimiter up to the end of the document.
-    ['$$', '$$'],
-    ['$$\nabc', '$$'],
-    ['$$abc\\$$', '$$'],
-    ['\\[x', '['],
-    ['\\[\nx\n\n- a', '['],
+    '$$',
+    '$$\nabc',
+    '$$abc\\$$',
+    '\\[x',
+    '\\[\nx\n\n- a',
     // The enclosing block quote or list item ends first.
-    ['> $$\n> 1\n\nend of quote', '$$'],
-    ['- $$\n  y\n\nnot indented', '$$'],
+    '> $$\n> 1\n\nend of quote',
+    '- $$\n  y\n\nnot indented',
     // A hard break in a paragraph that continues lazily after its container.
-    ['1. $$abc  \ndef$$', '$$'],
+    '1. $$abc  \ndef$$',
     // A longer dollar run, or a second opening bracket, comes first.
-    ['$$a $$$ b', '$$'],
-    ['\\[a \\[b', '['],
+    '$$a $$$ b',
+    '\\[a \\[b',
     // No formula between the delimiters.
-    ['$$\n$$', '$$'],
-    ['\\[ \\]', '['],
-  ])('marks the opening delimiter of %j', (source, delimiter) => {
-    expect(formulas(source)).toEqual([['unclosedMath', delimiter]])
+    '$$\n$$',
+    '\\[ \\]',
+  ])('leaves %j as plain text', (source) => {
+    expect(formulas(source)).toEqual([])
   })
 
   it('leaves the lines after the opening delimiter to the rest of the grammar', () => {
     const source = '$$\nx = 1\n\n- a\n- b\n\n> q\n\n# h\n\n| a |\n| - |\n\n```\ncode\n```'
     expect(blocks(source)).toEqual(['paragraph', 'list', 'blockquote', 'heading', 'table', 'code'])
-    expect(formulas(source)).toEqual([['unclosedMath', '$$']])
+    expect(formulas(source)).toEqual([])
   })
 
   it('still reads inline math later in the paragraph', () => {
-    expect(formulas('$$a $$$ b $$ c $$ and $d$')).toEqual([['unclosedMath', '$$'], ['inlineMath', 'c'], ['inlineMath', 'd']])
-    expect(formulas('$$x$$\n\n$$ 2')).toEqual([['math', 'x'], ['unclosedMath', '$$']])
+    expect(formulas('$$a $$$ b $$ c $$ and $d$')).toEqual([['inlineMath', 'c'], ['inlineMath', 'd']])
+    expect(formulas('$$x$$\n\n$$ 2')).toEqual([['math', 'x']])
   })
 
   it('keeps list and quote markers as text on the lines it read inside a block quote or list item', () => {
@@ -272,6 +284,11 @@ describe('single-dollar inline math', () => {
     // An escaped dollar is text and opens nothing.
     ['\\$5 and $x$', ['x']],
     ['\\$$x$', ['x']],
+    // A backslash that ends the line after the closing `$` is a hard break.
+    ['$x$\\\nnext', ['x']],
+    // A formula after an amount: the backslash that follows the amount's `$` keeps it from closing.
+    ['Price is $5. Let $\\alpha$ be the rate.', ['\\alpha']],
+    ['cost $5, so $\\frac{1}{2}$', ['\\frac{1}{2}']],
   ])('reads the formulas of %j', (source, values) => {
     expect(formulas(source)).toEqual(values.map(value => ['inlineMath', value]))
   })
@@ -294,6 +311,8 @@ describe('single-dollar inline math', () => {
     // Code spans: a backtick precedes the opening candidate or follows the first closing candidate.
     'costs $20 for the regex `^a$` here',
     'a `b`$x$ c',
+    // The first closing candidate decides: its failure leaves the opening `$` as text.
+    '$123$4$',
     // No closing dollar in the paragraph.
     'a $x',
     'a $x\\$',
@@ -310,14 +329,15 @@ describe('math among other Markdown', () => {
   })
 
   it('reads a byte order mark and CRLF line endings', () => {
-    expect(formulas('\uFEFF$$\r\nx\r\n$$\r\n\r\n$$\r\ny')).toEqual([['math', 'x'], ['unclosedMath', '$$']])
+    expect(formulas('\uFEFF$$\r\nx\r\n$$\r\n\r\n$$\r\ny')).toEqual([['math', 'x']])
+    expect(blocks('\uFEFF$$\r\nx\r\n$$ tail\r\n\r\n- a')).toEqual(['paragraph', 'list'])
   })
 
   it('bounds parsing work for repeated unclosed openers', () => {
     const openers = ['$x ', '$$x$$$ ', '$$$\n', '- $$\n  x\n\n', '> $$\n> x\n\n', 'text\n$$\nx\n\n', '\\(x ', '\\[\nx\n\n']
     for (const opener of openers) {
       const startedAt = performance.now()
-      expect(formulas(opener.repeat(6_400)).filter(([type]) => type !== 'unclosedMath')).toEqual([])
+      expect(formulas(opener.repeat(6_400))).toEqual([])
       expect(performance.now() - startedAt).toBeLessThan(3_000)
     }
   })

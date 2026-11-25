@@ -79,7 +79,7 @@ function mathFixture(): string {
           '## $$g = h$$',
           '',
           '$$',
-          'An opening delimiter without a closing delimiter is marked.',
+          'An opening delimiter without a closing delimiter stays text.',
           '',
           '- The list after it still renders.',
           '',
@@ -144,18 +144,6 @@ describe('web e2e: settled Markdown math rendering', () => {
     await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(12)
     await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(6)
     expect(await page.locator('.katex-error').count()).toBe(0)
-    // The unclosed display delimiter is the only marked text, in the theme's error color.
-    const marked = await page.evaluate(() => {
-      const probe = document.createElement('span')
-      probe.style.color = 'var(--dsw-alias-state-error-primary)'
-      document.body.append(probe)
-      const errorColor = getComputedStyle(probe).color
-      probe.remove()
-      return [...document.querySelectorAll('p span')]
-        .filter(span => span.closest('.katex') === null && getComputedStyle(span).color === errorColor)
-        .map(span => span.textContent)
-    })
-    expect(marked).toEqual(['$$'])
     const fonts = await page.evaluate(async () => {
       const faces = [...document.fonts].filter(face => face.family.includes('KaTeX_'))
       await Promise.all(faces.map(face => face.load()))

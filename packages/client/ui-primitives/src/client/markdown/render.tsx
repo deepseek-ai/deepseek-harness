@@ -382,8 +382,6 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
       return <Fragment key={key}>{renderTexToReact(node.value, true)}</Fragment>
     case 'inlineMath':
       return <Fragment key={key}>{renderTexToReact(node.value, false)}</Fragment>
-    case 'unclosedMath':
-      return <span key={key} className={css.unclosedMath}>{node.value}</span>
     case 'list':
       return renderList(node, key, context)
     case 'listItem':

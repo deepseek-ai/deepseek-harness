@@ -498,13 +498,12 @@ describe('MarkdownText', () => {
     expect(container.querySelector('p')?.textContent).toBe('Tail')
   })
 
-  it('marks a display delimiter without a closing delimiter and renders the Markdown after it', () => {
+  it('leaves a display delimiter without a closing delimiter as text and renders the Markdown after it', () => {
     const { container } = render(<MarkdownText text={'$$\nx = 1\n\n- first\n- second\n\nTail \\(x and $y'} />)
 
     expect(container.querySelector('.katex, .katex-error')).toBeNull()
     expect(container.querySelector('p')?.textContent).toBe('$$\nx = 1')
-    // Only the display delimiter is marked; an unclosed inline delimiter is plain text.
-    expect([...container.querySelectorAll('p span')].map(node => node.textContent)).toEqual(['$$'])
+    expect(container.querySelector('p span')).toBeNull()
     expect(container.querySelectorAll('li')).toHaveLength(2)
     expect(container.textContent).toContain('Tail (x and $y')
   })
