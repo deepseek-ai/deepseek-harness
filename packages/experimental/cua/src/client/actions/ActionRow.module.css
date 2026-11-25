@@ -1,6 +1,7 @@
 /* Computer Use action row: a DisclosureRow header whose summary and expanded
    IN/OUT card repeat the generic Tool row's type, spacing, and state colors
-   (ui-tool ToolRow.module.css), so the two read as one list. */
+   (ui-tool ToolRow.module.css), so the two read as one list. A captured
+   screenshot takes the IN/OUT card's place at the same inset. */
 
 .root {
   display: flex;
@@ -39,11 +40,14 @@
   flex-direction: column;
 }
 
+.body {
+  margin: 4px 0 4px 4px;
+}
+
 .ioCard {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   column-gap: 14px;
-  margin: 4px 0 4px 4px;
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-markdown-code-block);

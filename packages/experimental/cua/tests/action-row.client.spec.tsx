@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-/** The `cua` row names the action in every state, states a failed or stopped outcome, and keeps the logged call on expansion. */
-import { cleanup, fireEvent, render } from '@testing-library/react'
+/** The `cua` row names the action in every state, states a failed or stopped outcome, and opens to the logged call or the screenshot. */
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { useState } from 'react'
@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { CuaActionRow, type CuaActionRowProps, type CuaHostView } from '../src/client/actions/ActionRow.tsx'
 import { en } from '../src/client/actions/locales.ts'
 import type { CuaTargetNames } from '../src/target-names-types.ts'
+import type { MessageImagesContentInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
 
 afterEach(cleanup)
 
@@ -33,6 +34,18 @@ function preparing(args: PartialArguments): Preparing {
   return { phase: 'preparing', callId: 'c', name: 'cua', args, turn: 1, step: 1, time: 1, subCalls: [] }
 }
 
+const SCREENSHOT = '{"method":"screenshot","params":{"appHandle":"a","windowId":"7"}}'
+const ATTACHMENT = { attachmentId: 'sha256:abc', mediaType: 'image/png', width: 1, height: 1, bytes: 90 }
+
+function shot(over: Partial<Settled> = {}, argsRaw = SCREENSHOT): Settled {
+  return settled({ content: [{ type: 'text', text: '{"pixelWidth":1}' }, { type: 'image', attachment: ATTACHMENT }] as Settled['content'], ...over }, argsRaw)
+}
+
+/** Stand-in for the attachment plugin's gallery: the references it was asked to show. */
+const gallery = vi.fn((_name: string, input: MessageImagesContentInput) => (
+  <div data-testid="gallery">{input.images.map(image => 'attachment' in image && image.attachment.attachmentId).join(' ')}</div>
+))
+
 const useDisclosure: CuaActionRowProps['useDisclosure'] = () => {
   const [expanded, setExpanded] = useState(false)
   return { expanded, setExpanded, toggle: () => { setExpanded(open => !open) } }
@@ -46,7 +59,7 @@ function props(
   const useProjection = (key: string) => key === 'cuaTargets' ? names : undefined
   return {
     ...phase, callId: 'c', toolName: 'cua', openFile: vi.fn(), loadImage: vi.fn(), useDisclosure, useCuaHost, useProjection, inspect,
-    t: makeTranslate(en),
+    renderFactorySlot: gallery, t: makeTranslate(en),
   } as CuaActionRowProps
 }
 
@@ -216,17 +229,95 @@ it('reports a stopped attempt by its outcome', () => {
   expect(view.getByText('Stopped').closest('[data-tone]')?.getAttribute('data-tone')).toBe('stopped')
 })
 
-it('shows a screenshot result as its metadata and image size', () => {
-  const attachment = { attachmentId: 'sha256:abc', mediaType: 'image/png', width: 1, height: 1, bytes: 90 }
-  const shot = settled({ content: [
-    { type: 'text', text: '{"pixelWidth":1}' }, { type: 'image', attachment }, { type: 'image', attachment: { ...attachment, name: 'window.png' } },
-    { type: 'reasoning', text: 'kept' },
-  ] as Settled['content'] }, '{"method":"screenshot","params":{"appHandle":"a","windowId":"7"}}')
-  const view = render(<CuaActionRow {...props(shot)} />)
+it('opens a successful screenshot to the captured image in place of the logged call', () => {
+  const loadImage = vi.fn(() => Promise.resolve('blob:shot'))
+  const inspect = vi.fn()
+  const view = render(<CuaActionRow {...props(shot(), inspect)} loadImage={loadImage} />)
+  expect(loadImage).not.toHaveBeenCalled()
   fireEvent.click(view.getByRole('button', { name: 'Take screenshot' }))
-  const output = view.getByText('OUT').nextElementSibling?.textContent
+  expect(view.getByTestId('gallery').textContent).toBe('sha256:abc')
+  expect(gallery.mock.lastCall?.slice(0, 2)).toEqual([
+    'conversation.images.content', { images: [{ attachment: ATTACHMENT }], loadImage, align: 'start' },
+  ])
+  expect(loadImage).toHaveBeenCalledExactlyOnceWith(ATTACHMENT)
+  expect(view.queryByText('IN')).toBeNull()
+  expect(view.queryByText('OUT')).toBeNull()
+  fireEvent.click(view.getByRole('button', { name: 'Inspect' }))
+  expect(inspect).toHaveBeenCalledOnce()
+})
+
+it('shows a screenshot whose image cannot be loaded as its metadata and image size', async () => {
+  const loadImage = vi.fn(() => Promise.reject(new Error('missing')))
+  const unreadable = shot({ content: [
+    { type: 'text', text: '{"pixelWidth":1}' }, { type: 'image', attachment: ATTACHMENT }, { type: 'image', attachment: { ...ATTACHMENT, name: 'window.png' } },
+    { type: 'reasoning', text: 'kept' },
+  ] as Settled['content'] })
+  const view = render(<CuaActionRow {...props(unreadable)} loadImage={loadImage} />)
+  fireEvent.click(view.getByRole('button', { name: 'Take screenshot' }))
+  const output = (await view.findByText('OUT')).nextElementSibling?.textContent
   expect(output).toContain('{"pixelWidth":1}\nsha256:abc (1x1px, 90 bytes)\nwindow.png (1x1px, 90 bytes)')
   expect(output).toContain('"text": "kept"')
+  expect(view.getByText('IN').nextElementSibling?.textContent).toContain('"method": "screenshot"')
+  expect(view.queryByTestId('gallery')).toBeNull()
+})
+
+it('loads the screenshot again each time the row opens', async () => {
+  const loadImage = vi.fn<CuaActionRowProps['loadImage']>().mockRejectedValueOnce(new Error('missing')).mockResolvedValue('blob:shot')
+  const view = render(<CuaActionRow {...props(shot())} loadImage={loadImage} />)
+  const row = view.getByRole('button', { name: 'Take screenshot' })
+  fireEvent.click(row)
+  await view.findByText('OUT')
+  fireEvent.click(row)
+  fireEvent.click(row)
+  expect(view.queryByText('OUT')).not.toBeNull()
+  await view.findByTestId('gallery')
+  expect(view.queryByText('OUT')).toBeNull()
+  expect(loadImage).toHaveBeenCalledTimes(2)
+})
+
+it('ignores a load that settles after the row closed', async () => {
+  const reads = Array.from({ length: 4 }, () => Promise.withResolvers<string>())
+  const loadImage = vi.fn<CuaActionRowProps['loadImage']>()
+  for (const read of reads) loadImage.mockReturnValueOnce(read.promise)
+  const view = render(<CuaActionRow {...props(shot())} loadImage={loadImage} />)
+  const row = view.getByRole('button', { name: 'Take screenshot' })
+  // Settle the open row's pending load while the row is closed, then open it onto the next load.
+  const settleWhileClosed = async (settle: () => void): Promise<void> => {
+    fireEvent.click(row)
+    await act(async () => { settle() })
+    fireEvent.click(row)
+  }
+  fireEvent.click(row)
+  await settleWhileClosed(() => { reads[0]!.reject(new Error('missing')) })
+  expect(view.queryByTestId('gallery')).not.toBeNull()
+  await act(async () => { reads[1]!.reject(new Error('missing')) })
+  expect(view.queryByText('OUT')).not.toBeNull()
+  fireEvent.click(row)
+  fireEvent.click(row)
+  await settleWhileClosed(() => { reads[2]!.resolve('blob:shot') })
+  expect(loadImage).toHaveBeenCalledTimes(4)
+  expect(view.queryByText('OUT')).not.toBeNull()
+  expect(view.queryByTestId('gallery')).toBeNull()
+})
+
+it.each([
+  ['a failed screenshot', shot({ isError: true, content: [{ type: 'text', text: 'SCREENSHOT_FAILED' }] })],
+  ['a screenshot result without an image', shot({ content: [{ type: 'text', text: '{"pixelWidth":1}' }] })],
+  ['an image returned by another method', shot({}, CLICK)],
+])('keeps the logged call for %s', (_case, block) => {
+  const loadImage = vi.fn(() => Promise.resolve('blob:shot'))
+  const view = render(<CuaActionRow {...props(block)} loadImage={loadImage} />)
+  fireEvent.click(view.getByRole('button'))
+  expect(view.queryByText('IN')).not.toBeNull()
+  expect(view.queryByTestId('gallery')).toBeNull()
+  expect(loadImage).not.toHaveBeenCalled()
+})
+
+it('keeps the logged call of a screenshot in a composition without the image gallery', () => {
+  const absent: CuaActionRowProps['renderFactorySlot'] = (_name, _input, options) => options?.fallback
+  const view = render(<CuaActionRow {...props(shot())} renderFactorySlot={absent} />)
+  fireEvent.click(view.getByRole('button', { name: 'Take screenshot' }))
+  expect(view.getByText('OUT').nextElementSibling?.textContent).toBe('{"pixelWidth":1}\nsha256:abc (1x1px, 90 bytes)')
 })
 
 it('falls back to the tool title for a call without a labeled method', () => {

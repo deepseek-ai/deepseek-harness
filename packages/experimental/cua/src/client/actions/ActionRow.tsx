@@ -1,10 +1,12 @@
 /** Computer Use action row: a localized action label over one logged `cua` call's arguments and result. */
+import { useEffect, useMemo, useState } from 'react'
 import {
   DisclosureRow, IconCursorOutlineRegular, IconInspectOutlineRegular, IconKeyboardOutlineRegular, IconScreenshotOutlineRegular,
   IconSparkleRegular, IconWindowOutlineRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots'
+import type { MessageImageLoader, MessageImageSource } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { cuaActionModel, type CuaActionDetail, type CuaActionKind, type CuaActionModel } from './action-model.ts'
@@ -24,11 +26,13 @@ export interface CuaActionRowFace {
   hooks: { cuaHost: SnapshotStore<CuaHostView> }
 }
 
-/** Keyed `cua` toolview props plus the action-row locale seat and the controlled computer's observation. */
-export type CuaActionRowProps = ToolCallViewProps & PropsLocale<typeof NS> & InjectFace<CuaActionRowFace>
+/** Keyed `cua` toolview props plus the action-row locale seat, the controlled computer's observation, and the image gallery Factory. */
+export type CuaActionRowProps = ToolCallViewProps & PropsLocale<typeof NS> & InjectFace<CuaActionRowFace> & PropsRenderFactories
 
 type StartedProps = Exclude<CuaActionRowProps, { phase: 'preparing' }>
 type SettledBlock = Extract<CuaActionRowProps, { phase: 'result' }>['block']
+/** A durable image reference as the gallery accepts it. */
+type StoredImage = Extract<MessageImageSource, { attachment: unknown }>
 
 const CURSOR = <IconCursorOutlineRegular size={14} />
 const KEYBOARD = <IconKeyboardOutlineRegular size={14} />
@@ -84,6 +88,30 @@ function resultText(block: SettledBlock, t: CuaActionRowProps['t']): string {
   })
   if (parts.length === 0 && block.error !== undefined) parts.push(`${block.error.name}: ${block.error.code}`)
   return parts.join('\n')
+}
+
+/** Stored images of a settled result, in result order. */
+function resultImages(block: SettledBlock): readonly StoredImage[] {
+  return block.content.flatMap(item => item.type === 'image' ? [{ attachment: item.attachment }] : [])
+}
+
+/**
+ * Whether every stored image of an open row loads. Each opening asks the loader again, so a failed
+ * load is retried; the previous answer stands while a load is pending, and images count as loadable
+ * before the first load settles.
+ */
+function useLoadableImages(images: readonly StoredImage[], loadImage: MessageImageLoader, open: boolean): boolean {
+  const [loadable, setLoadable] = useState(true)
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    Promise.all(images.map(image => loadImage(image.attachment))).then(
+      () => { if (current) setLoadable(true) },
+      () => { if (current) setLoadable(false) },
+    )
+    return () => { current = false }
+  }, [images, loadImage, open])
+  return loadable
 }
 
 /**
@@ -143,7 +171,8 @@ function detailText(detail: CuaActionDetail, platform: CuaKeyPlatform, t: CuaAct
  * Render one `cua` call as an action label with its arguments and result on expansion.
  * The label and its glyph are the same in every state; a failed or stopped call replaces the
  * argument detail in its summary with the outcome. Keys and held modifiers use the notation of
- * the controlled computer's operating system.
+ * the controlled computer's operating system. A successful screenshot expands to the captured
+ * image instead, while the image loads and the composition registers the image gallery.
  * @param props - Keyed toolview payload and the action-row locale seat.
  * @returns The action row.
  */
@@ -170,7 +199,9 @@ function PreparingActionRow({ toolName, block, useCuaHost, t }: Extract<CuaActio
   )
 }
 
-function StartedActionRow({ toolName, block, inspect, useDisclosure, useCuaHost, useProjection, t }: StartedProps) {
+function StartedActionRow({
+  toolName, block, inspect, loadImage, useDisclosure, useCuaHost, useProjection, renderFactorySlot, t,
+}: StartedProps) {
   const { expanded, toggle } = useDisclosure()
   const model = cuaActionModel(block.args)
   const { kind } = model
@@ -196,6 +227,29 @@ function StartedActionRow({ toolName, block, inspect, useDisclosure, useCuaHost,
 
   const expandable = input !== '' || output !== ''
   const open = expanded && expandable
+  // A successful screenshot opens to the captured image while its stored file loads.
+  const screenshots = useMemo(
+    () => settled && state === 'ok' && kind === 'screenshot' ? resultImages(block) : [],
+    [block, settled, state, kind],
+  )
+  const loadable = useLoadableImages(screenshots, loadImage, open)
+  const io = (
+    <div className={css.ioCard}>
+      {input !== '' && (
+        <div className={css.ioSection}>
+          <span className={css.ioLabel}>{t('row.input')}</span>
+          <span className={css.ioText}>{input}</span>
+        </div>
+      )}
+      {input !== '' && output !== '' && <span className={css.ioDivider} aria-hidden />}
+      {output !== '' && (
+        <div className={css.ioSection}>
+          <span className={css.ioLabel}>{t('row.output')}</span>
+          <span className={css.ioText} data-error={state === 'error' || undefined}>{output}</span>
+        </div>
+      )}
+    </div>
+  )
   return (
     <div className={css.root} data-tool={toolName} data-state={state}>
       {state === 'running' && <span className={css.visuallyHidden}>{t('row.running')}</span>}
@@ -219,20 +273,11 @@ function StartedActionRow({ toolName, block, inspect, useDisclosure, useCuaHost,
       >
         {open && (
           <div className={css.bodyWrap}>
-            <div className={css.ioCard}>
-              {input !== '' && (
-                <div className={css.ioSection}>
-                  <span className={css.ioLabel}>{t('row.input')}</span>
-                  <span className={css.ioText}>{input}</span>
-                </div>
-              )}
-              {input !== '' && output !== '' && <span className={css.ioDivider} aria-hidden />}
-              {output !== '' && (
-                <div className={css.ioSection}>
-                  <span className={css.ioLabel}>{t('row.output')}</span>
-                  <span className={css.ioText} data-error={state === 'error' || undefined}>{output}</span>
-                </div>
-              )}
+            <div className={css.body}>
+              {screenshots.length > 0 && loadable
+                // A composition without the gallery keeps the logged call.
+                ? renderFactorySlot('conversation.images.content', { images: screenshots, loadImage, align: 'start' }, { fallback: io })
+                : io}
             </div>
             {inspect !== undefined && (
               <button type="button" className={css.inspectButton} onClick={inspect}>

@@ -88,6 +88,12 @@ it.skipIf(mode === 'record')('shows standard CUA programs and their recorded sou
     && event.data.message.content.some(block => block.type === 'image'))).toHaveLength(1)
   expect(await calls.first().textContent()).toContain('(1x1px, 90 bytes)')
   expect(await calls.first().textContent()).not.toContain('"type": "image"')
+  const screenshotRow = page.locator('[data-subcalls] [data-tool="cua"]').filter({ hasText: 'Take screenshot' })
+  await screenshotRow.getByRole('button', { name: 'Take screenshot Fixture — CUA fixture', exact: true }).click()
+  const captured = screenshotRow.locator('img')
+  await captured.waitFor({ state: 'visible' })
+  await expect.poll(() => captured.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1)
+  expect(await screenshotRow.textContent()).not.toContain('"method"')
   await compareOrRefreshGolden(join(snapshotDirectory, 'ui.expected.md'),
     await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd), mode)
   if (mode === 'refresh') {

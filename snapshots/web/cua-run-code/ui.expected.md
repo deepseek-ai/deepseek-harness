@@ -29,7 +29,10 @@
 - button "Hold key down W"
 - button "Read window content Fixture — CUA fixture"
 - button "Click"
-- button "Take screenshot Fixture — CUA fixture"
+- button "Take screenshot Fixture — CUA fixture" [expanded]
+- button "Image, click to view original":
+  - img "Image"
+- button "Inspect"
 - button "Context injection cua-held-inputs CUA inputs remain held"
 - button "Reuse the retained application and window 7 tool calls" [expanded]
 - button "Source code"
