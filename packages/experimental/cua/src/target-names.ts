@@ -3,7 +3,6 @@
  * Action rows read the view to name the app or window a call targeted; nothing model-visible depends on it.
  */
 import { z } from 'zod'
-import type { Context } from '@deepseek-ai/cordis'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
@@ -11,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
 import type { CuaTargetNames } from './target-names-types.ts'
 
 /** Projection key of {@link CuaTargetNames}. */
-export const CUA_TARGET_NAMES_KEY = 'cuaTargets'
+const CUA_TARGET_NAMES_KEY = 'cuaTargets'
 
 const OBSERVED_METHODS = ['getApp', 'listWindows', 'getState'] as const
 type ObservedMethod = typeof OBSERVED_METHODS[number]
@@ -152,12 +151,3 @@ export const cuaTargetNamesProjection = {
   apply: applyCuaTargetEvent,
   wire: { viewSchema: namesSchema, view: (state: CuaTargetNamesState) => state.names, summary: false },
 } satisfies ProjectionDefinition<typeof CUA_TARGET_NAMES_KEY, CuaTargetNamesState>
-
-/**
- * Register the target-name projection in the calling fiber.
- * @param ctx - Provider context; the registration is released with its fiber.
- * @returns Completion once the projection is registered; rejection fails activation.
- */
-export async function registerCuaTargetNames(ctx: Context): Promise<void> {
-  await ctx.sessionProjections.register(cuaTargetNamesProjection)
-}

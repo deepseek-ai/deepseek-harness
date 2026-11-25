@@ -68,10 +68,6 @@
     "./guidance": {
       "types": "./lib/types/guidance.d.ts",
       "default": "./lib/guidance.js"
-    },
-    "./target-names": {
-      "types": "./lib/types/target-names.d.ts",
-      "default": "./lib/target-names.js"
     }
   },
   "files": [
@@ -87,7 +83,6 @@
     "lib/native-schema.js",
     "lib/native-build.js",
     "lib/guidance.js",
-    "lib/target-names.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",

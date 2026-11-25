@@ -14,7 +14,7 @@ const native = vi.hoisted(() => ({
   wsl: vi.fn<(spec: WslPreparation) => Promise<{ architecture: 'arm64'; cacheDirectory: string }>>(),
   retain: vi.fn<(path: string, cache: string, signal: AbortSignal) => Promise<string>>(),
   architecture: vi.fn(() => 'x64' as const),
-  install: vi.fn<typeof installCua>(), register: vi.fn(async () => {}), connect: vi.fn(), dispose: vi.fn(), construct: vi.fn(),
+  install: vi.fn<typeof installCua>(), connect: vi.fn(), dispose: vi.fn(), construct: vi.fn(),
 }))
 vi.mock('../src/windows-host.ts', () => ({ windowsHost: native.host, prepareWsl: native.wsl, retainWslHelper: native.retain }))
 vi.mock('../src/native-build.ts', async original => ({
@@ -24,7 +24,6 @@ vi.mock('../src/native-build.ts', async original => ({
 vi.mock('@deepseek-ai/dsh-cua', async original => ({
   ...await original<typeof import('@deepseek-ai/dsh-cua')>(), installCua: native.install,
 }))
-vi.mock('@deepseek-ai/dsh-cua/target-names', () => ({ registerCuaTargetNames: native.register }))
 vi.mock('../src/native-runtime.ts', () => ({ WindowsNativeRuntime: class {
   constructor(...args: unknown[]) { native.construct(...args) }
   connect = native.connect
@@ -36,15 +35,12 @@ function owner() { const ctx = new Context(); onTestFinished(() => ctx.fiber.dis
 it('rejects relative overrides before installing a native provider', async () => {
   await expect(apply(owner(), Config({ helperPath: 'relative.exe' }))).rejects.toThrow('must be absolute')
   expect(native.install).not.toHaveBeenCalled()
-  expect(native.register).not.toHaveBeenCalled()
 })
 it('provides the Host runtime cleanup to CUA when using an absolute helper override', async () => {
   const ctx = owner(), config = Config({ helperPath: resolve('fixture.exe'), pollIntervalMs: 13, maxDiffNotifications: 7 })
   await apply(ctx, config)
   expect(native.prepare).not.toHaveBeenCalled()
   expect(native.construct).toHaveBeenCalledWith(ctx, 13, 60_000, 'pipe')
-  expect(native.register).toHaveBeenCalledWith(ctx)
-  expect(native.register.mock.invocationCallOrder[0]).toBeLessThan(native.install.mock.invocationCallOrder[0]!)
   const backend = native.install.mock.calls[0]![2]
   expect(backend.helperPath).toBe(config.helperPath)
   expect(native.architecture).not.toHaveBeenCalled()
@@ -79,7 +75,6 @@ it('prepares before installation and aborts the completed preparation scope on u
     subprocess: ctx.subprocess, timeoutMs: config.buildTimeoutMs, graceMs: config.graceMs,
   })
   expect(native.install).not.toHaveBeenCalled()
-  expect(native.register).not.toHaveBeenCalled()
   prepared.resolve(resolve('compiled.exe'))
   await pending
   expect(native.install.mock.calls[0]![2].helperPath).toBe(resolve('compiled.exe'))
@@ -92,7 +87,6 @@ it('reports a missing helper without installing tool registrations', async () =>
   await expect(apply(ctx, Config({}))).rejects.toThrow('helper unavailable')
   await ctx.fiber.dispose()
   expect(native.install).not.toHaveBeenCalled()
-  expect(native.register).not.toHaveBeenCalled()
 })
 it('joins canceled preparation and rejects its late success', async () => {
   const ctx = owner(), prepared = Promise.withResolvers<string>()
@@ -109,7 +103,6 @@ it('joins canceled preparation and rejects its late success', async () => {
   prepared.resolve(resolve('late.exe'))
   await Promise.all([rejected, closing])
   expect(native.install).not.toHaveBeenCalled()
-  expect(native.register).not.toHaveBeenCalled()
 })
 
 it('prepares the Windows architecture and stdio transport for WSL', async () => {
@@ -130,5 +123,4 @@ it('does not compile or register CUA when WSL interoperation fails', async () =>
   await expect(apply(owner(), Config({}))).rejects.toThrow('interoperation unavailable')
   expect(native.prepare).not.toHaveBeenCalled()
   expect(native.install).not.toHaveBeenCalled()
-  expect(native.register).not.toHaveBeenCalled()
 })

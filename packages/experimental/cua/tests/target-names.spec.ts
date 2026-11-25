@@ -1,12 +1,13 @@
 /** Names of the apps and windows that `cua` inspection calls observed, folded from direct and program calls. */
+import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
-import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionStore, { SessionSeq, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
-import { expect, it, vi } from 'vitest'
-import {
-  applyCuaTargetEvent, cuaTargetNamesProjection, registerCuaTargetNames, type CuaTargetNamesState,
-} from '../src/target-names.ts'
+import { expect, it } from 'vitest'
+import * as CuaPlugin from '../src/index.ts'
+import { applyCuaTargetEvent, cuaTargetNamesProjection, type CuaTargetNamesState } from '../src/target-names.ts'
 
 let seq = 0
 function event<K extends SessionEvent['type']>(type: K, data: SessionEvent<K>['data']): SessionEvent {
@@ -149,9 +150,21 @@ it('restores a checkpoint, including a call awaiting its result, to the same nam
   expect(() => cuaTargetNamesProjection.stateSchema.parse({ ...full, extra: true })).toThrow()
 })
 
-it('publishes the names outside Session summaries and registers in the calling fiber', async () => {
+it('serves the names outside Session summaries while the plugin is loaded, and drops the key when it unloads', async () => {
   expect(cuaTargetNamesProjection.wire.summary).toBe(false)
-  const register = vi.fn(async () => ({}))
-  await registerCuaTargetNames({ sessionProjections: { register } } as never)
-  expect(register).toHaveBeenCalledWith(cuaTargetNamesProjection)
+  const ctx = new Context()
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
+  const session = ctx.sessions.create(brandString<SessionId>('targets'))
+  expect('cuaTargets' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+  const fiber = await ctx.plugin(CuaPlugin)
+  session.append('tool/ptc-dispatch', {
+    rootCallId: id('program'), parentCallId: id('program'), subCallId: id('program:ptc:0'), name: 'cua', arguments: getApp,
+    isError: false, content: [{ type: 'text', text: JSON.stringify(safari) }],
+  })
+  expect(ctx.sessionProjections.snapshot(session).values.cuaTargets).toEqual({ apps: { 'h:app:1': 'Safari' }, windows: {} })
+  expect(ctx.sessionProjections.summaryKeys()).not.toContain('cuaTargets')
+  await fiber.dispose()
+  expect('cuaTargets' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+  await ctx.fiber.dispose()
 })
