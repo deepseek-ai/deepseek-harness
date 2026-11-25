@@ -27,7 +27,7 @@
 - button "Check computer access"
 - button "Select app test.fixture"
 - button "Hold key down W"
-- button "Read window content Fixture — CUA fixture"
+- button "Read window content Fixture"
 - button "Click"
 - button "Take screenshot Fixture — CUA fixture" [expanded]
 - button "Image, click to view original":

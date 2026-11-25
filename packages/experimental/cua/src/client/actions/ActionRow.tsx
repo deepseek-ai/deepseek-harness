@@ -138,7 +138,7 @@ function scrollText(lines: number, positive: 'up' | 'left', negative: 'down' | '
 }
 
 /**
- * Latest observed name of the targeted window, joined with its application's, or of the application alone.
+ * Observed name of the targeted window, joined with its application's, or of the application alone.
  * A target that no inspection named has no text.
  */
 function targetText(names: CuaTargetNames | undefined, appHandle: string, windowId: string | undefined, t: CuaActionRowProps['t']): string {
@@ -150,7 +150,7 @@ function targetText(names: CuaTargetNames | undefined, appHandle: string, window
   return title ?? app ?? ''
 }
 
-function detailText(detail: CuaActionDetail, platform: CuaKeyPlatform, t: CuaActionRowProps['t'], names: CuaTargetNames | undefined): string {
+function detailText(detail: CuaActionDetail, platform: CuaKeyPlatform, t: CuaActionRowProps['t'], target: string): string {
   switch (detail.type) {
     case 'none': return ''
     case 'plain': return detail.text
@@ -162,7 +162,7 @@ function detailText(detail: CuaActionDetail, platform: CuaKeyPlatform, t: CuaAct
       if (vertical === '' || horizontal === '') return vertical + horizontal
       return t('detail.pair', { first: vertical, second: horizontal })
     }
-    case 'target': return targetText(names, detail.appHandle, detail.windowId, t)
+    case 'target': return target
     /* v8 ignore next -- The action model produces only the closed detail union. */
     default: return assertNever(detail)
   }
@@ -205,15 +205,20 @@ function StartedActionRow({
 }: StartedProps) {
   const { expanded, toggle } = useDisclosure()
   const model = cuaActionModel(block.args)
-  const { kind } = model
+  const { kind, detail } = model
   const platform = keyPlatform(model, useCuaHost(host => host.platform))
   const settled = 'kind' in block
   const input = formatArguments((settled ? block.call?.argsRaw : block.argsRaw) ?? '')
   const output = settled ? resultText(block, t) : ''
 
   let state: 'running' | 'ok' | 'error' | 'stopped' = 'running'
-  const names = useProjection('cuaTargets')
-  let summary = detailText(model.detail, platform, t, names)
+  // The always-equal comparison keeps the names observed at the first render: later names never redraw a row.
+  const target = useProjection(
+    'cuaTargets',
+    names => detail.type === 'target' ? targetText(names, detail.appHandle, detail.windowId, t) : '',
+    () => true,
+  )
+  let summary = detailText(detail, platform, t, target)
   if (settled && block.error?.code === 'interrupted') {
     state = 'stopped'
     summary = t('row.stopped')

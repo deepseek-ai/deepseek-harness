@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /** The `cua` row names the action in every state, states a failed or stopped outcome, and opens to the logged call or the screenshot. */
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
-import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -56,7 +57,7 @@ function props(
 ): CuaActionRowProps {
   const phase = 'kind' in block ? { phase: 'result' as const, block } : { phase: block.phase, block }
   const useCuaHost: CuaActionRowProps['useCuaHost'] = select => select({ platform })
-  const useProjection = (key: string) => key === 'cuaTargets' ? names : undefined
+  const useProjection = (key: string, select: (value: unknown) => unknown) => select(key === 'cuaTargets' ? names : undefined)
   return {
     ...phase, callId: 'c', toolName: 'cua', openFile: vi.fn(), loadImage: vi.fn(), useDisclosure, useCuaHost, useProjection, inspect,
     renderFactorySlot: gallery, t: makeTranslate(en),
@@ -162,12 +163,22 @@ it.each([
   expect(view.getByRole('button').textContent).toBe(text)
 })
 
-it('shows no target name before any inspection named it, and the latest name once one does', () => {
-  const argsRaw = call('screenshot', { appHandle: 'a', windowId: '7' })
-  const view = render(<CuaActionRow {...props(settled({}, argsRaw))} />)
-  expect(view.getByRole('button').textContent).toBe('Take screenshot')
-  view.rerender(<CuaActionRow {...props(settled({}, argsRaw), undefined, null, { apps: {}, windows: { a: { 7: 'Renamed' } } })} />)
-  expect(view.getByRole('button').textContent).toBe('Take screenshotRenamed')
+it('shows the target names observed before it first renders and ignores later ones', () => {
+  const observed = createSnapshotStore<CuaTargetNames | undefined>(undefined)
+  const useNames = bindSnapshotSelector(observed)
+  const useProjection = ((_key: string, select: (value: unknown) => unknown, same?: (a: unknown, b: unknown) => boolean) =>
+    useNames(select, same)) as CuaActionRowProps['useProjection']
+  const publish = (names: CuaTargetNames) => { act(() => { observed.set(names) }) }
+  const row = { ...props(settled({}, call('screenshot', { appHandle: 'a', windowId: '7' }))), useProjection }
+  const early = render(<CuaActionRow {...row} />)
+  publish(NAMES)
+  early.rerender(<CuaActionRow {...row} />)
+  expect(early.getByRole('button').textContent).toBe('Take screenshot')
+  early.unmount()
+  const later = render(<CuaActionRow {...row} />)
+  publish({ apps: { a: 'Preview' }, windows: { a: { 7: 'Renamed' } } })
+  later.rerender(<CuaActionRow {...row} />)
+  expect(later.getByRole('button').textContent).toBe('Take screenshotSafari — Start page')
 })
 
 it.each([
