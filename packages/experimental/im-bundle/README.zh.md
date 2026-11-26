@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-在已有的 profile（如 `web`）中加入实验性的 IM 自动化。安装包随附本组合包，默认关闭；在插件管理器中开启后，会插入 Satori IM 核心、IM 宿主（`@deepseek-ai/dsh-im`）、斜杠命令、[IM 接入](../im-connector/README.zh.md)及其飞书/Lark 与 QQ 平台等 Host 条目。机器人在运行时创建，每个平台可创建任意多个，每个机器人都有自己的凭据、接纳规则与 agent 会话；组合包本身不读取任何凭据或环境变量。
+在已有的 profile（如 `web`）中加入实验性的 IM 自动化。安装包不随附本组合包，插件管理器在按包名安装它之前也不会列出它。它会插入 Satori IM 核心、IM 宿主（`@deepseek-ai/dsh-im`）、斜杠命令、[IM 接入](../im-connector/README.zh.md)及其飞书/Lark 与 QQ 平台等 Host 条目。机器人在运行时创建，每个平台可创建任意多个，每个机器人都有自己的凭据、接纳规则与 agent 会话；组合包本身不读取任何凭据或环境变量。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用方式
 
-在插件管理器中开启本组合包，或运行 `dsh plugin --profile web add @deepseek-ai/dsh-im-bundle`。IM 条目随该 profile 的进程运行，并随之停止。
+按包名安装本组合包：运行 `dsh plugin --profile web add @deepseek-ai/dsh-im-bundle`，或在插件管理器的“添加插件”对话框中输入 `@deepseek-ai/dsh-im-bundle`。安装后，它会出现在已安装的插件中，可以在那里关闭或移除。IM 条目随该 profile 的进程运行，并随之停止。
 
 ### 创建机器人
 

@@ -103,7 +103,7 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`im-connector-lark`](im-connector-lark/README.md) | Feishu/Lark platform of the IM connector: QR-code app registration and readiness checks | — |
 | [`im-connector-qq`](im-connector-qq/README.md) | QQ platform of the IM connector: QR-code bot binding and credential checks | — |
 | [`client-ui-im-connector`](client-ui-im-connector/README.md) | IM bot page of the IM bundle: QR-code or credential creation, access and dispatcher editing, readiness checks | `ctx.imConnectorController` |
-| [`im-bundle`](im-bundle/README.md) | Optional Feishu/Lark and QQ IM automation layer with run-time bots | — |
+| [`im-bundle`](im-bundle/README.md) | Explicitly installed Feishu/Lark and QQ IM automation layer with run-time bots | — |
 | [`tool-worktree`](tool-worktree/README.md) | Optional bundle and model tool for creating and entering worktrees | `ctx.tools` |
 | [`webworker-packer`](webworker-packer/README.md) | Builds the gzip-compressed VFS image consumed by the browser worker preview | library and CLI — no ctx key |
 | [`webworker-runtime`](webworker-runtime/README.md) | Runs the harness plugin tree inside a dedicated browser worker | library and worker entry — no ctx key |

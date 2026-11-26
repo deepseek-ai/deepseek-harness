@@ -487,9 +487,6 @@ importers:
       '@deepseek-ai/dsh-http-proxy':
         specifier: workspace:*
         version: link:../../packages/util/http-proxy
-      '@deepseek-ai/dsh-im-bundle':
-        specifier: workspace:*
-        version: link:../../packages/experimental/im-bundle
       '@deepseek-ai/dsh-jobs-local':
         specifier: workspace:*
         version: link:../../packages/jobs/jobs-local
@@ -1200,9 +1197,6 @@ importers:
       '@deepseek-ai/dsh-experimental-worktree':
         specifier: workspace:*
         version: link:../../packages/experimental/worktree
-      '@deepseek-ai/dsh-im-bundle':
-        specifier: workspace:*
-        version: link:../../packages/experimental/im-bundle
       '@deepseek-ai/dsh-launch-environment':
         specifier: workspace:*
         version: link:../../packages/util/launch-environment

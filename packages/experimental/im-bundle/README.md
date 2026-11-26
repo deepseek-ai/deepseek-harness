@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add experimental IM automation to an existing profile such as `web`. The installation ships this bundle switched off; switching it on in the plugin manager inserts Host rows for the Satori IM core, the IM host (`@deepseek-ai/dsh-im`), slash commands, the [IM connector](../im-connector/README.md) and its Feishu/Lark and QQ platforms. Bots are created at run time, any number per platform, each with its own credentials, admission rule and agent session; the bundle itself reads no credentials or environment variables.
+Add experimental IM automation to an existing profile such as `web`. The installation does not ship this bundle, and the plugin manager does not list it until it is installed by its package name. It inserts Host rows for the Satori IM core, the IM host (`@deepseek-ai/dsh-im`), slash commands, the [IM connector](../im-connector/README.md) and its Feishu/Lark and QQ platforms. Bots are created at run time, any number per platform, each with its own credentials, admission rule and agent session; the bundle itself reads no credentials or environment variables.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Add experimental IM automation to an existing profile such as `web`. The install
 <a id="use-this-package"></a>
 ## Use this package
 
-Switch the bundle on in the plugin manager, or run `dsh plugin --profile web add @deepseek-ai/dsh-im-bundle`. The IM rows run while that profile's process runs and stop with it.
+Install the bundle by its package name: run `dsh plugin --profile web add @deepseek-ai/dsh-im-bundle`, or enter `@deepseek-ai/dsh-im-bundle` in the plugin manager's Add plugin dialog. Once installed, it appears among the installed plugins, where it can be switched off or removed. The IM rows run while that profile's process runs and stop with it.
 
 ### Create bots
 
