@@ -132,6 +132,13 @@ describe('area text interactions', () => {
     fireEvent(document, new Event('selectionchange'))
     expect(admitted).toEqual(['Other text'])
     expect(view.getByRole('button', { name: 'action' })).toBeTruthy()
+
+    fireEvent.pointerDown(source, { button: 0 })
+    expect(view.queryByRole('button', { name: 'action' })).toBeNull()
+    fireEvent.pointerUp(document)
+    fireEvent(document, new Event('selectionchange'))
+    expect(view.queryByRole('button', { name: 'action' })).toBeNull()
+    expect(admitted).toEqual(['Other text'])
   })
 
   it('dismisses on Escape, cancellation and blur', () => {

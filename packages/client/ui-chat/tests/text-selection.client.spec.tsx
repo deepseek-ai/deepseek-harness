@@ -86,6 +86,10 @@ describe('quote selection', () => {
     range.setEnd(view.container.querySelector('button')!.firstChild!, 4)
     expect(readSelection(root, selection)).toBeNull()
 
+    range.setStart(sourceRoot, sourceRoot.childNodes.length)
+    range.setEnd(view.container.querySelector('[data-actions]')!, 0)
+    expect(readSelection(root, selection)).toBeNull()
+
     const nested = document.createElement('span')
     nested.setAttribute('data-text-interaction-source', '')
     nested.textContent = 'nested'

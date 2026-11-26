@@ -160,7 +160,7 @@ function endInSource(range: Range, source: HTMLElement): Range | null {
   if (tail.toString().trim() !== '') return null
   const clamped = range.cloneRange()
   clamped.setEnd(source, source.childNodes.length)
-  return clamped
+  return clamped.collapsed ? null : clamped
 }
 
 /**
