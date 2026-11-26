@@ -74,6 +74,11 @@ A bot's `access` is its admission rule: the admitted `chats` and `users` (empty 
 
 Creation refuses an unregistered platform (`unavailable`), an empty label, application id or secret, options the platform's schema refuses (`configuration`), and a second bot of the same Satori id (`conflict`). Every failure is an `ImConnectorError` with that `code`. `provision` also refuses a platform without a `provision` hook (`unavailable`), and ends with the platform's own error, a declined prompt or the abort reason when the run does not finish; withdrawing the platform registration aborts its runs. A notice the surface fails to render is logged and dropped.
 
+<a id="relationship-to-connector-plugins"></a>
+### Relationship to connector plugins
+
+The IM connector and the [connector plugins](../../connector/README.md) are separate layers that do not depend on each other. A connector plugin keeps one user's account with a third-party service, such as a CLI sign-in or an MCP OAuth grant, so that agents use the service as that user, and shows the account on the Plugins page through [`ctx.connectorAccounts`](../../client/ui-connector-account/README.md). The IM connector creates bots: each bot is its own platform application, with its own secret, admission rule and dispatcher session, and the [Bots page](../client-ui-im-connector/README.md) manages them. A platform registers with `ctx.imConnector` whether or not a connector plugin exists for it. The QQ platform has none, and the Feishu / Lark platform runs whether or not the [Feishu plugin](../../connector/feishu/README.md) is installed. Neither layer reads the other's credentials, so the Feishu plugin's `lark-cli` sign-in and a Feishu bot's application stay independent. Both layers show a platform's page only over HTTPS, or HTTP on a loopback host, and only in the browser that started the operation.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -106,6 +111,7 @@ Every mutation and every adapter start and stop runs in one queue, in call order
 - [IM subsystem](../../../docs/subsystems/im.md) — public types and Cordis API catalog.
 - [Credentials](../../credentials/credentials/README.md) — the record store bot secrets live in.
 - [IM bot page](../client-ui-im-connector/README.md) — manage bots from the IM bundle's plugin page.
+- [Connector plugins](../../connector/README.md) — third-party accounts agents use, a layer separate from IM bots.
 
 -----
 

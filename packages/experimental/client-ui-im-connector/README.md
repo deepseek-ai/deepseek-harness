@@ -100,6 +100,7 @@ The browser mounts the generated contribution, then one `ImBotsModel` that owns 
 - [IM connector](../im-connector/README.md) — bot records, secrets, admission rules and provisioning.
 - [Feishu / Lark platform](../im-connector-lark/README.md) and [QQ platform](../im-connector-qq/README.md) — options, scan flows and readiness issue codes.
 - [IM subsystem](../../../docs/subsystems/im.md) — dispatchers and admission.
+- [Connector account surfaces](../../client/ui-connector-account/README.md) — the Plugins page registry of connector accounts, which IM bots do not use; the [IM connector](../im-connector/README.md#relationship-to-connector-plugins) explains why.
 
 -----
 

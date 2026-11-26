@@ -100,6 +100,7 @@ Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注
 - [IM connector](../im-connector/README.zh.md) — 机器人记录、密钥、准入规则和创建流程。
 - [飞书 / Lark 平台](../im-connector-lark/README.zh.md)和 [QQ 平台](../im-connector-qq/README.zh.md) — 选项、扫码流程和就绪问题代码。
 - [IM 子系统](../../../docs/subsystems/im.zh.md) — 调度会话与准入。
+- [Connector 账号界面](../../client/ui-connector-account/README.zh.md) — connector 账号在插件页的注册表，IM 机器人不使用它；原因见 [IM 接入服务](../im-connector/README.zh.md#relationship-to-connector-plugins)。
 
 -----
 

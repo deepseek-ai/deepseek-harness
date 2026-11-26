@@ -74,6 +74,11 @@ export function apply(ctx: Context): void {
 
 创建时会拒绝未注册的平台（`unavailable`）、空的名称、应用 id 或密钥、平台 schema 拒绝的选项（`configuration`），以及 Satori id 重复的第二个机器人（`conflict`）。所有失败都是带有对应 `code` 的 `ImConnectorError`。`provision` 还会拒绝没有 `provision` 钩子的平台（`unavailable`）；运行未完成时，以平台自身的错误、被拒绝的提问或中止原因结束；撤下平台注册会中止其运行。界面无法呈现的通知会被记录日志后丢弃。
 
+<a id="relationship-to-connector-plugins"></a>
+### 与 connector 插件的关系
+
+IM 接入服务与 [connector 插件](../../connector/README.zh.md)是互不依赖的两层。connector 插件保存一位用户在第三方服务上的账号，例如 CLI 登录或 MCP OAuth 授权，使 agent 以该用户的身份使用该服务，并通过 [`ctx.connectorAccounts`](../../client/ui-connector-account/README.zh.md) 在插件页显示该账号。IM 接入服务创建机器人：每个机器人都是独立的平台应用，拥有自己的密钥、接纳规则与分派会话，由[机器人页面](../client-ui-im-connector/README.zh.md)管理。无论平台是否有对应的 connector 插件，它都可以向 `ctx.imConnector` 注册。QQ 平台没有 connector 插件，飞书 / Lark 平台也不论是否安装了[飞书插件](../../connector/feishu/README.zh.md)都能运行。两层都不读取对方的凭据，因此飞书插件的 `lark-cli` 登录与飞书机器人的应用相互独立。两层都只通过 HTTPS 或回环地址上的 HTTP 显示平台页面，并且只在发起该操作的浏览器中显示。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -106,6 +111,7 @@ export function apply(ctx: Context): void {
 - [IM 子系统](../../../docs/subsystems/im.zh.md) — 公开类型与 Cordis API 目录。
 - [凭据](../../credentials/credentials/README.zh.md) — 机器人密钥所在的记录存储。
 - [机器人页面](../client-ui-im-connector/README.zh.md) — 在 IM Bundle 的插件页管理机器人。
+- [connector 插件](../../connector/README.zh.md) — agent 使用的第三方账号，是与 IM 机器人分开的一层。
 
 -----
 
