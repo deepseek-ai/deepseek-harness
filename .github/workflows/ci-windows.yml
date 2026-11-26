@@ -301,9 +301,7 @@ jobs:
 
   # Stable required check for the Windows lanes, with the same semantics as
   # ci.yml's "all checks passed": every blocking job in THIS workflow is
-  # listed in `needs`. windows-coverage stays outside the verdict, so its
-  # per-file result remains visible without blocking. The bookkeeping job
-  # follows the Linux failover switch like the CI verdict.
+  # listed in `needs`. The bookkeeping job follows the Linux failover switch.
   windows-checks-passed:
     name: windows checks passed
     runs-on: >-
@@ -312,7 +310,7 @@ jobs:
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
-    needs: [windows-publisher, windows-build, windows-native-tests]
+    needs: [windows-publisher, windows-build, windows-coverage, windows-native-tests]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     steps:
       - name: Fail if any needed job did not succeed
