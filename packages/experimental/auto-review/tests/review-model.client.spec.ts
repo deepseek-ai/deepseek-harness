@@ -45,4 +45,17 @@ describe('reviewed call rows', () => {
     expect(sameReviewedCall(undefined, undefined)).toBe(true)
     expect(sameReviewedCall(first, undefined)).toBe(false)
   })
+
+  it('find the same row as the flattened list for every call', () => {
+    const shadowed: AutoReviewView = {
+      responses: [...VIEW.responses, response('m11', { kind: 'reviewed', calls: [{ callId: 'c3', name: 'bash' }] }, 11)],
+    }
+    for (const view of [VIEW, shadowed]) {
+      const rows = reviewedCalls(view)
+      for (const row of rows) expect(reviewedCall(view, row.callId)).toEqual(rows.findLast(other => other.callId === row.callId))
+    }
+    // A later reviewed call without a verdict leaves the earlier row in place.
+    expect(reviewedCall(shadowed, 'c3')).toMatchObject({ key: 'm2:c3', decider: 'reviewer', outcome: 'allowed' })
+    expect(reviewedCall(undefined, 'c1')).toBeUndefined()
+  })
 })

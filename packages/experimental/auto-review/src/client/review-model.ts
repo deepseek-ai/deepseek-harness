@@ -75,6 +75,28 @@ function failedOutcome(response: AutoReviewResponseView): Pick<UnreviewedCall, '
   }
 }
 
+/** The row of one call of `response`; undefined for a reviewed call without a verdict. */
+function rowOf(response: AutoReviewResponseView, call: AutoReviewCallRef | AutoReviewCallVerdict): ReviewedCall | undefined {
+  const base = {
+    key: `${response.message}:${call.callId}`,
+    callId: call.callId,
+  }
+  switch (response.kind) {
+    case 'exempt':
+      return { ...base, decider: 'safe-call', outcome: 'allowed' }
+    case 'failed':
+      return { ...base, ...failedOutcome(response) }
+    case 'reviewed': {
+      if (!hasVerdict(call)) return undefined
+      const rejected = response.calls.some(sibling => hasVerdict(sibling) && sibling.outcome === 'deny')
+      const outcome: ReviewerDecidedCall['outcome'] = call.outcome === 'deny' ? 'rejected' : rejected ? 'stopped' : 'allowed'
+      return { ...base, decider: 'reviewer', outcome, risk: call.risk, approval: approvalOf(call.userApproval) }
+    }
+    /* v8 ignore next -- unreachable: the switch covers the closed union. */
+    default: return assertNever(response.kind, 'Auto mode response kind')
+  }
+}
+
 /**
  * Flatten every response into per-call rows, keeping log order.
  * @param view - the `autoReview` projection value, or undefined while absent.
@@ -82,41 +104,33 @@ function failedOutcome(response: AutoReviewResponseView): Pick<UnreviewedCall, '
  */
 export function reviewedCalls(view: AutoReviewView | undefined): readonly ReviewedCall[] {
   if (view === undefined) return []
-  const rows: ReviewedCall[] = []
-  for (const response of view.responses) {
-    const rejected = response.calls.some(call => hasVerdict(call) && call.outcome === 'deny')
-    for (const call of response.calls) {
-      const base = {
-        key: `${response.message}:${call.callId}`,
-        callId: call.callId,
-      }
-      if (response.kind === 'exempt') {
-        rows.push({ ...base, decider: 'safe-call', outcome: 'allowed' })
-      } else if (response.kind === 'failed') {
-        rows.push({ ...base, ...failedOutcome(response) })
-      } else if (hasVerdict(call)) {
-        const outcome: ReviewerDecidedCall['outcome'] = call.outcome === 'deny' ? 'rejected' : rejected ? 'stopped' : 'allowed'
-        rows.push({
-          ...base,
-          decider: 'reviewer',
-          outcome,
-          risk: call.risk,
-          approval: approvalOf(call.userApproval),
-        })
-      }
-    }
-  }
-  return rows
+  return view.responses.flatMap(response => response.calls.flatMap((call) => {
+    const row = rowOf(response, call)
+    return row === undefined ? [] : [row]
+  }))
 }
 
 /**
- * Find the latest row for one call.
+ * Find the latest row for one call, scanning from the newest response and
+ * building only the returned row, because every mounted badge runs this on each projection update.
  * @param view - the `autoReview` projection value.
  * @param callId - the Tool call to look up.
  * @returns the call's row, or undefined when Auto mode has no fact for it.
  */
 export function reviewedCall(view: AutoReviewView | undefined, callId: string): ReviewedCall | undefined {
-  return reviewedCalls(view).findLast(row => row.callId === callId)
+  if (view === undefined) return undefined
+  for (let index = view.responses.length - 1; index >= 0; index--) {
+    const response = view.responses[index]
+    /* v8 ignore next -- the index stays within the array. */
+    if (response === undefined) continue
+    for (let at = response.calls.length - 1; at >= 0; at--) {
+      const call = response.calls[at]
+      if (call?.callId !== callId) continue
+      const row = rowOf(response, call)
+      if (row !== undefined) return row
+    }
+  }
+  return undefined
 }
 
 /**

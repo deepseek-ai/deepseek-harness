@@ -20,7 +20,6 @@ export interface SelectConfirmationDetail {
   readonly action: SelectConfirmationAction
 }
 
-/** Copy for an option that must be acknowledged before onSelect can run. */
 /** Opt-out checkbox offered inside a {@link SelectConfirmation} dialog. */
 export interface SelectConfirmationRemember {
   /** Localized checkbox label. */

@@ -108,6 +108,9 @@ type ResponseDecision =
   /** `position` is the call's 1-based position in its response. */
   | { readonly kind: 'reject'; readonly decide: (callId: string, position: number) => PreToolDecision }
 
+/** A response decision, or a technical failure that the user is asked about once. */
+type ReviewOutcome = ResponseDecision | { readonly kind: 'failed'; readonly failure: AutoReviewFailure }
+
 /** Append one Auto mode fact to the reviewed Session. */
 function record(session: Session, data: AutoReviewRecord): void {
   appendPluginRecord(session, 'plugin:auto-review/review', data)
@@ -219,8 +222,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
   }
 
-  /** Decide every call of one response: skip, review, or ask after a failure. */
-  async function decideResponse(agent: Agent, message: Message, signal: AbortSignal): Promise<ResponseDecision> {
+  /** Decide every call of one response by skipping or reviewing it; a technical failure is returned, not asked about. */
+  async function decideResponse(agent: Agent, message: Message, signal: AbortSignal): Promise<ReviewOutcome> {
     const session = agent.session
     const calls = toolCallsOf(message)
     const route = resolveRoute(agent, configuredRoute(config.model.get()))
@@ -236,7 +239,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       record(session, { kind: 'exempt', message: message.id, calls: calls.map(call => ({ callId: call.id, name: call.name })) })
       return { kind: 'run' }
     }
-    if (route === undefined) return onFailure(agent, message, calls, noRouteFailure(), signal)
+    if (route === undefined) return { kind: 'failed', failure: noRouteFailure() }
     const sessionFacts = facts.stateOf(session)
     const history = session.deriveMessages()
     const request = buildReviewRequest({
@@ -247,7 +250,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       omitToolResults: config.omitToolResults.get(),
     })
     const result = await review({ ctx, agent, route, judgingRules, signal }, request)
-    if (result.kind === 'failed') return onFailure(agent, message, calls, result.failure, signal)
+    if (result.kind === 'failed') return { kind: 'failed', failure: result.failure }
     record(session, { kind: 'reviewed', message: message.id, calls: result.calls, route: result.route, attempts: result.attempts })
     // Verdicts follow the response order, so a verdict's position in the response is its offset plus one.
     const positioned: DeniedCall[] = result.calls.map((verdict, offset) => ({ position: offset + 1, verdict }))
@@ -268,16 +271,27 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
   }
 
-  /** Contain unexpected review errors as technical failures; cancellation stays cancellation. */
+  /**
+   * Contain unexpected review errors as technical failures, then handle a
+   * failure exactly once; cancellation stays cancellation. A failure prompt
+   * that throws, such as one requested outside an open turn, cancels the calls.
+   */
   async function settleResponse(agent: Agent, message: Message, signal: AbortSignal): Promise<ResponseDecision> {
+    let outcome: ReviewOutcome
     try {
-      return await decideResponse(agent, message, signal)
+      outcome = await decideResponse(agent, message, signal)
     } catch (error) {
       if (signal.aborted) return { kind: 'cancel' }
       /* v8 ignore next -- the services decideResponse calls outside review() throw Error values. */
       const text = error instanceof Error ? error.message : String(error)
-      return onFailure(agent, message, toolCallsOf(message), { code: 'UNKNOWN', message: `the review failed unexpectedly (${text})` }, signal)
-        .catch((): ResponseDecision => ({ kind: 'cancel' }))
+      outcome = { kind: 'failed', failure: { code: 'UNKNOWN', message: `the review failed unexpectedly (${text})` } }
+    }
+    if (outcome.kind !== 'failed') return outcome
+    try {
+      return await onFailure(agent, message, toolCallsOf(message), outcome.failure, signal)
+    } catch (error) {
+      logger.warn(`auto-review: could not ask about the failed review of message ${message.id}: ${String(error)}`)
+      return { kind: 'cancel' }
     }
   }
 

@@ -777,7 +777,8 @@ describe('Auto mode gate', () => {
     const idle = await executeToolFixture(h.ctx, { callId: ToolCallId('i1'), name: 'probe', arguments: {}, agent, signal: new AbortController().signal })
     expect(idle.isError).toBe(true)
     expect(h.runs.size).toBe(0)
-    expect(reviewRecords(events(agent)).map(record => record.kind === 'failed' ? record.failure.code : record.kind)).toEqual(['SERVER', 'UNKNOWN'])
+    // The prompt that can't open is not retried as a second failure.
+    expect(reviewRecords(events(agent)).map(record => record.kind === 'failed' ? record.failure.code : record.kind)).toEqual(['SERVER'])
   })
 
   it('denies an Auto call that is not in the conversation', async () => {
