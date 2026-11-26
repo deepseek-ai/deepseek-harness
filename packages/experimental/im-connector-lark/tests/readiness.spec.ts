@@ -18,7 +18,6 @@ const VERSION = {
     { scope: 'im:message.p2p_msg:readonly' },
     { scope: 'im:message.group_at_msg:readonly', token_types: null },
     { scope: 'im:resource', token_types: ['tenant', 'user'] },
-    { scope: 'cardkit:card:write', token_types: ['tenant'] },
     {},
   ],
   event_infos: [{ event_type: 'im.message.receive_v1' }, {}],
@@ -69,14 +68,15 @@ describe('checkApp', () => {
     })
   })
 
-  it('requires neither the CardKit scope nor the card callback when both are off', async () => {
+  it('requires no CardKit scope for card streaming, and no card callback when callbacks are off', async () => {
     const reads: Record<string, unknown> = {
-      [`${BASE}/app_versions?lang=zh_cn&page_size=2`]: versions({ ...VERSION, scopes: VERSION.scopes.slice(0, 4) }),
+      [`${BASE}/app_versions?lang=zh_cn&page_size=2`]: versions(VERSION),
       [`${BASE}?lang=zh_cn`]: { code: 0, data: { app: { callback_info: {} } } },
     }
-    expect(await check(reads, { cardStreaming: false, callbacks: false })).toEqual({ kind: 'ready' })
+    expect(requiredItems(LarkBotOptions({ cardStreaming: true })).scopes).not.toContain('cardkit:card:write')
+    expect(await check(reads, { cardStreaming: true, callbacks: false })).toEqual({ kind: 'ready' })
     reads[`${BASE}/app_versions?lang=zh_cn&page_size=2`] = versions({ ...VERSION, scopes: null })
-    expect(await check(reads, { cardStreaming: false, callbacks: false })).toMatchObject({ kind: 'incomplete', issues: [{ code: 'scopes' }] })
+    expect(await check(reads, { callbacks: false })).toMatchObject({ kind: 'incomplete', issues: [{ code: 'scopes' }] })
   })
 
   it('reports an unpublished application with its console page', async () => {

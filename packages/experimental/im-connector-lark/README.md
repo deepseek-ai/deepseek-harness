@@ -39,7 +39,7 @@ A bot of the `lark` platform takes these options; the rest of the adapter config
 | Option | Default | Meaning |
 |---|---|---|
 | `platform` | `feishu` | `feishu` (open.feishu.cn) or `lark` (open.larksuite.com) |
-| `cardStreaming` | `true` | CardKit entity streaming in card mode |
+| `cardStreaming` | `true` | Edit the card message in place while an answer streams; `false` sends the card once the answer is complete |
 | `callbacks` | `true` | Accept `card.action.trigger`, so interactive card buttons work |
 | `allowAtAll` | unset | Whether the tenant allows `@all`; unset, the adapter treats it as unknown |
 
@@ -65,7 +65,7 @@ A bot whose application already exists is created with `ctx.imConnector.create` 
 | `events` | `im.message.receive_v1` is not subscribed | The launcher page |
 | `callbacks` | `card.action.trigger` is not subscribed while `callbacks` is on | The launcher page |
 
-The required scopes are `im:message:send_as_bot`, `im:message.p2p_msg:readonly`, `im:message.group_at_msg:readonly` and `im:resource`, plus `cardkit:card:write` while `cardStreaming` is on.
+The required scopes are `im:message:send_as_bot`, `im:message.p2p_msg:readonly`, `im:message.group_at_msg:readonly` and `im:resource`. Card streaming edits an ordinary interactive message and needs no CardKit scope.
 
 -----
 

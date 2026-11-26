@@ -20,7 +20,7 @@ export const LARK_HOSTS: Readonly<Record<LarkPlatform, { open: string; accounts:
 export interface LarkBotOptions {
   /** `feishu` or `lark`: the product the application lives on. */
   platform: LarkPlatform
-  /** CardKit entity streaming in card mode. */
+  /** Edit the card message in place while an answer streams; `false` sends the card once the answer is complete. */
   cardStreaming: boolean
   /** Accept `card.action.trigger`, so interactive card buttons work. */
   callbacks: boolean
@@ -60,9 +60,6 @@ const OPTIONAL_SCOPES = [
   'im:message.reactions:write_only',
 ]
 
-/** The CardKit scope card streaming writes with. */
-const CARD_SCOPE = 'cardkit:card:write'
-
 /** The event every inbound message arrives as. */
 const RECEIVE_EVENT = 'im.message.receive_v1'
 
@@ -79,7 +76,7 @@ const CARD_CALLBACK = 'card.action.trigger'
  */
 export function requiredItems(options: LarkBotOptions): LarkRequirements {
   return {
-    scopes: [...REQUIRED_SCOPES, ...options.cardStreaming ? [CARD_SCOPE] : []],
+    scopes: REQUIRED_SCOPES,
     events: [RECEIVE_EVENT],
     callbacks: options.callbacks ? [CARD_CALLBACK] : [],
   }

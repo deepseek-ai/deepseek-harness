@@ -39,7 +39,7 @@ kind: "package-reference"
 | 选项 | 默认值 | 含义 |
 |---|---|---|
 | `platform` | `feishu` | `feishu`（open.feishu.cn）或 `lark`（open.larksuite.com） |
-| `cardStreaming` | `true` | 卡片模式下使用 CardKit 实体流式更新 |
+| `cardStreaming` | `true` | 回答流式生成时就地编辑卡片消息；为 `false` 时在回答完成后一次性发送卡片 |
 | `callbacks` | `true` | 接收 `card.action.trigger`，使交互卡片按钮可用 |
 | `allowAtAll` | 未设置 | 租户是否允许 `@所有人`；未设置时适配器视为未知 |
 
@@ -65,7 +65,7 @@ kind: "package-reference"
 | `events` | 未订阅 `im.message.receive_v1` | 启动页面 |
 | `callbacks` | 开启 `callbacks` 时未订阅 `card.action.trigger` | 启动页面 |
 
-必需权限为 `im:message:send_as_bot`、`im:message.p2p_msg:readonly`、`im:message.group_at_msg:readonly` 和 `im:resource`；开启 `cardStreaming` 时还需要 `cardkit:card:write`。
+必需权限为 `im:message:send_as_bot`、`im:message.p2p_msg:readonly`、`im:message.group_at_msg:readonly` 和 `im:resource`。卡片流式更新编辑的是普通交互消息，不需要 CardKit 权限。
 
 -----
 
