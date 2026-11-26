@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
 /** The `cua` row names the action in every state, states a failed or stopped outcome, and opens to the logged call or the screenshot. */
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
-import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CuaActionRow, type CuaActionRowProps, type CuaHostView } from '../src/client/actions/ActionRow.tsx'
 import { en } from '../src/client/actions/locales.ts'
-import type { CuaTargetNames } from '../src/target-names-types.ts'
 import type { MessageImagesContentInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
 
 afterEach(cleanup)
@@ -52,14 +50,11 @@ const useDisclosure: CuaActionRowProps['useDisclosure'] = () => {
   return { expanded, setExpanded, toggle: () => { setExpanded(open => !open) } }
 }
 
-function props(
-  block: CuaActionRowProps['block'], inspect?: () => void, platform: CuaHostView['platform'] = null, names?: CuaTargetNames,
-): CuaActionRowProps {
+function props(block: CuaActionRowProps['block'], inspect?: () => void, platform: CuaHostView['platform'] = null): CuaActionRowProps {
   const phase = 'kind' in block ? { phase: 'result' as const, block } : { phase: block.phase, block }
   const useCuaHost: CuaActionRowProps['useCuaHost'] = select => select({ platform })
-  const useProjection = (key: string, select: (value: unknown) => unknown) => select(key === 'cuaTargets' ? names : undefined)
   return {
-    ...phase, callId: 'c', toolName: 'cua', openFile: vi.fn(), loadImage: vi.fn(), useDisclosure, useCuaHost, useProjection, inspect,
+    ...phase, callId: 'c', toolName: 'cua', openFile: vi.fn(), loadImage: vi.fn(), useDisclosure, useCuaHost, inspect,
     renderFactorySlot: gallery, t: makeTranslate(en),
   } as CuaActionRowProps
 }
@@ -141,44 +136,6 @@ it.each([
 ])('writes %s as %j', (argsRaw, text) => {
   const view = render(<CuaActionRow {...props(settled({}, argsRaw))} />)
   expect(view.getByRole('button').textContent).toBe(text)
-})
-
-const NAMES: CuaTargetNames = {
-  apps: { a: 'Safari', b: 'Notes' },
-  windows: { a: { 7: 'Start page' }, c: { 3: 'Orphan' } },
-}
-
-it.each([
-  [call('getState', { appHandle: 'a', windowId: '7' }), 'Read window contentSafari — Start page'],
-  [call('getState', { appHandle: 'a' }), 'Read app contentSafari'],
-  [call('screenshot', { appHandle: 'a', windowId: '9' }), 'Take screenshotSafari'],
-  [call('screenshot', { appHandle: 'c', windowId: '3' }), 'Take screenshotOrphan'],
-  [call('show', { appHandle: 'b' }), 'Show windowNotes'],
-  [call('launchApp', { appHandle: 'b' }), 'Launch appNotes'],
-  [call('activate', { appHandle: 'constructor' }), 'Activate app'],
-  [call('activate', { appHandle: 'z' }), 'Activate app'],
-  [call('click', { appHandle: 'a', windowId: '7', elementId: '0' }), 'Click'],
-])('names the target of %s from the observed names as %j', (argsRaw, text) => {
-  const view = render(<CuaActionRow {...props(settled({}, argsRaw), undefined, null, NAMES)} />)
-  expect(view.getByRole('button').textContent).toBe(text)
-})
-
-it('shows the target names observed before it first renders and ignores later ones', () => {
-  const observed = createSnapshotStore<CuaTargetNames | undefined>(undefined)
-  const useNames = bindSnapshotSelector(observed)
-  const useProjection = ((_key: string, select: (value: unknown) => unknown, same?: (a: unknown, b: unknown) => boolean) =>
-    useNames(select, same)) as CuaActionRowProps['useProjection']
-  const publish = (names: CuaTargetNames) => { act(() => { observed.set(names) }) }
-  const row = { ...props(settled({}, call('screenshot', { appHandle: 'a', windowId: '7' }))), useProjection }
-  const early = render(<CuaActionRow {...row} />)
-  publish(NAMES)
-  early.rerender(<CuaActionRow {...row} />)
-  expect(early.getByRole('button').textContent).toBe('Take screenshot')
-  early.unmount()
-  const later = render(<CuaActionRow {...row} />)
-  publish({ apps: { a: 'Preview' }, windows: { a: { 7: 'Renamed' } } })
-  later.rerender(<CuaActionRow {...row} />)
-  expect(later.getByRole('button').textContent).toBe('Take screenshotSafari — Start page')
 })
 
 it.each([

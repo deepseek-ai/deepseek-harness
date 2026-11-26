@@ -10,8 +10,7 @@
     "src/css-modules.d.ts",
     "src/access-types.ts",
     "src/application-types.ts",
-    "src/remote-types.ts",
-    "src/target-names-types.ts"
+    "src/remote-types.ts"
   ],
   "references": [
     {

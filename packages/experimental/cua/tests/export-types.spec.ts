@@ -1,5 +1,7 @@
 /** CUA's public types distinguish object consumers from its generated permission transport. */
-import { expectTypeOf, it } from 'vitest'
+import { expect, expectTypeOf, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import * as Cua from '../src/index.ts'
 import type { CuaActionSchema, CuaApi, CuaSurface } from '@deepseek-ai/dsh-cua/api'
 import type { JsonSchemaNode, ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { CuaApplicationState, CuaSystemPermissionState } from '@deepseek-ai/dsh-cua/types'
@@ -31,4 +33,13 @@ it('requires process IDs only on macOS permission diagnostics', () => {
   expectTypeOf<Mac['helper']['pid']>().toEqualTypeOf<number>()
   expectTypeOf<Mac['parent']['pid']>().toEqualTypeOf<number>()
   expectTypeOf<Windows['helper']>().not.toHaveProperty('pid')
+})
+
+it('mounts the Host marker without installing native or browser services', async () => {
+  const ctx = new Context()
+  try {
+    await ctx.plugin(Cua)
+    expect(ctx.get('cuaAccess')).toBeUndefined()
+    expect(ctx.get('computerUse')).toBeUndefined()
+  } finally { await ctx.fiber.dispose() }
 })

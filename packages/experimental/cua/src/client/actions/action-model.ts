@@ -38,8 +38,6 @@ export type CuaActionDetail =
   | { readonly type: 'keys'; readonly modifiers: readonly string[]; readonly key: string }
   /** Lines scrolled; a positive value reveals content above or to the left. */
   | { readonly type: 'scroll'; readonly x: number; readonly y: number }
-  /** The application, or one of its windows, that an app- or window-only operation targets; the row looks up its name. */
-  | { readonly type: 'target'; readonly appHandle: string; readonly windowId: string | undefined }
 
 /** Collapsed-row content derived from the call arguments alone. */
 export interface CuaActionModel {
@@ -54,9 +52,6 @@ export interface CuaActionModel {
 const DETAIL_MAX_LENGTH = 200
 
 const NONE: CuaActionDetail = { type: 'none' }
-
-/** Methods whose only argument of interest is the application or window they target. */
-const TARGET_METHODS: ReadonlySet<string> = new Set(['launchApp', 'activate', 'show', 'getState', 'screenshot'])
 
 /** The literal text a method enters or selects. */
 const QUOTED_FIELDS: Readonly<Record<string, string>> = { typeText: 'text', paste: 'text', selectText: 'text' }
@@ -137,11 +132,6 @@ function actionDetail(method: string, params: Params): CuaActionDetail {
     const x = typeof params.deltaLinesX === 'number' ? params.deltaLinesX : 0
     const y = typeof params.deltaLinesY === 'number' ? params.deltaLinesY : 0
     return x === 0 && y === 0 ? NONE : { type: 'scroll', x, y }
-  }
-  if (TARGET_METHODS.has(method)) {
-    if (typeof params.appHandle !== 'string' || params.appHandle === '') return NONE
-    const windowId = typeof params.windowId === 'string' && params.windowId !== '' ? params.windowId : undefined
-    return { type: 'target', appHandle: params.appHandle, windowId }
   }
   if (method === 'findApps') {
     // An empty query lists every app, which its label already says.

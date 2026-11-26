@@ -16,7 +16,6 @@ const model = (call: unknown) => cuaActionModel(PartialArguments.fromObject(call
 const NONE = { type: 'none' }
 const text = (value: string) => ({ type: 'text', text: value })
 const plain = (value: string) => ({ type: 'plain', text: value })
-const target = (appHandle: string, windowId?: string) => ({ type: 'target', appHandle, windowId })
 
 it('labels every method the tool accepts, by button and direction', () => {
   const kinds = new Set<CuaActionKind>()
@@ -90,10 +89,10 @@ it.each([
   [{ method: 'findApps', params: { query: null } }, 'findAllApps', [], NONE],
   [{ method: 'findApps', params: { query: '' } }, 'findAllApps', [], NONE],
   [{ method: 'findApps', params: {} }, 'findApps', [], NONE],
-  [{ method: 'getState', params: { appHandle: 'a', windowId: '7' } }, 'getState', [], target('a', '7')],
-  [{ method: 'getState', params: { appHandle: 'a' } }, 'getAppState', [], target('a')],
-  [{ method: 'getState', params: { appHandle: 'a', windowId: '7', showDiff: true } }, 'getStateChanges', [], target('a', '7')],
-  [{ method: 'getState', params: { appHandle: 'a', showDiff: true } }, 'getAppStateChanges', [], target('a')],
+  [{ method: 'getState', params: { appHandle: 'a', windowId: '7' } }, 'getState', [], NONE],
+  [{ method: 'getState', params: { appHandle: 'a' } }, 'getAppState', [], NONE],
+  [{ method: 'getState', params: { appHandle: 'a', windowId: '7', showDiff: true } }, 'getStateChanges', [], NONE],
+  [{ method: 'getState', params: { appHandle: 'a', showDiff: true } }, 'getAppStateChanges', [], NONE],
   [{ method: 'getState', params: { windowId: '7', includeMenus: false, details: 'yes' } }, 'getState', [], NONE],
   [{ method: 'setValue', params: { value: 'draft' } }, 'setValue', [], text('draft')],
   [{ method: 'setValue', params: { value: 42 } }, 'setValue', [], plain('42')],
@@ -109,11 +108,7 @@ it.each([
   [{ method: 'scroll', params: { deltaLinesX: 2 } }, 'scroll', [], { type: 'scroll', x: 2, y: 0 }],
   [{ method: 'scroll', params: { deltaLinesX: 0, deltaLinesY: 0 } }, 'scroll', [], NONE],
   [{ method: 'scroll', params: { deltaLinesY: 'far' } }, 'scroll', [], NONE],
-  [{ method: 'screenshot', params: { appHandle: 'app', windowId: '7' } }, 'screenshot', [], target('app', '7')],
-  [{ method: 'show', params: { appHandle: 'app', windowId: 7 } }, 'show', [], target('app')],
-  [{ method: 'launchApp', params: { appHandle: 'app' } }, 'launchApp', [], target('app')],
-  [{ method: 'activate', params: { appHandle: '' } }, 'activate', [], NONE],
-  [{ method: 'listWindows', params: { appHandle: 'app' } }, 'listWindows', [], NONE],
+  [{ method: 'screenshot', params: { appHandle: 'app', windowId: '7' } }, 'screenshot', [], NONE],
   [{ method: 'screenshot' }, 'screenshot', [], NONE],
   [{ method: 'screenshot', params: ['unexpected'] }, 'screenshot', [], NONE],
 ] as const)('derives %j as %s', (call, kind, modifiers, detail) => {

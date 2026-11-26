@@ -25,7 +25,6 @@ import { CuaConfigFields, type CuaScreenshotTargetConfig, type CuaStandaloneRunC
 import { fixedScreenshotTarget, installCuaTools } from './tool-registration.ts'
 import { CuaCoordinates } from './coordinates.ts'
 import { observeNativeWindows } from './native-observation.ts'
-import { cuaTargetNamesProjection } from './target-names.ts'
 import { ToolArgsError, ToolContextUnavailableError, type ToolDefinition, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import type {} from '@deepseek-ai/dsh-computer-use'
@@ -475,15 +474,5 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   }, 'dsh-cua.runtime')
 }
 
-/** The target-name projection is this entry's only Host contribution. */
-export const inject = ['sessionProjections']
-
-/**
- * Register the `cuaTargets` projection that the Client action rows read, and mark the optional Client
- * contribution. Platform providers install native execution separately.
- * @param ctx - Host context carrying the projection registry; the registration is released with this plugin.
- * @returns Completion once the projection is registered; rejection fails activation.
- */
-export async function apply(ctx: Context): Promise<void> {
-  await ctx.sessionProjections.register(cuaTargetNamesProjection)
-}
+/** Host marker for the optional Client contribution; platform providers install native execution separately. */
+export function apply(): void {}

@@ -27,9 +27,9 @@
 - button "Check computer access"
 - button "Select app test.fixture"
 - button "Hold key down W"
-- button "Read window content Fixture"
+- button "Read window content"
 - button "Click"
-- button "Take screenshot Fixture — CUA fixture" [expanded]
+- button "Take screenshot" [expanded]
 - button "Image, click to view original":
   - img "Image"
 - button "Inspect"
@@ -37,10 +37,10 @@
 - button "Reuse the retained application and window 7 tool calls" [expanded]
 - button "Source code"
 - button "Release key W"
-- button "Read window changes Fixture — CUA fixture"
+- button "Read window changes"
 - button "Click"
-- button "Read window changes Fixture — CUA fixture"
-- button "Read window changes Fixture — CUA fixture"
+- button "Read window changes"
+- button "Read window changes"
 - button "Press mouse button"
 - button "Hold key down D"
 - button "Context injection cua-held-inputs CUA inputs remain held"
