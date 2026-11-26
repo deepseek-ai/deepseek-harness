@@ -34,12 +34,21 @@ const root = resolve(import.meta.dirname, '..')
 // Publication rules cover these package trees; dependency rules read all pnpm members.
 const workspaceGlobs = [
   { dir: 'vendor', depth: 1 },
+  { dir: 'vendor/im', depth: 1 },
   { dir: 'packages', depth: 2 },
   { dir: 'native', depth: 1 },
   { dir: 'native/system/packages', depth: 1 },
   { dir: 'apps', depth: 1 },
 ] as const
 const vendoredPackages = new Set([
+  '@deepseek-ai/cordis-plugin-im-core',
+  '@deepseek-ai/cordis-plugin-im-adapter-lark',
+  '@deepseek-ai/cordis-plugin-im-adapter-qq',
+  '@deepseek-ai/cordis-plugin-im-markdown',
+  '@deepseek-ai/satori-element',
+  '@deepseek-ai/cordis-element',
+  '@deepseek-ai/cordis-plugin-http',
+  '@deepseek-ai/cordis-fetch-file',
   '@deepseek-ai/cordis',
   '@deepseek-ai/cosmokit',
   '@deepseek-ai/schemastery',
@@ -70,7 +79,7 @@ const desktopPublisherDirectory = 'apps/desktop-publisher'
  * market generator is a private repository tool, not a published application.
  */
 const standardReleaseMemberDirectory = new RegExp(
-  `^(?:packages/(?!experimental/)[^/]+/[^/]+|apps/(?!desktop(?:-host)?$|${pluginMarketGeneratorDirectory.slice('apps/'.length)}$|${desktopPublisherDirectory.slice('apps/'.length)}$)[^/]+|vendor/[^/]+)$`,
+  `^(?:packages/(?!experimental/)[^/]+/[^/]+|apps/(?!desktop(?:-host)?$|${pluginMarketGeneratorDirectory.slice('apps/'.length)}$|${desktopPublisherDirectory.slice('apps/'.length)}$)[^/]+|vendor/(?:im/)?[^/]+)$`,
   'u',
 )
 /** Installable application assembled by electron-builder rather than published to npm. */
@@ -240,6 +249,10 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // The Web Host mounts the default-off settings owner independently of the
   // delegation-tool instances.
   '@deepseek-ai/dsh-tool-subagent': ['lib/model-selection-settings.js'],
+  // A provider row is a separate Loader entry of the adapter package.
+  '@deepseek-ai/dsh-llm-pi-ai': ['lib/provider-row.js'],
+  // A server row is a separate Loader entry of the manager package.
+  '@deepseek-ai/dsh-mcp-manager': ['lib/server-row.js'],
   // The JSONL backend resolves its private verification Worker relative to
   // import.meta.url; it is shipped without a public package subpath.
   '@deepseek-ai/dsh-session-persistence-jsonl': ['lib/worker.cjs'],
@@ -618,6 +631,22 @@ export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): st
     if (manifest.name === '@deepseek-ai/dsh-tool-executor-ptc'
       && !hasExportPair(manifest, './run-code', './lib/types/run-code.d.ts', './lib/run-code.js')) {
       errors.push(`${label}: exports["./run-code"] must expose lib/types/run-code.d.ts and lib/run-code.js`)
+    }
+    if (manifest.name === '@deepseek-ai/dsh-llm-pi-ai') {
+      if (!hasExportPair(manifest, './provider', './lib/types/provider-row.d.ts', './lib/provider-row.js')) {
+        errors.push(`${label}: exports["./provider"] must expose lib/types/provider-row.d.ts and lib/provider-row.js`)
+      }
+      if (manifest.exports?.['./provider/locale/*.json'] !== './locale/provider/*.json') {
+        errors.push(`${label}: exports["./provider/locale/*.json"] must be "./locale/provider/*.json"`)
+      }
+    }
+    if (manifest.name === '@deepseek-ai/dsh-mcp-manager') {
+      if (!hasExportPair(manifest, './server', './lib/types/server-row.d.ts', './lib/server-row.js')) {
+        errors.push(`${label}: exports["./server"] must expose lib/types/server-row.d.ts and lib/server-row.js`)
+      }
+      if (manifest.exports?.['./server/locale/*.json'] !== './locale/server/*.json') {
+        errors.push(`${label}: exports["./server/locale/*.json"] must be "./locale/server/*.json"`)
+      }
     }
     const expectedFiles = expectedDshPackageFiles(manifest, detailDocumentFiles(join(root, dir)))
     if (!sameStringList(manifest.files, expectedFiles)) {

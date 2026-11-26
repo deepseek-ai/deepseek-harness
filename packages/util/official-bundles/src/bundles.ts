@@ -39,6 +39,9 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.0-rc.2/schedule-bundle-retired/guide.md)).
   '@deepseek-ai/dsh-experimental-schedule-bundle',
   '@deepseek-ai/dsh-experimental-agent-team-profile',
+  // The Web composition mounts personalized recommendations itself
+  // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.2-rc.5/personalized-recommendations-bundle-retired/guide.md)).
+  '@deepseek-ai/dsh-personalized-recommendations',
 ])
 
 /** The bundle list a `dsh plugin` init uses for a name with no shipped template. */
@@ -53,7 +56,6 @@ export const DEFAULT_PROFILE_BUNDLES: readonly string[] = ['@deepseek-ai/dsh-bas
  * [admission](../../../../.agents/notes/implemented/architecture/2026-09-21-experimental-capabilities-as-optional-bundles.md)).
  */
 export const OPTIONAL_BUNDLES: readonly string[] = [
-  '@deepseek-ai/dsh-personalized-recommendations',
   '@deepseek-ai/dsh-cua-bundle',
   '@deepseek-ai/dsh-cua-mcp',
   '@deepseek-ai/dsh-timeline',
@@ -63,6 +65,7 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-experimental-badge-skill-bundle',
   '@deepseek-ai/dsh-experimental-session-titles-bundle',
   '@deepseek-ai/dsh-experimental-voice-input-bundle',
+  '@deepseek-ai/dsh-read-aloud-bundle',
   '@deepseek-ai/dsh-experimental-cot-translation-bundle',
   '@deepseek-ai/dsh-experimental-auto-review',
   '@deepseek-ai/dsh-experimental-inspector-profile',
@@ -71,10 +74,26 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-experimental-tool-worktree',
   '@deepseek-ai/dsh-experimental-forge-bundle',
   '@deepseek-ai/dsh-deepseek-chat-import',
+  '@deepseek-ai/dsh-client-ui-connectors',
 ]
 
 /** Public DSH release members available through the ordinary on-demand bundle installer. */
 export const ON_DEMAND_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-subagent-claude-code',
   '@deepseek-ai/dsh-subagent-codex',
+]
+
+/**
+ * The official connector bundles: public DSH release members published at the DSH version and installed separately.
+ * The installation does not ship them, and the plugin manager does not list one until a profile installs it.
+ * `OFFICIAL_CONNECTOR_CATALOG` embeds their metadata in this order.
+ */
+export const CONNECTOR_BUNDLES: readonly string[] = [
+  '@deepseek-ai/dsh-feishu',
+  '@deepseek-ai/dsh-wecom',
+  '@deepseek-ai/dsh-dingtalk',
+  '@deepseek-ai/dsh-tencent-meeting',
+  '@deepseek-ai/dsh-notion',
+  '@deepseek-ai/dsh-tencent-docs',
+  '@deepseek-ai/dsh-linear',
 ]

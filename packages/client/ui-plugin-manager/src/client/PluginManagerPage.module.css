@@ -254,7 +254,6 @@
 }
 
 .status,
-.failure p,
 .empty {
   margin: 0;
   font-size: 13px;
@@ -262,18 +261,79 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+/* A failure the page retries in place, with the geometry of `.approval`. */
 .failure {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: flex-start;
+  gap: 8px;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 18%, transparent);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+}
+
+/* The 16px glyph is centred on the first row, whose 28px height the retry button sets. */
+.failureIcon {
+  flex: none;
+  margin-block: 6px;
   color: var(--dsw-alias-state-error-primary);
 }
 
-.failure ul {
+/* The sentence, a wrapped retry, and the failure rows start at the same inline position. */
+.failureBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* The retry stays at the trailing edge until the sentence would be narrower than 240px, then moves under it. */
+.failureHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 12px;
+}
+
+.failureText {
+  flex: 1 1 240px;
+  min-width: 0;
   margin: 0;
-  padding-left: 16px;
+  padding-block: 4px;
   font-size: 13px;
   line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The button has a fixed height, so its label stays on one line and the button keeps its own width. */
+.failureRetry {
+  flex: none;
+  white-space: nowrap;
+}
+
+.failureList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 4px;
+  list-style: none;
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.failureName {
+  display: block;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.failureMessage {
+  display: block;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .statusWithDot {
@@ -734,8 +794,9 @@
   max-height: min(800px, 100%);
 }
 
-/* The spec screen's content scrolls inside the card when the guide is open on a short viewport; the footer stays put. */
-.installContent {
+/* The spec screen's content, and an update's outcome, scroll inside the card on a short viewport; the footer stays put. */
+.installContent,
+.updateContent {
   min-height: 0;
   overflow-y: auto;
 }
@@ -1860,11 +1921,16 @@ label.registryOption {
   gap: 24px;
 }
 
-/* The list toolbar's sentence about the last update check. */
+/* The list toolbar's sentence about a manual refresh or the last update check; its count keeps a fixed digit width. */
 .updatesNote {
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary);
+}
+
+/* The Refresh button's check count keeps its width while the digits change. */
+.refreshCount {
+  font-variant-numeric: tabular-nums;
 }
 
 .updatesNote[data-tone='info'] {
@@ -2129,6 +2195,7 @@ button.versionSummary:focus-visible {
 /* The update dialog: the versions it moves between, then the Host's steps and the outcome. */
 .updateDialog {
   width: min(460px, 100%);
+  max-height: min(800px, 100%);
 }
 
 .updateBody {

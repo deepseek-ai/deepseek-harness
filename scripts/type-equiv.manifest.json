@@ -1365,6 +1365,11 @@
     },
     {
       "doc": "docs/subsystems/filesystem.md",
+      "symbol": "FsWriteBytesOutcome",
+      "source": "packages/fs/fs/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/filesystem.md",
       "symbol": "FsWriteOutcome",
       "source": "packages/fs/fs/src/types.ts"
     },
@@ -1557,6 +1562,16 @@
       "doc": "docs/subsystems/subagent.md",
       "symbol": "SubagentInterruptAuthority",
       "source": "packages/subagent/subagent/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/subagent.md",
+      "symbol": "SubagentSelectModelRequest",
+      "source": "packages/subagent/subagent/src/control-types.ts"
+    },
+    {
+      "doc": "docs/subsystems/subagent.md",
+      "symbol": "SubagentSelectModelReceipt",
+      "source": "packages/subagent/subagent/src/control-types.ts"
     },
     {
       "doc": "docs/subsystems/subagent.md",
@@ -2471,6 +2486,11 @@
     },
     {
       "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeRegistrationHandle",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeCommit",
       "source": "packages/experimental/forge/src/types.ts"
     },
@@ -2751,6 +2771,16 @@
     },
     {
       "doc": "docs/subsystems/forge.md",
+      "symbol": "ChangeRequestAutoMerge",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "AutoMergeRequest",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeCheckout",
       "source": "packages/experimental/client-ui-forge/src/types.ts"
     },
@@ -2892,6 +2922,21 @@
     {
       "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeLocalDiff",
+      "source": "packages/experimental/client-ui-forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeLocalWriteFile",
+      "source": "packages/experimental/client-ui-forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeLocalWrite",
+      "source": "packages/experimental/client-ui-forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeLocalWriteResult",
       "source": "packages/experimental/client-ui-forge/src/types.ts"
     },
     {
@@ -3097,6 +3142,16 @@
     {
       "doc": "docs/subsystems/forge.md",
       "symbol": "ChangeRequestLabel",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ChangeRequestActivityItem",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ChangeRequestActivity",
       "source": "packages/experimental/forge/src/types.ts"
     },
     {

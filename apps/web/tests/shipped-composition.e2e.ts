@@ -469,10 +469,14 @@ function assertLeanChildRecord(agent: Agent): void {
  * MCP servers, and ralph are not enabled in this preset.
  */
 const EXPECTED_TOOLS = [
+  'apply_patch',
   'ask_user_question',
   'bash',
   'cordis_inspect',
   'create_goal',
+  'document_convert',
+  'document_recalculate',
+  'document_render',
   'edit',
   'exit_plan_mode',
   'get_goal',
@@ -481,9 +485,6 @@ const EXPECTED_TOOLS = [
   'job_output',
   'list_agents',
   'list_subagent_models',
-  'office_convert',
-  'office_recalculate',
-  'office_render',
   'plugin_manager',
   'present',
   'read',

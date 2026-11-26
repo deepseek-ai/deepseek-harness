@@ -5,11 +5,12 @@ import { useId } from 'react'
 import type { MouseEvent, PointerEvent } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ContextMenus, ContextMenuTarget, MenuPoint } from './types.ts'
+import css from './Button.module.css'
 
 /** Menu facts and the per-button toggle, bound by the factory registration. */
 export interface ContextMenuButtonInjected {
   hooks: {
-    /** Instance id of the shared button that opened the current popup; null for gestures and after dismissal. */
+    /** Instance id of the element that opened the current popup; null when opened without one and after dismissal. */
     opener: ObservableSnapshot<string | null>
     registeredKinds: ContextMenus['registeredKinds']
   }
@@ -27,13 +28,13 @@ export interface ContextMenuButtonInjected {
  * @param props - Localized owner data and framework-bound menu facts.
  * @returns An available target's menu trigger.
  */
-export function ContextMenuButton({ target, label, className, size, useOpener, useRegisteredKinds, toggle }: FactoryComponentPropsOf<'contextMenu.button'>) {
-  const id = useId()
+export function ContextMenuButton({ target, label, size, opener, useOpener, useRegisteredKinds, toggle }: FactoryComponentPropsOf<'contextMenu.button'>) {
+  const ownId = useId()
+  const id = opener ?? ownId
   const expanded = useOpener(opener => opener === id)
   const available = useRegisteredKinds(kinds => kinds.includes(target.kind))
   if (!available) return null
   const attributes = {
-    className,
     'data-context-menu-trigger': '',
     'aria-label': label,
     'aria-haspopup': 'menu' as const,
@@ -46,8 +47,10 @@ export function ContextMenuButton({ target, label, className, size, useOpener, u
       toggle(id, target, { x: rect.left, y: rect.bottom })
     },
   }
-  if (size !== 'sm') return <button {...attributes} type="button"><IconEllipsisOutlineRegular /></button>
+  if (size !== 'sm') {
+    return <button {...attributes} className={size === 'row' ? css.row : undefined} type="button"><IconEllipsisOutlineRegular /></button>
+  }
   return <Tooltip label={label} side="bottom" align="end" portal>
-    <Button {...attributes} size="sm" icon={<IconEllipsisOutlineRegular />} />
+    <Button {...attributes} size="sm" className={css.toolbar} icon={<IconEllipsisOutlineRegular />} />
   </Tooltip>
 }

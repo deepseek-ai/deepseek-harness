@@ -24,7 +24,7 @@ permissions:
   pull-requests: write
 
 env:
-  PRIMARY_NODE_VERSION: '24'
+  PRIMARY_NODE_VERSION: '^24.22.3'
   # Cloudflare Pages project receiving the upload. Its preview deployments are
   # the surface the Access application protects; the project's production branch
   # is deliberately a name no deployment uses, so no unprotected URL exists.
@@ -103,8 +103,8 @@ jobs:
           cp apps/web/dist/preview.html apps/web/dist/index.html
 
       # Reviewers read snapshot changes at /snapshot-diff/, which opens on the
-      # SDK blank-Session catalog (system prompt and tool schemas); the source
-      # chooser links to it. The page serves review only, so a failure warns
+      # SDK and Web blank-Session catalogs (system prompt and tool schemas);
+      # the source chooser links to it. The page serves review only, so a failure warns
       # like publication instead of failing the build.
       - name: Render the snapshot diff page
         id: snapshot-diff

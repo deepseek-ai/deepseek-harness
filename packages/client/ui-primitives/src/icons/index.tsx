@@ -336,6 +336,12 @@ export const IconPauseOutlineRegular = productIcon('pause-outline', 'regular')
 /** Medium IconPauseOutline artwork with a 1.3px stroke. */
 export const IconPauseOutlineMedium = productIcon('pause-outline', 'medium')
 
+/** Regular one-pixel IconSpeakerOutline artwork. */
+export const IconSpeakerOutlineRegular = productIcon('speaker-outline', 'regular')
+
+/** Medium IconSpeakerOutline artwork with a 1.3px stroke. */
+export const IconSpeakerOutlineMedium = productIcon('speaker-outline', 'medium')
+
 /** Regular one-pixel IconFullscreenOutline artwork. */
 export const IconFullscreenOutlineRegular = productIcon('fullscreen-outline', 'regular')
 
@@ -612,6 +618,12 @@ export const IconDragHandleOutlineRegular = productIcon('drag-handle-outline', '
 /** Medium IconDragHandleOutline artwork with a 1.3px stroke. */
 export const IconDragHandleOutlineMedium = productIcon('drag-handle-outline', 'medium')
 
+/** Regular IconDragDotsFill artwork: six filled dots, the same in both weights. */
+export const IconDragDotsFillRegular = productIcon('drag-dots-fill', 'regular')
+
+/** Medium IconDragDotsFill artwork: six filled dots, the same in both weights. */
+export const IconDragDotsFillMedium = productIcon('drag-dots-fill', 'medium')
+
 /** Regular one-pixel IconArchiveOffOutline artwork. */
 export const IconArchiveOffOutlineRegular = productIcon('archive-off-outline', 'regular')
 
@@ -656,6 +668,18 @@ export const IconSaveOutlineRegular = productIcon('save-outline', 'regular')
 
 /** Medium floppy-disk save action. */
 export const IconSaveOutlineMedium = productIcon('save-outline', 'medium')
+
+/** Regular one-pixel IconWifiOutline artwork. */
+export const IconWifiOutlineRegular = productIcon('wifi-outline', 'regular')
+
+/** Medium IconWifiOutline artwork with a 1.3px stroke. */
+export const IconWifiOutlineMedium = productIcon('wifi-outline', 'medium')
+
+/** Regular one-pixel IconWifiOffOutline artwork: Wi-Fi arcs crossed by a slash. */
+export const IconWifiOffOutlineRegular = productIcon('wifi-off-outline', 'regular')
+
+/** Medium IconWifiOffOutline artwork with a 1.3px stroke. */
+export const IconWifiOffOutlineMedium = productIcon('wifi-off-outline', 'medium')
 
 /** Regular remote connection phone artwork; both weights preserve its filled contours. */
 export const IconRemoteConnectionOutlineRegular = productIcon('remote-connection-outline', 'regular')
