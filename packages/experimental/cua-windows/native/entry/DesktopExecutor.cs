@@ -90,31 +90,54 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
             if (request.Method == "releaseHeldInputs")
                 return inputs.Release(state.Connection, cancellation);
 
-            if (request.Method == "sendKeyEvent" && !Flag(parameters, "useSystemInput"))
+            if (request.Method == "sendKeyEvent")
+            {
+                var handle = String(parameters, "appHandle");
+                if (!Flag(parameters, "useSystemInput"))
+                {
+                    var recipient = state.App(handle);
+                    var target = Selected(recipient, parameters, context);
+                    await sta.Invoke(() => Input.SendWindowKeyEvent(target, String(parameters, "key"),
+                        String(parameters, "direction") == "down", context), cancellation);
+                    return ActionResult();
+                }
+                var name = Input.HoldKeyName(String(parameters, "key"));
+                if (String(parameters, "direction") == "up")
+                {
+                    inputs.Up(state.Connection, handle, WindowId(parameters), name, true);
+                    return ActionResult();
+                }
+                var systemApp = state.App(handle);
+                var before = Win32.GetForegroundWindow();
+                var systemWindow = Selected(systemApp, parameters, context);
+                return ActionResult(before, Input.KeyDown(state.Connection, systemApp, systemWindow, name, context));
+            }
+            if (request.Method == "pressKey")
             {
                 var recipient = state.App(String(parameters, "appHandle"));
                 var target = Selected(recipient, parameters, context);
-                await sta.Invoke(() => Input.SendWindowKeyEvent(target, String(parameters, "key"),
-                    String(parameters, "direction") == "down", context), cancellation);
+                if (Flag(parameters, "useSystemInput"))
+                {
+                    var before = Win32.GetForegroundWindow();
+                    Input.Press(recipient, target, String(parameters, "key"), Modifiers(parameters), context);
+                    return ActionResult(before);
+                }
+                await sta.Invoke(() => Input.PressWindowKey(target, String(parameters, "key"), Modifiers(parameters), context), cancellation);
                 return ActionResult();
             }
-            if (request.Method is "sendKeyEvent" or "toggleMouse")
+            if (request.Method == "toggleMouse")
             {
                 var handle = String(parameters, "appHandle");
-                var keyboard = request.Method == "sendKeyEvent";
-                var name = keyboard ? Input.HoldKeyName(String(parameters, "key")) : String(parameters, "mouseButton");
+                var name = String(parameters, "mouseButton");
                 if (String(parameters, "direction") == "up")
                 {
-                    inputs.Up(state.Connection, handle, WindowId(parameters), name, keyboard);
+                    inputs.Up(state.Connection, handle, WindowId(parameters), name, false);
                     return ActionResult();
                 }
                 var recipient = state.App(handle);
                 var before = Win32.GetForegroundWindow();
                 var target = Selected(recipient, parameters, context);
-                var dispatched = keyboard
-                    ? Input.KeyDown(state.Connection, recipient, target, name, context)
-                    : Input.ButtonDown(state.Connection, recipient, target, name, context);
-                return ActionResult(before, dispatched);
+                return ActionResult(before, Input.ButtonDown(state.Connection, recipient, target, name, context));
             }
             DesktopSession.RequireInteractive();
             if (request.Method == "listApps") return DesktopWindows.ListApps(context);
@@ -164,12 +187,6 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                 {
                     var target = Selected(app, parameters, context);
                     await Input.Type(app, target, String(parameters, "text"), context);
-                    return ActionResult(foreground);
-                }
-                case "pressKey":
-                {
-                    var target = Selected(app, parameters, context);
-                    Input.Press(app, target, String(parameters, "key"), Modifiers(parameters), context);
                     return ActionResult(foreground);
                 }
                 case "paste":

@@ -1103,6 +1103,9 @@
               "items": {
                 "type": "string"
               }
+            },
+            "useSystemInput": {
+              "type": "boolean"
             }
           },
           "required": [

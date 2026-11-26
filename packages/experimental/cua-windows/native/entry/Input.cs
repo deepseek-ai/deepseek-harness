@@ -122,6 +122,27 @@ internal static class Input
 
     internal static void SendWindowKeyEvent(WindowState window, string name, bool down, RequestContext context)
     {
+        var key = ResolveKey(name, KeyboardLayout(window.Handle), includeModifiers: true);
+        if (key.Modifiers.Length != 0)
+            throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
+        SendWindowKeyEvents(window, [(key.Key, key.Extended, down)], context);
+    }
+
+    internal static void PressWindowKey(WindowState window, string name, string[] modifiers, RequestContext context)
+    {
+        var held = KeyChord.ModifiersForPress(name, modifiers);
+        var key = ResolveKey(name, KeyboardLayout(window.Handle));
+        var keys = held.Concat(key.Modifiers).Select(Modifier).Distinct()
+            .Select(modifier => (Key: modifier, Extended: modifier == VkLeftWin))
+            .Append((key.Key, key.Extended)).ToArray();
+        var events = keys.Select(item => (item.Key, item.Extended, Down: true))
+            .Concat(keys.Reverse().Select(item => (item.Key, item.Extended, Down: false)));
+        SendWindowKeyEvents(window, events, context);
+    }
+
+    private static void SendWindowKeyEvents(WindowState window, IEnumerable<(ushort Key, bool Extended, bool Down)> events,
+        RequestContext context)
+    {
         var targetThread = Win32.GetWindowThreadProcessId(window.Handle, out _);
         if (targetThread == 0)
             throw new NativeFailure("WINDOW_CHANGED", "The selected window is no longer available; read fresh application state");
@@ -139,31 +160,32 @@ internal static class Input
                 ? info.Focus : window.Handle;
 
             var layout = Win32.GetKeyboardLayout(targetThread);
-            var key = ResolveKey(name, layout, includeModifiers: true);
-            if (key.Modifiers.Length != 0)
-                throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
             var state = new byte[256];
             if (!Win32.GetKeyboardState(state))
                 throw new NativeFailure("INPUT_UNAVAILABLE", $"Windows could not read the attached keyboard state (Win32 error {Marshal.GetLastWin32Error()})");
             foreach (var pressed in window.PressedKeys) UpdateKeyboardState(state, pressed, down: true);
-            UpdateKeyboardState(state, key.Key, down);
-            Win32.SetKeyboardState(state);
-            var scan = Win32.MapVirtualKeyEx(key.Key, 4, layout);
-            var parameter = 1u | ((scan & 0xFF) << 16);
-            if (key.Extended || (scan & 0xFF00) == 0xE000) parameter |= 1u << 24;
-            if (!down) parameter |= (1u << 30) | (1u << 31);
-            var message = down ? 0x0100u : 0x0101u;
-            Win32.PostMessage(recipient, message, key.Key, unchecked((nint)(int)parameter));
+            foreach (var key in events)
+            {
+                context.Check();
+                UpdateKeyboardState(state, key.Key, key.Down);
+                Win32.SetKeyboardState(state);
+                var scan = Win32.MapVirtualKeyEx(key.Key, 4, layout);
+                var parameter = 1u | ((scan & 0xFF) << 16);
+                if (key.Extended || (scan & 0xFF00) == 0xE000) parameter |= 1u << 24;
+                if (!key.Down) parameter |= (1u << 30) | (1u << 31);
+                var message = key.Down ? 0x0100u : 0x0101u;
+                Win32.PostMessage(recipient, message, key.Key, unchecked((nint)(int)parameter));
 
-            // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
-            // SendMessage invokes target WndProc directly and behaves differently. The best thing we can do is to wait for some time for target window to process the message.
+                // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
+                // SendMessage invokes target WndProc directly and behaves differently. The best thing we can do is to wait for some time for target window to process the message.
 
-            // TODO: refactor
-            // If we use a persistant thread attached to the input queue, we can return immediately because the keyboard state is held.
-            Thread.Sleep(50);
+                // TODO: refactor
+                // If we use a persistant thread attached to the input queue, we can return immediately because the keyboard state is held.
+                Thread.Sleep(50);
 
-            if (down) window.PressedKeys.Add(key.Key);
-            else window.PressedKeys.Remove(key.Key);
+                if (key.Down) window.PressedKeys.Add(key.Key);
+                else window.PressedKeys.Remove(key.Key);
+            }
         }
         finally
         {
