@@ -121,7 +121,9 @@ export class ImService extends Service implements ImApi {
       validate: (source) => { dispatchers.build(source) },
       changed: (source, present) => {
         dispatchers.update(source, present)
-        this.intake.pump()
+        // A provider that replaces a rule withdraws and provides it in one turn; pumping after that turn keeps the
+        // pending messages of the rule from being judged while it is briefly absent.
+        queueMicrotask(() => { this.intake.pump() })
       },
     })
     this.intake = new ImIntake(ctx, config, this.store, {

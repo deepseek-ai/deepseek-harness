@@ -10,7 +10,9 @@
  * - **One session per dispatcher.** Every message a dispatcher takes goes to its one hosted session, owner
  *   {@link DISPATCHER_OWNER}, composed from its config. Its bindings accumulate: each chat it hears is added (writable
  *   when the admitting source is), the first chat being its home; a known chat refreshes only its write grant. The
- *   bindings live in the session record, so no other storage holds them.
+ *   bindings live in the session record, so no other storage holds them. A session recorded with another composition
+ *   (agent preset, model route, working directory, tool restriction) is reset with reason
+ *   {@link COMPOSITION_RESET_REASON} before the next message, so that message starts a session on the new one.
  * - **Delivery.** `event.deliver` keeps the host defaults (id = message key, content = the message, trigger = the
  *   message) with `mode: config.delivery`, `media: true`, and a `<im-chat …/>` header naming the chat, so the model
  *   knows which chat each message came from.
@@ -18,9 +20,10 @@
  *   dispatcher whose session the agent runs, and empty for every other agent.
  */
 import { isAbsolute } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {
-  ImBinding, ImChat, ImMessageEvent, ImOutcome, ImSessionRecord, ImSessions, ImSourceConfig, ImSourceDispatch,
+  ImBinding, ImChat, ImComposition, ImMessageEvent, ImOutcome, ImSessionRecord, ImSessions, ImSourceConfig, ImSourceDispatch,
 } from './api.ts'
 import { ImError } from './error.ts'
 import { escapeAttribute } from './format.ts'
@@ -50,7 +53,10 @@ export function sourceDispatcherKey(source: string): string {
 }
 
 /** The session host calls a dispatcher makes. */
-export type ImDispatcherSessions = Pick<ImSessions, 'ensure' | 'get' | 'of' | 'deliveredTo'>
+export type ImDispatcherSessions = Pick<ImSessions, 'ensure' | 'get' | 'of' | 'deliveredTo' | 'reset'>
+
+/** Reset reason of a dispatcher session whose agent preset, model route, working directory or restriction changed. */
+export const COMPOSITION_RESET_REASON = 'dispatcher:composition'
 
 /** One dispatcher: decides, binds and delivers into its one session; owns no storage of its own. */
 export class ImDispatcher {
@@ -86,18 +92,26 @@ export class ImDispatcher {
     return { kind: 'handled', by: DISPATCHER_OWNER, sessions: [record.sessionId] }
   }
 
-  /** Create or refresh the dispatcher session with the event's chat among its bindings. */
+  /**
+   * Create or refresh the dispatcher session with the event's chat among its bindings. A session whose recorded
+   * composition differs from this dispatcher's is reset first, so the next message runs on the new composition.
+   */
   private ensure(event: ImMessageEvent): Promise<ImSessionRecord> {
-    const next = this.binding.then(() => {
-      const known = this.sessions.get(this.key)
-      return this.sessions.ensure({
+    const composition: ImComposition = {
+      agentPreset: this.config.agentPreset, cwd: this.config.cwd,
+      provider: this.config.provider, model: this.config.model,
+      ...this.config.restrict === undefined ? {} : { restrict: this.config.restrict },
+    }
+    const next = this.binding.then(async () => {
+      let known = this.sessions.get(this.key)
+      if (known !== undefined && !isDeepStrictEqual(known.composition, composition)) {
+        await this.sessions.reset(this.key, COMPOSITION_RESET_REASON, { expectedGeneration: known.generation })
+        known = this.sessions.get(this.key)
+      }
+      return await this.sessions.ensure({
         key: this.key,
         owner: DISPATCHER_OWNER,
-        composition: {
-          agentPreset: this.config.agentPreset, cwd: this.config.cwd,
-          provider: this.config.provider, model: this.config.model,
-          ...this.config.restrict === undefined ? {} : { restrict: this.config.restrict },
-        },
+        composition,
         bindings: bindingsWith(known?.bindings ?? [], event),
         output: this.config.output,
       })

@@ -9,7 +9,8 @@
  *   dispatcher is validated by the `validate` callback before the rule becomes visible.
  * - **Start-up wait.** {@link ImSourceRegistry.waiting} is true from construction until `sourceWaitMs` after
  *   {@link ImSourceRegistry.start}; the intake keeps a message of an unknown source pending while it is true.
- * - **Change.** `changed` runs after every provide and withdrawal, so pending messages of the rule are dispatched.
+ * - **Change.** `changed` runs after every provide and withdrawal, so pending messages of the rule are dispatched; the
+ *   host judges them after the current turn, so withdrawing and providing a rule of the same id in one turn replaces it.
  */
 import type { ImConfig, ImSourceConfig, ImSourceInput, ImSources } from './api.ts'
 import { SourceConfig } from './config.ts'
@@ -70,6 +71,17 @@ export class ImSourceRegistry implements ImSources {
       this.provided.delete(source.id)
       this.host.changed(source, false)
     }
+  }
+
+  /**
+   * Validate one rule as {@link ImSourceRegistry.provide} would, without adding it; duplicate ids are not checked.
+   * @param input - the rule.
+   * @throws ImError `configuration` for an empty id or bot, or a dispatcher with a relative `cwd`.
+   */
+  check(input: ImSourceInput): void {
+    const source: ImSourceConfig = SourceConfig(input)
+    checkIdentity(source, false)
+    this.host.validate(source)
   }
 
   get(id: string): ImSourceConfig | undefined {

@@ -39,7 +39,9 @@ interface Harness {
 }
 
 /** A FakeAdapter bot plus a real store over an in-memory storage domain, wired like `ImService[Service.init]`. */
-async function boot(options: { config?: Partial<ImConfig>; source?: ImSourceInput; pool?: MemoryMediaPool; bot?: string } = {}): Promise<Harness> {
+async function boot(
+  options: { config?: Partial<ImConfig>; source?: ImSourceInput; pool?: MemoryMediaPool; bot?: string } = {},
+): Promise<Harness> {
   const pool = options.pool ?? new MemoryMediaPool()
   const botId = options.bot ?? 'fake:bot'
   const { ctx, bot } = await mountFakeAdapter({ modes: { text: createTextMode() }, selfId: 'bot-user', id: botId })
@@ -510,6 +512,7 @@ describe('ImIntake admission', () => {
     const dispatcher = new ImDispatcher(sourceDispatcherKey(source.id), source.dispatch!, {
       get: () => undefined,
       of: () => undefined,
+      reset: () => Promise.resolve(undefined),
       deliveredTo: () => undefined,
       ensure: async (spec) => {
         hosted = sessionIdOf(spec.key, 0)

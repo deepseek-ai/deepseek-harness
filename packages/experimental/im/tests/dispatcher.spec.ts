@@ -12,7 +12,7 @@ import {
   ImChatKey, ImMessageKey, ImSourceId, type ImMessageEvent, type ImOutcome, type ImSourceDispatchInput, type ImSourceInput,
 } from '../src/api.ts'
 import { Config, DEFAULT_DISPATCHER_PROMPT, SourceConfig } from '../src/config.ts'
-import { chatHeader, DISPATCHER_OWNER, ImDispatcher, sourceDispatcherKey } from '../src/dispatcher.ts'
+import { chatHeader, COMPOSITION_RESET_REASON, DISPATCHER_OWNER, ImDispatcher, sourceDispatcherKey } from '../src/dispatcher.ts'
 import { ImError } from '../src/error.ts'
 import { ImService } from '../src/index.ts'
 import { boot, cleanRoots, COMPOSITION, insertions, type SessionsHarness } from './support/sessions-harness.ts'
@@ -36,13 +36,13 @@ interface Harness {
 const booted: Harness[] = []
 
 /** Boot the real IM service over the sessions harness and provide the given sources. */
-async function mount(sources: readonly ImSourceInput[] = SOURCES): Promise<Harness> {
+async function mount(sources: readonly ImSourceInput[] = SOURCES, sourceWaitMs?: number): Promise<Harness> {
   const base = await boot({ withoutStart: true, config: { retryIntervalMs: 60_000 } })
   const ctx = base.ctx
   await ctx.plugin(Satori)
   await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000 }))
+  await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000, ...sourceWaitMs === undefined ? {} : { sourceWaitMs } }))
   for (const source of sources) ctx.im.sources.provide(source)
   const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
   const harness: Harness = { base, service: ctx.im, bot }
@@ -93,7 +93,7 @@ describe('source dispatcher configuration', () => {
   it('refuses a dispatcher without a composition field or with a relative cwd', () => {
     expect(() => SourceConfig({ ...SOURCES[0]!, dispatch: { agentPreset: 'im' } })).toThrow()
     const source = SourceConfig({ ...SOURCES[0]!, dispatch: { ...DISPATCHER, cwd: 'relative/dir' } })
-    const sessions = { ensure: vi.fn(), get: vi.fn(), of: vi.fn(), deliveredTo: vi.fn() }
+    const sessions = { ensure: vi.fn(), get: vi.fn(), of: vi.fn(), deliveredTo: vi.fn(), reset: vi.fn() }
     expect(() => new ImDispatcher(sourceDispatcherKey(source.id), source.dispatch!, sessions)).toThrow(ImError)
   })
 })
@@ -244,6 +244,58 @@ describe('source dispatchers', () => {
     expect(service.sources.list()).toEqual([])
     await deliver(bot, inbound('m2'))
     expect(stored).toEqual([ImMessageKey('fake:bot', 'm1')])
+  })
+
+  it('starts a new dispatcher session for the next message once the composition changed', async () => {
+    const { base, service, bot } = await mount([])
+    const resets: string[] = []
+    base.ctx.on('im/session/reset', (_record, reason) => { resets.push(reason) })
+    let withdraw = service.sources.provide({ id: 'connector', bot: 'fake:bot', writable: true, dispatch: teamDispatch })
+    await deliver(bot, inbound('m1'))
+    await outcomeOf(service, 'm1')
+    const key = sourceDispatcherKey('connector')
+    const first = service.sessions.get(key)!
+
+    // The same composition provided again keeps the session.
+    withdraw()
+    withdraw = service.sources.provide({ id: 'connector', bot: 'fake:bot', writable: true, dispatch: teamDispatch })
+    await deliver(bot, inbound('m2'))
+    expect(await outcomeOf(service, 'm2')).toMatchObject({ sessions: [first.sessionId] })
+    expect(resets).toEqual([])
+
+    withdraw()
+    withdraw = service.sources.provide({ id: 'connector', bot: 'fake:bot', writable: true, dispatch: { ...teamDispatch, model: 'other-model' } })
+    await deliver(bot, inbound('m3'))
+    const outcome = await outcomeOf(service, 'm3')
+    const second = service.sessions.get(key)!
+    expect(resets).toEqual([COMPOSITION_RESET_REASON])
+    expect(second.generation).toBe(first.generation + 1)
+    expect(second.composition.model).toBe('other-model')
+    expect(outcome).toMatchObject({ kind: 'handled', sessions: [second.sessionId] })
+    withdraw()
+  })
+
+  it('keeps a pending message when its rule is withdrawn and provided again in one turn', async () => {
+    // Without the start-up wait, a message whose rule is absent is ignored at once.
+    const { base, service, bot } = await mount([], 0)
+    let failing = true
+    base.ctx.on('im/message', (_event, next) => {
+      if (failing) throw new Error('dispatch failed')
+      return next()
+    })
+    let withdraw = service.sources.provide({ id: 'connector', bot: 'fake:bot', writable: true, dispatch: teamDispatch })
+    await deliver(bot, inbound('m1'))
+    const key = ImMessageKey('fake:bot', 'm1')
+    // The failed dispatch leaves the message waiting for its retry.
+    await vi.waitFor(() => { expect(service.store.state(key)?.dispatch).toBe('pending') })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(service.store.state(key)?.dispatch).toBe('pending')
+
+    failing = false
+    withdraw()
+    withdraw = service.sources.provide({ id: 'connector', bot: 'fake:bot', writable: true, dispatch: teamDispatch })
+    expect(await outcomeOf(service, 'm1')).toMatchObject({ kind: 'handled', by: DISPATCHER_OWNER })
+    withdraw()
   })
 
   it('refuses a provided source with a duplicate id, an empty bot or a relative dispatcher cwd', async () => {

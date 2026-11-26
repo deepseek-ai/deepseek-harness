@@ -372,6 +372,13 @@ export interface ImSources {
    */
   provide(source: ImSourceInput): () => void
   /**
+   * Validate one rule as {@link ImSources.provide} would, without adding it, so a caller can refuse a rule before it
+   * stores anything; whether another rule already carries its id is not checked.
+   * @param source - the rule.
+   * @throws ImError `configuration` for an empty id or bot, or a dispatcher with a relative `cwd`.
+   */
+  check(source: ImSourceInput): void
+  /**
    * The rule with one id.
    * @param id - the source id.
    * @returns the rule, or undefined when none carries that id.
