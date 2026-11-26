@@ -10,9 +10,9 @@ Status: implemented
 
 ## Decision
 
-[IM 服务](../../../../packages/experimental/im/README.zh.md) 负责平台接收、持久化存储、会话托管（`ctx.im.sessions`）、消息发送（`ctx.im.send`/`stream`）与 `im_*` 工具，而消息进入哪个会话则由 `im/message` 事件链上的监听器（以及 `@deepseek-ai/dsh-experimental-im` 上可选的 `defaultDispatch` 兜底）决定。
+[IM 服务](../../../../packages/experimental/im/README.zh.md) 负责平台接收、持久化存储、会话托管（`ctx.im.sessions`）、消息发送（`ctx.im.send`/`stream`）与 `im_*` 工具，而消息进入哪个会话则由 `im/message` 事件链上的监听器（以及接纳规则的 `dispatch` 所配置的可选内置分派器）决定。
 
-宿主自带的兜底处理器位于 [`dispatcher.ts`](../../../../packages/experimental/im/src/dispatcher.ts)：配置了 `defaultDispatch` 后，没有被任何监听器认领且提及了机器人的消息会进入全局共享的 `im:dispatcher` 会话；该会话自动将见过的每个聊天加入绑定列表，并在每条消息前附上 `<im-chat key="…" source="…" type="…" />` 头部。所有读取与发送工具均支持可选的 `chat` 参数，以便绑定了多个聊天的会话指定目标聊天。
+宿主自带的兜底处理器位于 [`dispatcher.ts`](../../../../packages/experimental/im/src/dispatcher.ts)：对配置了 `dispatch` 的接纳规则，该规则下没有被任何监听器认领且提及了机器人的消息会进入该规则的专属会话（`im:dispatcher:<source id>`）；该会话自动将见过的每个聊天加入绑定列表，并在每条消息前附上 `<im-chat key="…" source="…" type="…" />` 头部。所有读取与发送工具均支持可选的 `chat` 参数，以便绑定了多个聊天的会话指定目标聊天。
 
 ## Alternatives considered
 
