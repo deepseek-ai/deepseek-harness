@@ -59,7 +59,6 @@ function readPackage(dir: string, fallbackName: string): PluginPackage | undefin
 /** Package lookup shared by metadata consumers in one profile process. */
 export class PluginPackages extends Service {
   private packages = new Map<string, PluginPackage | undefined>()
-  private metas = new Map<string, PluginLocalizedMeta | undefined>()
   private readonly interception: RuntimeInterception | undefined
   private disposeWorkerResolution: (() => void) | undefined
   private current: RuntimeResolution | undefined
@@ -94,7 +93,6 @@ export class PluginPackages extends Service {
     this.interception.replace(successor)
     this.current = successor
     this.packages = new Map()
-    this.metas = new Map()
     this.disposeWorkerResolution?.()
     this.disposeWorkerResolution = registerWorkerResolution(successor)
   }
@@ -131,19 +129,13 @@ export class PluginPackages extends Service {
   }
 
   /**
-   * Read display metadata without loading or activating the target plugin. Like {@link packageOf}, a result without a
-   * diagnostic is kept and shared until {@link replace} publishes another generation; edited package files are not
-   * reread before then. A diagnostic is read again on every call, so a repaired file takes effect at once.
+   * Read display metadata without loading or activating the target plugin.
    * @param specifier - configured package module, including package subpaths.
    * @param parentURL - owning Loader tree's resolution base.
    * @returns local display metadata or its diagnostic; undefined for non-package requests or absent metadata.
    */
   metaOf(specifier: string, parentURL: string): PluginLocalizedMeta | undefined {
-    const key = JSON.stringify({ specifier, parentURL })
-    if (this.metas.has(key)) return this.metas.get(key)
-    const meta = readPluginMeta(specifier, parentURL)
-    if (meta?.error === undefined) this.metas.set(key, meta)
-    return meta
+    return readPluginMeta(specifier, parentURL)
   }
 }
 

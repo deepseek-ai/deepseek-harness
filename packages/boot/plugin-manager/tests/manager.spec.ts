@@ -481,8 +481,9 @@ it('projects each bundle\'s default GUI listing without changing its selection, 
     rows: [{ rowId: 'managed', entryId: 'include:managed' }] })
   expect(invalid?.error).toBeUndefined()
   expect(invalid?.listedByDefault).toBeUndefined()
-  // An unreadable icon keeps its own diagnostic beside the listing one.
+  // An unreadable icon keeps its own diagnostic beside the listing one; metadata is reread after a change.
   writeFileSync(path, JSON.stringify({ ...manifest, icon: 'missing.svg' }))
+  await manager.setBundleEnabled('extra', true)
   expect((await manager.listBundles()).find(row => row.name === 'extra')?.meta?.error)
     .toMatch(/^Plugin metadata for extra: .+; dsh\.bundle\.listedByDefault must be a boolean$/)
 })
@@ -579,6 +580,35 @@ it.each(['native', 'runtime'] as const)('reads a disabled bundle and its indepen
     expect(readChildren()).toEqual([undefined, undefined])
     expectUnlinked()
   }
+})
+
+it('keeps listed display metadata until a change or a new runtime resolution, and rereads diagnostics', async () => {
+  const { ctx, manager, dir, profile } = await fixture('startup')
+  const root = join(dir, 'node_modules', 'extra')
+  mkdirSync(join(root, 'locale'))
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Record<string, unknown>
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, exports: { './locale/*.json': './locale/*.json' } }))
+  const write = (text: string) => { writeFileSync(join(root, 'locale', 'en.json'), text) }
+  const listed = async () => (await manager.listBundles()).find(row => row.name === 'extra')?.meta
+  const resolution: RuntimeResolution = {
+    profilesDir: join(profile.home, 'profiles'), profileDir: dir,
+    localPackageNames: Object.keys(readProfileManifest('test', dir).dependencies ?? {}), linkedRoots: [], entries: [],
+  }
+  await ctx.plugin(PluginPackages, { resolution })
+  write('{"meta":{"title":"First"}}')
+  expect(await listed()).toEqual({ title: { en: 'First' } })
+  write('{"meta":{"title":"Second"}}')
+  expect(await listed()).toEqual({ title: { en: 'First' } })
+  ctx.pluginPackages.replace({ ...resolution })
+  expect(await listed()).toEqual({ title: { en: 'Second' } })
+  write('{"meta":{"title":"Third"}}')
+  await manager.setBundleEnabled('extra', true)
+  expect(await listed()).toEqual({ title: { en: 'Third' } })
+  write('{')
+  await manager.setBundleEnabled('extra', true)
+  expect((await listed())?.error).toContain('Plugin metadata for extra')
+  write('{"meta":{"title":"Repaired"}}')
+  expect(await listed()).toEqual({ title: { en: 'Repaired' } })
 })
 
 it.each([
