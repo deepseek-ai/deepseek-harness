@@ -29,7 +29,7 @@
 
 ## 影响
 
-一次 `chat` 请求带有一句系统提示词、两个工具 schema、用户消息、首次使用和压缩之后的必需工作目录快照，以及每轮一行 reminder。可选 bundle 或 MCP 服务器登记在 Host 上的工具会像进入每个 preset 一样进入 `chat`。模型看到的 `web_search` 与 `web_fetch` 的名称、参数和结果外框与聊天应用不同，历史在压缩之前保留工具往来。启动时没有 locale 环境的 Host 用英语书写 reminder。产品埋点没有这个 preset 的类别，把它记为 `other`。`latest-reminder` 是新的 user 消息来源；[确认记录](../../../../docs/persistence-changes/2026-11-25-latest-reminder-source.zh.md)把它记为同版本的来源标记变更。
+一次 `chat` 请求带有一句系统提示词、两个工具 schema、用户消息、首次使用和压缩之后的必需工作目录快照，以及每轮一行 reminder。可选 bundle 或 MCP 服务器登记在 Host 上的工具会像进入每个 preset 一样进入 `chat`。模型看到的 `web_search` 与 `web_fetch` 的名称、参数和结果外框与聊天应用不同，历史在压缩之前保留工具往来。启动时没有 locale 环境的 Host 用英语书写 reminder。产品埋点以单独的 `chat` 类别上报这个 preset。`latest-reminder` 是新的 user 消息来源；[确认记录](../../../../docs/persistence-changes/2026-11-25-latest-reminder-source.zh.md)把它记为同版本的来源标记变更。
 
 ## 测试
 

@@ -29,7 +29,7 @@ The shipped Web presets all prepare the model for work in a workspace: even `min
 
 ## Consequences
 
-A `chat` request carries one system sentence, two tool schemas, the person's message, the required working-directory snapshot on first use and after compaction, and one reminder line per turn. Tools that optional bundles or MCP servers register on the Host reach `chat` as they reach every preset. The model sees `web_search` and `web_fetch` names, parameters, and result framing that differ from the chat application's, and history keeps tool traffic until compaction. A Host started without a locale environment writes the reminder in English. Product analytics has no category for the preset and reports it as `other`. `latest-reminder` is a new user-message source; the [acknowledgement](../../../../docs/persistence-changes/2026-11-25-latest-reminder-source.md) records it as a same-version attribution change.
+A `chat` request carries one system sentence, two tool schemas, the person's message, the required working-directory snapshot on first use and after compaction, and one reminder line per turn. Tools that optional bundles or MCP servers register on the Host reach `chat` as they reach every preset. The model sees `web_search` and `web_fetch` names, parameters, and result framing that differ from the chat application's, and history keeps tool traffic until compaction. A Host started without a locale environment writes the reminder in English. Product analytics reports the preset under its own `chat` category. `latest-reminder` is a new user-message source; the [acknowledgement](../../../../docs/persistence-changes/2026-11-25-latest-reminder-source.md) records it as a same-version attribution change.
 
 ## Testing
 

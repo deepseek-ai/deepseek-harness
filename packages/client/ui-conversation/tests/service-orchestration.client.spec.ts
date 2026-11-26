@@ -1145,6 +1145,7 @@ it('marks only a message sent from a blank Session as a new Session', async () =
 
 it.each([
   { preset: 'cordis', category: 'creator' },
+  { preset: 'chat', category: 'chat' },
   { preset: 'ptc', category: 'ptc' },
   { preset: 'minimal', category: 'minimal' },
   { preset: 'standard', category: 'standard' },
