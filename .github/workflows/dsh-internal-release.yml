@@ -18,7 +18,6 @@ jobs:
     timeout-minutes: 10
     outputs:
       build-id: ${{ steps.submit.outputs.build-id }}
-      api-url: ${{ env.DSH_INTERNAL_API_URL }}
     steps:
       - name: Submit four-platform runtime build
         id: submit
@@ -70,6 +69,7 @@ jobs:
       reuse: false
 
   cua-helper-windows:
+    needs: runtime
     uses: ./.github/workflows/cua-helper-package-windows.yml
 
   delivery:
@@ -80,7 +80,6 @@ jobs:
       - name: Wait for runtime and publish helper delivery
         env:
           DSH_PACKAGE_API_TOKEN: ${{ secrets.DSH_PACKAGE_API_TOKEN }}
-          DSH_INTERNAL_API_URL: ${{ needs.runtime.outputs.api-url }}
           BUILD_ID: ${{ needs.runtime.outputs.build-id }}
           MACOS_RUN_ID: ${{ needs.cua-helper-macos.outputs.run-id }}
           MACOS_ARTIFACT_ID: ${{ needs.cua-helper-macos.outputs.artifact-id }}
@@ -89,11 +88,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, time, urllib.request
-          from urllib.parse import urlsplit
           base = os.environ['DSH_INTERNAL_API_URL'].rstrip('/')
-          endpoint = urlsplit(base)
-          if endpoint.scheme != 'https' or not endpoint.hostname or endpoint.username or endpoint.password or endpoint.query or endpoint.fragment:
-              raise SystemExit('DSH_INTERNAL_API_URL must be an HTTPS service URL without credentials or query')
           token = os.environ['DSH_PACKAGE_API_TOKEN']
           opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
           path = '/v1/builds/' + os.environ['BUILD_ID']
