@@ -24,14 +24,14 @@ import { randomBytes } from 'node:crypto'
 import { type Context, type Fiber, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-im-core'
 import type {} from '@deepseek-ai/dsh-credentials'
-import type {} from '@deepseek-ai/dsh-im'
+import type { ImSourceInput } from '@deepseek-ai/dsh-im'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { ImConnectorError } from './error.ts'
 import { botCredentialKey, botSourceId } from './keys.ts'
 import { connectorDomain, type ConnectorDomain } from './state.ts'
 import type {
-  ImBot, ImBotId, ImBotInput, ImBotPatch, ImBotReadiness, ImBotState, ImConnectorPlatform, ImProvisionRequest,
+  ImBot, ImBotAccess, ImBotId, ImBotInput, ImBotPatch, ImBotReadiness, ImBotState, ImConnectorPlatform, ImProvisionRequest,
 } from './types.ts'
 
 export * from './types.ts'
@@ -111,7 +111,12 @@ export class ImConnector extends Service {
     for (const [id, bot] of domain.table('bots').entries()) {
       const entry: Entry = { bot, state: bot.enabled ? { kind: 'unavailable' } : { kind: 'stopped' }, revision: 0 }
       this.entries.set(id, entry)
-      this.provideSource(entry)
+      try {
+        this.provideSource(entry)
+      } catch (error) {
+        // A record the IM host refuses admits no chat; the other bots still start.
+        this.home.logger.error('im-connector: the admission rule of bot %s was refused: %s', id, messageOf(error))
+      }
     }
     yield async () => {
       this.domain = undefined
@@ -205,10 +210,17 @@ export class ImConnector extends Service {
    * @param input - the bot's fields and secret.
    * @returns the stored bot.
    * @throws ImConnectorError `unavailable` when the platform is not registered, `configuration` for an empty label,
-   *   application id or secret or options the platform refuses, `conflict` when a bot of the same Satori id exists.
+   *   application id or secret, options the platform refuses or access the IM host refuses as an admission rule,
+   *   `conflict` when a bot of the same Satori id exists. Nothing is stored when it throws.
    */
   create(input: ImBotInput): Promise<ImBot> {
+    return this.store(input)
+  }
+
+  /** Store and start one bot; a `signal` aborted before the bot is stored withdraws it. */
+  private store(input: ImBotInput, signal?: AbortSignal): Promise<ImBot> {
     return this.enqueue(async () => {
+      signal?.throwIfAborted()
       const registration = this.registrationOf(input.platform)
       if (!input.label.trim() || !input.appId.trim() || !input.secret) {
         throw new ImConnectorError('configuration', 'An IM connector bot requires a label, an application id and a secret.')
@@ -222,6 +234,7 @@ export class ImConnector extends Service {
       const domain = this.domainOf()
       const now = Date.now()
       const id = brandString<ImBotId>(`bot-${randomBytes(6).toString('hex')}`)
+      this.checkAccess(id, satoriId, input.access)
       const bot: ImBot = {
         id, platform: input.platform, label: input.label, appId: input.appId, satoriId, options,
         ...input.owner === undefined ? {} : { owner: input.owner },
@@ -280,11 +293,11 @@ export class ImConnector extends Service {
     signal.throwIfAborted()
     const { owner } = provisioned
     const admitted = request.admitOwner === true && owner !== undefined && !request.access.users.includes(owner)
-    return await this.create({
+    return await this.store({
       platform: request.platform, label: request.label, appId: provisioned.appId, secret: provisioned.secret,
       options: { ...requested, ...provisioned.options }, owner: provisioned.owner, enabled: request.enabled,
       access: admitted ? { ...request.access, users: [...request.access.users, owner] } : request.access,
-    })
+    }, signal)
   }
 
   /**
@@ -324,8 +337,8 @@ export class ImConnector extends Service {
    * @param id - the bot id.
    * @param patch - the fields to replace.
    * @returns the stored bot.
-   * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label or options its
-   *   registered platform refuses.
+   * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label, options its
+   *   registered platform refuses or access the IM host refuses; nothing is stored when it throws.
    */
   update(id: ImBotId, patch: ImBotPatch): Promise<ImBot> {
     return this.enqueue(async () => {
@@ -341,6 +354,7 @@ export class ImConnector extends Service {
       if (!next.label.trim()) throw new ImConnectorError('configuration', 'An IM connector bot requires a label.')
       const registration = this.registrations.get(next.platform)
       if (patch.options !== undefined && registration !== undefined) resolveOptions(registration.platform, next.options)
+      if (patch.access !== undefined) this.checkAccess(id, next.satoriId, next.access)
       await this.domainOf().table('bots').put(id, next)
       entry.bot = next
       if (patch.options !== undefined) entry.revision += 1
@@ -427,11 +441,19 @@ export class ImConnector extends Service {
     entry.withdraw = undefined
     const { bot } = entry
     if (!bot.enabled) return
-    const { chats, users, writable, dispatch } = bot.access
-    entry.withdraw = this.home.im.sources.provide({
-      id: botSourceId(bot.id), bot: bot.satoriId, chats, users, writable,
-      ...dispatch === undefined ? {} : { dispatch },
-    })
+    entry.withdraw = this.home.im.sources.provide(sourceOf(bot.id, bot.satoriId, bot.access))
+  }
+
+  /**
+   * Refuse access the IM host would not accept as an admission rule, before anything is stored.
+   * @throws ImConnectorError `configuration` with the host's reason.
+   */
+  private checkAccess(id: ImBotId, satoriId: string, access: ImBotAccess): void {
+    try {
+      this.home.im.sources.check(sourceOf(id, satoriId, access))
+    } catch (error) {
+      throw new ImConnectorError('configuration', `Invalid access for IM connector bot ${id}: ${messageOf(error)}`, { cause: error })
+    }
   }
 
   private async reconcilePlatform(platform: string): Promise<void> {
@@ -498,6 +520,12 @@ export class ImConnector extends Service {
   private async deleteSecret(id: ImBotId): Promise<void> {
     await this.home.credentials.deleteRecord(botCredentialKey(id))
   }
+}
+
+/** The admission rule of one bot's access. */
+function sourceOf(id: ImBotId, satoriId: string, access: ImBotAccess): ImSourceInput {
+  const { chats, users, writable, dispatch } = access
+  return { id: botSourceId(id), bot: satoriId, chats, users, writable, ...dispatch === undefined ? {} : { dispatch } }
 }
 
 /**

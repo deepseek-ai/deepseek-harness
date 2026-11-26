@@ -2475,7 +2475,7 @@ export interface TlsConfig {
 ## `@deepseek-ai/dsh-im`
 
 - `inject`: `satori` · `agents` · `sessions` · `sessionPersistence` · `storageDomain` · `attachments`
-- `source`: [`packages/experimental/im/src/api.ts:392`](../packages/experimental/im/src/api.ts)
+- `source`: [`packages/experimental/im/src/api.ts:399`](../packages/experimental/im/src/api.ts)
 
 ```ts config-catalog
 /**

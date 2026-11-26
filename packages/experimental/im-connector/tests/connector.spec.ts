@@ -177,6 +177,22 @@ describe('bots', () => {
     await expect(harness.connector.update(input().appId as never, {})).rejects.toMatchObject({ code: 'not-found' })
   })
 
+  it('refuses access the IM host would not admit before it stores anything', async () => {
+    const harness = await mount()
+    await harness.register(fakePlatform())
+    const relative = { ...ACCESS, dispatch: { ...COMPOSITION, cwd: 'relative/dir' } }
+    const refused = harness.connector.create(input({ access: relative }))
+    await expect(refused).rejects.toBeInstanceOf(ImConnectorError)
+    await expect(refused).rejects.toMatchObject({ code: 'configuration' })
+    expect(harness.connector.list()).toEqual([])
+    expect(await harness.ctx.credentials.listRecords()).toEqual([])
+
+    const bot = await harness.connector.create(input())
+    await expect(harness.connector.update(bot.id, { access: relative })).rejects.toMatchObject({ code: 'configuration' })
+    expect(harness.connector.get(bot.id)?.access).toEqual(ACCESS)
+    expect(harness.ctx.im.sources.get(botSourceId(bot.id))).toMatchObject({ users: ['user-1'] })
+  })
+
   it('stops a disabled bot and withdraws its rule, and starts it again when enabled', async () => {
     const harness = await mount()
     await harness.register(fakePlatform())
@@ -418,6 +434,28 @@ describe('provisioning', () => {
     expect(release).toBeDefined()
   })
 
+  it('stores nothing when the caller withdraws while the finished run waits behind another operation', async () => {
+    const harness = await mount()
+    await harness.register(provisioningPlatform(() => Promise.resolve({ appId: 'scanned', secret: 'scanned' })))
+    const blocked = Promise.withResolvers<null>()
+    const write = harness.ctx.credentials.modifyRecord.bind(harness.ctx.credentials)
+    const spy = vi.spyOn(harness.ctx.credentials, 'modifyRecord').mockImplementationOnce(async (...args) => {
+      await blocked.promise
+      return await write(...args)
+    })
+    const earlier = harness.connector.create(input())
+    await vi.waitFor(() => { expect(spy).toHaveBeenCalledOnce() })
+    const controller = new AbortController()
+    const run = harness.connector.provision(provisionRequest({ signal: controller.signal }))
+    // Let the run finish and queue its bot behind the blocked creation.
+    await new Promise(resolve => setTimeout(resolve, 10))
+    controller.abort(new Error('closed the dialog'))
+    blocked.resolve(null)
+    await expect(run).rejects.toThrow('closed the dialog')
+    expect((await earlier).appId).toBe('app1')
+    expect(harness.connector.list().map(bot => bot.appId)).toEqual(['app1'])
+  })
+
   it('stores nothing when the run finishes after its signal was aborted', async () => {
     const harness = await mount()
     const controller = new AbortController()
@@ -460,6 +498,21 @@ describe('lifecycle', () => {
     await second.register(fakePlatform())
     await settled(second)
     expect(second.connector.state(bot.id).kind).toBe('running')
+  })
+
+  it('starts the other bots when the IM host refuses the rule of a stored bot', async () => {
+    const harness = await mount()
+    await harness.register(fakePlatform())
+    const refused = await harness.connector.create(input())
+    const kept = await harness.connector.create(input({ appId: 'app2' }))
+    await harness.fiber.dispose()
+    // Another plugin took the rule id of the first bot while the connector was stopped.
+    harness.ctx.im.sources.provide({ id: botSourceId(refused.id), bot: 'other:bot' })
+    const error = vi.spyOn(harness.ctx.logger, 'error')
+    await harness.ctx.plugin(ImConnector)
+    expect(error).toHaveBeenCalledWith('im-connector: the admission rule of bot %s was refused: %s', refused.id, expect.any(String))
+    expect(harness.ctx.im.sources.get(botSourceId(kept.id))).toBeDefined()
+    expect(harness.ctx.imConnector.list().map(bot => bot.id)).toEqual([refused.id, kept.id])
   })
 
   it('stops its adapters and withdraws its rules when the connector is disposed', async () => {

@@ -33,7 +33,8 @@ IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链
 | `ImOutgoing` | `im/before-send` 瀑布流传递的可变草稿：目标聊天、调用方选项、调用方原始内容、将要发布的内容以及可选的 `drop` 原因 |
 | `ImHistory` | 按聊天内 `seq` 读取历史的接口：`after`、`before`、`get` 与 `latest` |
 | `ImFormatOptions` | 消息格式化选项：`xml` 或 `line` 格式、是否附带媒体图片块、可选头部文本与取消信号 |
-| `ImApi` | `ctx.im` 服务接口：`sessions`、`history`、`outputs`、`send`、`stream`、`readMessage`、`format`、`bot`、`chat` 与 `status` |
+| `ImApi` | `ctx.im` 服务接口：`sources`、`sessions`、`history`、`outputs`、`send`、`stream`、`readMessage`、`format`、`bot`、`chat` 与 `status` |
+| `ImSources` | `ctx.im.sources` 上的接纳规则：`provide` 添加规则直到其 disposer 运行，`check` 校验规则但不添加，`get` 与 `list` 读取已提供的规则 |
 | `ImStatus` | 诊断状态快照：已挂载机器人、插件提供的来源规则、托管会话、待完成投递数、待派发消息数以及最近的处理结果 |
 | `ImSegment` | 单轮活动中的一个片段：累积的助手文本、累积的思考内容，或带有限长度参数与结果预览及状态的工具调用 |
 | `ImActivity` | 托管会话单轮活动的快照：会话记录、轮次号、运行状态、当前所有片段、触发消息、错误信息与时间戳 |
@@ -215,7 +216,8 @@ state(id: ImBotId): ImBotState
  * @param input - the bot's fields and secret.
  * @returns the stored bot.
  * @throws ImConnectorError `unavailable` when the platform is not registered, `configuration` for an empty label,
- *   application id or secret or options the platform refuses, `conflict` when a bot of the same Satori id exists.
+ *   application id or secret, options the platform refuses or access the IM host refuses as an admission rule,
+ *   `conflict` when a bot of the same Satori id exists. Nothing is stored when it throws.
  */
 create(input: ImBotInput): Promise<ImBot>
 
@@ -255,8 +257,8 @@ async check(id: ImBotId, signal?: AbortSignal): Promise<ImBotReadiness>
  * @param id - the bot id.
  * @param patch - the fields to replace.
  * @returns the stored bot.
- * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label or options its
- *   registered platform refuses.
+ * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label, options its
+ *   registered platform refuses or access the IM host refuses; nothing is stored when it throws.
  */
 update(id: ImBotId, patch: ImBotPatch): Promise<ImBot>
 

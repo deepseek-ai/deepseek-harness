@@ -33,7 +33,8 @@ The public [contracts](../../packages/experimental/im/src/api.ts) define platfor
 | `ImOutgoing` | Mutable draft that the `im/before-send` waterfall passes along: target chat, caller options, the caller's original content, the content to publish, and an optional `drop` reason |
 | `ImHistory` | Per-chat history queries by `seq`: `after`, `before`, `get`, and `latest` |
 | `ImFormatOptions` | Message formatting options: `xml` or `line` style, media attachment flag, optional header, and abort signal |
-| `ImApi` | Service interface on `ctx.im`: `sessions`, `history`, `outputs`, `send`, `stream`, `readMessage`, `format`, `bot`, `chat`, and `status` |
+| `ImApi` | Service interface on `ctx.im`: `sources`, `sessions`, `history`, `outputs`, `send`, `stream`, `readMessage`, `format`, `bot`, `chat`, and `status` |
+| `ImSources` | Admission rules on `ctx.im.sources`: `provide` adds a rule until its disposer runs, `check` validates one without adding it, and `get` and `list` read the provided rules |
 | `ImStatus` | Diagnostic snapshot: mounted bots, provided sources, hosted sessions, pending deliveries, pending messages, and recent outcomes |
 | `ImSegment` | One segment of a turn: accumulated assistant text, accumulated reasoning, or a tool call with bounded argument and result previews and status |
 | `ImActivity` | Turn activity snapshot of a hosted session: session record, turn number, status, segments, trigger message, error message, and timestamps |
@@ -215,7 +216,8 @@ state(id: ImBotId): ImBotState
  * @param input - the bot's fields and secret.
  * @returns the stored bot.
  * @throws ImConnectorError `unavailable` when the platform is not registered, `configuration` for an empty label,
- *   application id or secret or options the platform refuses, `conflict` when a bot of the same Satori id exists.
+ *   application id or secret, options the platform refuses or access the IM host refuses as an admission rule,
+ *   `conflict` when a bot of the same Satori id exists. Nothing is stored when it throws.
  */
 create(input: ImBotInput): Promise<ImBot>
 
@@ -255,8 +257,8 @@ async check(id: ImBotId, signal?: AbortSignal): Promise<ImBotReadiness>
  * @param id - the bot id.
  * @param patch - the fields to replace.
  * @returns the stored bot.
- * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label or options its
- *   registered platform refuses.
+ * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label, options its
+ *   registered platform refuses or access the IM host refuses; nothing is stored when it throws.
  */
 update(id: ImBotId, patch: ImBotPatch): Promise<ImBot>
 

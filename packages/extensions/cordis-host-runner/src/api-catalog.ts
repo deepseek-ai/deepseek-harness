@@ -2629,7 +2629,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Create and store one bot, and start it when it is enabled and its platform is registered.',
         parameters: [{ name: 'input', description: 'the bot\'s fields and secret.' }],
         returns: 'the stored bot.',
-        throws: ['ImConnectorError `unavailable` when the platform is not registered, `configuration` for an empty label, application id or secret or options the platform refuses, `conflict` when a bot of the same Satori id exists.'],
+        throws: ['ImConnectorError `unavailable` when the platform is not registered, `configuration` for an empty label, application id or secret, options the platform refuses or access the IM host refuses as an admission rule, `conflict` when a bot of the same Satori id exists. Nothing is stored when it throws.'],
       },
       {
         signature: 'async provision(request: ImProvisionRequest): Promise<ImBot>',
@@ -2657,7 +2657,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Replace fields of one stored bot. New options restart its adapter; a new label or access does not.',
         parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'patch', description: 'the fields to replace.' }],
         returns: 'the stored bot.',
-        throws: ['ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label or options its registered platform refuses.'],
+        throws: ['ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label, options its registered platform refuses or access the IM host refuses; nothing is stored when it throws.'],
       },
       {
         signature: 'setSecret(id: ImBotId, secret: string): Promise<void>',
@@ -9212,7 +9212,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImDispatcherSessions',
-    declaration: 'export type ImDispatcherSessions = Pick<ImSessions, \'ensure\' | \'get\' | \'of\' | \'deliveredTo\'>;',
+    declaration: 'export type ImDispatcherSessions = Pick<ImSessions, \'ensure\' | \'get\' | \'of\' | \'deliveredTo\' | \'reset\'>;',
   },
   {
     name: 'ImDispatchState',
@@ -9396,7 +9396,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImSourceRegistry',
-    declaration: 'export class ImSourceRegistry implements ImSources {\n    constructor(private readonly config: Pick<ImConfig, \'sourceWaitMs\'>, private readonly host: ImSourceRegistryHost);\n    start(now: number): void;\n    waiting(now: number): boolean;\n    provide(input: ImSourceInput): () => void;\n    get(id: string): ImSourceConfig | undefined;\n    list(): ImSourceConfig[];\n}',
+    declaration: 'export class ImSourceRegistry implements ImSources {\n    constructor(private readonly config: Pick<ImConfig, \'sourceWaitMs\'>, private readonly host: ImSourceRegistryHost);\n    start(now: number): void;\n    waiting(now: number): boolean;\n    provide(input: ImSourceInput): () => void;\n    check(input: ImSourceInput): void;\n    get(id: string): ImSourceConfig | undefined;\n    list(): ImSourceConfig[];\n}',
   },
   {
     name: 'ImSourceRegistryHost',
@@ -9404,7 +9404,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImSources',
-    declaration: 'export interface ImSources {\n    provide(source: ImSourceInput): () => void;\n    get(id: string): ImSourceConfig | undefined;\n    list(): ImSourceConfig[];\n}',
+    declaration: 'export interface ImSources {\n    provide(source: ImSourceInput): () => void;\n    check(source: ImSourceInput): void;\n    get(id: string): ImSourceConfig | undefined;\n    list(): ImSourceConfig[];\n}',
   },
   {
     name: 'ImStatus',
