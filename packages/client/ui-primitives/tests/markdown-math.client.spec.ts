@@ -36,7 +36,7 @@ describe('display math where a paragraph could start', () => {
     ['\\[\na\n\nb\n\\]', ['a\n\nb']],
     ['$$a  \nb\\\nc$$', ['a  \nb\\\nc']],
     // Markdown markers are formula text.
-    ['$$\nf(x) = a\n+ b\n- c\n> d\n# e\n$$', ['f(x) = a\n+ b\n- c\n> d\n# e']],
+    ['$$\nf(x) = a\n+ b\n- c\n> d\n1. e\n$$', ['f(x) = a\n+ b\n- c\n> d\n1. e']],
     ['$$`1`$$', ['`1`']],
     ['$$a*b*c$$', ['a*b*c']],
     // A backslash keeps the next character from closing the formula, and one dollar is formula text.
@@ -217,12 +217,12 @@ describe('inline math', () => {
     ['> a $$x\n> y$$ b', ['x\ny']],
     // Markdown markers inside the delimiters are formula text.
     ['text $$`1`$$ text', ['`1`']],
-    ['a $$x*y*z$$ and \\(a_b_ + [c](d)\\)', ['x*y*z', 'a_b_ + [c](d)']],
+    ['a $$x*y*z$$ and \\({}_a b_{} + [c](d)\\)', ['x*y*z', '{}_a b_{} + [c](d)']],
     // A backslash keeps the next character from closing the formula, and one dollar in `$$…$$` is formula text.
     ['a $$100\\$$$ b', ['100\\$']],
     ['\\(a\\\\\\)', ['a\\\\']],
     ['\\\\\\(x\\)', ['x']],
-    ['a $$x$y$$ b', ['x$y']],
+    ['a $$\\text{x$y$}$$ b', ['\\text{x$y$}']],
     // Inline math nests in other inline and block constructs.
     ['**$$x$$** and [$y$](https://example.com)', ['x', 'y']],
     ['# Title $x$', ['x']],
@@ -273,7 +273,7 @@ describe('single-dollar inline math', () => {
     ['$x$', ['x']],
     ['中文$x^2$中文', ['x^2']],
     ['($x$), "$y$", $z$: and the $n$-th', ['x', 'y', 'z', 'n']],
-    ['**$x$** and $a*b*c$ and $a_b_c$', ['x', 'a*b*c', 'a_b_c']],
+    ['**$x$** and $a*b*c$ and ${}_a b_{}$', ['x', 'a*b*c', '{}_a b_{}']],
     ['$a$ and $b$', ['a', 'b']],
     // Whitespace inside the delimiters is allowed.
     ['$ x $ and $y $ and $ z$', ['x', 'y', 'z']],
@@ -322,6 +322,42 @@ describe('single-dollar inline math', () => {
   })
 })
 
+describe('a formula that KaTeX cannot parse', () => {
+  it('leaves display math as text, and the lines after its opening delimiter to the rest of the grammar', () => {
+    const source = '$$\n\\frac{\n$$\n\n- a\n\n> q'
+    expect(blocks(source)).toEqual(['paragraph', 'list', 'blockquote'])
+    expect(formulas(source)).toEqual([])
+    expect(formulas('\\[\n\\frac{\n\\]')).toEqual([])
+    expect(formulas('text\n$$\na # b\n$$\nmore')).toEqual([])
+    expect(formulas('> $$\n> \\frac{\n> $$')).toEqual([])
+  })
+
+  it('checks display math in a block quote without the quote markers of its lines', () => {
+    // The formula follows a list in its block quote, so it is not the whole content of a paragraph.
+    expect(formulas('> - a\n>\n> $$\n> \\hspace\n> {1em}\n>\n> b\n> $$')).toEqual([['math', '\\hspace\n{1em}\n\nb']])
+    expect(formulas('> > $$\r\n> > \\hspace\r\n>> {1em}\r\n> >\r\n> > $$')).toEqual([['math', '\\hspace\r\n{1em}']])
+    expect(formulas('- > $$\n  > a > b\n  >\n  > $$')).toEqual([['math', 'a > b']])
+  })
+
+  it('leaves inline math as text', () => {
+    for (const source of ['a $\\frac{$ b', 'a $$\\frac{$$ b', 'a \\(\\frac{\\) b', 'a $x_y_z$ b', '## $$a & b$$']) {
+      expect(formulas(source)).toEqual([])
+    }
+  })
+
+  it('lets the closing delimiter of that formula open another', () => {
+    expect(blocks('$$\n\\frac{\n$$\nx\n$$')).toEqual(['paragraph', 'math'])
+    expect(formulas('$$\n\\frac{\n$$\nx\n$$')).toEqual([['math', 'x']])
+    expect(formulas('a $$\\frac{$$ x $$ b')).toEqual([['inlineMath', 'x']])
+    expect(formulas('a $\\frac{$ x $ b')).toEqual([['inlineMath', 'x']])
+  })
+
+  it('parses commands that KaTeX accepts only in display math there, and not in inline math', () => {
+    expect(formulas('$$\nx \\tag{1}\n$$')).toEqual([['math', 'x \\tag{1}']])
+    expect(formulas('a $$x \\tag{1}$$ b')).toEqual([])
+  })
+})
+
 describe('math among other Markdown', () => {
   it('leaves delimiters inside code spans and fences as code', () => {
     expect(formulas('a `$x$` and `$$y$$` b')).toEqual([])
@@ -335,6 +371,7 @@ describe('math among other Markdown', () => {
 
   it('bounds parsing work for repeated unclosed openers', () => {
     const openers = ['$x ', '$$x$$$ ', '$$$\n', '- $$\n  x\n\n', '> $$\n> x\n\n', 'text\n$$\nx\n\n', '\\(x ', '\\[\nx\n\n']
+    openers.push('$\\frac{$ x ', '$$\\frac{$$ ', '$$\n\\frac{\n$$\n\n', '\\(\\frac{\\) ')
     for (const opener of openers) {
       const startedAt = performance.now()
       expect(formulas(opener.repeat(6_400))).toEqual([])

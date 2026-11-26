@@ -18,7 +18,9 @@
  * opens a formula, a longer run than the opening one ends the attempt, and one dollar inside `$$…$$` is
  * formula text. Inside `\(…\)` and `\[…\]`, a second opening delimiter ends the attempt.
  *
- * An opening delimiter without its closing delimiter is text.
+ * An opening delimiter without its closing delimiter is text, and so is the opening delimiter of a formula
+ * that KaTeX cannot parse: Markdown parsing continues after it, where the closing delimiter of that formula
+ * may open another.
  */
 import type { Literal, Nodes, Parent, Root } from 'mdast'
 import type { CompileContext, Extension as FromMarkdownExtension } from 'mdast-util-from-markdown'
@@ -30,7 +32,19 @@ import {
   unicodeWhitespace,
 } from 'micromark-util-character'
 import { codes, types } from 'micromark-util-symbol'
-import type { Code, Construct, Effects, Extension, Point, Previous, State, Token, Tokenizer } from 'micromark-util-types'
+import type {
+  Code,
+  Construct,
+  Effects,
+  Extension,
+  Point,
+  Previous,
+  State,
+  Token,
+  TokenizeContext,
+  Tokenizer,
+} from 'micromark-util-types'
+import { texParses } from './katex.tsx'
 
 /** Display math: a formula typeset as its own block. `value` is the TeX source without delimiters. */
 export interface DisplayMath extends Literal {
@@ -118,9 +132,17 @@ function endsLineAt(source: string, index: number): boolean {
 /**
  * Tokenize formula text and the closing delimiter, starting after the opening delimiter. Fails at the end
  * of the content, where `lineEnding` fails, at a dollar run longer than the closing one, at a second
- * opening backslash delimiter, and at a formula without a non-whitespace character.
+ * opening backslash delimiter, at a formula without a non-whitespace character, and where `parses` rejects
+ * the formula that ends before the token of its closing delimiter.
  */
-function formula(effects: Effects, closer: Closer, lineEnding: LineEnding, ok: State, nok: State): State {
+function formula(
+  effects: Effects,
+  closer: Closer,
+  lineEnding: LineEnding,
+  parses: (closing: Token) => boolean,
+  ok: State,
+  nok: State,
+): State {
   const marker = 'dollars' in closer ? codes.dollarSign : codes.backslash
   let hasContent = false
   /** Spaces directly before the current position on this line. */
@@ -216,32 +238,41 @@ function formula(effects: Effects, closer: Closer, lineEnding: LineEnding, ok: S
 
   function close(code: Code): State | undefined {
     effects.exit('mathDelimiter')
-    return hasContent ? ok(code) : nok(code)
+    return hasContent && parses(candidate) ? ok(code) : nok(code)
   }
 }
 
 /**
- * Whether `source` holds the closing delimiter of a formula whose text starts at `from`, by the rules of
- * {@link formula} without its content rule, and only whitespace follows that delimiter on its line.
+ * A check for {@link formula}: whether KaTeX parses the formula text from the current position of `context`
+ * to the closing delimiter.
+ */
+function parsesFromHere(context: TokenizeContext, displayMode: boolean): (closing: Token) => boolean {
+  const start = context.now()
+  return closing => texParses(context.sliceSerialize({ start, end: closing.start }), displayMode)
+}
+
+/**
+ * Where `source` holds the closing delimiter of a formula whose text starts at `from`, by the rules of
+ * {@link formula} without its content rules; `undefined` when there is none or text follows it on its line.
  * @param withinParagraph - Whether a blank line ends the search, as it ends a paragraph.
  */
-function closes(source: string, from: number, closer: Closer, withinParagraph: boolean): boolean {
+function closingDelimiter(source: string, from: number, closer: Closer, withinParagraph: boolean): number | undefined {
   /**
    * Whether the current line holds only whitespace and block quote markers so far, as a blank line inside a
    * block quote does; the opening delimiter is on the first line.
    */
   let blankSoFar = false
-  /** Whether only spaces and tabs follow `index` up to the end of its line. */
-  const endsLine = (index: number): boolean => {
-    let end = index
+  /** `start` when only spaces and tabs follow the delimiter of `length` characters there, up to the end of its line. */
+  const whenEndsLine = (start: number, length: number): number | undefined => {
+    let end = start + length
     while (source.charCodeAt(end) === codes.space || source.charCodeAt(end) === codes.ht) end++
-    return endsLineAt(source, end)
+    return endsLineAt(source, end) ? start : undefined
   }
   // `source` holds characters: `codes.lf`, `codes.cr`, and `codes.ht`, not micromark's codes for them.
   for (let index = from; index < source.length; index++) {
     const code = source.charCodeAt(index)
     if (code === codes.lf || code === codes.cr) {
-      if (blankSoFar && withinParagraph) return false
+      if (blankSoFar && withinParagraph) return undefined
       if (code === codes.cr && source.charCodeAt(index + 1) === codes.lf) index++
       blankSoFar = true
       continue
@@ -250,21 +281,35 @@ function closes(source: string, from: number, closer: Closer, withinParagraph: b
     if (code === codes.backslash) {
       const next = source.charCodeAt(index + 1)
       if (!('dollars' in closer)) {
-        if (next === closer.close) return endsLine(index + 2)
-        if (next === closer.open) return false
+        if (next === closer.close) return whenEndsLine(index, 2)
+        if (next === closer.open) return undefined
       }
       // The next character closes nothing, and a line ending is read as one above.
       if (next !== codes.lf && next !== codes.cr) index++
     } else if (code === codes.dollarSign && 'dollars' in closer) {
       let end = index + 1
       while (source.charCodeAt(end) === codes.dollarSign) end++
-      if (end - index === closer.dollars) return endsLine(end)
-      if (end - index > closer.dollars) return false
+      if (end - index === closer.dollars) return whenEndsLine(index, closer.dollars)
+      if (end - index > closer.dollars) return undefined
       index = end - 1
     }
   }
-  return false
+  return undefined
 }
+
+/**
+ * The formula text of display math in `source` from `from` to `to`, without the block quote markers that
+ * start its later lines. A line of a block quote repeats the markers of the line that opens the formula.
+ */
+function displayFormulaText(source: string, from: number, to: number): string {
+  // The opening delimiter ends directly before `from`, on the line this search starts in.
+  const lineStart = Math.max(source.lastIndexOf('\n', from - 1), source.lastIndexOf('\r', from - 1)) + 1
+  const quoteDepth = source.slice(lineStart, from).split('>').length - 1
+  const formulaText = source.slice(from, to)
+  if (quoteDepth === 0) return formulaText
+  return formulaText.replace(new RegExp(`(\\r\\n?|\\n)(?:[ \\t]*>){1,${quoteDepth}}`, 'g'), '$1')
+}
+
 /** Consume one line ending and fail when the next line only lazily continues the enclosing container. */
 const nonLazyContinuation: Construct = {
   partial: true,
@@ -299,8 +344,9 @@ export function math(source: string): Extension {
   /**
    * Display math for one delimiter pair. Where a paragraph could start, the formula runs to the next closing
    * delimiter; where the formula would end a paragraph, it holds no blank line. That closing delimiter ends
-   * its line: when text follows it, or there is none, the attempt fails before it takes any line and leaves
-   * the lines to the rest of the grammar, where `$$…$$` within a paragraph is inline math.
+   * its line, and KaTeX parses the formula before it: when text follows it, there is none, or the formula
+   * does not parse, the attempt fails before it takes any line and leaves the lines to the rest of the
+   * grammar, where `$$…$$` within a paragraph is inline math.
    *
    * The construct is concrete, like fenced code: formula lines such as `- c` or `> d` start no list or
    * block quote. An attempt that fails after it read such lines leaves their markers as text.
@@ -337,8 +383,10 @@ export function math(source: string): Extension {
         // Three or more dollars open nothing.
         if (marker === codes.dollarSign && code === codes.dollarSign) return nok(code)
         // Read ahead before taking any line: lines that a failed attempt read keep their markers as text.
-        if (!closes(text, offset + 2, closer, endsParagraph)) return nok(code)
-        return formula(effects, closer, lineEnding, afterClose, nok)(code)
+        const closing = closingDelimiter(text, offset + 2, closer, endsParagraph)
+        if (closing === undefined || !texParses(displayFormulaText(text, offset + 2, closing), true)) return nok(code)
+        // The read-ahead has checked the formula.
+        return formula(effects, closer, lineEnding, () => true, afterClose, nok)(code)
       }
 
       function afterClose(code: Code): State | undefined {
@@ -371,6 +419,7 @@ export function math(source: string): Extension {
   const tokenizeDollarText: Tokenizer = function (effects, ok, nok) {
     const before = this.previous
     const offset = (): number => this.now().offset
+    const parses = (): ((closing: Token) => boolean) => parsesFromHere(this, false)
 
     return start
 
@@ -388,14 +437,14 @@ export function math(source: string): Extension {
       }
       effects.exit('mathDelimiter')
       if (barsSingleDollar(before)) return nok(code)
-      return formula(effects, singleDollar, softLineEnding(effects), afterSingleClose, nok)(code)
+      return formula(effects, singleDollar, softLineEnding(effects), parses(), afterSingleClose, nok)(code)
     }
 
     function afterSecondDollar(code: Code): State | undefined {
       // Three or more dollars open nothing.
       if (code === codes.dollarSign) return nok(code)
       effects.exit('mathDelimiter')
-      return formula(effects, doubleDollar, softLineEnding(effects), close, nok)(code)
+      return formula(effects, doubleDollar, softLineEnding(effects), parses(), close, nok)(code)
     }
 
     function afterSingleClose(code: Code): State | undefined {
@@ -412,6 +461,8 @@ export function math(source: string): Extension {
 
   /** `\(…\)` as inline math. `\[…\]` within a line stays a pair of Markdown escapes. */
   const tokenizeParenthesisText: Tokenizer = function (effects, ok, nok) {
+    const parses = (): ((closing: Token) => boolean) => parsesFromHere(this, false)
+
     return start
 
     function start(code: Code): State | undefined {
@@ -425,7 +476,7 @@ export function math(source: string): Extension {
       if (code !== codes.leftParenthesis) return nok(code)
       effects.consume(code)
       effects.exit('mathDelimiter')
-      return formula(effects, parenthesis, softLineEnding(effects), close, nok)
+      return formula(effects, parenthesis, softLineEnding(effects), parses(), close, nok)
     }
 
     function close(code: Code): State | undefined {

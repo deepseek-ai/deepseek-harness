@@ -56,6 +56,22 @@ function domToReact(node: ChildNode, key: number): ReactNode {
 }
 
 /**
+ * Whether KaTeX typesets TeX source without a parse error.
+ * @param value - The TeX source.
+ * @param displayMode - Display (block) versus inline rendering; some commands, such as `\tag`, parse in one only.
+ * @returns `false` for source that {@link renderTexToReact} would render as an error.
+ */
+export function texParses(value: string, displayMode: boolean): boolean {
+  try {
+    // KaTeX exports no typed parse-only entry.
+    katex.renderToString(value, { displayMode, strict: 'ignore', throwOnError: true })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
  * Render TeX source to React elements through KaTeX.
  * @param value - The TeX source (math node value; fenced `math` blocks append
  * their trailing newline to match the replaced pipeline's text extraction).
