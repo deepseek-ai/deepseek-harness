@@ -16,7 +16,7 @@ import { BotsIcon } from './BotsIcon.tsx'
 import { BotsPage } from './BotsPage.tsx'
 import { BotsToast, createBotToastSource, type BotsToastInjected } from './BotsToast.tsx'
 import { BundleSummary, type BundleSummaryInjected } from './BundleSummary.tsx'
-import { ImBotsModel, type DispatchChoiceReaders } from './model.ts'
+import { ImBotsModel, type DispatchChoiceReaders, type ImBotsStreamOpener } from './model.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 
 /**
@@ -51,12 +51,17 @@ function choiceReaders(ctx: Context): DispatchChoiceReaders {
   }
 }
 
+function streamOpener(ctx: Context): ImBotsStreamOpener {
+  return (open, carrierFailed) => ctx.remote.$stream({
+    name: 'IM bots', open, ended: () => new Error('IM bots stream ended'), carrierFailed,
+  })
+}
+
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }), 'im-connector-ui: dictionaries')
   const t = ctx.locale.bind(NS)
-  const model = new ImBotsModel(ctx.remote.imConnector, choiceReaders(ctx))
+  const model = new ImBotsModel(ctx.remote.imConnector, choiceReaders(ctx), streamOpener(ctx))
   ctx.effect(() => () => { model.dispose() }, 'im-connector-ui: bot model')
-  ctx.on('connection/reset', () => { void model.refresh() })
   const toasts = createBotToastSource()
   const page: BotsPageInjected = { hooks: { imBots: model.store }, ...botsActions(model, toasts) }
   const toast: BotsToastInjected = { hooks: { toast: toasts.store }, dismiss: toasts.dismiss }

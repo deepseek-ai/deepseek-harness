@@ -68,6 +68,7 @@ export function apply(ctx: Context): void {
 | `list()` / `get(id)` | 读取已保存的机器人 |
 | `state(id)` | `stopped`、`unavailable`、`conflict`、`starting`、带 Satori 连接状态（以及平台报告的机器人头像 URL）的 `running`，或带原因的 `failed` |
 | `platforms()` | 当前生效的平台注册的 id |
+| `observe(listener)` | 在每个操作完成后、机器人开始加载时，以及已保存机器人的 Satori 登录被添加、更新或移除时运行 `listener`；返回停止监听的函数。监听器自行读取新的状态 |
 
 机器人的 `access` 即其接纳规则：被接纳的 `chats` 与 `users`（为空表示不限）、托管会话能否向这些聊天发送消息（`writable`），以及可选的 `dispatch` 会话，用于接收该机器人收到、提及机器人且没有其他监听器处理的消息。`users` 与 `chats` 同时为空时会接纳所有能联系到该机器人的发送者，因此为某个人创建机器人的调用方应传入此人的用户 id。机器人启用期间，无论其平台是否已注册，接入服务都以 `im-connector:<bot id>` 向 `ctx.im.sources` 提供该规则。
 

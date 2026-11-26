@@ -83,14 +83,12 @@ export interface ImBotView {
   updatedAt: number
 }
 
-/** Everything the page shows, read at one time. */
+/** Everything the page shows, as one `watch` item reports it. */
 export interface ImConnectorSnapshot {
   /** Ids of the active platform registrations, in registration order. */
   platforms: string[]
   /** Every stored bot, in creation order. */
   bots: ImBotView[]
-  /** How often the page reads the snapshot again while it is open, in milliseconds. */
-  refreshIntervalMs: number
 }
 
 /** A bot created from credentials the user already has. */

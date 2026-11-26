@@ -1,8 +1,10 @@
 /**
  * `@deepseek-ai/dsh-client-ui-im-connector` Host face: the `imConnector` Remote over `ctx.imConnector`,
- * which the IM bots page uses to list, create, provision, edit, check and remove bots.
+ * which the IM bots page uses to follow, create, provision, edit, check and remove bots.
  *
  * Contract:
+ * - **Following.** `watch` streams the platforms and bots at once and again after each change the connector reports,
+ *   coalescing changes that arrive before the next read; a page never polls.
  * - **Secrets stay on the Host.** No method returns a bot secret; `create` and `setSecret` only accept one.
  * - **Failures.** An `ImConnectorError` becomes the Remote failure `imConnector/<code>`; a provisioning run the
  *   platform ends without an application becomes `imConnector/provision-failed` with the platform's error code.
@@ -10,6 +12,9 @@
  *   tool restrictions of the bot's current dispatcher; one without `dispatch` removes the dispatcher.
  * - **Provisioning.** `provision` streams the platform's notices and finally the stored bot. A platform question is
  *   refused, and cancelling the stream aborts the run.
+ * - **Pages.** A page reaches the browser only over HTTPS, or HTTP on a loopback host (`links.ts`): a notice naming
+ *   another page ends the run with `imConnector/provision-failed` (reason `page`), and a readiness issue keeps its
+ *   text without the link.
  * - **Access.** No method names a resource, so a non-owner Peer reaches them only through a `global` grant.
  */
 import { addAbortListener } from 'node:events'
@@ -18,12 +23,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import { Status } from '@deepseek-ai/cordis-plugin-im-core'
 import type { ImSourceDispatchInput } from '@deepseek-ai/dsh-im'
 import { ImConnectorError, type ImBot, type ImBotAccess, type ImBotPatch } from '@deepseek-ai/dsh-im-connector'
-import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   ImBotAccessView, ImBotCreateRequest, ImBotId, ImBotOptions, ImBotReadinessView, ImBotStateView, ImBotStatus,
   ImBotUpdateRequest, ImBotView, ImConnectorSnapshot, ImProvisionFrame, ImProvisionStart,
 } from './types.ts'
+import { isOpenablePage } from './links.ts'
 
 export type * from './types.ts'
 
@@ -32,12 +37,6 @@ declare module '@deepseek-ai/cordis' {
     /** Remote of the IM bots page. */
     imConnectorController: ImConnectorController
   }
-}
-
-/** Configuration of the bot page's Remote. */
-export interface Config {
-  /** How often an open bot page reads the bots and their run states again, in milliseconds. */
-  refreshIntervalMs: number
 }
 
 const STATUS_NAMES: Record<Status, ImBotStatus> = {
@@ -52,28 +51,37 @@ const STATUS_NAMES: Record<Status, ImBotStatus> = {
 export default class ImConnectorController extends TypertRemoteService {
   static inject = ['imConnector']
 
-  static Config: z<Config> = z.object({
-    refreshIntervalMs: z.natural().min(1000).default(5000)
-      .description('How often an open bot page reads the bots and their run states again, in milliseconds.'),
-  })
+  /** Ends every open `watch` stream when the Remote is withdrawn. */
+  private readonly lifetime = new AbortController()
 
-  constructor(ctx: Context, private readonly config: Config) {
+  constructor(ctx: Context) {
     super(ctx, 'imConnectorController', { namespace: 'imConnector' })
+    ctx.effect(() => () => { this.lifetime.abort(new Error('imConnector: Remote withdrawn')) }, 'imConnector: watch streams')
   }
 
   /**
-   * Read the registered platforms and every stored bot with its run state.
-   * @param signal - request cancellation.
-   * @returns the platforms, the bots without their secrets, and the refresh interval.
+   * Follow the registered platforms and every stored bot with its run state.
+   * @param signal - the page's observation lifetime; withdrawing the Remote also ends the stream.
+   * @returns the current snapshot, then a new one after each change, coalescing changes that arrive before the next read.
    */
-  @Remote
-  snapshot(signal: AbortSignal): ImConnectorSnapshot {
-    signal.throwIfAborted()
-    const connector = this.ctx.imConnector
-    return {
-      platforms: connector.platforms(),
-      bots: connector.list().map(bot => this.view(bot)),
-      refreshIntervalMs: this.config.refreshIntervalMs,
+  @Remote({ mode: 'stream' })
+  async* watch(signal: AbortSignal): AsyncIterable<ImConnectorSnapshot> {
+    const combined = AbortSignal.any([signal, this.lifetime.signal])
+    let wake = Promise.withResolvers<void>()
+    let changed = true
+    const notify = (): void => { changed = true; wake.resolve() }
+    const stop = this.ctx.imConnector.observe(notify)
+    using _listener = addAbortListener(combined, notify)
+    try {
+      for (;;) {
+        if (!changed) await wake.promise
+        if (combined.aborted) return
+        wake = Promise.withResolvers<void>()
+        changed = false
+        yield this.snapshot()
+      }
+    } finally {
+      stop()
     }
   }
 
@@ -157,7 +165,12 @@ export default class ImConnectorController extends TypertRemoteService {
   @Remote
   async check(id: ImBotId, signal: AbortSignal): Promise<ImBotReadinessView> {
     signal.throwIfAborted()
-    return await connectorCall(this.ctx.imConnector.check(id, signal))
+    const readiness = await connectorCall(this.ctx.imConnector.check(id, signal))
+    if (readiness.kind !== 'incomplete') return readiness
+    return {
+      kind: 'incomplete',
+      issues: readiness.issues.map(({ url, ...issue }) => url === undefined || !isOpenablePage(url) ? issue : { ...issue, url }),
+    }
   }
 
   /**
@@ -191,6 +204,10 @@ export default class ImConnectorController extends TypertRemoteService {
       access, admitOwner: request.admitOwner, signal: run.signal,
       interaction: {
         notify: (notice) => {
+          if (notice.url !== undefined && !isOpenablePage(notice.url)) {
+            run.abort(new UnsafePage(notice.url))
+            return
+          }
           frames.push({
             kind: 'notice', message: notice.message,
             ...notice.url === undefined ? {} : { url: notice.url },
@@ -200,7 +217,11 @@ export default class ImConnectorController extends TypertRemoteService {
         },
         prompt: () => Promise.reject(new PromptRefused()),
       },
-    }).then((bot) => { settle({ ok: true, bot }) }, (error: unknown) => { settle({ ok: false, error }) })
+    }).then((bot) => { settle({ ok: true, bot }) }, (error: unknown) => {
+      // A platform may end an aborted run with its own error; the refused page is the reason the run ended.
+      const reason: unknown = run.signal.reason
+      settle({ ok: false, error: reason instanceof UnsafePage ? reason : error })
+    })
     try {
       while (true) {
         for (let frame = frames.shift(); frame !== undefined; frame = frames.shift()) yield frame
@@ -217,6 +238,11 @@ export default class ImConnectorController extends TypertRemoteService {
       run.abort(new Error('The provisioning stream ended.'))
       await done
     }
+  }
+
+  private snapshot(): ImConnectorSnapshot {
+    const connector = this.ctx.imConnector
+    return { platforms: connector.platforms(), bots: connector.list().map(bot => this.view(bot)) }
   }
 
   private view(bot: ImBot): ImBotView {
@@ -240,6 +266,15 @@ export default class ImConnectorController extends TypertRemoteService {
 
 /** How the connector's provisioning run ended. */
 type ProvisionOutcome = { ok: true; bot: ImBot } | { ok: false; error: unknown }
+
+/** The end of a run whose platform named a page the browser must not open. */
+class UnsafePage extends Error {
+  readonly code = 'page'
+  constructor(url: string) {
+    super(`The platform named a page that is not served over HTTPS: ${url}`)
+    this.name = 'UnsafePage'
+  }
+}
 
 /** The rejection of a platform question, which the page cannot answer. */
 class PromptRefused extends Error {

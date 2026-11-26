@@ -177,6 +177,13 @@ Run-time IM bots.
 registerPlatform<O>(platform: ImConnectorPlatform<O>): () => Promise<void>
 
 /**
+ * Follow changes of the platforms, the stored bots and their run states.
+ * @param listener - runs after each change; it reads the new state itself and must not throw.
+ * @returns the function that stops following.
+ */
+observe(listener: () => void): () => void
+
+/**
  * Ids of the active platform registrations.
  * @returns the platform ids, in registration order.
  */
@@ -279,11 +286,11 @@ Serves the IM bots page from `ctx.imConnector`.
 
 ```ts cordis-catalog
 /**
- * Read the registered platforms and every stored bot with its run state.
- * @param signal - request cancellation.
- * @returns the platforms, the bots without their secrets, and the refresh interval.
+ * Follow the registered platforms and every stored bot with its run state.
+ * @param signal - the page's observation lifetime; withdrawing the Remote also ends the stream.
+ * @returns the current snapshot, then a new one after each change, coalescing changes that arrive before the next read.
  */
-@Remote snapshot(signal: AbortSignal): ImConnectorSnapshot
+@Remote({ mode: 'stream' }) async* watch(signal: AbortSignal): AsyncIterable<ImConnectorSnapshot>
 
 /**
  * Store a bot from credentials the user already has, and start it when it is enabled.

@@ -32,7 +32,7 @@ Mount the plugin after [`@deepseek-ai/dsh-im-connector`](../im-connector/README.
   name: '@deepseek-ai/dsh-client-ui-im-connector'
 ```
 
-The only configuration field is `refreshIntervalMs` (default 5000, at least 1000): how often an open page reads the bots and their run states again. The generated [configuration catalog](../../../docs/config-catalog.md) owns its schema.
+The plugin has no configuration.
 
 ### The page
 
@@ -51,14 +51,14 @@ A bot answers through its own dispatcher session, made of an agent preset, a mod
 
 | Method | Behavior |
 |---|---|
-| `snapshot()` | Registered platforms, every bot with its run state (with the bot's avatar while it runs), its owner's avatar when the platform derives one and its scalar options, and `refreshIntervalMs` |
+| `watch()` | Stream: the registered platforms and every bot with its run state (with the bot's avatar while it runs), its owner's avatar when the platform derives one and its scalar options, at once and again after each change the connector reports; changes that arrive before the next read are coalesced, and withdrawing the Remote ends the stream |
 | `create(request)` | Store a bot from an application ID and secret |
 | `update(id, patch)` | Replace the label, options, `enabled` or access; a new dispatcher keeps the guidance text, output renderer, delivery mode and tool restrictions of the current one, and access without `dispatch` removes it |
 | `setSecret(id, secret)` / `removeBot(id)` | Replace the secret / delete the bot |
-| `check(id)` | The platform's readiness report |
-| `provision(request)` | Stream: the platform's notices (`message`, `url`, `code`), then `created` with the stored bot; cancelling the stream aborts the run |
+| `check(id)` | The platform's readiness report; an issue's fix link is kept only over HTTPS or HTTP on a loopback host |
+| `provision(request)` | Stream: the platform's notices (`message`, `url`, `code`), then `created` with the stored bot; cancelling the stream aborts the run, and a notice whose page is not served over HTTPS, or HTTP on a loopback host, ends it with reason `page` |
 
-Failures are `imConnector/configuration`, `imConnector/conflict`, `imConnector/not-found` and `imConnector/unavailable` for the connector's error codes, and `imConnector/provision-failed` with the platform's `reason` (e.g. `expired`, `denied`) for a run that ends without an application. The Host also refuses empty admitted IDs and an incomplete dispatcher or one with a relative directory before anything is stored. No method names a resource, so only the owner, or a non-owner Peer with a `global` grant, may call them.
+Failures are `imConnector/configuration`, `imConnector/conflict`, `imConnector/not-found` and `imConnector/unavailable` for the connector's error codes, and `imConnector/provision-failed` with the platform's `reason` (e.g. `expired`, `denied`, or `page` for a refused page) for a run that ends without an application. The Host also refuses empty admitted IDs and an incomplete dispatcher or one with a relative directory before anything is stored. No method names a resource, so only the owner, or a non-owner Peer with a `global` grant, may call them.
 
 -----
 
@@ -70,7 +70,7 @@ Failures are `imConnector/configuration`, `imConnector/conflict`, `imConnector/n
 
 The Host controller `ImConnectorController` (service key `imConnectorController`) injects `imConnector` and projects connector bots into browser-safe values: secrets are omitted, options keep only string, number and boolean values, and a dispatcher keeps only the four fields the page edits. `provision` bridges the connector's `notify` callback into the stream's items and refuses `prompt` with reason `prompt`; its `finally` aborts the run and waits for it, so an abandoned stream never leaves a run waiting.
 
-The browser mounts the generated contribution, then one `ImBotsModel` that owns the bot list: it reads the snapshot when the page or the bundle summary starts watching, after each successful mutation, on `connection/reset`, and every `refreshIntervalMs` while one of them is shown; refreshes requested during a read coalesce into one more read. The page receives plain callbacks over that model; the ones that save, replace, remove or switch report their outcome into one notice store that the `shell.overlay` entry renders, so a notice outlives the dialog that started it.
+The browser mounts the generated contribution, then one `ImBotsModel` that owns the bot list: while the page or the bundle summary watches, it follows `watch` through one `ctx.remote.$stream`, which reconnects after a lost connection, and closes the stream when the last of them stops watching. A mutation changes the list only through that stream. While the connection is lost, or after the stream ended for good, the page keeps the last list with a Retry that opens a new stream. The page receives plain callbacks over that model; the ones that save, replace, remove or switch report their outcome into one notice store that the `shell.overlay` entry renders, so a notice outlives the dialog that started it.
 
 ### Source map
 
@@ -78,7 +78,8 @@ The browser mounts the generated contribution, then one `ImBotsModel` that owns 
 |---|---|
 | [`src/index.ts`](src/index.ts) | Host controller and its Remote methods |
 | [`src/types.ts`](src/types.ts) | Browser-safe values and the `imConnector/*` failure codes |
-| [`src/client/model.ts`](src/client/model.ts) | Shared page state, refreshes and Remote actions |
+| [`src/links.ts`](src/links.ts) | Which platform pages may reach the browser |
+| [`src/client/model.ts`](src/client/model.ts) | Shared page state, the `watch` stream and Remote actions |
 | [`src/client/mount.ts`](src/client/mount.ts) | Registrations of the sidebar entry, the page, the notice and the bundle summary |
 | [`src/client/actions.ts`](src/client/actions.ts) | The page's callbacks and their notices |
 | [`src/client/BotsPage.tsx`](src/client/BotsPage.tsx) | Bot list, row menu and the dialogs it opens |
@@ -117,7 +118,6 @@ The page adds no model input. Changing a bot's dispatcher changes the compositio
 
 - A platform question during provisioning is refused and ends the run; neither the Feishu / Lark nor the QQ platform asks one.
 - The working directory is typed or taken from a known Workspace; the dialog does not open the Host's directory picker, which fills only the Workspace flows.
-- Run states reach the page by polling every `refreshIntervalMs`; the connector emits no change events.
 - Only the Feishu / Lark product is chosen on the page, at creation; other platform options keep their defaults.
 
 -----

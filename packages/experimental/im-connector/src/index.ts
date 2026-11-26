@@ -17,6 +17,8 @@
  *   the human; the connector then stores the bot as `create` does. Withdrawing the registration aborts its runs.
  * - **Ordering.** Mutations and adapter starts and stops run one at a time, in call order; a provisioning run waits
  *   for the human outside that order and enters it only to store its bot.
+ * - **Observation.** `observe` listeners run after each settled operation, when a bot starts loading, and when the
+ *   Satori login of a stored bot is added, updated or removed; they reread the state themselves.
  */
 import { randomBytes } from 'node:crypto'
 import { type Context, type Fiber, Service } from '@deepseek-ai/cordis'
@@ -89,10 +91,18 @@ export class ImConnector extends Service {
   private readonly entries = new Map<ImBotId, Entry>()
   private readonly registrations = new Map<string, Registration>()
   private queue: Promise<unknown> = Promise.resolve()
+  private readonly listeners = new Set<() => void>()
 
   constructor(ctx: Context) {
     super(ctx, 'imConnector')
     this.home = ctx
+    // A stored bot's adapter reports its connection status and its own user through its Satori login.
+    for (const event of ['login-added', 'login-updated', 'login-removed'] as const) {
+      ctx.on(event, (session) => {
+        const { id } = session.bot
+        if (this.list().some(bot => bot.satoriId === id)) this.changed()
+      })
+    }
   }
 
   async* [Service.init](): AsyncGenerator<() => Promise<void>, void> {
@@ -139,6 +149,16 @@ export class ImConnector extends Service {
       }
       return withdrawn
     }
+  }
+
+  /**
+   * Follow changes of the platforms, the stored bots and their run states.
+   * @param listener - runs after each change; it reads the new state itself and must not throw.
+   * @returns the function that stops following.
+   */
+  observe(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => { this.listeners.delete(listener) }
   }
 
   /**
@@ -365,9 +385,20 @@ export class ImConnector extends Service {
 
   /** Run one operation after every earlier one settled. */
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const next = this.queue.then(operation)
+    const next = this.queue.then(operation).finally(() => { this.changed() })
     this.queue = next.catch(() => {})
     return next
+  }
+
+  /** Tell every observer that the state may have changed. */
+  private changed(): void {
+    for (const listener of [...this.listeners]) {
+      try {
+        listener()
+      } catch (error) {
+        this.home.logger.warn('im-connector: an observer failed: %s', messageOf(error))
+      }
+    }
   }
 
   private require(id: ImBotId): Entry {
@@ -434,6 +465,7 @@ export class ImConnector extends Service {
       return
     }
     entry.state = { kind: 'starting' }
+    this.changed()
     const fiber = registration.ctx.plugin(registration.platform.adapter, config)
     entry.run = { fiber, revision: entry.revision, registration }
     try {

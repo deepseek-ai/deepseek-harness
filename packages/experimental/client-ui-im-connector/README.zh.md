@@ -32,7 +32,7 @@ kind: "package-reference"
   name: '@deepseek-ai/dsh-client-ui-im-connector'
 ```
 
-唯一的配置字段是 `refreshIntervalMs`（默认 5000，最小 1000）：打开的页面每隔多久重新读取机器人及其运行状态。生成的[配置目录](../../../docs/config-catalog.zh.md)拥有其完整 schema。
+该插件没有配置。
 
 ### 页面
 
@@ -51,14 +51,14 @@ kind: "package-reference"
 
 | 方法 | 行为 |
 |---|---|
-| `snapshot()` | 已注册的平台、每个机器人及其运行状态（运行时带机器人头像）、平台为创建者给出的头像和标量选项，以及 `refreshIntervalMs` |
+| `watch()` | 流：已注册的平台、每个机器人及其运行状态（运行时带机器人头像）、平台为创建者给出的头像和标量选项；立即发送一次，之后在 connector 报告每次变更后再次发送，下一次读取前到达的变更合并为一次，撤下 Remote 会结束该流 |
 | `create(request)` | 用应用 ID 和密钥保存机器人 |
 | `update(id, patch)` | 替换名称、选项、`enabled` 或 access；新的调度会话保留当前调度会话的引导文本、输出渲染器、投递方式和工具限制，不带 `dispatch` 的 access 会移除调度会话 |
 | `setSecret(id, secret)` / `removeBot(id)` | 更换密钥 / 删除机器人 |
-| `check(id)` | 平台的就绪报告 |
-| `provision(request)` | 流：平台的提示（`message`、`url`、`code`），最后是带已保存机器人的 `created`；取消流会中止流程 |
+| `check(id)` | 平台的就绪报告；问题的修复链接仅在使用 HTTPS 或回环地址上的 HTTP 时保留 |
+| `provision(request)` | 流：平台的提示（`message`、`url`、`code`），最后是带已保存机器人的 `created`；取消流会中止流程，提示中的页面不使用 HTTPS 或回环地址上的 HTTP 时，流程以原因 `page` 结束 |
 
-失败为对应 connector 错误代码的 `imConnector/configuration`、`imConnector/conflict`、`imConnector/not-found` 和 `imConnector/unavailable`，以及流程未得到应用时带平台 `reason`（如 `expired`、`denied`）的 `imConnector/provision-failed`。Host 还会在保存任何内容之前拒绝空的允许 ID，以及不完整或使用相对目录的调度会话。所有方法都不指名资源，因此只有 owner 或拥有 `global` 授权的非 owner Peer 可以调用。
+失败为对应 connector 错误代码的 `imConnector/configuration`、`imConnector/conflict`、`imConnector/not-found` 和 `imConnector/unavailable`，以及流程未得到应用时带平台 `reason`（如 `expired`、`denied`，或页面被拒绝时的 `page`）的 `imConnector/provision-failed`。Host 还会在保存任何内容之前拒绝空的允许 ID，以及不完整或使用相对目录的调度会话。所有方法都不指名资源，因此只有 owner 或拥有 `global` 授权的非 owner Peer 可以调用。
 
 -----
 
@@ -70,7 +70,7 @@ kind: "package-reference"
 
 Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注入 `imConnector`，并把 connector 的机器人投影为浏览器安全的值：省略密钥，选项只保留字符串、数字和布尔值，调度会话只保留页面编辑的四个字段。`provision` 把 connector 的 `notify` 回调转为流的条目，并以 reason `prompt` 拒绝 `prompt`；其 `finally` 中止流程并等待其结束，因此被放弃的流不会留下等待中的流程。
 
-浏览器挂载生成的 contribution，然后由一个 `ImBotsModel` 持有机器人列表：页面或 Bundle 摘要开始关注时、每次成功修改后、`connection/reset` 时，以及其中之一显示期间每隔 `refreshIntervalMs` 读取快照；读取期间请求的刷新合并为再读一次。页面通过该模型上的普通回调操作；保存、更换、移除和开关切换的回调把结果报告到一个提示存储，由 `shell.overlay` 条目渲染，因此提示在发起它的对话框关闭后仍会显示。
+浏览器挂载生成的 contribution，然后由一个 `ImBotsModel` 持有机器人列表：页面或 Bundle 摘要关注期间，它通过一个 `ctx.remote.$stream` 跟随 `watch`，该流在连接丢失后会重新连接；最后一个关注者停止关注时关闭该流。修改操作只通过该流改变列表。连接丢失期间或流永久结束后，页面保留最后的列表，并提供打开新流的“重试”。页面通过该模型上的普通回调操作；保存、更换、移除和开关切换的回调把结果报告到一个提示存储，由 `shell.overlay` 条目渲染，因此提示在发起它的对话框关闭后仍会显示。
 
 ### 源码地图
 
@@ -78,7 +78,8 @@ Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注
 |---|---|
 | [`src/index.ts`](src/index.ts) | Host 控制器及其 Remote 方法 |
 | [`src/types.ts`](src/types.ts) | 浏览器安全的值和 `imConnector/*` 失败代码 |
-| [`src/client/model.ts`](src/client/model.ts) | 共享的页面状态、刷新和 Remote 操作 |
+| [`src/links.ts`](src/links.ts) | 哪些平台页面可以到达浏览器 |
+| [`src/client/model.ts`](src/client/model.ts) | 共享的页面状态、`watch` 流和 Remote 操作 |
 | [`src/client/mount.ts`](src/client/mount.ts) | 侧边栏入口、页面、提示和 Bundle 摘要的注册 |
 | [`src/client/actions.ts`](src/client/actions.ts) | 页面的回调及其提示 |
 | [`src/client/BotsPage.tsx`](src/client/BotsPage.tsx) | 机器人列表、行菜单及其打开的对话框 |
@@ -117,7 +118,6 @@ Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注
 
 - 创建流程中平台提出的问题会被拒绝并结束流程；飞书 / Lark 和 QQ 平台都不会提问。
 - 工作目录可手动输入或从已知工作区中选择；对话框不会打开 Host 的目录选择器，它只服务于工作区流程。
-- 运行状态通过每 `refreshIntervalMs` 一次的轮询到达页面；connector 不发出变更事件。
 - 页面只在创建时选择飞书 / Lark 的产品；其他平台选项保持默认值。
 
 -----

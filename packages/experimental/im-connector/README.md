@@ -68,6 +68,7 @@ Two hooks are optional. `provision(session)` creates a platform application thro
 | `list()` / `get(id)` | Read stored bots |
 | `state(id)` | `stopped`, `unavailable`, `conflict`, `starting`, `running` with the Satori connection status and the bot user's avatar URL when the platform reported one, or `failed` with its reason |
 | `platforms()` | Ids of the active platform registrations |
+| `observe(listener)` | Run `listener` after each settled operation, when a bot starts loading, and when the Satori login of a stored bot is added, updated or removed; returns the function that stops it. The listener reads the new state itself |
 
 A bot's `access` is its admission rule: the admitted `chats` and `users` (empty admits any), whether hosted sessions may publish into those chats (`writable`), and an optional `dispatch` session that receives the bot's addressed messages no other listener handled. An empty `users` list with an empty `chats` list admits every sender who reaches the bot, so a caller that creates a bot for one person passes that person's user id. The connector provides the rule as `im-connector:<bot id>` to `ctx.im.sources` while the bot is enabled, whether or not its platform is registered.
 

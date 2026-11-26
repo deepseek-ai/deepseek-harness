@@ -4,7 +4,7 @@
  */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import type { Context, Fiber } from '@deepseek-ai/cordis'
-import { Satori, h } from '@deepseek-ai/cordis-plugin-im-core'
+import { Satori, Status, h } from '@deepseek-ai/cordis-plugin-im-core'
 import type { InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import { ImService } from '@deepseek-ai/dsh-im'
@@ -103,6 +103,28 @@ afterEach(async () => {
 afterAll(cleanRoots)
 
 describe('bots', () => {
+  it('tells observers about operations, bots that start loading and the Satori logins of its own bots', async () => {
+    const harness = await mount()
+    const seen: string[] = []
+    const stop = harness.connector.observe(() => {
+      const bot = harness.connector.list()[0]
+      seen.push(bot === undefined ? 'none' : harness.connector.state(bot.id).kind)
+    })
+    await harness.register(fakePlatform())
+    const bot = await harness.connector.create(input())
+    expect(seen).toContain('starting')
+    expect(seen.at(-1)).toBe('running')
+    const before = seen.length
+    // A login of a bot the connector does not run is not its change.
+    await harness.ctx.plugin(FakeAdapter, { id: 'other:1', selfId: 'other', modes: { text: createTextMode() } })
+    expect(seen).toHaveLength(before)
+    fakeBot(harness, bot.satoriId)!.status = Status.RECONNECT
+    expect(seen).toHaveLength(before + 1)
+    stop()
+    await harness.connector.update(bot.id, { label: 'Renamed' })
+    expect(seen).toHaveLength(before + 1)
+  })
+
   it('stores a bot and its secret, runs its adapter and admits its chats through its own dispatcher', async () => {
     const harness = await mount()
     const configs: unknown[] = []

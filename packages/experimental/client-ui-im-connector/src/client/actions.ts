@@ -17,13 +17,13 @@ export type ProvisionNotice = Extract<ImProvisionFrame, { kind: 'notice' }>
  */
 export interface BotsActions {
   /**
-   * Keep the bot list fresh while the caller shows it.
+   * Follow the Host's bot list while the caller shows it.
    * @returns the function that stops watching.
    */
   readonly watch: () => () => void
   /**
-   * Read the bot list again.
-   * @returns settles once the read settled.
+   * Follow the Host again after the bot stream failed.
+   * @returns settles once the new stream opened.
    */
   readonly refresh: () => Promise<void>
   /**

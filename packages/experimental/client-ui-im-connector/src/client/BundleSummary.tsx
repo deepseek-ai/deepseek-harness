@@ -11,7 +11,7 @@ import css from './BotsPage.module.css'
 export interface BundleSummaryInjected {
   readonly hooks: { readonly imBots: HostObservable<ImBotsState> }
   /**
-   * Keep the bot count fresh while the summary shows it.
+   * Follow the bot count while the summary shows it.
    * @returns the function that stops watching.
    */
   readonly watch: () => () => void

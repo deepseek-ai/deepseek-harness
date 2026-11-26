@@ -1,10 +1,11 @@
 /**
- * The bot page's Remote over the real IM host and connector: snapshots without secrets, create / update / secret /
- * remove / check mapped to Remote failures, and provisioning streams with notices, refused prompts and cancellation.
+ * The bot page's Remote over the real IM host and connector: the `watch` stream without secrets, create / update /
+ * secret / remove / check mapped to Remote failures, provisioning streams with notices, refused prompts and
+ * cancellation, and the pages a platform may hand the browser.
  */
 import { afterAll, afterEach, expect, it } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import { Satori } from '@deepseek-ai/cordis-plugin-im-core'
+import { Satori, Status } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import { ImService } from '@deepseek-ai/dsh-im'
 import { Config as ImConfig } from '@deepseek-ai/dsh-im/src/config.ts'
@@ -17,7 +18,7 @@ import z from '@deepseek-ai/schemastery'
 import { MemoryCredentials } from '../../../credentials/credentials/tests/memory.ts'
 import { boot, cleanRoots, COMPOSITION } from '../../im/tests/support/sessions-harness.ts'
 import ImConnectorController from '../src/index.ts'
-import type { ImBotAccessView, ImBotId, ImProvisionFrame, ImProvisionStart } from '../src/types.ts'
+import type { ImBotAccessView, ImBotId, ImConnectorSnapshot, ImProvisionFrame, ImProvisionStart } from '../src/types.ts'
 
 interface FakeOptions { selfId: string }
 
@@ -31,7 +32,11 @@ function fakePlatform(provision?: Provision): ImConnectorPlatform<FakeOptions> {
     satoriId: appId => `fake:${appId}`,
     adapterConfig: (bot, options) => ({ id: bot.satoriId, selfId: options.selfId, modes: { text: createTextMode() } }),
     ...provision === undefined ? {} : { provision },
-    check: () => Promise.resolve({ kind: 'incomplete', issues: [{ code: 'scopes', message: 'Missing scopes', items: ['a'] }] }),
+    check: () => Promise.resolve({ kind: 'incomplete', issues: [
+      { code: 'scopes', message: 'Missing scopes', items: ['a'] },
+      { code: 'publish', message: 'Not published', url: 'https://open.example.test/app' },
+      { code: 'events', message: 'No events', url: 'http://open.example.test/events' },
+    ] }),
     userAvatar: (bot, userId) => userId === 'owner-1' ? `https://example.test/${bot.appId}/${userId}.png` : undefined,
   }
 }
@@ -58,11 +63,22 @@ async function mount(options: { provision?: Provision } = {}) {
     apply: (child: Context) => { child.effect(() => child.imConnector.registerPlatform(platform)) },
   })
   await registration
-  await ctx.plugin(ImConnectorController, ImConnectorController.Config({ refreshIntervalMs: 2000 }))
-  return { ctx, controller: ctx.imConnectorController, registration }
+  const remote = ctx.plugin(ImConnectorController)
+  await remote
+  return { ctx, controller: ctx.imConnectorController, registration, remote }
 }
 
 const live = (): AbortSignal => new AbortController().signal
+
+/** The snapshot a page that starts watching now receives first. */
+async function current(controller: ImConnectorController): Promise<ImConnectorSnapshot> {
+  const watching = new AbortController()
+  const stream = controller.watch(watching.signal)[Symbol.asyncIterator]()
+  const first = await stream.next()
+  watching.abort()
+  await stream.return?.()
+  return first.value as ImConnectorSnapshot
+}
 
 async function failure(promise: Promise<unknown>) {
   return remoteErrorOf(await promise.then(() => undefined, (error: unknown) => error))
@@ -84,7 +100,7 @@ function start(patch: Partial<ImProvisionStart> = {}): ImProvisionStart {
 
 it('creates, lists, updates, rotates and removes bots without returning their secrets', async () => {
   const { ctx, controller } = await mount()
-  expect(controller.snapshot(live())).toEqual({ platforms: ['fake'], bots: [], refreshIntervalMs: 2000 })
+  expect(await current(controller)).toEqual({ platforms: ['fake'], bots: [] })
 
   const created = await controller.create({
     platform: 'fake', label: 'Team', appId: 'app1', secret: 's3cret', options: { selfId: 'me' },
@@ -95,7 +111,7 @@ it('creates, lists, updates, rotates and removes bots without returning their se
     access: { ...ACCESS, dispatch: DISPATCH },
   })
   expect(created.state.kind).toBe('running')
-  expect(JSON.stringify(controller.snapshot(live()))).not.toContain('s3cret')
+  expect(JSON.stringify((await current(controller)))).not.toContain('s3cret')
   expect(ctx.im.sources.get(`im-connector:${created.id}`)?.dispatch).toMatchObject(DISPATCH)
 
   // A replaced dispatcher keeps the guidance text the bot already carried.
@@ -114,12 +130,17 @@ it('creates, lists, updates, rotates and removes bots without returning their se
 
   await controller.setSecret(created.id, 'n3w', live())
   expect(await ctx.credentials.readRecord(botCredentialKey(created.id))).toEqual({ kind: 'grant', payload: { secret: 'n3w' } })
+  // A fix link reaches the page only over HTTPS; the issue itself stays.
   expect(await controller.check(created.id, live())).toEqual({
-    kind: 'incomplete', issues: [{ code: 'scopes', message: 'Missing scopes', items: ['a'] }],
+    kind: 'incomplete', issues: [
+      { code: 'scopes', message: 'Missing scopes', items: ['a'] },
+      { code: 'publish', message: 'Not published', url: 'https://open.example.test/app' },
+      { code: 'events', message: 'No events' },
+    ],
   })
 
   await controller.removeBot(created.id, live())
-  expect(controller.snapshot(live()).bots).toEqual([])
+  expect((await current(controller)).bots).toEqual([])
 })
 
 it('reports run states and an unknown adapter status', async () => {
@@ -129,15 +150,15 @@ it('reports run states and an unknown adapter status', async () => {
     .toMatchObject({ enabled: false, state: { kind: 'stopped' } })
   const adapter = ctx.bots.find(candidate => candidate.id === 'fake:app1')!
   adapter.status = 1
-  expect(controller.snapshot(live()).bots[0]?.state).toEqual({ kind: 'running', status: 'online' })
+  expect((await current(controller)).bots[0]?.state).toEqual({ kind: 'running', status: 'online' })
   const state = ctx.imConnector.state.bind(ctx.imConnector)
   ctx.imConnector.state = (id: ImBotId) => id === bot.id ? { kind: 'running', status: undefined } : state(id)
-  expect(controller.snapshot(live()).bots[0]?.state).toEqual({ kind: 'running', status: 'unknown' })
+  expect((await current(controller)).bots[0]?.state).toEqual({ kind: 'running', status: 'unknown' })
   ctx.imConnector.state = (id: ImBotId) => id === bot.id ? { kind: 'running', status: undefined, avatar: 'https://example.test/a.png' } : state(id)
-  expect(controller.snapshot(live()).bots[0]?.state).toEqual({ kind: 'running', status: 'unknown', avatar: 'https://example.test/a.png' })
+  expect((await current(controller)).bots[0]?.state).toEqual({ kind: 'running', status: 'unknown', avatar: 'https://example.test/a.png' })
   ctx.imConnector.state = state
   await registration.dispose()
-  expect(controller.snapshot(live()).bots[0]?.state).toEqual({ kind: 'unavailable' })
+  expect((await current(controller)).bots[0]?.state).toEqual({ kind: 'unavailable' })
 })
 
 it('maps connector failures and refuses invalid access before storing anything', async () => {
@@ -159,7 +180,7 @@ it('maps connector failures and refuses invalid access before storing anything',
   expect(await failure(controller.removeBot(id, live()))).toMatchObject({ code: 'imConnector/not-found' })
   expect(await failure(controller.check(id, live()))).toMatchObject({ code: 'imConnector/not-found' })
   await expect(controller.create(input, AbortSignal.abort(new Error('gone')))).rejects.toThrow('gone')
-  const broken = controller.snapshot(live()).bots[0]!.id
+  const broken = (await current(controller)).bots[0]!.id
   const original = ctx.imConnector.check.bind(ctx.imConnector)
   ctx.imConnector.check = () => Promise.reject(new Error('plain'))
   await expect(controller.check(broken, live())).rejects.toThrow('plain')
@@ -239,5 +260,44 @@ it('aborts the run when the stream is cancelled or left early', async () => {
   await left.next()
   await left.return?.()
   expect(signals[1]?.aborted).toBe(true)
-  expect(controller.snapshot(live()).bots).toEqual([])
+  expect((await current(controller)).bots).toEqual([])
+})
+
+it('streams the bots at once and after each change, and ends with the page or the Remote', async () => {
+  const { ctx, controller, remote } = await mount()
+  const watching = new AbortController()
+  const stream = controller.watch(watching.signal)[Symbol.asyncIterator]()
+  expect((await stream.next()).value).toEqual({ platforms: ['fake'], bots: [] })
+  const created = await controller.create({ platform: 'fake', label: 'Team', appId: 'app1', secret: 's', access: ACCESS }, live())
+  // The changes of one creation arrive coalesced into the next read.
+  expect((await stream.next()).value).toMatchObject({ bots: [{ id: created.id, state: { kind: 'running' } }] })
+  // The adapter's Satori login reports its connection status without any connector operation.
+  const next = stream.next()
+  ctx.bots.find(candidate => candidate.id === 'fake:app1')!.status = Status.RECONNECT
+  expect((await next).value).toMatchObject({ bots: [{ state: { kind: 'running', status: 'reconnect' } }] })
+  watching.abort()
+  expect(await stream.next()).toEqual({ done: true, value: undefined })
+
+  const other = controller.watch(live())[Symbol.asyncIterator]()
+  await other.next()
+  const ended = other.next()
+  await remote.dispose()
+  expect(await ended).toEqual({ done: true, value: undefined })
+})
+
+it('ends a provisioning run whose platform names a page that is not served over HTTPS', async () => {
+  const signals: AbortSignal[] = []
+  const { controller } = await mount({
+    provision: (session) => {
+      signals.push(session.signal)
+      session.notify({ message: 'Scan', url: 'http://example.test/scan' })
+      // The refused page aborts the run while the platform is still reporting it.
+      return Promise.reject(new Error('aborted', { cause: session.signal.reason }))
+    },
+  })
+  const { frames, error } = await collect(controller.provision(start(), live()))
+  expect(frames).toEqual([])
+  expect(remoteErrorOf(error)).toMatchObject({ code: 'imConnector/provision-failed', details: { reason: 'page' } })
+  expect(signals[0]?.aborted).toBe(true)
+  expect((await current(controller)).bots).toEqual([])
 })

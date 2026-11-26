@@ -19,6 +19,17 @@ async function fixture(options: { failChoices?: boolean } = {}) {
   // Like the Gateway, mounting the contribution is what provides the namespace.
   class TestRemote extends Service {
     constructor() { super(ctx, 'remote') }
+    /** One generation over the opener, as the gateway's reconnecting stream yields it. */
+    $stream<Item>(options: { open: (signal: AbortSignal) => AsyncIterable<Item> }) {
+      const lifetime = new AbortController()
+      return {
+        async* [Symbol.asyncIterator]() {
+          for await (const value of options.open(lifetime.signal)) yield { value, accept: () => {} }
+        },
+        dispose: async () => { lifetime.abort() },
+      }
+    }
+
     async $mount(value: TypertRemoteContribution) {
       expect(value).toBe(contribution)
       const withdraw = ctx.provide('remote.imConnector', remote.face as never)
@@ -61,7 +72,7 @@ function summaryFace(value: unknown): asserts value is BundleSummaryInjected {
 
 const SLOTS = ['plugins.bundle.config', 'main', 'sidebar.panellist', 'shell.overlay'] as const
 
-it('registers the sidebar entry, its page, the notices and the bundle summary, refreshes on reconnect, and withdraws them before the Remote', async () => {
+it('registers the sidebar entry, its page, the notices and the bundle summary, follows the Host through one stream, and withdraws them before the Remote', async () => {
   const b = await fixture()
   try {
     const fiber = b.ctx.plugin({ inject: [...inject], apply: ctx => mountImConnector(ctx, contribution) })
@@ -90,8 +101,10 @@ it('registers the sidebar entry, its page, the notices and the bundle summary, r
     expect(summary.hooks.imBots).toBe(face.hooks.imBots)
     summary.openPage()
     expect(b.selectPanel).toHaveBeenCalledWith(PANEL_ID)
-    b.ctx.emit('connection/reset')
-    await vi.waitFor(() => { expect(b.remote.snapshot).toHaveBeenCalledOnce() })
+    // The page follows the Host through one `$stream` while it watches.
+    const stop = face.watch()
+    await vi.waitFor(() => { expect(b.remote.watch).toHaveBeenCalledOnce() })
+    stop()
     await fiber.dispose()
     for (const slot of SLOTS) expect(b.ctx.slots.entries(slot)).toHaveLength(0)
     expect(b.unmount).toHaveBeenCalledOnce()

@@ -2594,6 +2594,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['ImConnectorError `conflict` when a registration with the same id is active.'],
       },
       {
+        signature: 'observe(listener: () => void): () => void',
+        description: 'Follow changes of the platforms, the stored bots and their run states.',
+        parameters: [{ name: 'listener', description: 'runs after each change; it reads the new state itself and must not throw.' }],
+        returns: 'the function that stops following.',
+      },
+      {
         signature: 'platforms(): string[]',
         description: 'Ids of the active platform registrations.',
         parameters: [],
@@ -2673,10 +2679,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Serves the IM bots page from `ctx.imConnector`.',
     methods: [
       {
-        signature: '@Remote snapshot(signal: AbortSignal): ImConnectorSnapshot',
-        description: 'Read the registered platforms and every stored bot with its run state.',
-        parameters: [{ name: 'signal', description: 'request cancellation.' }],
-        returns: 'the platforms, the bots without their secrets, and the refresh interval.',
+        signature: '@Remote({ mode: \'stream\' }) async* watch(signal: AbortSignal): AsyncIterable<ImConnectorSnapshot>',
+        description: 'Follow the registered platforms and every stored bot with its run state.',
+        parameters: [{ name: 'signal', description: 'the page\'s observation lifetime; withdrawing the Remote also ends the stream.' }],
+        returns: 'the current snapshot, then a new one after each change, coalescing changes that arrive before the next read.',
       },
       {
         signature: '@Remote async create(request: ImBotCreateRequest, signal: AbortSignal): Promise<ImBotView>',
@@ -9186,7 +9192,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImConnectorSnapshot',
-    declaration: 'export interface ImConnectorSnapshot {\n    platforms: string[];\n    bots: ImBotView[];\n    refreshIntervalMs: number;\n}',
+    declaration: 'export interface ImConnectorSnapshot {\n    platforms: string[];\n    bots: ImBotView[];\n}',
   },
   {
     name: 'ImDelivery',

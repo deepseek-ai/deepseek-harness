@@ -171,14 +171,18 @@ describe('QQ gateway handshake', () => {
 describe('QQ gateway session', () => {
   it('takes the bot online and publishes its identity from READY', async () => {
     const mounted = await mount()
+    const avatars: (string | undefined)[] = []
+    mounted.ctx.on('login-updated', (session) => { avatars.push(session.event.login?.user?.avatar) })
     const socket = await dial(mounted)
     socket.receive(ready())
     await vi.waitFor(() => { expect(mounted.bot.status).toBe(Status.ONLINE) })
     expect(mounted.bot.selfId).toBe('bot-1')
     expect(mounted.adapter.sessionId).toBe('session-1')
     expect(mounted.adapter.seq).toBe(7)
-    // The profile read after READY adds the avatar, over https.
+    // The profile read after READY adds the avatar, over https,
     await vi.waitFor(() => { expect(mounted.bot.user).toEqual({ id: 'bot-1', name: 'QQ Bot', isBot: true, avatar: 'https://thirdqq.qlogo.cn/g?k=1' }) })
+    // and announces it as a login update.
+    await vi.waitFor(() => { expect(avatars.at(-1)).toBe('https://thirdqq.qlogo.cn/g?k=1') })
     // A later READY of the same bot keeps it; one without a name still publishes the id.
     socket.receive({ ...ready('session-2', 8), d: { session_id: 'session-2', user: { id: 'bot-1' } } })
     await vi.waitFor(() => { expect(mounted.adapter.sessionId).toBe('session-2') })

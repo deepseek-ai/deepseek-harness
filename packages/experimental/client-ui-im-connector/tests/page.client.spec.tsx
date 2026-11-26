@@ -12,13 +12,11 @@ import { en } from '../src/client/locales.ts'
 import { ImBotsModel } from '../src/client/model.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ImBotId, ImBotView } from '../src/types.ts'
-import { bot, fakeRemote, snapshot, streamOf, workspaceStore } from './fixtures.client.ts'
+import { bot, fakeHost, fakeRemote, snapshot, streamOf, workspaceStore } from './fixtures.client.ts'
 
 afterEach(cleanup)
 
 const t = makeTranslate(en)
-
-const down = () => ({ ok: false as const, error: new RemoteError('gateway/internal', 'down', {}) })
 
 interface PageOptions {
   bots?: ImBotView[]
@@ -29,13 +27,9 @@ interface PageOptions {
 
 function page(options: PageOptions = {}) {
   const remote = fakeRemote()
-  remote.snapshot.mockImplementation(async () => ({
-    ok: true, value: {
-      ...snapshot, bots: options.bots ?? snapshot.bots, platforms: options.platforms ?? snapshot.platforms,
-    },
-  }))
-  if (options.failFirst === true) remote.snapshot.mockResolvedValueOnce(down())
-  const model = new ImBotsModel(remote.face, remote.choices)
+  const host = fakeHost({ ...snapshot, bots: options.bots ?? snapshot.bots, platforms: options.platforms ?? snapshot.platforms })
+  if (options.failFirst === true) host.refuseNext()
+  const model = new ImBotsModel(remote.face, remote.choices, host.opener)
   const toasts = createBotToastSource()
   const props = {
     t, useImBots: bindSnapshotSelector(model.store), useWorkspaces: bindSnapshotSelector(workspaceStore(options.workspaces)),
@@ -43,7 +37,7 @@ function page(options: PageOptions = {}) {
   } as BotsPageProps
   const toastProps = { t, useToast: bindSnapshotSelector(toasts.store), dismiss: toasts.dismiss } as BotsToastProps
   const view = render(<><BotsPage {...props} /><BotsToast {...toastProps} /></>)
-  return { remote, model, toasts, view }
+  return { remote, host, model, toasts, view }
 }
 
 async function row(label = bot.label): Promise<HTMLElement> {
@@ -93,15 +87,14 @@ it('centers the empty state with its Add bot action, and says when no platform i
   for (const button of screen.getAllByRole('button', { name: en.addBot })) expect(button.hasAttribute('disabled')).toBe(true)
 })
 
-it('shows a centered failure with Retry before the first read, and a compact notice beside retained rows', async () => {
-  const { remote, model } = page({ failFirst: true })
+it('shows a centered failure with Retry before the first snapshot, and a compact notice beside retained rows', async () => {
+  const { host } = page({ failFirst: true })
   const alert = await screen.findByRole('alert')
   expect(within(alert).getByText(en.loadFailed)).toBeTruthy()
   fireEvent.click(within(alert).getByRole('button', { name: en.retry }))
   await row()
-  remote.snapshot.mockResolvedValueOnce(down())
-  await act(async () => { await model.refresh() })
-  const notice = screen.getByRole('alert')
+  act(() => { host.end() })
+  const notice = await screen.findByRole('alert')
   expect(screen.getByRole('list', { name: en.list })).toBeTruthy()
   fireEvent.click(within(notice).getByRole('button', { name: en.retry }))
   await waitFor(() => { expect(screen.queryByRole('alert')).toBeNull() })
@@ -248,11 +241,10 @@ it('removes a bot after confirmation and reports a failed removal', async () => 
 it('closes a row dialog whose bot disappears, and clears a notice after it fades', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   try {
-    const { remote, model, toasts } = page()
+    const { host, toasts } = page()
     openMenu(await row(), en.edit)
-    remote.snapshot.mockResolvedValue({ ok: true, value: { ...snapshot, bots: [] } })
-    await act(async () => { await model.refresh() })
-    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => { host.publish({ ...snapshot, bots: [] }) })
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
     act(() => { toasts.report({ kind: 'saved' }) })
     expect(screen.getByText(en.toastSaved)).toBeTruthy()
     await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
@@ -322,7 +314,7 @@ it('dismisses open menus with Escape and keeps a saving dialog open', async () =
 
 it('summarizes the bots on the bundle page and opens the IM bots page', async () => {
   const remote = fakeRemote()
-  const model = new ImBotsModel(remote.face, remote.choices)
+  const model = new ImBotsModel(remote.face, remote.choices, fakeHost().opener)
   const openPage = vi.fn()
   const props = { t, view: 'page', useImBots: bindSnapshotSelector(model.store), watch: () => model.watch(), openPage } as BundleSummaryProps
   render(<BundleSummary {...props} />)

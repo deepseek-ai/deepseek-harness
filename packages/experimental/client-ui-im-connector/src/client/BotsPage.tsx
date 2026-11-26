@@ -121,7 +121,7 @@ function ListSkeleton({ label }: { readonly label: string }) {
 }
 
 /**
- * List the stored bots and add, edit, check, re-key and remove them; the list refreshes while the page is open.
+ * List the stored bots and add, edit, check, re-key and remove them; the list follows the Host while the page is open.
  * @param props - the translator, the Workspaces, the bot state and the page callbacks.
  * @returns the page.
  */
