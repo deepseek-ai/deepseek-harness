@@ -397,6 +397,7 @@ describe('IM bundle Loader composition', () => {
     })
     let imReadyAtAdapterConnect = false
 
+    const connectorRows: string[] = []
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/cordis-plugin-http', Http],
       ['@deepseek-ai/cordis-plugin-im-core', Satori],
@@ -431,7 +432,7 @@ describe('IM bundle Loader composition', () => {
       ['@deepseek-ai/dsh-im-session-commands', SessionCommands],
       // The connector rows run no bot here; the fixture row below stands in for a bot the connector would start.
       ...['im-connector', 'client-ui-im-connector', 'im-connector-lark', 'im-connector-qq'].map(id => [
-        `@deepseek-ai/dsh-experimental-${id}`, { name: id, apply: () => {} },
+        `@deepseek-ai/dsh-${id}`, { name: id, apply: () => { connectorRows.push(id) } },
       ] as const),
     ])
     Object.defineProperty(ctx.loader, 'internal', {
@@ -465,6 +466,8 @@ describe('IM bundle Loader composition', () => {
       sessions: [dispatcherGen0],
     })
     expect(imReadyAtAdapterConnect).toBe(true)
+    // The Loader reports a row it cannot import only in its log, so the bundle's connector rows are checked here.
+    expect(connectorRows.sort()).toEqual(['client-ui-im-connector', 'im-connector', 'im-connector-lark', 'im-connector-qq'])
     await vi.waitFor(() => {
       expect(ctx.im.store.state(ImMessageKey('fake:bot', 'm-on-connect'))?.outcome?.kind).toBe('handled')
     })
