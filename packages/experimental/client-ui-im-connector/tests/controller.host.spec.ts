@@ -184,6 +184,8 @@ it('maps connector failures and refuses invalid access before storing anything',
   const original = ctx.imConnector.check.bind(ctx.imConnector)
   ctx.imConnector.check = () => Promise.reject(new Error('plain'))
   await expect(controller.check(broken, live())).rejects.toThrow('plain')
+  ctx.imConnector.check = () => Promise.resolve({ kind: 'ready' })
+  expect(await controller.check(broken, live())).toEqual({ kind: 'ready' })
   ctx.imConnector.check = original
 })
 

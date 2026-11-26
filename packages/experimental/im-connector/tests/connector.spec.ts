@@ -123,6 +123,12 @@ describe('bots', () => {
     stop()
     await harness.connector.update(bot.id, { label: 'Renamed' })
     expect(seen).toHaveLength(before + 1)
+    // A failing observer is logged and does not stop the operation that changed the state.
+    const warn = vi.spyOn(harness.ctx.logger, 'warn')
+    const failing = harness.connector.observe(() => { throw new Error('observer broke') })
+    await harness.connector.update(bot.id, { label: 'Again' })
+    expect(warn).toHaveBeenCalledWith('im-connector: an observer failed: %s', 'observer broke')
+    failing()
   })
 
   it('stores a bot and its secret, runs its adapter and admits its chats through its own dispatcher', async () => {

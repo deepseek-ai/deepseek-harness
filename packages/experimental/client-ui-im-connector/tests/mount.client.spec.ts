@@ -17,10 +17,12 @@ async function fixture(options: { failChoices?: boolean } = {}) {
   const ctx = new Context(), unmount = vi.fn(async () => {})
   const remote = fakeRemote()
   // Like the Gateway, mounting the contribution is what provides the namespace.
+  const streams: { ended: (accepted: boolean) => Error }[] = []
   class TestRemote extends Service {
     constructor() { super(ctx, 'remote') }
     /** One generation over the opener, as the gateway's reconnecting stream yields it. */
-    $stream<Item>(options: { open: (signal: AbortSignal) => AsyncIterable<Item> }) {
+    $stream<Item>(options: { open: (signal: AbortSignal) => AsyncIterable<Item>; ended: (accepted: boolean) => Error }) {
+      streams.push(options)
       const lifetime = new AbortController()
       return {
         async* [Symbol.asyncIterator]() {
@@ -59,7 +61,7 @@ async function fixture(options: { failChoices?: boolean } = {}) {
       'sidebar.panellist': { kind: 'list', scope: 'root' }, 'shell.overlay': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
-  return { ctx, unmount, remote, selectPanel }
+  return { ctx, unmount, remote, selectPanel, streams }
 }
 
 function pageFace(value: unknown): asserts value is BotsPageInjected {
@@ -104,6 +106,8 @@ it('registers the sidebar entry, its page, the notices and the bundle summary, f
     // The page follows the Host through one `$stream` while it watches.
     const stop = face.watch()
     await vi.waitFor(() => { expect(b.remote.watch).toHaveBeenCalledOnce() })
+    // A stream the Host ends is terminal: the page offers to follow again.
+    expect(b.streams[0]?.ended(true).message).toBe('IM bots stream ended')
     stop()
     await fiber.dispose()
     for (const slot of SLOTS) expect(b.ctx.slots.entries(slot)).toHaveLength(0)

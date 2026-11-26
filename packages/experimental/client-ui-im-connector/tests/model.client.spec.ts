@@ -72,6 +72,22 @@ it('reports a stream refused before its first snapshot, follows nothing while un
   expect(host.opener).toHaveBeenCalledTimes(2)
 })
 
+it('opens no stream after disposal, and none when the last watcher leaves while a refresh closes the old one', async () => {
+  const disposed = model()
+  disposed.model.dispose()
+  disposed.model.watch()
+  expect(disposed.host.opener).not.toHaveBeenCalled()
+
+  const { host, model: bots } = model()
+  const stop = bots.watch()
+  const refreshing = bots.refresh()
+  stop()
+  await refreshing
+  expect(host.opener).toHaveBeenCalledOnce()
+  expect(host.streams[0]!.closed).toBe(true)
+  bots.dispose()
+})
+
 it('leaves the list to the stream after each mutation and throws the Remote failure of a refused one', async () => {
   const { remote, host, model: bots } = model()
   const id = bot.id
