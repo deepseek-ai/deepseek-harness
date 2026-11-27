@@ -62,7 +62,7 @@ ctx.tools.register(defineTool({
 }))
 ```
 
-`ctx.tools.registered(name, scope)` 返回该作用域可见的工具注册项，包括 PTC 根注册表下的程序绑定。定义中的 `guidance` 是既有工具只在该工具可用时显示的系统提示词段：`ctx.tools.register()` 在注册工具的同一个 effect 中注册该段，并且只有当查看方作用域的注册项解析出该定义时才原样渲染它；在随附的 Native 与 PTC 根注册表下，这意味着该作用域可以直接或在程序中调用该工具，因此限制或更近的同名定义会隐藏该段。以同一 `section` 命名的多个工具共享一个段，该段的文本会带上该作用域解析出的工具名称；这些工具必须声明相同的使用指引，因为由最近的注册作用域中最新的注册决定它。新增使用指引不被鼓励（[理由](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.zh.md)）；使用指引可以提及另一个插件的工具，而无需检查该工具是否存在。
+定义中的 `guidance` 是既有工具只在该工具可用时显示的系统提示词段：`ctx.tools.register()` 在注册工具的同一个 effect 中注册该段，并且只有当查看方作用域的注册项解析出该定义时才原样渲染它；在随附的 Native 与 PTC 根注册表下，这意味着该作用域可以直接或在程序中调用该工具，因此限制或更近的同名定义会隐藏该段。以同一 `section` 命名的多个工具共享一个段，该段的文本会带上该作用域解析出的工具名称；这些工具必须声明相同的使用指引，因为由最近的注册作用域中最新的注册决定它。新增使用指引不被鼓励（[理由](../../../.agents/notes/implemented/architecture/2026-11-19-composable-tool-registries.zh.md)）；使用指引可以提及另一个插件的工具，而无需检查该工具是否存在。
 
 统一 schema DSL 支持 `string`、`number`、`integer`、`boolean`、`null`、`array`、`object`、仅供作者使用的 `json` 与恰好匹配一个分支的 `oneOf`；`InferValue` 在 16 层容器内保留精确类型，之后加宽为 `JsonValue`。原始 JSON Schema（`JsonSchemaNode`）是与 subagent、工作流和 MCP 共享的协议级对应类型。
 

@@ -342,7 +342,7 @@ export class ToolsService extends Service implements ToolRegistry {
    * @returns the registration the scope resolves, or undefined when none is visible.
    * @throws ToolCompositionError when the deciding scope offers several definitions.
    */
-  registered(name: string, scope?: ScopeKey): ToolDefinition | undefined {
+  private registered(name: string, scope: ScopeKey | undefined): ToolDefinition | undefined {
     return resolveToolCandidate(name, this.read(() => {
       const layers = this.layers.chainLayers(scope)
       const own = this.layers.peek(scope)

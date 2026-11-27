@@ -124,6 +124,21 @@ it('gives every Agent off the configured preset a program tool without changing 
   expect(ctx.get('cuaPrograms')).toBeUndefined()
 })
 
+it('skips the standalone environment reminder when a fork uses raw CUA', async () => {
+  const { ctx, create } = await setup()
+  await ctx.plugin(provider, {})
+  const { agent: parent } = await create('cua-parent', 'standard')
+  await commitPrompt(ctx, parent)
+  const { agent: child } = await ctx.agents.create({
+    sessionId: brandString<SessionId>('raw-cua-child'), seed: parent.session.snapshotEvents(),
+    inheritedEventCount: parent.session.seq, meta: { isSeeded: true },
+    setup: async (owner) => { await ctx.agentPresets.mount(owner, 'ptc') },
+  })
+  expect(child.session.firstLiveSeq).toBeGreaterThan(0)
+  expect(ctx.tools.get('cua', child)).toBeDefined()
+  expect(child.inbox.nextStep.some(message => message.source.kind === 'ptc-mode')).toBe(false)
+})
+
 it('keeps explicitly configured global raw-tool registration', async () => {
   const { ctx, create } = await setup()
   const mounted = await ctx.plugin(provider, { agentPreset: false })

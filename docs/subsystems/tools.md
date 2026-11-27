@@ -717,16 +717,6 @@ include(registry: Pick<ToolRegistry, 'get' | 'getAll'>): () => void
 restrict(filter: ToolRestriction): () => void
 
 /**
- * Resolve one registration as a scope sees it: nearer contributions shadow
- * farther ones, and a restricted inherited tool reads as absent.
- * @param name - the tool name as registered or included.
- * @param scope - the viewing scope (the agent); omitted selects the unscoped view.
- * @returns the registration the scope resolves, or undefined when none is visible.
- * @throws ToolCompositionError when the deciding scope offers several definitions.
- */
-registered(name: string, scope?: ScopeKey): ToolDefinition | undefined
-
-/**
  * Resolve one entry of the root a scope selects: a native root resolves the
  * scope's registrations, a PTC root only its program entry.
  * @param name - entry name.

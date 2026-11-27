@@ -124,13 +124,13 @@ var cua = connectCua(() => tools.cua);
     // The preset registry is optional; while none is mounted no Agent runs the configured preset.
     const modeOf = (agent: Agent): 'raw' | 'program' =>
       base.get('agentPresets')?.composedPreset(agent.ctx) === config.agentPreset ? 'raw' : 'program'
-    const sync = (agent: Agent): void => {
+    const sync = (agent: Agent): ToolDefinition | PtcToolRegistry | undefined => {
       const mode = modeOf(agent)
       const source = mode === 'raw' ? tool : program
       let entry = scopes.get(agent)
-      if (entry?.current?.source === source) return
+      if (entry?.current?.source === source) return source
       if (entry?.current !== undefined) { entry.current.remove(); delete entry.current }
-      if (source === undefined) return
+      if (source === undefined) return undefined
       if (entry === undefined) {
         const scope = createScope(agent.ctx, agent)
         entry = { scope }
@@ -140,6 +140,7 @@ var cua = connectCua(() => tools.cua);
       const remove = register(entry.scope.ctx, source,
         mode === 'raw' ? rawPrompt : { ...prompt, text: programGuidance })
       entry.current = { source, remove }
+      return source
     }
     const syncAll = (): void => { for (const agent of base.agents.list()) sync(agent) }
     // A preset or registry change updates each Agent separately, so one failed registration leaves the others current.
@@ -217,9 +218,10 @@ var cua = connectCua(() => tools.cua);
             throw new Error('CUA program tool is unavailable; restore its private runtime and workingDirectory services, or reload the provider')
           }
         }
-        sync(agent)
-        if (agent.session.firstLiveSeq > 0 && program !== undefined
-          && base.tools.registered('cua_run_code', agent) === program.get('cua_run_code')) program.notifyStateReset(agent)
+        const source = sync(agent)
+        if (agent.session.firstLiveSeq > 0 && source instanceof PtcToolRegistry) {
+          source.notifyStateReset(agent)
+        }
       })
       yield base.on('agent-preset/selected', (id) => {
         const agent = base.agents.get(id)
