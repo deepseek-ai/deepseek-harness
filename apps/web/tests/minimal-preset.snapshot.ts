@@ -137,9 +137,7 @@ describe('minimal agent preset', () => {
         "bash": "PERSISTED:{{cwd}}/persistent-state
       [Command finished with exit code 0]",
         "goalCommand": false,
-        "prompt": "You are a helpful software engineer assistant.
-
-      Each persistent shell retains its working directory and environment variables across calls in this session.",
+        "prompt": "You are a helpful software engineer assistant.",
         "tools": [
           "bash",
           "read_image",

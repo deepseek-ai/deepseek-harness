@@ -441,7 +441,7 @@ describe('tool-pwsh-persistent', () => {
 
     const result = text(await call(ctx, owner, 'exit'))
     expect(result).toContain('[shell exited: code 9]')
-    expect(result).toContain('persistent shell (`pwsh`) starting in the workspace')
+    expect(result).toContain('next pwsh call starts from the workspace')
     expect(session.closed).toContain('persistent pwsh shell exited')
 
     expect(text(await call(ctx, owner, 'Write-Output "$PWD"'))).toBe('hello from stub')
@@ -496,7 +496,7 @@ describe('tool-pwsh-persistent', () => {
     expect(exited).toContain('hello from')
     expect(exited).toContain('[shell exited: code 9]')
     expect(exited).not.toContain('[exit code: 9]')
-    expect(exited).toContain('persistent shell (`pwsh`) starting in the workspace')
+    expect(exited).toContain('next pwsh call starts from the workspace')
     expect(session.closed).toContain('persistent pwsh shell exited')
 
     await call(ctx, owner, 'new shell')
@@ -607,7 +607,7 @@ describe('tool-pwsh-persistent', () => {
     const result = await call(ctx, owner, 'hang')
     expect(text(result)).toContain('timed out after 0 seconds or experienced an OOM error')
     expect(text(result)).toContain('partial output')
-    expect(text(result)).toContain('persistent shell (`pwsh`) starting in the workspace')
+    expect(text(result)).toContain('next pwsh call starts from the workspace')
     expect(stub.sessions[0]?.closed).toContain('persistent pwsh command timed out')
   })
 

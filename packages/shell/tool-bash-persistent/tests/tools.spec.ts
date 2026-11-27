@@ -394,7 +394,7 @@ describe('tool-bash-persistent', () => {
     expect(exited).toContain('hello from')
     expect(exited).toContain('[shell exited: code 9]')
     expect(exited).not.toContain('[Command finished with exit code 9]')
-    expect(exited).toContain('persistent shell (`bash`) starting in the workspace')
+    expect(exited).toContain('next bash call starts from the workspace')
     expect(session.closed).toContain('persistent bash shell exited')
 
     await call(ctx, owner, 'new shell')
@@ -444,7 +444,7 @@ describe('tool-bash-persistent', () => {
 
     const result = text(await call(ctx, owner, 'exit'))
     expect(result).toContain('[shell exited: code 9]')
-    expect(result).toContain('persistent shell (`bash`) starting in the workspace')
+    expect(result).toContain('next bash call starts from the workspace')
     expect(session.closed).toContain('persistent bash shell exited')
 
     expect(text(await call(ctx, owner, 'echo "$PWD"'))).toBe('hello from stub\n[Command finished with exit code 0]')
@@ -521,7 +521,7 @@ describe('tool-bash-persistent', () => {
     expect(text(result)).toContain('timed out after 0 seconds or experienced an OOM error')
     expect(text(result)).toContain('partial output')
     expect(text(result)).toContain('[Command timed out or OOM]')
-    expect(text(result)).toContain('persistent shell (`bash`) starting in the workspace')
+    expect(text(result)).toContain('next bash call starts from the workspace')
     expect(stub.sessions[0]?.closed).toContain('persistent bash command timed out')
   })
 

@@ -257,7 +257,7 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
     expect(afterScroll).toBe(`cwd=${join(root, 'nested')} keep=loader`)
 
     const exited = text(await execute('exit', 'exit'))
-    expect(exited).toContain('persistent shell (`pwsh`) starting in the workspace')
+    expect(exited).toContain('next pwsh call starts from the workspace')
     expect(text(await execute('after-exit', 'Write-Output "$PWD"'))).toBe(root)
 
     // Each ordinary command must settle on the prompt, including the next command on the

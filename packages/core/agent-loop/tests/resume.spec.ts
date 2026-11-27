@@ -1,9 +1,5 @@
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import * as PtcRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
-import * as PersistentBash from '@deepseek-ai/dsh-tool-bash-persistent'
-import * as PersistentPwsh from '@deepseek-ai/dsh-tool-pwsh-persistent'
-import Terminals from '@deepseek-ai/dsh-terminal'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -1249,7 +1245,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     await ctx2.fiber.dispose()
   })
 
-  it('reports fresh persistent environments in the first fork and cold-resume requests only', async () => {
+  it('reports fresh PTC state once on fork and cold resume', async () => {
     class RetainedRuntime extends PtcRuntime {
       readonly language = 'typescript'
       readonly isolation = 'fixture'
@@ -1257,27 +1253,20 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       resolve(): never { throw new Error('This fixture only requests tool declarations') }
       run(): never { throw new Error('This fixture only requests tool declarations') }
     }
-    const mount = async (ctx: Context) => {
-      provideWorkingDirectoryFixture(ctx)
-      await ctx.plugin(Terminals)
-      await ctx.plugin(PersistentBash)
-      await ctx.plugin(PersistentPwsh)
-      await ctx.plugin(RetainedRuntime)
-    }
     const ptc = async (scope: Context) => { await scope.plugin(PtcRegistry) }
     const turn = async (agent: Agent) => {
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Continue.' }], source: { kind: 'user' } }))
       await agent.whenIdle()
     }
     const notices = (adapter: MockAdapter, index: number) => adapter.requests[index]!.messages
-      .filter(message => message.role === 'user' && text(message).includes('This session has a fresh persistent'))
-      .map(message => message.source?.kind).sort()
+      .filter(message => message.role === 'user' && message.source?.kind === 'ptc-mode')
+      .map(text)
 
     const model = new MockAdapter(Array.from({ length: 4 }, () => textResponse('ok')))
     const { ctx, root } = await persistentHarness(model)
     const id = brandString<SessionId>('persistent-parent')
     try {
-      await mount(ctx)
+      await ctx.plugin(RetainedRuntime)
       const { agent: parent } = await ctx.agents.create({ sessionId: id, setup: ptc, agentOptions: { provider: 'mock', model: 'mock' } })
       await turn(parent)
       expect(notices(model, 0)).toEqual([])
@@ -1285,14 +1274,11 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       const { agent: child } = await ctx.agents.create({
         sessionId: brandString<SessionId>('persistent-child'), seed, inheritedEventCount: parent.session.seq,
         parentSource: { sessionId: id, endSeq: parent.session.seq }, meta: { isSeeded: true },
-        setup: async (scope) => {
-          await ptc(scope)
-          scope.tools.restrict({ deny: ['pwsh'] })
-        },
+        setup: ptc,
       })
       await turn(child)
-      expect(notices(model, 1)).toEqual(['persistent-bash-reset', 'ptc-mode'])
-      expect(model.requests[1]!.messages.some(message => text(message).includes('The parent session has its own'))).toBe(true)
+      expect(notices(model, 1)).toHaveLength(1)
+      expect(notices(model, 1)[0]).toContain('The parent session has its own environment.')
       await turn(child)
       expect(notices(model, 2)).toEqual(notices(model, 1))
       await turn(parent)
@@ -1302,11 +1288,12 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const resumedModel = new MockAdapter([textResponse('resumed'), textResponse('continued')])
     const restarted = await mountPersistentHarness(root, resumedModel)
     try {
-      await mount(restarted)
+      await restarted.plugin(RetainedRuntime)
       const { agent } = await restarted.agents.resume({ resumeSessionId: id, setup: ptc })
       await turn(agent)
       await turn(agent)
-      expect(notices(resumedModel, 0)).toEqual(['persistent-bash-reset', 'persistent-pwsh-reset', 'ptc-mode'])
+      expect(notices(resumedModel, 0)).toHaveLength(1)
+      expect(notices(resumedModel, 0)[0]).toContain('fresh persistent PTC environment for `run_code`')
       expect(notices(resumedModel, 1)).toEqual(notices(resumedModel, 0))
     } finally { await restarted.fiber.dispose() }
   })

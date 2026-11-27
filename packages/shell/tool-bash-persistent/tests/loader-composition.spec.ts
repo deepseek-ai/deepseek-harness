@@ -198,7 +198,7 @@ suite('persistent Bash through a real cordis.yml Loader composition', () => {
     expect(execed).toBe('dsh> ')
 
     const exited = text(await execute('exit', 'exit'))
-    expect(exited).toContain('persistent shell (`bash`) starting in the workspace')
+    expect(exited).toContain('next bash call starts from the workspace')
     expect(text(await execute('after-exit', 'printf "%s\\n" "$PWD"'))).toBe(`${root}\n[Command finished with exit code 0]`)
   }, 20_000)
 })

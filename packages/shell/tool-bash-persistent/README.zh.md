@@ -113,7 +113,7 @@ kind: "package-reference"
 
 #### 模型看到什么
 
-生成的 [`bash` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-bash-persistent)，包括配置的 `description`。系统提示词将 `bash` 标为 persistent shell。Agent 带历史启动时会收到提醒，告知其在沿用先前的工作目录和环境变量前须重新设置。派生会话拥有独立的 shell。
+生成的 [`bash` schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-bash-persistent)，包括配置的 `description`。本插件不贡献独立的系统提示词区段；人设与环境指引由部署方负责。
 
 #### Token 影响
 

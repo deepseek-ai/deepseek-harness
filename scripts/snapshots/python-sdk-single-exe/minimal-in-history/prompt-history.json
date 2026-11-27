@@ -1,14 +1,14 @@
 {
   "requestSystemPrompts": [
     [
-      "You are a helpful software engineer assistant.\n\nPython SDK prompt version 1.\n\nEach persistent shell retains its working directory and environment variables across calls in this session."
+      "You are a helpful software engineer assistant.\n\nPython SDK prompt version 1."
     ],
     [
-      "You are a helpful software engineer assistant.\n\nPython SDK prompt version 1.\n\nEach persistent shell retains its working directory and environment variables across calls in this session.",
+      "You are a helpful software engineer assistant.\n\nPython SDK prompt version 1.",
       "The following replaces the earlier instructions from python-sdk:in-history.\n\nPython SDK prompt version 2."
     ],
     [
-      "You are a helpful software engineer assistant.\n\nPython SDK prompt version 1.\n\nEach persistent shell retains its working directory and environment variables across calls in this session.",
+      "You are a helpful software engineer assistant.\n\nPython SDK prompt version 1.",
       "The following replaces the earlier instructions from python-sdk:in-history.\n\nPython SDK prompt version 2."
     ]
   ],
@@ -17,7 +17,7 @@
     "append"
   ],
   "subscribedSystemPrompts": [
-    "You are a helpful software engineer assistant.\n\nPython SDK prompt version 1.\n\nEach persistent shell retains its working directory and environment variables across calls in this session.",
+    "You are a helpful software engineer assistant.\n\nPython SDK prompt version 1.",
     "The following replaces the earlier instructions from python-sdk:in-history.\n\nPython SDK prompt version 2."
   ],
   "requestContexts": [
