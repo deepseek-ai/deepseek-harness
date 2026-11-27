@@ -23,27 +23,27 @@ describe('display math where a paragraph could start', () => {
   it.each([
     ['$$x$$', ['x']],
     ['\\[x\\]', ['x']],
-    ['$$ x = 1 $$  ', ['x = 1']],
+    ['$$ x = 1 $$  ', [' x = 1 ']],
     ['  $$x$$', ['x']],
     // The formula runs to the next closing delimiter, wherever the delimiters sit on their lines.
-    ['$$\nabc\n$$', ['abc']],
-    ['\\[\ny\n\\]', ['y']],
+    ['$$\nabc\n$$', ['\nabc\n']],
+    ['\\[\ny\n\\]', ['\ny\n']],
     ['$$abc\ndef$$', ['abc\ndef']],
-    ['$$\n\\begin{aligned}a\\end{aligned}$$', ['\\begin{aligned}a\\end{aligned}']],
-    ['  $$\n    a\n\tb\n      $$', ['a\n\tb']],
+    ['$$\n\\begin{aligned}a\\end{aligned}$$', ['\n\\begin{aligned}a\\end{aligned}']],
+    ['  $$\n    a\n\tb\n      $$', ['\n    a\n\tb\n      ']],
     // Blank lines and hard breaks are formula text, as in a code fence.
-    ['$$\na\n\n\nb\n$$', ['a\n\n\nb']],
-    ['\\[\na\n\nb\n\\]', ['a\n\nb']],
+    ['$$\na\n\n\nb\n$$', ['\na\n\n\nb\n']],
+    ['\\[\na\n\nb\n\\]', ['\na\n\nb\n']],
     ['$$a  \nb\\\nc$$', ['a  \nb\\\nc']],
     // Markdown markers are formula text.
-    ['$$\nf(x) = a\n+ b\n- c\n> d\n1. e\n$$', ['f(x) = a\n+ b\n- c\n> d\n1. e']],
+    ['$$\nf(x) = a\n+ b\n- c\n> d\n1. e\n$$', ['\nf(x) = a\n+ b\n- c\n> d\n1. e\n']],
     ['$$`1`$$', ['`1`']],
     ['$$a*b*c$$', ['a*b*c']],
     // A backslash keeps the next character from closing the formula, and one dollar is formula text.
     ['$$100\\$$$', ['100\\$']],
     ['\\[b\\\\\\]', ['b\\\\']],
-    ['$$\n\\text{costs $5 or \\$$}\n$$', ['\\text{costs $5 or \\$$}']],
-    ['\\[\na \\\\[2pt] b \\\\\nc\n\\]', ['a \\\\[2pt] b \\\\\nc']],
+    ['$$\n\\text{costs $5 or \\$$}\n$$', ['\n\\text{costs $5 or \\$$}\n']],
+    ['\\[\na \\\\[2pt] b \\\\\nc\n\\]', ['\na \\\\[2pt] b \\\\\nc\n']],
   ])('reads %j as one formula', (source, values) => {
     expect(formulas(source)).toEqual(values.map(value => ['math', value]))
     expect(blocks(source)).toEqual(['math'])
@@ -55,8 +55,8 @@ describe('display math where a paragraph could start', () => {
       expect(formulas(source).map(([type]) => type)).toEqual(['inlineMath'])
     }
     expect(formulas('$$a$$ and $$b$$')).toEqual([['inlineMath', 'a'], ['inlineMath', 'b']])
-    expect(formulas('$$ 1 $$ $$ 2 $$')).toEqual([['inlineMath', '1'], ['inlineMath', '2']])
-    expect(formulas('$$ 1 $$ $$ 2')).toEqual([['inlineMath', '1']])
+    expect(formulas('$$ 1 $$ $$ 2 $$')).toEqual([['inlineMath', ' 1 '], ['inlineMath', ' 2 ']])
+    expect(formulas('$$ 1 $$ $$ 2')).toEqual([['inlineMath', ' 1 ']])
     // No paragraph holds a hard break or a blank line inside a formula, and brackets have no inline form.
     expect(formulas('$$a  \nb$$ tail')).toEqual([])
     expect(formulas('$$a\n\nb$$ tail')).toEqual([])
@@ -79,61 +79,67 @@ describe('display math where a paragraph could start', () => {
   })
 
   it('belongs to the block quote, list item, or footnote whose lines hold it', () => {
-    expect(formulas('> $$\n> x\n>\n> y\n> $$')).toEqual([['math', 'x\n\ny']])
+    expect(formulas('> $$\n> x\n>\n> y\n> $$')).toEqual([['math', '\nx\n\ny\n']])
     expect(blocks('> $$\n> x\n> $$\n\nafter')).toEqual(['blockquote', 'paragraph'])
-    expect(formulas('- $$\n  x\n\n  y\n  $$\n- next $$b$$')).toEqual([['math', 'x\n\ny'], ['inlineMath', 'b']])
+    expect(formulas('- $$\n  x\n\n  y\n  $$\n- next $$b$$')).toEqual([['math', '\nx\n\ny\n'], ['inlineMath', 'b']])
     expect(blocks('1. step\n\n   $$\n   a\n   $$\n2. next')).toEqual(['list'])
     expect(formulas('[^1]: $$x\ny$$\n\nUse[^1].')).toEqual([['math', 'x\ny']])
   })
 
   it('takes a paragraph that continues lazily after its container as display math when it is whole', () => {
     expect(formulas('1. $$abc\ndef$$')).toEqual([['math', 'abc\ndef']])
-    expect(formulas('> $$\n> 1\n$$')).toEqual([['math', '1']])
+    expect(formulas('> $$\n> 1\n$$')).toEqual([['math', '\n1\n']])
   })
 })
 
 describe('display math on a line of a paragraph or heading', () => {
   it('ends the paragraph when it starts a line and its closing delimiter ends a line', () => {
-    const sources = [
-      'abc\n$$1$$\ndef',
-      'abc\n  $$1$$  \ndef',
-      'abc\n\\[1\\]\ndef',
-      'abc\n$$\n1\n$$\ndef',
-      'abc\n$$ \n  1\n  $$  \ndef',
-      'abc\n\\[\n1\n\\]\ndef',
-      'abc\n$$1\n$$\ndef',
-      'abc\n$$\n1$$\ndef',
-      'abc\r\n$$\r\n1\r\n$$\r\ndef',
-      'abc\r$$\r1\r$$\rdef',
+    const sources: [string, string][] = [
+      ['abc\n$$1$$\ndef', '1'],
+      ['abc\n  $$1$$  \ndef', '1'],
+      ['abc\n\\[1\\]\ndef', '1'],
+      ['abc\n$$\n1\n$$\ndef', '\n1\n'],
+      ['abc\n$$ \n  1\n  $$  \ndef', ' \n  1\n  '],
+      ['abc\n\\[\n1\n\\]\ndef', '\n1\n'],
+      ['abc\n$$1\n$$\ndef', '1\n'],
+      ['abc\n$$\n1$$\ndef', '\n1'],
+      ['abc\r\n$$\r\n1\r\n$$\r\ndef', '\r\n1\r\n'],
+      ['abc\r$$\r1\r$$\rdef', '\r1\r'],
     ]
-    for (const source of sources) {
+    for (const [source, value] of sources) {
       expect(blocks(source)).toEqual(['paragraph', 'math', 'paragraph'])
-      expect(formulas(source)).toEqual([['math', '1']])
+      expect(formulas(source)).toEqual([['math', value]])
     }
     // Formula lines start no list or block quote.
-    expect(formulas('we get:\n$$\na\n- b\n> c\n$$')).toEqual([['math', 'a\n- b\n> c']])
-    expect(formulas('we get:\n$$\na\n>\nb\n$$')).toEqual([['math', 'a\n>\nb']])
+    expect(formulas('we get:\n$$\na\n- b\n> c\n$$')).toEqual([['math', '\na\n- b\n> c\n']])
+    expect(formulas('we get:\n$$\na\n>\nb\n$$')).toEqual([['math', '\na\n>\nb\n']])
     // A marker of a nested block quote belongs to the formula.
-    expect(formulas('> text\n> $$\n> a\n> > b\n> $$')).toEqual([['math', 'a\n> b']])
-    expect(formulas('> text\n> $$\n> 1\n> $$\n> more')).toEqual([['math', '1']])
-    expect(formulas('- a\n  $$\n  x\n  $$\n  b')).toEqual([['math', 'x']])
+    expect(formulas('> text\n> $$\n> a\n> > b\n> $$')).toEqual([['math', '\na\n> b\n']])
+    expect(formulas('> text\n> $$\n> 1\n> $$\n> more')).toEqual([['math', '\n1\n']])
+    expect(formulas('- a\n  $$\n  x\n  $$\n  b')).toEqual([['math', '\nx\n']])
   })
 
   it('counts only a marker of the own block quote of the formula as blank', () => {
     for (const source of ['abc\n$$\n1\n>\n2\n$$', 'abc\n\\[\n1\n>\n2\n\\]', 'abc\n$$\n1\n>\n2\n$$\ndef']) {
       expect(blocks(source).slice(0, 2)).toEqual(['paragraph', 'math'])
-      expect(formulas(source)).toEqual([['math', '1\n>\n2']])
+      expect(formulas(source)).toEqual([['math', '\n1\n>\n2\n']])
     }
-    expect(formulas('- a\n  $$\n  x\n  >\n  y\n  $$')).toEqual([['math', 'x\n>\ny']])
+    expect(formulas('- a\n  $$\n  x\n  >\n  y\n  $$')).toEqual([['math', '\nx\n>\ny\n']])
     // Inside a block quote, its own blank line still ends the paragraph.
     expect(formulas('> text\n> $$\n> a\n>\n> b\n> $$')).toEqual([])
     expect(formulas('> > text\n> > $$\n> > a\n> >\n> > b\n> > $$')).toEqual([])
   })
 
   it('stays inline math when text precedes it on its first line or follows it on its last', () => {
-    for (const source of ['abc\n$$1\n2\n$$ tail', 'abc\n$$1\n2$$ tail', 'abc\nsee $$1\n2$$', 'abc\nsee $$\n1\n2\n$$']) {
+    const sources: [string, string][] = [
+      ['abc\n$$1\n2\n$$ tail', '1\n2\n'],
+      ['abc\n$$1\n2$$ tail', '1\n2'],
+      ['abc\nsee $$1\n2$$', '1\n2'],
+      ['abc\nsee $$\n1\n2\n$$', '\n1\n2\n'],
+    ]
+    for (const [source, value] of sources) {
       expect(blocks(source)).toEqual(['paragraph'])
-      expect(formulas(source)).toEqual([['inlineMath', '1\n2']])
+      expect(formulas(source)).toEqual([['inlineMath', value]])
     }
     expect(formulas('abc\n$$1$$ and $$2$$\ndef')).toEqual([['inlineMath', '1'], ['inlineMath', '2']])
     // Brackets have no inline form.
@@ -145,7 +151,7 @@ describe('display math on a line of a paragraph or heading', () => {
     expect(blocks('text\r\n$$\r\na\\\r\n- b\r\n\r\n$$')).toEqual(['paragraph', 'list', 'paragraph'])
     expect(formulas('> text\n> $$\n> a\n>\n> b\n> $$')).toEqual([])
     expect(formulas('> > text\n> > $$\n> > a\n> >\n> > b\n> > $$')).toEqual([])
-    expect(formulas('- a\n  $$\n  x\n  >\n  y\n  $$')).toEqual([['math', 'x\n>\ny']])
+    expect(formulas('- a\n  $$\n  x\n  >\n  y\n  $$')).toEqual([['math', '\nx\n>\ny\n']])
     expect(parseGfmWithMath('> text\n> $$\n> a\n> - b\n>\n> c\n> $$').children).toMatchObject([
       { type: 'blockquote', children: [{ type: 'paragraph' }, { type: 'list' }, { type: 'paragraph' }] },
     ])
@@ -190,7 +196,7 @@ describe('display math without a closing delimiter', () => {
   })
 
   it('still reads inline math later in the paragraph', () => {
-    expect(formulas('$$a $$$ b $$ c $$ and $d$')).toEqual([['inlineMath', 'c'], ['inlineMath', 'd']])
+    expect(formulas('$$a $$$ b $$ c $$ and $d$')).toEqual([['inlineMath', ' c '], ['inlineMath', 'd']])
     expect(formulas('$$x$$\n\n$$ 2')).toEqual([['math', 'x']])
   })
 
@@ -198,7 +204,7 @@ describe('display math without a closing delimiter', () => {
     const source = '> $$\n> - a\n\n$$\ny\n$$'
     expect(parseGfmWithMath(source).children).toMatchObject([
       { type: 'blockquote', children: [{ type: 'paragraph' }] },
-      { type: 'math', value: 'y' },
+      { type: 'math', value: '\ny\n' },
     ])
   })
 
@@ -221,7 +227,7 @@ describe('display math without a closing delimiter', () => {
 describe('inline math', () => {
   it.each([
     ['text $$x$$ text', ['x']],
-    ['text $$ x $$ text', ['x']],
+    ['text $$ x $$ text', [' x ']],
     ['us$$x$$', ['x']],
     ['a \\(x\\) b', ['x']],
     ['\\(\\alpha \\, \\beta\\)', ['\\alpha \\, \\beta']],
@@ -244,7 +250,7 @@ describe('inline math', () => {
     ['# Title $x$', ['x']],
     ['| $a$ | \\(b\\) |\n| --- | --- |\n| $$c$$ | d |', ['a', 'b', 'c']],
     // A longer run ends an attempt, and a later run of the same length opens its own.
-    ['$ 1 $$ 2 $$ 3 $', ['2']],
+    ['$ 1 $$ 2 $$ 3 $', [' 2 ']],
     ['a \\(x \\(y\\) z', ['y']],
   ])('reads the formulas of %j', (source, values) => {
     expect(formulas(source)).toEqual(values.map(value => ['inlineMath', value]))
@@ -292,9 +298,10 @@ describe('single-dollar inline math', () => {
     ['**$x$** and $a*b*c$ and ${}_a b_{}$', ['x', 'a*b*c', '{}_a b_{}']],
     ['$a$ and $b$', ['a', 'b']],
     // Whitespace inside the delimiters is allowed.
-    ['$ x $ and $y $ and $ z$', ['x', 'y', 'z']],
-    // A backslash keeps the next character from closing the formula.
+    ['$ x $ and $y $ and $ z$', [' x ', 'y ', ' z']],
+    // A backslash keeps the next character from closing the formula, including before its space.
     ['$a\\$b$', ['a\\$b']],
+    ['$a\\ $', ['a\\ ']],
     // A backtick is formula text.
     ['a $`1`$ b', ['`1`']],
     // An escaped dollar is text and opens nothing.
@@ -350,9 +357,9 @@ describe('a formula that KaTeX cannot parse', () => {
 
   it('checks display math in a block quote without the quote markers of its lines', () => {
     // The formula follows a list in its block quote, so it is not the whole content of a paragraph.
-    expect(formulas('> - a\n>\n> $$\n> \\hspace\n> {1em}\n>\n> b\n> $$')).toEqual([['math', '\\hspace\n{1em}\n\nb']])
-    expect(formulas('> > $$\r\n> > \\hspace\r\n>> {1em}\r\n> >\r\n> > $$')).toEqual([['math', '\\hspace\r\n{1em}']])
-    expect(formulas('- > $$\n  > a > b\n  >\n  > $$')).toEqual([['math', 'a > b']])
+    expect(formulas('> - a\n>\n> $$\n> \\hspace\n> {1em}\n>\n> b\n> $$')).toEqual([['math', '\n\\hspace\n{1em}\n\nb\n']])
+    expect(formulas('> > $$\r\n> > \\hspace\r\n>> {1em}\r\n> >\r\n> > $$')).toEqual([['math', '\r\n\\hspace\r\n{1em}\r\n\r\n']])
+    expect(formulas('- > $$\n  > a > b\n  >\n  > $$')).toEqual([['math', '\na > b\n\n']])
   })
 
   it('leaves inline math as text', () => {
@@ -363,9 +370,9 @@ describe('a formula that KaTeX cannot parse', () => {
 
   it('lets the closing delimiter of that formula open another', () => {
     expect(blocks('$$\n\\frac{\n$$\nx\n$$')).toEqual(['paragraph', 'math'])
-    expect(formulas('$$\n\\frac{\n$$\nx\n$$')).toEqual([['math', 'x']])
-    expect(formulas('a $$\\frac{$$ x $$ b')).toEqual([['inlineMath', 'x']])
-    expect(formulas('a $\\frac{$ x $ b')).toEqual([['inlineMath', 'x']])
+    expect(formulas('$$\n\\frac{\n$$\nx\n$$')).toEqual([['math', '\nx\n']])
+    expect(formulas('a $$\\frac{$$ x $$ b')).toEqual([['inlineMath', ' x ']])
+    expect(formulas('a $\\frac{$ x $ b')).toEqual([['inlineMath', ' x ']])
   })
 
   it('leaves the lines of a block quote to the grammar, which re-parses them as Markdown', () => {
@@ -378,12 +385,12 @@ describe('a formula that KaTeX cannot parse', () => {
     // The formula parses, so the attempt fails only at the end of the container, after it read these lines.
     expect(parseGfmWithMath('> $$\n> - a\n> > b\n\n$$\ny\n$$').children).toMatchObject([
       { type: 'blockquote', children: [{ type: 'paragraph', children: [{ value: '$$\n- a\n> b' }] }] },
-      { type: 'math', value: 'y' },
+      { type: 'math', value: '\ny\n' },
     ])
   })
 
   it('parses commands that KaTeX accepts only in display math there, and not in inline math', () => {
-    expect(formulas('$$\nx \\tag{1}\n$$')).toEqual([['math', 'x \\tag{1}']])
+    expect(formulas('$$\nx \\tag{1}\n$$')).toEqual([['math', '\nx \\tag{1}\n']])
     expect(formulas('a $$x \\tag{1}$$ b')).toEqual([])
   })
 })
@@ -395,7 +402,7 @@ describe('math among other Markdown', () => {
   })
 
   it('reads a byte order mark and CRLF line endings', () => {
-    expect(formulas('\uFEFF$$\r\nx\r\n$$\r\n\r\n$$\r\ny')).toEqual([['math', 'x']])
+    expect(formulas('\uFEFF$$\r\nx\r\n$$\r\n\r\n$$\r\ny')).toEqual([['math', '\r\nx\r\n']])
     expect(blocks('\uFEFF$$\r\nx\r\n$$ tail\r\n\r\n- a')).toEqual(['paragraph', 'list'])
   })
 

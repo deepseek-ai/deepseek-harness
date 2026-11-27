@@ -573,7 +573,7 @@ export function mathFromMarkdown(): FromMarkdownExtension {
           if (node.type === 'inlineMath' && this.sliceSerialize(token) === '$$') doubleDollarInline.add(node)
         } else {
           // The slice holds the formula's lines without the markers of enclosing block quotes and lists.
-          node.value = this.sliceSerialize({ start, end: token.start }).trim()
+          node.value = this.sliceSerialize({ start, end: token.start })
           this.data.mathValueStart = undefined
         }
       },
