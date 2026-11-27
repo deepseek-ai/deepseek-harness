@@ -223,6 +223,8 @@ export interface ProgramEntrySpec {
   readonly runtime: () => PtcRuntime
   /** Sandbox mode of the current runtime for model-facing guidance, without failing when none is loaded. */
   readonly sandboxMode: () => PtcRuntime['sandboxMode']
+  /** Whether the Agent can call this program directly or through a declared program’s SDK. */
+  readonly visible: (agent: Agent) => boolean
   /** Bindings one program call receives, pinned to the call's model step when it has one. */
   readonly bindings: (exec: ToolRunContext) => readonly ToolDefinition[]
 }
@@ -297,10 +299,10 @@ export function createRunCodeTransport(
   ctx.on('agent/pre-step', async ({ agent }, next) => {
     const decision = await next()
     if (decision.kind !== 'enter') return decision
-    const pending = reminderPending.get(agent) ?? (agent.session.firstLiveSeq > 0 && !stateOwners.has(agent)
-      && ctx.tools.get(toolName, agent) === definition && getRuntime().retainsState)
+    const pending = reminderPending.get(agent) ?? (agent.session.firstLiveSeq > 0 && !stateOwners.has(agent))
+    if (!pending || !entry.visible(agent) || !getRuntime().retainsState) return decision
     reminderPending.set(agent, false)
-    return pending ? { ...decision, messages: [...decision.messages, stateResetMessage(agent, toolName)] } : decision
+    return { ...decision, messages: [...decision.messages, stateResetMessage(agent, toolName)] }
   })
   const definition = defineTool({
     name: toolName,

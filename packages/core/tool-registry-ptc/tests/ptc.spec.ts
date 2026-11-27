@@ -3071,6 +3071,17 @@ describe('host environment reset', () => {
     expect(await step(true)).toEqual({ kind: 'enter', messages: [] })
   })
 
+  it('defers a lost environment reminder while another root hides the program', async () => {
+    const { ctx, scope, runtime, agent, executor, step } = await retainedSetup()
+    expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
+    const remove = scope.ctx.tools.setRoot(new NativeToolRegistry())
+    runtime.loseState(agent)
+    expect(await step()).toEqual({ kind: 'enter', messages: [] })
+    remove()
+    scope.ctx.tools.setRoot(executor)
+    expect(await step()).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
+  })
+
   it('keeps reset outside the model schema, prompt, and SDK', async () => {
     const { ctx, systemPrompt, agent, scope } = await retainedSetup()
     registerEcho(ctx)
