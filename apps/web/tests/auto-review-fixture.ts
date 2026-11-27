@@ -59,19 +59,26 @@ export async function reviewMark(call: Locator, decider: string): Promise<Review
 }
 
 /**
- * Where one call's summary line ends relative to what follows it.
+ * Where the Auto mode mark of one call starts relative to the call's summary line.
  * @param call - the call's element, from {@link callOf}.
- * @returns the distance in CSS pixels from the end of the line to the Auto mode mark, or to the end
- * of the call's row when the call shows no mark.
+ * @returns the distance in CSS pixels from the end of the line to the mark, or null when the call
+ * shows no mark.
  */
-export async function lineEnd(call: Locator): Promise<{ toMark: number | null; toRowEnd: number }> {
-  return await call.locator(`${OWN_ROW} [data-disclosure-row]`).evaluate((line) => {
-    const header = line.parentElement!
-    const mark = header.querySelector('[data-auto-review-badge]')
-    const end = line.getBoundingClientRect().right
-    return {
-      toMark: mark === null ? null : Math.round(mark.getBoundingClientRect().left - end),
-      toRowEnd: Math.round(header.getBoundingClientRect().right - end),
-    }
+export async function gapToMark(call: Locator): Promise<number | null> {
+  return await call.locator(`${OWN_ROW} [data-disclosure-row]`).first().evaluate((line) => {
+    const mark = line.parentElement!.querySelector('[data-auto-review-badge]')
+    return mark === null ? null : Math.round(mark.getBoundingClientRect().left - line.getBoundingClientRect().right)
   })
+}
+
+/**
+ * The blank end of one call's summary line: the part after the summary and any mark.
+ * @param call - the call's element, from {@link callOf}.
+ * @returns the line's header and a point 4px inside its trailing edge, for a click or hover there.
+ */
+export async function lineBlank(call: Locator): Promise<{ header: Locator; position: { x: number; y: number } }> {
+  const header = call.locator(`${OWN_ROW} [data-disclosure-header]`).first()
+  const box = await header.boundingBox()
+  if (box === null) throw new Error('the summary line is not rendered')
+  return { header, position: { x: box.width - 4, y: box.height / 2 } }
 }

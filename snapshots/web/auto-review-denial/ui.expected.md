@@ -20,9 +20,8 @@
 - text: "Stopped: another call was rejected Failed"
 - button "Bash Remove the build directory"
 - text: "Rejected: conflicts with instructions"
-- button "Code List the build output"
+- button "List the build output 1 tool call"
 - text: "Allowed: low risk"
-- button "Bash List the build output"
 - button "Read notes.txt":
   - text: Read
   - button "notes.txt"
@@ -65,9 +64,8 @@
 - button "Bash Remove the build directory" [expanded]
 - text: "Rejected: conflicts with instructions OUT Tool was not executed. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - button "Inspect"
-- button "Code List the build output"
+- button "List the build output 1 tool call"
 - text: "Allowed: low risk"
-- button "Bash List the build output"
 - button "Read notes.txt":
   - text: Read
   - button "notes.txt"

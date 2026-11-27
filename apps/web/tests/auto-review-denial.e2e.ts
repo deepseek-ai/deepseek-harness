@@ -15,7 +15,7 @@ import {
 } from './scaffold.ts'
 import { expandOwningTurnProcess, newEnglishPage, saveFailureShot, WEB_FIXTURE_TIME } from './support.ts'
 
-import { AUTO_REVIEW_FIXTURE, callOf, captureAutoReviewState, lineEnd, reviewMark } from './auto-review-fixture.ts'
+import { AUTO_REVIEW_FIXTURE, callOf, captureAutoReviewState, gapToMark, lineBlank, reviewMark } from './auto-review-fixture.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/auto-review-denial', import.meta.url))
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/auto-review-denial/session.v4.jsonl', import.meta.url))
@@ -75,7 +75,7 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto mode denial', () => {
     await expect.poll(() => reads.count()).toBe(2)
     const stopped = callOf(reads.nth(0))
     const safe = callOf(reads.nth(1))
-    const runCode = callOf(page.locator('[data-tool="run_code"]'))
+    const runCode = callOf(page.locator('[data-program-call="run_code"]'))
 
     // Calls that ran show the shield alone; the rejected and stopped calls name their outcome.
     await expect.poll(() => reviewMark(denied, 'reviewer'))
@@ -86,9 +86,37 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto mode denial', () => {
       .toEqual({ label: 'Allowed: low risk', word: null, tone: 'neutral', slashed: false })
     await expect.poll(() => reviewMark(safe, 'safe-call'))
       .toEqual({ label: 'Allowed: safe action', word: null, tone: null, slashed: false })
-    // Each mark follows its row's summary line; a row without a mark keeps the whole line as its target.
-    for (const call of [denied, stopped, runCode, safe]) expect((await lineEnd(call)).toMark).toBe(8)
-    expect(await lineEnd(callOf(page.locator('[data-subcalls] [data-sample="bash"]')))).toEqual({ toMark: null, toRowEnd: 0 })
+    // Each mark follows its row's summary line.
+    for (const call of [denied, stopped, runCode, safe]) expect(await gapToMark(call)).toBe(8)
+    // The blank end of a line opens and closes its row, and shows the row as hovered, with a mark and
+    // without one. A sub-call is reviewed with its program call, so its row has no mark.
+    const program = runCode.locator('[data-disclosure-row]').first()
+    const programBlank = await lineBlank(runCode)
+    // The row changes color through a transition; read the color it ends at.
+    const rowColor = () => program.evaluate(async (row) => {
+      await Promise.all(row.getAnimations().map(animation => animation.finished))
+      return getComputedStyle(row).color
+    })
+    const idle = await rowColor()
+    await program.hover()
+    const hovered = await rowColor()
+    expect(hovered).not.toBe(idle)
+    await page.mouse.move(0, 0)
+    expect(await rowColor()).toBe(idle)
+    await programBlank.header.hover({ position: programBlank.position })
+    expect(await rowColor()).toBe(hovered)
+    await programBlank.header.click({ position: programBlank.position })
+    await expect.poll(() => program.getAttribute('aria-expanded')).toBe('true')
+    const subCall = callOf(page.locator('[data-subcalls] [data-sample="bash"]'))
+    expect(await gapToMark(subCall)).toBeNull()
+    const subCallRow = subCall.locator('[data-disclosure-row]').first()
+    const subCallBlank = await lineBlank(subCall)
+    for (const open of ['true', 'false']) {
+      await subCallBlank.header.click({ position: subCallBlank.position })
+      await expect.poll(() => subCallRow.getAttribute('aria-expanded')).toBe(open)
+    }
+    await programBlank.header.click({ position: programBlank.position })
+    await expect.poll(() => program.getAttribute('aria-expanded')).toBe('false')
     await denied.locator('[data-auto-review-badge="reviewer"]').hover()
     await expect.poll(() => page.getByRole('tooltip').textContent()).toBe('Rejected: conflicts with instructions')
     await page.mouse.move(0, 0)
@@ -130,7 +158,7 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto mode denial', () => {
     const stoppedText = /^Auto mode allowed this call but rejected another call in the same response, so the tool was not executed\./u
     await stopped.getByText(stoppedText)
       .waitFor({ state: 'visible' })
-    for (const call of [denied, stopped]) expect((await lineEnd(call)).toMark).toBe(8)
+    for (const call of [denied, stopped]) expect(await gapToMark(call)).toBe(8)
 
     await captureAutoReviewState(page, 'deny-expanded')
     const expanded = (await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd))

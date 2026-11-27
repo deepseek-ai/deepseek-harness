@@ -3063,7 +3063,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-schedule ScheduleCatalogAction id \'schedule-catalog\'',
       'client-ui-session-panel SessionPanelToggle id \'session-panel\'',
-      'experimental-auto-review ReviewHeaderButton id \'auto-review\'',
       'experimental-liveshare LiveshareShareAction id \'liveshare-share\'',
     ],
     replaceRisk: 'none',
@@ -7089,7 +7088,6 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-sidebar-right GuideBody',
       'client-ui-sidebar-terminal LazyTerminalBody',
       'client-ui-subagent SidebarChatTab',
-      'experimental-auto-review ReviewPanel',
       'experimental-client-ui-forge ChangesTab',
       'experimental-client-ui-forge ReviewTabBody',
       'client-ui-sidechat SidechatTab',
