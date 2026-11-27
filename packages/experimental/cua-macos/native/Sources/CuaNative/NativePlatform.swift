@@ -51,6 +51,11 @@ struct ApplicationCatalogSnapshot: Sendable {
         guard FileManager.default.fileExists(atPath: artworkPath) else { return nil }
         return encode(NSWorkspace.shared.icon(forFile: artworkPath))
     }
+    /// Artwork for a live selection: the first candidate path that still exists, so a stale earlier path such as a moved bundle
+    /// does not hide a later one, otherwise the generic application icon.
+    static func icon(candidates: [String?]) -> String? {
+        candidates.lazy.compactMap { $0.flatMap(icon(at:)) }.first ?? genericIcon
+    }
     /// The system's generic application bundle artwork, used when a live process has no readable on-disk bundle or executable.
     static let genericIcon: String? = encode(NSWorkspace.shared.icon(for: .applicationBundle))
     private static func encode(_ image: NSImage) -> String? {

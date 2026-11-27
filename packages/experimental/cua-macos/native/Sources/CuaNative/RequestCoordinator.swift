@@ -284,8 +284,8 @@ struct AXReadDelivery {
             case .result(let value):
                 if request.method == "getApp", var fields = value.object {
                     let running = catalog.applications.first { Double($0.pid) == value["pid"].number }
-                    let path = installed?.path ?? running?.path ?? running?.executablePath ?? fields["authorization"]?["executablePath"].string
-                    if let icon = path.flatMap(ApplicationCatalog.icon(at:)) ?? ApplicationCatalog.genericIcon {
+                    if let icon = ApplicationCatalog.icon(candidates: [installed?.path, running?.path, running?.executablePath,
+                                                                       fields["authorization"]?["executablePath"].string]) {
                         fields["applicationIcon"] = .string(icon)
                     }
                     result = .object(fields)

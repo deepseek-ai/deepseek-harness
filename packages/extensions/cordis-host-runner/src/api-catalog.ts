@@ -1071,10 +1071,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Platform-tagged access observations and native process metadata.',
       },
       {
-        signature: '@Remote async applicationIcons(): Promise<Record<string, string>>',
+        signature: '@Remote async applicationIcons(): Promise<Record<string, string | null>>',
         description: 'Load presentation icons separately from application decisions.',
         parameters: [],
-        returns: 'Optional native PNG icons keyed by saved icon target or executable path; applications without either are skipped.',
+        returns: 'Native PNG icons keyed by saved icon target or executable path, with null for a queried target the platform returns no icon for, such as one that no longer exists; applications without either path are skipped.',
       },
       {
         signature: '@Remote async requestPermission(permission: CuaSystemPermission, locale: string): Promise<CuaSystemPermissionState>',

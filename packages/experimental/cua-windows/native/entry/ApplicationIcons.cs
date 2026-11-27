@@ -25,8 +25,8 @@ internal static class ApplicationIcons
             using var executable = TryExecutableBitmap(path) ?? GenericBitmap();
             return Encode(executable);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
-            or System.ComponentModel.Win32Exception or COMException)
+        // ExternalException covers Win32 and COM failures as well as GDI+ errors thrown directly by bitmap operations.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or ExternalException)
         {
             return null;
         }
@@ -40,7 +40,7 @@ internal static class ApplicationIcons
             using var generic = GenericBitmap();
             return Encode(generic);
         }
-        catch (Exception error) when (error is ArgumentException or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is ArgumentException or ExternalException)
         {
             return null;
         }
@@ -61,8 +61,7 @@ internal static class ApplicationIcons
             using var icon = Icon.ExtractAssociatedIcon(path);
             return icon?.ToBitmap();
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
-            or System.ComponentModel.Win32Exception)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or ExternalException)
         {
             return null;
         }
@@ -113,7 +112,7 @@ internal static class ApplicationIcons
         {
             if (factory.GetImage(new Size(64, 64), 5, out var handle) < 0) return GenericBitmap();
             try { return CopyShellBitmap(handle); }
-            catch (System.ComponentModel.Win32Exception) { return GenericBitmap(); }
+            catch (ExternalException) { return GenericBitmap(); }
             finally { DeleteObject(handle); }
         }
         finally { Marshal.FinalReleaseComObject(factory); }

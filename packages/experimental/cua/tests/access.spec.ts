@@ -395,6 +395,9 @@ it('loads a saved Shell icon without requiring an executable path', async () => 
   control.request.mockResolvedValueOnce({ [iconPath]: 'data:image/png;base64,aWNvbg==' })
   expect(await f.ctx.cuaAccess.applicationIcons()).toEqual({ [iconPath]: 'data:image/png;base64,aWNvbg==' })
   expect(control.request).toHaveBeenLastCalledWith('applicationIcons', { paths: [iconPath] }, expect.any(AbortSignal))
+  // A queried target the platform omits, such as an uninstalled package, is reported as null rather than left pending.
+  control.request.mockResolvedValueOnce({})
+  expect(await f.ctx.cuaAccess.applicationIcons()).toEqual({ [iconPath]: null })
 })
 
 it('keeps refused applications visible without an icon target', async () => {

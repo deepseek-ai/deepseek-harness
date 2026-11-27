@@ -145,6 +145,13 @@ func failedProcessInspectionDoesNotReportAnExit(error: Int32) {
     #expect(ApplicationCatalog.icon(at: "/nonexistent/Fixture.app/Contents/MacOS/Fixture") == nil)
 }
 
+@MainActor @Test func liveSelectionIconsSkipStaleCandidatePaths() throws {
+    let missing = "/nonexistent/Fixture.app/Contents/MacOS/Fixture"
+    let finder = "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"
+    #expect(ApplicationCatalog.icon(candidates: [nil, missing, finder]) == ApplicationCatalog.icon(at: finder))
+    #expect(ApplicationCatalog.icon(candidates: [missing, nil]) == (try #require(ApplicationCatalog.genericIcon)))
+}
+
 @MainActor @Test func genericApplicationArtworkCoversIconlessBundles() throws {
     let generic = try #require(ApplicationCatalog.genericIcon)
     assertBoundedPNG(generic)

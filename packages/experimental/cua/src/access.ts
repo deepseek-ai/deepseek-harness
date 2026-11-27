@@ -92,14 +92,17 @@ export class CuaAccess extends TypertRemoteService {
 
   /**
    * Load presentation icons separately from application decisions.
-   * @returns Optional native PNG icons keyed by saved icon target or executable path; applications without either are skipped.
+   * @returns Native PNG icons keyed by saved icon target or executable path, with null for a queried target the platform
+   * returns no icon for, such as one that no longer exists; applications without either path are skipped.
    */
   @Remote
-  async applicationIcons(): Promise<Record<string, string>> {
+  async applicationIcons(): Promise<Record<string, string | null>> {
     const state = await this.policy.status()
     const paths = [...new Set([...state.allowedApps, ...state.blockedApps]
       .flatMap(app => app.iconPath !== undefined ? [app.iconPath] : app.executablePath === undefined ? [] : [app.executablePath]))]
-    return paths.length === 0 ? {} : z.record(z.string(), ApplicationIcon).parse(await this.control('applicationIcons', { paths }))
+    if (paths.length === 0) return {}
+    const icons = z.record(z.string(), ApplicationIcon).parse(await this.control('applicationIcons', { paths }))
+    return Object.fromEntries(paths.map(path => [path, icons[path] ?? null]))
   }
 
   /**

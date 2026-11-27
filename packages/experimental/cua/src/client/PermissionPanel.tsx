@@ -18,14 +18,14 @@ export type PermissionSetupProps = PermissionProps
 
 function ApplicationIcon({ app, icons, iconsFailed }: {
   app: CuaApplicationGrant
-  icons: Record<string, string> | null
+  icons: Record<string, string | null> | null
   iconsFailed: boolean
 }) {
   const iconPath = app.iconPath ?? app.executablePath
   const icon = iconPath === undefined ? undefined : icons?.[iconPath]
-  if (icon !== undefined) return <img src={icon} alt="" width={32} height={32} draggable={false} data-cua-app-icon="resolved" />
-  // Once the icon query settles (or if the record carries no lookup target), missing artwork shows as unavailable rather than pending.
-  if (iconPath === undefined || icons !== null || iconsFailed) {
+  if (typeof icon === 'string') return <img src={icon} alt="" width={32} height={32} draggable={false} data-cua-app-icon="resolved" />
+  // Null marks a target the platform returned no icon for; a target absent from the map has not been queried yet, so it stays pending.
+  if (iconPath === undefined || icon === null || iconsFailed) {
     return <span className={css.iconUnavailable} aria-hidden data-cua-app-icon="unavailable"><IconWarningOutlineRegular size={22} /></span>
   }
   return <span className={css.iconPlaceholder} aria-hidden data-cua-app-icon="placeholder"><IconLayersOutlineRegular size={24} /></span>
@@ -34,7 +34,7 @@ function ApplicationIcon({ app, icons, iconsFailed }: {
 function Applications({ title, apps, icons, iconsFailed, onAction, label, disabled }: {
   title: string
   apps: readonly CuaApplicationGrant[]
-  icons: Record<string, string> | null
+  icons: Record<string, string | null> | null
   iconsFailed: boolean
   disabled: boolean
   label: string
