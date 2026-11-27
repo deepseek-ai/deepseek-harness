@@ -43,7 +43,7 @@ export class NodePtcRuntime extends PtcRuntime {
     this.config = { ...config, replScoped: resolveReplScoped(config), launch: resolveLaunch(config.launch) } as ResolvedConfig
     validateConfig(this.config)
     this.processes = new PolicyProcesses(ctx)
-    this.execution = createExecution(ctx, this.config, this.processes, owner => { ctx.emit('ptc-runtime/state-lost', this, owner) })
+    this.execution = createExecution(ctx, this.config, this.processes, (owner) => { ctx.emit('ptc-runtime/state-lost', this, owner) })
     ctx.effect(() => async () => {
       this.disposed = true
       await this.drain('runtime disposed')
