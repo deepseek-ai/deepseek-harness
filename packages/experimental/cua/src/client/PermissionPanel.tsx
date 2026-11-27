@@ -24,8 +24,8 @@ function ApplicationIcon({ app, icons, iconsFailed }: {
   const iconPath = app.iconPath ?? app.executablePath
   const icon = iconPath === undefined ? undefined : icons?.[iconPath]
   if (icon !== undefined) return <img src={icon} alt="" width={32} height={32} draggable={false} data-cua-app-icon="resolved" />
-  // Artwork settled without this target means the installation could not supply its icon, unlike artwork still pending.
-  if (iconPath !== undefined && (icons !== null || iconsFailed)) {
+  // Once the icon query settles (or if the record carries no lookup target), missing artwork shows as unavailable rather than pending.
+  if (iconPath === undefined || icons !== null || iconsFailed) {
     return <span className={css.iconUnavailable} aria-hidden data-cua-app-icon="unavailable"><IconWarningOutlineRegular size={22} /></span>
   }
   return <span className={css.iconPlaceholder} aria-hidden data-cua-app-icon="placeholder"><IconLayersOutlineRegular size={24} /></span>

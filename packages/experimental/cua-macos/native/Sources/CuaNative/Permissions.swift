@@ -44,6 +44,9 @@ import Foundation
         ]
         if let launchApplication, case .object(var application) = launchApplication {
             application.removeValue(forKey: "bundleId")
+            if application["icon"] == nil, let icon = ApplicationCatalog.genericIcon {
+                application["icon"] = .string(icon)
+            }
             result["launchApplication"] = .object(application)
         }
         return .object(result)

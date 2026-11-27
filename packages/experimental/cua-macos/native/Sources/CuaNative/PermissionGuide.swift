@@ -2,6 +2,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import UniformTypeIdentifiers
 
 struct PermissionGuideText: Sendable {
     let instruction: String
@@ -327,7 +328,9 @@ enum PermissionGuidePlacement {
         self.reportFailure = reportFailure
         self.dragBegan = dragBegan
         self.dragEnded = dragEnded
-        icon = NSWorkspace.shared.icon(forFile: application.url.path)
+        icon = FileManager.default.fileExists(atPath: application.url.path)
+            ? NSWorkspace.shared.icon(forFile: application.url.path)
+            : NSWorkspace.shared.icon(for: .applicationBundle)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         wantsLayer = true
