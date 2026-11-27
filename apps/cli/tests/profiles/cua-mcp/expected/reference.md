@@ -63,5 +63,3 @@ click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, a
 Accessibility tree defaults: maxElements=2000, maxDepth=25.
 
 Maximum click holdMs: 5000 ms.
-
-In the persistent PTC environment for `cua_run_code`, application and window handles survive across calls. Reacquire them after a reset.

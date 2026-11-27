@@ -98,8 +98,6 @@ Accessibility tree defaults: maxElements=2000, maxDepth=25.
 
 Maximum click holdMs: 5000 ms.
 
-In the persistent PTC environment for `cua_run_code`, application and window handles survive across calls. Reacquire them after a reset.
-
 ## Writing code for run_code
 
 `run_code` takes two required arguments: `code`, the body of an async TypeScript function (erasable syntax only — no `enum` or namespaces; type annotations are advisory, the code runs type-stripped), and `description`, a short summary of what the program does. The declarations below are SDK bindings for this program. A declaration does not make its name a directly callable tool; only names supplied as separate tool schemas may be called directly. When no separate `bash` schema is supplied, invoke a declared `bash` binding inside `run_code`:

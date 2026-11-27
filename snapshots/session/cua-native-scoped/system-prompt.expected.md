@@ -104,7 +104,7 @@ Accessibility tree defaults: maxElements=5000, maxDepth=50.
 
 Maximum click holdMs: 5000 ms.
 
-In persistent PTC, initialize the bridge once and retain the returned objects. After a reset, initialize the bridge again and reacquire application and window handles.
+In persistent PTC, use the host-provided bridge initialization once and retain the returned objects; cua comes from that bridge and is not a preinstalled global.
 
 Persistent PTC initialization:
 

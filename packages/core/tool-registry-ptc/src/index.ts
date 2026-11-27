@@ -180,21 +180,16 @@ export class PtcToolRegistry implements ToolRegistry {
     // oxlint-disable-next-line typescript/no-misused-promises -- synchronous disposers; preserve the Cordis disposer identity
     return ctx.effect(function* () {
       yield ctx.tools.setRoot(registry)
-      const runtime = () => registry.options.runtime ?? ctx.get('ptcRuntime')
       yield ctx.on('agent/created', ({ agent }) => {
-        if (agent.session.firstLiveSeq > 0 && runtime()?.retainsState
+        const runtime = registry.options.runtime ?? ctx.get('ptcRuntime')
+        if (agent.session.firstLiveSeq > 0 && runtime?.retainsState
           && ctx.tools.get(registry.entry.name, agent) === registry.entry) registry.notifyStateReset(agent)
       })
       yield ctx.systemPrompt.section({
         name: 'tools:ptc-only',
         order: ctx.systemPrompt.getSectionOrder('PTC_ONLY'),
         interpolate: false,
-        text: ({ toolStep }) => {
-          if (!registry.declaredBy(toolStep)) return ''
-          return runtime()?.retainsState
-            ? PTC_ONLY_INSTRUCTION + ' Your persistent PTC environment retains variables and object handles across calls in this session.'
-            : PTC_ONLY_INSTRUCTION
-        },
+        text: ({ toolStep }) => registry.declaredBy(toolStep) ? PTC_ONLY_INSTRUCTION : '',
       })
       yield ctx.systemPrompt.section({
         name: 'tools:sdk',

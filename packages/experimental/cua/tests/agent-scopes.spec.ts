@@ -17,7 +17,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { CuaConfig, installCua } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-const programPrompt = 'Fixture CUA program guidance\n\nAccessibility tree defaults: maxElements=2000, maxDepth=25.\n\nMaximum click holdMs: 5000 ms.\n\nIn the persistent PTC environment for `cua_run_code`, application and window handles survive across calls. Reacquire them after a reset.'
+const programPrompt = 'Fixture CUA program guidance\n\nAccessibility tree defaults: maxElements=2000, maxDepth=25.\n\nMaximum click holdMs: 5000 ms.'
 
 const provider = {
   name: 'test-cua-scopes',
@@ -531,8 +531,8 @@ it.each([
   const prompt = (await ctx.systemPrompt.assemble({ scope: owner.agent })).sections.find(section => section.name === 'computer-use:dsh-cua')?.text
   expect(prompt).toBeDefined()
   expect(prompt?.includes('Persistent PTC initialization:')).toBe(runtime.retainsState)
-  expect(prompt?.includes('initialize the bridge once and retain the returned objects')).toBe(runtime.retainsState)
-  expect(prompt?.includes('initialize the bridge again and reacquire application and window handles')).toBe(runtime.retainsState)
+  expect(prompt?.includes('use the host-provided bridge initialization once and retain the returned objects')).toBe(runtime.retainsState)
+  expect(prompt?.includes('cua comes from that bridge and is not a preinstalled global')).toBe(runtime.retainsState)
   expect(prompt).toContain('var cua = connectCua(() => tools.cua);')
   expect(prompt?.includes('at the start of every program')).toBe(!runtime.retainsState)
   expect(prompt).not.toContain('Raw tools use { method, params }')
