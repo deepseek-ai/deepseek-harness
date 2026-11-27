@@ -1,13 +1,12 @@
 /** PTC registries: one program entry whose programs call the registry's bindings. @module */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Context } from '@deepseek-ai/cordis'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { RUN_CODE_NAME, projectToolSchema } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools'
 import { ToolEntries, ToolExecutionPipeline, toolErrorMessage } from '@deepseek-ai/dsh-tools/pipeline'
-import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage } from './ptc.ts'
+import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage, stateResetMessage } from './ptc.ts'
 import { renderToolsSdk } from './ts-types.ts'
 import { Config } from './config.ts'
 import { PtcCalls } from './ptc-calls.ts'
@@ -137,12 +136,7 @@ export class PtcToolRegistry implements ToolRegistry {
    * @param agent - Agent whose next model request receives the notice.
    */
   notifyStateReset(agent: Agent): void {
-    const text = `This session has a fresh persistent PTC environment for \`${this.entry.name}\`. Recreate variables and object handles before using them. Check files and completed external actions before repeating work.`
-      + (agent.session.header.isSeeded ? ' The parent session has its own environment.' : '')
-    agent.inject(createUserMessage({
-      content: [{ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` }],
-      source: { kind: 'ptc-mode' },
-    }))
+    agent.inject(stateResetMessage(agent, this.entry.name))
   }
 
   /**

@@ -9,6 +9,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { PtcDispatchLog } from './runtime-types.ts'
 import { symbols, type Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { createUserMessage, HarnessError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
@@ -197,6 +198,30 @@ async function resolveWorkingDirectory(ctx: Context, exec: ToolRunContext): Prom
   return directories.ensure(exec.agent, exec.signal)
 }
 
+/** Cordis may wrap the same runtime more than once as it crosses scopes. */
+function originalRuntime(runtime: PtcRuntime): PtcRuntime {
+  for (;;) {
+    const original = (runtime as PtcRuntime & { [symbols.original]?: PtcRuntime })[symbols.original]
+    if (original === undefined) return runtime
+    runtime = original
+  }
+}
+
+/**
+ * Recovery instructions shared by startup, host reset, and runtime invalidation.
+ * @param agent - Agent whose environment is empty.
+ * @param name - Model-facing program entry.
+ * @returns A model-visible message for the owning Agent.
+ */
+export function stateResetMessage(agent: Agent, name: string): ReturnType<typeof createUserMessage> {
+  const text = `This session has a fresh persistent PTC environment for \`${name}\`. Recreate variables and object handles before using them. Check files and completed external actions before repeating work.`
+    + (agent.session.header.isSeeded ? ' The parent session has its own environment.' : '')
+  return createUserMessage({
+    content: [{ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` }],
+    source: { kind: 'ptc-mode' },
+  })
+}
+
 /** The program entry a PTC registry exposes and the bindings its programs call. */
 export interface ProgramEntrySpec {
   /** Model-facing entry name. */
@@ -273,6 +298,17 @@ export function createRunCodeTransport(
     return image
   }
   const stateOwners = new WeakMap<object, WeakSet<PtcRuntime>>()
+  const invalidated = new WeakSet<object>()
+  ctx.on('ptc-runtime/state-lost', (runtime, owner) => {
+    if (stateOwners.get(owner)?.has(originalRuntime(runtime))) invalidated.add(owner)
+  })
+  ctx.on('agent/pre-step', async ({ agent }, next) => {
+    const decision = await next()
+    if (decision.kind === 'enter' && invalidated.delete(agent)) {
+      return { ...decision, messages: [...decision.messages, stateResetMessage(agent, toolName)] }
+    }
+    return decision
+  })
   const definition = defineTool({
     name: toolName,
     // Getters below project the current program format; argument validation uses this static spec.
@@ -663,17 +699,12 @@ export function createRunCodeTransport(
         try {
           let result: PtcRunResult
           try {
-            if (exec.agent !== undefined) {
-              const agent = exec.agent
+            const stateOwner = policy?.mode === standingPolicy?.mode ? exec.agent : undefined
+            if (stateOwner !== undefined) {
+              const agent = stateOwner
               let runtimes = stateOwners.get(agent)
               if (runtimes === undefined) stateOwners.set(agent, runtimes = new WeakSet())
-              // Cordis can wrap service returns repeatedly; cleanup belongs to the original provider.
-              let provider: PtcRuntime = runtime
-              for (;;) {
-                const original = (provider as PtcRuntime & { [symbols.original]?: PtcRuntime })[symbols.original]
-                if (original === undefined) break
-                provider = original
-              }
+              const provider = originalRuntime(runtime)
               if (!runtimes.has(provider)) {
                 agent.ctx.effect(() => () => runtime.release(agent), 'PTC retained environment')
                 runtimes.add(provider)
@@ -682,7 +713,7 @@ export function createRunCodeTransport(
             const spec = runtime.resolve({
               program: args.code,
               discardCompletion: true,
-              ...exec.agent === undefined || policy?.mode !== standingPolicy?.mode ? {} : { stateOwner: exec.agent },
+              ...stateOwner === undefined ? {} : { stateOwner },
               bindings: [{
                 global: 'tools',
                 functions,

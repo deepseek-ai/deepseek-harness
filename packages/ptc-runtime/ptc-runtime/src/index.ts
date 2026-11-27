@@ -45,6 +45,15 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     ptcRuntime: PtcRuntime
   }
+  interface Events {
+    /**
+     * A standing policy change or unexpected idle process exit invalidated a retained environment.
+     * @mode emit
+     * @param runtime - Provider that owned the environment.
+     * @param owner - Exact state owner supplied to the provider.
+     */
+    'ptc-runtime/state-lost'(runtime: PtcRuntime, owner: object): void
+  }
 }
 
 /**

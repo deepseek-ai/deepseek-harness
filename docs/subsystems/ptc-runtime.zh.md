@@ -313,4 +313,26 @@ abstract run(spec: PtcRunSpec): Promise<PtcRunResult>
 ```
 
 Source: [`packages/ptc-runtime/ptc-runtime/src/index.ts`](../../packages/ptc-runtime/ptc-runtime/src/index.ts)
+
+<a id="ptc-runtime-events"></a>
+
+### `ptc-runtime/*` events
+
+<a id="ptc-runtimestate-lost--emit"></a>
+
+#### `ptc-runtime/state-lost` — emit
+
+A standing policy change or unexpected idle process exit invalidated a retained environment.
+
+```ts cordis-catalog
+/**
+ * A standing policy change or unexpected idle process exit invalidated a retained environment.
+ * @mode emit
+ * @param runtime - Provider that owned the environment.
+ * @param owner - Exact state owner supplied to the provider.
+ */
+'ptc-runtime/state-lost'(runtime: PtcRuntime, owner: object): void
+```
+
+Source: [`packages/ptc-runtime/ptc-runtime/src/index.ts`](../../packages/ptc-runtime/ptc-runtime/src/index.ts)
 <!-- END GENERATED cordis-surface -->

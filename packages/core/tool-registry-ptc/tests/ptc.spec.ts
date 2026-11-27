@@ -3053,6 +3053,23 @@ describe('host environment reset', () => {
     return { ...result, agent, scope, inject, reset: () => executor.reset(agent) }
   }
 
+  it('delivers a loss once for the runtime and Agent that owned the environment', async () => {
+    const { ctx, runtime, agent } = await retainedSetup()
+    const other = ctx.isolate('ptcRuntime')
+    await other.plugin(FakeRuntime)
+    const step = (enter: boolean) => ctx.waterfall('agent/pre-step', {
+      agent, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
+    }, async () => enter ? { kind: 'enter', messages: [] } : { kind: 'reject' })
+    expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
+    ctx.emit('ptc-runtime/state-lost', other.ptcRuntime, agent)
+    ctx.emit('ptc-runtime/state-lost', runtime, {})
+    expect(await step(true)).toEqual({ kind: 'enter', messages: [] })
+    ctx.emit('ptc-runtime/state-lost', runtime, agent)
+    expect(await step(false)).toEqual({ kind: 'reject' })
+    expect(await step(true)).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
+    expect(await step(true)).toEqual({ kind: 'enter', messages: [] })
+  })
+
   it('keeps reset outside the model schema, prompt, and SDK', async () => {
     const { ctx, systemPrompt, agent, scope } = await retainedSetup()
     registerEcho(ctx)

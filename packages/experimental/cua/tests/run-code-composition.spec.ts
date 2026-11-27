@@ -16,7 +16,7 @@ import LlmRuntime, { createUserMessage, LlmAdapter, type ToolCallId } from '@dee
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import NodeRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
-import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
+import SandboxPolicy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
@@ -241,6 +241,19 @@ it('runs cua_run_code programs for an Agent in a composition without presets', a
     .toMatchObject({ visits: 2, sameCua: true, app: 'fixture-app', window: '7' })
   expect(native.state.count).toBe(2)
   expect(agent.session.snapshotEvents().some(event => event.type === 'agent-preset/selected')).toBe(false)
+})
+
+it('warns the first model request after a sandbox change clears a standalone CUA environment', async () => {
+  const { agent, model, run } = await setup(['var app = await cua.getApp("test.fixture"); inspect(typeof app)'])
+  await run()
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('object')
+  setSandboxMode(agent.session, 'read-only')
+  model.restart(['inspect(typeof app)'])
+  await run()
+  const notices = model.requests[0]!.messages.filter(message => message.role === 'user' && message.source?.kind === 'ptc-mode')
+  expect(notices).toHaveLength(1)
+  expect(notices[0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('undefined')
 })
 
 it('releases one Agent program environment through ctx.cuaPrograms while keeping its application access', async () => {

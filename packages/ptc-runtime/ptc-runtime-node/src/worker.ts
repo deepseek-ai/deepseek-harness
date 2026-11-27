@@ -67,16 +67,18 @@ export class ProgramWorker {
    * @param policy - Authority retained for the lifetime of this process.
    * @param processes - Session policy invalidation and cleanup coordination.
    * @param mode - Evaluator syntax and TypeScript erasure.
-   * @param retainsState - Whether this process belongs to an owner and survives completed evaluations.
+   * @param stateLost - Report invalidation to the retained owner. Temporary processes have no owner.
    * @param pendingInitialization - Type-erased setup source, or undefined when no initialization is required.
    */
   constructor(
     private readonly ctx: Context, private readonly config: ResolvedConfig,
     readonly policy: SandboxExecutionPolicy, processes: PolicyProcesses, private readonly mode: ExecutionMode,
-    private readonly retainsState: boolean, private pendingInitialization: string | undefined,
+    private readonly stateLost: (() => void) | undefined, private pendingInitialization: string | undefined,
   ) {
-    this.unregister = processes.register(policy, () => this.dispose())
+    this.unregister = processes.register(policy, invalidated => this.dispose(invalidated))
   }
+
+  private get retainsState(): boolean { return this.stateLost !== undefined }
 
   /** Reject reuse until the previous evaluation and required cleanup settle. */
   assertIdle(): void {
@@ -227,10 +229,15 @@ export class ProgramWorker {
     }
   }
 
-  /** Cancel active work and await managed process termination and output drainage. */
-  async dispose(): Promise<void> {
+  /**
+   * Cancel active work and await managed process termination and output drainage.
+   * @param invalidated - A policy change or idle failure made this environment unusable.
+   */
+  async dispose(invalidated = false): Promise<void> {
+    const notify = invalidated && this.ready && !this.closed ? this.stateLost : undefined
     this.active?.finish({ kind: 'abort', message: 'PTC environment disposed' }, undefined, true)
-    await this.terminate()
+    const cleanup = this.terminate()
+    try { notify?.() } finally { await cleanup }
   }
 
   /** Terminate the process; resolve to whether its output pipes drained cleanly. */
@@ -260,7 +267,7 @@ export class ProgramWorker {
     if (this.active) this.active.finish({ kind, message: this.message(message) }, undefined, true)
     else {
       if (!this.closed) this.ctx.logger.warn(message)
-      void this.terminate().catch((error: unknown) => { this.ctx.logger.warn(messageOf(error)) })
+      void this.dispose(true).catch((error: unknown) => { this.ctx.logger.warn(messageOf(error)) })
     }
   }
 

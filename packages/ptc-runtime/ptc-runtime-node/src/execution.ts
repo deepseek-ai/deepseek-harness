@@ -32,10 +32,13 @@ export interface ExecutionMode {
  * @param ctx - Provider lifecycle and execution services.
  * @param config - Validated configuration with loader defaults.
  * @param processes - Policy invalidation and process cleanup coordination.
+ * @param stateLost - Report an invalidated retained environment to its consumer.
  * @returns Mode selection and temporary or retained execution through one process implementation.
  */
-export function createExecution(ctx: Context, config: ResolvedConfig, processes: PolicyProcesses): NodeExecution {
-  return new NodeExecution(ctx, config, processes, resolveMode(config))
+export function createExecution(
+  ctx: Context, config: ResolvedConfig, processes: PolicyProcesses, stateLost: (owner: object) => void,
+): NodeExecution {
+  return new NodeExecution(ctx, config, processes, resolveMode(config), stateLost)
 }
 
 /** Temporary processes and optional object-owned reuse share one process implementation. */
@@ -49,10 +52,11 @@ class NodeExecution {
    * @param config - Validated limits and selected executable.
    * @param processes - Provider-owned policy invalidation and cleanup.
    * @param mode - Program syntax and TypeScript erasure.
+   * @param stateLost - Report an invalidated retained environment to its consumer.
    */
   constructor(
     private readonly ctx: Context, private readonly config: ResolvedConfig,
-    private readonly processes: PolicyProcesses, readonly mode: ExecutionMode,
+    private readonly processes: PolicyProcesses, readonly mode: ExecutionMode, private readonly stateLost: (owner: object) => void,
   ) {}
 
   /** Stop every owned process, retaining failed cleanup for a later retry. */
@@ -104,7 +108,7 @@ class NodeExecution {
         ...spec.sandboxPolicy.additionalWritableRoots === undefined
           ? {}
           : { additionalWritableRoots: [...spec.sandboxPolicy.additionalWritableRoots] },
-      }, this.processes, this.mode, owner !== undefined, initialization)
+      }, this.processes, this.mode, owner === undefined ? undefined : () => { this.stateLost(owner) }, initialization)
       this.workers.add(worker)
       if (owner !== undefined) this.owners.set(owner, worker)
     }

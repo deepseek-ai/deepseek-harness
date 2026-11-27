@@ -28,6 +28,7 @@ export function apply(ctx) {
       }
     }
     if (exec.callId === 'call_blocked') await executor.reset(exec.agent)
+    if (exec.callId === 'call_check') exec.agent.session.append('sandbox/mode', { mode: 'read-only' })
     return result
   })
 }
