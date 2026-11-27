@@ -198,6 +198,33 @@ async function resolveWorkingDirectory(ctx: Context, exec: ToolRunContext): Prom
   return directories.ensure(exec.agent, exec.signal)
 }
 
+interface RetainedProgram {
+  readonly runtimes: WeakSet<PtcRuntime>
+  pending: boolean
+  proposed?: MessageId
+}
+
+// A program can be unregistered and replaced while its Agent is still alive.
+const retainedPrograms = Symbol('PTC retained programs')
+type ProgramOwner = Agent & { [retainedPrograms]?: Map<string, RetainedProgram> }
+
+function retainedProgram(agent: ProgramOwner, name: string, pending: boolean): RetainedProgram {
+  const programs = agent[retainedPrograms] ??= new Map<string, RetainedProgram>()
+  const existing = programs.get(name)
+  if (existing !== undefined) return existing
+  const state: RetainedProgram = { runtimes: new WeakSet(), pending }
+  programs.set(name, state)
+  agent.ctx.on('ptc-runtime/state-lost', ({ runtime, owner }) => {
+    if (owner === agent && state.runtimes.has(runtime)) state.pending = true
+  })
+  agent.ctx.on('session/event', (session, event) => {
+    if (session !== agent.session || event.type !== 'user/message' || event.data.id !== state.proposed) return
+    state.pending = false
+    delete state.proposed
+  })
+  return state
+}
+
 /**
  * Recovery instructions shared by startup, host reset, and runtime invalidation.
  * @param agent - Agent whose environment is empty.
@@ -290,28 +317,14 @@ export function createRunCodeTransport(
     if (image === undefined) throw new Error('Image storage must expose a readable path in the program filesystem')
     return image
   }
-  const stateOwners = new WeakMap<object, WeakSet<PtcRuntime>>()
-  // An unseen Agent with restored history has a new state owner, including after a fork.
-  const reminderPending = new WeakMap<object, boolean>()
-  const proposed = new WeakMap<Agent['session'], { agent: Agent; id: MessageId }>()
-  ctx.on('session/event', (session, event) => {
-    if (event.type !== 'user/message') return
-    const reminder = proposed.get(session)
-    if (reminder?.id !== event.data.id) return
-    reminderPending.set(reminder.agent, false)
-    proposed.delete(session)
-  })
-  ctx.on('ptc-runtime/state-lost', ({ runtime, owner }) => {
-    if (stateOwners.get(owner)?.has(runtime)) reminderPending.set(owner, true)
-  })
   ctx.on('agent/pre-step', async ({ agent }, next) => {
     const decision = await next()
     if (decision.kind !== 'enter') return decision
-    const pending = reminderPending.get(agent) ?? (agent.session.firstLiveSeq > 0 && !stateOwners.has(agent))
+    const state = (agent as ProgramOwner)[retainedPrograms]?.get(toolName)
+    const pending = state?.pending ?? agent.session.firstLiveSeq > 0
     if (!pending || !entry.visible(agent) || !getRuntime().retainsState) return decision
     const message = stateResetMessage(agent, toolName)
-    reminderPending.set(agent, true)
-    proposed.set(agent.session, { agent, id: message.id })
+    retainedProgram(agent, toolName, true).proposed = message.id
     return { ...decision, messages: [...decision.messages, message] }
   })
   const definition = defineTool({
@@ -707,8 +720,7 @@ export function createRunCodeTransport(
             const stateOwner = policy?.mode === standingPolicy?.mode ? exec.agent : undefined
             if (stateOwner !== undefined) {
               const agent = stateOwner
-              let runtimes = stateOwners.get(agent)
-              if (runtimes === undefined) stateOwners.set(agent, runtimes = new WeakSet())
+              const { runtimes } = retainedProgram(agent, toolName, false)
               // Cordis can wrap service returns repeatedly; cleanup belongs to the original provider.
               let provider: PtcRuntime = runtime
               for (;;) {

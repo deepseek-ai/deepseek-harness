@@ -263,6 +263,34 @@ it('warns the first model request after a sandbox change clears a standalone CUA
   expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('undefined')
 })
 
+it.each([
+  { plugin: 'cua', used: true, lost: true },
+  { plugin: 'cua', used: false, lost: false },
+  { plugin: 'workingDirectory', used: true, lost: false },
+])('reminds a live Agent after $plugin reload only if its CUA environment was lost (used: $used)', async ({ plugin, used, lost }) => {
+  const { ctx, agent, model, run } = await setup(used ? ['var saved = 37; inspect(saved)'] : [])
+  const notices = () => model.requests.map(request => request.messages.filter(
+    message => message.role === 'user' && message.source?.kind === 'ptc-mode'))
+  await run()
+  if (used) expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('37')
+  const entry = [...ctx.loader.entries()].find(entry => entry.options.id === plugin)!
+  await entry.update({ disabled: true })
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  model.restart([])
+  await run()
+  expect(notices()).toEqual([[]])
+
+  await entry.update({ disabled: false })
+  await ctx.loader.await()
+  await entry.fiber?.await()
+  expect(ctx.tools.get('cua_run_code', agent)).toBeDefined()
+  model.restart(['inspect(typeof saved === "undefined" ? "absent" : saved)'])
+  await run()
+  expect(notices().map(messages => messages.length)).toEqual(lost ? [1, 1] : [0, 0])
+  if (lost) expect(notices()[0]![0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain(used && !lost ? '37' : 'absent')
+})
+
 it('releases one Agent program environment through ctx.cuaPrograms while keeping its application access', async () => {
   const { ctx, native, model, agent, run } = await setup([
     'globalThis.visits = 1; var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); inspect(process.pid)',
