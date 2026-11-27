@@ -636,3 +636,32 @@ export async function hideSessionPanel(page: Page): Promise<void> {
 export function fullscreenBox(viewport: { width: number; height: number }): { x: number; y: number; width: number; height: number } {
   return { x: -1, y: 0, width: viewport.width + 1, height: viewport.height }
 }
+
+/**
+ * Wait for one panel state, reporting the container's rendered text when it never arrives.
+ * A bare locator timeout says nothing about what the panel showed instead, which is the one fact a
+ * panel-state failure needs.
+ * @param locator - the state's element.
+ * @param state - whether the element must appear or leave.
+ * @param container - the panel region whose text describes the state that rendered instead.
+ * @param expectation - the state the wait proves, in words.
+ */
+export async function waitReporting(
+  locator: Locator,
+  state: 'visible' | 'detached',
+  container: Locator,
+  expectation: string,
+): Promise<void> {
+  try {
+    await locator.waitFor({ state })
+  } catch (error) {
+    let rendered = 'unreadable'
+    try {
+      // Bounded: the panel may be leaving too, and the wait above already spent the budget.
+      rendered = (await container.innerText({ timeout: 1_000 })).replace(/\s+/g, ' ').trim()
+    } catch (_unreadable) {
+      // The container itself left the page; the original timeout still reports where.
+    }
+    throw new Error(`${expectation}; the panel rendered "${rendered}"`, { cause: error })
+  }
+}
