@@ -252,16 +252,40 @@ function parsesFromHere(context: TokenizeContext, displayMode: boolean): (closin
 }
 
 /**
+ * The number of block quote markers that start the line of `source` holding `index` before it.
+ * @param source - The Markdown source.
+ * @param index - The position whose enclosing block quotes to count.
+ * @returns The nesting depth of that line's block quotes, zero outside a block quote.
+ */
+function quoteDepthAt(source: string, index: number): number {
+  let depth = 0
+  let at = Math.max(source.lastIndexOf('\n', index - 1), source.lastIndexOf('\r', index - 1)) + 1
+  for (;;) {
+    const code = source.charCodeAt(at)
+    if (code === codes.space || code === codes.ht) at++
+    else if (code !== codes.greaterThan) return depth
+    else {
+      depth++
+      at++
+    }
+  }
+}
+
+/**
  * Where `source` holds the closing delimiter of a formula whose text starts at `from`, by the rules of
  * {@link formula} without its content rules; `undefined` when there is none or text follows it on its line.
  * @param withinParagraph - Whether a blank line ends the search, as it ends a paragraph.
  */
 function closingDelimiter(source: string, from: number, closer: Closer, withinParagraph: boolean): number | undefined {
+  /** The markers of the block quotes that hold the formula: only these make a line blank, as they do inside a block quote. */
+  const quoteDepth = quoteDepthAt(source, from)
   /**
-   * Whether the current line holds only whitespace and block quote markers so far, as a blank line inside a
+   * Whether the current line holds only whitespace and those markers so far, as a blank line inside a
    * block quote does; the opening delimiter is on the first line.
    */
   let blankSoFar = false
+  /** Markers of the formula's own block quote read so far on the current line. */
+  let markers = quoteDepth
   /** `start` when only spaces and tabs follow the delimiter of `length` characters there, up to the end of its line. */
   const whenEndsLine = (start: number, length: number): number | undefined => {
     let end = start + length
@@ -275,9 +299,11 @@ function closingDelimiter(source: string, from: number, closer: Closer, withinPa
       if (blankSoFar && withinParagraph) return undefined
       if (code === codes.cr && source.charCodeAt(index + 1) === codes.lf) index++
       blankSoFar = true
+      markers = 0
       continue
     }
-    if (code !== codes.space && code !== codes.ht && code !== codes.greaterThan) blankSoFar = false
+    if (code === codes.greaterThan && markers < quoteDepth) markers++
+    else if (code !== codes.space && code !== codes.ht) blankSoFar = false
     if (code === codes.backslash) {
       const next = source.charCodeAt(index + 1)
       if (!('dollars' in closer)) {
@@ -302,9 +328,7 @@ function closingDelimiter(source: string, from: number, closer: Closer, withinPa
  * start its later lines. A line of a block quote repeats the markers of the line that opens the formula.
  */
 function displayFormulaText(source: string, from: number, to: number): string {
-  // The opening delimiter ends directly before `from`, on the line this search starts in.
-  const lineStart = Math.max(source.lastIndexOf('\n', from - 1), source.lastIndexOf('\r', from - 1)) + 1
-  const quoteDepth = source.slice(lineStart, from).split('>').length - 1
+  const quoteDepth = quoteDepthAt(source, from)
   const formulaText = source.slice(from, to)
   if (quoteDepth === 0) return formulaText
   return formulaText.replace(new RegExp(`(\\r\\n?|\\n)(?:[ \\t]*>){1,${quoteDepth}}`, 'g'), '$1')

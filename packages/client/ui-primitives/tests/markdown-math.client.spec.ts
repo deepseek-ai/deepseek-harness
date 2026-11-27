@@ -112,8 +112,22 @@ describe('display math on a line of a paragraph or heading', () => {
     }
     // Formula lines start no list or block quote.
     expect(formulas('we get:\n$$\na\n- b\n> c\n$$')).toEqual([['math', 'a\n- b\n> c']])
+    expect(formulas('we get:\n$$\na\n>\nb\n$$')).toEqual([['math', 'a\n>\nb']])
+    // A marker of a nested block quote belongs to the formula.
+    expect(formulas('> text\n> $$\n> a\n> > b\n> $$')).toEqual([['math', 'a\n> b']])
     expect(formulas('> text\n> $$\n> 1\n> $$\n> more')).toEqual([['math', '1']])
     expect(formulas('- a\n  $$\n  x\n  $$\n  b')).toEqual([['math', 'x']])
+  })
+
+  it('counts only a marker of the own block quote of the formula as blank', () => {
+    for (const source of ['abc\n$$\n1\n>\n2\n$$', 'abc\n\\[\n1\n>\n2\n\\]', 'abc\n$$\n1\n>\n2\n$$\ndef']) {
+      expect(blocks(source).slice(0, 2)).toEqual(['paragraph', 'math'])
+      expect(formulas(source)).toEqual([['math', '1\n>\n2']])
+    }
+    expect(formulas('- a\n  $$\n  x\n  >\n  y\n  $$')).toEqual([['math', 'x\n>\ny']])
+    // Inside a block quote, its own blank line still ends the paragraph.
+    expect(formulas('> text\n> $$\n> a\n>\n> b\n> $$')).toEqual([])
+    expect(formulas('> > text\n> > $$\n> > a\n> >\n> > b\n> > $$')).toEqual([])
   })
 
   it('stays inline math when text precedes it on its first line or follows it on its last', () => {
@@ -130,6 +144,8 @@ describe('display math on a line of a paragraph or heading', () => {
     expect(blocks('text\n$$\na\n- b\n\nmore $$x$$')).toEqual(['paragraph', 'list', 'paragraph'])
     expect(blocks('text\r\n$$\r\na\\\r\n- b\r\n\r\n$$')).toEqual(['paragraph', 'list', 'paragraph'])
     expect(formulas('> text\n> $$\n> a\n>\n> b\n> $$')).toEqual([])
+    expect(formulas('> > text\n> > $$\n> > a\n> >\n> > b\n> > $$')).toEqual([])
+    expect(formulas('- a\n  $$\n  x\n  >\n  y\n  $$')).toEqual([['math', 'x\n>\ny']])
     expect(parseGfmWithMath('> text\n> $$\n> a\n> - b\n>\n> c\n> $$').children).toMatchObject([
       { type: 'blockquote', children: [{ type: 'paragraph' }, { type: 'list' }, { type: 'paragraph' }] },
     ])
