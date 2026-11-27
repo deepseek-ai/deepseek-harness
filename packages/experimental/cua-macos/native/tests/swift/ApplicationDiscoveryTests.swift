@@ -24,7 +24,9 @@ private func fixtureApplication(_ directory: URL, name: String, identifier: Stri
 func failedLaunchInspectionInvalidatesThePendingHandle(failure: String) async throws {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("dsh-cua-launch-" + UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
-    let app = try fixtureApplication(root, name: "Fixture", identifier: "test.dsh.launch." + UUID().uuidString)
+    let executable = try NativePlatform.executablePathResult(getpid()).get()
+    let app = try fixtureApplication(root, name: "Fixture", identifier: "test.dsh.launch." + UUID().uuidString,
+                                     executableTarget: failure == "authorization" ? URL(fileURLWithPath: executable) : nil)
     let worker = AXWorker(cancellation: CancellationLatch(), axTimeout: 1, textEventInterval: 0, maxClickHoldMs: 5000,
                           sessionState: { false })
     let catalog = ApplicationCatalogSnapshot(applications: [], frontPID: nil)
@@ -53,6 +55,7 @@ func failedLaunchInspectionInvalidatesThePendingHandle(failure: String) async th
         } catch let error as NativeFailure {
             let expected = ["process-query": "APP_UNAVAILABLE", "ambiguity": "AMBIGUOUS_APP"]
             #expect(error.code == (expected[failure] ?? "STALE_APP"))
+            if failure == "authorization" { #expect(error.message == "Launched application does not match the approved application identity") }
         }
         if failure == "metadata" { try original.write(to: plist) }
         do {
@@ -356,7 +359,6 @@ func launchRejectsInstallationsWhoseBundleMetadataChanged(change: String) throws
     defer { try? FileManager.default.removeItem(at: root) }
     let app = try fixtureApplication(root, name: "Fixture", identifier: identifier)
     let before = try ApplicationAuthorization.describeInstalled(app)
-    #expect(before["persistable"] == .bool(true))
     try Data("replacement executable".utf8).write(to: URL(fileURLWithPath: app.executablePath))
     let after = try ApplicationAuthorization.describeInstalled(app)
     #expect(before["id"] == after["id"])
@@ -377,7 +379,6 @@ func launchRejectsInstallationsWhoseBundleMetadataChanged(change: String) throws
     let other = try fixtureApplication(root, name: "Other", identifier: identifier + ".other")
     let differentCase = try fixtureApplication(root, name: "Case", identifier: identifier.uppercased())
     let approved = try ApplicationAuthorization.describeInstalled(first)
-    #expect(approved["persistable"] == .bool(true))
     let copy = try ApplicationAuthorization.describeInstalled(second)
     #expect(copy["id"] == approved["id"])
     #expect(copy["executablePath"] != approved["executablePath"])

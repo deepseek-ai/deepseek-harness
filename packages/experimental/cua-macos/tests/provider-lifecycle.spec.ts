@@ -233,7 +233,7 @@ async function selectApplication(f: Awaited<ReturnType<typeof setup>>) {
   await f.ctx.plugin(UserQuestions)
   f.ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
   native.request.mockResolvedValueOnce({ appHandle: 'app-one', name: 'Fixture', running: true,
-    authorization: { id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app', persistable: false } })
+    authorization: { id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' } })
   // Under a PTC root the model reaches `cua` from a program.
   const selected = f.ptc === undefined
     ? await f.execute('getApp', { selector: 'Fixture' })
@@ -334,7 +334,7 @@ it.each(['Allow for this session', 'Deny'])('obtains %s before a stopped applica
   f.ctx.on('user-questions/request', async () => { asked.resolve(); return answer.promise })
   native.request.mockImplementation(async (method: string) => method === 'getApp'
     ? { appHandle: 'pending-app', name: 'Fixture', running: false, authorization: {
-      id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app', persistable: false,
+      id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app',
     } }
     : { appHandle: 'pending-app', name: 'Fixture', running: true })
   const pending = f.execute('getApp', { selector: 'Fixture' })
@@ -353,7 +353,7 @@ it('rejects a launch result that changes the approved handle', async () => {
   await f.ctx.plugin(UserQuestions)
   f.ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
   native.request.mockResolvedValueOnce({ appHandle: 'pending-app', name: 'Fixture', running: false, authorization: {
-    id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app', persistable: false,
+    id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app',
   } }).mockResolvedValueOnce({ appHandle: 'another-app', name: 'Fixture', running: true })
   const result = await f.execute('getApp', { selector: 'Fixture' })
   expect(result.isError).toBe(true)
@@ -1091,12 +1091,12 @@ it('stores revocation without entering the HMR configuration queue', async () =>
   await blocked
 })
 
-it.each([true, false])('stores persistable application consent separately from configuration (path present: %s)', async (hasPath) => {
+it.each([true, false])('stores application consent separately from configuration (path present: %s)', async (hasPath) => {
   const f = await permissionProfile(), { profile } = f
   expect(f.ctx.settings.describe().find(row => row.ns === 'cua')).toBeUndefined()
   await f.ctx.plugin(UserQuestions)
   f.ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Always allow'] }] }))
-  const authorization = { id: 'a'.repeat(64), name: 'Fixture', ...(hasPath ? { executablePath: '/fixture/app' } : {}), persistable: true }
+  const authorization = { id: 'a'.repeat(64), name: 'Fixture', ...(hasPath ? { executablePath: '/fixture/app' } : {}) }
   native.request.mockResolvedValue({ appHandle: 'signed-app', running: true, name: 'Fixture', authorization })
   expect((await f.execute('getApp', { selector: 'Fixture' })).isError).toBe(false)
   expect(await readFile(profile.patchPath, 'utf8')).not.toContain(authorization.id)
@@ -1113,6 +1113,24 @@ it.each([true, false])('stores persistable application consent separately from c
 
 })
 
+it.each(['Allow for this session', 'Always allow'])('applies the legacy helper session limit to %s even with a saved grant', async (choice) => {
+  const grant = { id: 'a'.repeat(64), name: 'Fixture' }
+  const f = await permissionProfile([grant])
+  await f.ctx.plugin(UserQuestions)
+  const offered = vi.fn()
+  f.ctx.on('user-questions/request', async ({ questions }) => {
+    offered(questions[0]!.options)
+    return { answers: [{ id: 'cua-app-access', selected: [choice] }] }
+  })
+  native.request.mockResolvedValue({ appHandle: 'old-app', name: 'Fixture', running: true,
+    authorization: { ...grant, persistable: false } })
+  const result = await f.execute('getApp', { selector: 'Fixture' })
+  expect(offered).toHaveBeenCalledWith([{ label: 'Allow for this session' }, { label: 'Deny' }])
+  if (choice === 'Always allow') expect(result.error?.info).toMatchObject({ code: 'APP_ACCESS_DENIED' })
+  else expect(result.isError).toBe(false)
+  expect((await f.ctx.cuaAccess.applications()).allowedApps).toEqual([grant])
+})
+
 it('rejects an application handle before any helper or consent has been acquired', async () => {
   const f = await setup()
   const result = await f.execute('getState', { appHandle: 'unselected-app' })
@@ -1123,12 +1141,17 @@ it('rejects an application handle before any helper or consent has been acquired
   expect(native.request).not.toHaveBeenCalled()
 })
 
-it.each([true, false])('uses configured grants without requesting a human answer (path present: %s)', async (hasPath) => {
+it.each([
+  { path: '/fixture/app', fields: {} },
+  { path: undefined, fields: {} },
+  { path: '/fixture/app', fields: { persistable: true } },
+])('uses configured grants without requesting a human answer for %j', async ({ path, fields }) => {
   const f = await setup()
   await f.provider.dispose()
-  const grant = { id: 'a'.repeat(64), name: 'Fixture', ...(hasPath ? { executablePath: '/fixture/app' } : {}) }
+  const grant = { id: 'a'.repeat(64), name: 'Fixture', ...(path ? { executablePath: path } : {}) }
   await f.ctx.plugin(NativeProvider, { ...config, allowedApps: [grant] })
-  native.request.mockResolvedValueOnce({ appHandle: 'saved-app', name: 'Fixture', running: true, authorization: { ...grant, persistable: true } })
+  const authorization = { ...grant, ...fields }
+  native.request.mockResolvedValueOnce({ appHandle: 'saved-app', name: 'Fixture', running: true, authorization })
   expect((await f.execute('getApp', { selector: 'Fixture' })).isError).toBe(false)
   native.request.mockResolvedValue({ dispatched: true })
   expect((await f.execute('activate', { appHandle: 'saved-app' })).isError).toBe(false)
@@ -1202,7 +1225,7 @@ async function hoverFixture(requireApproval = true) {
   })
   const select = async (agent = f.handle.agent) => {
     native.request.mockResolvedValueOnce({ appHandle: 'app-one', name: 'Fixture', running: true,
-      authorization: { id: 'a'.repeat(64), name: 'Fixture', persistable: false } })
+      authorization: { id: 'a'.repeat(64), name: 'Fixture' } })
     expect((await call(agent, 'getApp', { selector: 'Fixture' })).isError).toBe(false)
   }
   await select()
