@@ -57,6 +57,7 @@
     "packages/client/*/tests/**/*.host.ts"
   ],
   "references": [
+    { "path": "./packages/experimental/app-cast/tsconfig.client.json" },
     { "path": "./packages/client/ui-action-cards" },
     { "path": "./packages/client/ui-creation-recommendations" },
     { "path": "./packages/experimental/client-ui-connectors/tsconfig.client.json" },

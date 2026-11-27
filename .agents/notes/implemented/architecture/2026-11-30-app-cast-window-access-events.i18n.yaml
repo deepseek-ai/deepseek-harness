@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-11-30-app-cast-window-access-events.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-30-app-cast-window-access-events.md
+/agent-note-application-previews-follow-cua-window-access-events-without-capture-leases:
+  en: 488bc03e70cdaa0f
+  zh: 4d1d8218b67c71fb
+/agent-note-application-previews-follow-cua-window-access-events-without-capture-leases/problem:
+  en: 589157632d3b0fd9
+  zh: 85ba99af57bb8a9a
+/agent-note-application-previews-follow-cua-window-access-events-without-capture-leases/decision:
+  en: b493e9540ece9717
+  zh: ba1563e815f44448
+/agent-note-application-previews-follow-cua-window-access-events-without-capture-leases/alternatives-considered:
+  en: 1506b9a8e2d3534f
+  zh: d36f68d109edcc3f
+/agent-note-application-previews-follow-cua-window-access-events-without-capture-leases/consequences:
+  en: 0eb15336aa0add4f
+  zh: e489fc2efd672c0a

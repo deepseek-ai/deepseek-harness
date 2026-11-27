@@ -1,0 +1,449 @@
+/** Capture lifecycle evidence with deterministic native command barriers. */
+import { PassThrough, Writable } from 'node:stream'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { Context } from '@deepseek-ai/cordis'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
+import Include from '@deepseek-ai/cordis-plugin-include'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { CuaWindowAccessEvent } from '@deepseek-ai/dsh-cua'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
+import type { FrameChannel, FrameRxId, FrameTx, FrameForwardingService } from '@deepseek-ai/dsh-frame-forwarding'
+import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import AppCast from '../src/index.ts'
+import { Config } from '../src/config.ts'
+import type { AppCastState } from '../src/types.ts'
+
+vi.mock('node:fs', async original => ({ ...await original<typeof import('node:fs')>(), existsSync: vi.fn() }))
+beforeEach(() => { vi.mocked(existsSync).mockReturnValue(true) })
+const cleanup: Array<() => Promise<void>> = []
+afterEach(async () => {
+  try { for (const close of cleanup.splice(0).reverse()) await close() }
+  finally { vi.restoreAllMocks() }
+})
+const session = brandString<SessionId>('cast-test-session')
+const otherSession = brandString<SessionId>('other-session')
+const application = (name = 'app') => brandString<CuaWindowAccessEvent['appId']>(name)
+/** Display metadata that the mocked helper reports for a started window. */
+const metadata = (windowId: unknown) => ({ appName: 'Fixture', title: `Window ${String(windowId)}`, width: 800, height: 600 })
+
+function fixture(maxWindowsPerSession = 3) {
+  const ctx = new Context()
+  const commands: Record<string, unknown>[] = []
+  const spawned: string[] = []
+  const timeline: string[] = []
+  const exits: Array<() => void> = []
+  const processes: PassThrough[] = []
+  let waitForShutdown: (() => Promise<void>) | undefined
+  /** Reply as the native helpers do; a stopped cast reports its end before the stop reply. */
+  function answer(command: Record<string, unknown>): void {
+    if (command.op === 'stop') send({ event: 'ended', cast: command.cast, reason: 'stopped' })
+    send({ id: command.id, ok: true, result: command.op === 'start' ? metadata(command.windowId) : {} })
+  }
+  let handler = answer
+  function send(message: object): void { processes.at(-1)?.write(JSON.stringify(message) + '\n') }
+  function spawn(spec: Parameters<SubprocessRuntime['spawn']>[0]): SubprocessHandle {
+    const index = processes.length
+    const stdout = new PassThrough(), done = Promise.withResolvers<{ exitCode: number; signal: null }>()
+    let exited = false
+    const exit = (): void => {
+      if (!exited) timeline.push(`exit ${index}`)
+      exited = true
+      done.resolve({ exitCode: 0, signal: null })
+    }
+    spawned.push(spec.argv[0]!)
+    timeline.push(`spawn ${index}`)
+    exits.push(exit)
+    processes.push(stdout)
+    const stdin = new Writable({ write(chunk: Buffer, _encoding, callback) {
+      const command = JSON.parse(chunk.toString()) as Record<string, unknown>
+      commands.push(command); handler(command); callback()
+    }, final(callback) {
+      if (waitForShutdown) void waitForShutdown().then(() => { exit(); callback() })
+      else { exit(); callback() }
+    } })
+    queueMicrotask(() => { stdout.write(JSON.stringify({ event: 'ready', protocol: 1 }) + '\n') })
+    return { stdin, stdout, stderr: undefined, control: undefined, collected: {}, done: done.promise,
+      terminate: exit, waitForExit: () => done.promise.then(() => true) }
+  }
+  const subprocess = { spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime
+  let channel = 0
+  const frames = {
+    capabilities: vi.fn(async () => ({ supported: true })),
+    channel: vi.fn(async (): Promise<FrameChannel> => ({ tx: brandString<FrameTx>(`private-${++channel}`), rx: brandString<FrameRxId>(`rx-${channel}`) })),
+    close: vi.fn(async () => {}), isOpen: () => true,
+  } satisfies FrameForwardingService
+  ctx.provide('subprocess', subprocess)
+  ctx.provide('frameForwarding', frames)
+  const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+  const service = new AppCast(ctx, Config({ maxWindowsPerSession }))
+  const abort = new AbortController()
+  const events = service.events(session, abort.signal)[Symbol.asyncIterator]()
+  cleanup.push(async () => {
+    abort.abort()
+    await events.return?.()
+    await ctx.fiber.dispose()
+    for (const exit of exits) exit()
+    for (const stdout of processes) stdout.destroy()
+  })
+  /** Emit one CUA window access; the returned function ends its native operation. */
+  function access(windowId: string, { app = 'app', sessionId = session }: { app?: string; sessionId?: SessionId } = {}) {
+    const operation = Promise.withResolvers<undefined>()
+    ctx.emit('cua/window-access', { sessionId, windowId, appId: application(app), finished: operation.promise })
+    return async (): Promise<void> => {
+      operation.resolve(undefined)
+      // The Host's completion handler was registered first, so it has run when this await resumes.
+      await operation.promise
+    }
+  }
+  async function next(): Promise<AppCastState[]> {
+    const result = await events.next()
+    if (result.done) throw new Error('Capture stream ended before the expected state')
+    return result.value
+  }
+  async function until(matches: (states: AppCastState[]) => boolean): Promise<AppCastState[]> {
+    for (;;) {
+      const states = await next()
+      if (matches(states)) return states
+    }
+  }
+  async function state(status: AppCastState['status']): Promise<AppCastState> {
+    for (;;) {
+      const found = (await next()).find(value => value.status === status)
+      if (found) return found
+    }
+  }
+  return { ctx, service, frames, events, commands, spawned, timeline, exits, warn, access, next, until, state, send, answer,
+    starts: () => commands.filter(command => command.op === 'start'),
+    stops: () => commands.filter(command => command.op === 'stop'),
+    sessionEvent: (type: SessionEvent['type'], id = session) => { ctx.emit('session/event', { id } as Session, { type } as SessionEvent) },
+    delayShutdown: (wait: () => Promise<void>) => { waitForShutdown = wait },
+    onCommand: (replace: typeof handler) => { handler = replace } }
+}
+
+test('opens automatically with helper metadata, reuses window streams and evicts the least recently accessed idle window', async () => {
+  const f = fixture(2)
+  expect(await f.next()).toEqual([])
+  const done = f.access('42')
+  const first = await f.state('streaming')
+  expect(first.window).toEqual(metadata('42'))
+  expect(JSON.stringify(first)).not.toContain('private-')
+  expect(f.commands[0]).toEqual({ op: 'start', id: expect.any(String) as string, cast: first.id, tx: 'private-1', windowId: '42',
+    frameRate: 30, resizeSettleMs: 120, connectTimeoutMs: 10000 })
+  await f.access('43')()
+  await vi.waitFor(() => { expect(f.starts()).toHaveLength(2) })
+  await f.access('42')()
+  await f.access('44')()
+  await vi.waitFor(() => { expect(f.frames.close).toHaveBeenCalledWith('rx-2') })
+  const snapshot = await f.next()
+  expect(snapshot.map(state => state.id)).toContain(first.id)
+  expect(snapshot).toHaveLength(2)
+  expect(snapshot.find(state => state.id === first.id)?.active).toBe(true)
+  await done()
+  expect(await f.until(states => states.some(state => state.id === first.id && !state.active))).toHaveLength(2)
+})
+
+test('at capacity an idle window leaves before a busy one, and the least recently accessed leaves among equals', async () => {
+  const f = fixture(2)
+  await f.next()
+  const evicted = () => f.stops().map(stop => f.starts().find(start => start.cast === stop.cast)?.windowId)
+  const open = async (windowId: string) => {
+    const finish = f.access(windowId)
+    await vi.waitFor(() => { expect(f.starts().at(-1)?.windowId).toBe(windowId) })
+    return finish
+  }
+  const finishA = await open('A')
+  await (await open('B'))()
+  const finishC = await open('C')
+  await vi.waitFor(() => { expect(evicted()).toEqual(['B']) })
+  await finishA()
+  await finishC()
+  const finishD = await open('D')
+  await vi.waitFor(() => { expect(evicted()).toEqual(['B', 'A']) })
+  f.access('C')
+  await finishD()
+  await open('E')
+  await vi.waitFor(() => { expect(evicted()).toEqual(['B', 'A', 'D']) })
+  await open('F')
+  await vi.waitFor(() => { expect(evicted()).toEqual(['B', 'A', 'D', 'C']) })
+  expect((await f.until(states => states.length === 2)).map(state => state.id)).toEqual(f.starts().slice(-2).map(start => start.cast))
+})
+
+test('a close from an older visit preserves the new visit, a current close only lasts until the next access', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('42')()
+  const first = await f.state('streaming')
+  await f.access('42')()
+  await f.service.dismiss(first.id, first.visit)
+  const current = await f.state('streaming')
+  expect(current.id).toBe(first.id)
+  expect(current.visit).toBeGreaterThan(first.visit)
+  await Promise.all([f.service.dismiss(current.id, current.visit), f.service.dismiss(current.id, current.visit)])
+  expect(f.stops()).toEqual([expect.objectContaining({ cast: current.id })])
+  expect(await f.next()).toEqual([])
+  await f.access('42')()
+  expect((await f.state('streaming')).id).not.toBe(current.id)
+})
+
+test('ending the turn removes a capture while its native start is pending', async () => {
+  const f = fixture(), started = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((command) => {
+    if (command.op === 'start') started.resolve(command)
+    else f.answer(command)
+  })
+  await f.next()
+  f.access('42')
+  const request = await started.promise
+  f.sessionEvent('turn/end')
+  expect(await f.next()).toEqual([])
+  f.answer(request)
+  await vi.waitFor(() => { expect(f.stops()).toEqual([expect.objectContaining({ cast: request.cast })]) })
+  expect(f.frames.close).toHaveBeenCalledOnce()
+})
+
+test('disposing the Session’s Agent ends its captures', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('42')()
+  const shown = await f.state('streaming')
+  f.ctx.emit('agent/disposed', { agent: { id: session } as Agent })
+  expect(await f.next()).toEqual([])
+  await vi.waitFor(() => { expect(f.stops()).toEqual([expect.objectContaining({ cast: shown.id })]) })
+  expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-1')
+})
+
+test('accesses, turn ends and Agent disposal in another Session leave this viewer unchanged', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('41', { sessionId: otherSession })()
+  await f.access('42')()
+  const shown = await f.state('streaming')
+  f.sessionEvent('turn/end', otherSession)
+  f.sessionEvent('turn/start')
+  f.ctx.emit('agent/disposed', { agent: { id: otherSession } as Agent })
+  await f.access('42')()
+  expect(await f.until(states => states[0]?.visit === shown.visit + 1)).toEqual([{ ...shown, visit: shown.visit + 1 }])
+  expect(f.starts().map(start => start.windowId)).toEqual(['42'])
+  expect(f.stops()).toEqual([])
+})
+
+test('a saved revocation ends only the captures of the revoked application', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('42', { app: 'revoked' })()
+  await f.access('42', { app: 'kept' })()
+  const [revoked, kept] = await f.until(states => states.length === 2 && states.every(state => state.status === 'streaming'))
+  f.ctx.emit('cua/app-revoked', { appId: application('revoked') })
+  expect(await f.next()).toEqual([kept])
+  await vi.waitFor(() => { expect(f.stops()).toEqual([expect.objectContaining({ cast: revoked!.id })]) })
+})
+
+test('revocation during channel allocation closes the late channel without starting a helper and logs a failed close', async () => {
+  const f = fixture(), entered = Promise.withResolvers<undefined>(), channel = Promise.withResolvers<FrameChannel>()
+  const failure = new Error('Receive channel close failed')
+  f.frames.channel.mockImplementationOnce(() => { entered.resolve(undefined); return channel.promise })
+  f.frames.close.mockRejectedValueOnce(failure)
+  await f.next()
+  f.access('42')
+  await entered.promise
+  f.ctx.emit('cua/app-revoked', { appId: application() })
+  expect(await f.next()).toEqual([])
+  channel.resolve({ tx: brandString<FrameTx>('late-tx'), rx: brandString<FrameRxId>('late-rx') })
+  await vi.waitFor(() => {
+    expect(f.warn).toHaveBeenCalledWith(expect.objectContaining({ message: 'Application capture shutdown failed', errors: [failure] }))
+  })
+  expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('late-rx')
+  expect(f.commands).toEqual([])
+  expect(f.timeline).toEqual([])
+})
+
+test('a helper error fails its preview until the next access restarts it, and a closed source removes its card', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('42')()
+  const first = await f.state('streaming')
+  f.send({ event: 'ended', cast: first.id, reason: 'error', message: 'Capture output disconnected' })
+  expect((await f.state('failed')).reason).toBe('Capture output disconnected')
+  await f.access('43')()
+  const closed = (await f.until(states => states[1]?.status === 'streaming'))[1]!
+  await f.access('42')()
+  const restarted = await f.until(states => states[0]?.status === 'streaming')
+  expect(restarted[0]?.id).not.toBe(first.id)
+  expect(restarted.map(state => state.window?.title)).toEqual(['Window 42', 'Window 43'])
+  f.send({ event: 'ended', cast: closed.id, reason: 'window-closed' })
+  expect(await f.next()).toEqual([restarted[0]])
+})
+
+test('helper notifications resize the matching preview, ignore unknown captures and report unexplained failures', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('42')()
+  const shown = await f.state('streaming')
+  f.send({ event: 'ended', cast: 'unknown', reason: 'window-closed' })
+  f.send({ event: 'resized', cast: shown.id, width: 1024, height: 768 })
+  const [resized] = await f.until(states => states[0]?.window?.width === 1024)
+  expect(resized?.window).toEqual({ ...metadata('42'), width: 1024, height: 768 })
+  f.send({ event: 'ended', cast: shown.id, reason: 'error' })
+  expect((await f.state('failed')).reason).toBe('Application capture failed.')
+})
+
+test('a resize that reaches a dismissed capture while it drains does not republish the roster', async () => {
+  const f = fixture(), stopping = Promise.withResolvers<Record<string, unknown>>()
+  await f.next()
+  await f.access('42')()
+  const shown = await f.state('streaming')
+  f.onCommand((command) => {
+    if (command.op === 'stop') stopping.resolve(command)
+    else f.answer(command)
+  })
+  const dismissed = f.service.dismiss(shown.id, shown.visit)
+  expect(await f.next()).toEqual([])
+  const stop = await stopping.promise
+  f.onCommand(f.answer)
+  f.send({ event: 'resized', cast: shown.id, width: 1024, height: 768 })
+  f.answer(stop)
+  await dismissed
+  // A republished roster would resolve this read before the next access.
+  const next = f.next()
+  f.access('43')
+  expect(await next).toEqual([expect.objectContaining({ status: 'starting' })])
+})
+
+test('a start result without valid window metadata fails the preview and stops its producer', async () => {
+  const f = fixture()
+  f.onCommand((command) => {
+    f.send({ id: command.id, ok: true, result: command.op === 'start' ? { ...metadata(command.windowId), width: 0 } : {} })
+  })
+  await f.next()
+  await f.access('42')()
+  const failed = await f.state('failed')
+  expect(failed.reason).toBe('Application capture helper returned invalid window metadata.')
+  expect(failed.window).toBeUndefined()
+  expect(f.warn).toHaveBeenCalledWith(expect.objectContaining({ code: 'appCast/native', details: { code: 'native-error' } }))
+  expect(f.stops()).toEqual([expect.objectContaining({ cast: failed.id })])
+  expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-1')
+})
+
+test('start failures before the native request report their reason in the preview', async () => {
+  const f = fixture()
+  await f.next()
+  vi.mocked(existsSync).mockReturnValue(false)
+  await f.access('41')()
+  await f.until(states => states[0]?.status === 'failed')
+  f.frames.channel.mockRejectedValueOnce('unavailable')
+  await f.access('42')()
+  await f.until(states => states[1]?.status === 'failed')
+  f.ctx.set('frameForwarding', undefined)
+  await f.access('43')()
+  const failed = await f.until(states => states[2]?.status === 'failed')
+  expect(failed.map(state => state.reason)).toEqual(['The application capture helper has not been built.',
+    'Application capture failed.', 'Desktop frame forwarding was unloaded.'])
+  expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-1')
+  expect(f.timeline).toEqual([])
+})
+
+test.each([['win32', 'dsh-app-cast-helper.exe'], ['darwin', 'dsh-app-cast-helper']] as const)(
+  'a %s Host starts the helper executable built for its platform', async (platform, executable) => {
+    const f = fixture()
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'platform')!
+    await f.next()
+    try {
+      Object.defineProperty(process, 'platform', { ...descriptor, value: platform })
+      await f.access('42')()
+      await f.state('streaming')
+    } finally { Object.defineProperty(process, 'platform', descriptor) }
+    expect(f.spawned).toEqual([fileURLToPath(new URL(`../native/bin/${executable}`, import.meta.url))])
+  })
+
+test('a helper exit fails its previews and the next access starts another helper', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('42')()
+  await f.state('streaming')
+  f.exits[0]!()
+  await f.state('failed')
+  await f.access('43')()
+  const states = await f.until(values => values[1]?.status === 'streaming')
+  expect(states.map(state => state.status)).toEqual(['failed', 'streaming'])
+  expect(f.timeline).toEqual(['spawn 0', 'exit 0', 'spawn 1'])
+})
+
+test('a capture that starts while the idle helper shuts down waits for its exit and starts another helper', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('42')()
+  const first = await f.state('streaming')
+  const shutdown = Promise.withResolvers<undefined>()
+  f.delayShutdown(() => shutdown.promise)
+  const dismissed = f.service.dismiss(first.id, first.visit)
+  await vi.waitFor(() => { expect(f.stops()).toHaveLength(1) })
+  await f.access('43')()
+  await vi.waitFor(() => { expect(f.frames.channel).toHaveBeenCalledTimes(2) })
+  expect(f.timeline).toEqual(['spawn 0'])
+  shutdown.resolve(undefined)
+  expect((await f.state('streaming')).window?.title).toBe('Window 43')
+  expect(f.timeline).toEqual(['spawn 0', 'exit 0', 'spawn 1'])
+  await dismissed
+})
+
+test('a failed channel close is logged and replaces the shared helper, failing the previews it served', async () => {
+  const f = fixture()
+  const failure = new Error('Receive channel close failed')
+  f.frames.close.mockRejectedValueOnce(failure)
+  await f.next()
+  await f.access('42')()
+  await f.access('43')()
+  const [dismissed] = await f.until(states => states.length === 2 && states.every(state => state.status === 'streaming'))
+  await f.service.dismiss(dismissed!.id, dismissed!.visit)
+  expect(f.warn).toHaveBeenCalledWith(failure)
+  expect(f.warn).toHaveBeenCalledWith(expect.objectContaining({ message: 'Application capture shutdown failed', errors: [failure] }))
+  expect((await f.until(states => states[0]?.status === 'failed')).map(state => state.window?.title)).toEqual(['Window 43'])
+  expect(f.timeline).toEqual(['spawn 0', 'exit 0'])
+})
+
+test('each viewer releases only its own streams', async () => {
+  const f = fixture()
+  await f.next()
+  const second = f.service.events(session, new AbortController().signal)[Symbol.asyncIterator]()
+  try {
+    await second.next()
+    f.access('42')
+    await vi.waitFor(() => { expect(f.starts()).toHaveLength(2) })
+    await second.return?.()
+    expect(f.frames.close).toHaveBeenCalledTimes(1)
+    expect((await f.state('streaming')).window?.title).toBe('Window 42')
+  } finally { await second.return?.() }
+})
+
+test('disposing the plugin ends live captures and the viewer stream, and later accesses start nothing', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('42')()
+  const shown = await f.state('streaming')
+  await f.ctx.fiber.dispose()
+  expect(f.stops()).toEqual([expect.objectContaining({ cast: shown.id })])
+  expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-1')
+  expect(await f.events.next()).toEqual({ done: true, value: undefined })
+  f.access('43')
+  expect(f.starts()).toHaveLength(1)
+})
+
+test('the Loader composition rejects unsupported display before starting a helper', async () => {
+  const ctx = new Context()
+  cleanup.push(() => ctx.fiber.dispose())
+  ctx.baseUrl = new URL('./fixtures/', import.meta.url).href
+  await ctx.plugin(Loader)
+  Object.assign(ctx.loader.builtins, { include: Include, 'app-cast': AppCast })
+  const spawn = vi.fn<SubprocessRuntime['spawn']>()
+  ctx.provide('subprocess', { spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime)
+  await ctx.loader.create({ name: 'cordis:include', config: { path: new URL('./fixtures/cordis.yml', import.meta.url).href } })
+  await ctx.loader.await()
+  const service = Reflect.get(ctx, 'appCast') as AppCast
+  expect(service?.config.frameRate).toBe(24)
+  await expect(service.events(session, new AbortController().signal)[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: 'appCast/native' })
+  expect(spawn).not.toHaveBeenCalled()
+})

@@ -1,15 +1,48 @@
 /** Native application objects independent of evaluator ownership and persistence. */
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { z } from 'zod'
+import type { CuaApplicationId } from './application-types.ts'
 import type { ActionResult, AppsResult, CapabilitiesResult, HoverResult, SystemInputRequest, ShowResult, WindowsResult } from './protocol.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'cua-held-inputs': { kind: 'cua-held-inputs' } & Extract<ContextFormed, { form: 'notice' }>
     'cua-inputs-released': { kind: 'cua-inputs-released' } & Extract<ContextFormed, { form: 'notice' }>
+  }
+}
+
+/** One consented CUA operation addressed to an explicit window. */
+export interface CuaWindowAccessEvent {
+  /** Session whose Agent dispatched the operation. */
+  readonly sessionId: Agent['id']
+  /** Provider-issued window identifier from the operation's arguments. */
+  readonly windowId: string
+  /** Application whose consent admitted the operation. */
+  readonly appId: CuaApplicationId
+  /** Resolves when the native operation ends, whether it succeeded or failed. */
+  readonly finished: Promise<void>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * An Agent's CUA operation addressed an explicit window during an open turn of its Session. Emitted after
+     * application consent admits the operation and before native dispatch.
+     * @param event - Session, window, application and operation completion.
+     * @mode emit
+     */
+    'cua/window-access'(event: CuaWindowAccessEvent): void
+    /**
+     * This Host saved the revocation of an application's access, once for each revoked application identity.
+     * Revocations saved by another Host sharing the profile are not announced.
+     * @param event - Revoked application.
+     * @mode emit
+     */
+    'cua/app-revoked'(event: { readonly appId: CuaApplicationId }): void
   }
 }
 

@@ -160,8 +160,44 @@ it('projects task decisions, observes live config removal, and forgets a dispose
 
 it('refuses to promise revocation of a saved decision without persistence', async () => {
   const f = await setup('Deny', { initial: [identity], writable: false })
+  const announced = vi.fn()
+  f.ctx.on('cua/app-revoked', announced)
   await expect(f.ctx.cuaAccess.revoke(identity.id)).rejects.toThrow('cannot be saved')
   expect(f.grants()).toEqual([identity])
+  expect(announced).not.toHaveBeenCalled()
+})
+
+it('announces a saved revocation before joining affected work and contains listener failures', async () => {
+  const f = await setup('Always allow')
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  expect(f.access.selectionId(f.client, handle)).toBe(identity.id)
+  expect(f.access.selectionId(f.client, 'unselected-app' as CuaAppHandle)).toBeUndefined()
+  const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
+  onTestFinished(() => { release.resolve(undefined) })
+  const pending = f.access.run(f.client, handle, signal, async () => { entered.resolve(undefined); await release.promise })
+  const rejected = expect(pending).rejects.toThrow('APP_ACCESS_DENIED')
+  await entered.promise
+  const warnings: unknown[][] = []
+  f.ctx.logger.exporter({ export: (message) => { if (message.type === 'warn') warnings.push(message.args) } })
+  f.ctx.on('cua/app-revoked', () => { throw new Error('listener threw') })
+  // oxlint-disable-next-line typescript/no-misused-promises -- exercises rejected-listener containment
+  f.ctx.on('cua/app-revoked', () => Promise.reject(new Error('listener rejected')))
+  const announced = Promise.withResolvers<{ appId: string; grants: readonly CuaApplicationGrant[] }>()
+  f.ctx.on('cua/app-revoked', ({ appId }) => { announced.resolve({ appId, grants: f.grants() }) })
+  let revoked = false
+  const revoking = f.ctx.cuaAccess.revoke(identity.id).then(() => { revoked = true })
+  try {
+    await expect(announced.promise).resolves.toEqual({ appId: identity.id, grants: [] })
+    await setImmediate()
+    expect(revoked).toBe(false)
+  } finally { release.resolve(undefined) }
+  await revoking
+  await rejected
+  await vi.waitFor(() => { expect(warnings).toHaveLength(2) })
+  expect(warnings).toEqual(expect.arrayContaining([
+    ['cua/app-revoked listener failed: %s', expect.objectContaining({ message: 'listener threw' })],
+    ['cua/app-revoked listener failed: %s', expect.objectContaining({ message: 'listener rejected' })],
+  ]))
 })
 
 it('checks native permissions without converting an OS request into a grant', async () => {

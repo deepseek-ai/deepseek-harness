@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/app-cast/README.md
+/:
+  en: 4007155bc4a82f77
+  zh: af22d7cb7ad07192
+/deepseek-ai-dsh-app-cast:
+  en: 631c314a9f4fb21f
+  zh: 0e443905016a4fb9
+/deepseek-ai-dsh-app-cast/summary:
+  en: d310f2069967c7ff
+  zh: 3c7be186ac0bd1d4
+/deepseek-ai-dsh-app-cast/table-of-contents:
+  en: 76368b6b1da79c80
+  zh: 434cf3c1f5db33cd
+/deepseek-ai-dsh-app-cast/use-this-package:
+  en: 009f968e168f1301
+  zh: 09abbe801cad81d7
+/deepseek-ai-dsh-app-cast/understand-the-implementation:
+  en: bb5f0e70a0662a9e
+  zh: 6ef1900266a2f775
+/deepseek-ai-dsh-app-cast/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-app-cast/model-experience/live-preview:
+  en: 7bec9dcfca1966a6
+  zh: 94a14dedc9b0ea34
+/deepseek-ai-dsh-app-cast/model-experience/live-preview/what-the-model-sees:
+  en: 39378cc9c7d97fcf
+  zh: 86a84b6e4a951ccb
+/deepseek-ai-dsh-app-cast/model-experience/live-preview/token-effect:
+  en: 6536a7a897b8a9e5
+  zh: 4f844ed542b0568e
+/deepseek-ai-dsh-app-cast/model-experience/live-preview/kv-cache-effect:
+  en: f094805b15276132
+  zh: 14318a1a19809944
+/deepseek-ai-dsh-app-cast/known-limitations-and-deferred-work:
+  en: b93a992e6e0335b1
+  zh: 4e1855d94f33e003
+/deepseek-ai-dsh-app-cast/known-limitations-and-deferred-work/dev-note:
+  en: ef3040136a12eaa9
+  zh: 03d6111e385fb737

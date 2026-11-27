@@ -1,0 +1,97 @@
+---
+description: "Preview the application window selected by a Session’s Agent through Desktop shared textures."
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-app-cast
+
+English | [中文](README.zh.md)
+
+## Summary
+
+Desktop automatically displays a headerless floating preview when the current Session’s Agent accesses a window through CUA. Each source window has its own independently movable, resizable preview and close button.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+With the [application casting bundle](../app-cast-bundle/README.md) enabled, an authorized window operation opens the preview at dispatch. Previews float above the application and the right Sidebar's floating panels, and below dialogs, menus and notifications. A preview opens with a 360 px long edge in the window's aspect ratio; until the window's size arrives it shows a loading indicator in 16:9. The first preview takes a default position, and each later one opens beside a preview already shown, inside the window and without overlapping another preview.
+
+Drag the picture to move a preview. Dragging past a window edge meets resistance, and on release the preview eases back inside; with reduced motion requested by the system it stops at the edge instead. Drag a corner to resize proportionally around the opposite corner, from 240 to 720 px on the long edge and within 60% of the window on each axis. Pressing a preview brings it to the front. Hover over a preview or move keyboard focus to its close button to reveal the button. Closing a window hides it until its next access. At capacity the least recently accessed idle window leaves first. Ending the turn closes all previews. Turn off **Automatically show CUA windows** in General display settings to keep previews disabled on this client.
+
+The plugin requires a built native helper, Desktop GPU frame forwarding, and a CUA provider. A missing helper or unavailable GPU transport produces an error. Native screen-recording permission remains an operating-system requirement. An individual dropped frame is reported in diagnostics; a terminal display failure appears in the preview.
+
+The helper links against the native producer SDK shipped with LibreOffice Kit. Build it from the repository root before launching the development composition:
+
+```sh
+node packages/experimental/app-cast/native/build.mjs
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `frameRate` | `30` | Maximum visible capture frames per second. |
+| `resizeSettleMs` | `120` | Wait before applying changed capture dimensions. |
+| `maxWindowsPerSession` | `3` | Maximum displayed windows per Session. |
+| `helperTimeoutMs` | `10000` | Helper readiness, command and shutdown deadline. |
+| `connectTimeoutMs` | `10000` | Producer connection deadline. |
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+This plugin listens for `cua/window-access`. CUA emits it after application consent admits an operation on an explicit window during an open turn. Every viewing connection of that Session starts its own capture and owns its producers and receive channels. The capture helper receives only the window identifier. When capture starts, the helper reads the window's owning process and that process's start time from the operating system, and returns the application name, title and size to the Host. Capture stops when the window closes or its owning process changes. Dismissal, turn end, Agent disposal and a revocation saved by this Host also stop capture.
+
+ScreenCaptureKit captures the selected macOS window at its native pixel size. Metal scales the latest complete frame into the preview-sized SDK surface. Resizing the preview keeps the capture configuration fixed so macOS can keep the window-sharing indicator visible. The helper holds one complete source frame while visible, including when the window is static. Hiding it stops capture until the preview becomes visible again. On Windows the WGC session keeps capturing at source resolution during a preview drag. D3D11 scales the latest complete frame to the settled output size. The helper also checks that the HWND still belongs to the process that it resolved at start while the preview is visible or hidden. The preview size and DPR determine forwarded frame dimensions, bounded by the source resolution. Continuous pixels stay out of JSON and React state. Each preview mounts received frames in a video element.
+
+The Client registers one `shell.overlay` entry that renders the previews in a layer portalled to the document body. ui-theme defines no z-index scale, so the layer states its own stacking level, 65: above the right Sidebar's floating panels (60) and below the narrow-window drawer and DockKit menus (70). `CastFloats` publishes each displayed capture's rectangle, stacking order and whether the user moved or resized the preview, and drops that entry when the capture leaves. Placement measures the other previews at the size they draw at. A smaller window draws previews fitted inside it without changing their recorded rectangles. When a window's aspect ratio arrives or changes, a preview the user has not moved or resized is placed again at its new size and keeps its position if the new size still fits there; a moved or resized preview keeps its top-left corner and long edge.
+
+On an interactive Windows D3D11 desktop, run `node --test packages/experimental/app-cast/native/tests/windows-capture.test.mjs` from the repository root in an MSVC developer shell after building the helper and Desktop’s native modules.
+
+</details>
+
+<a id="model-experience"></a>
+## Model Experience
+
+### Live preview
+
+#### What the model sees
+
+The preview adds no tools or images to model context; application operations remain in `cua_run_code` or PTC. CUA retains its existing explicit screenshot and logged operation behavior.
+
+#### Token effect
+
+Preview frames consume no model tokens. Explicit screenshots retain CUA’s normal token cost.
+
+#### KV Cache effect
+
+Target and viewport updates do not modify model requests or their cached prefixes.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- Live frame transport supports macOS and Windows Desktop.
+
+- Previews always float; they cannot dock into the right Sidebar. Their positions and sizes last only while their capture is displayed, so after a dismissal, a Session switch or a reload a window opens at the default placement again.
+
+- A short operation can finish before a new capture produces its first frame.
+
+- A revocation saved by another Host that shares the profile does not close this Host's previews immediately; they close when the turn ends.
+
+- The helper resolves a window's owning process only when its capture starts. If the window closes and the operating system reuses its identifier before then, the preview shows the window that now holds the identifier until the turn ends; previews need no separate consent ([decision](../../../.agents/notes/implemented/architecture/2026-11-30-app-cast-window-access-events.md)).
+
+<a id="dev-note"></a>
+### Dev Note
+
+Resource and visual qualification are pending; no zero-copy or Office-equivalent resource claim is made.

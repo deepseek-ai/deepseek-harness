@@ -22,7 +22,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
 import * as Cua from '@deepseek-ai/dsh-cua'
-import { CuaConfig, installCua } from '@deepseek-ai/dsh-cua'
+import { CuaConfig, installCua, type CuaWindowAccessEvent } from '@deepseek-ai/dsh-cua'
 import { createConfigProjector } from '@deepseek-ai/dsh-app-boot/src/config-schema/projector.ts'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
@@ -1733,4 +1733,64 @@ it.each([true, false])('shares approval between system clicks and keyboard chord
   }
   expect(f.ask).toHaveBeenCalledTimes(1)
   if (!allow) expect(native.request).not.toHaveBeenCalled()
+})
+
+it('announces consented explicit-window operations in an open turn and settles each announcement with its request', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  const accesses: CuaWindowAccessEvent[] = []
+  f.ctx.on('cua/window-access', (event) => { accesses.push(event) })
+  const show = () => f.execute('show', { appHandle: 'app-one', windowId: '7' })
+  native.request.mockResolvedValueOnce({ dispatched: true, windowId: '7', foregroundChanged: false })
+  expect((await show()).isError).toBe(false)
+  expect(accesses).toEqual([])
+  f.handle.agent.session.append('turn/start', { turn: 1 })
+  native.request.mockResolvedValueOnce([])
+  expect((await f.execute('listWindows', { appHandle: 'app-one' })).isError).toBe(false)
+  expect(accesses).toEqual([])
+  const reply = Promise.withResolvers<{ dispatched: boolean; windowId: string; foregroundChanged: boolean }>()
+  const dispatched = Promise.withResolvers<number>()
+  native.request.mockImplementationOnce(() => { dispatched.resolve(accesses.length); return reply.promise })
+  const shown = show()
+  expect(await dispatched.promise).toBe(1)
+  expect(accesses).toHaveLength(1)
+  expect(accesses[0]).toMatchObject({ sessionId: f.handle.agent.id, windowId: '7', appId: 'a'.repeat(64) })
+  expect(accesses[0]!.finished).toBeInstanceOf(Promise)
+  let settled = false
+  void accesses[0]!.finished.then(() => { settled = true })
+  await setImmediate()
+  expect(settled).toBe(false)
+  reply.resolve({ dispatched: true, windowId: '7', foregroundChanged: false })
+  expect((await shown).isError).toBe(false)
+  await expect(accesses[0]!.finished).resolves.toBeUndefined()
+  native.request.mockRejectedValueOnce(new NativeError('WINDOW_CHANGED', 'The window closed'))
+  expect((await show()).isError).toBe(true)
+  expect(accesses).toHaveLength(2)
+  await expect(accesses[1]!.finished).resolves.toBeUndefined()
+  f.handle.agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  native.request.mockResolvedValueOnce({ dispatched: true, windowId: '7', foregroundChanged: false })
+  expect((await show()).isError).toBe(false)
+  expect(accesses).toHaveLength(2)
+})
+
+it('dispatches an explicit-window operation when window access listeners fail', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  f.handle.agent.session.append('turn/start', { turn: 1 })
+  const warnings: unknown[][] = []
+  f.ctx.logger.exporter({ export: (message) => { if (message.type === 'warn') warnings.push(message.args) } })
+  f.ctx.on('cua/window-access', () => { throw new Error('listener threw') })
+  // oxlint-disable-next-line typescript/no-misused-promises -- exercises rejected-listener containment
+  f.ctx.on('cua/window-access', () => Promise.reject(new Error('listener rejected')))
+  const delivered = vi.fn<(event: CuaWindowAccessEvent) => void>()
+  f.ctx.on('cua/window-access', delivered)
+  native.request.mockResolvedValueOnce({ dispatched: true, windowId: '7', foregroundChanged: false })
+  expect((await f.execute('show', { appHandle: 'app-one', windowId: '7' })).isError).toBe(false)
+  expect(native.request).toHaveBeenLastCalledWith('show', { appHandle: 'app-one', windowId: '7' }, expect.any(AbortSignal), expect.any(String))
+  expect(delivered).toHaveBeenCalledOnce()
+  await vi.waitFor(() => { expect(warnings).toHaveLength(2) })
+  expect(warnings).toEqual(expect.arrayContaining([
+    ['cua/window-access listener failed: %s', expect.objectContaining({ message: 'listener threw' })],
+    ['cua/window-access listener failed: %s', expect.objectContaining({ message: 'listener rejected' })],
+  ]))
 })

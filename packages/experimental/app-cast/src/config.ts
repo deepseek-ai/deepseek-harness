@@ -1,0 +1,24 @@
+/** Validated application capture resource limits. */
+import Schema from '@deepseek-ai/schemastery'
+
+/** Deployment-specific capture limits, independent of model screenshot dimensions. */
+export interface Config {
+  /** Maximum captured frames per second while visible. */
+  frameRate: number
+  /** Delay before applying changed capture dimensions; visibility changes apply immediately. */
+  resizeSettleMs: number
+  /** Maximum recent windows displayed in a Session. */
+  maxWindowsPerSession: number
+  /** Deadline for helper readiness, commands and graceful shutdown. */
+  helperTimeoutMs: number
+  /** Deadline for connecting a producer to its frame-forwarding receiver. */
+  connectTimeoutMs: number
+}
+/** Settings accepted by the application casting plugin. */
+export const Config = Schema.object({
+  frameRate: Schema.natural().min(1).max(120).default(30),
+  resizeSettleMs: Schema.natural().max(2000).default(120),
+  maxWindowsPerSession: Schema.natural().min(1).default(3),
+  helperTimeoutMs: Schema.natural().min(1).max(2147483646).default(10000),
+  connectTimeoutMs: Schema.natural().min(1).max(2147483646).default(10000),
+})

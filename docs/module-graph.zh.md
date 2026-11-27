@@ -293,6 +293,8 @@ flowchart TD
     pkg_tool_document["tool-document"]
   end
   subgraph group_experimental["packages/experimental"]
+    pkg_app_cast["app-cast"]
+    pkg_app_cast_bundle["app-cast-bundle"]
     pkg_client_ui_connectors["client-ui-connectors"]
     pkg_client_ui_exec_host["client-ui-exec-host"]
     pkg_client_ui_im_connector["client-ui-im-connector"]
@@ -1921,6 +1923,8 @@ flowchart TD
 | [`notion`](../packages/connector/notion) | `connector` | — |
 | [`tencent-docs`](../packages/connector/tencent-docs) | `connector` | — |
 | [`office-kit`](../packages/document/office-kit) | `document` | — |
+| [`app-cast`](../packages/experimental/app-cast) | `experimental` | — |
+| [`app-cast-bundle`](../packages/experimental/app-cast-bundle) | `experimental` | — |
 | [`client-ui-office-frame-forwarding`](../packages/experimental/client-ui-office-frame-forwarding) | `experimental` | — |
 | [`client-ui-read-aloud`](../packages/experimental/client-ui-read-aloud) | `experimental` | — |
 | [`cua-bundle`](../packages/experimental/cua-bundle) | `experimental` | — |

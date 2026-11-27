@@ -11,6 +11,8 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/exec-host': '@deepseek-ai/dsh-exec-host',
   'packages/experimental/exec-host-ssh': '@deepseek-ai/dsh-exec-host-ssh',
   'packages/experimental/tool-exec-host': '@deepseek-ai/dsh-tool-exec-host',
+  'packages/experimental/app-cast': '@deepseek-ai/dsh-app-cast',
+  'packages/experimental/app-cast-bundle': '@deepseek-ai/dsh-app-cast-bundle',
   'packages/experimental/cua': '@deepseek-ai/dsh-cua',
   'packages/experimental/cua-bundle': '@deepseek-ai/dsh-cua-bundle',
   'packages/experimental/cua-macos': '@deepseek-ai/dsh-cua-macos',

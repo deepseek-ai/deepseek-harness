@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-11-30-app-cast-floating-layer.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-30-app-cast-floating-layer.md
+/agent-note-application-previews-use-their-own-floating-layer:
+  en: cb0b510f63896529
+  zh: f1fc5815291cbafb
+/agent-note-application-previews-use-their-own-floating-layer/problem:
+  en: 332dfae1e93db9ac
+  zh: 6513027a3494179c
+/agent-note-application-previews-use-their-own-floating-layer/decision:
+  en: 25e4230b18cc6349
+  zh: 1ebf13bc578d549d
+/agent-note-application-previews-use-their-own-floating-layer/alternatives-considered:
+  en: bc14205de93e8a95
+  zh: c248da3360e6a33b
+/agent-note-application-previews-use-their-own-floating-layer/consequences:
+  en: 5fc3c0234ab776b5
+  zh: 0e093a4ad3b1854d

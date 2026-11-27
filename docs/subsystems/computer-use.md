@@ -10,6 +10,8 @@ Both native providers use the [shared CUA library](../../packages/experimental/c
 
 The CUA provider owns `ctx.cuaAccess` for system-permission status, explicit system requests, and application revocation. Its [permission page](../../packages/experimental/cua/README.md) projects these controls; app/window operations enforce the provider's consent policy before dispatch.
 
+Host plugins observe CUA window use through the [`cua/*` events](#cua-events). `cua/window-access` carries a `CuaWindowAccessEvent` whose `sessionId`, `windowId`, and `appId` name the Session, the provider-issued window, and the application whose consent admitted the operation; its `finished` Promise resolves when the native operation ends, whether it succeeded or failed. `cua/app-revoked` reports each application identity whose revocation this Host saved.
+
 | Permission type | Meaning |
 |---|---|
 | `CuaApplicationId`, `CuaApplicationGrant` | A platform-provided application identity and its displayed saved decision. |
@@ -195,4 +197,44 @@ screenshotRequestTarget(image: ImageAttachmentRef): ImageRequestTarget | undefin
 Types: [Agent](core.md) · [ImageAttachmentRef](attachment.md) · [ImageRequestTarget](attachment.md)
 
 Source: [`packages/experimental/cua/src/tool-registration.ts`](../../packages/experimental/cua/src/tool-registration.ts)
+
+<a id="cua-events"></a>
+
+### `cua/*` events
+
+<a id="cuaapp-revoked--emit"></a>
+
+#### `cua/app-revoked` — emit
+
+This Host saved the revocation of an application's access, once for each revoked application identity. Revocations saved by another Host sharing the profile are not announced.
+
+```ts cordis-catalog
+/**
+ * This Host saved the revocation of an application's access, once for each revoked application identity.
+ * Revocations saved by another Host sharing the profile are not announced.
+ * @param event - Revoked application.
+ * @mode emit
+ */
+'cua/app-revoked'(event: { readonly appId: CuaApplicationId }): void
+```
+
+Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
+
+<a id="cuawindow-access--emit"></a>
+
+#### `cua/window-access` — emit
+
+An Agent's CUA operation addressed an explicit window during an open turn of its Session. Emitted after application consent admits the operation and before native dispatch.
+
+```ts cordis-catalog
+/**
+ * An Agent's CUA operation addressed an explicit window during an open turn of its Session. Emitted after
+ * application consent admits the operation and before native dispatch.
+ * @param event - Session, window, application and operation completion.
+ * @mode emit
+ */
+'cua/window-access'(event: CuaWindowAccessEvent): void
+```
+
+Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
 <!-- END GENERATED cordis-surface -->

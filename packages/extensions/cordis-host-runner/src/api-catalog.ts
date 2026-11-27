@@ -6618,6 +6618,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
   },
   {
+    name: 'cua/app-revoked',
+    mode: 'emit',
+    signature: '\'cua/app-revoked\'(event: { readonly appId: CuaApplicationId }): void',
+    summary: 'This Host saved the revocation of an application\'s access, once for each revoked application identity.',
+    description: 'This Host saved the revocation of an application\'s access, once for each revoked application identity. Revocations saved by another Host sharing the profile are not announced.',
+    parameters: [{ name: 'event', description: 'Revoked application.' }],
+  },
+  {
+    name: 'cua/window-access',
+    mode: 'emit',
+    signature: '\'cua/window-access\'(event: CuaWindowAccessEvent): void',
+    summary: 'An Agent\'s CUA operation addressed an explicit window during an open turn of its Session.',
+    description: 'An Agent\'s CUA operation addressed an explicit window during an open turn of its Session. Emitted after application consent admits the operation and before native dispatch.',
+    parameters: [{ name: 'event', description: 'Session, window, application and operation completion.' }],
+  },
+  {
     name: 'deepseek-account/model-sign-in-required',
     mode: 'emit',
     signature: '\'deepseek-account/model-sign-in-required\'(): void',
@@ -8316,6 +8332,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CuaSystemPermissionState',
     declaration: 'export type CuaSystemPermissionState = {\n    platform: \'darwin\';\n    accessibility: boolean;\n    screenRecording: boolean;\n    helper: CuaPermissionProcess;\n    parent: CuaPermissionProcess;\n    launchApplication?: {\n        name: string;\n        path: string;\n        icon?: string | undefined;\n    } | undefined;\n} | {\n    platform: \'windows\';\n    sessionLocked: boolean | null;\n    captureAvailable: boolean;\n    elevated: boolean;\n    helper: Omit<CuaPermissionProcess, \'pid\'>;\n};',
+  },
+  {
+    name: 'CuaWindowAccessEvent',
+    declaration: 'export interface CuaWindowAccessEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly windowId: string;\n    readonly appId: CuaApplicationId;\n    readonly finished: Promise<void>;\n}',
   },
   {
     name: 'CustomServersList',

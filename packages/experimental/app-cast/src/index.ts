@@ -1,0 +1,189 @@
+/** Session-owned application capture; only control state and receive identities reach the Client. */
+import { randomUUID } from 'node:crypto'
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { CuaWindowAccessEvent } from '@deepseek-ai/dsh-cua'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {} from '@deepseek-ai/dsh-subprocess'
+import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { Config } from './config.ts'
+import { DesktopCapture } from './desktop-capture.ts'
+import type { AppCastId, AppCastState } from './types.ts'
+
+export type * from './types.ts'
+export type { Config } from './config.ts'
+
+interface Capture {
+  readonly id: AppCastId
+  readonly viewer: Viewer
+  readonly appId: CuaWindowAccessEvent['appId']
+  readonly windowId: string
+  readonly lifetime: AbortController
+  state: AppCastState
+  pending: number
+  closing?: Promise<void>
+  work: Promise<void>
+}
+interface Viewer {
+  readonly sessionId: SessionId
+  readonly signal: AbortSignal
+  readonly windows: Capture[]
+  sequence: number
+  dirty: boolean
+  wake?: () => void
+}
+
+/**
+ * Owns native captures and receive channels for the windows that CUA operations access in a viewed Session.
+ * A capture ends at dismissal, the Session's turn end, its Agent's disposal, a revocation of its application saved
+ * by this Host, source loss or the end of its viewing connection.
+ */
+export default class AppCast extends TypertRemoteService {
+  static inject = ['subprocess']
+  static Config = Config
+  private readonly owner: Context
+  private readonly captures = new Map<AppCastId, Capture>()
+  private readonly viewers = new Set<Viewer>()
+  private readonly lifetime = new AbortController()
+  private readonly output: DesktopCapture
+
+  /** @param ctx Plugin scope owning every capture. @param config Capture resource limits. */
+  constructor(ctx: Context, readonly config: Config) {
+    super(ctx, 'appCast')
+    this.owner = ctx
+    this.output = new DesktopCapture(ctx, config)
+    ctx.on('cua/window-access', (event) => {
+      for (const viewer of this.viewers) if (viewer.sessionId === event.sessionId && !viewer.signal.aborted) this.visit(viewer, event)
+    })
+    ctx.on('session/event', (session, event) => {
+      if (event.type === 'turn/end') this.retireWhere(capture => capture.viewer.sessionId === session.id)
+    })
+    ctx.on('agent/disposed', ({ agent }) => { this.retireWhere(capture => capture.viewer.sessionId === agent.id) })
+    ctx.on('cua/app-revoked', ({ appId }) => { this.retireWhere(capture => capture.appId === appId) })
+    ctx.effect(() => async () => {
+      this.lifetime.abort()
+      for (const viewer of this.viewers) viewer.wake?.()
+      await Promise.all([...this.captures.values()].map(capture => this.close(capture)))
+    })
+  }
+
+  private changed(capture: Capture, state: AppCastState): void {
+    capture.state = state
+    capture.viewer.dirty = true
+    capture.viewer.wake?.()
+  }
+
+  private visit(viewer: Viewer, { appId, windowId, finished }: CuaWindowAccessEvent): void {
+    const sequence = ++viewer.sequence
+    let capture = viewer.windows.find(item => item.appId === appId && item.windowId === windowId)
+    let slot = viewer.windows.length
+    if (capture?.state.status === 'failed') {
+      slot = viewer.windows.indexOf(capture)
+      this.retire(capture)
+      capture = undefined
+    }
+    if (!capture) {
+      if (slot >= this.config.maxWindowsPerSession) {
+        const evicted = viewer.windows.reduce((oldest, next) => {
+          if (!!oldest.pending !== !!next.pending) return oldest.pending ? next : oldest
+          return oldest.state.visit < next.state.visit ? oldest : next
+        })
+        slot = viewer.windows.indexOf(evicted)
+        this.retire(evicted)
+      }
+      const id = brandString<AppCastId>(randomUUID())
+      capture = { id, viewer, appId, windowId, lifetime: new AbortController(), pending: 0,
+        state: { id, visit: sequence, active: true, status: 'starting' },
+        work: Promise.resolve() }
+      viewer.windows.splice(slot, 0, capture)
+      this.captures.set(id, capture)
+      const owned = capture
+      capture.work = this.start(capture).catch((error: unknown) => {
+        this.failure(owned, error)
+      })
+    }
+    const owned = capture
+    owned.pending++
+    this.changed(owned, { ...owned.state, visit: sequence, active: true })
+    void finished.then(() => {
+      if (!owned.lifetime.signal.aborted && --owned.pending === 0) this.changed(owned, { ...owned.state, active: false })
+    })
+  }
+
+  private start(capture: Capture): Promise<void> {
+    const signal = capture.lifetime.signal
+    return this.output.run(capture.id, capture.windowId, signal, {
+      ready: (media, window) => { this.changed(capture, { ...capture.state, status: 'streaming', media, window }) },
+      resize: (width, height) => {
+        if (!signal.aborted && capture.state.window) this.changed(capture, { ...capture.state,
+          window: { ...capture.state.window, width, height } })
+      },
+      ended: () => { this.retire(capture) },
+    })
+  }
+
+  private failure(capture: Capture, error: unknown): void {
+    this.owner.logger.warn(error)
+    if (!capture.lifetime.signal.aborted) this.changed(capture, { ...capture.state, status: 'failed',
+      reason: error instanceof Error ? error.message : 'Application capture failed.' })
+  }
+
+  /** Dismiss only the access the viewer saw. A later visit to the same window remains visible.
+   * @param id Opaque capture identifier delivered to this viewer.
+   * @param visit Last displayed visit.
+   * @returns Completion after the dismissed stream drains.
+   */
+  @Remote
+  async dismiss(id: AppCastId, visit: number): Promise<void> {
+    const capture = this.captures.get(id)
+    if (capture && capture.state.visit === visit) await this.close(capture)
+  }
+
+  private retire(capture: Capture): void {
+    void this.close(capture)
+  }
+
+  private retireWhere(matches: (capture: Capture) => boolean): void {
+    for (const capture of this.captures.values()) if (matches(capture)) this.retire(capture)
+  }
+
+  /** Remove a capture from its viewer and stop it. The completion never rejects: `work` already contains failures. */
+  private close(capture: Capture): Promise<void> {
+    if (capture.closing) return capture.closing
+    capture.closing = capture.work.finally(() => { this.captures.delete(capture.id) })
+    capture.lifetime.abort()
+    const index = capture.viewer.windows.indexOf(capture)
+    /* v8 ignore else -- a capture leaves its viewer's roster only here, during its first close. */
+    if (index >= 0) capture.viewer.windows.splice(index, 1)
+    this.changed(capture, capture.state)
+    return capture.closing
+  }
+
+  /** Watch future CUA window accesses in the displayed Session. Each connection owns its capture lifetimes.
+   * @param sessionId Session on screen.
+   * @param signal Viewer connection or preference lifetime.
+   * @returns Complete live window states whenever the viewer's roster changes.
+   */
+  @Remote({ mode: 'stream' })
+  async *events(sessionId: SessionId, signal: AbortSignal): AsyncIterable<AppCastState[]> {
+    await this.output.check()
+    const lifetime = AbortSignal.any([signal, this.lifetime.signal])
+    const viewer: Viewer = { sessionId, signal: lifetime, windows: [], dirty: true, sequence: 0 }
+    const wake = (): void => viewer.wake?.()
+    lifetime.addEventListener('abort', wake, { once: true })
+    this.viewers.add(viewer)
+    try {
+      while (!lifetime.aborted) {
+        if (viewer.dirty) {
+          viewer.dirty = false
+          yield viewer.windows.map(capture => capture.state)
+        } else await new Promise<void>((resolve) => { viewer.wake = resolve })
+      }
+    } finally {
+      lifetime.removeEventListener('abort', wake)
+      this.viewers.delete(viewer)
+      await Promise.all([...this.captures.values()].filter(capture => capture.viewer === viewer).map(capture => this.close(capture)))
+    }
+  }
+}

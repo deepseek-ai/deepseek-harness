@@ -1,0 +1,97 @@
+---
+description: "通过 Desktop 共享纹理预览会话 Agent 选定的应用窗口。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-app-cast
+
+[English](README.md) | 中文
+
+## 概述
+
+当前会话的 Agent 使用 CUA 访问窗口时，Desktop 自动在无标题栏浮窗中显示实时预览。每个源窗口各占一个浮窗，可独立拖动、缩放和关闭。
+
+## 目录
+
+- [使用此包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [模型体验](#model-experience)
+- [已知限制与后续工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用此包
+
+启用[应用投屏组合](../app-cast-bundle/README.zh.md)后，有窗口目标的已授权 CUA 操作会自动弹出预览。预览浮在应用和右侧栏浮窗之上，位于对话框、菜单和提示之下。预览打开时按窗口宽高比显示，长边为 360 px；窗口尺寸到达前以 16:9 显示加载状态。第一个预览放在默认位置，之后的预览放在某个已显示预览的旁边，完全位于窗口内且不与其他预览重叠。
+
+拖动画面可移动预览。拖出窗口边缘时有阻尼，松手后预览回弹到窗口内；系统要求减少动态效果时，预览停在边缘。拖动四角可围绕对角等比缩放，长边范围为 240–720 px，且每个方向不超过窗口的 60%。按下预览会将其置于最前。悬停在预览上或用键盘聚焦关闭按钮时显示该按钮；关闭单个预览后，下一次访问同一窗口时会重新显示。达到上限时优先替换最久未访问的空闲窗口。轮次结束时关闭全部预览。在「设置 → 通用 → 显示」关闭「自动显示 CUA 投屏」可在该客户端持续停用预览。
+
+插件需要已构建的原生 helper、Desktop GPU 帧转发和 CUA provider。缺少 helper 或 GPU 通道不可用时会报错。原生录屏权限仍由操作系统控制。单帧丢失记录在诊断中；终结性的显示失败会在预览中提示。
+
+helper 链接 LibreOffice Kit 提供的原生生产端 SDK。启动开发组合前，从仓库根目录构建 helper：
+
+```sh
+node packages/experimental/app-cast/native/build.mjs
+```
+
+| 字段 | 默认值 | 含义 |
+|---|---|---|
+| `frameRate` | `30` | 可见时的采集帧率上限。 |
+| `resizeSettleMs` | `120` | 应用采集尺寸变化前的等待时间。 |
+| `maxWindowsPerSession` | `3` | 每个会话同时显示的窗口数量上限。 |
+| `helperTimeoutMs` | `10000` | helper 就绪、命令和关闭期限。 |
+| `connectTimeoutMs` | `10000` | 生产端连接期限。 |
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现细节——点击展开</summary>
+
+本插件监听 `cua/window-access`。轮次进行中，应用授权放行对显式窗口的操作后，CUA 发出该事件。该会话的每个观看连接各自启动采集，独立持有生产端连接和接收通道。采集 helper 只接收窗口标识；开始采集时，helper 从操作系统读取窗口所属进程及其启动时间，并把应用名、标题和尺寸返回给 Host。窗口关闭或所属进程变化时停止采集。关闭预览、轮次结束、Agent 销毁以及本 Host 保存的撤销也会停止采集。
+
+macOS 使用 ScreenCaptureKit 按源窗口像素尺寸采集，Metal 将最近的完整帧缩放到预览尺寸的 SDK 表面。调整预览大小时采集配置保持不变，使系统可以持续显示窗口共享指示器。预览可见期间，helper 会保留一帧完整的源画面，以便在源窗口静止时调整预览。隐藏预览时停止采集，重新显示后恢复。在 Windows 上，拖动预览尺寸时，WGC 会话持续按源窗口分辨率采集。D3D11 将最近的完整帧缩放到稳定后的输出尺寸。无论预览是否可见，helper 都会检查 HWND 是否仍属于开始采集时解析出的进程。预览尺寸与 DPR 决定转发帧尺寸，且不超过源分辨率。连续像素不进入 JSON 或 React 状态。每个预览都通过 video 元素显示接收到的帧。
+
+Client 注册一个 `shell.overlay` 条目，在 portal 到文档 body 的图层中渲染预览。ui-theme 没有 z-index 刻度，因此该图层自行声明层叠层级 65：高于右侧栏浮窗（60），低于窄窗口抽屉和 DockKit 菜单（70）。`CastFloats` 发布每个已显示采集的矩形、层叠顺序以及用户是否移动或缩放过该预览，并在采集离开时删除这一项。摆放时按其他预览的实际绘制尺寸计算。窗口变小时，预览在窗口内按适配后的尺寸绘制，不改写记录的矩形。窗口宽高比到达或变化时，用户未移动或缩放过的预览按新尺寸重新摆放，若新尺寸在原位置仍放得下则保持原位；移动或缩放过的预览保持左上角和长边不变。
+
+在具有 D3D11 的 Windows 交互式桌面上构建 helper 和 Desktop 原生模块后，可从 MSVC 开发者终端在仓库根目录运行 `node --test packages/experimental/app-cast/native/tests/windows-capture.test.mjs`。
+
+</details>
+
+<a id="model-experience"></a>
+## 模型体验
+
+### 实时预览
+
+#### 模型看到什么
+
+预览不向模型上下文添加工具或图像；应用操作仍通过 `cua_run_code` 或 PTC 完成。CUA 保持既有的显式截图和操作记录行为。
+
+#### Token 影响
+
+预览帧不消耗模型 token。显式截图保持 CUA 原有的 token 开销。
+
+#### KV Cache 影响
+
+目标和 viewport 更新不修改模型请求或缓存前缀。
+
+## 已知限制与后续工作
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- 当前图像传输支持 macOS 和 Windows Desktop。
+
+- 预览始终为浮窗，不能停靠到右侧栏。预览的位置和尺寸只在其采集显示期间保留，因此关闭预览、切换会话或重新加载后，窗口再次出现时回到默认摆放。
+
+- 首次连接需要等待原生采集提供首帧，耗时很短的操作可能在首帧前完成。
+
+- 共享同一 profile 的另一个 Host 保存的撤销不会立即关闭本 Host 的预览；这些预览在轮次结束时关闭。
+
+- helper 只在开始采集时解析窗口所属进程。如果窗口在此之前关闭且操作系统复用了它的标识，预览会显示当前持有该标识的窗口，直到轮次结束；预览不需要单独授权（[决策记录](../../../.agents/notes/implemented/architecture/2026-11-30-app-cast-window-access-events.zh.md)）。
+
+<a id="dev-note"></a>
+### 开发备注
+
+资源与视觉验收待完成；尚未作出零复制或与 Office 资源开销相当的结论。
