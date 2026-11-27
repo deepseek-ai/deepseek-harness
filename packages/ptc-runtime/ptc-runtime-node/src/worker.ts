@@ -75,7 +75,7 @@ export class ProgramWorker {
     readonly policy: SandboxExecutionPolicy, processes: PolicyProcesses, private readonly mode: ExecutionMode,
     private readonly stateLost: (() => void) | undefined, private pendingInitialization: string | undefined,
   ) {
-    this.unregister = processes.register(policy, invalidated => this.dispose(invalidated))
+    this.unregister = processes.register(policy, () => this.dispose())
   }
 
   private get retainsState(): boolean { return this.stateLost !== undefined }
@@ -229,20 +229,16 @@ export class ProgramWorker {
     }
   }
 
-  /**
-   * Cancel active work and await managed process termination and output drainage.
-   * @param invalidated - A policy change or idle failure made this environment unusable.
-   */
-  async dispose(invalidated = false): Promise<void> {
-    const notify = invalidated && this.ready && !this.closed ? this.stateLost : undefined
+  /** Cancel active work and await managed process termination and output drainage. */
+  async dispose(): Promise<void> {
     this.active?.finish({ kind: 'abort', message: 'PTC environment disposed' }, undefined, true)
-    const cleanup = this.terminate()
-    try { notify?.() } finally { await cleanup }
+    await this.terminate()
   }
 
   /** Terminate the process; resolve to whether its output pipes drained cleanly. */
   private terminate(): Promise<boolean> {
     if (this.termination) return this.termination
+    const notify = !this.closed && this.ready && this.pendingInitialization === undefined ? this.stateLost : undefined
     this.closed = true
     this.images.clear()
     this.cleanupPending = true
@@ -260,6 +256,7 @@ export class ProgramWorker {
       if (!drained) this.ctx.logger.warn('Node process exited but its output did not drain cleanly')
       return drained
     }, (error: unknown) => { this.termination = undefined; throw error })
+    notify?.()
     return this.termination
   }
 
@@ -267,7 +264,7 @@ export class ProgramWorker {
     if (this.active) this.active.finish({ kind, message: this.message(message) }, undefined, true)
     else {
       if (!this.closed) this.ctx.logger.warn(message)
-      void this.dispose(true).catch((error: unknown) => { this.ctx.logger.warn(messageOf(error)) })
+      void this.dispose().catch((error: unknown) => { this.ctx.logger.warn(messageOf(error)) })
     }
   }
 

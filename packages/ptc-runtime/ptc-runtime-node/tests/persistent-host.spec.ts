@@ -613,6 +613,8 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
 
   it('retries process observation before releasing an owner after cleanup fails', async () => {
     const h = await setup()
+    const lost = vi.fn()
+    h.ctx.on('ptc-runtime/state-lost', (_runtime, owner) => { lost(owner) })
     h.onBoot(() => { h.complete({}) })
     await h.start()
     const failure = new Error('release cleanup failed')
@@ -625,6 +627,7 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
       await h.runtime.release(request.stateOwner!)
       await h.fiber.dispose()
       expect(reported).not.toHaveBeenCalled()
+      expect(lost).toHaveBeenCalledExactlyOnceWith(request.stateOwner)
       expect(h.waitForExit).toHaveBeenCalledTimes(2)
     } finally { reported.mockRestore() }
   })

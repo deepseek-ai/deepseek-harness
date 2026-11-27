@@ -322,11 +322,11 @@ Source: [`packages/ptc-runtime/ptc-runtime/src/index.ts`](../../packages/ptc-run
 
 #### `ptc-runtime/state-lost` — emit
 
-A standing policy change or unexpected idle process exit invalidated a retained environment.
+A previously usable retained environment is permanently closed to further runs. Emitted once per environment.
 
 ```ts cordis-catalog
 /**
- * A standing policy change or unexpected idle process exit invalidated a retained environment.
+ * A previously usable retained environment is permanently closed to further runs. Emitted once per environment.
  * @mode emit
  * @param runtime - Provider that owned the environment.
  * @param owner - Exact state owner supplied to the provider.

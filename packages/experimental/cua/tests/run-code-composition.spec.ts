@@ -319,12 +319,14 @@ it('fails a running program as aborted when its environment is released and star
 })
 
 it('recreates the automatic facade when its environment is rebuilt', async () => {
-  const { agent, run } = await setup([
+  const { agent, model, run } = await setup([
     'var previousCua = cua; inspect("created")',
     'process.exit(0)',
     'inspect(JSON.stringify({ ready: typeof cua.getApp === "function", previous: typeof previousCua }))',
   ])
   await run()
+  expect(model.requests.map(request => request.messages.filter(message =>
+    message.role === 'user' && message.source?.kind === 'ptc-mode').length)).toEqual([0, 0, 1, 1])
   const results = agent.session.deriveMessages().filter(message => message.role === 'tool')
   expect(results.map(result => result.isError), JSON.stringify(results)).toEqual([false, true, false])
   expect(JSON.parse(results[2]!.content.filter(block => block.type === 'text').map(block => block.text).join('\n')))

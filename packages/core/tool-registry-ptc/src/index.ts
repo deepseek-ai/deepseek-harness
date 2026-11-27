@@ -6,7 +6,7 @@ import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { RUN_CODE_NAME, projectToolSchema } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools'
 import { ToolEntries, ToolExecutionPipeline, toolErrorMessage } from '@deepseek-ai/dsh-tools/pipeline'
-import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage, stateResetMessage } from './ptc.ts'
+import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage } from './ptc.ts'
 import { renderToolsSdk } from './ts-types.ts'
 import { Config } from './config.ts'
 import { PtcCalls } from './ptc-calls.ts'
@@ -132,27 +132,18 @@ export class PtcToolRegistry implements ToolRegistry {
   }
 
   /**
-   * Queue recovery instructions for this program entry's newly empty environment.
-   * @param agent - Agent whose next model request receives the notice.
-   */
-  notifyStateReset(agent: Agent): void {
-    agent.inject(stateResetMessage(agent, this.entry.name))
-  }
-
-  /**
    * Clear one Agent's retained environment without executing program code.
-   * Cancellation or Agent disposal can discard the queued notice after state is cleared.
    * @param agent - Exact owner supplied to program executions.
-   * @returns After process and nested-call cleanup and a queued model-visible state-loss notice.
+   * @returns After process and nested-call cleanup.
    * @throws Error if no supported runtime is available, without changing admission.
    * @throws CodeResetFailedError if the runtime does not retain state, without changing admission;
-   * or if cleanup or notice admission fails, blocking programs until a reset retry succeeds.
+   * or if cleanup fails, blocking programs until a reset retry succeeds.
    */
   async reset(agent: Agent): Promise<void> {
     const runtime = this.options.runtime ?? requirePtcRuntime(this.ctx)
     if (!runtime.retainsState) throw new CodeResetFailedError('The PTC runtime does not retain an environment')
     try {
-      await this.calls.reset(agent.session.id, () => runtime.release(agent), () => { this.notifyStateReset(agent) })
+      await this.calls.reset(agent.session.id, () => runtime.release(agent))
     } catch (error) {
       throw new CodeResetFailedError(`Program environment reset failed: ${toolErrorMessage(error)}. State may not be cleared; retry the host reset before running more code.`)
     }
@@ -174,11 +165,6 @@ export class PtcToolRegistry implements ToolRegistry {
     // oxlint-disable-next-line typescript/no-misused-promises -- synchronous disposers; preserve the Cordis disposer identity
     return ctx.effect(function* () {
       yield ctx.tools.setRoot(registry)
-      yield ctx.on('agent/created', ({ agent }) => {
-        const runtime = registry.options.runtime ?? ctx.get('ptcRuntime')
-        if (agent.session.firstLiveSeq > 0 && runtime?.retainsState
-          && ctx.tools.get(registry.entry.name, agent) === registry.entry) registry.notifyStateReset(agent)
-      })
       yield ctx.systemPrompt.section({
         name: 'tools:ptc-only',
         order: ctx.systemPrompt.getSectionOrder('PTC_ONLY'),

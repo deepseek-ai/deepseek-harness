@@ -136,7 +136,9 @@ it('skips the standalone environment reminder when a fork uses raw CUA', async (
   })
   expect(child.session.firstLiveSeq).toBeGreaterThan(0)
   expect(ctx.tools.get('cua', child)).toBeDefined()
-  expect(child.inbox.nextStep.some(message => message.source.kind === 'ptc-mode')).toBe(false)
+  await expect(ctx.waterfall(scopeTarget(child, child), 'agent/pre-step', {
+    agent: child, messages: [], turn: 1, step: 1, signal: new AbortController().signal, modelSelection: { provider: 'mock', model: 'mock' },
+  }, async () => ({ kind: 'enter', messages: [] }))).resolves.toEqual({ kind: 'enter', messages: [] })
 })
 
 it('keeps explicitly configured global raw-tool registration', async () => {

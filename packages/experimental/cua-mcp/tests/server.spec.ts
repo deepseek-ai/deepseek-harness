@@ -282,7 +282,7 @@ describe('Computer Use MCP server', () => {
     const pending = reset().then((result) => { answered = true; return result })
     await vi.waitFor(() => { expect(order).toEqual(['cancel', 'release', 'wait for the cancelled program']) })
     expect(cancel).toHaveBeenCalledExactlyOnceWith({ kind: 'user' }, { keepInbox: true })
-    expect(release).toHaveBeenCalledExactlyOnceWith(agent, { notifyAgent: false })
+    expect(release).toHaveBeenCalledExactlyOnceWith(agent)
     expect(answered).toBe(false)
     settled.resolve(undefined)
     expect(await pending).toEqual({ content: [{

@@ -28,13 +28,11 @@ export interface CuaPrograms {
    * connection, and the desktop applications themselves are unaffected. Held input is released. The runtime rejects that Agent's
    * programs until the release settles, so the caller holds them back; after a failed release it rejects them
    * until a later release succeeds. Resolves when no environment exists.
-   * By default, a successful release queues recovery instructions for the Agent's next model request.
    * @param agent - Agent whose `cua_run_code` state owner is released.
-   * @param options - Set `notifyAgent` to false when the caller delivers recovery instructions in its own response.
    * @returns Completion after the process has exited, its output has drained, and held-input cleanup has settled.
    * @throws When environment or input cleanup fails, reporting both causes if both fail.
    */
-  release(agent: Agent, options?: { notifyAgent?: boolean }): Promise<void>
+  release(agent: Agent): Promise<void>
   /**
    * Release the Agent's tracked input while retaining its program variables and application grants.
    * Providers without held-input state support retain their existing cancellation behavior.
@@ -124,13 +122,13 @@ var cua = connectCua(() => tools.cua);
     // The preset registry is optional; while none is mounted no Agent runs the configured preset.
     const modeOf = (agent: Agent): 'raw' | 'program' =>
       base.get('agentPresets')?.composedPreset(agent.ctx) === config.agentPreset ? 'raw' : 'program'
-    const sync = (agent: Agent): ToolDefinition | PtcToolRegistry | undefined => {
+    const sync = (agent: Agent): void => {
       const mode = modeOf(agent)
       const source = mode === 'raw' ? tool : program
       let entry = scopes.get(agent)
-      if (entry?.current?.source === source) return source
+      if (entry?.current?.source === source) return
       if (entry?.current !== undefined) { entry.current.remove(); delete entry.current }
-      if (source === undefined) return undefined
+      if (source === undefined) return
       if (entry === undefined) {
         const scope = createScope(agent.ctx, agent)
         entry = { scope }
@@ -140,7 +138,6 @@ var cua = connectCua(() => tools.cua);
       const remove = register(entry.scope.ctx, source,
         mode === 'raw' ? rawPrompt : { ...prompt, text: programGuidance })
       entry.current = { source, remove }
-      return source
     }
     const syncAll = (): void => { for (const agent of base.agents.list()) sync(agent) }
     // A preset or registry change updates each Agent separately, so one failed registration leaves the others current.
@@ -172,7 +169,7 @@ var cua = connectCua(() => tools.cua);
                 consumer.effect(() => registry.register(tool), 'cua.program-binding')
                 // Hosts without a model (MCP frontends) end an Agent's environment with the runtime's owner release.
                 consumer.provide('cuaPrograms', {
-                  release: async (agent, options) => {
+                  release: async (agent: Agent) => {
                     try { await consumer.ptcRuntime.release(agent) }
                     catch (error) {
                       try { await releaseInputs(agent) }
@@ -182,7 +179,6 @@ var cua = connectCua(() => tools.cua);
                       throw error
                     }
                     await releaseInputs(agent)
-                    if (options?.notifyAgent !== false) registry.notifyStateReset(agent)
                   },
                   releaseInputs,
                   screenshotRequestTarget: image => config.screenshotTarget === undefined
@@ -218,10 +214,7 @@ var cua = connectCua(() => tools.cua);
             throw new Error('CUA program tool is unavailable; restore its private runtime and workingDirectory services, or reload the provider')
           }
         }
-        const source = sync(agent)
-        if (agent.session.firstLiveSeq > 0 && source instanceof PtcToolRegistry) {
-          source.notifyStateReset(agent)
-        }
+        sync(agent)
       })
       yield base.on('agent-preset/selected', (id) => {
         const agent = base.agents.get(id)

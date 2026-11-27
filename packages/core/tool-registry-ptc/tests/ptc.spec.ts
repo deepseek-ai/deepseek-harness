@@ -3047,19 +3047,17 @@ describe('host environment reset', () => {
     onTestFinished(async () => { await result.ctx.fiber.dispose() })
     vi.spyOn(result.runtime, 'retainsState', 'get').mockReturnValue(true)
     const { agent, scope } = await mintAgentScope(result.ctx)
-    const inject = vi.fn<Agent['inject']>()
-    agent.inject = inject
     const executor = result.executor as PtcToolRegistry
-    return { ...result, agent, scope, inject, reset: () => executor.reset(agent) }
+    const step = (enter = true) => result.ctx.waterfall('agent/pre-step', {
+      agent, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
+    }, async () => enter ? { kind: 'enter', messages: [] } : { kind: 'reject' })
+    return { ...result, agent, scope, step, reset: () => executor.reset(agent) }
   }
 
   it('delivers a loss once for the runtime and Agent that owned the environment', async () => {
-    const { ctx, runtime, agent } = await retainedSetup()
+    const { ctx, runtime, agent, step } = await retainedSetup()
     const other = ctx.isolate('ptcRuntime')
     await other.plugin(FakeRuntime)
-    const step = (enter: boolean) => ctx.waterfall('agent/pre-step', {
-      agent, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
-    }, async () => enter ? { kind: 'enter', messages: [] } : { kind: 'reject' })
     expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
     ctx.emit('ptc-runtime/state-lost', other.ptcRuntime, agent)
     ctx.emit('ptc-runtime/state-lost', runtime, {})
@@ -3081,19 +3079,15 @@ describe('host environment reset', () => {
     expect(assembly.sections.map(section => section.text).join('\n')).not.toContain('reset_code')
   })
 
-  it('clears the exact Agent owner and queues a model-visible state-loss notice', async () => {
-    const { runtime, agent, reset, inject } = await retainedSetup()
+  it('releases the exact owner without reporting a loss when no environment existed', async () => {
+    const { runtime, agent, reset, step } = await retainedSetup()
     const release = vi.spyOn(runtime, 'release').mockResolvedValue(undefined)
     await reset()
     expect(release).toHaveBeenCalledExactlyOnceWith(agent)
-    expect(inject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      content: [{ type: 'text', text: '<system-reminder>\nThis session has a fresh persistent PTC environment for `run_code`. Recreate variables and object handles before using them. Check files and completed external actions before repeating work.\n</system-reminder>' }],
-      source: { kind: 'ptc-mode' },
-    }))
+    expect(await step()).toEqual({ kind: 'enter', messages: [] })
     vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(false)
     await expect(reset()).rejects.toThrow('does not retain an environment')
     expect(release).toHaveBeenCalledOnce()
-    expect(inject).toHaveBeenCalledOnce()
   })
 
   it('releases a nonresponsive program independently and waits for started nested-tool cleanup', async () => {
@@ -3127,18 +3121,17 @@ describe('host environment reset', () => {
   })
 
   it('reports failed cleanup, refuses further code, and allows explicit reset retry', async () => {
-    const { ctx, runtime, agent, reset, inject } = await retainedSetup()
+    const { ctx, runtime, agent, reset, step } = await retainedSetup()
     const release = vi.spyOn(runtime, 'release').mockResolvedValue(undefined).mockRejectedValueOnce(new Error('process cleanup failed'))
     const run = vi.spyOn(runtime, 'run')
     await expect(reset()).rejects.toThrow(CodeResetFailedError)
-    expect(inject).not.toHaveBeenCalled()
+    expect(await step()).toEqual({ kind: 'enter', messages: [] })
     const blocked = await runCode(ctx, '1', { agent })
     expect(blocked.isError).toBe(true)
     expect(blocked.error?.info?.code).toBe('CODE_RUN_FAILED')
     expect(blocked.content.find(block => block.type === 'text')?.text).toContain('Ask the host to reset it before running more code')
     expect(run).not.toHaveBeenCalled()
     await reset()
-    expect(inject).toHaveBeenCalledOnce()
     expect(release).toHaveBeenCalledTimes(2)
     expect((await runCode(ctx, '1', { agent })).isError).toBe(false)
   })

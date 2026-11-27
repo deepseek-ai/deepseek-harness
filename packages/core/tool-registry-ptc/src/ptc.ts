@@ -213,7 +213,7 @@ function originalRuntime(runtime: PtcRuntime): PtcRuntime {
  * @param name - Model-facing program entry.
  * @returns A model-visible message for the owning Agent.
  */
-export function stateResetMessage(agent: Agent, name: string): ReturnType<typeof createUserMessage> {
+function stateResetMessage(agent: Agent, name: string): ReturnType<typeof createUserMessage> {
   const text = `This session has a fresh persistent PTC environment for \`${name}\`. Recreate variables and object handles before using them. Check files and completed external actions before repeating work.`
     + (agent.session.header.isSeeded ? ' The parent session has its own environment.' : '')
   return createUserMessage({
@@ -298,16 +298,18 @@ export function createRunCodeTransport(
     return image
   }
   const stateOwners = new WeakMap<object, WeakSet<PtcRuntime>>()
-  const invalidated = new WeakSet<object>()
+  // An unseen Agent with restored history has a new state owner, including after a fork.
+  const reminderPending = new WeakMap<object, boolean>()
   ctx.on('ptc-runtime/state-lost', (runtime, owner) => {
-    if (stateOwners.get(owner)?.has(originalRuntime(runtime))) invalidated.add(owner)
+    if (stateOwners.get(owner)?.has(originalRuntime(runtime))) reminderPending.set(owner, true)
   })
   ctx.on('agent/pre-step', async ({ agent }, next) => {
     const decision = await next()
-    if (decision.kind === 'enter' && invalidated.delete(agent)) {
-      return { ...decision, messages: [...decision.messages, stateResetMessage(agent, toolName)] }
-    }
-    return decision
+    if (decision.kind !== 'enter') return decision
+    const pending = reminderPending.get(agent) ?? (agent.session.firstLiveSeq > 0 && !stateOwners.has(agent)
+      && ctx.tools.get(toolName, agent) === definition && getRuntime().retainsState)
+    reminderPending.set(agent, false)
+    return pending ? { ...decision, messages: [...decision.messages, stateResetMessage(agent, toolName)] } : decision
   })
   const definition = defineTool({
     name: toolName,

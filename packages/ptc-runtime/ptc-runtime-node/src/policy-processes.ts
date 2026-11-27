@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-sandbox-policy'
 interface Process {
   sessionId: SessionId
   mode: SandboxMode
-  release: (invalidated: boolean) => Promise<void>
+  release: () => Promise<void>
   invalidated: boolean
   cleanup?: Promise<void>
 }
@@ -37,10 +37,10 @@ export class PolicyProcesses {
   /**
    * Track an admitted call or retained process until its owner confirms cleanup.
    * @param policy - Resolved process policy, including an optional Session identity.
-   * @param release - Idempotent cleanup. The argument reports invalidation by a standing policy change.
+   * @param release - Idempotent cancellation and awaited cleanup.
    * @returns Removal after successful process cleanup.
    */
-  register(policy: SandboxExecutionPolicy, release: (invalidated: boolean) => Promise<void>): () => void {
+  register(policy: SandboxExecutionPolicy, release: () => Promise<void>): () => void {
     if (policy.sessionId === undefined) return () => {}
     const session = this.ctx.get('sessions')?.get(policy.sessionId)
     const process: Process = {
@@ -64,7 +64,7 @@ export class PolicyProcesses {
 
   private release(process: Process): Promise<void> {
     if (process.cleanup !== undefined) return process.cleanup
-    process.cleanup = process.release(process.invalidated).then(() => { this.processes.delete(process) }, (error: unknown) => {
+    process.cleanup = process.release().then(() => { this.processes.delete(process) }, (error: unknown) => {
       delete process.cleanup
       throw error
     })
