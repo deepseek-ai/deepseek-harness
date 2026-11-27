@@ -375,16 +375,16 @@ describe('provisioning', () => {
 
   it('admits the owner the platform reports when asked, once', async () => {
     const harness = await mount()
-    const owners = ['user-9', 'user-1', undefined]
+    const owners = ['user-9', 'user-1']
     await harness.register(provisioningPlatform(() => Promise.resolve({
-      appId: `app-${owners.length}`, secret: 'scanned', ...owners[0] === undefined ? {} : { owner: owners[0] },
+      appId: `app-${owners.length}`, secret: 'scanned', owner: owners[0],
     }).finally(() => { owners.shift() })))
     const admitted = []
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 2; i++) {
       const bot = await harness.connector.provision(provisionRequest({ admitOwner: true, enabled: false }))
       admitted.push(bot.access.users)
     }
-    expect(admitted).toEqual([['user-1', 'user-9'], ['user-1'], ['user-1']])
+    expect(admitted).toEqual([['user-1', 'user-9'], ['user-1']])
   })
 
   it('keeps running when the surface cannot render a notice', async () => {
@@ -460,6 +460,33 @@ describe('provisioning', () => {
     await expect(run).rejects.toThrow('closed the dialog')
     expect((await earlier).appId).toBe('app1')
     expect(harness.connector.list().map(bot => bot.appId)).toEqual(['app1'])
+  })
+
+  it('stores nothing when the caller withdraws while the secret is being written', async () => {
+    const harness = await mount()
+    await harness.register(provisioningPlatform(() => Promise.resolve({ appId: 'scanned', secret: 'scanned' })))
+    const controller = new AbortController()
+    const write = harness.ctx.credentials.modifyRecord.bind(harness.ctx.credentials)
+    vi.spyOn(harness.ctx.credentials, 'modifyRecord').mockImplementationOnce(async (...args) => {
+      const written = await write(...args)
+      controller.abort(new Error('closed during the write'))
+      return written
+    })
+    await expect(harness.connector.provision(provisionRequest({ signal: controller.signal }))).rejects.toThrow('closed during the write')
+    expect(harness.connector.list()).toEqual([])
+    expect(await harness.ctx.credentials.listRecords()).toEqual([])
+  })
+
+  it('stores nothing when the owner to admit is not reported', async () => {
+    const harness = await mount()
+    await harness.register(provisioningPlatform(() => Promise.resolve({ appId: 'scanned', secret: 'scanned' })))
+    const open = { chats: [], users: [], writable: true }
+    await expect(harness.connector.provision(provisionRequest({ access: open, admitOwner: true })))
+      .rejects.toMatchObject({ code: 'configuration' })
+    expect(harness.connector.list()).toEqual([])
+    expect(await harness.ctx.credentials.listRecords()).toEqual([])
+    // Without the request to admit the owner, the access is stored as given.
+    expect((await harness.connector.provision(provisionRequest({ access: open }))).access).toEqual(open)
   })
 
   it('stores nothing when the run finishes after its signal was aborted', async () => {

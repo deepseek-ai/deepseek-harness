@@ -242,6 +242,8 @@ export class ImConnector extends Service {
       }
       await this.writeSecret(id, input.secret)
       try {
+        // The secret write may outlast the caller; a withdrawn run leaves no bot and removes the secret below.
+        signal?.throwIfAborted()
         await domain.table('bots').put(id, bot)
       } catch (error) {
         await this.deleteSecret(id)
@@ -261,7 +263,8 @@ export class ImConnector extends Service {
    * @param request - the bot's fields, the surface that talks to the human, and the cancellation signal.
    * @returns the stored bot.
    * @throws ImConnectorError `unavailable` when the platform is not registered, is withdrawn during the run or
-   *   provisions no applications, `configuration` for an empty label or options the platform refuses, and every
+   *   provisions no applications, `configuration` for an empty label, options the platform refuses or an owner to
+   *   admit that the platform did not report, and every
    *   error of {@link ImConnector.create}; the platform's own failure, a declined prompt or the aborted signal's
    *   reason otherwise.
    */
@@ -292,6 +295,10 @@ export class ImConnector extends Service {
     })
     signal.throwIfAborted()
     const { owner } = provisioned
+    if (request.admitOwner === true && owner === undefined) {
+      // Stored as given, the access would admit every sender rather than the person who scanned.
+      throw new ImConnectorError('configuration', `IM connector platform ${platform.id} reported no owner to admit.`)
+    }
     const admitted = request.admitOwner === true && owner !== undefined && !request.access.users.includes(owner)
     return await this.store({
       platform: request.platform, label: request.label, appId: provisioned.appId, secret: provisioned.secret,

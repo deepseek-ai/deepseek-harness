@@ -60,7 +60,7 @@ export function apply(ctx: Context): void {
 |---|---|
 | `create(input)` | 为已注册的平台保存一个机器人，包括名称、应用 id、密钥、选项、可选的创建者、`enabled`（默认 `true`）与 `access`；已启用时随即启动 |
 | `update(id, patch)` | 替换名称、选项、`enabled` 或 `access`；新的选项会重启适配器 |
-| `provision(request)` | 以请求的 `interaction` 与 `signal` 运行平台的 `provision` 钩子，再像 `create` 一样保存机器人；设置 `admitOwner` 时把平台报告的创建者加入 `access.users`；用户作答期间不阻塞其他操作 |
+| `provision(request)` | 以请求的 `interaction` 与 `signal` 运行平台的 `provision` 钩子，再像 `create` 一样保存机器人；设置 `admitOwner` 时把平台报告的创建者加入 `access.users`，平台未报告创建者时不保存任何内容；用户作答期间不阻塞其他操作 |
 | `userAvatar(id, userId)` | 平台为该机器人应用给出的某个用户的头像 URL；平台未注册或没有 `userAvatar` 钩子时为 undefined |
 | `check(id, signal?)` | 平台的就绪报告：`ready`、带问题列表（`code`、`message`，可选 `items` 与 `url`）的 `incomplete`，或带原因的 `unknown`（平台没有 `check` 钩子时也是如此） |
 | `setSecret(id, secret)` | 替换密钥并重启适配器 |

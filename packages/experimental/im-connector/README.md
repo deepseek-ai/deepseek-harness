@@ -60,7 +60,7 @@ Two hooks are optional. `provision(session)` creates a platform application thro
 |---|---|
 | `create(input)` | Store a bot of a registered platform with its label, application id, secret, options, optional owner, `enabled` (default `true`) and `access`; start it when enabled |
 | `update(id, patch)` | Replace the label, options, `enabled` or `access`; new options restart the adapter |
-| `provision(request)` | Run the platform's `provision` hook with the request's `interaction` and `signal`, then store the bot as `create` does, adding the reported owner to `access.users` when `admitOwner` is set; other operations are not held back while the human answers |
+| `provision(request)` | Run the platform's `provision` hook with the request's `interaction` and `signal`, then store the bot as `create` does, adding the reported owner to `access.users` when `admitOwner` is set and storing nothing when the platform reports no owner to admit; other operations are not held back while the human answers |
 | `userAvatar(id, userId)` | The platform's avatar URL of one user for the bot's application, or undefined when the platform is not registered or has no `userAvatar` hook |
 | `check(id, signal?)` | The platform's readiness report: `ready`, `incomplete` with issues (`code`, `message`, optional `items` and `url`), or `unknown` with its reason, also when the platform has no `check` hook |
 | `setSecret(id, secret)` | Replace the secret and restart the adapter |

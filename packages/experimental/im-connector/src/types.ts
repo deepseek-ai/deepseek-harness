@@ -190,7 +190,8 @@ export interface ImProvisionRequest {
   access: ImBotAccess
   /**
    * Add the owner the platform reports to `access.users`, so a bot created for one person admits that person. When
-   * the platform reports no owner, `access` is stored as given.
+   * the platform reports no owner, nothing is stored and the run fails with `configuration`, because the access as
+   * given could admit every sender.
    */
   admitOwner?: boolean | undefined
   interaction: ImProvisionInteraction
