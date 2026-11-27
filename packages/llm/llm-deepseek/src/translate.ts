@@ -90,7 +90,7 @@ function deltaChunk(block: Block, raw: unknown): StreamChunk | undefined {
 
 /** Reject completed model-generated tool arguments that are not one JSON object.
  * @param call - a closed tool-call block.
- * @throws LlmError `INVALID_TOOL_ARGUMENTS` naming the tool, the parse failure, and the received text.
+ * @throws LlmError `INVALID_TOOL_ARGUMENTS` naming the tool, why the arguments were rejected, and the received text.
  */
 function checkToolArguments(call: Extract<ContentBlock, { type: 'tool-call' }>): void {
   let problem = 'Tool arguments must be a JSON object'
