@@ -131,7 +131,7 @@
 }
 .choice:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 .choiceIcon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; color: var(--dsw-alias-label-secondary); }
-.ownerAvatar { display: block; width: 32px; height: 32px; border-radius: 50%; object-fit: cover; }
+.ownerAvatar { display: block; width: 32px; height: 32px; border-radius: 50%; corner-shape: round; object-fit: cover; }
 .choiceText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .choiceTitle { font-size: 14px; line-height: 20px; font-weight: 500; }
 .choiceDescription { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
