@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { truncateWithoutSplittingSurrogatePair } from '@deepseek-ai/dsh-output-retention'
 import type { TerminalReadResult, TerminalSessionId } from '@deepseek-ai/dsh-terminal'
 import { deadline, timeoutOf } from '@deepseek-ai/dsh-timeout'
@@ -18,7 +19,24 @@ import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepsee
 // TODO: Replace the file-search advice; arbitrary command output need not come from a searchable file.
 const TRUNCATED_MESSAGE = '<response clipped><NOTE>To save on context only part of this file has been shown to you. You should retry this tool after you have searched inside the file with Select-String in order to find the line numbers of what you are looking for.</NOTE>'
 const LOST_PREFIX_MESSAGE = '<response clipped><NOTE>The beginning of this command output was dropped by the terminal scrollback limit. The following text is the earliest retained output.</NOTE>\n'
-const SHELL_RESET_MESSAGE = 'The persistent pwsh shell was reset; the next pwsh call starts from the workspace with a fresh current directory and environment.'
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    /** A persistent PowerShell process was replaced while the Agent kept its history. */
+    'persistent-pwsh-reset': { kind: 'persistent-pwsh-reset' }
+  }
+}
+
+const SHELL_GUIDANCE = 'Each persistent shell retains its working directory and environment variables across calls in this session.'
+const SHELL_RESET_MESSAGE = 'This session has a fresh persistent shell (`pwsh`) starting in the workspace. Set the working directory and environment variables again as needed. Check files and completed external actions before repeating work.'
+
+function notifyShellReset(owner: Agent): void {
+  const text = SHELL_RESET_MESSAGE + (owner.session.header.isSeeded ? ' The parent session has its own shell.' : '')
+  owner.inject(createUserMessage({
+    content: [{ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` }],
+    source: { kind: 'persistent-pwsh-reset' },
+  }))
+}
+
 const TIMEOUT_CODE = 'PERSISTENT_PWSH_TIMEOUT'
 // One page is enough to find a just-emitted completion marker; the full
 // scrollback is assembled only when a command settles or needs partial output.
@@ -353,6 +371,7 @@ async function executeCommand(
       result = await operation.done
     } catch (error: unknown) {
       await shells.reset(owner, 'persistent pwsh send failed')
+      notifyShellReset(owner)
       throw error
     }
     const incremental = operation.readOutput()
@@ -376,6 +395,7 @@ async function executeCommand(
     }
     if (commandDeadline.signal.aborted) {
       await shells.reset(owner, 'persistent pwsh command aborted')
+      notifyShellReset(owner)
       // ToolRuntime publishes ABORTED after this cancelled invocation settles.
       return ''
     }
@@ -424,9 +444,10 @@ function registerPersistentPwsh(ctx: Context, config: ResolvedConfig): void {
     }
   }
 
-  ctx.tools.register(defineTool({
+  const tool = defineTool({
     name: 'pwsh',
     description: config.description,
+    guidance: { section: 'tools:persistent-shell', order: 'TOOL_BASH', text: SHELL_GUIDANCE },
     parameters: {
       command: {
         type: 'string',
@@ -448,7 +469,11 @@ function registerPersistentPwsh(ctx: Context, config: ResolvedConfig): void {
       })
     },
     presentCall: args => ({ card: 'terminal', title: args.command }),
-  }))
+  })
+  ctx.tools.register(tool)
+  ctx.on('agent/created', ({ agent }) => {
+    if (agent.session.firstLiveSeq > 0 && ctx.tools.registered(tool.name, agent) === tool) notifyShellReset(agent)
+  })
 }
 
 export const name = 'tool-pwsh-persistent'

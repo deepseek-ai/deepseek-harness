@@ -1,6 +1,6 @@
 [
   {
-    "system": "You are a helpful software engineer assistant.",
+    "system": "You are a helpful software engineer assistant.\n\nEach persistent shell retains its working directory and environment variables across calls in this session.",
     "tools": [
       {
         "name": "pwsh",
@@ -52,7 +52,7 @@
     ]
   },
   {
-    "system": "You are a helpful software engineer assistant.",
+    "system": "You are a helpful software engineer assistant.\n\nEach persistent shell retains its working directory and environment variables across calls in this session.",
     "tools": [
       {
         "name": "pwsh",
@@ -123,7 +123,7 @@
     ]
   },
   {
-    "system": "You are a helpful software engineer assistant.",
+    "system": "You are a helpful software engineer assistant.\n\nEach persistent shell retains its working directory and environment variables across calls in this session.",
     "tools": [
       {
         "name": "pwsh",

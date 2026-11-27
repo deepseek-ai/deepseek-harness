@@ -181,7 +181,7 @@ Create a new root Session and ask it to create and list a shared task. Its first
 
 | Property | Value |
 |---|---|
-| System prompt | `DSH_SYSTEM_PROMPT`, falling back to `You are a helpful software engineer assistant.` |
+| System prompt | Persona from `DSH_SYSTEM_PROMPT` (default `You are a helpful software engineer assistant.`) plus persistent shell guidance |
 | Model in `minimal.py` | `--model`, then `DSH_MODEL`, then `deepseek-v4-flash` |
 | Model-facing tools | Persistent `bash` on Linux/macOS or `pwsh` on Windows, and `read_image` |
 | Shell timeout | 300 seconds |

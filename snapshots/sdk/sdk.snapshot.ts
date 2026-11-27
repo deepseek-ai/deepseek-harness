@@ -283,7 +283,7 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
   'persistent-tools': {
     environment: { DSH_SYSTEM_PROMPT: MINIMAL_SYSTEM_PROMPT },
     expectedTools: { bash: ['command'], str_replace_editor: ['command', 'path'] },
-    expectedSystem: MINIMAL_SYSTEM_PROMPT,
+    expectedSystem: MINIMAL_SYSTEM_PROMPT + '\n\nEach persistent shell retains its working directory and environment variables across calls in this session.',
     expectedToolDescriptions: { bash: MINIMAL_BASH_DESCRIPTION },
     runtimeContext: {
       includes: ['Current working directory:', 'Current DSH file policy: danger-full-access', 'Approval prompts are disabled in this session'],
@@ -453,7 +453,7 @@ function assembledSystem(log: PersistedLog): string {
     .find(candidate => candidate.type === 'system/message')
   const content = event?.data?.message?.content
   if (content === undefined) throw new Error('session log has no system/message text')
-  return content.map(block => block.text).join('')
+  return content.map(block => block.text).join('\n\n')
 }
 
 function assembledRuntimeContexts(log: PersistedLog): string[] {

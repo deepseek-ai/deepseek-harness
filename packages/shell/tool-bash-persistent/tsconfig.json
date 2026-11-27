@@ -18,6 +18,9 @@
       "path": "../../util/output-retention"
     },
     {
+      "path": "../../llm/llm"
+    },
+    {
       "path": "../../core/agent"
     },
     {
