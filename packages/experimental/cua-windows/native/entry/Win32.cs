@@ -6,6 +6,28 @@ namespace DeepSeek.Cua.Windows;
 
 internal static class Win32
 {
+    internal const int SM_CXDOUBLECLK = 36;
+    internal const int SM_CYDOUBLECLK = 37;
+    internal const int SM_XVIRTUALSCREEN = 76;
+    internal const int SM_YVIRTUALSCREEN = 77;
+    internal const int SM_CXVIRTUALSCREEN = 78;
+    internal const int SM_CYVIRTUALSCREEN = 79;
+
+    internal const int GCL_STYLE = -26;
+    internal const uint CS_DBLCLKS = 0x0008;
+
+    internal const uint CWP_SKIPINVISIBLE = 0x0001;
+    internal const uint CWP_SKIPDISABLED = 0x0002;
+    internal const uint CWP_SKIPTRANSPARENT = 0x0004;
+
+    internal const uint WM_MOUSEMOVE = 0x0200;
+
+    internal const uint MK_LBUTTON = 0x0001;
+    internal const uint MK_RBUTTON = 0x0002;
+    internal const uint MK_SHIFT = 0x0004;
+    internal const uint MK_CONTROL = 0x0008;
+    internal const uint MK_MBUTTON = 0x0010;
+
     [DllImport("combase.dll")] internal static extern int RoInitialize(uint initialization);
     [DllImport("combase.dll")] internal static extern void RoUninitialize();
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] internal static extern nint GetWindowLongPtr(nint window, int index);
@@ -73,6 +95,11 @@ internal static class Win32
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern short VkKeyScanEx(char character, nint layout);
     [DllImport("user32.dll")] internal static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] internal static extern nint WindowFromPoint(Point point);
+    [DllImport("user32.dll")] internal static extern nint ChildWindowFromPointEx(nint parent, Point point, uint flags);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ScreenToClient(nint window, ref Point point);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsChild(nint parent, nint window);
+    [DllImport("user32.dll")] internal static extern uint GetDoubleClickTime();
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] internal static extern nuint GetClassLongPtr(nint window, int index);
     [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SystemParametersInfo(uint action, uint parameter, out uint value, uint flags);
     [DllImport("user32.dll", SetLastError = true)] internal static extern nint OpenInputDesktop(uint flags, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint access);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool CloseDesktop(nint desktop);

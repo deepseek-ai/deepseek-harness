@@ -12,11 +12,17 @@ internal readonly record struct WindowGeometry(Win32.Rect Pixels, uint Dpi)
     internal Bounds Bounds => new(Pixels.Left, Pixels.Top, Pixels.Width, Pixels.Height);
 }
 
+internal readonly record struct WindowMouseCapture(nint Recipient, uint Buttons);
+internal readonly record struct WindowMouseDown(nint Recipient, string Button, Win32.Point Position, long Time);
+
 internal sealed class WindowState(nint handle)
 {
     internal nint Id => Handle;
     internal nint Handle { get; } = handle;
     internal HashSet<ushort> PressedKeys { get; } = [];
+    internal Win32.Point? MousePosition { get; set; }
+    internal WindowMouseCapture? MouseCapture { get; set; }
+    internal WindowMouseDown? LastMouseDown { get; set; }
     private WindowGeometry? observation;
 
     internal void RequireCurrent(AppState app, RequestContext context)

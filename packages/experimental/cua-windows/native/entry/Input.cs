@@ -243,8 +243,8 @@ internal static class Input
 
     private static Win32.Input Move(Win32.Point point)
     {
-        int left = Win32.GetSystemMetrics(76), top = Win32.GetSystemMetrics(77);
-        int width = Win32.GetSystemMetrics(78), height = Win32.GetSystemMetrics(79);
+        int left = Win32.GetSystemMetrics(Win32.SM_XVIRTUALSCREEN), top = Win32.GetSystemMetrics(Win32.SM_YVIRTUALSCREEN);
+        int width = Win32.GetSystemMetrics(Win32.SM_CXVIRTUALSCREEN), height = Win32.GetSystemMetrics(Win32.SM_CYVIRTUALSCREEN);
         if (width <= 1 || height <= 1) throw new NativeFailure("SESSION_LOCKED", "The virtual desktop has no usable bounds");
         return Mouse(0x8000 | 0x4000 | 0x0001,
             (int)Math.Round((point.X - left) * 65535d / (width - 1)), (int)Math.Round((point.Y - top) * 65535d / (height - 1)));
@@ -261,6 +261,190 @@ internal static class Input
         Windows.RequireForeground(app, window, context);
         if (Win32.GetAncestor(Win32.WindowFromPoint(point), 2) != window.Handle)
             throw new NativeFailure("WINDOW_OBSCURED", "Another window covers the target coordinate; restore or raise the selected window and observe again");
+    }
+
+    private static (uint Mask, uint Down, uint Up, uint DoubleClick) WindowMouseButton(string button) => button switch
+    {
+        "left" => (Win32.MK_LBUTTON, 0x0201, 0x0202, 0x0203),
+        "right" => (Win32.MK_RBUTTON, 0x0204, 0x0205, 0x0206),
+        "middle" => (Win32.MK_MBUTTON, 0x0207, 0x0208, 0x0209),
+        _ => throw new NativeFailure("INVALID_ARGUMENT", "Unknown mouse button"),
+    };
+
+    private static Win32.Point MouseClientPoint(nint recipient, Win32.Point screen)
+    {
+        if (!Win32.ScreenToClient(recipient, ref screen))
+            throw new NativeFailure("WINDOW_CHANGED", "The mouse recipient coordinates are unavailable; read fresh application state");
+        return screen;
+    }
+
+    private static nint MouseRecipient(WindowState window, Win32.Point screen, RequestContext context)
+    {
+        var recipient = window.Handle;
+        while (true)
+        {
+            context.Check();
+            var point = MouseClientPoint(recipient, screen);
+            var child = Win32.ChildWindowFromPointEx(recipient, point,
+                Win32.CWP_SKIPINVISIBLE | Win32.CWP_SKIPDISABLED | Win32.CWP_SKIPTRANSPARENT);
+            if (child == 0)
+                throw new NativeFailure("UNSUPPORTED", "Background mouse input requires a point inside the window client area");
+            if (child == recipient) return recipient;
+            recipient = child;
+        }
+    }
+
+    private const int WindowMouseHoldMs = 50;
+
+    private static void PostWindowMouse(WindowState window, nint recipient, uint message, uint buttons,
+        Win32.Point screen, int delayMs, RequestContext context)
+    {
+        context.Check();
+        if (!Win32.IsWindow(recipient) || recipient != window.Handle && !Win32.IsChild(window.Handle, recipient))
+            throw new NativeFailure("WINDOW_CHANGED", "The remembered mouse recipient is no longer part of the selected window; read fresh application state");
+        var point = MouseClientPoint(recipient, screen);
+        if (point.X is < short.MinValue or > short.MaxValue || point.Y is < short.MinValue or > short.MaxValue)
+            throw new NativeFailure("INVALID_ARGUMENT", "The mouse position exceeds the window message coordinate range");
+        var parameter = unchecked((nint)((point.Y << 16) | (point.X & 0xFFFF)));
+        var flags = buttons;
+        if (window.PressedKeys.Contains(VkShift)) flags |= Win32.MK_SHIFT;
+        if (window.PressedKeys.Contains(VkControl)) flags |= Win32.MK_CONTROL;
+        var thread = Win32.GetCurrentThreadId();
+        uint attachedThread = 0;
+        if (window.PressedKeys.Count != 0)
+        {
+            var targetThread = Win32.GetWindowThreadProcessId(recipient, out _);
+            if (targetThread == 0)
+                throw new NativeFailure("WINDOW_CHANGED", "The mouse recipient is no longer available; read fresh application state");
+            if (!Win32.AttachThreadInput(thread, targetThread, true))
+                throw new NativeFailure("UNSUPPORTED", $"Windows could not attach to the target UI thread (Win32 error {Marshal.GetLastWin32Error()}). Possible causes include UWP restrictions, an inactive or different desktop, or a missing input queue");
+            attachedThread = targetThread;
+        }
+        try
+        {
+            if (attachedThread != 0)
+            {
+                var state = new byte[256];
+                if (!Win32.GetKeyboardState(state))
+                    throw new NativeFailure("INPUT_UNAVAILABLE", $"Windows could not read the attached keyboard state (Win32 error {Marshal.GetLastWin32Error()})");
+                foreach (var pressed in window.PressedKeys) UpdateKeyboardState(state, pressed, down: true);
+                // DO NOT set the mouse button state in SetKeyboardState. This can cause VSCode to hang.
+                Win32.SetKeyboardState(state);
+            }
+            Win32.PostMessage(recipient, message, flags, parameter);
+            var settle = attachedThread != 0 ? Math.Max(delayMs, WindowMouseHoldMs) : delayMs;
+            if (settle > 0) Thread.Sleep(settle);
+        }
+        finally
+        {
+            if (attachedThread != 0) Win32.AttachThreadInput(thread, attachedThread, false);
+        }
+    }
+
+    internal static void ToggleWindowMouse(AppState app, WindowState window, string button, bool down, RequestContext context)
+    {
+        var messages = WindowMouseButton(button);
+        var geometry = window.Geometry(app, context);
+        if (window.MousePosition is not { } position)
+        {
+            if (!Win32.GetCursorPos(out var cursor))
+                throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+            position = new Win32.Point { X = cursor.X - geometry.Pixels.Left, Y = cursor.Y - geometry.Pixels.Top };
+        }
+        var screen = WindowState.Point(geometry, position.X, position.Y);
+        var capture = window.MouseCapture;
+        var recipient = capture?.Recipient ?? MouseRecipient(window, screen, context);
+        var buttons = capture?.Buttons ?? 0;
+        var time = Environment.TickCount64;
+        var doubleClick = down && (buttons & messages.Mask) == 0
+            && window.LastMouseDown is { } previous && previous.Recipient == recipient && previous.Button == button
+            && time - previous.Time <= Win32.GetDoubleClickTime()
+            && Math.Abs((long)screen.X - previous.Position.X) * 2 <= Win32.GetSystemMetrics(Win32.SM_CXDOUBLECLK)
+            && Math.Abs((long)screen.Y - previous.Position.Y) * 2 <= Win32.GetSystemMetrics(Win32.SM_CYDOUBLECLK)
+            && (Win32.GetClassLongPtr(recipient, Win32.GCL_STYLE) & Win32.CS_DBLCLKS) != 0;
+        buttons = down ? buttons | messages.Mask : buttons & ~messages.Mask;
+        PostWindowMouse(window, recipient, down ? doubleClick ? messages.DoubleClick : messages.Down : messages.Up,
+            buttons, screen, 0, context);
+        window.MousePosition = position;
+        window.MouseCapture = buttons == 0 ? null : new WindowMouseCapture(recipient, buttons);
+        if (down) window.LastMouseDown = doubleClick ? null : new WindowMouseDown(recipient, button, screen, time);
+    }
+
+    internal static object MoveWindowMouse(AppState app, WindowState window, double x, double y, RequestContext context)
+    {
+        var geometry = window.RequireObservation(app, context);
+        var screen = WindowState.Point(geometry, x, y);
+        var capture = window.MouseCapture;
+        var recipient = capture?.Recipient ?? MouseRecipient(window, screen, context);
+        PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, capture?.Buttons ?? 0, screen, 0, context);
+        window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
+        return new { dispatched = true, hoverRoute = "window-message", systemPointerMoved = false };
+    }
+
+    // Posted mouse messages take modifiers from PressedKeys, which also drives the attached keyboard state.
+    // Every name resolves before the first key is recorded, so an unknown modifier leaves PressedKeys untouched.
+    private static ushort[] HoldWindowModifiers(WindowState window, string[] modifiers)
+    {
+        var keys = modifiers.Select(KeyChord.NormalizeModifier).Select(Modifier).Distinct().ToArray();
+        return keys.Where(key => window.PressedKeys.Add(key)).ToArray();
+    }
+
+    private static void ReleaseWindowModifiers(WindowState window, ushort[] keys)
+    {
+        foreach (var key in keys) window.PressedKeys.Remove(key);
+    }
+
+    internal static void ClickWindowMouse(AppState app, WindowState window, double x, double y, string button, int count,
+        string[] modifiers, int? holdMs, RequestContext context)
+    {
+        var hold = holdMs ?? 0;
+        if (hold < 0 || hold > context.Config.MaxClickHoldMs)
+            throw new NativeFailure("INVALID_ARGUMENT", "The requested click exceeds maxClickHoldMs");
+        var messages = WindowMouseButton(button);
+        var geometry = window.RequireObservation(app, context);
+        var screen = WindowState.Point(geometry, x, y);
+        var recipient = MouseRecipient(window, screen, context);
+        var pressed = HoldWindowModifiers(window, modifiers);
+        try
+        {
+            PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, 0, screen, 0, context);
+            window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
+            for (var click = 0; click < count; click++)
+            {
+                context.Check();
+                PostWindowMouse(window, recipient, count == 2 && click == 1 ? messages.DoubleClick : messages.Down,
+                    messages.Mask, screen, hold, context);
+                PostWindowMouse(window, recipient, messages.Up, 0, screen, click + 1 < count ? WindowMouseHoldMs : 0, context);
+            }
+        }
+        finally { ReleaseWindowModifiers(window, pressed); }
+    }
+
+    internal static void DragWindowMouse(AppState app, WindowState window, double fromX, double fromY, double toX, double toY,
+        string button, string[] modifiers, int durationMs, int steps, RequestContext context)
+    {
+        var messages = WindowMouseButton(button);
+        var geometry = window.RequireObservation(app, context);
+        var from = WindowState.Point(geometry, fromX, fromY);
+        var to = WindowState.Point(geometry, toX, toY);
+        var recipient = MouseRecipient(window, from, context);
+        var pressed = HoldWindowModifiers(window, modifiers);
+        var delay = durationMs / steps;
+        try
+        {
+            PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, 0, from, 0, context);
+            window.MousePosition = new Win32.Point { X = from.X - geometry.Pixels.Left, Y = from.Y - geometry.Pixels.Top };
+            PostWindowMouse(window, recipient, messages.Down, messages.Mask, from, 0, context);
+            for (var step = 1; step <= steps; step++)
+            {
+                context.Check();
+                var screen = WindowState.Point(geometry, fromX + (toX - fromX) * step / steps, fromY + (toY - fromY) * step / steps);
+                PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, messages.Mask, screen, delay, context);
+                window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
+            }
+            PostWindowMouse(window, recipient, messages.Up, 0, to, 0, context);
+        }
+        finally { ReleaseWindowModifiers(window, pressed); }
     }
 
     internal static object MouseMove(AppState app, WindowState window, double x, double y, RequestContext context)
