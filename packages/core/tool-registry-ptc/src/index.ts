@@ -16,7 +16,7 @@ const PTC_ONLY_INSTRUCTION = `\`${RUN_CODE_NAME}\` is the only tool you can call
 
 const offersBinding = Symbol('PTC SDK binding lookup')
 interface ProgramTool extends ToolDefinition {
-  [offersBinding]?: (definition: ToolDefinition, step: ToolStep) => boolean
+  [offersBinding]?: (definition: ToolDefinition, agent: Agent) => boolean
 }
 
 /** Entry, runtime, and limits of one PTC registry. */
@@ -71,14 +71,10 @@ export class PtcToolRegistry implements ToolRegistry {
       runtime: runtime === undefined ? () => requirePtcRuntime(ctx) : () => runtime,
       sandboxMode: () => (runtime ?? ctx.get('ptcRuntime'))?.sandboxMode,
       bindings: exec => this.bindings(exec.agent, exec.toolStep),
-      visible: step => this.visibleIn(step),
+      visible: agent => ctx.tools.getAll(agent).some((root: ProgramTool) =>
+        root === this.entry || root[offersBinding]?.(this.entry, agent) === true),
     })
-    this.entry[offersBinding] = (definition, step) => this.stepBindings.get(step)?.get(definition.name) === definition
-      && this.bindingEntries.get(definition.name, step.agent) === definition
-    ctx.on('system-prompt/assemble', (_assembly, { toolStep }, next) => {
-      if (toolStep?.declares(this.entry)) this.declaredBindings(toolStep)
-      return next()
-    })
+    this.entry[offersBinding] = (definition, agent) => this.bindingEntries.get(definition.name, agent) === definition
   }
 
   /**
@@ -190,13 +186,6 @@ export class PtcToolRegistry implements ToolRegistry {
         text: ({ toolStep }) => toolStep !== undefined && registry.declaredBy(toolStep) ? registry.renderSdk(toolStep) : '',
       })
     }, 'ptc-tool-registry.root')
-  }
-
-  private visibleIn(step: ToolStep): boolean {
-    return this.ctx.tools.getAll(step.agent).some((root: ProgramTool) => {
-      if (!step.declares(root)) return false
-      return root === this.entry || root[offersBinding]?.(this.entry, step) === true
-    })
   }
 
   private binding(name: string, scope: ScopeKey | undefined, toolStep: ToolStep | undefined): ToolDefinition | undefined {

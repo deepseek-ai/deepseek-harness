@@ -3051,8 +3051,8 @@ describe('host environment reset', () => {
     await result.ctx.plugin(SessionStore)
     const { agent, scope } = await mintAgentScope(result.ctx, 'retained', result.ctx.sessions.create(brandString<SessionId>('retained')))
     const executor = result.executor as PtcToolRegistry
-    const step = (enter = true, toolStep = ToolStep.capture(result.ctx.tools, agent)) => result.ctx.waterfall('agent/pre-step', {
-      agent, toolStep, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
+    const step = (enter = true) => result.ctx.waterfall('agent/pre-step', {
+      agent, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
     }, async () => enter ? { kind: 'enter', messages: [] } : { kind: 'reject' })
     return { ...result, agent, scope, step, reset: () => executor.reset(agent) }
   }
@@ -3079,18 +3079,16 @@ describe('host environment reset', () => {
     const { ctx, scope, runtime, agent, executor, step } = await retainedSetup()
     registerEcho(ctx)
     expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
-    const visible = ToolStep.capture(ctx.tools, agent)
     const remove = scope.ctx.tools.setRoot(new NativeToolRegistry())
     expect(ctx.tools.getAll(agent).map(tool => tool.name)).toEqual(['echo'])
     runtime.loseState(agent)
-    expect(await step(true, visible)).toEqual({ kind: 'enter', messages: [] })
     expect(await step()).toEqual({ kind: 'enter', messages: [] })
     remove()
     scope.ctx.tools.setRoot(executor)
     expect(await step()).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
   })
 
-  it.each(['PTC root', 'standalone program'])('defers the reminder when a program joins the %s after prompt assembly', async (parent) => {
+  it.each(['PTC root', 'standalone program'])('delivers the reminder when the %s exposes the program as an SDK binding', async (parent) => {
     const { ctx, runtime, executor, scope, agent, step } = await retainedSetup()
     const nested = new PtcToolRegistry(ctx, { name: 'nested_code', runtime })
     const unmount = scope.ctx.tools.setRoot(nested)
@@ -3106,19 +3104,9 @@ describe('host environment reset', () => {
       native.include(outer)
       scope.ctx.tools.setRoot(native)
     }
-    const capture = async () => {
-      const toolStep = ToolStep.capture(ctx.tools, agent)
-      await ctx.systemPrompt.assemble({ scope: agent, toolStep })
-      return toolStep
-    }
-    const before = await capture()
-    const remove = outer.include(nested)
-    expect(await step(true, before)).toEqual({ kind: 'enter', messages: [] })
-    const declared = await capture()
-    remove()
-    expect(await step(true, declared)).toEqual({ kind: 'enter', messages: [] })
+    expect(await step()).toEqual({ kind: 'enter', messages: [] })
     outer.include(nested)
-    const next = await step(true, await capture())
+    const next = await step()
     if (next.kind !== 'enter') throw new Error('Expected a model step')
     expect(next.messages).toHaveLength(1)
     expect(next.messages[0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `nested_code`'))

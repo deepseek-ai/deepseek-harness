@@ -45,10 +45,3 @@ export class ToolStep {
     return this.entries.get(definition.name) === definition
   }
 }
-
-declare module '@deepseek-ai/dsh-agent' {
-  interface PreStepContext {
-    /** Declarations captured for the model request, when preparing a model step. */
-    toolStep?: ToolStep
-  }
-}
