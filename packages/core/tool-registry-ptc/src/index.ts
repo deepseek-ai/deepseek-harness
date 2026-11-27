@@ -14,9 +14,6 @@ import { CodeResetFailedError } from './errors.ts'
 
 const PTC_ONLY_INSTRUCTION = `\`${RUN_CODE_NAME}\` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.`
 
-/** SDK bindings reachable through each PTC program definition. */
-const programBindings = new WeakMap<ToolDefinition, ToolEntries>()
-
 /** Entry, runtime, and limits of one PTC registry. */
 export interface PtcToolRegistryOptions {
   /** Model-facing program entry name; a root registry uses `run_code`. */
@@ -40,7 +37,6 @@ export class PtcToolRegistry implements ToolRegistry {
   static readonly Config = Config
 
   private readonly bindingEntries: ToolEntries
-  private readonly stepBindings = new WeakMap<ToolStep, ReadonlyMap<string, ToolDefinition>>()
   private readonly pipeline: ToolExecutionPipeline
   private readonly calls: PtcCalls
   private readonly entry: ToolDefinition
@@ -69,10 +65,11 @@ export class PtcToolRegistry implements ToolRegistry {
       runtime: runtime === undefined ? () => requirePtcRuntime(ctx) : () => runtime,
       sandboxMode: () => (runtime ?? ctx.get('ptcRuntime'))?.sandboxMode,
       bindings: exec => this.bindings(exec.agent, exec.toolStep),
-      visible: agent => ctx.tools.getAll(agent).some(root =>
-        root === this.entry || programBindings.get(root)?.get(name, agent) === this.entry),
     })
-    programBindings.set(this.entry, this.bindingEntries)
+    ctx.on('system-prompt/assemble', (_assembly, { toolStep }, next) => {
+      if (toolStep?.declares(this.entry)) this.declaredBindings(toolStep)
+      return next()
+    })
   }
 
   /**
@@ -193,12 +190,7 @@ export class PtcToolRegistry implements ToolRegistry {
   }
 
   private declaredBindings(toolStep: ToolStep): ReadonlyMap<string, ToolDefinition> {
-    let declared = this.stepBindings.get(toolStep)
-    if (declared === undefined) {
-      declared = new Map(this.bindingEntries.resolveAll(toolStep.agent).map(definition => [definition.name, definition]))
-      this.stepBindings.set(toolStep, declared)
-    }
-    return declared
+    return toolStep.bindingsFor(this.entry, this.bindingEntries)
   }
 }
 

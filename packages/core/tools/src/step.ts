@@ -2,7 +2,7 @@
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ToolDefinition } from './contracts.ts'
 import type { ToolRegistry } from './registry.ts'
-import { resolveToolList } from './entries.ts'
+import { resolveToolList, type ToolEntries } from './entries.ts'
 
 /**
  * The root entries one model step declares to its model. Calls from that step
@@ -14,8 +14,10 @@ import { resolveToolList } from './entries.ts'
  */
 export class ToolStep {
   private readonly entries: ReadonlyMap<string, ToolDefinition>
+  private readonly bindings = new Map<ToolDefinition, { declared: ReadonlyMap<string, ToolDefinition>; source: ToolEntries }>()
 
-  private constructor(readonly agent: Agent, declarations: readonly ToolDefinition[]) {
+  private constructor(readonly agent: Agent, private readonly tools: Pick<ToolRegistry, 'getAll'>) {
+    const declarations = resolveToolList(tools.getAll(agent))
     this.entries = new Map(declarations.map(definition => [definition.name, definition]))
   }
 
@@ -28,7 +30,37 @@ export class ToolStep {
    * @throws ToolCompositionError when the registry offers several definitions under one name.
    */
   static capture(tools: Pick<ToolRegistry, 'getAll'>, agent: Agent): ToolStep {
-    return new ToolStep(agent, resolveToolList(tools.getAll(agent)))
+    return new ToolStep(agent, tools)
+  }
+
+  /**
+   * Pin a program's SDK on its first declaration or execution in this step.
+   * @param program - Program entry that owns the bindings.
+   * @param source - Registry entries used for nested calls.
+   * @returns The same named definitions for each subsequent lookup by that program.
+   */
+  bindingsFor(program: ToolDefinition, source: ToolEntries): ReadonlyMap<string, ToolDefinition> {
+    let bindings = this.bindings.get(program)
+    if (bindings === undefined) {
+      const declared = new Map(source.resolveAll(this.agent).map(definition => [definition.name, definition]))
+      bindings = { declared, source }
+      this.bindings.set(program, bindings)
+    }
+    return bindings.declared
+  }
+
+  /**
+   * Check whether a declared tool is still available for this model request.
+   * @param definition - Exact tool definition.
+   * @returns Whether a current root entry or one of its SDK bindings matches the exact declaration.
+   */
+  offers(definition: ToolDefinition): boolean {
+    return this.tools.getAll(this.agent).some((root) => {
+      if (!this.declares(root)) return false
+      if (root === definition) return true
+      const bindings = this.bindings.get(root)
+      return bindings?.declared.get(definition.name) === definition && bindings.source.get(definition.name, this.agent) === definition
+    })
   }
 
   /** Declared root entries in declaration order. */
@@ -43,5 +75,12 @@ export class ToolStep {
    */
   declares(definition: ToolDefinition): boolean {
     return this.entries.get(definition.name) === definition
+  }
+}
+
+declare module '@deepseek-ai/dsh-agent' {
+  interface PreStepContext {
+    /** Declarations captured for the model request, when preparing a model step. */
+    toolStep?: ToolStep
   }
 }

@@ -348,7 +348,7 @@ declare module '@deepseek-ai/cordis' {
      * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.
      * @mode waterfall
      */
-    'agent/pre-step'(this: Scoped<Agent>, payload: { agent: Agent; messages: UserMessage[]; turn: number; step: number; signal: AbortSignal; modelSelection: Readonly<ModelSelection> }, next: () => Promise<PreStepDecision>): Promise<PreStepDecision>
+    'agent/pre-step'(this: Scoped<Agent>, payload: PreStepContext, next: () => Promise<PreStepDecision>): Promise<PreStepDecision>
     /**
      * Replace the frozen call configuration. `await next()` yields the config
      * the machine would use (the step's model selection with agent options on
@@ -429,4 +429,14 @@ declare module '@deepseek-ai/cordis' {
      */
     'agent/error'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; error: unknown }): void
   }
+}
+
+/** Inputs captured while preparing one model step. Plugins may extend them with their step declarations. */
+export interface PreStepContext {
+  agent: Agent
+  messages: UserMessage[]
+  turn: number
+  step: number
+  signal: AbortSignal
+  modelSelection: Readonly<ModelSelection>
 }

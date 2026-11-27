@@ -120,7 +120,7 @@ The registry holds typed `ToolDefinition`s in scoped layers and projects them on
 - [`src/contracts.ts`](src/contracts.ts) — Tool definitions, invocation results, guards and decisions.
 - [`src/registry.ts`](src/registry.ts) — `ToolRegistry` and batch input/output.
 - [`src/entries.ts`](src/entries.ts) — Registrations and live inclusions of registries without scopes.
-- [`src/step.ts`](src/step.ts) — `ToolStep`, the entries one model step declared.
+- [`src/step.ts`](src/step.ts) — `ToolStep`, the direct entries and program bindings one model step declared.
 - [`src/agent-tools.ts`](src/agent-tools.ts) — `AgentToolRegistry`, tools added per Agent.
 - [`src/native-registry.ts`](src/native-registry.ts) — `NativeToolRegistry`, whose entries are model-callable tools.
 - [`src/pipeline.ts`](src/pipeline.ts) — Shared `prepare`, `dispatch`, and `complete` stages, their result types, and the batch entry point.

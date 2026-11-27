@@ -121,7 +121,7 @@ ctx.tools.register(defineTool({
 - [`src/contracts.ts`](src/contracts.ts) — 工具定义、调用结果、守卫与策略决策.
 - [`src/registry.ts`](src/registry.ts) — `ToolRegistry` 与批量输入输出。
 - [`src/entries.ts`](src/entries.ts) — 不带作用域的注册与对注册表的实时引入。
-- [`src/step.ts`](src/step.ts) — `ToolStep`，即一个模型步骤声明的条目。
+- [`src/step.ts`](src/step.ts) — `ToolStep`，记录一个模型步骤声明的直接入口及其程序绑定。
 - [`src/agent-tools.ts`](src/agent-tools.ts) — `AgentToolRegistry`，即按 Agent 添加的工具。
 - [`src/native-registry.ts`](src/native-registry.ts) — `NativeToolRegistry`，其条目是可由模型调用的工具。
 - [`src/pipeline.ts`](src/pipeline.ts) — 共享的 `prepare`、`dispatch`、`complete` 阶段、阶段结果类型与批次入口。

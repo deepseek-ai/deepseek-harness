@@ -254,8 +254,6 @@ export interface ProgramEntrySpec {
   readonly runtime: () => PtcRuntime
   /** Sandbox mode of the current runtime for model-facing guidance, without failing when none is loaded. */
   readonly sandboxMode: () => PtcRuntime['sandboxMode']
-  /** Whether the Agent can call this program directly or through a declared program’s SDK. */
-  readonly visible: (agent: Agent) => boolean
   /** Bindings one program call receives, pinned to the call's model step when it has one. */
   readonly bindings: (exec: ToolRunContext) => readonly ToolDefinition[]
 }
@@ -321,12 +319,12 @@ export function createRunCodeTransport(
     if (image === undefined) throw new Error('Image storage must expose a readable path in the program filesystem')
     return image
   }
-  ctx.on('agent/pre-step', async ({ agent }, next) => {
+  ctx.on('agent/pre-step', async ({ agent, toolStep }, next) => {
     const decision = await next()
     if (decision.kind !== 'enter') return decision
     const state = (agent as ProgramOwner)[retainedPrograms]?.get(toolName)
     const pending = state?.pending ?? agent.session.firstLiveSeq > 0
-    if (!pending || !entry.visible(agent) || !getRuntime().retainsState) return decision
+    if (!pending || !toolStep?.offers(definition) || !getRuntime().retainsState) return decision
     const message = stateResetMessage(agent, toolName)
     retainedProgram(agent, toolName, true).proposed = message.id
     return { ...decision, messages: [...decision.messages, message] }
