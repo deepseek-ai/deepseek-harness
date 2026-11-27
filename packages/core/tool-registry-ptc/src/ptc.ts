@@ -208,11 +208,15 @@ interface RetainedProgram {
 const retainedPrograms = Symbol('PTC retained programs')
 type ProgramOwner = Agent & { [retainedPrograms]?: Map<string, RetainedProgram> }
 
-function retainedProgram(agent: ProgramOwner, name: string, pending: boolean): RetainedProgram {
-  const programs = agent[retainedPrograms] ??= new Map<string, RetainedProgram>()
+function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: boolean): RetainedProgram {
+  let programs = agent[retainedPrograms]
+  if (programs === undefined) {
+    programs = new Map()
+    agent[retainedPrograms] = programs
+  }
   const existing = programs.get(name)
   if (existing !== undefined) return existing
-  const state: RetainedProgram = { runtimes: new WeakSet(), pending }
+  const state: RetainedProgram = { runtimes: new WeakSet(), pending: initiallyPending }
   programs.set(name, state)
   agent.ctx.on('ptc-runtime/state-lost', ({ runtime, owner }) => {
     if (owner === agent && state.runtimes.has(runtime)) state.pending = true
