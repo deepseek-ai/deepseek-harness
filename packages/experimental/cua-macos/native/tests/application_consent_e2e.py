@@ -179,14 +179,18 @@ def main():
             ctypes.set_errno(0)
             copied = libsystem.proc_pidpath(pid, buffer, len(buffer))
             path_error = ctypes.get_errno()
-            if bundle_id is None and copied == 0:
+            metadata_path = subprocess.check_output([binary, "--executable-path", str(pid)], text=True, timeout=10).rstrip("\n")
+            expected_path = metadata_path or os.fsdecode(buffer.value)
+            if bundle_id is None and not expected_path:
                 failure = helper.call("getApp", {"selector": str(pid)}, error_code="APP_PATH_UNAVAILABLE")
                 assert "exited" not in failure["message"], failure
             else:
                 running = helper.call("getApp", {"selector": str(pid)})
                 authorization = running["authorization"]
                 assert authorization["id"] == pending["authorization"]["id"], authorization
-                if copied == 0:
+                if expected_path:
+                    assert authorization["executablePath"] == str(Path(expected_path).resolve()), authorization
+                else:
                     assert "executablePath" not in authorization, authorization
                 if args.desktop:
                     try:
