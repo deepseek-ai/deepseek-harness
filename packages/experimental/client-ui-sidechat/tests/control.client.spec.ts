@@ -23,7 +23,7 @@ function unavailable(): Error {
   return Object.assign(new Error('no completed turn'), { name: 'SessionForkError', rpcError: { code: 'session/fork-unavailable' } })
 }
 
-function harness(mounted: SessionId | null = MAIN, origin?: 'subagent') {
+function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side') {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const forks: ForkCall[] = []
@@ -67,11 +67,11 @@ describe('SidechatControl.fork', () => {
     expect(none.warn).toHaveBeenCalledWith('Side conversation not created: no conversation is on screen')
   })
 
-  it('declines a subagent source with a notice', () => {
-    const { control, forks } = harness(MAIN, 'subagent')
+  it.each([['subagent', 'subagentSource'], ['side', 'sideSource']] as const)('declines a %s source with a notice', (origin, key) => {
+    const { control, forks } = harness(MAIN, origin)
     control.fork(SOURCE)
     expect(forks).toEqual([])
-    expect(control.notice.getSnapshot()).toEqual({ serial: 1, key: 'subagentSource' })
+    expect(control.notice.getSnapshot()).toEqual({ serial: 1, key })
   })
 
   it('reports a source without a completed Turn as having no completed turn, without logging', async () => {
