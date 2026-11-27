@@ -16,27 +16,39 @@ export type PermissionProps = InjectFace<PermissionFace> & PropsLocale<typeof NS
 export type PermissionSetupProps = PermissionProps
   & Pick<PropsRuntime<'plugins.bundle.activation'>, 'onDismiss' | 'onOpenDetails'>
 
-function Applications({ title, apps, icons, onAction, label, disabled }: {
+function ApplicationIcon({ app, icons, iconsFailed }: {
+  app: CuaApplicationGrant
+  icons: Record<string, string> | null
+  iconsFailed: boolean
+}) {
+  const iconPath = app.iconPath ?? app.executablePath
+  const icon = iconPath === undefined ? undefined : icons?.[iconPath]
+  if (icon !== undefined) return <img src={icon} alt="" width={32} height={32} draggable={false} data-cua-app-icon="resolved" />
+  // Artwork settled without this target means the installation could not supply its icon, unlike artwork still pending.
+  if (iconPath !== undefined && (icons !== null || iconsFailed)) {
+    return <span className={css.iconUnavailable} aria-hidden data-cua-app-icon="unavailable"><IconWarningOutlineRegular size={22} /></span>
+  }
+  return <span className={css.iconPlaceholder} aria-hidden data-cua-app-icon="placeholder"><IconLayersOutlineRegular size={24} /></span>
+}
+
+function Applications({ title, apps, icons, iconsFailed, onAction, label, disabled }: {
   title: string
   apps: readonly CuaApplicationGrant[]
   icons: Record<string, string> | null
+  iconsFailed: boolean
   disabled: boolean
   label: string
   onAction: PermissionProps['revoke']
 }) {
   return <section className={css.group}>
     <h4>{title}</h4>
-    <ul className={css.apps}>{apps.map((app) => {
-      const iconPath = app.iconPath ?? app.executablePath
-      const icon = iconPath === undefined ? undefined : icons?.[iconPath]
-      return <li key={app.id}>
-        <div className={css.application} title={app.executablePath}>
-          {icon !== undefined ? <img src={icon} alt="" width={32} height={32} draggable={false} />
-            : <span className={css.iconPlaceholder} aria-hidden><IconLayersOutlineRegular size={24} /></span>}
-          <strong>{app.name}</strong>
-        </div>
-        <Button size="sm" variant="outline" disabled={disabled} onClick={() => { onAction(app.id) }}>{label}</Button>
-      </li>})}</ul>
+    <ul className={css.apps}>{apps.map(app => <li key={app.id}>
+      <div className={css.application} title={app.executablePath}>
+        <ApplicationIcon app={app} icons={icons} iconsFailed={iconsFailed} />
+        <strong>{app.name}</strong>
+      </div>
+      <Button size="sm" variant="outline" disabled={disabled} onClick={() => { onAction(app.id) }}>{label}</Button>
+    </li>)}</ul>
   </section>
 }
 
@@ -207,8 +219,10 @@ export function PermissionPanel(props: PermissionProps) {
         {apps === null ? <p className={css.emptyState}><span className={css.appsPlaceholder} aria-hidden>{t('noApps')}</span></p> : <>
           {apps.allowedApps.length === 0 && apps.blockedApps.length === 0 && <p className={css.emptyState}>{t('noApps')}</p>}
           {apps.allowedApps.length > 0 && <Applications title={t('allowedApps')} apps={apps.allowedApps} icons={state.icons.value}
+            iconsFailed={state.icons.error !== null}
             onAction={props.revoke} label={t('revoke')} disabled={appsBusy || !apps.persistentAvailable} />}
           {apps.blockedApps.length > 0 && <Applications title={t('blockedApps')} apps={apps.blockedApps} icons={state.icons.value}
+            iconsFailed={state.icons.error !== null}
             onAction={props.retryApproval} label={t('retryApproval')} disabled={appsBusy} />}
         </>}
       </div>

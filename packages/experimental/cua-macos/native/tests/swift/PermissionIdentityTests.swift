@@ -138,11 +138,34 @@ func failedProcessInspectionDoesNotReportAnExit(error: Int32) {
 
 @MainActor @Test func applicationIconsUseBoundedNativePNGs() throws {
     let encoded = try #require(ApplicationCatalog.icon(at: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"))
+    assertBoundedPNG(encoded)
+}
+
+@MainActor @Test func missingApplicationsHaveNoIcon() {
+    #expect(ApplicationCatalog.icon(at: "/nonexistent/Fixture.app/Contents/MacOS/Fixture") == nil)
+}
+
+@MainActor @Test func genericApplicationArtworkCoversIconlessBundles() throws {
+    let generic = try #require(ApplicationCatalog.genericIcon)
+    assertBoundedPNG(generic)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bundle = root.appendingPathComponent("Iconless.app")
+    let macos = bundle.appendingPathComponent("Contents/MacOS")
+    try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(atPath: "/bin/cat", toPath: macos.appendingPathComponent("iconless").path)
+    let plist: [String: Any] = ["CFBundleIdentifier": "com.example.iconless", "CFBundleExecutable": "iconless", "CFBundlePackageType": "APPL"]
+    let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+    try data.write(to: bundle.appendingPathComponent("Contents/Info.plist"))
+    #expect(ApplicationCatalog.icon(at: macos.appendingPathComponent("iconless").path) == generic)
+}
+
+@MainActor private func assertBoundedPNG(_ encoded: String) {
     #expect(encoded.hasPrefix("data:image/png;base64,"))
-    let data = try #require(Data(base64Encoded: String(encoded.dropFirst("data:image/png;base64,".count))))
-    let bitmap = try #require(NSBitmapImageRep(data: data))
-    #expect(bitmap.pixelsWide == 64)
-    #expect(bitmap.pixelsHigh == 64)
+    let data = Data(base64Encoded: String(encoded.dropFirst("data:image/png;base64,".count)))
+    let bitmap = data.flatMap { NSBitmapImageRep(data: $0) }
+    #expect(bitmap?.pixelsWide == 64)
+    #expect(bitmap?.pixelsHigh == 64)
     #expect(encoded.utf8.count <= 65536)
 }
 

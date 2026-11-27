@@ -190,6 +190,27 @@ it('uses a Shell icon for a packaged application without an executable path', ()
   expect(screen.getByText('Notepad').closest('li')?.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,aWNvbg==')
 })
 
+it('separates pending artwork, unavailable artwork, and applications without an icon target', () => {
+  const f = fixture()
+  const withPath = { id: 'a'.repeat(64) as CuaApplicationId, name: 'Fixture', executablePath: '/fixture/app' }
+  const withoutPath = { id: 'b'.repeat(64) as CuaApplicationId, name: 'Pathless' }
+  render(<PermissionPanel {...f.props} />)
+  const iconState = (name: string) => screen.getByText(name).closest('li')?.querySelector('[data-cua-app-icon]')
+    ?.getAttribute('data-cua-app-icon')
+  f.publish({ ...observe({ ...value, allowedApps: [withPath, withoutPath] }), icons: { value: null, busy: true, error: null } })
+  expect(iconState('Fixture')).toBe('placeholder')
+  expect(iconState('Pathless')).toBe('placeholder')
+  // Artwork resolves per application, so the platform icon query supplies no entry for an installation that vanished.
+  f.publish({ ...f.state.getSnapshot(), icons: { value: {}, busy: false, error: null } })
+  expect(iconState('Fixture')).toBe('unavailable')
+  expect(iconState('Pathless')).toBe('placeholder')
+  f.publish({ ...f.state.getSnapshot(), icons: { value: { '/fixture/app': 'data:image/png;base64,aWNvbg==' }, busy: false, error: null } })
+  expect(iconState('Fixture')).toBe('resolved')
+  f.publish({ ...f.state.getSnapshot(), icons: { value: null, busy: false, error: 'icons unavailable' } })
+  expect(iconState('Fixture')).toBe('unavailable')
+  expect(iconState('Pathless')).toBe('placeholder')
+})
+
 it.each<CuaSystemPermissionState>([value.system,
   { platform: 'windows', sessionLocked: false, captureAvailable: true, elevated: false, helper: {} },
 ])('shows the same application groups and actions on $platform', (system) => {
