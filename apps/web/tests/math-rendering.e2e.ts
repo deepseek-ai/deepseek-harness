@@ -78,6 +78,11 @@ function mathFixture(): string {
           '',
           '## $$g = h$$',
           '',
+          '- A formula under a list item, written without its indentation:',
+          '\\[',
+          'u = v',
+          '\\]',
+          '',
           '$$',
           'An opening delimiter without a closing delimiter stays text.',
           '',
@@ -141,8 +146,8 @@ describe('web e2e: settled Markdown math rendering', () => {
 
   it.skipIf(MODE === 'record')('renders the settled reply without KaTeX errors', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-math-rendering'))
-    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(12)
-    await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(6)
+    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(13)
+    await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(7)
     expect(await page.locator('.katex-error').count()).toBe(0)
     const fonts = await page.evaluate(async () => {
       const faces = [...document.fonts].filter(face => face.family.includes('KaTeX_'))

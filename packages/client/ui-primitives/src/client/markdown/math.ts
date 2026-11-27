@@ -9,6 +9,9 @@
  *   blank lines, like a code fence;
  * - inside a paragraph, which it ends, the formula holds no blank line.
  *
+ * A formula that holds no blank line and whose delimiters each have a line to themselves also takes lines
+ * that only lazily continue its block quote or list item.
+ *
  * Inline math, written with `$…$`, `$$…$$`, or `\(…\)`, lies within one paragraph, heading, or table cell
  * and may span line endings that are not hard breaks. `$$…$$` that is not display math is inline math,
  * unless it is the whole content of its paragraph or heading, where it is display math.
@@ -127,6 +130,13 @@ function barsSingleDollar(code: Code): boolean {
 function endsLineAt(source: string, index: number): boolean {
   const code = source.charCodeAt(index)
   return Number.isNaN(code) || code === codes.lf || code === codes.cr
+}
+
+/** Whether only spaces and tabs lie between `index` and the end of its line in `source`. */
+function endsLineAfter(source: string, index: number): boolean {
+  let end = index
+  while (source.charCodeAt(end) === codes.space || source.charCodeAt(end) === codes.ht) end++
+  return endsLineAt(source, end)
 }
 
 /**
@@ -252,18 +262,20 @@ function parsesFromHere(context: TokenizeContext, displayMode: boolean): (closin
 }
 
 /**
- * The number of block quote markers that start the line of `source` holding `index` before it.
+ * Read the whitespace and block quote markers that start the line of `source` holding `index`.
  * @param source - The Markdown source.
- * @param index - The position whose enclosing block quotes to count.
- * @returns The nesting depth of that line's block quotes, zero outside a block quote.
+ * @param index - A position on the line to read.
+ * @param limit - The most markers to read; a further `>` is content of the line.
+ * @returns `depth`, the number of markers read, which is the nesting depth of the line's block quotes when
+ * unlimited, and `end`, where the content of the line starts.
  */
-function quoteDepthAt(source: string, index: number): number {
+function quotePrefix(source: string, index: number, limit = Infinity): { depth: number; end: number } {
   let depth = 0
   let at = Math.max(source.lastIndexOf('\n', index - 1), source.lastIndexOf('\r', index - 1)) + 1
   for (;;) {
     const code = source.charCodeAt(at)
     if (code === codes.space || code === codes.ht) at++
-    else if (code !== codes.greaterThan) return depth
+    else if (code !== codes.greaterThan || depth === limit) return { depth, end: at }
     else {
       depth++
       at++
@@ -278,7 +290,7 @@ function quoteDepthAt(source: string, index: number): number {
  */
 function closingDelimiter(source: string, from: number, closer: Closer, withinParagraph: boolean): number | undefined {
   /** The markers of the block quotes that hold the formula: only these make a line blank, as they do inside a block quote. */
-  const quoteDepth = quoteDepthAt(source, from)
+  const quoteDepth = quotePrefix(source, from).depth
   /**
    * Whether the current line holds only whitespace and those markers so far, as a blank line inside a
    * block quote does; the opening delimiter is on the first line.
@@ -286,12 +298,9 @@ function closingDelimiter(source: string, from: number, closer: Closer, withinPa
   let blankSoFar = false
   /** Markers of the formula's own block quote read so far on the current line. */
   let markers = quoteDepth
-  /** `start` when only spaces and tabs follow the delimiter of `length` characters there, up to the end of its line. */
-  const whenEndsLine = (start: number, length: number): number | undefined => {
-    let end = start + length
-    while (source.charCodeAt(end) === codes.space || source.charCodeAt(end) === codes.ht) end++
-    return endsLineAt(source, end) ? start : undefined
-  }
+  /** `start` when the delimiter of `length` characters there ends its line. */
+  const whenEndsLine = (start: number, length: number): number | undefined =>
+    endsLineAfter(source, start + length) ? start : undefined
   // `source` holds characters: `codes.lf`, `codes.cr`, and `codes.ht`, not micromark's codes for them.
   for (let index = from; index < source.length; index++) {
     const code = source.charCodeAt(index)
@@ -324,30 +333,49 @@ function closingDelimiter(source: string, from: number, closer: Closer, withinPa
 }
 
 /**
+ * Whether the delimiters of display math each have a line to themselves: only whitespace, and the markers
+ * of the block quotes that hold the formula, share the line of the opening delimiter that ends at `from`
+ * and the line of the closing delimiter at `closing`, which ends its line.
+ */
+function delimitersOwnLines(source: string, from: number, closing: number): boolean {
+  const opening = quotePrefix(source, from)
+  return opening.end === from - 2 && endsLineAfter(source, from)
+    && quotePrefix(source, closing, opening.depth).end === closing
+}
+
+/**
  * The formula text of display math in `source` from `from` to `to`, without the block quote markers that
  * start its later lines. A line of a block quote repeats the markers of the line that opens the formula.
  */
 function displayFormulaText(source: string, from: number, to: number): string {
-  const quoteDepth = quoteDepthAt(source, from)
+  const quoteDepth = quotePrefix(source, from).depth
   const formulaText = source.slice(from, to)
   if (quoteDepth === 0) return formulaText
   return formulaText.replace(new RegExp(`(\\r\\n?|\\n)(?:[ \\t]*>){1,${quoteDepth}}`, 'g'), '$1')
 }
 
-/** Consume one line ending and fail when the next line only lazily continues the enclosing container. */
-const nonLazyContinuation: Construct = {
-  partial: true,
-  tokenize(effects, ok, nok) {
-    const lineStart: State = code => (this.parser.lazy[this.now().line] ? nok(code) : ok(code))
+/**
+ * Consume one line ending. Unless `lazy`, fail when the next line only lazily continues the enclosing
+ * container.
+ */
+function continuation(lazy: boolean): Construct {
+  return {
+    partial: true,
+    tokenize(effects, ok, nok) {
+      const lineStart: State = code => (!lazy && this.parser.lazy[this.now().line] ? nok(code) : ok(code))
 
-    return (code) => {
-      effects.enter(types.lineEnding)
-      effects.consume(code)
-      effects.exit(types.lineEnding)
-      return lineStart
-    }
-  },
+      return (code) => {
+        effects.enter(types.lineEnding)
+        effects.consume(code)
+        effects.exit(types.lineEnding)
+        return lineStart
+      }
+    },
+  }
 }
+
+const nonLazyContinuation = continuation(false)
+const lazyContinuation = continuation(true)
 
 /** A `$` directly after an unescaped `$` belongs to a run that an earlier attempt read as a whole. */
 const startsDollarRun: Previous = function (code) {
@@ -372,6 +400,9 @@ export function math(source: string): Extension {
    * does not parse, the attempt fails before it takes any line and leaves the lines to the rest of the
    * grammar, where `$$…$$` within a paragraph is inline math.
    *
+   * The formula fails at a line that only lazily continues its block quote or list item, unless each
+   * delimiter has a line to itself and no blank line lies between them: that formula stays in its container.
+   *
    * The construct is concrete, like fenced code: formula lines such as `- c` or `> d` start no list or
    * block quote. An attempt that fails after it read such lines leaves their markers as text.
    */
@@ -381,11 +412,18 @@ export function math(source: string): Extension {
     const tokenize: Tokenizer = function (effects, ok, nok) {
       const endsParagraph = this.interrupt === true
       const offset = this.now().offset
+      /** Whether each delimiter has a line to itself and no blank line lies between them. */
+      let ownLines = false
 
       // Where the formula would end a paragraph, the read-ahead in `afterOpen` has already found its closing
-      // delimiter before any blank line.
+      // delimiter before any blank line. A formula whose delimiters have their own lines also takes lines
+      // that only lazily continue its block quote or list item.
       const lineEnding: LineEnding = (_hardBreak, next, lineNok) =>
-        effects.attempt(nonLazyContinuation, factorySpace(effects, next, types.linePrefix), lineNok)
+        effects.attempt(
+          ownLines ? lazyContinuation : nonLazyContinuation,
+          factorySpace(effects, next, types.linePrefix),
+          lineNok,
+        )
 
       return start
 
@@ -407,8 +445,11 @@ export function math(source: string): Extension {
         // Three or more dollars open nothing.
         if (marker === codes.dollarSign && code === codes.dollarSign) return nok(code)
         // Read ahead before taking any line: lines that a failed attempt read keep their markers as text.
-        const closing = closingDelimiter(text, offset + 2, closer, endsParagraph)
-        if (closing === undefined || !texParses(displayFormulaText(text, offset + 2, closing), true)) return nok(code)
+        const from = offset + 2
+        const beforeBlank = closingDelimiter(text, from, closer, true)
+        const closing = beforeBlank ?? (endsParagraph ? undefined : closingDelimiter(text, from, closer, false))
+        if (closing === undefined || !texParses(displayFormulaText(text, from, closing), true)) return nok(code)
+        ownLines = beforeBlank !== undefined && delimitersOwnLines(text, from, beforeBlank)
         // The read-ahead has checked the formula.
         return formula(effects, closer, lineEnding, () => true, afterClose, nok)(code)
       }

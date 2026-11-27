@@ -166,6 +166,56 @@ describe('display math on a line of a paragraph or heading', () => {
   })
 })
 
+describe('display math whose delimiters each have a line to themselves', () => {
+  /** The settled parse as nested node types, with the value of each formula. */
+  function outline(node: Nodes): string {
+    if (node.type === 'math' || node.type === 'inlineMath') return `${node.type}:${JSON.stringify(node.value)}`
+    return 'children' in node ? `${node.type}(${node.children.map(outline).join(', ')})` : node.type
+  }
+
+  it.each([
+    // The lines only lazily continue the list item or block quote of the paragraph that the formula ends.
+    ['- bullet\n\\[\nx\n\\]', 'root(list(listItem(paragraph(text), math:"\\nx\\n")))'],
+    ['- bullet\n$$\nx\n$$', 'root(list(listItem(paragraph(text), math:"\\nx\\n")))'],
+    ['1. step\n  \\[  \nx\n   \\]  \n2. next', 'root(list(listItem(paragraph(text), math:"  \\nx\\n"), listItem(paragraph(text))))'],
+    ['- a\n  - b\n\\[\nx\ny\n\\]', 'root(list(listItem(paragraph(text), list(listItem(paragraph(text), math:"\\nx\\ny\\n")))))'],
+    ['> quote\n\\[\nx\n\\]', 'root(blockquote(paragraph(text), math:"\\nx\\n"))'],
+    // The opening delimiter continues its container, and later lines do not.
+    ['- bullet\n  \\[\nx\n\\]', 'root(list(listItem(paragraph(text), math:"\\nx\\n")))'],
+    ['> quote\n> $$\n> x\n$$', 'root(blockquote(paragraph(text), math:"\\nx\\n"))'],
+    ['> $$\n> x\n$$', 'root(blockquote(math:"\\nx\\n"))'],
+    // The line after the formula starts a paragraph outside the container.
+    ['- bullet\n\\[\nx\n\\]\nafter', 'root(list(listItem(paragraph(text), math:"\\nx\\n")), paragraph(text))'],
+  ])('reads %j across lines that lazily continue a container', (source, tree) => {
+    expect(outline(parseGfmWithMath(source))).toBe(tree)
+  })
+
+  it.each([
+    // Text shares the line of a delimiter.
+    '- bullet\n\\[ x\ny\n\\]',
+    '- bullet\n\\[\nx \\] y\n\\]',
+    '- bullet\n\\[\nx\ny \\]',
+    '- a \\[\nx\n\\]',
+    // A blank line, a second opening bracket, or a longer dollar run comes before the closing delimiter.
+    '- bullet\n\\[\nx\n\ny\n\\]',
+    '- bullet\n\\[\nx\n\\[',
+    '- bullet\n$$\nx\n$$$\ny\n$$',
+    // KaTeX cannot parse the formula.
+    '- bullet\n\\[\n\\frac{\n\\]',
+  ])('leaves %j as plain text', (source) => {
+    expect(formulas(source)).toEqual([])
+  })
+
+  it('leaves `$$…$$` that shares a line with text to inline math', () => {
+    expect(formulas('- bullet\n$$\nx $$\ny\n$$')).toEqual([['inlineMath', '\nx ']])
+    expect(formulas('- bullet\n$$\nx\n$$ tail')).toEqual([['inlineMath', '\nx\n']])
+    expect(formulas('- bullet\n$$x\ny\n$$')).toEqual([['inlineMath', 'x\ny\n']])
+  })
+
+  it('ends at a line that starts a list item or block quote outside the formula', () => {
+    expect(outline(parseGfmWithMath('- bullet\n$$\n- b\n$$'))).toBe('root(list(listItem(paragraph(text)), listItem(paragraph(text))))')
+  })
+})
 describe('display math without a closing delimiter', () => {
   it.each([
     // No closing delimiter up to the end of the document.
@@ -408,11 +458,13 @@ describe('math among other Markdown', () => {
 
   it('bounds parsing work for repeated unclosed openers', () => {
     const openers = ['$x ', '$$x$$$ ', '$$$\n', '- $$\n  x\n\n', '> $$\n> x\n\n', 'text\n$$\nx\n\n', '\\(x ', '\\[\nx\n\n']
+    openers.push('- a\n$$\nx\n\n', '- a\n\\[\nx\n\\[\n')
     openers.push('$\\frac{$ x ', '$$\\frac{$$ ', '$$\n\\frac{\n$$\n\n', '\\(\\frac{\\) ')
     for (const opener of openers) {
       const startedAt = performance.now()
       expect(formulas(opener.repeat(6_400))).toEqual([])
       expect(performance.now() - startedAt).toBeLessThan(3_000)
     }
-  })
+    // The bound is per opener; coverage instrumentation takes the whole loop past the default test timeout.
+  }, 30_000)
 })

@@ -45,6 +45,10 @@
   - text: at the start of a sentence stays inline.
 - heading [level=2]:
   - math: g = h
+- list:
+  - listitem:
+    - text: "A formula under a list item, written without its indentation:"
+    - math: u = v
 - paragraph: $$ An opening delimiter without a closing delimiter stays text.
 - list:
   - listitem: The list after it still renders.
