@@ -14,7 +14,7 @@ The [Windows workflow](../../../../.github/workflows/ci-windows.yml) makes `wind
 
 ## Alternatives considered
 
-**Require the coverage job separately in branch protection.** This also blocks a merge on coverage failure, but ties the ruleset to a job name that includes the Node version. The stable verdict lets the workflow change that name without changing the ruleset.
+**Require the coverage job separately in branch protection.** This also blocks a merge on coverage failure, but ties the ruleset to a job name that includes the Node version. When the ruleset requires only the stable verdict for Windows coverage, renaming the coverage job does not require a ruleset change.
 
 ## Consequences
 
