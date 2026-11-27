@@ -123,8 +123,8 @@ async function assembleStep(ctx: Context, agent: Agent = stepAgent(ctx)): Promis
 }
 
 /** Mint an agent scope configured like production that can register scoped tool policy. */
-async function mintAgentScope(ctx: Context, name = 'scoped'): Promise<{ scope: Scope; agent: Agent }> {
-  const agent = { ctx, id: brandString<SessionId>(name), session: Session.create(brandString<SessionId>(name)) } as Agent
+async function mintAgentScope(ctx: Context, name = 'scoped', session = Session.create(brandString<SessionId>(name))): Promise<{ scope: Scope; agent: Agent }> {
+  const agent = { ctx, id: session.id, session } as Agent
   let scope!: Scope
   await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) },
     { inject: ['tools', 'systemPrompt'] }))
@@ -3048,7 +3048,8 @@ describe('host environment reset', () => {
     const result = await setup()
     onTestFinished(async () => { await result.ctx.fiber.dispose() })
     vi.spyOn(result.runtime, 'retainsState', 'get').mockReturnValue(true)
-    const { agent, scope } = await mintAgentScope(result.ctx)
+    await result.ctx.plugin(SessionStore)
+    const { agent, scope } = await mintAgentScope(result.ctx, 'retained', result.ctx.sessions.create(brandString<SessionId>('retained')))
     const executor = result.executor as PtcToolRegistry
     const step = (enter = true) => result.ctx.waterfall('agent/pre-step', {
       agent, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
@@ -3067,7 +3068,10 @@ describe('host environment reset', () => {
     expect(await step(true)).toEqual({ kind: 'enter', messages: [] })
     runtime.loseState(agent)
     expect(await step(false)).toEqual({ kind: 'reject' })
-    expect(await step(true)).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
+    const proposal = await step(true)
+    expect(proposal).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
+    if (proposal.kind !== 'enter') throw new Error('Expected a model step')
+    agent.session.append('user/message', proposal.messages[0]!, { surfaceOp: 'append' })
     expect(await step(true)).toEqual({ kind: 'enter', messages: [] })
   })
 

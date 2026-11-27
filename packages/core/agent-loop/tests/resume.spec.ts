@@ -1290,6 +1290,17 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     try {
       await restarted.plugin(RetainedRuntime)
       const { agent } = await restarted.agents.resume({ resumeSessionId: id, setup: ptc })
+      const cancel = restarted.on('agent/pre-step', async (_payload, next) => {
+        const decision = await next()
+        if (decision.kind === 'enter' && decision.messages.some(message => message.source.kind === 'ptc-mode')) {
+          agent.cancel({ kind: 'user' })
+        }
+        return decision
+      }, { prepend: true })
+      await turn(agent)
+      cancel()
+      expect(resumedModel.requests).toHaveLength(0)
+      expect(agent.session.deriveMessages().some(message => message.source.kind === 'ptc-mode')).toBe(false)
       await turn(agent)
       await turn(agent)
       expect(notices(resumedModel, 0)).toHaveLength(1)

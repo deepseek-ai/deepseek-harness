@@ -14,7 +14,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { createUserMessage, HarnessError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 
-import type { ContentBlock, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, MessageId, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { PtcImage, PtcInspectableValue } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcJsonValue, PtcOutput } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
@@ -293,6 +293,14 @@ export function createRunCodeTransport(
   const stateOwners = new WeakMap<object, WeakSet<PtcRuntime>>()
   // An unseen Agent with restored history has a new state owner, including after a fork.
   const reminderPending = new WeakMap<object, boolean>()
+  const proposed = new WeakMap<Agent['session'], { agent: Agent; id: MessageId }>()
+  ctx.on('session/event', (session, event) => {
+    if (event.type !== 'user/message') return
+    const reminder = proposed.get(session)
+    if (reminder?.id !== event.data.id) return
+    reminderPending.set(reminder.agent, false)
+    proposed.delete(session)
+  })
   ctx.on('ptc-runtime/state-lost', ({ runtime, owner }) => {
     if (stateOwners.get(owner)?.has(runtime)) reminderPending.set(owner, true)
   })
@@ -301,8 +309,10 @@ export function createRunCodeTransport(
     if (decision.kind !== 'enter') return decision
     const pending = reminderPending.get(agent) ?? (agent.session.firstLiveSeq > 0 && !stateOwners.has(agent))
     if (!pending || !entry.visible(agent) || !getRuntime().retainsState) return decision
-    reminderPending.set(agent, false)
-    return { ...decision, messages: [...decision.messages, stateResetMessage(agent, toolName)] }
+    const message = stateResetMessage(agent, toolName)
+    reminderPending.set(agent, true)
+    proposed.set(agent.session, { agent, id: message.id })
+    return { ...decision, messages: [...decision.messages, message] }
   })
   const definition = defineTool({
     name: toolName,
