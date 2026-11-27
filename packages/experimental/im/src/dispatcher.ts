@@ -58,18 +58,41 @@ export type ImDispatcherSessions = Pick<ImSessions, 'ensure' | 'get' | 'of' | 'd
 /** Reset reason of a dispatcher session whose agent preset, model route, working directory or restriction changed. */
 export const COMPOSITION_RESET_REASON = 'dispatcher:composition'
 
+/**
+ * The serialized binding updates of one dispatcher session: chats dispatch in parallel, but each update reads the
+ * record another update may be writing, so they run one at a time. A rule provided again with the same id gets a new
+ * {@link ImDispatcher} on the same queue.
+ */
+export class ImBindingQueue {
+  private tail: Promise<unknown> = Promise.resolve()
+
+  /**
+   * Run one update after every earlier one settled.
+   * @param update - the update.
+   * @returns its result.
+   */
+  run<T>(update: () => Promise<T>): Promise<T> {
+    const next = this.tail.then(update)
+    this.tail = next.catch(() => {})
+    return next
+  }
+}
+
 /** One dispatcher: decides, binds and delivers into its one session; owns no storage of its own. */
 export class ImDispatcher {
-  /** Tail of the serialized binding updates: chats dispatch in parallel, but bindings must not lose a chat. */
-  private binding: Promise<unknown> = Promise.resolve()
-
   /**
    * @param key - the session key of its one session.
    * @param config - the resolved dispatcher configuration.
    * @param sessions - the session host the dispatcher session lives in.
+   * @param bindings - the binding updates of the session, shared with the dispatchers that served it before.
    * @throws ImError `configuration` when `cwd` is not absolute.
    */
-  constructor(readonly key: string, readonly config: ImSourceDispatch, readonly sessions: ImDispatcherSessions) {
+  constructor(
+    readonly key: string,
+    readonly config: ImSourceDispatch,
+    readonly sessions: ImDispatcherSessions,
+    private readonly bindings: ImBindingQueue = new ImBindingQueue(),
+  ) {
     if (!isAbsolute(config.cwd)) {
       throw new ImError('configuration', `The IM dispatcher cwd ${JSON.stringify(config.cwd)} must be an absolute path.`)
     }
@@ -102,7 +125,7 @@ export class ImDispatcher {
       provider: this.config.provider, model: this.config.model,
       ...this.config.restrict === undefined ? {} : { restrict: this.config.restrict },
     }
-    const next = this.binding.then(async () => {
+    return this.bindings.run(async () => {
       let known = this.sessions.get(this.key)
       if (known !== undefined && !isDeepStrictEqual(known.composition, composition)) {
         await this.sessions.reset(this.key, COMPOSITION_RESET_REASON, { expectedGeneration: known.generation })
@@ -116,8 +139,6 @@ export class ImDispatcher {
         output: this.config.output,
       })
     })
-    this.binding = next.catch(() => {})
-    return next
   }
 }
 
@@ -129,6 +150,11 @@ export class ImDispatcher {
  */
 export class ImDispatchers {
   private readonly bySource = new Map<string, ImDispatcher>()
+  /**
+   * Binding updates by session key. A queue outlives the rule it served, so a rule withdrawn and provided again keeps
+   * serializing with the updates its earlier dispatcher started; there is one per rule id the host has seen.
+   */
+  private readonly queues = new Map<string, ImBindingQueue>()
 
   /** @param sessions - the session host the dispatcher sessions live in. */
   constructor(private readonly sessions: ImDispatcherSessions) {}
@@ -140,9 +166,14 @@ export class ImDispatchers {
    * @throws ImError `configuration` when its `cwd` is not absolute.
    */
   build(source: ImSourceConfig): ImDispatcher | undefined {
-    return source.dispatch === undefined
-      ? undefined
-      : new ImDispatcher(sourceDispatcherKey(source.id), source.dispatch, this.sessions)
+    if (source.dispatch === undefined) return undefined
+    const key = sourceDispatcherKey(source.id)
+    let queue = this.queues.get(key)
+    if (queue === undefined) {
+      queue = new ImBindingQueue()
+      this.queues.set(key, queue)
+    }
+    return new ImDispatcher(key, source.dispatch, this.sessions, queue)
   }
 
   /**

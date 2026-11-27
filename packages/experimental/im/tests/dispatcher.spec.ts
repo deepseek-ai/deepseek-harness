@@ -9,10 +9,13 @@ import type { InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import {
-  ImChatKey, ImMessageKey, ImSourceId, type ImMessageEvent, type ImOutcome, type ImSourceDispatchInput, type ImSourceInput,
+  ImChatKey, ImMessageKey, ImSourceId, type ImMessage, type ImMessageEvent, type ImOutcome, type ImSessionRecord, type ImSourceConfig,
+  type ImSourceDispatchInput, type ImSourceInput,
 } from '../src/api.ts'
 import { Config, DEFAULT_DISPATCHER_PROMPT, SourceConfig } from '../src/config.ts'
-import { chatHeader, COMPOSITION_RESET_REASON, DISPATCHER_OWNER, ImDispatcher, sourceDispatcherKey } from '../src/dispatcher.ts'
+import {
+  chatHeader, COMPOSITION_RESET_REASON, DISPATCHER_OWNER, ImDispatcher, ImDispatchers, sourceDispatcherKey, type ImDispatcherSessions,
+} from '../src/dispatcher.ts'
 import { ImError } from '../src/error.ts'
 import { ImService } from '../src/index.ts'
 import { boot, cleanRoots, COMPOSITION, insertions, type SessionsHarness } from './support/sessions-harness.ts'
@@ -327,6 +330,47 @@ describe('source dispatchers', () => {
     })
     expect(retry).toEqual({ kind: 'handled', by: DISPATCHER_OWNER, sessions: [gen0] })
     expect(deliverSpy).not.toHaveBeenCalled()
+  })
+})
+
+describe('dispatcher replacement', () => {
+  it('keeps serializing binding updates when a rule is provided again with the same id', async () => {
+    const records = new Map<string, ImSessionRecord>()
+    const gate = Promise.withResolvers<null>()
+    let first = true
+    const sessions: ImDispatcherSessions = {
+      get: key => records.get(key),
+      of: () => undefined,
+      deliveredTo: () => undefined,
+      reset: () => Promise.resolve(undefined),
+      ensure: async (spec) => {
+        // The first update waits while a replacement dispatcher takes a message from another chat.
+        if (first) { first = false; await gate.promise }
+        const record = { ...spec, sessionId: 'im-1', generation: 0, createdAt: 0, lastActiveAt: 0 } as ImSessionRecord
+        records.set(spec.key, record)
+        return record
+      },
+    }
+    const dispatchers = new ImDispatchers(sessions)
+    const source: ImSourceConfig = SourceConfig({ id: 'team', bot: 'fake:bot', writable: true, dispatch: DISPATCHER })
+    const event = (chat: string): ImMessageEvent => {
+      const message: ImMessage = {
+        key: ImMessageKey('fake:bot', chat), seq: 1, time: 1000, via: 'platform', addressed: true, text: 'hello',
+        chat: { key: ImChatKey('fake:bot', chat), bot: 'fake:bot', ref: { id: chat, type: 'group' }, source: ImSourceId('team') },
+        sender: { id: 'user-1', self: false }, content: h('message', h.text('hello')),
+        mentions: { self: true, all: false, users: [] },
+      }
+      return { message, source, deliver: () => Promise.resolve() } as Partial<ImMessageEvent> as ImMessageEvent
+    }
+    dispatchers.update(source, true)
+    const before = dispatchers.handle(event('a'))
+    dispatchers.update(source, false)
+    dispatchers.update(source, true)
+    const after = dispatchers.handle(event('b'))
+    gate.resolve(null)
+    await Promise.all([before, after])
+    expect(records.get(sourceDispatcherKey('team'))?.bindings.map(binding => binding.chat))
+      .toEqual([ImChatKey('fake:bot', 'a'), ImChatKey('fake:bot', 'b')])
   })
 })
 
