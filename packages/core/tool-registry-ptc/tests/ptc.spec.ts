@@ -60,6 +60,8 @@ class FakeRuntime extends PtcRuntime {
     this.language = config.language ?? 'typescript'
   }
 
+  loseState(owner: object): void { this.reportStateLoss(owner) }
+
   run(request: PtcRunRequest): Promise<PtcRunResult> {
     this.lastRequest = request
     return this.behavior(request)
@@ -3059,10 +3061,11 @@ describe('host environment reset', () => {
     const other = ctx.isolate('ptcRuntime')
     await other.plugin(FakeRuntime)
     expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
-    ctx.emit('ptc-runtime/state-lost', other.ptcRuntime, agent)
-    ctx.emit('ptc-runtime/state-lost', runtime, {})
+    const otherRuntime = other.ptcRuntime as FakeRuntime
+    otherRuntime.loseState(agent)
+    runtime.loseState({})
     expect(await step(true)).toEqual({ kind: 'enter', messages: [] })
-    ctx.emit('ptc-runtime/state-lost', runtime, agent)
+    runtime.loseState(agent)
     expect(await step(false)).toEqual({ kind: 'reject' })
     expect(await step(true)).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
     expect(await step(true)).toEqual({ kind: 'enter', messages: [] })

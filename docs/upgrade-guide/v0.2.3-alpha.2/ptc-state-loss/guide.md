@@ -13,5 +13,5 @@ Previously, `PtcToolRegistry.reset(agent)` queued a model reminder whenever the 
 
 ## Migration
 
-1. In a custom `PtcRuntime` with `retainsState` enabled, call `ctx.emit('ptc-runtime/state-lost', this, owner)` once when a previously usable environment becomes permanently unavailable. Pass the exact `stateOwner` supplied to `run`.
+1. In a custom `PtcRuntime` with `retainsState` enabled, call `this.reportStateLoss(owner)` once when a previously usable environment becomes permanently unavailable. Pass the exact `stateOwner` supplied to `run`.
 2. Verify that releasing an environment with retained variables adds a reminder to the Agent's next model request. Releasing the same owner again should add none.

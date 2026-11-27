@@ -596,7 +596,7 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
   it('reports the lost owner and logs the bounded stderr tail after an idle process failure', async () => {
     const h = await setup({ maxOutputBytes: 100 })
     const lost = vi.fn()
-    h.ctx.on('ptc-runtime/state-lost', (_runtime, owner) => { lost(owner) })
+    h.ctx.on('ptc-runtime/state-lost', ({ owner }) => { lost(owner) })
     const reported = vi.spyOn(h.fiber.ctx.logger, 'warn').mockImplementation(() => {})
     try {
       h.onBoot(() => { h.complete({}) })
@@ -614,7 +614,7 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
   it('retries process observation before releasing an owner after cleanup fails', async () => {
     const h = await setup()
     const lost = vi.fn()
-    h.ctx.on('ptc-runtime/state-lost', (_runtime, owner) => { lost(owner) })
+    h.ctx.on('ptc-runtime/state-lost', ({ owner }) => { lost(owner) })
     h.onBoot(() => { h.complete({}) })
     await h.start()
     const failure = new Error('release cleanup failed')

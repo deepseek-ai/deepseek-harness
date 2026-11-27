@@ -328,10 +328,9 @@ A previously usable retained environment is permanently closed to further runs. 
 /**
  * A previously usable retained environment is permanently closed to further runs. Emitted once per environment.
  * @mode emit
- * @param runtime - Provider that owned the environment.
- * @param owner - Exact state owner supplied to the provider.
+ * @param loss - Provider instance and the exact state owner of the closed environment.
  */
-'ptc-runtime/state-lost'(runtime: PtcRuntime, owner: object): void
+'ptc-runtime/state-lost'(loss: { runtime: PtcRuntime; owner: object }): void
 ```
 
 Source: [`packages/ptc-runtime/ptc-runtime/src/index.ts`](../../packages/ptc-runtime/ptc-runtime/src/index.ts)

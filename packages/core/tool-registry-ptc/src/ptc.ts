@@ -198,15 +198,6 @@ async function resolveWorkingDirectory(ctx: Context, exec: ToolRunContext): Prom
   return directories.ensure(exec.agent, exec.signal)
 }
 
-/** Cordis may wrap the same runtime more than once as it crosses scopes. */
-function originalRuntime(runtime: PtcRuntime): PtcRuntime {
-  for (;;) {
-    const original = (runtime as PtcRuntime & { [symbols.original]?: PtcRuntime })[symbols.original]
-    if (original === undefined) return runtime
-    runtime = original
-  }
-}
-
 /**
  * Recovery instructions shared by startup, host reset, and runtime invalidation.
  * @param agent - Agent whose environment is empty.
@@ -300,8 +291,8 @@ export function createRunCodeTransport(
   const stateOwners = new WeakMap<object, WeakSet<PtcRuntime>>()
   // An unseen Agent with restored history has a new state owner, including after a fork.
   const reminderPending = new WeakMap<object, boolean>()
-  ctx.on('ptc-runtime/state-lost', (runtime, owner) => {
-    if (stateOwners.get(owner)?.has(originalRuntime(runtime))) reminderPending.set(owner, true)
+  ctx.on('ptc-runtime/state-lost', ({ runtime, owner }) => {
+    if (stateOwners.get(owner)?.has(runtime)) reminderPending.set(owner, true)
   })
   ctx.on('agent/pre-step', async ({ agent }, next) => {
     const decision = await next()
@@ -706,7 +697,13 @@ export function createRunCodeTransport(
               const agent = stateOwner
               let runtimes = stateOwners.get(agent)
               if (runtimes === undefined) stateOwners.set(agent, runtimes = new WeakSet())
-              const provider = originalRuntime(runtime)
+              // Cordis can wrap service returns repeatedly; cleanup belongs to the original provider.
+              let provider: PtcRuntime = runtime
+              for (;;) {
+                const original = (provider as PtcRuntime & { [symbols.original]?: PtcRuntime })[symbols.original]
+                if (original === undefined) break
+                provider = original
+              }
               if (!runtimes.has(provider)) {
                 agent.ctx.effect(() => () => runtime.release(agent), 'PTC retained environment')
                 runtimes.add(provider)

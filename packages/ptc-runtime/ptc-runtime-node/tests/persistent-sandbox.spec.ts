@@ -94,7 +94,7 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
   it('clears a registered live REPL through the file-policy setter before starting under the new mode', async () => {
     const { ctx, cwd, runtime, owner } = await setup('workspace-write', repl)
     const lost = vi.fn()
-    ctx.on('ptc-runtime/state-lost', (_runtime, stateOwner) => { lost(stateOwner) })
+    ctx.on('ptc-runtime/state-lost', ({ owner: stateOwner }) => { lost(stateOwner) })
     const session = ctx.sessions.create(brandString<SessionId>('retained-policy-change'), { meta: { cwd } })
     const run = (program: string) => runtime.run(runtime.resolve({
       program, bindings: [], stateOwner: owner, sandboxPolicy: ctx.sandboxPolicy.resolve({ session }),
@@ -116,7 +116,7 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
   it('keeps a one-shot wider policy separate from standing variables and subsequent writes', async () => {
     const { ctx, cwd, runtime, owner } = await setup('read-only', repl)
     const lost = vi.fn()
-    ctx.on('ptc-runtime/state-lost', (_runtime, stateOwner) => { lost(stateOwner) })
+    ctx.on('ptc-runtime/state-lost', ({ owner: stateOwner }) => { lost(stateOwner) })
     const session = ctx.sessions.create(brandString<SessionId>('temporary-policy'), { meta: { cwd } })
     const standing = ctx.sandboxPolicy.resolve({ session })
     const run = (program: string) => runtime.run(runtime.resolve({ program, bindings: [], stateOwner: owner, sandboxPolicy: standing }))

@@ -229,7 +229,7 @@ describe.each([
   it.each(['timeout', 'abort'] as const)('preserves state after cooperative %s during a tool wait', async (action) => {
     const { ctx, run } = await setup()
     const lost = vi.fn()
-    ctx.on('ptc-runtime/state-lost', (_runtime, stateOwner) => { lost(stateOwner) })
+    ctx.on('ptc-runtime/state-lost', ({ owner: stateOwner }) => { lost(stateOwner) })
     const controller = new AbortController()
     const entered = Promise.withResolvers<undefined>()
     await run('var kept = { count: 1 }; var alias = kept; var effects = [];')
@@ -256,7 +256,7 @@ describe.each([
   ] as const)('terminates after unacknowledged %s in a %s and recreates empty state', async (action, _name, prefix) => {
     const { ctx, owner, run, cwd } = await setup({ stopGraceMs: 50 })
     const lost = vi.fn()
-    ctx.on('ptc-runtime/state-lost', (_runtime, stateOwner) => { lost(stateOwner) })
+    ctx.on('ptc-runtime/state-lost', ({ owner: stateOwner }) => { lost(stateOwner) })
     await run('var kept = 42; var fs = await import("node:fs");')
     const controller = new AbortController()
     const pending = run(`${prefix} inspect("before stop"); fs.writeFileSync("entered-loop", "ready"); while (true) {}`, {

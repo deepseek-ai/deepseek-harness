@@ -49,10 +49,9 @@ declare module '@deepseek-ai/cordis' {
     /**
      * A previously usable retained environment is permanently closed to further runs. Emitted once per environment.
      * @mode emit
-     * @param runtime - Provider that owned the environment.
-     * @param owner - Exact state owner supplied to the provider.
+     * @param loss - Provider instance and the exact state owner of the closed environment.
      */
-    'ptc-runtime/state-lost'(runtime: PtcRuntime, owner: object): void
+    'ptc-runtime/state-lost'(loss: { runtime: PtcRuntime; owner: object }): void
   }
 }
 
@@ -116,6 +115,14 @@ export abstract class PtcRuntime extends Service {
 
   /** Whether this provider retains program memory across runs for the same stateOwner. */
   get retainsState(): boolean { return false }
+
+  /**
+   * Emit state loss with this provider's identity, including when called through a Cordis service proxy.
+   * @param owner - Exact state owner of the closed environment.
+   */
+  protected readonly reportStateLoss = (owner: object): void => {
+    this.ctx.emit('ptc-runtime/state-lost', { runtime: this, owner })
+  }
 
   /**
    * Release an owner's retained environment and await its execution resources.

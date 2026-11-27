@@ -6527,10 +6527,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'ptc-runtime/state-lost',
     mode: 'emit',
-    signature: '\'ptc-runtime/state-lost\'(runtime: PtcRuntime, owner: object): void',
+    signature: '\'ptc-runtime/state-lost\'(loss: { runtime: PtcRuntime; owner: object }): void',
     summary: 'A previously usable retained environment is permanently closed to further runs.',
     description: 'A previously usable retained environment is permanently closed to further runs. Emitted once per environment.',
-    parameters: [{ name: 'runtime', description: 'Provider that owned the environment.' }, { name: 'owner', description: 'Exact state owner supplied to the provider.' }],
+    parameters: [{ name: 'loss', description: 'Provider instance and the exact state owner of the closed environment.' }],
   },
   {
     name: 'schedule/changed',
