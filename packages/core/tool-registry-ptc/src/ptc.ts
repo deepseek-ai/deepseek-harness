@@ -35,7 +35,7 @@ import type { PtcCalls } from './ptc-calls.ts'
 import { CodeRunFailedError, ToolCallLimitExceededError } from './errors.ts'
 import { substituteProgramImages } from './program-images.ts'
 import type { Config } from './config.ts'
-import type { ToolDefinition, ToolExecution, ToolExecutionFailure, ToolExecutionResult, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolExecution, ToolExecutionFailure, ToolExecutionResult, ToolRunContext, ToolStep } from '@deepseek-ai/dsh-tools'
 import type {} from './types.ts'
 
 /** The model-facing name of the PTC mode tool. */
@@ -254,6 +254,8 @@ export interface ProgramEntrySpec {
   readonly runtime: () => PtcRuntime
   /** Sandbox mode of the current runtime for model-facing guidance, without failing when none is loaded. */
   readonly sandboxMode: () => PtcRuntime['sandboxMode']
+  /** Whether this step still offers the program directly or through a declared SDK binding. */
+  readonly visible: (step: ToolStep) => boolean
   /** Bindings one program call receives, pinned to the call's model step when it has one. */
   readonly bindings: (exec: ToolRunContext) => readonly ToolDefinition[]
 }
@@ -324,7 +326,7 @@ export function createRunCodeTransport(
     if (decision.kind !== 'enter') return decision
     const state = (agent as ProgramOwner)[retainedPrograms]?.get(toolName)
     const pending = state?.pending ?? agent.session.firstLiveSeq > 0
-    if (!pending || !toolStep?.offers(definition) || !getRuntime().retainsState) return decision
+    if (!pending || toolStep === undefined || !entry.visible(toolStep) || !getRuntime().retainsState) return decision
     const message = stateResetMessage(agent, toolName)
     retainedProgram(agent, toolName, true).proposed = message.id
     return { ...decision, messages: [...decision.messages, message] }

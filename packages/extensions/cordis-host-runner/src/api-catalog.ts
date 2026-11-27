@@ -12341,10 +12341,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolDispatchExecution extends Omit<ToolExecution, \'signal\'> {\n    signal: AbortSignal;\n}',
   },
   {
-    name: 'ToolEntries',
-    declaration: 'export class ToolEntries {\n    constructor(private readonly owner: string);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    resolveAll(scope?: ScopeKey): readonly ToolDefinition[];\n}',
-  },
-  {
     name: 'ToolErrorInfo',
     declaration: 'export interface ToolErrorInfo {\n    name: string;\n    code: string;\n    reason?: string;\n}',
   },
@@ -12450,7 +12446,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolStep',
-    declaration: 'export class ToolStep {\n    static capture(tools: Pick<ToolRegistry, \'getAll\'>, agent: Agent): ToolStep;\n    bindingsFor(program: ToolDefinition, source: ToolEntries): ReadonlyMap<string, ToolDefinition>;\n    offers(definition: ToolDefinition): boolean;\n    get declarations(): readonly ToolDefinition[];\n    declares(definition: ToolDefinition): boolean;\n}',
+    declaration: 'export class ToolStep {\n    static capture(tools: Pick<ToolRegistry, \'getAll\'>, agent: Agent): ToolStep;\n    get declarations(): readonly ToolDefinition[];\n    declares(definition: ToolDefinition): boolean;\n}',
   },
   {
     name: 'ToolUpdate',

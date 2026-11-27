@@ -14,6 +14,11 @@ import { CodeResetFailedError } from './errors.ts'
 
 const PTC_ONLY_INSTRUCTION = `\`${RUN_CODE_NAME}\` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.`
 
+const offersBinding = Symbol('PTC SDK binding lookup')
+interface ProgramTool extends ToolDefinition {
+  [offersBinding]?: (definition: ToolDefinition, step: ToolStep) => boolean
+}
+
 /** Entry, runtime, and limits of one PTC registry. */
 export interface PtcToolRegistryOptions {
   /** Model-facing program entry name; a root registry uses `run_code`. */
@@ -37,9 +42,10 @@ export class PtcToolRegistry implements ToolRegistry {
   static readonly Config = Config
 
   private readonly bindingEntries: ToolEntries
+  private readonly stepBindings = new WeakMap<ToolStep, ReadonlyMap<string, ToolDefinition>>()
   private readonly pipeline: ToolExecutionPipeline
   private readonly calls: PtcCalls
-  private readonly entry: ToolDefinition
+  private readonly entry: ProgramTool
 
   /**
    * @param ctx - owning context: policy events, runtime and working-directory lookup, and program cleanup on disposal.
@@ -65,7 +71,10 @@ export class PtcToolRegistry implements ToolRegistry {
       runtime: runtime === undefined ? () => requirePtcRuntime(ctx) : () => runtime,
       sandboxMode: () => (runtime ?? ctx.get('ptcRuntime'))?.sandboxMode,
       bindings: exec => this.bindings(exec.agent, exec.toolStep),
+      visible: step => this.visibleIn(step),
     })
+    this.entry[offersBinding] = (definition, step) => this.stepBindings.get(step)?.get(definition.name) === definition
+      && this.bindingEntries.get(definition.name, step.agent) === definition
     ctx.on('system-prompt/assemble', (_assembly, { toolStep }, next) => {
       if (toolStep?.declares(this.entry)) this.declaredBindings(toolStep)
       return next()
@@ -183,6 +192,13 @@ export class PtcToolRegistry implements ToolRegistry {
     }, 'ptc-tool-registry.root')
   }
 
+  private visibleIn(step: ToolStep): boolean {
+    return this.ctx.tools.getAll(step.agent).some((root: ProgramTool) => {
+      if (!step.declares(root)) return false
+      return root === this.entry || root[offersBinding]?.(this.entry, step) === true
+    })
+  }
+
   private binding(name: string, scope: ScopeKey | undefined, toolStep: ToolStep | undefined): ToolDefinition | undefined {
     const current = this.bindingEntries.get(name, scope)
     if (current === undefined || toolStep === undefined) return current
@@ -190,7 +206,12 @@ export class PtcToolRegistry implements ToolRegistry {
   }
 
   private declaredBindings(toolStep: ToolStep): ReadonlyMap<string, ToolDefinition> {
-    return toolStep.bindingsFor(this.entry, this.bindingEntries)
+    let declared = this.stepBindings.get(toolStep)
+    if (declared === undefined) {
+      declared = new Map(this.bindingEntries.resolveAll(toolStep.agent).map(definition => [definition.name, definition]))
+      this.stepBindings.set(toolStep, declared)
+    }
+    return declared
   }
 }
 
