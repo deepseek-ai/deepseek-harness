@@ -187,11 +187,18 @@ def main():
             else:
                 running = helper.call("getApp", {"selector": str(pid)})
                 authorization = running["authorization"]
-                assert authorization["id"] == pending["authorization"]["id"], authorization
                 if expected_path:
-                    assert authorization["executablePath"] == str(Path(expected_path).resolve()), authorization
+                    assert Path(authorization["executablePath"]).resolve() == Path(expected_path).resolve(), authorization
                 else:
                     assert "executablePath" not in authorization, authorization
+                if bundle_id is not None:
+                    assert authorization["id"] == pending["authorization"]["id"], authorization
+                else:
+                    # Foundation may spell /private/var differently after the executable is unlinked.
+                    expected_id = hashlib.sha256(("macos:executable-path:" + authorization["executablePath"]).encode()).hexdigest()
+                    assert authorization["id"] == expected_id, authorization
+                    if expected_id != pending["authorization"]["id"]:
+                        assert running["appHandle"] != pending["appHandle"], running
                 if args.desktop:
                     try:
                         helper.call("getState", {"appHandle": running["appHandle"], "maxElements": 2000, "maxDepth": 25})
