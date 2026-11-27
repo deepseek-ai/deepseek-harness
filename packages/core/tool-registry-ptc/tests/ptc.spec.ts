@@ -3070,7 +3070,7 @@ describe('host environment reset', () => {
     await reset()
     expect(release).toHaveBeenCalledExactlyOnceWith(agent)
     expect(inject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      content: [{ type: 'text', text: 'Program environment reset; retained variables cleared. Completed tool effects remain.' }],
+      content: [{ type: 'text', text: '<system-reminder>\nThis session has a fresh persistent PTC environment for `run_code`. Recreate variables and object handles before using them. Check files and completed external actions before repeating work.\n</system-reminder>' }],
       source: { kind: 'ptc-mode' },
     }))
     vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(false)

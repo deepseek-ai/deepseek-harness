@@ -95,7 +95,7 @@ export function installCuaTools(
     return `${guidance}
 
 ${runtime.retainsState
-  ? 'In persistent PTC, use the host-provided bridge initialization once and retain the returned objects; cua comes from that bridge and is not a preinstalled global.'
+  ? 'In persistent PTC, initialize the bridge once and retain the returned objects. After a reset, initialize the bridge again and reacquire application and window handles.'
   : 'If using per-call PTC, include the bridge initialization at the start of every program before using cua; variables and objects do not persist between calls.'}
 
 ${runtime.retainsState ? 'Persistent' : 'Per-call'} PTC initialization:
@@ -136,7 +136,7 @@ var cua = connectCua(() => tools.cua);
         scope.ctx.effect(() => () => { scopes.delete(agent) }, 'cua.agent-tools')
       }
       const remove = register(entry.scope.ctx, source,
-        mode === 'raw' ? rawPrompt : { ...prompt, text: programGuidance })
+        mode === 'raw' ? rawPrompt : { ...prompt, text: programGuidance + '\n\nIn the persistent PTC environment for `cua_run_code`, application and window handles survive across calls. Reacquire them after a reset.' })
       entry.current = { source, remove }
     }
     const syncAll = (): void => { for (const agent of base.agents.list()) sync(agent) }
@@ -179,6 +179,7 @@ var cua = connectCua(() => tools.cua);
                       throw error
                     }
                     await releaseInputs(agent)
+                    registry.notifyStateReset(agent)
                   },
                   releaseInputs,
                   screenshotRequestTarget: image => config.screenshotTarget === undefined
@@ -215,6 +216,8 @@ var cua = connectCua(() => tools.cua);
           }
         }
         sync(agent)
+        if (agent.session.firstLiveSeq > 0 && program !== undefined
+          && base.tools.registered('cua_run_code', agent) === program.get('cua_run_code')) program.notifyStateReset(agent)
       })
       yield base.on('agent-preset/selected', (id) => {
         const agent = base.agents.get(id)

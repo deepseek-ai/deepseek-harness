@@ -133,6 +133,19 @@ export class PtcToolRegistry implements ToolRegistry {
   }
 
   /**
+   * Queue recovery instructions for this program entry's newly empty environment.
+   * @param agent - Agent whose next model request receives the notice.
+   */
+  notifyStateReset(agent: Agent): void {
+    const text = `This session has a fresh persistent PTC environment for \`${this.entry.name}\`. Recreate variables and object handles before using them. Check files and completed external actions before repeating work.`
+      + (agent.session.header.isSeeded ? ' The parent session has its own environment.' : '')
+    agent.inject(createUserMessage({
+      content: [{ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` }],
+      source: { kind: 'ptc-mode' },
+    }))
+  }
+
+  /**
    * Clear one Agent's retained environment without executing program code.
    * Cancellation or Agent disposal can discard the queued notice after state is cleared.
    * @param agent - Exact owner supplied to program executions.
@@ -145,12 +158,7 @@ export class PtcToolRegistry implements ToolRegistry {
     const runtime = this.options.runtime ?? requirePtcRuntime(this.ctx)
     if (!runtime.retainsState) throw new CodeResetFailedError('The PTC runtime does not retain an environment')
     try {
-      await this.calls.reset(agent.session.id, () => runtime.release(agent), () => {
-        agent.inject(createUserMessage({
-          content: [{ type: 'text', text: 'Program environment reset; retained variables cleared. Completed tool effects remain.' }],
-          source: { kind: 'ptc-mode' },
-        }))
-      })
+      await this.calls.reset(agent.session.id, () => runtime.release(agent), () => { this.notifyStateReset(agent) })
     } catch (error) {
       throw new CodeResetFailedError(`Program environment reset failed: ${toolErrorMessage(error)}. State may not be cleared; retry the host reset before running more code.`)
     }
@@ -172,11 +180,21 @@ export class PtcToolRegistry implements ToolRegistry {
     // oxlint-disable-next-line typescript/no-misused-promises -- synchronous disposers; preserve the Cordis disposer identity
     return ctx.effect(function* () {
       yield ctx.tools.setRoot(registry)
+      const runtime = () => registry.options.runtime ?? ctx.get('ptcRuntime')
+      yield ctx.on('agent/created', ({ agent }) => {
+        if (agent.session.firstLiveSeq > 0 && runtime()?.retainsState
+          && ctx.tools.get(registry.entry.name, agent) === registry.entry) registry.notifyStateReset(agent)
+      })
       yield ctx.systemPrompt.section({
         name: 'tools:ptc-only',
         order: ctx.systemPrompt.getSectionOrder('PTC_ONLY'),
         interpolate: false,
-        text: ({ toolStep }) => registry.declaredBy(toolStep) ? PTC_ONLY_INSTRUCTION : '',
+        text: ({ toolStep }) => {
+          if (!registry.declaredBy(toolStep)) return ''
+          return runtime()?.retainsState
+            ? PTC_ONLY_INSTRUCTION + ' Your persistent PTC environment retains variables and object handles across calls in this session.'
+            : PTC_ONLY_INSTRUCTION
+        },
       })
       yield ctx.systemPrompt.section({
         name: 'tools:sdk',

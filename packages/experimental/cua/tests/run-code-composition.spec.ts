@@ -207,6 +207,27 @@ it('presents the object API, retains raw bindings and CUA objects, and preserves
   expect(ctx.ptcRuntime.retainsState).toBe(false)
 })
 
+it('reacquires standalone CUA handles in a fork while the parent retains its handles', async () => {
+  const { ctx, agent, model, run } = await setup(['var app = await cua.getApp("test.fixture")'])
+  await run()
+  const { agent: child } = await ctx.agents.create({
+    sessionId: brandString<SessionId>('cua-child'), seed: agent.session.snapshotEvents(),
+    inheritedEventCount: agent.session.seq, meta: { isSeeded: true, cwd: agent.session.header.cwd! },
+    setup: async (owner) => { await ctx.agentPresets.mount(owner, 'standard') },
+  })
+  model.restart(['inspect(typeof app)'])
+  child.followup(createUserMessage({ content: [{ type: 'text', text: 'Check the application handle.' }], source: { kind: 'user' } }))
+  await child.whenIdle()
+  const first = model.requests[0]!.messages.filter(message => message.role === 'user' && message.source?.kind === 'ptc-mode')
+  expect(first).toHaveLength(1)
+  expect(first[0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('undefined')
+  model.restart(['inspect(typeof app)'])
+  await run()
+  expect(model.requests[0]!.messages.some(message => message.role === 'user' && message.source?.kind === 'ptc-mode')).toBe(false)
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('object')
+})
+
 it('runs cua_run_code programs for an Agent in a composition without presets', async () => {
   const { ctx, native, model, agent, run } = await setup(programs.slice(0, 2), 'macos', undefined, true)
   expect(ctx.get('agentPresets')).toBeUndefined()

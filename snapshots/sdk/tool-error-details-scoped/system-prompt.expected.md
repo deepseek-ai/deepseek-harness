@@ -34,7 +34,7 @@ Bash, formatters, code generators, and scripts can overwrite concurrent edits wi
 
 <!-- system/message change 1 -->
 
-`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.
+`run_code` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program. Your persistent PTC environment retains variables and object handles across calls in this session.
 
 ## Writing code for run_code
 
