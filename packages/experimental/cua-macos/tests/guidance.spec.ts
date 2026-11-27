@@ -1,7 +1,7 @@
 /** Model-facing guidance lists the object API with platform availability and input constraints. */
 import { expect, it } from 'vitest'
 import type { CuaApi, CuaApp, CuaSurface, CuaWindow } from '@deepseek-ai/dsh-cua/api'
-import { COMMON_GUIDANCE, withHeldInputGuidance, withSystemInputGuidance } from '@deepseek-ai/dsh-cua/guidance'
+import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES, withHeldInputGuidance, withSystemInputGuidance } from '@deepseek-ai/dsh-cua/guidance'
 import { GUIDANCE, PLATFORM_GUIDANCE, PROGRAM_GUIDANCE } from '../src/guidance.ts'
 
 const apiNames: Array<keyof CuaApi> = ['getCapabilities', 'listApps', 'findApps', 'getState', 'getApp']
@@ -33,6 +33,10 @@ it('places observation chapters before simulated input with screenshots in their
 it('prefixes concise platform guidance before the shared catalog', () => {
   expect(GUIDANCE.startsWith(`${PLATFORM_GUIDANCE}\n\nUse cua`)).toBe(true)
   expect(PLATFORM_GUIDANCE).not.toContain('##')
+})
+
+it('clears the shared input-notes slot without leaving platform input limits', () => {
+  for (const catalog of [GUIDANCE, PROGRAM_GUIDANCE]) expect(catalog).not.toContain(PLATFORM_INPUT_NOTES)
 })
 
 it.each([GUIDANCE, PROGRAM_GUIDANCE])('explains when macOS mouse input needs a system-pointer prompt', (catalog) => {
