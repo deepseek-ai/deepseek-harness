@@ -63,7 +63,7 @@ ctx.slots.inject('tool.call.annotation', () =>
   }, CallAnnotation))
 ```
 
-owner 载荷为 `ToolCallAnnotationOwnerProps`：该调用的 `callId` 和 `toolName`。调用树为每个调用（根调用或嵌套调用）渲染一次该 slot，并通过 `DisclosureAccessoryProvider` 基础组件把结果提供给该调用的视图。基于 `DisclosureRow` 的视图（包括所有使用本包共享行的视图和通用行）无需放置任何内容即可显示这些注解：它们紧随摘要行，位于其展开触发区域和运行高光之外，并排在该行自身提供的附属内容之前。不基于 `DisclosureRow` 的视图不显示注解。调用显示注解时，其摘要行止于自身内容，因此该行剩余的空白处不再展开该行；没有注解的调用仍以整行作为触发区域。过长的摘要会在注解之前被截断。条目只渲染不高于该行的紧凑行内元素或不渲染。
+owner 载荷为 `ToolCallAnnotationOwnerProps`：该调用的 `callId` 和 `toolName`。调用树为每个调用（根调用或嵌套调用）渲染一次该 slot，并通过 `DisclosureAccessoryProvider` 基础组件把结果提供给该调用的视图。程序调用（`run_code`、`cua_run_code`）的注解显示在其标题行上；该标题行展开后的源代码行不显示注解，各子调用行显示各自的注解。基于 `DisclosureRow` 的视图（包括所有使用本包共享行的视图和通用行）无需放置任何内容即可显示这些注解：它们紧随摘要行，位于其展开触发区域和运行高光之外，并排在该行自身提供的附属内容之前。不基于 `DisclosureRow` 的视图不显示注解。调用显示注解时，其摘要行止于自身内容，因此该行剩余的空白处不再展开该行；没有注解的调用仍以整行作为触发区域。过长的摘要会在注解之前被截断。条目只渲染不高于该行的紧凑行内元素或不渲染。
 
 ### 内置视图
 

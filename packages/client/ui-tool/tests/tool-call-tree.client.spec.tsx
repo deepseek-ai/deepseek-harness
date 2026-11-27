@@ -316,6 +316,21 @@ describe('ToolCallTree', () => {
     expect(view.getByTestId('annotation-parent')).toBeTruthy()
   })
 
+  it('shows a program call\'s annotations on its header row and not on the rows it discloses', () => {
+    const block = {
+      ...root('program', { name: 'run_code', argsRaw: '{"code":"await tools.read({})","description":"Read a file"}' }),
+      subCalls: [root('child', { name: 'custom_child', argsRaw: '{}' })],
+    }
+    const view = render(<ToolCallTree {...props(block)} />)
+    const header = view.container.querySelector('[data-program-call] > div > [data-disclosure-header]')!
+    expect(header.contains(view.getByTestId('annotation-program'))).toBe(true)
+    expect(view.queryByTestId('annotation-child')).toBeNull()
+    openProgramCalls(view.container)
+    expect(view.getAllByTestId('annotation-program')).toHaveLength(1)
+    expect(header.contains(view.getByTestId('annotation-program'))).toBe(true)
+    expect(view.getByTestId('annotation-child').closest('[data-chat-call-id]')?.getAttribute('data-chat-call-id')).toBe('child')
+  })
+
   it('renders an Auto denial generically before keyed slot dispatch', () => {
     const block = {
       ...root('denied', { name: 'skill', argsRaw: '{"name":"deploy"}' }),

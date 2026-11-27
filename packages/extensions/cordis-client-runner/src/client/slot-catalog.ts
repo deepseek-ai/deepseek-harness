@@ -8606,7 +8606,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     kind: 'list',
     scope: 'session',
     summary: 'Facts about one call that another feature owns, such as a review verdict.',
-    doc: 'Facts about one call that another feature owns, such as a review\nverdict. The call tree supplies the entries, in registration order, to\nthe accessory seat of the call\'s row: after the summary line and\noutside its disclosure target. A view built on `DisclosureRow` shows\nthem without placing anything; a view with other row markup shows\nnone. Entries render a compact inline element no taller than that\nline, or nothing.',
+    doc: 'Facts about one call that another feature owns, such as a review\nverdict. The call tree supplies the entries, in registration order, to\nthe accessory seat of the call\'s row: after the summary line and\noutside its disclosure target. A view built on `DisclosureRow` shows\nthem without placing anything; a view with other row markup shows\nnone. A program call\'s row is its header row. Entries render a\ncompact inline element no taller than that line, or nothing.',
     registerOptions: [
       {
         name: 'id',

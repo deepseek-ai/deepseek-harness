@@ -43,8 +43,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * the accessory seat of the call's row: after the summary line and
      * outside its disclosure target. A view built on `DisclosureRow` shows
      * them without placing anything; a view with other row markup shows
-     * none. Entries render a compact inline element no taller than that
-     * line, or nothing.
+     * none. A program call's row is its header row. Entries render a
+     * compact inline element no taller than that line, or nothing.
      */
     'tool.call.annotation': { kind: 'list'; scope: 'session'; inline: true; owner: ToolCallAnnotationOwnerProps }
   }
