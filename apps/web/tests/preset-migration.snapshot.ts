@@ -129,6 +129,13 @@ describe.skipIf(webSnapshotMode() === 'record')('historical preset restoration t
         { type: 'permission/preset', seq: rows.length + 3, time: 0, data: { preset: 'workspace-write' } },
         { type: 'sandbox/mode', seq: rows.length + 4, time: 0, data: { mode: 'workspace-write' } },
         { type: 'approval/policy', seq: rows.length + 5, time: 0, data: { policy: 'ask' } },
+        { type: 'agent/inbox/spliced', seq: rows.length + 6, time: 0, data: {
+          target: 'next-step', start: 0, inserted: [{
+            content: [{ type: 'text', text: '<system-reminder>\nThis session has a fresh persistent PTC environment for `run_code`. '
+              + 'Recreate variables and object handles before using them. Check files and completed external actions before repeating work.\n</system-reminder>' }],
+            source: { kind: 'ptc-mode' }, role: 'user', id: '{{message:1}}',
+          }],
+        } },
       ].map(row => JSON.stringify(row)).join('\n') + '\n'
       const context = { sessionIds: [id], cwd: scaffold.workspaceCwd }
       expect(normalizeSessionSnapshots([published], context)).toEqual(normalizeSessionSnapshots([expected], context))
