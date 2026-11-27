@@ -16,7 +16,7 @@ import type { ToolRestriction } from '@deepseek-ai/dsh-tools'
 // ---------------------------------------------------------------------------------------------------------------
 // Identities
 
-/** Operator-configured admission source id. */
+/** Id of an admission rule a plugin provides through {@link ImSources}. */
 export type ImSourceId = Branded<'ImSourceId'>
 /** Global chat identity: `${botId}|${chat.id}`. */
 export type ImChatKey = Branded<'ImChatKey'>
@@ -293,7 +293,7 @@ declare module '@deepseek-ai/cordis' {
  * stored nor emitted. `writable` grants sessions the right to publish into the chat.
  */
 export interface ImSourceConfig {
-  /** Stable operator id (branded as {@link ImSourceId} on `ImChat.source`). */
+  /** Stable id the providing plugin chooses (branded as {@link ImSourceId} on `ImChat.source`). */
   id: string
   /** Bot id `lark:cli_xxx` | `qq:102106848` | `*`. */
   bot: string

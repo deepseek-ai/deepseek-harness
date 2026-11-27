@@ -10,7 +10,7 @@ IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链
 
 | 类型 | 含义 |
 |---|---|
-| `ImSourceId` | 运维配置的接纳规则 id，保存在聊天和消息的 `source` 字段中 |
+| `ImSourceId` | 经 `ImSources` 提供的接纳规则 id，保存在聊天和消息的 `source` 字段中 |
 | `ImChatKey` | 全局聊天标识，格式为 `${bot}\|${chat.id}` |
 | `ImMessageKey` | 全局消息标识，格式为 `${bot}\|${message.id}` |
 | `ImChat` | 已接纳的聊天：全局键、所属机器人 id、适配器的 `ChatRef` 以及接纳它的规则 id |
@@ -227,7 +227,8 @@ create(input: ImBotInput): Promise<ImBot>
  * @param request - the bot's fields, the surface that talks to the human, and the cancellation signal.
  * @returns the stored bot.
  * @throws ImConnectorError `unavailable` when the platform is not registered, is withdrawn during the run or
- *   provisions no applications, `configuration` for an empty label or options the platform refuses, and every
+ *   provisions no applications, `configuration` for an empty label, options the platform refuses or an owner to
+ *   admit that the platform did not report, and every
  *   error of {@link ImConnector.create}; the platform's own failure, a declined prompt or the aborted signal's
  *   reason otherwise.
  */

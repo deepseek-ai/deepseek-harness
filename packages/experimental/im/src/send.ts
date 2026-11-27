@@ -8,8 +8,8 @@
  *   publication is host- or plugin-originated (the session command plugin's replies and notices, an event's own
  *   `reply`), so only the chat's admission gates it: a source's `writable` is a property of a session's binding, not a
  *   chat-wide permission.
- * - **Target.** `target()` resolves the chat ref of an admitted chat, re-verifies that the chat's stored `source` rule in
- *   `config.sources` still exists and admits it (else `ImError('access')`), and applies the caller's thread wish; `quote`
+ * - **Target.** `target()` resolves the chat ref of an admitted chat, re-verifies that the rule whose id the chat record
+ *   stores is still provided and admits the chat (else `ImError('access')`), and applies the caller's thread wish; `quote`
  *   becomes the content's `<quote id>` envelope element, so the platform reply rides the normal transform/fallback path,
  *   and the quoted stored message's adapter referrer becomes `Target.referrer` (passive replies, thread placement) — for
  *   a stream on every state, because the target is resolved once. An explicit `options.referrer` (the adapter-opaque
@@ -325,8 +325,8 @@ export class ImSender {
    * @param options - `thread`, `quote` and `referrer`; a `quote` is applied to the content (see {@link send}), an
    *   explicit `referrer` replaces the quote's or thread's.
    * @returns the target handed to `bot.send` / `bot.stream`.
-   * @throws ImError `access` when `chat` was never admitted or its stored `source` rule was removed or narrowed so it
-   *   no longer admits `chat`.
+   * @throws ImError `access` when `chat` was never admitted, or the rule its record names is not provided or does not
+   *   admit `chat`.
    */
   target(chat: ImChatKey, options: Pick<ImSendOptions, 'thread' | 'quote' | 'referrer'> = {}): Target {
     const known = this.deps.store.chat(chat)

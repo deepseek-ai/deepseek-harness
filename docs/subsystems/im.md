@@ -10,7 +10,7 @@ The public [contracts](../../packages/experimental/im/src/api.ts) define platfor
 
 | Type | Meaning |
 |---|---|
-| `ImSourceId` | Operator-configured admission rule id; stored on the chat and message as `source` |
+| `ImSourceId` | Id of an admission rule provided through `ImSources`; stored on the chat and message as `source` |
 | `ImChatKey` | Global chat identity, `${bot}\|${chat.id}` |
 | `ImMessageKey` | Global message identity, `${bot}\|${message.id}` |
 | `ImChat` | An admitted chat: its key, the bot that serves it, the adapter's `ChatRef`, and the rule that admitted it |
@@ -227,7 +227,8 @@ create(input: ImBotInput): Promise<ImBot>
  * @param request - the bot's fields, the surface that talks to the human, and the cancellation signal.
  * @returns the stored bot.
  * @throws ImConnectorError `unavailable` when the platform is not registered, is withdrawn during the run or
- *   provisions no applications, `configuration` for an empty label or options the platform refuses, and every
+ *   provisions no applications, `configuration` for an empty label, options the platform refuses or an owner to
+ *   admit that the platform did not report, and every
  *   error of {@link ImConnector.create}; the platform's own failure, a declined prompt or the aborted signal's
  *   reason otherwise.
  */
