@@ -214,6 +214,12 @@
   font-family: var(--ds-font-family-code);
 }
 
+/* A list sets the width to its widest deleted count, so every row ends its added count on one edge too. */
+.counts > .deleted {
+  min-width: var(--forge-deleted-width, 0);
+  text-align: end;
+}
+
 .totals {
   padding: 0 4px;
 }
