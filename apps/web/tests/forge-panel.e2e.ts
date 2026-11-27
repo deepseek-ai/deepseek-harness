@@ -547,9 +547,39 @@ async function writeReviewFixture(root: string): Promise<void> {
   await writeFile(join(root, 'contents.json'), JSON.stringify(contents))
 }
 
+/** Environment that keeps a fixture's Git commands away from the host configuration and prompts. */
+const ISOLATED_GIT_ENV = { GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' } as const
+
 async function git(cwd: string, ...args: string[]): Promise<string> {
-  const { stdout } = await run('git', args, { cwd, env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' } })
+  const { stdout } = await run('git', args, { cwd, env: { ...process.env, ...ISOLATED_GIT_ENV } })
   return stdout.trim()
+}
+
+/**
+ * Make a commit whose date the branch listings can order, as `git commit` with a fixed committer date.
+ * Branch menus list branches by commit date, so two fixture commits made within one second would tie and
+ * fall back to the ref name, and the same fixture would order them differently from run to run.
+ * @param cwd - checkout to commit in.
+ * @param date - ISO 8601 committer and author date.
+ * @param args - `git commit` arguments.
+ * @returns the commit output.
+ */
+async function commitAt(cwd: string, date: string, ...args: string[]): Promise<string> {
+  const { stdout } = await run('git', args, {
+    cwd,
+    env: { ...process.env, ...ISOLATED_GIT_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+  })
+  return stdout.trim()
+}
+
+/**
+ * An ISO 8601 date a number of seconds after `base`.
+ * @param base - ISO 8601 date.
+ * @param seconds - seconds to add.
+ * @returns the later date.
+ */
+function after(base: string, seconds: number): string {
+  return new Date(Date.parse(base) + seconds * 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
 }
 
 /** A Web scaffold with the bundle, a GitHub checkout of `main` and `release`, and the New Session screen of that workspace. */
@@ -1801,13 +1831,16 @@ it.skipIf(MODE === 'record')('shows the local changes of the Session by scope an
   // origin/main stops at the twelve-line README; the branch adds a commit, which `topic` also has, a staged file, an edit,
   // and an untracked file.
   await writeFile(join(project, 'README.md'), Array.from({ length: 12 }, (_, index) => `line ${index + 1}\n`).join(''))
-  await git(project, 'commit', '--quiet', '-am', 'readme')
+  // The branch menu lists branches by commit date, so these commits date from the released tip instead of the
+  // wall clock; a resolved date keeps the same order in any later year.
+  const released = await git(project, 'log', '-1', '--format=%cI', 'release')
+  await commitAt(project, after(released, 60), 'commit', '--quiet', '-am', 'readme')
   await git(project, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
   await git(project, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
   await mkdir(join(project, 'src'))
   await writeFile(join(project, 'src', 'app.ts'), 'export const app = 1\n')
   await git(project, 'add', 'src/app.ts')
-  await git(project, 'commit', '--quiet', '-m', 'app')
+  await commitAt(project, after(released, 120), 'commit', '--quiet', '-m', 'app')
   await git(project, 'branch', 'topic')
   await writeFile(join(project, 'src', 'extra.ts'), 'export const extra = 1\n')
   await git(project, 'add', 'src/extra.ts')
