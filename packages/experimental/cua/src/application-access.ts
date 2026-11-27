@@ -164,12 +164,13 @@ export class ApplicationAccess {
    * @param identity Native application identity and presentation.
    * @param signal Calling tool lifetime.
    * @param icon Native application icon for the permission card; never saved as an identity.
-   * @param maxScope Older helpers can restrict a selection to the current session.
+   * @param legacyPersistable Older helpers return false to exclude saved grants for this selection.
    * @returns Completion after consent; refusals reject before launch, AX, screenshots, or input.
    */
   async select(agent: Agent, client: NativeClient, handle: CuaAppHandle,
     identity: z.infer<typeof ApplicationAuthorizationResult>, signal: AbortSignal, icon?: string,
-    maxScope: Selection['scope'] = 'persistent'): Promise<void> {
+    legacyPersistable?: boolean): Promise<void> {
+    const allowSavedGrants = legacyPersistable !== false
     const observation = identity
     identity = { ...identity }
     await this.withOperation(agent, client, identity, signal, signal => this.selectInOrder(agent, observation, async () => {
@@ -189,14 +190,14 @@ export class ApplicationAccess {
       }
       const observed = await this.options.store.withState(signal, ({ state }) => {
         const matches = matchingApplications(state.applications, observation)
-        const resolved = matches.find(([, app]) => maxScope === 'persistent' && app.always)
+        const resolved = matches.find(([, app]) => allowSavedGrants && app.always)
           ?? matches.find(([, app]) => app.sessions[agent.id]?.decision === 'deny')
           ?? matches.find(([, app]) => app.sessions[agent.id]?.decision === 'allow')
           ?? matches[0]
         if (resolved) identity.id = resolved[0]
         return resolved?.[1] ?? this.empty()
       })
-      const saved = maxScope === 'persistent' && observed.always !== undefined
+      const saved = allowSavedGrants && observed.always !== undefined
       const decision = observed.sessions[agent.id]
       let scope: Selection['scope'] = saved ? 'persistent' : 'session'
       if (!saved && decision?.decision === 'deny') throw this.denied(identity)
@@ -205,7 +206,7 @@ export class ApplicationAccess {
         const questions = this.ctx.get('userQuestions')
         if (!questions) throw new NativeError('APP_APPROVAL_UNAVAILABLE', 'No human answerer is available for application access')
         const options = [{ label: 'Allow for this session' }, { label: 'Deny' }]
-        const offerAlways = maxScope === 'persistent' && this.options.store.persistent
+        const offerAlways = allowSavedGrants && this.options.store.persistent
         if (offerAlways) options.push({ label: 'Always allow' })
         const display = offerAlways ? applicationAccessDisplay : sessionApplicationAccessDisplay
         let result: AskUserQuestionAnswer

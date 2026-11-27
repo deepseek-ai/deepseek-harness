@@ -363,12 +363,11 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       if (method === 'getApp') {
         const prepared = AppResult.parse(result)
         // Protocol 1 helpers can return an explicit session-only restriction.
-        const { authorization: { persistable, ...identity }, applicationIcon } = z.object({
+        const { authorization: { persistable: legacyPersistable, ...identity }, applicationIcon } = z.object({
           authorization: ApplicationAuthorizationResult.extend({ persistable: z.boolean().optional() }),
           applicationIcon: ApplicationIcon.optional(),
         }).parse(result)
-        await access.select(agent, client, prepared.appHandle, identity, signal, applicationIcon,
-          persistable === false ? 'session' : 'persistent')
+        await access.select(agent, client, prepared.appHandle, identity, signal, applicationIcon, legacyPersistable)
         signal.throwIfAborted()
         const selected = prepared.running
           ? prepared
