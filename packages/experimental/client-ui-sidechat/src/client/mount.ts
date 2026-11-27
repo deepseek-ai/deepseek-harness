@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { IconCompareSplitOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
@@ -17,12 +18,12 @@ import { createSidechatSectionStore, SidechatSection, type SidechatSectionInject
 import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast, type SidechatNoticeInjected } from './views.tsx'
 
 /** Services used by the side conversation plugin; the UI also waits for the `sidechat` and `session` Remotes. */
-export const inject = ['remote', 'slots', 'locale', 'sessions', 'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi']
+export const inject = ['remote', 'slots', 'locale', 'sessions', 'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation']
 
 /**
  * Mount the `sidechat` Remote, then register the `/side` command, the child resource, its Sidebar tab and the
- * Session panel section until release.
- * @param ctx - Client root with Remote, Session, resource and right-Sidebar services.
+ * Session panel section until release. A side conversation opens with its inherited history folded.
+ * @param ctx - Client root with Remote, Session, Conversation, resource and right-Sidebar services.
  * @param contribution - generated `sidechat` Remote definitions.
  * @returns the disposer that withdraws the UI, then the Remote.
  */
@@ -50,7 +51,7 @@ function registerUi(ctx: Context): void {
     name: 'shell.overlay', id: 'sidechat.notice', locale: NS,
     inject: (): SidechatNoticeInjected => ({ hooks: { notice: control.notice }, dismiss: () => { control.dismiss() } }),
   }, SidechatToast)), 'sidechat: failure notice')
-  ctx.effect(() => ctx.resources.register(sidechatResourceProvider(ctx.sessions)), 'sidechat: child resources')
+  ctx.effect(() => ctx.resources.register(sidechatResourceProvider(ctx.sessions, ctx.uiConversation)), 'sidechat: child resources')
   ctx.effect(() => ctx.sidebarRightTabs.register({
     id, kind: 'sidechat',
     patterns: [`${SIDECHAT_ADDRESS}**`],
