@@ -193,6 +193,7 @@ describe('CI workflow', () => {
       'python-runtime',
       'python-sdk',
       'windows-build',
+      'windows-coverage',
       'windows-native-tests',
       'windows-publisher',
     ])
