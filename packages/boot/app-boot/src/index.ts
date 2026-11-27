@@ -865,16 +865,16 @@ export const FAIL_LOUD_RELEASE_TIMEOUT_MS = 2_000
  * itself, the items of a top-level array reason, each `cause`, and each
  * `AggregateError.errors` item. A stack whose frames already appear verbatim in
  * `summary` is skipped; a failure without stack frames, or whose properties
- * throw when read, gets its own line. Output stops after 50 entries or 16 KiB,
- * which keeps the summary inside the stderr tails that Desktop and the Python
- * SDK retain, and then ends with a line saying further output was omitted.
+ * throw when read, gets its own line. Output stops after 50 entries or 16 KiB
+ * of UTF-8 and then ends with a line saying further output was omitted.
  * @param binName - the diagnostic prefix on each line.
  * @param reason - the rejection reason or thrown value.
- * @param summary - the `inspect` rendering already written for `reason`.
+ * @param summary - the `inspect` rendering of `reason` written with these lines.
  * @returns newline-terminated lines, or `''` when nothing is missing from `summary`.
  */
 function failureStacks(binName: string, reason: unknown, summary: string): string {
   let output = ''
+  let bytes = 0
   let entries = 0
   let truncated = false
   const omitted = `${binName}: further failure output omitted\n`
@@ -885,39 +885,48 @@ function failureStacks(binName: string, reason: unknown, summary: string): strin
       return
     }
     entries += 1
-    const room = 16_384 - output.length
-    truncated = line.length > room
-    output += truncated ? `${line.slice(0, room)}\n${omitted}` : line
+    const room = 16_384 - bytes
+    const size = Buffer.byteLength(line)
+    truncated = size > room
+    // Cutting inside a multibyte character decodes it to U+FFFD; drop it.
+    output += truncated ? `${Buffer.from(line).subarray(0, room).toString().replace(/\uFFFD$/, '')}\n${omitted}` : line
+    bytes += size
   }
   const seen = new Set<unknown>()
-  const visit = (value: unknown, path: string): void => {
-    const isObject = typeof value === 'object' && value !== null
-    if (truncated || (isObject && seen.has(value))) return
-    if (isObject) seen.add(value)
-    if (Array.isArray(value) && path === 'reason') {
-      value.forEach((item, index) => { visit(item, `reason[${index}]`) })
-      return
-    }
-    const nested: Array<[unknown, string]> = []
+  // Each value is read through `read`, so a throwing getter or Proxy trap on
+  // one failure is reported at its path while the other failures are still listed.
+  const visit = (read: () => unknown, path: string): void => {
+    if (truncated) return
+    const nested: Array<[() => unknown, string]> = []
     try {
-      const stack: unknown = isObject ? Reflect.get(value, 'stack') : undefined
-      const text = typeof stack === 'string' ? stack : ''
-      const firstFrame = text.search(/\n\s*at /)
-      if (firstFrame === -1) {
-        add(`${binName}: ${path} has no stack frames: ${inspect(value, { depth: 0 })}\n`)
-      } else if (!summary.includes(text.slice(firstFrame))) {
-        add(`${binName}: stack of ${path}: ${text}\n`)
-      }
-      if (value instanceof Error && value.cause !== undefined) nested.push([value.cause, `${path}.cause`])
-      if (value instanceof AggregateError) {
-        value.errors.forEach((item: unknown, index: number) => { nested.push([item, `${path}.errors[${index}]`]) })
+      const value = read()
+      const isObject = typeof value === 'object' && value !== null
+      if (isObject && seen.has(value)) return
+      if (isObject) seen.add(value)
+      if (Array.isArray(value) && path === 'reason') {
+        const items: unknown[] = value
+        for (let index = 0; index < items.length; index += 1) nested.push([() => items[index], `reason[${index}]`])
+      } else {
+        const stack: unknown = isObject ? Reflect.get(value, 'stack') : undefined
+        const text = typeof stack === 'string' ? stack : ''
+        const firstFrame = text.search(/\n\s*at /)
+        if (firstFrame === -1) {
+          add(`${binName}: ${path} has no stack frames: ${inspect(value, { depth: 0 })}\n`)
+        } else if (!summary.includes(text.slice(firstFrame))) {
+          add(`${binName}: stack of ${path}: ${text}\n`)
+        }
+        if (value instanceof Error && 'cause' in value) nested.push([() => value.cause, `${path}.cause`])
+        if (value instanceof AggregateError) {
+          const errors: unknown[] = value.errors
+          for (let index = 0; index < errors.length; index += 1) nested.push([() => errors[index], `${path}.errors[${index}]`])
+        }
       }
     } catch (readFailed) {
       add(`${binName}: ${path} could not be read: ${inspect(readFailed, { depth: 0 })}\n`)
     }
-    for (const [item, itemPath] of nested) visit(item, itemPath)
+    for (const [readItem, itemPath] of nested) visit(readItem, itemPath)
   }
-  visit(reason, 'reason')
+  visit(() => reason, 'reason')
   return output
 }
 
@@ -937,9 +946,11 @@ function failureStacks(binName: string, reason: unknown, summary: string): strin
  * `code`, `syscall`, and `path` and any `cause` chain are enumerable properties
  * that the stack line omits, and they are what a crash report needs. Because
  * `inspect` indents, folds, or truncates the frames of nested failures, the
- * diagnostic then lists each reachable stack it does not show verbatim and
- * marks each failure without frames. Once a handler is installed Node prints
- * nothing of its own, so these lines are the only record of the failure.
+ * diagnostic is preceded by each reachable stack it does not show verbatim and
+ * a line for each failure without frames; the summary stays last because
+ * Desktop and the Python SDK keep only the tail of stderr. Once a handler is
+ * installed Node prints nothing of its own, so these lines are the only record
+ * of the failure.
  *
  * The Loader mounts entries concurrently, so a surface that owns the terminal
  * can already hold it when a sibling entry rejects. Exiting straight from the
@@ -978,7 +989,8 @@ export function installFailLoud(
     let diagnostic: string
     try {
       const summary = inspect(err, { depth: 4, maxArrayLength: 50 })
-      diagnostic = `${binName}: ${label}: ${summary}\n${failureStacks(binName, err, summary)}`
+      // The labelled summary goes last: Desktop and the Python SDK keep only the tail of stderr.
+      diagnostic = `${failureStacks(binName, err, summary)}${binName}: ${label}: ${summary}\n`
     } catch (_renderFailed) {
       // A reason whose custom inspector throws must not prevent the exit below.
       diagnostic = `${binName}: ${label}: ${typeof err} reason could not be rendered\n`
