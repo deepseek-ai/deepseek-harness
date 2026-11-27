@@ -32,6 +32,10 @@ kind: "package-reference"
 
 `ConversationBinding.openTurn` 是对象标识稳定的只读来源：最新轮次的开始事件已加载且尚未结束时提供其编号，否则为 `undefined`。在 `conversation` retain 子要素被保留期间，观察到的轮次变化同步发布，即使没有活动视图也是如此。固定停止输入同时读取这个来源、会话运行状态和待处理交互状态。卸载会话绑定会解除其事件源订阅。
 
+<a id="inherited-history-fold"></a>
+
+`ConversationBinding.setInheritedHistoryFolded(folded)` 把 Session 最新的继承 `session/end-seed` 标记之前已加载的行排除在装配窗口之外，所有目标只看到标记及其后的行；标记本身保留，因此 Chat 的分隔线是第一行。`ConversationSnapshot.inheritedHistoryFolded` 报告是否有已加载的行被隐藏；标记尚未加载时设置折叠不隐藏任何行，Chat 仍提供自己更早的页。改变折叠会重新装配已加载的窗口，并在当时已加载的标记处切分；之后加载的页不再切分。侧栏对话在 tab 保留子对话期间折叠。
+
 本包声明 `conversation` retain 子要素。只有当某个 Session 引用保留该子要素时，绑定才跟随其事件源；主视图和侧栏视图等渲染方会请求它。最后一个这样的引用被释放时，绑定丢弃折叠结果并发布一次空结果；Session 仍接收事件，Session Controller 只让其窗口的最后一页可见。恢复保留后，绑定对该窗口折叠一次并发布，往上翻页时逐页折叠新进入的页。
 
 适配器把每个 `SessionEventLikeEntry` 直接交给 assembler。外层 `type` 区分持久事件与 Client-only transient event，内部 `event` 则统一公开 `type`、`seq`、`time` 与 `data`；Definition 接收这个内部 `SessionEventLike`。replacement window 可以包含两种 entry，历史 prepend 携带持久 entry，实时 append 则可以携带任一种。持久与瞬态事件使用同一组 match/start/update 接口。当前最早的 start 初始化 State；后续所有 Match，包括同一身份的其他 start，都用于更新。不消费 Assistant delta 的 Definition 对 `assistant/live-chunk` 返回 `null`。replace window 或 revision 断档从完整已加载窗口重建；连续 revision 的 append、prepend 与 Assistant settlement 使用增量组装。settlement 只删除具名 attempt 的 transient match，应用可选持久 entry，并从剩余最早的 start 重算受影响的 Context，刷新前序索引及 dependent，不替换无关 target node。没有剩余 start 的 Context 不保留 State，但其 key 和已发布节点仍保留，供后续证据复用，直到完整窗口重建；所属 Definition 可以隐藏这些节点。assembler 拥有 Context 匹配、Turn/Step location、target node 物化、target activity 和稳定 target source。`ConversationSnapshot` 只包含与 target 无关的 View 与 active-target 事实；Session lifecycle 状态仍属于 `SessionSnapshot`。

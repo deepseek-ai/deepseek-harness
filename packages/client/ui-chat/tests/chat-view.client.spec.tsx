@@ -624,6 +624,9 @@ function makeHarness(
       grouped = value
       conversation.set({ ...conversation.getSnapshot() })
     },
+    setInheritedHistoryFolded: (folded: boolean) => {
+      conversation.set({ ...conversation.getSnapshot(), inheritedHistoryFolded: folded })
+    },
     setTranscriptView: (mode: TranscriptViewMode) => { transcriptView.set(mode) },
     setCollapseTiming: (timing: CollapseTiming) => { collapseTiming.set(timing) },
     setFoldedReplies: (replies: FoldedReplies) => { foldedReplies.set(replies) },
@@ -3833,6 +3836,32 @@ describe('ChatView', () => {
     expect(inherited.compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(separator.compareDocumentPosition(own) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(separator.querySelector('[data-icon="dsw-icon-branch-outline-regular"]')).not.toBeNull()
+  })
+
+  it('requests no older pages and keeps the whole-log outline out of the rail while inherited history is folded', async () => {
+    const base = chatSnapshotFixture({
+      nodes: [userInTurn(6, 'own question', 3), assistant(7, 'own answer', 3),
+        userInTurn(9, 'own follow-up', 4), assistant(10, 'own second answer', 4)],
+      turnEnds: new Map([[3, 7], [4, 10]]),
+    })
+    const divider: ChatNode<'inherited-history'> = {
+      key: 'fixture:inherited-history', id: 'inherited-history', target: 'chat', kind: 'inherited-history',
+      anchorSeq: 5, visibility: 'visible', location: { kind: 'session' }, data: {},
+    }
+    const chat = new ChatSnapshotBuilder().replace({ nodes: [divider, ...base.nodes.values()], timeline: base.timeline })
+    const h = makeHarness({}, { hasMore: true }, chat)
+    h.setOutline([{ turn: 1, seq: 1, prompt: 'inherited question', response: 'inherited answer' }])
+    h.setInheritedHistoryFolded(true)
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.queryByRole('button', { name: '加载更早' })).toBeNull()
+    const rail = within(await view.findByRole('navigation', { name: '轮次导航' }))
+    rail.getByRole('button', { name: '跳转到第 3 轮' })
+    expect(rail.queryByRole('button', { name: '加载并跳转到第 1 轮' })).toBeNull()
+
+    act(() => { h.setInheritedHistoryFolded(false) })
+    view.getByRole('button', { name: '加载更早' })
+    await waitFor(() => { rail.getByRole('button', { name: '加载并跳转到第 1 轮' }) })
+    expect(h.loadOlder).not.toHaveBeenCalled()
   })
 
   it('disables fork when the indexed Turn has a later steering Node', () => {

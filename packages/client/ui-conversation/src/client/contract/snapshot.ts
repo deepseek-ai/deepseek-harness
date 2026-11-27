@@ -6,6 +6,8 @@ import type { ConversationViewSnapshotStore } from './conversation.ts'
 export interface ConversationSnapshot {
   readonly views: ConversationViewSnapshotStore
   readonly activeTargets: ReadonlySet<string>
+  /** Whether loaded rows before the Session's latest inherited `session/end-seed` marker are withheld; absent means none. */
+  readonly inheritedHistoryFolded?: boolean
 }
 
 /** Empty Conversation value used before a Session binding is available. */
