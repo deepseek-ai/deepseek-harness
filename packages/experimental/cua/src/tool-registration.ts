@@ -28,11 +28,13 @@ export interface CuaPrograms {
    * connection, and the desktop applications themselves are unaffected. Held input is released. The runtime rejects that Agent's
    * programs until the release settles, so the caller holds them back; after a failed release it rejects them
    * until a later release succeeds. Resolves when no environment exists.
+   * By default, a successful release queues recovery instructions for the Agent's next model request.
    * @param agent - Agent whose `cua_run_code` state owner is released.
+   * @param options - Set `notifyAgent` to false when the caller delivers recovery instructions in its own response.
    * @returns Completion after the process has exited, its output has drained, and held-input cleanup has settled.
    * @throws When environment or input cleanup fails, reporting both causes if both fail.
    */
-  release(agent: Agent): Promise<void>
+  release(agent: Agent, options?: { notifyAgent?: boolean }): Promise<void>
   /**
    * Release the Agent's tracked input while retaining its program variables and application grants.
    * Providers without held-input state support retain their existing cancellation behavior.
@@ -169,7 +171,7 @@ var cua = connectCua(() => tools.cua);
                 consumer.effect(() => registry.register(tool), 'cua.program-binding')
                 // Hosts without a model (MCP frontends) end an Agent's environment with the runtime's owner release.
                 consumer.provide('cuaPrograms', {
-                  release: async (agent: Agent) => {
+                  release: async (agent, options) => {
                     try { await consumer.ptcRuntime.release(agent) }
                     catch (error) {
                       try { await releaseInputs(agent) }
@@ -179,7 +181,7 @@ var cua = connectCua(() => tools.cua);
                       throw error
                     }
                     await releaseInputs(agent)
-                    registry.notifyStateReset(agent)
+                    if (options?.notifyAgent !== false) registry.notifyStateReset(agent)
                   },
                   releaseInputs,
                   screenshotRequestTarget: image => config.screenshotTarget === undefined

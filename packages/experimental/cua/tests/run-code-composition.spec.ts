@@ -265,6 +265,9 @@ it('releases one Agent program environment through ctx.cuaPrograms while keeping
   const results = agent.session.deriveMessages().filter(message => message.role === 'tool')
   expect(results.map(result => result.isError)).toEqual([false, false])
   const text = (index: number) => JSON.parse(results[index]!.content.filter(block => block.type === 'text').map(block => block.text).join('\n')) as Record<string, unknown>
+  const reminders = model.requests.at(-1)!.messages.filter(message => message.role === 'user' && message.source?.kind === 'ptc-mode')
+  expect(reminders).toHaveLength(1)
+  expect(reminders[0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
   const firstPid = z.number().int().positive().parse(text(0))
   const second = text(1)
   expect(second).toMatchObject({ fresh: true, visits: null })

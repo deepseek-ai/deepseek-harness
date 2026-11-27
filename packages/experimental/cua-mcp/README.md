@@ -153,7 +153,7 @@ The [patch](cordis.patch.yml) composes the whole profile over the empty root: se
 
 #### What the model sees
 
-The connected harness's model sees `cua_get_api_reference`, the Agent's `cua_run_code` definition, `cua_reset`, and the server instructions from `tools/list` and `initialize`. The `cua` API reference the provider registered enters its context as the result of a `cua_get_api_reference` call, which the instructions request at the start of every conversation; `cua_run_code` results carry only program output and inspected screenshots. No DSH model request exists in this profile.
+The connected harness's model sees `cua_get_api_reference`, the Agent's `cua_run_code` definition, `cua_reset`, and the server instructions from `tools/list` and `initialize`. The `cua` API reference the provider registered enters its context as the result of a `cua_get_api_reference` call, which the instructions request at the start of every conversation; `cua_run_code` results carry only program output and inspected screenshots. A successful `cua_reset` returns recovery instructions to the connected harness in its tool result. This profile has no DSH model request.
 
 #### Token effect
 

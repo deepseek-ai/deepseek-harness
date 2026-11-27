@@ -255,7 +255,7 @@ export async function createCuaMcpServer(ctx: Context, options: CuaMcpServerOpti
       agent.cancel({ kind: 'user' }, { keepInbox: true })
       let outcome: CallToolResult
       try {
-        await programs.release(agent)
+        await programs.release(agent, { notifyAgent: false })
         outcome = text('Program environment cleared: variables, imports, and application and window objects from earlier calls '
           + 'are gone. Application access granted earlier still applies; select applications again with cua.getApp.')
       } catch (error) {
