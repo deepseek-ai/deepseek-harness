@@ -29,10 +29,10 @@ export class SidechatControl {
    * Fork at the latest completed Turn, as the ordinary fork does with an omitted cut, and open the child in
    * the right Sidebar of the Session on screen. A subagent source reports that it cannot start a side
    * conversation: its child would inherit the delegated approval policy and preset without the delegation
-   * itself. A side conversation reports the same: side conversations do not nest, so each one's source is the
-   * main conversation that lists it. The Host refuses both as well, and a source without a completed Turn,
-   * which the notice reports as having no completed turn. The child records `origin: 'side'`, which keeps it
-   * out of the left Sidebar. Every other call forks.
+   * itself. A side conversation reports the same: side conversations do not nest, so a side conversation's
+   * source is the main conversation that lists it. The Host refuses both sources as well. It also refuses a
+   * source without a completed Turn, which the notice reports as having no completed turn. The child records
+   * `origin: 'side'`, which keeps it out of the left Sidebar. Every other call forks.
    * @param sessionId - source conversation.
    */
   fork(sessionId: SessionId): void {

@@ -10,7 +10,7 @@ Status: implemented
 
 ## 决策
 
-侧栏对话不嵌套。Host 拒绝来源是侧栏对话的 `origin: 'side'` fork，和拒绝来源是子智能体的 fork 一样；`/side` 命令在发起请求之前就报告这一拒绝。因此每个侧栏对话的 `parentSession` 就是列出它的主会话，侧边家族是一个扁平分组：一个主会话加上 `parentId` 指向它、`origin: 'side'` 的那些行。客户端把这些分组保存为 `SessionListState.sideFamilies`，随行的到达与离开更新，成员不变时保持同一引用；列出一个家族不再需要 wire 字段、Host 索引或语料扫描。需要家族的 Host 消费者从 `session/created` 维护同样的反向映射。
+侧栏对话不嵌套。Host 拒绝来源是侧栏对话的 `origin: 'side'` fork，和拒绝来源是子智能体的 fork 一样；`/side` 命令在发起请求之前就报告这一拒绝。因此一个侧栏对话的 `parentSession` 就是列出它的主会话，侧边家族是一个扁平分组：一个主会话加上 `parentSession` 指向它、`origin: 'side'` 的那些 Session。列出家族的消费者按来源对这些 Session 随到随分组；不再需要 wire 字段、Host 索引或语料扫描。
 
 ## 考虑过的替代方案
 
@@ -21,8 +21,8 @@ Status: implemented
 ## 后果
 
 - 在此规则之前在侧栏对话里再创建的侧栏对话不会被任何面板列出：它的来源是侧栏对话，而侧栏对话没有面板入口。
-- 列出或停止已归档对话的侧栏对话的消费者只读取一个家族，永远不需要走链。
+- 列出、停止或归档一个对话的侧栏对话的消费者只读取一个家族，永远不需要走链。
 
 ## 测试
 
-Session Controller 的 fork、客户端 manager、客户端 service 与 `SideFamilyTable` 的 spec 覆盖拒绝、占位项加入来源家族、行到达与离开时的成员变化以及保持的引用；侧栏对话插件的 control spec 覆盖客户端侧的拒绝。
+Session Controller 的 fork spec 覆盖与子智能体来源并列的 Host 拒绝；侧栏对话插件的 control spec 覆盖客户端侧的拒绝，`sidechat` Web 场景覆盖「出现通知而不是第二个 tab」。

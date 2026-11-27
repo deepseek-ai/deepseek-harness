@@ -10,7 +10,7 @@ A conversation's Session panel lists its side conversations, and archiving a con
 
 ## Decision
 
-Side conversations do not nest. The Host refuses a fork with `origin: 'side'` whose source is a side conversation, as it refuses one from a subagent, and the `/side` command reports the refusal before asking. Every side conversation's `parentSession` is therefore the main conversation that lists it, so a side family is one flat group: a main conversation and the rows with `origin: 'side'` whose `parentId` names it. The Client keeps those groups as `SessionListState.sideFamilies`, updated as rows arrive and leave with the identity preserved between membership changes; no wire field, Host index, or corpus scan is needed to list a family. A Host consumer that needs a family keeps the same reverse map from `session/created`.
+Side conversations do not nest. The Host refuses a fork with `origin: 'side'` whose source is a side conversation, as it refuses one from a subagent, and the `/side` command reports the refusal before asking. A side conversation's `parentSession` is therefore the main conversation that lists it, so a side family is one flat group: a main conversation and the Sessions with `origin: 'side'` whose `parentSession` names it. A consumer that lists a family groups those Sessions by source as they appear; no wire field, Host index, or corpus scan is needed.
 
 ## Alternatives considered
 
@@ -21,8 +21,8 @@ Side conversations do not nest. The Host refuses a fork with `origin: 'side'` wh
 ## Consequences
 
 - A side conversation created inside another one before this rule is listed by no panel: its source is a side conversation, which has no panel entry.
-- A consumer that lists or stops the side conversations of an archived conversation reads one family and never a chain.
+- A consumer that lists, stops, or archives the side conversations of a conversation reads one family and never a chain.
 
 ## Testing
 
-The Session Controller fork, Client manager, Client service, and `SideFamilyTable` specs cover the refusal, the placeholder joining its source family, membership as rows arrive and leave, and the preserved identity; the side conversation plugin's control spec covers the Client refusal.
+The Session Controller fork spec covers the Host refusal beside the subagent one; the side conversation plugin's control spec covers the Client refusal, and the `sidechat` Web scenario covers the notice in place of a second tab.
