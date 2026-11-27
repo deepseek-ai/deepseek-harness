@@ -205,7 +205,7 @@ ctx.tools.register(defineTool({
 - **`tools/pre-execute` 有意不允许改写 `exec.arguments`**：否则日志记录与呈现的参数会与实际运行内容失去同步；改写设计记录在[拟议的 Agent Note](../../../.agents/notes/proposed/feature/2026-06-30-pre-tool-input-rewrite.zh.md)中。
 - **调用方定义的 subagent 与工作流结构化输出仍要求对象根**：这是消费方层面的守卫；共享 schema 词汇与工具输出支持任意 JSON 根。
 - **定义中的 `timeoutMs` 仅作声明之用**：注册表绝不会强制执行截止时间；要强制执行，必须使用 `@deepseek-ai/dsh-tool-call-timeout-policy` 包装层。
-- **部分工具提示词文本在该工具被限制时仍会保留**：只有`ctx.tools.registered(name, scope)` 返回该作用域可见的工具注册项，包括 PTC 根注册表下的程序绑定。定义中的 `guidance` 跟随工具的可用性。用 `systemPrompt.section()` 与工具分开注册的段（例如 bash 的段）在其插件加载期间一直保留。按 Agent 提供工具的提供方（Web、Plan、Office、Team）与 CUA 的段、委派深度上下文、subagent 身份上下文中的 `send_message` 与 `list_agents` 两行，以及 skill（技能）目录消息也是如此。
+- **部分工具提示词文本在该工具被限制时仍会保留**：只有定义中的 `guidance` 跟随工具的可用性。用 `systemPrompt.section()` 与工具分开注册的段（例如 bash 的段）在其插件加载期间一直保留。按 Agent 提供工具的提供方（Web、Plan、Office、Team）与 CUA 的段、委派深度上下文、subagent 身份上下文中的 `send_message` 与 `list_agents` 两行，以及 skill（技能）目录消息也是如此。
 
 `defineTool()`、注册表模式投影和系统提示组装会保留 `deferLoading: true`。该标记请求延迟加载工具定义，并不意味着存在 `tool-addition` 记录；提供方执行语义的限制见 [LLM 包](../../../packages/llm/llm/README.zh.md#known-limitations-and-deferred-work)。
 
