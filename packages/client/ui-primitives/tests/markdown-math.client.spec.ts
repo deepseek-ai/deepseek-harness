@@ -352,6 +352,20 @@ describe('a formula that KaTeX cannot parse', () => {
     expect(formulas('a $\\frac{$ x $ b')).toEqual([['inlineMath', 'x']])
   })
 
+  it('leaves the lines of a block quote to the grammar, which re-parses them as Markdown', () => {
+    expect(parseGfmWithMath('> $$\n> \\frac{\n> - a\n> > b\n> $$').children).toMatchObject([
+      { type: 'blockquote', children: [{ type: 'paragraph' }, { type: 'list' }, { type: 'blockquote' }] },
+    ])
+  })
+
+  it('keeps the paragraph of a block quote whose closing delimiter lies outside it', () => {
+    // The formula parses, so the attempt fails only at the end of the container, after it read these lines.
+    expect(parseGfmWithMath('> $$\n> - a\n> > b\n\n$$\ny\n$$').children).toMatchObject([
+      { type: 'blockquote', children: [{ type: 'paragraph', children: [{ value: '$$\n- a\n> b' }] }] },
+      { type: 'math', value: 'y' },
+    ])
+  })
+
   it('parses commands that KaTeX accepts only in display math there, and not in inline math', () => {
     expect(formulas('$$\nx \\tag{1}\n$$')).toEqual([['math', 'x \\tag{1}']])
     expect(formulas('a $$x \\tag{1}$$ b')).toEqual([])

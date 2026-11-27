@@ -18,6 +18,16 @@
 import { createElement } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import katex from 'katex'
+import type { KatexOptions } from 'katex'
+
+/** KaTeX's parse-only entry, which its typings omit. */
+interface ParsingKatex {
+  /** Parse TeX source to a syntax tree, throwing KaTeX's `ParseError` for source that does not parse. */
+  __parse(tex: string, options: KatexOptions): object
+}
+
+/** The KaTeX module including that entry. */
+const parsingKatex = katex as typeof katex & ParsingKatex
 
 /**
  * Convert one inline `style` attribute string into React's style object.
@@ -63,8 +73,8 @@ function domToReact(node: ChildNode, key: number): ReactNode {
  */
 export function texParses(value: string, displayMode: boolean): boolean {
   try {
-    // KaTeX exports no typed parse-only entry.
-    katex.renderToString(value, { displayMode, strict: 'ignore', throwOnError: true })
+    // KaTeX's parse-only entry, which skips building the typeset tree.
+    parsingKatex.__parse(value, { displayMode, strict: 'ignore' })
     return true
   } catch {
     return false
