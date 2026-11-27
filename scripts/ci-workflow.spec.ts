@@ -2105,16 +2105,18 @@ describe('Plugin compatibility workflows', () => {
     const steps = job.steps.filter(isRecord)
 
     expect(publisher.name).toBe('plugin-compat-publish')
-    expect(Object.keys(publisher.on)).toEqual(['workflow_run'])
+    expect(Object.keys(publisher.on)).toEqual(['workflow_run', 'schedule'])
     expect(workflowEvent(publisher, 'workflow_run')).toEqual({ workflows: ['plugin-compat'], types: ['completed'] })
-    expect(publisher.permissions).toEqual({ contents: 'read', 'pull-requests': 'write', actions: 'read' })
+    // Each job declares its own permissions; contents: write creates the preview commits and refs.
+    expect(publisher.permissions).toEqual({})
+    expect(job.permissions).toEqual({ contents: 'write', 'pull-requests': 'write', actions: 'read' })
     expect(publisher.concurrency).toEqual({
       group: 'plugin-compat-publish-${{ github.event.workflow_run.display_title }}',
       'cancel-in-progress': false,
     })
     // Runs that analyzed nothing (skipped, superseded, awaiting approval) leave the comment alone.
     expect(job).toMatchObject({
-      'if': "github.event.workflow_run.event == 'pull_request' && !contains(fromJSON('[\"skipped\", \"cancelled\", \"action_required\"]'), github.event.workflow_run.conclusion)",
+      'if': "github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && !contains(fromJSON('[\"skipped\", \"cancelled\", \"action_required\"]'), github.event.workflow_run.conclusion)",
       'runs-on': 'ubuntu-24.04',
       'timeout-minutes': 15,
     })
@@ -2151,6 +2153,16 @@ describe('Plugin compatibility workflows', () => {
     expect(JSON.stringify(publisher)).not.toContain('secrets.')
     // The only repository variable is the workflow-level compiler switch every workflow carries; no job reads one.
     expect(JSON.stringify(publisher.jobs)).not.toContain('vars.')
+
+    // The daily run only deletes expired preview refs, with the contents token alone.
+    const prune = workflowJob(publisher, 'prune-previews')
+    if (!Array.isArray(prune.steps)) throw new TypeError('plugin-compat-publish prune job must define steps')
+    expect(prune).toMatchObject({ if: "github.event_name == 'schedule'", permissions: { contents: 'write' } })
+    const pruneSteps = prune.steps.filter(isRecord)
+    for (const step of pruneSteps) {
+      if (typeof step.uses === 'string' && step.uses !== CHECK_ACTION) expect(step.uses).toMatch(/^[^@]+@[0-9a-f]{40}$/u)
+    }
+    expect(pruneSteps.at(-1)).toEqual({ name: 'Delete expired preview refs', uses: CHECK_ACTION, with: { command: 'prune-previews' } })
   })
 })
 
