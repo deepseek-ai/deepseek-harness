@@ -597,6 +597,124 @@ describe('installFailLoud', () => {
     expect(proc.exits).toEqual([1])
   })
 
+  // `inspect` indents the frames of array items and nested failures, so a
+  // stack cannot be copied from the summary verbatim.
+  it('lists the stack of each array item, cause, and aggregated error', () => {
+    const proc = fakeProc()
+    installFailLoud(NAME, proc)
+    const abort = new DOMException('This operation was aborted', 'AbortError')
+    const root = new Error('root cause')
+    const inner = new Error('inner', { cause: root })
+    const aggregate = new AggregateError([inner, 'plain member'], 'several failed')
+    proc.rejection([abort, aggregate])
+    const output = proc.written.join('')
+    expect(output).toContain(`${NAME}: stack of reason[0]: ${abort.stack}\n`)
+    expect(output).toContain(`${NAME}: stack of reason[1]: ${aggregate.stack}\n`)
+    expect(output).toContain(`${NAME}: stack of reason[1].errors[0]: ${inner.stack}\n`)
+    expect(output).toContain(`${NAME}: stack of reason[1].errors[0].cause: ${root.stack}\n`)
+    expect(output).toContain(`${NAME}: reason[1].errors[1] has no stack frames: 'plain member'\n`)
+    expect(proc.exits).toEqual([1])
+  })
+
+  // A failure created while no frames were captured renders as a one-line
+  // summary; the diagnostic must say the frames are missing, not truncated.
+  it('marks a reason without stack frames', () => {
+    const limit = Error.stackTraceLimit
+    let frameless: DOMException
+    try {
+      Error.stackTraceLimit = 0
+      frameless = new DOMException('This operation was aborted', 'AbortError')
+    } finally {
+      Error.stackTraceLimit = limit
+    }
+    const proc = fakeProc()
+    installFailLoud(NAME, proc)
+    proc.rejection(frameless)
+    expect(proc.written.join('')).toContain(`${NAME}: reason has no stack frames: [DOMException [AbortError]: This operation was aborted]\n`)
+
+    const plain = fakeProc()
+    installFailLoud(NAME, plain)
+    plain.rejection({ code: 'E_PLAIN' })
+    expect(plain.written.join('')).toContain(`${NAME}: reason has no stack frames: { code: 'E_PLAIN' }\n`)
+    expect([...proc.exits, ...plain.exits]).toEqual([1, 1])
+  })
+
+  it('does not repeat a stack the summary already shows', () => {
+    const proc = fakeProc()
+    installFailLoud(NAME, proc)
+    const error = new Error('plain')
+    proc.exception(error)
+    expect(proc.written).toEqual([`${NAME}: fatal uncaught exception: ${inspect(error, { depth: 4, maxArrayLength: 50 })}\n`])
+  })
+
+  // `inspect` folds frames a cause shares into "... lines matching cause stack
+  // trace ...", so the full stack is listed separately, once per failure.
+  it('lists a stack whose frames the summary folds and stops at a cause cycle', () => {
+    const cyclic = new Error('cyclic')
+    cyclic.cause = cyclic
+    const proc = fakeProc()
+    installFailLoud(NAME, proc)
+    proc.exception(cyclic)
+    expect(proc.written[0]).toContain('lines matching cause stack trace')
+    expect(proc.written[0]).toContain(`${NAME}: stack of reason: ${cyclic.stack}\n`)
+    expect(proc.written[0]!.match(/stack of /g)).toHaveLength(1)
+    expect(proc.exits).toEqual([1])
+  })
+
+  // Desktop and the Python SDK keep only the tail of stderr, so the appended
+  // stacks must not push the labelled summary out of it.
+  it('lists at most 50 failures and 16 KiB of stacks, then says output was omitted', () => {
+    const many = fakeProc()
+    installFailLoud(NAME, many)
+    const failures = Array.from({ length: 51 }, (_, index) => {
+      const failure = new Error(`failure ${index}`)
+      failure.stack = `Error: failure ${index}\n    at frame (file.ts:1:1)`
+      return failure
+    })
+    many.rejection(failures)
+    const listed = many.written.join('')
+    expect(listed.match(/stack of /g)).toHaveLength(50)
+    expect(listed).not.toContain('stack of reason[50]')
+    expect(listed.endsWith(`${NAME}: further failure output omitted\n`)).toBe(true)
+
+    const exact = fakeProc()
+    installFailLoud(NAME, exact)
+    exact.rejection(failures.slice(0, 50))
+    expect(exact.written.join('')).not.toContain('omitted')
+
+    const huge = new Error('huge')
+    huge.stack = `Error: huge\n${'    at frame (file.ts:1:1)\n'.repeat(100_000)}`
+    const long = fakeProc()
+    installFailLoud(NAME, long)
+    long.rejection([huge])
+    const [summaryLine, ...rest] = long.written.join('').split(`${NAME}: stack of reason[0]: `)
+    expect(summaryLine).toContain(`${NAME}: fatal load failure: `)
+    expect(rest.join('').length).toBeLessThanOrEqual(16_384 + `\n${NAME}: further failure output omitted\n`.length)
+    expect(rest.join('').endsWith(`${NAME}: further failure output omitted\n`)).toBe(true)
+    expect([...many.exits, ...exact.exits, ...long.exits]).toEqual([1, 1, 1])
+  })
+
+  it('keeps the stacks it read when reading a nested failure throws', () => {
+    const proc = fakeProc()
+    installFailLoud(NAME, proc)
+    const sibling = new Error('readable sibling')
+    const hostile = new Error('hostile')
+    Object.defineProperty(hostile, 'cause', { get: () => { throw new Error('getter failed') } })
+    proc.rejection([hostile, sibling])
+    const output = proc.written.join('')
+    expect(output).toContain(`${NAME}: reason[0] could not be read: Error: getter failed`)
+    expect(output).toContain(`${NAME}: stack of reason[1]: ${sibling.stack}\n`)
+    expect(proc.exits).toEqual([1])
+  })
+
+  it('still exits when the reason cannot be rendered', () => {
+    const proc = fakeProc()
+    installFailLoud(NAME, proc)
+    proc.rejection({ [inspect.custom]: () => { throw new Error('inspector failed') } })
+    expect(proc.written).toEqual([`${NAME}: fatal load failure: object reason could not be rendered\n`])
+    expect(proc.exits).toEqual([1])
+  })
+
   it('awaits the release hook for an uncaught exception as it does for a rejection', async () => {
     const proc = fakeProc()
     let released = false
