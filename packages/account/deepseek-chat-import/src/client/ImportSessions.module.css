@@ -1,12 +1,11 @@
 /* General settings row: title and description on the left, the action on the
-   right, with the divider every General row carries. */
+   right. The General page draws the divider between this row and its neighbours. */
 .row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
   padding: 16px 0;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .rowText {
