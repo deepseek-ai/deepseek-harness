@@ -57,6 +57,10 @@ Host 服务一次只执行一个修改。它对过期的 revision 返回 `connec
 
 MCP 账号服务和配置编辑器运行期间，Host 服务把每个已开启的 OAuth 服务器行以键 `mcp:<名称>` 登记到 `ctx.mcpAccounts`，文案中写出服务器名，并跟随与流相同的变化。每个这样的行以 `status` 形式渲染 [`ui-connector-account`](../../client/ui-connector-account/README.zh.md) 的 `connector.account` 组件工厂，它的页面以 `section` 形式渲染。只在大小写、`-` 和 `_` 上不同的服务器名会共用同一个凭据引用，因此会被拒绝；同一个服务器中对应到同一个引用的请求头名或环境变量名同样会被拒绝。以下情况的保存也会被拒绝：其中两个密钥行会把值存到同一个引用下；另一个行使用了它自身的某个 `MCP_<名称>_` 引用；草稿把一个已保存的密钥留在保存后的行不使用的引用下；或者某个请求头或环境变量行名为 `__jsExpr`，Loader 会把它当作 `!!js` 表达式求值。
 
+`scanImports()` 为每个文件返回一个 `ImportSource`，Codex 的文件在前：`missing`；`unreadable`，原因是文件系统错误或文本无法解析；或者 `read`，其中每个服务器条目对应一个 `ImportItem`。Host 从[启动环境](../../util/launch-environment/README.zh.md)的 `process` 层读取 `CODEX_HOME` 和 `CLAUDE_CONFIG_DIR`，所以 `.env` 文件不会改变这两个文件的位置。`src/import-codex.ts` 用 `smol-toml` 读取 TOML，`src/import-claude-code.ts` 读取 JSON，各自遵循所属工具的字段规则；`src/import-shared.ts` 把可读的条目转成表单会保存的草稿，或者给出不能转换的原因。随后 Host 像保存时一样判定每份草稿：对照行插件的 `Config`、各行和管理器中各服务器的名称，以及其他行使用的凭据引用。导入项的 id 由来源、项目和服务器名称构成。它的摘要涵盖读到的条目和它不能导入的原因，并以服务实例的一个随机密钥计算。导入项带有请求头、环境变量和凭据引用的名称，以及每个引用是否有值；任何值都不会离开 Host。Codex 把 `env_vars` 所列的变量传给命令，管理器则把 Host 的环境传给命令，但不包括[名称像凭据的变量](../../mcp/mcp-client/README.zh.md)，所以导入只为这一类变量写入环境变量行。
+
+`importServers(picks)` 接收每个选中导入项的 `ImportPick`（它的 id 和摘要），按选中的顺序为每一项返回一个 `ImportResult`。在本服务的一次串行修改中，它重新读取文件和行，跳过摘要不同或已被现有的行拒绝的选中项，再像保存新服务器一样依次写入其余各项；某一项的写入被拒绝不会中止其余各项。更早的服务实例返回的预览，摘要全都不同，所以这样的预览不会导入任何内容。这次修改之后，服务用管理器的 `probe()` 并行探测每个已写入、没有写明认证方式且引用全部有值的远程服务器。失败结果带有 [`authorizationRequired`](../../mcp/mcp-client/README.zh.md) 时，服务开始第二次串行修改，把这一行改为 OAuth。这一行已不同于导入写入的内容，或者修改被拒绝时，行保持不变，结果中会说明。导入的 OAuth 服务器把授权保存在凭据键 `mcp-client/<名称>` 下：名称转为小写，`_` 换成 `-`，不以字母开头时在前面加上 `server-`。
+
 - [bundle 补丁](cordis.patch.yml)
 - [Host 源码](src/index.ts)
 - [浏览器源码](src/client/index.ts)
@@ -103,6 +107,18 @@ MCP 账号服务和配置编辑器运行期间，Host 服务把每个已开启�
 - 在标签之外做出的修改（例如手工编辑 profile 补丁）引入了无法启动的行时，Host 会应用这次修改，但不发送列表，因为 `app-boot/config-reload` 只在没有引入失败行的重新组合之后发出。已打开的标签要到下一次列表才显示这次修改。
 - 行没有写凭据键的 OAuth 服务器，名称只能包含小写字母、数字和 `-`，并以字母开头，因为这时名称构成其授权的凭据键。
 - 本地命令以用户权限在 Host 上运行，不经过沙箱。
+- 导入只读取这两个文件：不读取仓库中的 `.mcp.json` 或 `.codex/config.toml`，也不读取这两个工具获取服务器的其他来源。
+- 导入不读取这两个工具的登录状态和令牌，所以导入的 OAuth 服务器需要在 DSH 中点击**连接**。
+- Claude Code 本地作用域的服务器在那里只对一个项目生效。导入后，它是 profile 的一行，对所有会话生效。
+- 导入只把字面写出的请求头值，以及名称中含有 `KEY`、`PASSWORD`、`SECRET` 或 `TOKEN` 的环境变量的字面值作为密钥保存。写在命令参数、URL、其他环境变量，或者 Claude Code 的值中 `${NAME}` 旁边的文本里的密钥，会按原样复制到 profile 补丁中，对话框也会完整显示每条命令和每个 URL。
+- 在服务器页面中为以环境变量命名的引用（例如 `GITHUB_TOKEN`）填写的值，保存在这个名称下；它不是该服务器自身的 `MCP_<名称>_` 引用，所以编辑和删除服务器都不会删除它。
+- 以下服务器不能导入：类型不是 `stdio`、`http` 或 `streamable-http` 的 Claude Code 服务器，例如 `sse` 或 `ws`；用辅助命令生成请求头的条目；带有 OAuth 客户端密钥、`auth` 不是 `oauth` 或 `environment_id` 不是 `local` 的 Codex 条目；以及在 Codex 应用内运行工具的 `node_repl` 和 `computer-use` 条目。
+- 行无法保留条目中的某个值时，条目同样被拒绝：Claude Code 的 `${NAME}` 之外的 `${…}` 表达式，这包括 Codex 条目中的所有 `${…}` 和 Claude Code 的 `${NAME:-default}`；协议或主机来自变量的 URL；或者服务器表单拒绝的名称，即超过 32 个字符，或含有字母、数字、`-` 和 `_` 之外的字符。
+- 导入会丢弃表单和两项超时之外的字段，其中有 Codex 的工具允许和禁止列表、审批设置和 `oauth_resource`，以及 Claude Code 的 `oauth.callbackPort` 和 `oauth.authServerMetadataUrl`。
+- `CODEX_HOME` 和 `CLAUDE_CONFIG_DIR` 取 Host 进程继承到的值。只在运行工具的终端中导出的变量，不会传到在别处启动的 Host，Host 这时读取默认位置。
+- 远程服务器因为条目中没有它需要的密钥而回答 HTTP 401 时，导入把它当作要求 OAuth 的服务器，把它的行改为 OAuth。可以在它的页面中改回来。
+- DSH 不设置 `CLAUDE_PROJECT_DIR`，Claude Code 会为它启动的服务器设置这个变量。
+- 没有写明工作目录的导入命令在 Host 的工作目录中运行，这不一定是原工具启动它时所在的目录，所以其中的相对路径可能无法解析。
 
 -----
 
