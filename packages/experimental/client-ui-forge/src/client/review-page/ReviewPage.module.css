@@ -1197,8 +1197,8 @@ button.activityLine:focus-visible,
   font-size: 12px;
 }
 
-/* The status column: bordered blocks. A card holds rows of the Session panel's change request card on that card's
-   row grid, without the indent that aligns them under the card's title there. */
+/* The status column: bordered blocks. A card holds rows of the Session panel's change request card on the same four
+   tracks, without the indent that aligns them under the card's title there; `.statusRows` sets the track widths. */
 .statusCard,
 .statusSection {
   border: 0.5px solid var(--dsw-alias-border-l3);
