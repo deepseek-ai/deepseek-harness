@@ -57,8 +57,11 @@ export interface DeepseekChatImportAccount {
 export interface DeepseekChatImportInjected {
   /** Account import availability and sign-in state, observed through a framework hook. */
   readonly hooks: { accountSource: HostObservable<DeepseekChatImportAccountSource> }
-  /** Ask the Host whether it can import from the account; the answer arrives through `accountSource`. */
-  readonly refreshAccountSource: () => void
+  /**
+   * Ask the Host whether it can import from the account.
+   * @returns settles once `accountSource` reflects the answer, or once the question failed; it never rejects.
+   */
+  readonly refreshAccountSource: () => Promise<void>
   /**
    * Read the signed-in account's display identity.
    * @returns the identity, or null when it cannot be read.
@@ -113,16 +116,17 @@ export function ImportSessionsRow(props: ImportSessionsRowProps) {
   const { useRemoteAccess, refreshAccountSource, t } = props
   const allowed = useRemoteAccess('deepseekChatImport/limits')
   const [open, setOpen] = useState(false)
-  // The answer is in by the time the dialog opens, so its sources do not change under the user.
-  useEffect(() => { if (allowed) refreshAccountSource() }, [allowed, refreshAccountSource])
   if (!allowed) return null
+  // The Host is asked when the user opens the import, and the dialog waits for the answer, so its sources do not
+  // change under the user.
+  const openDialog = (): void => { void refreshAccountSource().then(() => { setOpen(true) }) }
   return (
     <div className={css.row}>
       <div className={css.rowText}>
         <div className={css.rowTitle}>{t('settings.title')}</div>
         <div className={css.rowDescription}>{t('settings.description')}</div>
       </div>
-      <button type="button" className={css.rowAction} onClick={() => { setOpen(true) }}>{t('settings.action')}</button>
+      <button type="button" className={css.rowAction} onClick={openDialog}>{t('settings.action')}</button>
       {open && <ImportDialog {...props} onClose={() => { setOpen(false) }} />}
     </div>
   )

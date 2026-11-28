@@ -91,7 +91,7 @@ interface Config {
 
 生产环境还没有提供导出 API。在此之前，账号服务通过一个 `FIXME` 常量，把测试 Platform 签发的登录所发起的导出请求发往测试 Harness 域名，其他登录的请求发往 `harnessOrigin`；生产环境的 token 不会发往测试域名。
 
-浏览器读取 `limits().account` 得知 Host 是否有账号服务，并读取账号设置插件的可选服务 `accountUi`、`accountSignIn` 和 `remote.account`，分别取得登录状态、登录操作和账号卡片上的名称。Host 服务或账号界面不存在时，对话框只保留上传一种来源。
+浏览器读取 `limits().account` 得知 Host 是否有账号服务，并读取账号设置插件的可选服务 `accountUi`、`accountSignIn` 和 `remote.account`，分别取得登录状态、登录操作和账号卡片上的名称。Host 服务或账号界面不存在时，对话框只保留上传一种来源。浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框，因此对话框出现时来源已经确定，渲染通用设置不会向 Host 发请求。
 
 ### 读取导出产物
 

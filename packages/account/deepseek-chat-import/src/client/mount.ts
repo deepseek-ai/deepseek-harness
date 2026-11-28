@@ -84,13 +84,14 @@ function registerUi(ctx: Context): void {
     ctx.sessions.refresh().catch((error: unknown) => { ctx.logger.warn('deepseek-chat-import: session list refresh failed', error) })
   const injected: DeepseekChatImportInjected = {
     hooks: { accountSource },
-    refreshAccountSource: () => {
-      void ctx.remote.deepseekChatImport.limits(lifetime.signal).then((limits) => {
+    refreshAccountSource: async () => {
+      try {
+        const limits = await ctx.remote.deepseekChatImport.limits(lifetime.signal)
         hostHasAccount = limits.ok && limits.value.account
         publish()
-      }, (error: unknown) => {
+      } catch (error) {
         if (!lifetime.signal.aborted) ctx.logger.warn('deepseek-chat-import: reading the import limits failed', error)
-      })
+      }
     },
     loadAccount: async () => {
       if (readProfile === undefined) return null

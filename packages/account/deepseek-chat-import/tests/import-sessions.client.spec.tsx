@@ -77,6 +77,7 @@ interface BenchOptions {
   /** Account source state; the import is not offered unless a test says so. */
   account?: Partial<DeepseekChatImportAccountSource>
   loadAccount?: () => Promise<DeepseekChatImportAccount | null>
+  refreshAccountSource?: () => Promise<void>
 }
 
 function bench(options: BenchOptions = {}) {
@@ -101,7 +102,7 @@ function bench(options: BenchOptions = {}) {
   })
   const loadAccount = vi.fn(options.loadAccount ?? (() => Promise.resolve(ADA)))
   const signIn = vi.fn()
-  const refreshAccountSource = vi.fn()
+  const refreshAccountSource = vi.fn(options.refreshAccountSource ?? (() => Promise.resolve()))
   // The common vocabulary supplies the default Workspace's name, as the lookup chain does in the application.
   const t = makeTranslate(en, { 'workspace.defaultName': 'Default workspace' })
   const props: ImportSessionsRowProps = {
@@ -122,13 +123,14 @@ function bench(options: BenchOptions = {}) {
 }
 
 /** Click the row's action and scope later queries to the dialog, whose primary action shares the row action's name. */
-function open(view: ReturnType<typeof render>) {
-  fireEvent.click(view.getByRole('button', { name: 'Import' }))
+async function open(view: ReturnType<typeof render>) {
+  // The dialog appears once the row's question to the Host has settled.
+  await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Import' })) })
   return within(view.getByRole('dialog', { name: 'Import DeepSeek chats' }))
 }
 
 /** Queries scoped to the import dialog. */
-type Dialog = ReturnType<typeof open>
+type Dialog = Awaited<ReturnType<typeof open>>
 
 const archive = (name = 'deepseek_data-2026-11-11.zip', type = 'application/zip') => new File([new Uint8Array(2048)], name, { type })
 
@@ -161,14 +163,15 @@ describe('ImportSessionsRow', () => {
     expect(refreshAccountSource).not.toHaveBeenCalled()
   })
 
-  it('shows the title, the description, and the action that opens the dialog', () => {
+  it('shows the title, the description, and the action that opens the dialog', async () => {
     const { view, refreshAccountSource } = bench()
     expect(view.getByText('Import DeepSeek chats')).toBeTruthy()
     expect(view.getByText('Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DSH.')).toBeTruthy()
     expect(view.queryByRole('dialog')).toBeNull()
-    // The row asks once whether the Host can import from the account, before the dialog opens.
+    // Rendering the row sends the Host nothing; opening the import asks once.
+    expect(refreshAccountSource).not.toHaveBeenCalled()
+    const dialog = await open(view)
     expect(refreshAccountSource).toHaveBeenCalledOnce()
-    const dialog = open(view)
     // Without the account import the dialog has one source and no tabs.
     expect(dialog.queryByRole('tablist')).toBeNull()
     expect(dialog.queryByRole('tabpanel')).toBeNull()
@@ -177,12 +180,24 @@ describe('ImportSessionsRow', () => {
     expect(dialog.getByText(ONE_TIME_NOTE).previousElementSibling?.getAttribute('data-icon')).toBe('dsw-icon-warning-outline-regular')
   })
 
+  it('opens the dialog once the Host has said whether it imports from the account', async () => {
+    const answer = Promise.withResolvers<undefined>()
+    const { view, setAccount } = bench({ refreshAccountSource: () => answer.promise })
+    fireEvent.click(view.getByRole('button', { name: 'Import' }))
+    expect(view.queryByRole('dialog')).toBeNull()
+    setAccount({ signedIn: true })
+    await act(async () => { answer.resolve(undefined) })
+    // The sources are settled when the dialog appears: it opens on the account.
+    const dialog = within(view.getByRole('dialog', { name: 'Import DeepSeek chats' }))
+    expect(dialog.getByRole('tab', { name: 'From account' }).getAttribute('aria-selected')).toBe('true')
+  })
+
   it('uploads the chosen file into the chosen workspace and summarizes the result', async () => {
     const pending = Promise.withResolvers<DeepseekChatImportOutcome>()
     let report: ((progress: ImportProgress) => void) | undefined
     const importArchive = vi.fn<ImportArchive>((_file, _workspace, onProgress) => { report = onProgress; return pending.promise })
     const { view, picker } = bench({ importArchive })
-    const dialog = open(view)
+    const dialog = await open(view)
     const submit = dialog.getByRole('button', { name: 'Import' })
     expect(submit).toHaveProperty('disabled', true)
     // The current Session's workspace is preselected.
@@ -235,7 +250,7 @@ describe('ImportSessionsRow', () => {
       ok: true, result: { ...RESULT, sessionIds: ['s1'], omittedByLimit: 2, skipped: [skip, skip] },
     }))
     const { view } = bench({ importArchive })
-    const dialog = open(view)
+    const dialog = await open(view)
     choose(view)
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
     expect(dialog.getByRole('status').textContent).toBe([
@@ -250,7 +265,7 @@ describe('ImportSessionsRow', () => {
       .mockRejectedValueOnce(new Error('limits unavailable'))
       .mockRejectedValueOnce('offline')
     const { view } = bench({ importArchive })
-    const dialog = open(view)
+    const dialog = await open(view)
     choose(view)
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
     expect(dialog.getByRole('alert').textContent).toBe('Import failed: limits unavailable')
@@ -269,7 +284,7 @@ describe('ImportSessionsRow', () => {
       ok: true, result: { ...RESULT, omittedByLimit: 0, skipped: [] },
     }))
     const { view, picker } = bench({ importArchive })
-    const dialog = open(view)
+    const dialog = await open(view)
     fireEvent.click(dialog.getByRole('button', { name: /project-one/ }))
     fireEvent.click(dialog.getByRole('button', { name: /project-one/ }))
     expect(picker().open).toBe(false)
@@ -286,7 +301,7 @@ describe('ImportSessionsRow', () => {
       ok: true, result: { ...RESULT, omittedByLimit: 0, skipped: [] },
     }))
     const { view } = bench({ current: 's-default', importArchive })
-    const dialog = open(view)
+    const dialog = await open(view)
     expect(dialog.getByRole('button', { name: 'Import into Default workspace' })).toBeTruthy()
     choose(view)
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
@@ -294,18 +309,18 @@ describe('ImportSessionsRow', () => {
     expect(dialog.getByRole('status').textContent).toBe('Imported 2 sessions into Default workspace.')
   })
 
-  it('starts without a workspace when the current Session belongs to none', () => {
+  it('starts without a workspace when the current Session belongs to none', async () => {
     const { view, picker } = bench({ current: 'loose' })
-    const dialog = open(view)
+    const dialog = await open(view)
     expect(dialog.getByRole('button', { name: 'Import into Choose workspace' })).toBeTruthy()
     expect(picker().selectedId).toBeUndefined()
     choose(view)
     expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', true)
   })
 
-  it('opens the browser file chooser from the drop zone and from the change action, and ignores an empty selection', () => {
+  it('opens the browser file chooser from the drop zone and from the change action, and ignores an empty selection', async () => {
     const { view } = bench()
-    const dialog = open(view)
+    const dialog = await open(view)
     const input = view.getByLabelText('Export file') as HTMLInputElement
     const click = vi.spyOn(input, 'click')
     fireEvent.click(dropZone(dialog))
@@ -318,9 +333,9 @@ describe('ImportSessionsRow', () => {
     expect(click).toHaveBeenCalledTimes(2)
   })
 
-  it('takes a dropped archive, on the empty zone and on the chosen file, and marks the zone while a file is dragged over it', () => {
+  it('takes a dropped archive, on the empty zone and on the chosen file, and marks the zone while a file is dragged over it', async () => {
     const { view } = bench()
-    const dialog = open(view)
+    const dialog = await open(view)
     const zone = dropZone(dialog)
     const files = (file: File) => ({ dataTransfer: { types: ['Files'], files: [file] } })
     // Dragged text is not a file: the zone stays inert and the browser keeps its default.
@@ -359,9 +374,9 @@ describe('ImportSessionsRow', () => {
     expect(dialog.getByText('export')).toBeTruthy()
   })
 
-  it('rejects a file that is not a ZIP archive without uploading it, and clears the rejection on the next choice', () => {
+  it('rejects a file that is not a ZIP archive without uploading it, and clears the rejection on the next choice', async () => {
     const { view, importArchive } = bench()
-    const dialog = open(view)
+    const dialog = await open(view)
     choose(view)
     choose(view, archive('notes.txt', 'text/plain'))
     expect(dialog.getByRole('alert').textContent).toBe('The file is not a readable ZIP archive.')
@@ -390,7 +405,7 @@ describe('ImportSessionsRow', () => {
   ] as const)('explains a %o failure, marks the archive only for its own defects, and clears it on a new choice', async (failure, text, marksArchive) => {
     const importArchive = vi.fn(() => Promise.resolve<DeepseekChatImportOutcome>({ ok: false, message: 'gateway closed', ...failure }))
     const { view, picker } = bench({ importArchive })
-    const dialog = open(view)
+    const dialog = await open(view)
     const name = choose(view).name
     const card = () => dialog.getByText(name).closest('div')?.parentElement?.className ?? ''
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
@@ -410,7 +425,7 @@ describe('ImportSessionsRow', () => {
     let report: ((progress: ImportProgress) => void) | undefined
     const importArchive = vi.fn<ImportArchive>((_file, _workspace, onProgress) => { report = onProgress; return pending.promise })
     const { view } = bench({ importArchive })
-    const dialog = open(view)
+    const dialog = await open(view)
     choose(view)
     fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
     fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
@@ -420,10 +435,10 @@ describe('ImportSessionsRow', () => {
     expect(view.queryByRole('dialog')).toBeNull()
   })
 
-  it('aborts the running import when the row unmounts', () => {
+  it('aborts the running import when the row unmounts', async () => {
     const importArchive = vi.fn<ImportArchive>(() => new Promise(() => {}))
     const { view } = bench({ importArchive })
-    const dialog = open(view)
+    const dialog = await open(view)
     choose(view)
     fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
     view.unmount()
@@ -439,8 +454,9 @@ describe('ImportSessionsRow', () => {
       const pending = Promise.withResolvers<DeepseekChatImportOutcome>()
       let report: ((progress: ImportProgress) => void) | undefined
       const importAccount = vi.fn<ImportAccount>((_workspace, onProgress) => { report = onProgress; return pending.promise })
-      const { view, loadAccount } = bench({ account: SIGNED_IN, importAccount })
-      const dialog = open(view)
+      const profile = Promise.withResolvers<DeepseekChatImportAccount | null>()
+      const { view } = bench({ account: SIGNED_IN, importAccount, loadAccount: () => profile.promise })
+      const dialog = await open(view)
       expect(dialog.getByRole('tablist', { name: 'Import from' })).toBeTruthy()
       expect([tab(dialog, 'From account').getAttribute('aria-selected'), tab(dialog, 'Upload ZIP file').getAttribute('aria-selected')])
         .toEqual(['true', 'false'])
@@ -449,7 +465,7 @@ describe('ImportSessionsRow', () => {
       expect(dialog.queryByLabelText('Export file')).toBeNull()
       // Until the profile arrives the card names the account generically.
       expect(dialog.getByText('DeepSeek account')).toBeTruthy()
-      await act(async () => { await loadAccount.mock.results[0]?.value })
+      await act(async () => { profile.resolve(ADA) })
       expect(dialog.getByText('Ada')).toBeTruthy()
       expect(dialog.getByText('138****0000')).toBeTruthy()
       expect(dialog.getByText(ONE_TIME_NOTE)).toBeTruthy()
@@ -493,14 +509,14 @@ describe('ImportSessionsRow', () => {
       const result = { ...RESULT, omittedByLimit: 0, skipped: [] }
       const importAccount = vi.fn(() => Promise.resolve<DeepseekChatImportOutcome>({ ok: true, result }))
       const { view } = bench({ account: SIGNED_IN, importAccount })
-      const dialog = open(view)
+      const dialog = await open(view)
       await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
       expect(dialog.getByRole('status').textContent).toBe('Imported 2 sessions into project-one.')
     })
 
-    it('opens on the upload while signed out, and offers the sign-in on the account tab', () => {
+    it('opens on the upload while signed out, and offers the sign-in on the account tab', async () => {
       const { view, signIn, loadAccount, setAccount } = bench({ account: SIGNED_OUT })
-      const dialog = open(view)
+      const dialog = await open(view)
       expect(tab(dialog, 'Upload ZIP file').getAttribute('aria-selected')).toBe('true')
       expect(dropZone(dialog)).toBeTruthy()
       fireEvent.click(tab(dialog, 'From account'))
@@ -525,7 +541,7 @@ describe('ImportSessionsRow', () => {
       ['a profile without a contact', { name: 'Ada', contact: null }, 'Ada', null],
     ] as const)('names the account from %s', async (_name, profile, name, contact) => {
       const { view, loadAccount } = bench({ account: SIGNED_IN, loadAccount: () => Promise.resolve(profile) })
-      const dialog = open(view)
+      const dialog = await open(view)
       await act(async () => { await loadAccount.mock.results[0]?.value })
       const card = dialog.getByText(name).parentElement
       expect(card?.childElementCount).toBe(contact === null ? 1 : 2)
@@ -536,7 +552,7 @@ describe('ImportSessionsRow', () => {
       const first = Promise.withResolvers<DeepseekChatImportAccount | null>()
       const loads = [first.promise, Promise.resolve<DeepseekChatImportAccount | null>({ name: 'Grace', contact: null })]
       const { view, loadAccount, setAccount } = bench({ account: SIGNED_IN, loadAccount: () => loads.shift() ?? Promise.resolve(null) })
-      const dialog = open(view)
+      const dialog = await open(view)
       // The account signs out before its profile arrives.
       setAccount({ signedIn: false })
       await act(async () => { first.resolve(ADA) })
@@ -564,7 +580,7 @@ describe('ImportSessionsRow', () => {
     ] as const)('explains a %s failure under the account card and clears it when the source changes', async (reason, text) => {
       const importAccount = vi.fn(() => Promise.resolve<DeepseekChatImportOutcome>({ ok: false, reason, message: 'gateway closed' }))
       const { view } = bench({ account: SIGNED_IN, importAccount })
-      const dialog = open(view)
+      const dialog = await open(view)
       await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
       expect(dialog.getByRole('alert').textContent).toBe(text)
       expect(dialog.getByRole('tabpanel').innerHTML).not.toContain('invalid')
@@ -574,19 +590,19 @@ describe('ImportSessionsRow', () => {
       expect(dropZone(dialog)).toBeTruthy()
     })
 
-    it('stops following the import when the dialog closes', () => {
+    it('stops following the import when the dialog closes', async () => {
       const importAccount = vi.fn<ImportAccount>(() => new Promise(() => {}))
       const { view } = bench({ account: SIGNED_IN, importAccount })
-      const dialog = open(view)
+      const dialog = await open(view)
       fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
       fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
       expect(importAccount.mock.calls[0]?.[2].aborted).toBe(true)
       expect(view.queryByRole('dialog')).toBeNull()
     })
 
-    it('falls back to the upload when the account import stops being offered', () => {
+    it('falls back to the upload when the account import stops being offered', async () => {
       const { view, setAccount } = bench({ account: SIGNED_IN })
-      const dialog = open(view)
+      const dialog = await open(view)
       setAccount({ offered: false, signedIn: true })
       expect(dialog.queryByRole('tablist')).toBeNull()
       expect(dropZone(dialog)).toBeTruthy()

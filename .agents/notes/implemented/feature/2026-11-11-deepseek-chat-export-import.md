@@ -91,7 +91,7 @@ The two requests live in `dsh-deepseek-account` as Host-only methods, `requestCh
 
 Production does not serve the export API yet. Until it does, the account service sends the export requests of a sign-in issued by the test Platform to the test Harness host through a `FIXME` constant, and requests of any other sign-in to `harnessOrigin`; a production token is never sent to the test host.
 
-The browser reads `limits().account` to learn whether the Host has the account service, and the optional `accountUi`, `accountSignIn`, and `remote.account` services of the account settings plugin for the sign-in state, the sign-in action, and the name on the account card. Without the Host service or the account UI the dialog keeps the upload as its only source.
+The browser reads `limits().account` to learn whether the Host has the account service, and the optional `accountUi`, `accountSignIn`, and `remote.account` services of the account settings plugin for the sign-in state, the sign-in action, and the name on the account card. Without the Host service or the account UI the dialog keeps the upload as its only source. The browser calls `limits()` when the user clicks the row's "Import" and shows the dialog after the answer, so the dialog's sources are settled when it appears and rendering General settings sends the Host no request.
 
 ### Reading the export
 
