@@ -200,6 +200,25 @@ describe('ui-layout client apply', () => {
     expect(listener).toHaveBeenCalledOnce()
   })
 
+  it('injects whether a plugin occupies the sidebar slot', async () => {
+    const { ctx, slots } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const entry = slots.entries('root')[0]
+    if (entry?.inject === undefined) throw new Error('the root entry must inject its sidebar occupancy')
+    const source = (entry.inject() as { hooks: { sidebarOccupied: HostObservable<boolean> } }).hooks.sidebarOccupied
+    expect(source.getSnapshot()).toBe(false)
+    const listener = vi.fn()
+    const unsubscribe = source.subscribe(listener)
+    try {
+      const unregister = slots.register({ name: 'sidebar' }, () => null)
+      expect(source.getSnapshot()).toBe(true)
+      await vi.waitFor(() => { expect(listener).toHaveBeenCalled() })
+      unregister()
+      expect(source.getSnapshot()).toBe(false)
+    } finally { unsubscribe() }
+  })
+
   it('provides ordinary layout when the client tree starts without browser media queries', async () => {
     vi.stubGlobal('matchMedia', undefined)
     const { ctx, slots } = await bench()

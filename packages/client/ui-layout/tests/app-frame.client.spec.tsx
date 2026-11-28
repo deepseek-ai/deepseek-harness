@@ -36,6 +36,7 @@ let animationFrames: Map<number, FrameRequestCallback>
 let nextFrame: number
 let originalTitle: string
 let foldedLandscape: SnapshotStore<boolean>
+let sidebarOccupied: SnapshotStore<boolean>
 const restoreProperties: (() => void)[] = []
 
 function replaceProperty<T extends object, K extends keyof T>(target: T, key: K, value: T[K]): void {
@@ -99,6 +100,7 @@ function mountFrame(windowWidth = frameWidth, content?: AppFrameProps['renderSlo
       useSessions={useSessions}
       usePanelInfo={usePanelInfo}
       useFoldedLandscape={bindSnapshotSelector(foldedLandscape)}
+      useSidebarOccupied={bindSnapshotSelector(sidebarOccupied)}
       useSessionStatus={useSessionStatus}
       useSessionRetainInfo={() => undefined}
       useContextMenu={contextMenuHook()} useResource={useResource}
@@ -158,6 +160,7 @@ beforeEach(() => {
   vi.stubEnv('DSH_CLIENT_TITLE', undefined)
   vi.stubGlobal('ResizeObserver', ResizeObserverStub)
   foldedLandscape = createSnapshotStore(false)
+  sidebarOccupied = createSnapshotStore(true)
   vi.stubGlobal('matchMedia', () => ({ matches: false }))
   vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
     const id = nextFrame++
@@ -191,6 +194,21 @@ afterEach(() => {
 })
 
 describe('AppFrame', () => {
+  it('gives the centre the full width while no plugin occupies the sidebar', () => {
+    sidebarOccupied.set(false)
+    const { frame, sidebarOwner } = mountFrame()
+    expect(tracks(frame)).toEqual([0, 0])
+    expect(frame.querySelector('[data-side="sidebar"]')).toBeNull()
+    expect(sidebarOwner()).toMatchObject({ collapsed: true, drawer: false })
+    resize(600)
+    expect(tracks(frame)).toEqual([0, 0])
+    expect(frame.hasAttribute('data-sidebar-drawer')).toBe(false)
+    expect(frame.querySelector('[data-shell-leading]')).toBeNull()
+    act(() => { sidebarOccupied.set(true) })
+    resize(1920)
+    expect(tracks(frame)[0]).toBeGreaterThan(0)
+  })
+
   it('localizes the product title without a configured build title', () => {
     mountFrame()
     expect(document.title).toBe('DSH Local Build')

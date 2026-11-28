@@ -364,7 +364,7 @@ describe('connection node half', () => {
   it('declares browser recovery timing as a synced field and injects nothing into served pages', async () => {
     expect(Config({ recovery: { generationReadyTimeoutMs: 25_000 } }).recovery?.get()).toEqual({
       backoffBaseMs: 500, backoffFactor: 2, backoffMaxMs: 10_000,
-      generationReadyWarnMs: 3_000, generationReadyTimeoutMs: 25_000,
+      generationReadyWarnMs: 3_000, generationReadyTimeoutMs: 25_000, followBrowserNetwork: true,
     })
     const { ctx, dispose } = await mounted(Config({ recovery: { generationReadyTimeoutMs: 25_000 } }))
     try {
