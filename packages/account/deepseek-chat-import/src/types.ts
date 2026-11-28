@@ -19,6 +19,18 @@ export type DeepseekChatImportFailureReason =
   | 'no-conversations'
   | 'workspace-not-found'
   | 'busy'
+  /** No DeepSeek account is signed in, or the sign-in ended during the import. */
+  | 'signed-out'
+  /** The signed-in account has never used DeepSeek chat. */
+  | 'no-chat-account'
+  /** A request to the DeepSeek account API failed. */
+  | 'account-request-failed'
+  /** The server could not write the export. */
+  | 'export-failed'
+  /** The server did not finish the export within the configured wait. */
+  | 'export-timeout'
+  /** The finished export could not be downloaded. */
+  | 'download-failed'
 
 /** One conversation that was not imported. */
 export interface DeepseekChatImportSkip {
@@ -46,23 +58,43 @@ export interface DeepseekChatImportResult {
   skipped: DeepseekChatImportSkip[]
 }
 
-/** Import limits the browser checks before uploading. */
+/** What the browser reads before it offers an import. */
 export interface DeepseekChatImportLimits {
-  /** Largest export archive, in bytes, one upload may carry. */
+  /** Largest export archive, in bytes, one upload or account download may carry. */
   maxUploadBytes: number
+  /** Whether the Host has the DeepSeek account service, which the account import asks for the export. */
+  account: boolean
 }
 
-/** Final outcome of one upload. */
+/** Final outcome of one import. */
 export type DeepseekChatImportResponse =
-  | { ok: true; value: DeepseekChatImportResult }
+  | {
+    ok: true
+    value: DeepseekChatImportResult
+    /**
+     * Account import only: when the server finished the export, in Unix milliseconds, present when the server
+     * refused a new export and the import used the one it already had. Conversations changed after that time are
+     * not in it.
+     */
+    reusedExportAt?: number
+  }
   | { ok: false; error: { reason: DeepseekChatImportFailureReason; message: string } }
 
 /**
- * One line of the upload route's `application/x-ndjson` answer: progress
- * lines while Sessions are written, then exactly one outcome line. A response
+ * One line of an import route's `application/x-ndjson` answer. The account route first reports the export and the
+ * download; both routes then send progress lines while Sessions are written and exactly one outcome line. A response
  * that ends without an outcome line was interrupted.
  */
 export type DeepseekChatImportLine =
+  /** Account import: the export was requested, or the server is still writing it. */
+  | { type: 'export'; state: 'requesting' | 'waiting' }
+  | {
+    type: 'download'
+    /** Bytes of the export downloaded so far. */
+    received: number
+    /** Size the download declared, or null when it declared none. */
+    total: number | null
+  }
   | {
     type: 'progress'
     /** Sessions imported so far. */

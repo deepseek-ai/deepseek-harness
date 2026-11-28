@@ -1,13 +1,21 @@
 /**
- * Upload route: one authenticated POST carries the complete export archive,
- * which is buffered in memory, imported, and released when the import ends.
- * The answer streams `application/x-ndjson` progress lines and one outcome
- * line. Nothing from the upload is written to disk.
+ * Import routes. The upload route takes one authenticated POST carrying the
+ * complete export archive; the account route takes one POST naming a
+ * Workspace and obtains the archive from the signed-in DeepSeek account.
+ * Either archive is held in memory, imported, and released when the import
+ * ends. The answer streams `application/x-ndjson` lines and one outcome line.
+ * Nothing from the archive is written to disk.
  */
 
+import { z } from 'zod'
+import { downloadAccountExport } from './account-export.ts'
+import type { AccountExportSource } from './account-export.ts'
 import { ExportSourceError } from './archive.ts'
+import { readBounded } from './bounded-body.ts'
 import type { DeepseekChatImportWorkspace } from './importer.ts'
-import type { DeepseekChatImportFailureReason, DeepseekChatImportLine, DeepseekChatImportResult } from './types.ts'
+import type {
+  DeepseekChatImportFailureReason, DeepseekChatImportLine, DeepseekChatImportResponse, DeepseekChatImportResult,
+} from './types.ts'
 
 /** The single import slot of the owning service. */
 export interface ImportClaim {
@@ -17,9 +25,9 @@ export interface ImportClaim {
   release(): void
 }
 
-/** What the route needs from the owning service. */
+/** What the routes need from the owning service. */
 export interface UploadRouteHandler {
-  /** Largest accepted body, in bytes. */
+  /** Largest accepted archive, in bytes. */
   readonly maxUploadBytes: number
   /**
    * Take the service's single import slot.
@@ -28,13 +36,13 @@ export interface UploadRouteHandler {
   claim(): ImportClaim | undefined
   /**
    * Resolve the target Workspace.
-   * @param workspaceId - id from the request query.
+   * @param workspaceId - id from the request.
    * @returns the Workspace, or undefined when unknown.
    */
   workspace(workspaceId: string): DeepseekChatImportWorkspace | undefined
   /**
    * Import one buffered archive.
-   * @param archive - complete body bytes.
+   * @param archive - complete archive bytes.
    * @param workspace - resolved target.
    * @param onProgress - Sessions imported so far and the Sessions the import tries to write.
    * @param signal - request lifetime joined with the claim.
@@ -50,12 +58,40 @@ export interface UploadRouteHandler {
   failed(error: unknown): void
 }
 
+/** What the account route needs beyond the upload route. */
+export interface AccountRouteHandler extends UploadRouteHandler {
+  /**
+   * Read the account service mounted now.
+   * @returns its export operations, or undefined when the composition has no account service.
+   */
+  account(): AccountExportSource | undefined
+  /** Wait between two reads of the export task, in milliseconds. */
+  readonly pollIntervalMs: number
+  /** Longest wait for the server to finish the export, in milliseconds. */
+  readonly waitTimeoutMs: number
+}
+
+/** A successful outcome, as its line carries it. */
+type ImportSuccess = Extract<DeepseekChatImportResponse, { ok: true }>
+
 const NDJSON_HEADERS = {
   'content-type': 'application/x-ndjson; charset=utf-8',
   // Compression middleware honors no-transform, so progress lines are not held back.
   'cache-control': 'no-store, no-transform',
   'x-content-type-options': 'nosniff',
 }
+
+/** Bytes between two download lines, so a large export does not send one line per network chunk. */
+const DOWNLOAD_LINE_BYTES = 1024 * 1024
+
+/** Header-safe printable ASCII; the account service sends these values as request headers. */
+const headerText = z.string().max(64).regex(/^[\x20-\x7e]*$/u)
+
+/** Body of one account-route request. */
+const accountRequest = z.object({
+  workspaceId: z.string().min(1),
+  client: z.object({ version: headerText, locale: headerText, timezoneOffsetSeconds: z.number().int() }),
+})
 
 /**
  * Serve uploads one at a time through the owning service's import slot.
@@ -64,8 +100,7 @@ const NDJSON_HEADERS = {
  */
 export function createUploadRoute(handler: UploadRouteHandler): (request: Request) => Promise<Response> {
   return async (request) => {
-    const mediaType = request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
-    if (mediaType !== 'application/octet-stream') {
+    if (mediaTypeOf(request) !== 'application/octet-stream') {
       return new Response('content type must be application/octet-stream', { status: 415 })
     }
     const workspaceId = new URL(request.url).searchParams.get('workspaceId')
@@ -87,7 +122,9 @@ export function createUploadRoute(handler: UploadRouteHandler): (request: Reques
       const archive = await readBounded(request, handler.maxUploadBytes, signal)
       if (archive === undefined) return failure('too-large', `the archive exceeds ${handler.maxUploadBytes} bytes`)
       streaming = true
-      return new Response(importStream(handler, archive, workspace, claim, cancel, signal), { status: 200, headers: NDJSON_HEADERS })
+      return answer(handler, claim, cancel, signal, async send => ({
+        ok: true, value: await handler.import(archive, workspace, (done, total) => { send({ type: 'progress', done, total }) }, signal),
+      }))
     } finally {
       if (!streaming) claim.release()
     }
@@ -95,29 +132,79 @@ export function createUploadRoute(handler: UploadRouteHandler): (request: Reques
 }
 
 /**
- * Run one import behind the response body: progress lines, then one outcome
- * line. Cancelling the body aborts the import; the claim is released when the
- * import settles.
+ * Serve account imports through the same import slot as uploads. The body is
+ * JSON naming the Workspace and the requesting UI; the answer reports the
+ * export, the download, and then the import.
+ * @param handler - service operations behind the route.
+ * @returns the Fetch handler registered on the Connection route.
  */
-function importStream(
-  handler: UploadRouteHandler,
-  archive: Uint8Array,
-  workspace: DeepseekChatImportWorkspace,
+export function createAccountRoute(handler: AccountRouteHandler): (request: Request) => Promise<Response> {
+  return async (request) => {
+    if (mediaTypeOf(request) !== 'application/json') return new Response('content type must be application/json', { status: 415 })
+    const body = accountRequest.safeParse(await request.json().catch(() => undefined))
+    if (!body.success) return new Response('the body must name workspaceId and client', { status: 400 })
+    const { workspaceId, client } = body.data
+    const claim = handler.claim()
+    if (claim === undefined) return failure('busy', 'another import is running')
+    let streaming = false
+    try {
+      const workspace = handler.workspace(workspaceId)
+      if (workspace === undefined) return failure('workspace-not-found', `workspace ${workspaceId} does not exist`)
+      const account = handler.account()
+      if (account === undefined) return failure('signed-out', 'the DeepSeek account service is not mounted')
+      const cancel = new AbortController()
+      const signal = AbortSignal.any([claim.signal, request.signal, cancel.signal])
+      streaming = true
+      return answer(handler, claim, cancel, signal, async (send) => {
+        let reported = 0
+        const exported = await downloadAccountExport(account, {
+          client,
+          pollIntervalMs: handler.pollIntervalMs,
+          waitTimeoutMs: handler.waitTimeoutMs,
+          maxBytes: handler.maxUploadBytes,
+          onState: (state) => { send({ type: 'export', state }) },
+          onDownload: (received, total) => {
+            if (received - reported < DOWNLOAD_LINE_BYTES && received !== total) return
+            reported = received
+            send({ type: 'download', received, total })
+          },
+        }, signal)
+        const value = await handler.import(exported.archive, workspace, (done, total) => { send({ type: 'progress', done, total }) }, signal)
+        return exported.reused ? { ok: true, value, reusedExportAt: exported.exportedAt } : { ok: true, value }
+      })
+    } finally {
+      if (!streaming) claim.release()
+    }
+  }
+}
+
+function mediaTypeOf(request: Request): string | undefined {
+  return request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
+}
+
+/**
+ * Run one import behind the response body: the lines `run` sends, then one
+ * outcome line. Cancelling the body aborts the import; the claim is released
+ * when the import settles.
+ */
+function answer(
+  handler: Pick<UploadRouteHandler, 'failed'>,
   claim: ImportClaim,
   cancel: AbortController,
   signal: AbortSignal,
-): ReadableStream<Uint8Array> {
+  run: (send: (line: DeepseekChatImportLine) => void) => Promise<ImportSuccess>,
+): Response {
   let open = true
-  return new ReadableStream<Uint8Array>({
+  const body = new ReadableStream<Uint8Array>({
     start: (controller) => {
       const send = (line: DeepseekChatImportLine): void => { if (open) controller.enqueue(encodeLine(line)) }
       const end = (): void => {
         if (open) controller.close()
         open = false
       }
-      handler.import(archive, workspace, (done, total) => { send({ type: 'progress', done, total }) }, signal).then(
-        (value) => {
-          send({ type: 'outcome', outcome: { ok: true, value } })
+      run(send).then(
+        (outcome) => {
+          send({ type: 'outcome', outcome })
           end()
         },
         (error: unknown) => {
@@ -140,47 +227,7 @@ function importStream(
       cancel.abort()
     },
   })
-}
-
-/**
- * Read the whole body into one buffer sized from a valid `content-length`,
- * growing only when the body is longer than declared; undefined as soon as it
- * would exceed `limit` bytes.
- */
-async function readBounded(request: Request, limit: number, signal: AbortSignal): Promise<Uint8Array | undefined> {
-  const declared = Number(request.headers.get('content-length') ?? Number.NaN)
-  if (declared > limit) {
-    await request.body?.cancel()
-    return undefined
-  }
-  let buffer = new Uint8Array(Number.isSafeInteger(declared) && declared >= 0 ? declared : 0)
-  let total = 0
-  if (request.body !== null) {
-    const reader = request.body.getReader()
-    // Cancelling closes the body and ends the pending read even when the body's source then fails to cancel.
-    const stop = (): void => { reader.cancel(signal.reason).catch(() => undefined) }
-    signal.addEventListener('abort', stop, { once: true })
-    try {
-      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
-        const end = total + chunk.value.byteLength
-        if (end > limit) {
-          await reader.cancel()
-          return undefined
-        }
-        if (end > buffer.byteLength) {
-          const grown = new Uint8Array(Math.min(limit, Math.max(end, buffer.byteLength * 2)))
-          grown.set(buffer.subarray(0, total))
-          buffer = grown
-        }
-        buffer.set(chunk.value, total)
-        total = end
-      }
-    } finally {
-      signal.removeEventListener('abort', stop)
-    }
-  }
-  signal.throwIfAborted()
-  return total === buffer.byteLength ? buffer : buffer.subarray(0, total)
+  return new Response(body, { status: 200, headers: NDJSON_HEADERS })
 }
 
 function encodeLine(line: DeepseekChatImportLine): Uint8Array<ArrayBuffer> {

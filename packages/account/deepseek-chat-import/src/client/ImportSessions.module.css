@@ -309,3 +309,37 @@
 .summary p {
   margin: 0;
 }
+
+/* The signed-out account source: the prompt on the left, its sign-in action on the right, in the shared 88px box. */
+.signedOut {
+  justify-content: space-between;
+}
+
+.signedOutText {
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* Placeholder portrait of the account card; the card names the account in text. */
+.accountIcon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-bg-skeleton);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* What the user can do while the server writes the export. */
+.progressHint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}

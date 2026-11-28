@@ -6,7 +6,9 @@
     "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
   },
   "files": [
+    "src/account-export.ts",
     "src/archive.ts",
+    "src/bounded-body.ts",
     "src/conversation.ts",
     "src/format.ts",
     "src/importer.ts",
@@ -18,6 +20,7 @@
   "references": [
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
+    { "path": "../deepseek-account" },
     { "path": "../../attachment/attachment" },
     { "path": "../../client/connection/tsconfig.host.json" },
     { "path": "../../core/session" },

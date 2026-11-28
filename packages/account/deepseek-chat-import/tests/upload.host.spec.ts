@@ -1,10 +1,12 @@
 import { strToU8 } from 'fflate'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AccountExportSource } from '../src/account-export.ts'
 import { ExportSourceError } from '../src/archive.ts'
 import type { DeepseekChatImportWorkspace } from '../src/importer.ts'
-import { UPLOAD_PATH } from '../src/protocol.ts'
-import { createUploadRoute } from '../src/upload.ts'
+import { ACCOUNT_PATH, UPLOAD_PATH } from '../src/protocol.ts'
+import { createAccountRoute, createUploadRoute } from '../src/upload.ts'
 import type { UploadRouteHandler } from '../src/upload.ts'
+import { CLIENT, fileHost, finishedTask, scriptedAccount } from './helpers/account-source.ts'
 import type { DeepseekChatImportLine, DeepseekChatImportResult } from '../src/types.ts'
 
 const WORKSPACE: DeepseekChatImportWorkspace = { id: 'w1', path: '/work', attachSession: () => Promise.resolve() }
@@ -37,7 +39,7 @@ function route(overrides: Partial<UploadRouteHandler> = {}) {
     ...overrides,
   }
   return {
-    fetch: createUploadRoute(handler), imported, failures,
+    fetch: createUploadRoute(handler), handler, imported, failures,
     unload: () => { held?.abort(new Error('unloaded')) },
     busy: () => held !== undefined,
   }
@@ -182,5 +184,128 @@ describe('createUploadRoute', () => {
       await expect(pending).rejects.toThrow('unloaded')
       expect([busy(), imported]).toEqual([false, []])
     }
+  })
+})
+
+const closers: Array<() => Promise<void>> = []
+afterEach(async () => { while (closers.length > 0) await closers.pop()?.() })
+
+/** The account route over the same stand-in slot, asking `account` for the export. */
+function accountRoute(account: AccountExportSource | undefined, overrides: Partial<UploadRouteHandler> = {}) {
+  const base = route(overrides)
+  return { ...base, fetch: createAccountRoute({ ...base.handler, account: () => account, pollIntervalMs: 1, waitTimeoutMs: 5_000 }) }
+}
+
+function accountRequest(body: unknown, options: { type?: string; signal?: AbortSignal } = {}): Request {
+  return new Request(`http://127.0.0.1${ACCOUNT_PATH}`, {
+    method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body),
+    headers: { 'content-type': options.type ?? 'application/json' },
+    ...options.signal === undefined ? {} : { signal: options.signal },
+  })
+}
+
+const VALID = { workspaceId: 'w1', client: CLIENT }
+
+/** A file host answering `chunks` one write at a time, with the total length declared. */
+async function serving(chunks: Uint8Array[]) {
+  const host = await fileHost((response) => {
+    response.writeHead(200, { 'content-length': String(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0)) })
+    const write = (index: number): void => {
+      const chunk = chunks[index]
+      if (chunk === undefined) response.end()
+      // Each chunk is flushed before the next, so the reader sees them apart.
+      else response.write(chunk, () => { setTimeout(() => { write(index + 1) }, 5) })
+    }
+    write(0)
+  })
+  closers.push(host.close)
+  return host
+}
+
+describe('createAccountRoute', () => {
+  it('reports the export, the download, and the import, then the outcome', async () => {
+    const host = await serving([strToU8('zip-')])
+    const account = scriptedAccount({ requests: ['created'], tasks: [{ status: 'queued' }, finishedTask(host.url)] })
+    const { fetch, imported } = accountRoute(account.source)
+    const response = await fetch(accountRequest(VALID))
+    expect([response.status, response.headers.get('content-type')]).toEqual([200, 'application/x-ndjson; charset=utf-8'])
+    expect(await lines(response)).toEqual([
+      { type: 'export', state: 'requesting' },
+      { type: 'export', state: 'waiting' },
+      { type: 'download', received: 4, total: 4 },
+      { type: 'progress', done: 0, total: 1 },
+      { type: 'progress', done: 1, total: 1 },
+      SUCCESS,
+    ])
+    expect(text(imported[0])).toBe('zip-')
+    // The browser's identity reaches the account service unchanged.
+    expect(account.calls[0]).toEqual(['request', CLIENT])
+  })
+
+  it('names the export time when the server refused a new export', async () => {
+    const host = await serving([strToU8('earlier')])
+    const { fetch } = accountRoute(scriptedAccount({ requests: ['exists'], tasks: [finishedTask(host.url, 1_700_000_000_000)] }).source)
+    expect((await lines(await fetch(accountRequest(VALID)))).at(-1))
+      .toEqual({ type: 'outcome', outcome: { ok: true, value: RESULT, reusedExportAt: 1_700_000_000_000 } })
+  })
+
+  it('sends one download line per mebibyte and one for the last byte', async () => {
+    const mebibyte = 1024 * 1024
+    const host = await serving([new Uint8Array(10), new Uint8Array(mebibyte), new Uint8Array(10)])
+    const { fetch } = accountRoute(scriptedAccount({ requests: ['exists'], tasks: [finishedTask(host.url)] }).source,
+      { maxUploadBytes: 4 * mebibyte })
+    const downloads = (await lines(await fetch(accountRequest(VALID)))).filter(line => line.type === 'download')
+    expect(downloads.at(-1)).toEqual({ type: 'download', received: mebibyte + 20, total: mebibyte + 20 })
+    // The first ten bytes are below the step, so no line reports them alone.
+    expect(downloads.every(line => line.received >= mebibyte)).toBe(true)
+  })
+
+  it('validates the request before taking the import slot', async () => {
+    const { fetch, busy } = accountRoute(scriptedAccount({ requests: ['created'] }).source)
+    expect((await fetch(accountRequest(VALID, { type: 'text/plain' }))).status).toBe(415)
+    for (const body of [
+      'not json', {}, { workspaceId: '', client: CLIENT }, { workspaceId: 'w1' },
+      { workspaceId: 'w1', client: { ...CLIENT, version: 'a\r\nx-injected: 1' } },
+      { workspaceId: 'w1', client: { ...CLIENT, locale: 'x'.repeat(65) } },
+      { workspaceId: 'w1', client: { ...CLIENT, timezoneOffsetSeconds: 1.5 } },
+    ]) expect((await fetch(accountRequest(body))).status).toBe(400)
+    expect(busy()).toBe(false)
+  })
+
+  it('answers an unknown Workspace, a missing account service, and a second import without starting an export', async () => {
+    const account = scriptedAccount({ requests: ['created'], tasks: [{ status: 'queued' }] })
+    const { fetch, busy } = accountRoute(account.source)
+    expect(await lines(await fetch(accountRequest({ ...VALID, workspaceId: 'missing' }))))
+      .toEqual(failure('workspace-not-found', 'workspace missing does not exist'))
+    const unmounted = accountRoute(undefined)
+    expect(await lines(await unmounted.fetch(accountRequest(VALID))))
+      .toEqual(failure('signed-out', 'the DeepSeek account service is not mounted'))
+    expect([busy(), unmounted.busy(), account.calls]).toEqual([false, false, []])
+    const running = await fetch(accountRequest(VALID))
+    expect(await lines(await fetch(accountRequest(VALID)))).toEqual(failure('busy', 'another import is running'))
+    await running.body?.cancel()
+    await vi.waitFor(() => { expect(busy()).toBe(false) })
+  })
+
+  it('answers an export failure with its reason and frees the slot', async () => {
+    const { fetch, busy, imported } = accountRoute(scriptedAccount({ requests: ['no-chat-user'] }).source)
+    expect(await lines(await fetch(accountRequest(VALID)))).toEqual([
+      { type: 'export', state: 'requesting' },
+      ...failure('no-chat-account', 'the account has no DeepSeek chat history'),
+    ])
+    await vi.waitFor(() => { expect(busy()).toBe(false) })
+    expect(imported).toEqual([])
+  })
+
+  it('stops waiting for the export when the answer is cancelled', async () => {
+    const account = scriptedAccount({ requests: ['created'], tasks: [{ status: 'running' }] })
+    const { fetch, busy } = accountRoute(account.source)
+    const response = await fetch(accountRequest(VALID))
+    await vi.waitFor(() => { expect(account.calls.length).toBeGreaterThan(2) })
+    await response.body?.cancel()
+    await vi.waitFor(() => { expect(busy()).toBe(false) })
+    const settled = account.calls.length
+    await new Promise((resolve) => { setTimeout(resolve, 20) })
+    expect(account.calls.length).toBe(settled)
   })
 })

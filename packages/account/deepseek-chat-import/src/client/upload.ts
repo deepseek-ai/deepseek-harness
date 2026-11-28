@@ -1,13 +1,21 @@
-/** Browser upload of one export archive to the Host import route. */
-import { UPLOAD_ROUTE } from '../protocol.ts'
+/** Browser requests to the Host import routes: one export archive to upload, or an import from the signed-in account. */
+import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
+import { ACCOUNT_ROUTE, UPLOAD_ROUTE } from '../protocol.ts'
 import type {
   DeepseekChatImportFailureReason, DeepseekChatImportLine, DeepseekChatImportResponse, DeepseekChatImportResult, DeepseekChatImportSkip,
 } from '../types.ts'
 
-/** Progress of one upload: bytes still sending, the Host reading the archive, then Sessions written. */
-export type UploadProgress =
+/**
+ * Progress of one import. An upload sends its bytes and the Host reads the archive; an account import requests the
+ * export, waits for the server, and the Host downloads it. Both then report Sessions written.
+ */
+export type ImportProgress =
   | { readonly phase: 'uploading'; readonly fraction: number }
   | { readonly phase: 'reading' }
+  | { readonly phase: 'requesting' }
+  | { readonly phase: 'waiting' }
+  /** `total` is null when the download declared no size. */
+  | { readonly phase: 'downloading'; readonly received: number; readonly total: number | null }
   | { readonly phase: 'importing'; readonly done: number; readonly total: number }
 
 /** The Host outcome, or a transport failure before an outcome line arrived. */
@@ -21,11 +29,20 @@ interface PageTransportGlobal {
   __DSH_TRANSPORT__?: { fetch?: PageTransportFetch }
 }
 
-/** One decoded answer step: streamed progress, the outcome, or a line that is not JSON. */
+/** One decoded answer step: streamed progress, the outcome, or a line that is not a valid line value. */
 type AnswerStep =
-  | { readonly kind: 'progress'; readonly done: number; readonly total: number }
+  | { readonly kind: 'progress'; readonly progress: ImportProgress }
   | { readonly kind: 'outcome'; readonly outcome: DeepseekChatImportResponse }
   | { readonly kind: 'invalid' }
+
+/** The progress one non-outcome line reports. */
+function progressOf(line: Exclude<DeepseekChatImportLine, { type: 'outcome' }>): ImportProgress {
+  switch (line.type) {
+    case 'export': return { phase: line.state }
+    case 'download': return { phase: 'downloading', received: line.received, total: line.total }
+    case 'progress': return { phase: 'importing', done: line.done, total: line.total }
+  }
+}
 
 /**
  * Read complete `application/x-ndjson` lines out of the answer as it arrives.
@@ -40,8 +57,8 @@ function createAnswerReader(): (text: string) => AnswerStep[] {
       const line = parseLine(text.slice(parsed, end))
       parsed = end + 1
       if (line === undefined) steps.push({ kind: 'invalid' })
-      else if (line.type === 'progress') steps.push({ kind: 'progress', done: line.done, total: line.total })
-      else steps.push({ kind: 'outcome', outcome: line.outcome })
+      else if (line.type === 'outcome') steps.push({ kind: 'outcome', outcome: line.outcome })
+      else steps.push({ kind: 'progress', progress: progressOf(line) })
     }
     return steps
   }
@@ -69,10 +86,10 @@ const INVALID_ANSWER = 'the server answered with invalid JSON'
 
 /**
  * Create a collector over one answer stream.
- * @param onProgress - reports each imported-Session count the Host sends.
+ * @param onProgress - reports each progress line the Host sends.
  * @returns the collector for that answer.
  */
-function createAnswerCollector(onProgress: (progress: UploadProgress) => void): AnswerCollector {
+function createAnswerCollector(onProgress: (progress: ImportProgress) => void): AnswerCollector {
   const read = createAnswerReader()
   // Held in an object so the failure flag survives the closures below without
   // the compiler folding it to its initial value.
@@ -84,7 +101,7 @@ function createAnswerCollector(onProgress: (progress: UploadProgress) => void): 
           state.invalid = true
           return true
         }
-        if (step.kind === 'progress') onProgress({ phase: 'importing', done: step.done, total: step.total })
+        if (step.kind === 'progress') onProgress(step.progress)
         else state.outcome = step.outcome
       }
       return false
@@ -113,36 +130,60 @@ function createAnswerCollector(onProgress: (progress: UploadProgress) => void): 
 export function uploadArchive(
   file: Blob,
   workspaceId: string,
-  onProgress: (progress: UploadProgress) => void,
+  onProgress: (progress: ImportProgress) => void,
   signal: AbortSignal,
 ): Promise<UploadAnswer> {
   const url = new URL(`${UPLOAD_ROUTE}?${new URLSearchParams({ workspaceId }).toString()}`, document.baseURI)
   const carrier = (globalThis as PageTransportGlobal).__DSH_TRANSPORT__?.fetch
-  return carrier === undefined ? sendWithXhr(file, url, onProgress, signal) : sendWithCarrier(carrier, file, url, onProgress, signal)
+  if (carrier === undefined) return sendWithXhr(file, url, onProgress, signal)
+  onProgress({ phase: 'reading' })
+  return sendWithFetch(carrier, url, { method: 'POST', body: file, headers: { 'content-type': 'application/octet-stream' }, signal }, onProgress)
 }
 
 /**
- * Send the archive through the page-owned Fetch carrier and read the answer stream.
- * @param carrier - shell transport for a Host in another execution context.
- * @param file - archive chosen in the browser.
- * @param url - absolute upload route.
- * @param onProgress - reading phase, then Sessions written.
- * @param signal - aborts the request.
+ * Ask the Host to import the signed-in DeepSeek account's chat history and
+ * follow the streamed answer to its outcome line. The request goes through
+ * the shell's `__DSH_TRANSPORT__.fetch` carrier when the page has one, and
+ * through the browser's `fetch` otherwise.
+ * @param workspaceId - Workspace receiving the Sessions.
+ * @param client - identity of this UI, which the Host's account service sends with its requests.
+ * @param onProgress - the export request, the wait for the server, the download, then Sessions written.
+ * @param signal - aborts the request; the server-side export continues and Sessions already written stay.
  * @returns the decoded Host outcome or the transport failure.
  */
-async function sendWithCarrier(
-  carrier: PageTransportFetch,
-  file: Blob,
-  url: URL,
-  onProgress: (progress: UploadProgress) => void,
+export function importFromAccount(
+  workspaceId: string,
+  client: AccountClientMetadata,
+  onProgress: (progress: ImportProgress) => void,
   signal: AbortSignal,
 ): Promise<UploadAnswer> {
-  onProgress({ phase: 'reading' })
+  const carrier = (globalThis as PageTransportGlobal).__DSH_TRANSPORT__?.fetch ?? ((input, init) => fetch(input, init))
+  onProgress({ phase: 'requesting' })
+  return sendWithFetch(carrier, new URL(ACCOUNT_ROUTE, document.baseURI), {
+    method: 'POST', body: JSON.stringify({ workspaceId, client }), headers: { 'content-type': 'application/json' }, signal,
+  }, onProgress)
+}
+
+/**
+ * Send one request through a Fetch-shaped carrier and read the answer stream.
+ * @param send - shell transport for a Host in another execution context, or the browser's `fetch`.
+ * @param url - absolute import route.
+ * @param init - method, body, headers, and the signal that aborts the request.
+ * @param onProgress - progress lines of the answer.
+ * @returns the decoded Host outcome or the transport failure.
+ */
+async function sendWithFetch(
+  send: PageTransportFetch,
+  url: URL,
+  init: RequestInit & { signal: AbortSignal },
+  onProgress: (progress: ImportProgress) => void,
+): Promise<UploadAnswer> {
+  const { signal } = init
   let response: Response
   try {
-    response = await carrier(url.href, { method: 'POST', body: file, headers: { 'content-type': 'application/octet-stream' }, signal })
+    response = await send(url.href, init)
   } catch (error) {
-    if (signal.aborted) return { ok: false, transport: 'the upload was cancelled' }
+    if (signal.aborted) return { ok: false, transport: 'the request was cancelled' }
     return { ok: false, transport: error instanceof Error ? error.message : String(error) }
   }
   if (response.status !== 200) return { ok: false, transport: `HTTP ${response.status}: ${await response.text()}` }
@@ -167,7 +208,7 @@ async function sendWithCarrier(
       }
     }
   } catch (error) {
-    if (signal.aborted) return { ok: false, transport: 'the upload was cancelled' }
+    if (signal.aborted) return { ok: false, transport: 'the request was cancelled' }
     return { ok: false, transport: error instanceof Error ? error.message : String(error) }
   }
   return answer.finish()
@@ -184,7 +225,7 @@ async function sendWithCarrier(
 function sendWithXhr(
   file: Blob,
   url: URL,
-  onProgress: (progress: UploadProgress) => void,
+  onProgress: (progress: ImportProgress) => void,
   signal: AbortSignal,
 ): Promise<UploadAnswer> {
   return new Promise((resolve) => {
@@ -232,6 +273,7 @@ function sendWithXhr(
 /** Failure categories the Host may report; a decoded line claiming another one is invalid. */
 const FAILURE_REASONS: ReadonlySet<string> = new Set<DeepseekChatImportFailureReason>([
   'too-large', 'unreadable-archive', 'missing-manifest', 'missing-index', 'unsupported-version', 'no-conversations', 'workspace-not-found', 'busy',
+  'signed-out', 'no-chat-account', 'account-request-failed', 'export-failed', 'export-timeout', 'download-failed',
 ])
 
 /** A decoded JSON object; arrays and primitives are not line values. */
@@ -271,7 +313,11 @@ function isResult(value: unknown): value is DeepseekChatImportResult {
  */
 function responseOf(value: unknown): DeepseekChatImportResponse | undefined {
   if (!isObject(value)) return undefined
-  if (value.ok === true) return isResult(value.value) ? { ok: true, value: value.value } : undefined
+  if (value.ok === true) {
+    if (!isResult(value.value)) return undefined
+    if (value.reusedExportAt === undefined) return { ok: true, value: value.value }
+    return typeof value.reusedExportAt === 'number' ? { ok: true, value: value.value, reusedExportAt: value.reusedExportAt } : undefined
+  }
   if (value.ok === false) {
     const error = value.error
     if (!isObject(error) || !isReason(error.reason) || typeof error.message !== 'string') return undefined
@@ -292,6 +338,14 @@ function lineOf(value: unknown): DeepseekChatImportLine | undefined {
   if (value.type === 'progress') {
     return typeof value.done === 'number' && typeof value.total === 'number'
       ? { type: 'progress', done: value.done, total: value.total }
+      : undefined
+  }
+  if (value.type === 'export') {
+    return value.state === 'requesting' || value.state === 'waiting' ? { type: 'export', state: value.state } : undefined
+  }
+  if (value.type === 'download') {
+    return typeof value.received === 'number' && (value.total === null || typeof value.total === 'number')
+      ? { type: 'download', received: value.received, total: value.total }
       : undefined
   }
   if (value.type === 'outcome') {

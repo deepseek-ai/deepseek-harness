@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { uploadArchive } from '../src/client/upload.ts'
-import type { UploadProgress } from '../src/client/upload.ts'
+import { importFromAccount, uploadArchive } from '../src/client/upload.ts'
+import type { ImportProgress } from '../src/client/upload.ts'
 import type { DeepseekChatImportResult } from '../src/types.ts'
 
 /** Minimal XMLHttpRequest double driven by each test. */
@@ -61,6 +61,10 @@ const INVALID_LINES: ReadonlyArray<readonly [string, string]> = [
   ['an unknown line type', '{"type":"other"}\n'],
   ['progress without done', '{"type":"progress"}\n'],
   ['progress with a non-numeric total', '{"type":"progress","done":0,"total":"2"}\n'],
+  ['an export line with an unknown state', '{"type":"export","state":"done"}\n'],
+  ['a download line without its received bytes', '{"type":"download","total":4}\n'],
+  ['a download line whose total is text', '{"type":"download","received":1,"total":"4"}\n'],
+  ['an ok outcome whose export time is not a number', outcome({ ok: true, value: RESULT, reusedExportAt: 'today' })],
   ['an outcome without a value', '{"type":"outcome"}\n'],
   ['an outcome whose ok is not boolean', outcome({ ok: 'yes' })],
   ['an ok outcome whose value is not an object', outcome({ ok: true, value: [] })],
@@ -119,7 +123,7 @@ afterEach(() => {
 describe('uploadArchive over XMLHttpRequest', () => {
   it('posts the file to the document-relative route and reports progress', async () => {
     vi.stubGlobal('XMLHttpRequest', FakeXhr)
-    const progress: UploadProgress[] = []
+    const progress: ImportProgress[] = []
     const file = new Blob(['zip'])
     const answer = uploadArchive(file, 'w 1', (item) => { progress.push(item) }, new AbortController().signal)
     const xhr = current()
@@ -144,7 +148,7 @@ describe('uploadArchive over XMLHttpRequest', () => {
 
   it('reads an answer that a proxy delivers in one piece', async () => {
     vi.stubGlobal('XMLHttpRequest', FakeXhr)
-    const progress: UploadProgress[] = []
+    const progress: ImportProgress[] = []
     const answer = uploadArchive(new Blob([]), 'w1', (item) => { progress.push(item) }, new AbortController().signal)
     const busy = { ok: false, error: { reason: 'busy', message: 'another import is running' } }
     current().respond(200, `${PROGRESS_LINE}${JSON.stringify({ type: 'outcome', outcome: busy })}\n`)
@@ -208,7 +212,7 @@ describe('uploadArchive through the page transport carrier', () => {
       calls.push({ url: String(url), init })
       return Promise.resolve(streamed([PROGRESS_LINE, '{"type":"outc', `ome","outcome":{"ok":true,"value":${JSON.stringify(RESULT)}}}\n`]))
     })
-    const progress: UploadProgress[] = []
+    const progress: ImportProgress[] = []
     const file = new Blob(['zip'])
     const answer = await uploadArchive(file, 'w 1', (item) => { progress.push(item) }, new AbortController().signal)
     expect(answer).toEqual({ ok: true, value: RESULT })
@@ -287,7 +291,7 @@ describe('uploadArchive through the page transport carrier', () => {
     controller.abort()
     installCarrier(() => Promise.reject(new Error('aborted')))
     expect(await uploadArchive(new Blob([]), 'w1', () => {}, controller.signal))
-      .toEqual({ ok: false, transport: 'the upload was cancelled' })
+      .toEqual({ ok: false, transport: 'the request was cancelled' })
     const midStream = new AbortController()
     installCarrier(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>({
       start(streamController) {
@@ -296,7 +300,7 @@ describe('uploadArchive through the page transport carrier', () => {
       },
     }))))
     expect(await uploadArchive(new Blob([]), 'w1', () => {}, midStream.signal))
-      .toEqual({ ok: false, transport: 'the upload was cancelled' })
+      .toEqual({ ok: false, transport: 'the request was cancelled' })
   })
 
   it.each(INVALID_LINES)('fails the answer on %s', async (_case, body) => {
@@ -308,9 +312,56 @@ describe('uploadArchive through the page transport carrier', () => {
   it('accepts a progress line and an outcome whose result carries skipped conversations', async () => {
     const skipped = [{ ...SKIP, title: null }, { ...SKIP, conversationId: 'c5', title: 'Older chat' }]
     installCarrier(() => Promise.resolve(new Response(`${PROGRESS_LINE}${outcome({ ok: true, value: { ...RESULT, skipped } })}`)))
-    const progress: UploadProgress[] = []
+    const progress: ImportProgress[] = []
     expect(await uploadArchive(new Blob([]), 'w1', (item) => { progress.push(item) }, new AbortController().signal))
       .toEqual({ ok: true, value: { ...RESULT, skipped } })
     expect(progress).toEqual([{ phase: 'reading' }, { phase: 'importing', done: 0, total: 2 }])
+  })
+})
+
+describe('importFromAccount', () => {
+  const CLIENT = { version: '1.2.3', locale: 'zh', timezoneOffsetSeconds: 28_800 }
+  const ANSWER = [
+    '{"type":"export","state":"requesting"}', '{"type":"export","state":"waiting"}',
+    '{"type":"download","received":2,"total":null}', '{"type":"download","received":4,"total":4}',
+    '{"type":"progress","done":1,"total":1}',
+    JSON.stringify({ type: 'outcome', outcome: { ok: true, value: RESULT, reusedExportAt: 1_700_000_000_000 } }),
+  ].map(line => `${line}\n`).join('')
+
+  it('posts the Workspace and the UI identity through the carrier and follows the export, the download, and the import', async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = []
+    installCarrier((input, init) => {
+      calls.push({ url: String(input), init })
+      return Promise.resolve(new Response(ANSWER))
+    })
+    const progress: ImportProgress[] = []
+    const signal = new AbortController().signal
+    expect(await importFromAccount('w1', CLIENT, (item) => { progress.push(item) }, signal))
+      .toEqual({ ok: true, value: RESULT, reusedExportAt: 1_700_000_000_000 })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.url).toBe(new URL('api/deepseek-chat-import/account', document.baseURI).href)
+    expect(calls[0]?.init).toMatchObject({
+      method: 'POST', body: JSON.stringify({ workspaceId: 'w1', client: CLIENT }), headers: { 'content-type': 'application/json' }, signal,
+    })
+    expect(progress).toEqual([
+      // Reported before the request leaves, then again when the Host confirms it.
+      { phase: 'requesting' }, { phase: 'requesting' }, { phase: 'waiting' },
+      { phase: 'downloading', received: 2, total: null }, { phase: 'downloading', received: 4, total: 4 },
+      { phase: 'importing', done: 1, total: 1 },
+    ])
+  })
+
+  it('uses the browser fetch on a page without a carrier', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(OUTCOME_LINE))
+    expect(await importFromAccount('w1', CLIENT, () => {}, new AbortController().signal)).toEqual({ ok: true, value: RESULT })
+    expect(request).toHaveBeenCalledWith(new URL('api/deepseek-chat-import/account', document.baseURI).href, expect.objectContaining({ method: 'POST' }))
+  })
+
+  it('reports a Host failure and a transport failure', async () => {
+    const failed = { ok: false, error: { reason: 'no-chat-account', message: 'the account has no DeepSeek chat history' } }
+    installCarrier(() => Promise.resolve(new Response(outcome(failed))))
+    expect(await importFromAccount('w1', CLIENT, () => {}, new AbortController().signal)).toEqual(failed)
+    installCarrier(() => Promise.resolve(new Response('forbidden', { status: 403 })))
+    expect(await importFromAccount('w1', CLIENT, () => {}, new AbortController().signal)).toEqual({ ok: false, transport: 'HTTP 403: forbidden' })
   })
 })

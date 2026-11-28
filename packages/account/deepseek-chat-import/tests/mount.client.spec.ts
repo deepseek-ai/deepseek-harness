@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-/** The Remote namespace and the Data management row leave with the plugin; imports check limits, upload, then always refresh. */
+/**
+ * The Remote namespace and the Data management row leave with the plugin; imports check limits, upload or ask the
+ * account route, then always refresh. The account source follows the Host's answer and the optional account UI.
+ */
 import assert from 'node:assert/strict'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -15,8 +18,9 @@ import type { DeepseekChatImportLimits, DeepseekChatImportResult } from '../src/
 const upload = vi.hoisted(() => ({ answer: { ok: false, transport: 'unset' } as UploadAnswer }))
 vi.mock('../src/client/upload.ts', () => ({
   uploadArchive: vi.fn(() => Promise.resolve(upload.answer)),
+  importFromAccount: vi.fn(() => Promise.resolve(upload.answer)),
 }))
-const { uploadArchive } = await import('../src/client/upload.ts')
+const { importFromAccount, uploadArchive } = await import('../src/client/upload.ts')
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-deepseek-chat-import', descriptors: [] }
 const W1 = 'w1' as WorkspaceId
@@ -29,11 +33,13 @@ const contexts: Context[] = []
 afterEach(async () => {
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
   vi.mocked(uploadArchive).mockClear()
+  vi.mocked(importFromAccount).mockClear()
   vi.doUnmock('@deepseek-ai/dsh-deepseek-chat-import/remote')
 })
 
 async function fixture(
-  limits: RemoteResult<DeepseekChatImportLimits> = { ok: true, value: { maxUploadBytes: 8 } },
+  limits: RemoteResult<DeepseekChatImportLimits> | (() => Promise<RemoteResult<DeepseekChatImportLimits>>)
+    = { ok: true, value: { maxUploadBytes: 8, account: true } },
   refreshed: () => Promise<void> = () => Promise.resolve(),
 ) {
   const ctx = new Context()
@@ -45,7 +51,9 @@ async function fixture(
   }
   new TestRemote()
   const refresh = vi.fn(refreshed)
-  ctx.provide('remote.deepseekChatImport', { limits: vi.fn((_signal?: AbortSignal) => Promise.resolve(limits)) } as never)
+  ctx.provide('remote.deepseekChatImport', {
+    limits: vi.fn((_signal?: AbortSignal) => typeof limits === 'function' ? limits() : Promise.resolve(limits)),
+  } as never)
   ctx.provide('sessions', { refresh } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
@@ -129,4 +137,153 @@ it('loads the browser entry through its generated Remote contribution', async ()
   await fiber.dispose()
   expect(b.ctx.slots.entries('settings.general.group.data.item')).toEqual([])
   expect(b.unmount).toHaveBeenCalledOnce()
+})
+
+const CLIENT = { version: '1.2.3', locale: 'en', timezoneOffsetSeconds: 0 }
+
+/** Provide the account UI the account settings plugin supplies, with a sign-in state the test changes. */
+function accountUi(ctx: Context, status: 'signed-out' | 'credential-stored' | undefined) {
+  let current = status
+  const clientMetadata = vi.fn((_locale: string) => CLIENT)
+  const withdraw = ctx.provide('accountUi', {
+    getSnapshot: () => ({ view: current === undefined ? undefined : { status: current, attempt: null, links: { usageUrl: '', topUpUrl: '' } }, failed: false }),
+    clientMetadata,
+  })
+  return {
+    clientMetadata, withdraw,
+    change: (next: 'signed-out' | 'credential-stored') => {
+      current = next
+      ctx.emit('account-ui/change', { view: undefined, failed: false }, false)
+    },
+  }
+}
+
+const source = (ctx: Context) => injected(ctx).hooks.accountSource.getSnapshot()
+/** A nested optional injection activates a microtask after its service appears. */
+const settled = () => new Promise<void>((resolve) => { setTimeout(resolve, 0) })
+
+it('offers the account import once the Host has the account service and the page has the account UI', async () => {
+  const b = await fixture()
+  await mountImport(b.ctx, contribution)
+  expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false })
+  injected(b.ctx).refreshAccountSource()
+  await settled()
+  // The Host can export, but this page has no account UI to supply the sign-in.
+  expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false })
+  const ui = accountUi(b.ctx, undefined)
+  await settled()
+  expect(source(b.ctx)).toEqual({ offered: true, signedIn: false, canSignIn: false })
+  ui.change('credential-stored')
+  expect(source(b.ctx)).toEqual({ offered: true, signedIn: true, canSignIn: false })
+  const open = vi.fn()
+  const withdrawSignIn = b.ctx.provide('accountSignIn', { open })
+  await settled()
+  expect(source(b.ctx).canSignIn).toBe(true)
+  injected(b.ctx).signIn()
+  expect(open).toHaveBeenCalledOnce()
+  withdrawSignIn()
+  await settled()
+  expect(source(b.ctx).canSignIn).toBe(false)
+  // Without the service the action does nothing.
+  injected(b.ctx).signIn()
+  expect(open).toHaveBeenCalledOnce()
+  ui.change('signed-out')
+  expect(source(b.ctx).signedIn).toBe(false)
+  ui.withdraw()
+  await settled()
+  expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false })
+})
+
+it('does not offer the account import when the Host has no account service or the limits cannot be read', async () => {
+  const absent = await fixture({ ok: true, value: { maxUploadBytes: 8, account: false } })
+  await mountImport(absent.ctx, contribution)
+  accountUi(absent.ctx, 'credential-stored')
+  injected(absent.ctx).refreshAccountSource()
+  await settled()
+  expect(source(absent.ctx)).toEqual({ offered: false, signedIn: true, canSignIn: false })
+  const refused = await fixture({ ok: false, error: new RemoteError('deepseekChatImport/owner-only', 'only the owner may import', {}) })
+  await mountImport(refused.ctx, contribution)
+  accountUi(refused.ctx, 'credential-stored')
+  injected(refused.ctx).refreshAccountSource()
+  await settled()
+  expect(source(refused.ctx).offered).toBe(false)
+  const broken = await fixture(() => Promise.reject(new Error('gateway closed')))
+  await mountImport(broken.ctx, contribution)
+  const warn = vi.spyOn(broken.ctx.logger, 'warn').mockImplementation(() => {})
+  injected(broken.ctx).refreshAccountSource()
+  await settled()
+  expect(warn).toHaveBeenCalledWith('deepseek-chat-import: reading the import limits failed', new Error('gateway closed'))
+  // A read that fails because the plugin left is not reported.
+  const pending = Promise.withResolvers<RemoteResult<DeepseekChatImportLimits>>()
+  const leaving = await fixture(() => pending.promise)
+  const dispose = await mountImport(leaving.ctx, contribution)
+  const silent = vi.spyOn(leaving.ctx.logger, 'warn').mockImplementation(() => {})
+  injected(leaving.ctx).refreshAccountSource()
+  await dispose()
+  pending.reject(new Error('aborted'))
+  await settled()
+  expect(silent).not.toHaveBeenCalled()
+})
+
+it('reads the signed-in account for its card, and reports an unreadable profile as absent', async () => {
+  const b = await fixture()
+  await mountImport(b.ctx, contribution)
+  const face = injected(b.ctx)
+  // No account UI: nothing to read with.
+  expect(await face.loadAccount()).toBeNull()
+  const profile = { status: 'ready', value: { id: 'u1', name: 'Ada', contact: '138****0000', avatarUrl: null } }
+  const getProfile = vi.fn<(client: unknown) => Promise<unknown>>(() => Promise.resolve({ ok: true, value: profile }))
+  b.ctx.provide('remote.account', { getProfile } as never)
+  const ui = accountUi(b.ctx, 'credential-stored')
+  await settled()
+  expect(await face.loadAccount()).toEqual({ name: 'Ada', contact: '138****0000' })
+  expect(ui.clientMetadata).toHaveBeenCalledWith(b.ctx.locale.getSnapshot().active)
+  expect(getProfile).toHaveBeenCalledWith(CLIENT)
+  for (const answer of [
+    { ok: true, value: { status: 'failed' } }, { ok: true, value: null },
+    { ok: false, error: new RemoteError('gateway/internal', 'transport lost', {}) },
+  ]) {
+    getProfile.mockResolvedValueOnce(answer)
+    expect(await face.loadAccount()).toBeNull()
+  }
+  const warn = vi.spyOn(b.ctx.logger, 'warn').mockImplementation(() => {})
+  getProfile.mockRejectedValueOnce(new Error('stream closed'))
+  expect(await face.loadAccount()).toBeNull()
+  expect(warn).toHaveBeenCalledWith('deepseek-chat-import: reading the account profile failed', new Error('stream closed'))
+})
+
+it('formats an export time as a date and a time of day in the active language', async () => {
+  const b = await fixture()
+  await mountImport(b.ctx, contribution)
+  const time = Date.UTC(2026, 10, 28, 6, 2)
+  const expected = new Intl.DateTimeFormat(b.ctx.locale.getSnapshot().active, { dateStyle: 'medium', timeStyle: 'short' }).format(time)
+  expect(injected(b.ctx).formatTime(time)).toBe(expected)
+  expect(expected).toContain('2026')
+})
+
+it('asks the Host to import the account, reduces its answers, and refreshes the Session list after each', async () => {
+  const b = await fixture()
+  await mountImport(b.ctx, contribution)
+  const face = injected(b.ctx)
+  const signal = new AbortController().signal
+  const importAccount = () => face.importAccount(W1, () => {}, signal)
+  // Without the account UI there is no identity to send, so no request leaves.
+  expect(await importAccount()).toEqual({ ok: false, reason: 'signed-out', message: 'the account UI is not mounted' })
+  expect(importFromAccount).not.toHaveBeenCalled()
+  accountUi(b.ctx, 'credential-stored')
+  await settled()
+  answer({ ok: true, value: RESULT })
+  expect(await importAccount()).toEqual({ ok: true, result: RESULT })
+  expect(importFromAccount).toHaveBeenCalledWith(W1, CLIENT, expect.any(Function), signal)
+  answer({ ok: true, value: RESULT, reusedExportAt: 1_700_000_000_000 })
+  expect(await importAccount()).toEqual({ ok: true, result: RESULT, reusedExportAt: 1_700_000_000_000 })
+  answer({ ok: false, transport: 'HTTP 502: bad gateway' })
+  expect(await importAccount()).toEqual({ ok: false, reason: 'request-failed', message: 'HTTP 502: bad gateway' })
+  answer({ ok: false, error: { reason: 'export-timeout', message: 'the server did not finish the export within 1800000 ms' } })
+  expect(await importAccount())
+    .toEqual({ ok: false, reason: 'export-timeout', message: 'the server did not finish the export within 1800000 ms' })
+  expect(b.refresh).toHaveBeenCalledTimes(4)
+  vi.mocked(importFromAccount).mockRejectedValueOnce(new Error('fetch unavailable'))
+  await expect(importAccount()).rejects.toThrow('fetch unavailable')
+  expect(b.refresh).toHaveBeenCalledTimes(5)
 })

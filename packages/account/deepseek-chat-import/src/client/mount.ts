@@ -1,15 +1,19 @@
 /** Remote contribution mounting and the General settings row. */
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-deepseek-chat-import/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { ImportSessionsRow } from './ImportSessions.tsx'
-import type { DeepseekChatImportInjected, DeepseekChatImportOutcome } from './ImportSessions.tsx'
+import type { DeepseekChatImportAccountSource, DeepseekChatImportInjected, DeepseekChatImportOutcome } from './ImportSessions.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
-import { uploadArchive } from './upload.ts'
+import { importFromAccount, uploadArchive } from './upload.ts'
+import type { UploadAnswer } from './upload.ts'
 
 /** Services the browser half reads. */
 export const inject = ['remote', 'slots', 'locale', 'sessions']
@@ -21,23 +25,92 @@ export const inject = ['remote', 'slots', 'locale', 'sessions']
  */
 function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'deepseek-chat-import: dictionaries')
+  const lifetime = new AbortController()
+  ctx.effect(() => () => { lifetime.abort() }, 'deepseek-chat-import: account source lifetime')
+  // The account import needs the Host's account service, which `limits` reports, and this page's account UI,
+  // which supplies the sign-in state and the identity sent with account requests.
+  const accountSource = createSnapshotStore<DeepseekChatImportAccountSource>({ offered: false, signedIn: false, canSignIn: false })
+  let hostHasAccount = false
+  // Both account UI services are optional: the account settings plugin provides them while this Peer may watch the account.
+  const present = { accountUi: false, accountSignIn: false }
+  const publish = (): void => {
+    const accountUi = present.accountUi ? ctx.get('accountUi') : undefined
+    accountSource.set({
+      offered: hostHasAccount && accountUi !== undefined,
+      signedIn: accountUi?.getSnapshot().view?.status === 'credential-stored',
+      canSignIn: present.accountSignIn,
+    })
+  }
+  for (const service of ['accountUi', 'accountSignIn'] as const) {
+    ctx.inject([service], (scope: Context) => {
+      scope.effect(() => {
+        present[service] = true
+        publish()
+        return () => {
+          present[service] = false
+          publish()
+        }
+      }, `deepseek-chat-import: ${service} presence`)
+    })
+  }
+  ctx.on('account-ui/change', publish)
+  /** Reduce a Host answer or a transport failure to what the dialog shows. */
+  const outcomeOf = (answer: UploadAnswer, transportFailure: 'upload-failed' | 'request-failed'): DeepseekChatImportOutcome => {
+    if ('transport' in answer) return { ok: false, reason: transportFailure, message: answer.transport }
+    // A Host failure carries its own message; only the browser's own size pre-check contributes a byte limit.
+    if (!answer.ok) return { ok: false, reason: answer.error.reason, message: answer.error.message }
+    return answer.reusedExportAt === undefined
+      ? { ok: true, result: answer.value }
+      : { ok: true, result: answer.value, reusedExportAt: answer.reusedExportAt }
+  }
+  /**
+   * Imported Sessions are written without a live Agent, so the list learns of them only by reloading, including
+   * Sessions written before a failure or cancellation. A failed reload leaves the outcome intact.
+   */
+  const refreshSessions = (): Promise<void> =>
+    ctx.sessions.refresh().catch((error: unknown) => { ctx.logger.warn('deepseek-chat-import: session list refresh failed', error) })
   const injected: DeepseekChatImportInjected = {
+    hooks: { accountSource },
+    refreshAccountSource: () => {
+      void ctx.remote.deepseekChatImport.limits(lifetime.signal).then((limits) => {
+        hostHasAccount = limits.ok && limits.value.account
+        publish()
+      }, (error: unknown) => {
+        if (!lifetime.signal.aborted) ctx.logger.warn('deepseek-chat-import: reading the import limits failed', error)
+      })
+    },
+    loadAccount: async () => {
+      const accountUi = present.accountUi ? ctx.get('accountUi') : undefined
+      if (accountUi === undefined) return null
+      try {
+        const profile = await ctx.remote.account.getProfile(accountUi.clientMetadata(ctx.locale.getSnapshot().active))
+        return profile.ok && profile.value?.status === 'ready' ? { name: profile.value.value.name, contact: profile.value.value.contact } : null
+      } catch (error) {
+        ctx.logger.warn('deepseek-chat-import: reading the account profile failed', error)
+        return null
+      }
+    },
+    signIn: () => { ctx.get('accountSignIn')?.open() },
+    formatTime: time => new Intl.DateTimeFormat(ctx.locale.getSnapshot().active, { dateStyle: 'medium', timeStyle: 'short' }).format(time),
+    importAccount: async (workspaceId, onProgress, signal): Promise<DeepseekChatImportOutcome> => {
+      const accountUi = present.accountUi ? ctx.get('accountUi') : undefined
+      if (accountUi === undefined) return { ok: false, reason: 'signed-out', message: 'the account UI is not mounted' }
+      try {
+        const client = accountUi.clientMetadata(ctx.locale.getSnapshot().active)
+        return outcomeOf(await importFromAccount(workspaceId, client, onProgress, signal), 'request-failed')
+      } finally {
+        await refreshSessions()
+      }
+    },
     importArchive: async (file, workspaceId, onProgress, signal): Promise<DeepseekChatImportOutcome> => {
       try {
         const limits = await ctx.remote.deepseekChatImport.limits(signal)
         if (!limits.ok) return { ok: false, reason: 'unknown', message: limits.error.message }
         const limit = limits.value.maxUploadBytes
         if (file.size > limit) return { ok: false, reason: 'too-large', message: `the file exceeds ${limit} bytes`, limit }
-        const answer = await uploadArchive(file, workspaceId, onProgress, signal)
-        if ('transport' in answer) return { ok: false, reason: 'upload-failed', message: answer.transport }
-        // The pre-check limit above is not the Host's entry limit, so only that
-        // check contributes a byte limit; a Host failure carries its own message.
-        if (!answer.ok) return { ok: false, reason: answer.error.reason, message: answer.error.message }
-        return { ok: true, result: answer.value }
+        return outcomeOf(await uploadArchive(file, workspaceId, onProgress, signal), 'upload-failed')
       } finally {
-        // Imported Sessions are written without a live Agent, so the list learns of them only by reloading,
-        // including Sessions written before a failure or cancellation. A failed reload leaves the outcome intact.
-        await ctx.sessions.refresh().catch((error: unknown) => { ctx.logger.warn('deepseek-chat-import: session list refresh failed', error) })
+        await refreshSessions()
       }
     },
   }

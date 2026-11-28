@@ -1,11 +1,14 @@
-/** Data management row of General settings that imports a DeepSeek chat export uploaded from the browser into a chosen Workspace. */
+/**
+ * Data management row of General settings that imports DeepSeek chats into a chosen Workspace, from the signed-in
+ * DeepSeek account or from an export archive uploaded from the browser.
+ */
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, fileSizeText, FileTypeIcon, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconFolderCloseRegular,
-  IconUploadOutlineMedium, IconWarningOutlineRegular, Modal,
+  IconUploadOutlineMedium, IconUserOutlineRegular, IconWarningOutlineRegular, Modal, SegmentedTabs,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
@@ -13,22 +16,72 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { DeepseekChatImportFailureReason, DeepseekChatImportResult } from '../types.ts'
-import type { UploadProgress } from './upload.ts'
+import type { ImportProgress } from './upload.ts'
 import css from './ImportSessions.module.css'
 
 /** Outcome of one import request, already reduced for display. */
 export type DeepseekChatImportOutcome =
-  | { readonly ok: true; readonly result: DeepseekChatImportResult }
+  | {
+    readonly ok: true
+    readonly result: DeepseekChatImportResult
+    /** Account import: when the server wrote the export it already had, in Unix milliseconds; absent for a new export. */
+    readonly reusedExportAt?: number
+  }
   | {
     readonly ok: false
-    readonly reason: DeepseekChatImportFailureReason | 'upload-failed' | 'unknown'
+    /** `upload-failed` and `request-failed` are transport failures of the upload and of the account request. */
+    readonly reason: DeepseekChatImportFailureReason | 'upload-failed' | 'request-failed' | 'unknown'
     readonly message: string
     /** Byte limit, present when the browser's own size pre-check rejected the file. */
     readonly limit?: number
   }
 
+/** Whether the dialog offers the account import, and what the account card shows. */
+export interface DeepseekChatImportAccountSource {
+  /** The Host can ask the account for an export and this page has the account UI. */
+  readonly offered: boolean
+  /** A DeepSeek account sign-in is stored. */
+  readonly signedIn: boolean
+  /** This page can open the sign-in dialog. */
+  readonly canSignIn: boolean
+}
+
+/** The signed-in account as its card names it; either field is null when the Platform profile has none. */
+export interface DeepseekChatImportAccount {
+  readonly name: string | null
+  /** Masked phone number or email address. */
+  readonly contact: string | null
+}
+
 /** Callbacks injected by the plugin apply closure. */
 export interface DeepseekChatImportInjected {
+  /** Account import availability and sign-in state, observed through a framework hook. */
+  readonly hooks: { accountSource: HostObservable<DeepseekChatImportAccountSource> }
+  /** Ask the Host whether it can import from the account; the answer arrives through `accountSource`. */
+  readonly refreshAccountSource: () => void
+  /**
+   * Read the signed-in account's display identity.
+   * @returns the identity, or null when it cannot be read.
+   */
+  readonly loadAccount: () => Promise<DeepseekChatImportAccount | null>
+  /** Open the DeepSeek sign-in dialog. */
+  readonly signIn: () => void
+  /**
+   * Format a moment in the active language, as a date and a time of day.
+   * @param time - Unix milliseconds.
+   * @returns the localized text.
+   */
+  readonly formatTime: (time: number) => string
+  /**
+   * Import the signed-in account's chat history into a Workspace, then refresh the Session list however the attempt ends.
+   * @param workspaceId - Workspace receiving the Sessions.
+   * @param onProgress - the export request, the wait for the server, the download, then Sessions written.
+   * @param signal - aborted when the dialog closes; the server-side export continues.
+   * @returns the summary, or the failure category and diagnostic.
+   */
+  readonly importAccount: (
+    workspaceId: WorkspaceId, onProgress: (progress: ImportProgress) => void, signal: AbortSignal,
+  ) => Promise<DeepseekChatImportOutcome>
   /**
    * Upload one archive into a Workspace, then refresh the Session list however the attempt ends.
    * @param file - archive chosen in the browser.
@@ -38,7 +91,7 @@ export interface DeepseekChatImportInjected {
    * @returns the summary, or the failure category and diagnostic.
    */
   readonly importArchive: (
-    file: File, workspaceId: WorkspaceId, onProgress: (progress: UploadProgress) => void, signal: AbortSignal,
+    file: File, workspaceId: WorkspaceId, onProgress: (progress: ImportProgress) => void, signal: AbortSignal,
   ) => Promise<DeepseekChatImportOutcome>
 }
 
@@ -57,9 +110,11 @@ type Translate = ImportSessionsRowProps['t']
  * @returns the row, or nothing when the Peer may not import.
  */
 export function ImportSessionsRow(props: ImportSessionsRowProps) {
-  const { useRemoteAccess, t } = props
+  const { useRemoteAccess, refreshAccountSource, t } = props
   const allowed = useRemoteAccess('deepseekChatImport/limits')
   const [open, setOpen] = useState(false)
+  // The answer is in by the time the dialog opens, so its sources do not change under the user.
+  useEffect(() => { if (allowed) refreshAccountSource() }, [allowed, refreshAccountSource])
   if (!allowed) return null
   return (
     <div className={css.row}>
@@ -79,10 +134,23 @@ interface DialogFailure {
   readonly file: boolean
 }
 
+/** Where an import takes its conversations from. */
+type ImportSource = 'account' | 'file'
+
+/** What a started import reads: the chosen archive, or the account its card names. */
+type ImportOrigin =
+  | { readonly source: 'file'; readonly file: File }
+  | { readonly source: 'account'; readonly name: string; readonly contact: string | null }
+
 type DialogState =
   | { readonly phase: 'editing'; readonly error: DialogFailure | null }
-  | { readonly phase: 'running'; readonly file: File; readonly progress: UploadProgress }
-  | { readonly phase: 'done'; readonly result: DeepseekChatImportResult; readonly workspace: string }
+  | { readonly phase: 'running'; readonly origin: ImportOrigin; readonly progress: ImportProgress }
+  | {
+    readonly phase: 'done'
+    readonly result: DeepseekChatImportResult
+    readonly workspace: string
+    readonly reusedExportAt: number | undefined
+  }
 
 /** Failure reasons that name a defect of the archive, as opposed to the Workspace, the Host, or the connection. */
 const ARCHIVE_REASONS: ReadonlySet<string> = new Set<DeepseekChatImportFailureReason>([
@@ -96,9 +164,11 @@ function isZip(file: File): boolean {
   return ZIP_TYPES.has(file.type) || file.name.toLowerCase().endsWith('.zip')
 }
 
-function ImportDialog(
-  { importArchive, renderFactorySlot, useSessions, useWorkspaces, onClose, t }: ImportSessionsRowProps & { onClose: () => void },
-) {
+function ImportDialog({
+  importArchive, importAccount, loadAccount, signIn, formatTime, useAccountSource, renderFactorySlot, useSessions, useWorkspaces,
+  onClose, t,
+}: ImportSessionsRowProps & { onClose: () => void }) {
+  const account = useAccountSource(state => state)
   const workspaces = useWorkspaces(state => state.items)
   const currentSessionId = useSessions(state => Object.values(state.byId)
     .find(session => (session.retainedBy.mainView ?? 0) > 0)?.id)
@@ -109,6 +179,21 @@ function ImportDialog(
   )
   const [pickerOpen, setPickerOpen] = useState(false)
   const [state, setState] = useState<DialogState>({ phase: 'editing', error: null })
+  // A signed-in account is the shorter way in; without one the archive upload needs no sign-in.
+  const [chosenSource, setChosenSource] = useState<ImportSource>(() => account.signedIn ? 'account' : 'file')
+  const source: ImportSource = account.offered ? chosenSource : 'file'
+  const [profile, setProfile] = useState<DeepseekChatImportAccount | null>(null)
+  const accountShown = source === 'account' && account.signedIn
+  useEffect(() => {
+    if (!accountShown) return undefined
+    let current = true
+    void loadAccount().then((loaded) => { if (current) setProfile(loaded) })
+    return () => {
+      current = false
+      // Another sign-in may follow; its card must not open with this account's identity.
+      setProfile(null)
+    }
+  }, [accountShown, loadAccount])
   const fileInput = useRef<HTMLInputElement>(null)
   const workspaceButton = useRef<HTMLButtonElement>(null)
   const request = useRef<AbortController | null>(null)
@@ -150,17 +235,24 @@ function ImportDialog(
       if (dropped !== undefined) choose(dropped)
     },
   }
-  const submit = (chosen: File, target: (typeof workspaces)[number]) => {
+  const submit = (origin: ImportOrigin, target: (typeof workspaces)[number]) => {
     const controller = new AbortController()
     request.current = controller
-    setState({ phase: 'running', file: chosen, progress: { phase: 'uploading', fraction: 0 } })
-    void importArchive(chosen, target.workspaceId, (progress) => {
-      if (!controller.signal.aborted) setState({ phase: 'running', file: chosen, progress })
-    }, controller.signal).then((outcome) => {
+    const report = (progress: ImportProgress) => {
+      if (!controller.signal.aborted) setState({ phase: 'running', origin, progress })
+    }
+    setState({ phase: 'running', origin, progress: origin.source === 'file' ? { phase: 'uploading', fraction: 0 } : { phase: 'requesting' } })
+    const importing = origin.source === 'file'
+      ? importArchive(origin.file, target.workspaceId, report, controller.signal)
+      : importAccount(target.workspaceId, report, controller.signal)
+    void importing.then((outcome) => {
       if (controller.signal.aborted) return
       setState(outcome.ok
-        ? { phase: 'done', result: outcome.result, workspace: titleOf(target) }
-        : { phase: 'editing', error: { text: failureText(outcome, t), file: ARCHIVE_REASONS.has(outcome.reason) } })
+        ? { phase: 'done', result: outcome.result, workspace: titleOf(target), reusedExportAt: outcome.reusedExportAt }
+        : {
+          phase: 'editing',
+          error: { text: failureText(outcome, t), file: origin.source === 'file' && ARCHIVE_REASONS.has(outcome.reason) },
+        })
     }, (error: unknown) => {
       if (controller.signal.aborted) return
       const message = error instanceof Error ? error.message : String(error)
@@ -176,6 +268,7 @@ function ImportDialog(
           <IconCheckCircleFillRegular size={18} className={css.doneIcon} />
           <div className={css.summary} role="status">
             <p>{t(plural('result.imported', result.sessionIds.length), { count: String(result.sessionIds.length), name: state.workspace })}</p>
+            {state.reusedExportAt !== undefined && <p>{t('result.reusedExport', { time: formatTime(state.reusedExportAt) })}</p>}
             {result.omittedByLimit > 0 && <p>{t(plural('result.omitted', result.omittedByLimit), { count: String(result.omittedByLimit) })}</p>}
             {result.skipped.length > 0 && <p>{t(plural('result.skipped', result.skipped.length), { count: String(result.skipped.length) })}</p>}
           </div>
@@ -188,16 +281,26 @@ function ImportDialog(
     return (
       <Modal {...frame} footer={<Button variant="outline" onClick={close}>{t('dialog.cancel')}</Button>}>
         <div className={css.form}>
-          <ChosenFile file={state.file} />
+          {state.origin.source === 'file'
+            ? <ChosenFile file={state.origin.file} />
+            : <AccountCard name={state.origin.name} contact={state.origin.contact} />}
           <div className={css.progressBlock}>
             <div className={css.progressText} role="status">{progressText}</div>
             <ProgressBar progress={state.progress} label={progressText} />
+            {state.progress.phase === 'waiting' && <p className={css.progressHint}>{t('dialog.waitingExportHint')}</p>}
           </div>
         </div>
       </Modal>
     )
   }
   const { error } = state
+  const accountName = profile?.name ?? t('dialog.accountFallback')
+  const accountContact = profile?.contact ?? null
+  const origin: ImportOrigin | null = source === 'account'
+    ? account.signedIn ? { source: 'account', name: accountName, contact: accountContact } : null
+    : file === null ? null : { source: 'file', file }
+  const tabId = (value: ImportSource) => `${ids}-source-${value}`
+  const panel = account.offered ? { role: 'tabpanel', id: `${ids}-source`, 'aria-labelledby': tabId(source) } : {}
   return (
     <Modal
       {...frame}
@@ -206,8 +309,8 @@ function ImportDialog(
           <Button variant="outline" onClick={close}>{t('dialog.cancel')}</Button>
           <Button
             variant="primary"
-            disabled={file === null || workspace === undefined}
-            onClick={file !== null && workspace !== undefined ? () => { submit(file, workspace) } : undefined}
+            disabled={origin === null || workspace === undefined}
+            onClick={origin !== null && workspace !== undefined ? () => { submit(origin, workspace) } : undefined}
           >
             {t('dialog.import')}
           </Button>
@@ -215,8 +318,31 @@ function ImportDialog(
       )}
     >
       <div className={css.form}>
-        <div className={css.sourceBlock}>
-          {file === null
+        {account.offered && (
+          <SegmentedTabs
+            size="sm"
+            label={t('dialog.source')}
+            value={source}
+            onChange={(value) => {
+              setChosenSource(value)
+              setState({ phase: 'editing', error: null })
+            }}
+            items={[
+              { value: 'account', label: t('dialog.sourceAccount'), id: tabId('account'), panelId: `${ids}-source` },
+              { value: 'file', label: t('dialog.sourceFile'), id: tabId('file'), panelId: `${ids}-source` },
+            ]}
+          />
+        )}
+        <div className={css.sourceBlock} {...panel}>
+          {source === 'account' && (account.signedIn
+            ? <AccountCard name={accountName} contact={accountContact} />
+            : (
+              <div className={clsx(css.source, css.signedOut)}>
+                <span className={css.signedOutText}>{t('dialog.accountSignedOut')}</span>
+                {account.canSignIn && <Button variant="outline" onClick={signIn}>{t('dialog.signIn')}</Button>}
+              </div>
+            ))}
+          {source === 'file' && (file === null
             ? (
               <button
                 type="button"
@@ -237,20 +363,22 @@ function ImportDialog(
                   {t('dialog.changeFile')}
                 </Button>
               </ChosenFile>
-            )}
-          <input
-            ref={fileInput}
-            className={css.hiddenInput}
-            type="file"
-            accept=".zip,application/zip"
-            aria-label={t('dialog.file')}
-            tabIndex={-1}
-            onChange={(event) => {
-              const chosen = event.target.files?.[0]
-              if (chosen !== undefined) choose(chosen)
-              event.target.value = ''
-            }}
-          />
+            ))}
+          {source === 'file' && (
+            <input
+              ref={fileInput}
+              className={css.hiddenInput}
+              type="file"
+              accept=".zip,application/zip"
+              aria-label={t('dialog.file')}
+              tabIndex={-1}
+              onChange={(event) => {
+                const chosen = event.target.files?.[0]
+                if (chosen !== undefined) choose(chosen)
+                event.target.value = ''
+              }}
+            />
+          )}
           {error !== null && <div className={css.error} role="alert">{error.text}</div>}
         </div>
         <div className={css.field}>
@@ -317,25 +445,52 @@ function ChosenFile({ file, invalid = false, dragging = false, dropTarget, child
   )
 }
 
+/** The signed-in account in the same box as the chosen archive: a placeholder portrait, the name, and the masked contact. */
+function AccountCard({ name, contact }: { name: string; contact: string | null }) {
+  return (
+    <div className={css.source}>
+      <span className={css.accountIcon}><IconUserOutlineRegular size={16} /></span>
+      <div className={css.fileText}>
+        <span className={css.fileName} title={name}>{name}</span>
+        {contact !== null && <span className={css.fileSize}>{contact}</span>}
+      </div>
+    </div>
+  )
+}
+
 /** Pick the `.one` or `.other` form of a summary line. */
 function plural<K extends 'result.imported' | 'result.omitted' | 'result.skipped'>(key: K, count: number): `${K}.one` | `${K}.other` {
   return count === 1 ? `${key}.one` : `${key}.other`
 }
 
-function runningText(progress: UploadProgress, t: Translate): string {
+function runningText(progress: ImportProgress, t: Translate): string {
   switch (progress.phase) {
     case 'uploading': return t('dialog.uploading', { percent: String(Math.floor(progress.fraction * 100)) })
     case 'reading': return t('dialog.importing')
+    case 'requesting': return t('dialog.requestingExport')
+    case 'waiting': return t('dialog.waitingExport')
+    case 'downloading': return progress.total === null || progress.total === 0
+      ? t('dialog.downloadingSize', { size: fileSizeText(progress.received) })
+      : t('dialog.downloading', { percent: String(Math.floor((progress.received / progress.total) * 100)) })
     case 'importing': return t('dialog.importingCount', { done: String(progress.done), total: String(progress.total) })
   }
 }
 
-/** Upload fraction, an indeterminate bar while the Host reads the archive, then Sessions written of the target. */
-function ProgressBar({ progress, label }: { progress: UploadProgress; label: string }) {
-  const value = progress.phase === 'uploading'
-    ? { value: progress.fraction, max: 1 }
-    : progress.phase === 'importing' ? { value: progress.done, max: progress.total } : {}
-  return <progress className={css.progress} aria-label={label} {...value} />
+/** The measured part of a phase, or nothing for a phase without a known end, which the bar shows as indeterminate. */
+function progressValue(progress: ImportProgress): { value: number; max: number } | Record<string, never> {
+  switch (progress.phase) {
+    case 'uploading': return { value: progress.fraction, max: 1 }
+    case 'downloading': return progress.total === null || progress.total === 0 ? {} : { value: progress.received, max: progress.total }
+    case 'importing': return { value: progress.done, max: progress.total }
+    case 'reading':
+    case 'requesting':
+    case 'waiting': return {}
+  }
+}
+
+/** Upload or download fraction, Sessions written of the target, or an indeterminate bar while the Host or the server works. */
+function ProgressBar({ progress, label }: { progress: ImportProgress; label: string }) {
+  return <progress className={css.progress} aria-label={label} {...progressValue(progress)} />
 }
 
 function failureText(outcome: Extract<DeepseekChatImportOutcome, { ok: false }>, t: Translate): string {
@@ -351,7 +506,14 @@ function failureText(outcome: Extract<DeepseekChatImportOutcome, { ok: false }>,
     case 'no-conversations': return t('error.no-conversations')
     case 'workspace-not-found': return t('error.workspace-not-found')
     case 'busy': return t('error.busy')
+    case 'signed-out': return t('error.signed-out')
+    case 'no-chat-account': return t('error.no-chat-account')
+    case 'account-request-failed': return t('error.account-request-failed')
+    case 'export-failed': return t('error.export-failed')
+    case 'export-timeout': return t('error.export-timeout')
+    case 'download-failed': return t('error.download-failed')
     case 'upload-failed': return t('error.upload-failed', { message: outcome.message })
+    case 'request-failed': return t('error.request-failed', { message: outcome.message })
     case 'unknown': return t('error.unknown', { message: outcome.message })
   }
 }

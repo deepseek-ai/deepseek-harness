@@ -22,7 +22,9 @@ import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import * as TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import * as Workspace from '@deepseek-ai/dsh-workspace'
 import * as DeepseekChatImport from '../src/index.ts'
-import { UPLOAD_PATH } from '../src/protocol.ts'
+import type { AccountExportSource } from '../src/account-export.ts'
+import { ACCOUNT_PATH, UPLOAD_PATH } from '../src/protocol.ts'
+import { CLIENT, fileHost, finishedTask, scriptedAccount } from './helpers/account-source.ts'
 import type { ExportSessionFile } from '../src/format.ts'
 import type { DeepseekChatImportLine } from '../src/types.ts'
 import type { PeerId, Principal, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
@@ -39,8 +41,10 @@ const at = (ms: number): string => new Date(BASE + ms).toISOString()
 
 let root: string | undefined
 let context: Context | undefined
+const closers: Array<() => Promise<void>> = []
 
 afterEach(async () => {
+  while (closers.length > 0) await closers.pop()?.()
   await context?.fiber.dispose()
   context = undefined
   if (root !== undefined) await rm(root, { recursive: true, force: true })
@@ -57,8 +61,14 @@ function chat(id: string, leafAt: number): ExportSessionFile {
   }
 }
 
-/** Boot the plugin rows through the Loader with stand-ins for the Connection route registry and the attachment store. */
-async function boot(saveImage: (input: SaveImageAttachment) => Promise<ImageAttachmentRef> = () => Promise.reject(new Error('unused'))) {
+/**
+ * Boot the plugin rows through the Loader with stand-ins for the Connection route registry, the attachment store, and,
+ * when `account` is given, the DeepSeek account service.
+ */
+async function boot(
+  saveImage: (input: SaveImageAttachment) => Promise<ImageAttachmentRef> = () => Promise.reject(new Error('unused')),
+  account?: AccountExportSource,
+) {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-deepseek-import-loader-')))
   const workspacePath = join(root, 'project')
   await mkdir(workspacePath)
@@ -87,6 +97,8 @@ async function boot(saveImage: (input: SaveImageAttachment) => Promise<ImageAtta
     '  config:',
     '    maxSessions: 1',
     '    maxUploadBytes: 4096',
+    '    exportPollIntervalMs: 1',
+    '    exportWaitTimeoutMs: 5000',
     '',
   ].join('\n'))
 
@@ -102,6 +114,7 @@ async function boot(saveImage: (input: SaveImageAttachment) => Promise<ImageAtta
     },
   } as never)
   context.provide('attachments', { saveImage } as never)
+  if (account !== undefined) context.provide('deepseekAccount', account as never)
   await context.plugin(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
@@ -135,15 +148,22 @@ async function boot(saveImage: (input: SaveImageAttachment) => Promise<ImageAtta
       method: 'POST', body: new Uint8Array(body), headers: { 'content-type': 'application/octet-stream' },
     }))
   }
+  const postAccount = (workspaceId: string = workspace.id): Promise<Response> => {
+    const route = routes.get(ACCOUNT_PATH)
+    if (route === undefined) throw new Error('account route is not registered')
+    return route.fetch(new Request(`http://127.0.0.1${ACCOUNT_PATH}`, {
+      method: 'POST', body: JSON.stringify({ workspaceId, client: CLIENT }), headers: { 'content-type': 'application/json' },
+    }))
+  }
   const importer = [...ctx.loader.entries()].find(entry => entry.options.id === 'deepseek-chat-import')
-  return { ctx, routes, workspace, workspacePath, post, importer }
+  return { ctx, routes, workspace, workspacePath, post, postAccount, importer }
 }
 
 const lines = async (response: Response): Promise<DeepseekChatImportLine[]> =>
   (await response.text()).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as DeepseekChatImportLine)
 
 it('imports an uploaded archive through the registered route into a chosen Workspace', async () => {
-  const { ctx, routes, workspace, workspacePath, post } = await boot()
+  const { ctx, routes, workspace, workspacePath, post, postAccount } = await boot()
   const signal = new AbortController().signal
   const as = (principal: Principal) => ctx.extend({
     invocation: {
@@ -154,11 +174,16 @@ it('imports an uploaded archive through the registered route into a chosen Works
       uplink: <In>(): AsyncIterable<In> => ({ [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true, value: undefined }) }) }),
     } satisfies RemoteInvocation,
   }).deepseekChatImport
-  expect(ctx.get('deepseekChatImport')?.limits(signal)).toEqual({ maxUploadBytes: 4096 })
-  expect(as({ kind: 'owner' }).limits(signal)).toEqual({ maxUploadBytes: 4096 })
+  // This composition mounts no account service, so the account import is not offered.
+  expect(ctx.get('deepseekChatImport')?.limits(signal)).toEqual({ maxUploadBytes: 4096, account: false })
+  expect(as({ kind: 'owner' }).limits(signal)).toEqual({ maxUploadBytes: 4096, account: false })
   expect(() => as({ kind: 'test-guest', guest: 'viewer' }).limits(signal))
     .toThrow(expect.objectContaining({ code: 'deepseekChatImport/owner-only', message: 'only the owner may import DeepSeek chat exports' }))
   expect(routes.get(UPLOAD_PATH)).toMatchObject({ methods: ['POST'], requestBody: 'streaming' })
+  expect(routes.get(ACCOUNT_PATH)).toMatchObject({ methods: ['POST'], requestBody: 'buffered' })
+  expect(await lines(await postAccount())).toEqual([{
+    type: 'outcome', outcome: { ok: false, error: { reason: 'signed-out', message: 'the DeepSeek account service is not mounted' } },
+  }])
 
   // An unsupported image type exercises the Host log: it stays a placeholder.
   const pictured = chat('new', 2_000)
@@ -256,4 +281,48 @@ it('cancels a running import when the plugin unloads and finishes unloading only
   expect(await lines(response)).toEqual([{ type: 'progress', done: 0, total: 1 }])
   expect(routes.size).toBe(0)
   expect(await ctx.sessionPersistence.list()).toEqual([])
+})
+
+it('imports the export of the signed-in account through the registered account route', async () => {
+  const archive = zipSync({
+    'manifest.json': strToU8('{"export_format_version":3}'),
+    'user.json': strToU8('{"email":"person@example.invalid"}'),
+    'chat_session_index.json': strToU8(JSON.stringify([
+      { id: 'new', title: 'title new', pinned: false, inserted_at: at(0), updated_at: at(2_000), message_count: 2 },
+    ])),
+    'chat_sessions/new.json': strToU8(JSON.stringify(chat('new', 2_000))),
+  })
+  const host = await fileHost((response) => { response.writeHead(200, { 'content-length': String(archive.byteLength) }).end(archive) })
+  closers.push(host.close)
+  const account = scriptedAccount({ requests: ['exists'], tasks: [{ status: 'running' }, finishedTask(host.url, 1_700_000_000_000)] })
+  const { ctx, workspace, workspacePath, postAccount } = await boot(undefined, account.source)
+  expect(ctx.get('deepseekChatImport')?.limits(new AbortController().signal)).toEqual({ maxUploadBytes: 4096, account: true })
+
+  const answer = await lines(await postAccount())
+  const last = answer.at(-1)
+  if (last?.type !== 'outcome' || !last.outcome.ok) throw new Error(`unexpected answer ${JSON.stringify(answer)}`)
+  expect(answer.slice(0, -1)).toEqual([
+    { type: 'export', state: 'requesting' },
+    { type: 'export', state: 'waiting' },
+    { type: 'download', received: archive.byteLength, total: archive.byteLength },
+    { type: 'progress', done: 0, total: 1 },
+    { type: 'progress', done: 1, total: 1 },
+  ])
+  // The server refused a new export, so the outcome names when the downloaded one was written.
+  expect(last.outcome.reusedExportAt).toBe(1_700_000_000_000)
+  expect(last.outcome.value).toMatchObject({ workspaceId: workspace.id, workspacePath, conversationCount: 1, skipped: [] })
+  const sessionId = SessionId(last.outcome.value.sessionIds[0]!)
+  const handle = await ctx.sessionPersistence.open(sessionId, 'read')
+  try {
+    const stored = JSON.stringify((await handle.read()).events)
+    expect(stored).toContain('answer new')
+    // Account details in the export are not part of any Session.
+    expect(stored).not.toContain('person@example.invalid')
+  } finally {
+    await handle.close()
+  }
+  expect(ctx.workspaceRegistry.get(workspace.id)?.sessionIds).toEqual([sessionId])
+  expect(account.calls.map(([operation, client]) => [operation, client.version])).toEqual([
+    ['request', '1.2.3'], ['task', '1.2.3'], ['task', '1.2.3'],
+  ])
 })

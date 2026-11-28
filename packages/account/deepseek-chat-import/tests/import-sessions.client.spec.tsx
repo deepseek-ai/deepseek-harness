@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { allowAllAccess, contextMenuHook, makeTranslate, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { act, cleanup, createEvent, fireEvent, render, within } from '@testing-library/react'
+import { useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -8,8 +9,10 @@ import type { GlobalStandardProps, PropsRenderFactories } from '@deepseek-ai/dsh
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspacePickerInput } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { ImportSessionsRow } from '../src/client/ImportSessions.tsx'
-import type { DeepseekChatImportOutcome, ImportSessionsRowProps } from '../src/client/ImportSessions.tsx'
-import type { UploadProgress } from '../src/client/upload.ts'
+import type {
+  DeepseekChatImportAccount, DeepseekChatImportAccountSource, DeepseekChatImportOutcome, ImportSessionsRowProps,
+} from '../src/client/ImportSessions.tsx'
+import type { ImportProgress } from '../src/client/upload.ts'
 import { en } from '../src/client/locales.ts'
 import type { DeepseekChatImportResult } from '../src/types.ts'
 
@@ -45,8 +48,38 @@ const RESULT: DeepseekChatImportResult = {
 }
 
 type ImportArchive = ImportSessionsRowProps['importArchive']
+type ImportAccount = ImportSessionsRowProps['importAccount']
 
-function bench(options: { allowed?: boolean; current?: string; importArchive?: ImportArchive } = {}) {
+/** A value the test changes while the row is mounted, read through a selector hook as the renderer binds an injected source. */
+function observable<T>(initial: T) {
+  let value = initial
+  const listeners = new Set<() => void>()
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  return {
+    set: (next: T) => {
+      value = next
+      for (const listener of listeners) listener()
+    },
+    use: <S,>(selector: (state: T) => S): S => selector(useSyncExternalStore(subscribe, () => value)),
+  }
+}
+
+const ADA: DeepseekChatImportAccount = { name: 'Ada', contact: '138****0000' }
+
+interface BenchOptions {
+  allowed?: boolean
+  current?: string
+  importArchive?: ImportArchive
+  importAccount?: ImportAccount
+  /** Account source state; the import is not offered unless a test says so. */
+  account?: Partial<DeepseekChatImportAccountSource>
+  loadAccount?: () => Promise<DeepseekChatImportAccount | null>
+}
+
+function bench(options: BenchOptions = {}) {
   let picker: WorkspacePickerInput | undefined
   const renderFactorySlot: PropsRenderFactories['renderFactorySlot'] = (name, input) => {
     if (name !== 'workspace.picker') throw new Error(`Unexpected Factory: ${name}`)
@@ -62,12 +95,25 @@ function bench(options: { allowed?: boolean; current?: string; importArchive?: I
     ...allowAllAccess, useRemoteAccess,
   }
   const importArchive = options.importArchive ?? vi.fn<ImportArchive>()
+  const importAccount = options.importAccount ?? vi.fn<ImportAccount>()
+  const accountSource = observable<DeepseekChatImportAccountSource>({
+    offered: false, signedIn: false, canSignIn: false, ...options.account,
+  })
+  const loadAccount = vi.fn(options.loadAccount ?? (() => Promise.resolve(ADA)))
+  const signIn = vi.fn()
+  const refreshAccountSource = vi.fn()
   // The common vocabulary supplies the default Workspace's name, as the lookup chain does in the application.
   const t = makeTranslate(en, { 'workspace.defaultName': 'Default workspace' })
-  const props: ImportSessionsRowProps = { ...standard, importArchive, renderFactorySlot, t }
+  const props: ImportSessionsRowProps = {
+    ...standard, importArchive, importAccount, loadAccount, signIn, refreshAccountSource, renderFactorySlot, t,
+    useAccountSource: accountSource.use, formatTime: time => `time ${time}`,
+  }
   const rendered = render(<ImportSessionsRow {...props} />)
   return {
-    view: rendered, useRemoteAccess, importArchive,
+    view: rendered, useRemoteAccess, importArchive, importAccount, loadAccount, signIn, refreshAccountSource,
+    setAccount: (next: Partial<DeepseekChatImportAccountSource>) => {
+      act(() => { accountSource.set({ offered: true, signedIn: false, canSignIn: true, ...next }) })
+    },
     picker: () => {
       if (picker === undefined) throw new Error('workspace picker not rendered')
       return picker
@@ -109,17 +155,23 @@ afterEach(cleanup)
 
 describe('ImportSessionsRow', () => {
   it('renders nothing for a Peer without import access', () => {
-    const { view, useRemoteAccess } = bench({ allowed: false })
+    const { view, useRemoteAccess, refreshAccountSource } = bench({ allowed: false })
     expect(view.container.childElementCount).toBe(0)
     expect(useRemoteAccess).toHaveBeenCalledWith('deepseekChatImport/limits')
+    expect(refreshAccountSource).not.toHaveBeenCalled()
   })
 
   it('shows the title, the description, and the action that opens the dialog', () => {
-    const { view } = bench()
+    const { view, refreshAccountSource } = bench()
     expect(view.getByText('Import DeepSeek chats')).toBeTruthy()
-    expect(view.getByText('Upload a ZIP export from the DeepSeek website to bring your chats into DSH and continue them.')).toBeTruthy()
+    expect(view.getByText('Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DSH.')).toBeTruthy()
     expect(view.queryByRole('dialog')).toBeNull()
+    // The row asks once whether the Host can import from the account, before the dialog opens.
+    expect(refreshAccountSource).toHaveBeenCalledOnce()
     const dialog = open(view)
+    // Without the account import the dialog has one source and no tabs.
+    expect(dialog.queryByRole('tablist')).toBeNull()
+    expect(dialog.queryByRole('tabpanel')).toBeNull()
     expect(dropZone(dialog).getAttribute('aria-describedby')).toBe(dialog.getByText('deepseek_data-*.zip, exported from the DeepSeek website').id)
     // The note leads with the exclamation glyph.
     expect(dialog.getByText(ONE_TIME_NOTE).previousElementSibling?.getAttribute('data-icon')).toBe('dsw-icon-warning-outline-regular')
@@ -127,7 +179,7 @@ describe('ImportSessionsRow', () => {
 
   it('uploads the chosen file into the chosen workspace and summarizes the result', async () => {
     const pending = Promise.withResolvers<DeepseekChatImportOutcome>()
-    let report: ((progress: UploadProgress) => void) | undefined
+    let report: ((progress: ImportProgress) => void) | undefined
     const importArchive = vi.fn<ImportArchive>((_file, _workspace, onProgress) => { report = onProgress; return pending.promise })
     const { view, picker } = bench({ importArchive })
     const dialog = open(view)
@@ -355,7 +407,7 @@ describe('ImportSessionsRow', () => {
 
   it('aborts the running import when the dialog closes and ignores its late progress and outcome', async () => {
     const pending = Promise.withResolvers<DeepseekChatImportOutcome>()
-    let report: ((progress: UploadProgress) => void) | undefined
+    let report: ((progress: ImportProgress) => void) | undefined
     const importArchive = vi.fn<ImportArchive>((_file, _workspace, onProgress) => { report = onProgress; return pending.promise })
     const { view } = bench({ importArchive })
     const dialog = open(view)
@@ -376,5 +428,168 @@ describe('ImportSessionsRow', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
     view.unmount()
     expect(importArchive.mock.calls[0]?.[3].aborted).toBe(true)
+  })
+
+  describe('account source', () => {
+    const SIGNED_IN = { offered: true, signedIn: true, canSignIn: true }
+    const SIGNED_OUT = { offered: true, signedIn: false, canSignIn: true }
+    const tab = (dialog: Dialog, name: string) => dialog.getByRole('tab', { name })
+
+    it('opens on the signed-in account, names it, and imports it into the chosen workspace', async () => {
+      const pending = Promise.withResolvers<DeepseekChatImportOutcome>()
+      let report: ((progress: ImportProgress) => void) | undefined
+      const importAccount = vi.fn<ImportAccount>((_workspace, onProgress) => { report = onProgress; return pending.promise })
+      const { view, loadAccount } = bench({ account: SIGNED_IN, importAccount })
+      const dialog = open(view)
+      expect(dialog.getByRole('tablist', { name: 'Import from' })).toBeTruthy()
+      expect([tab(dialog, 'From account').getAttribute('aria-selected'), tab(dialog, 'Upload ZIP file').getAttribute('aria-selected')])
+        .toEqual(['true', 'false'])
+      expect(dialog.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tab(dialog, 'From account').id)
+      // The archive input belongs to the upload source only.
+      expect(dialog.queryByLabelText('Export file')).toBeNull()
+      // Until the profile arrives the card names the account generically.
+      expect(dialog.getByText('DeepSeek account')).toBeTruthy()
+      await act(async () => { await loadAccount.mock.results[0]?.value })
+      expect(dialog.getByText('Ada')).toBeTruthy()
+      expect(dialog.getByText('138****0000')).toBeTruthy()
+      expect(dialog.getByText(ONE_TIME_NOTE)).toBeTruthy()
+      fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
+      expect(importAccount).toHaveBeenCalledWith(W1, expect.any(Function), expect.any(AbortSignal))
+      // A running account import keeps the account card above its progress.
+      expect(dialog.getByText('Ada')).toBeTruthy()
+      expect(dialog.queryByRole('tablist')).toBeNull()
+      const bar = () => dialog.getByRole('progressbar')
+      expect(dialog.getByRole('status').textContent).toBe('Requesting your chat export…')
+      expect(bar().hasAttribute('value')).toBe(false)
+      const hint = /The export continues after you close this dialog/
+      expect(dialog.queryByText(hint)).toBeNull()
+      act(() => { report?.({ phase: 'waiting' }) })
+      expect(dialog.getByRole('status').textContent).toBe('DeepSeek is exporting your chats…')
+      expect(dialog.getByText(hint)).toBeTruthy()
+      expect(bar().hasAttribute('value')).toBe(false)
+      act(() => { report?.({ phase: 'downloading', received: 1024, total: null }) })
+      expect(dialog.getByRole('status').textContent).toBe('Downloading, 1.0KB received')
+      expect(bar().hasAttribute('value')).toBe(false)
+      expect(dialog.queryByText(hint)).toBeNull()
+      // An empty download declares a size the fraction cannot use.
+      act(() => { report?.({ phase: 'downloading', received: 0, total: 0 }) })
+      expect(dialog.getByRole('status').textContent).toBe('Downloading, 0B received')
+      expect(bar().hasAttribute('value')).toBe(false)
+      act(() => { report?.({ phase: 'downloading', received: 300, total: 800 }) })
+      expect(dialog.getByRole('status').textContent).toBe('Downloading 37%')
+      expect([bar().getAttribute('value'), bar().getAttribute('max')]).toEqual(['300', '800'])
+      act(() => { report?.({ phase: 'importing', done: 2, total: 2 }) })
+      expect(dialog.getByRole('status').textContent).toBe('Importing 2/2')
+      const result = { ...RESULT, omittedByLimit: 0, skipped: [] }
+      await act(async () => { pending.resolve({ ok: true, result, reusedExportAt: 1_700_000_000_000 }) })
+      // The export the server already had is older than this import, so the summary says when it was written.
+      expect(dialog.getByRole('status').textContent).toBe([
+        'Imported 2 sessions into project-one.',
+        'This export was created on time 1700000000000. Later chats are not included.',
+      ].join(''))
+    })
+
+    it('summarizes a new export without an export time', async () => {
+      const result = { ...RESULT, omittedByLimit: 0, skipped: [] }
+      const importAccount = vi.fn(() => Promise.resolve<DeepseekChatImportOutcome>({ ok: true, result }))
+      const { view } = bench({ account: SIGNED_IN, importAccount })
+      const dialog = open(view)
+      await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
+      expect(dialog.getByRole('status').textContent).toBe('Imported 2 sessions into project-one.')
+    })
+
+    it('opens on the upload while signed out, and offers the sign-in on the account tab', () => {
+      const { view, signIn, loadAccount, setAccount } = bench({ account: SIGNED_OUT })
+      const dialog = open(view)
+      expect(tab(dialog, 'Upload ZIP file').getAttribute('aria-selected')).toBe('true')
+      expect(dropZone(dialog)).toBeTruthy()
+      fireEvent.click(tab(dialog, 'From account'))
+      expect(dialog.getByText('Sign in to DeepSeek to import your chats directly.')).toBeTruthy()
+      expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', true)
+      expect(loadAccount).not.toHaveBeenCalled()
+      fireEvent.click(dialog.getByRole('button', { name: 'Sign in' }))
+      expect(signIn).toHaveBeenCalledOnce()
+      // A page that cannot open the sign-in dialog shows the prompt alone.
+      setAccount({ canSignIn: false })
+      expect(dialog.queryByRole('button', { name: 'Sign in' })).toBeNull()
+      // The sign-in completes elsewhere; the card replaces the prompt.
+      setAccount({ signedIn: true })
+      expect(dialog.queryByText('Sign in to DeepSeek to import your chats directly.')).toBeNull()
+      expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', false)
+      expect(loadAccount).toHaveBeenCalledOnce()
+    })
+
+    it.each([
+      ['a profile that cannot be read', null, 'DeepSeek account', null],
+      ['a profile without a name', { name: null, contact: 'a***@example.invalid' }, 'DeepSeek account', 'a***@example.invalid'],
+      ['a profile without a contact', { name: 'Ada', contact: null }, 'Ada', null],
+    ] as const)('names the account from %s', async (_name, profile, name, contact) => {
+      const { view, loadAccount } = bench({ account: SIGNED_IN, loadAccount: () => Promise.resolve(profile) })
+      const dialog = open(view)
+      await act(async () => { await loadAccount.mock.results[0]?.value })
+      const card = dialog.getByText(name).parentElement
+      expect(card?.childElementCount).toBe(contact === null ? 1 : 2)
+      if (contact !== null) expect(dialog.getByText(contact)).toBeTruthy()
+    })
+
+    it('reads the profile again for the next sign-in, and drops a profile that arrives after its card left', async () => {
+      const first = Promise.withResolvers<DeepseekChatImportAccount | null>()
+      const loads = [first.promise, Promise.resolve<DeepseekChatImportAccount | null>({ name: 'Grace', contact: null })]
+      const { view, loadAccount, setAccount } = bench({ account: SIGNED_IN, loadAccount: () => loads.shift() ?? Promise.resolve(null) })
+      const dialog = open(view)
+      // The account signs out before its profile arrives.
+      setAccount({ signedIn: false })
+      await act(async () => { first.resolve(ADA) })
+      setAccount({ signedIn: true })
+      await act(async () => { await loadAccount.mock.results[1]?.value })
+      expect(dialog.queryByText('Ada')).toBeNull()
+      expect(dialog.getByText('Grace')).toBeTruthy()
+      // Leaving the account tab and returning reads the profile once more; the card starts generic again.
+      fireEvent.click(tab(dialog, 'Upload ZIP file'))
+      fireEvent.click(tab(dialog, 'From account'))
+      expect(dialog.queryByText('Grace')).toBeNull()
+      expect(loadAccount).toHaveBeenCalledTimes(3)
+    })
+
+    it.each([
+      ['signed-out', 'Your DeepSeek sign-in has expired. Sign in again.'],
+      ['no-chat-account', 'The signed-in DeepSeek account has no chat history.'],
+      ['account-request-failed', 'Could not reach DeepSeek. Try again later.'],
+      ['export-failed', 'DeepSeek could not export your chats. Try again later.'],
+      ['export-timeout', 'The export is not finished yet. Click Import again later to keep waiting for it.'],
+      ['download-failed', 'Could not download the export. Try again.'],
+      ['request-failed', 'The import request failed: gateway closed'],
+      // An oversized export is the Host's finding; the account source has no archive box to mark.
+      ['too-large', 'gateway closed'],
+    ] as const)('explains a %s failure under the account card and clears it when the source changes', async (reason, text) => {
+      const importAccount = vi.fn(() => Promise.resolve<DeepseekChatImportOutcome>({ ok: false, reason, message: 'gateway closed' }))
+      const { view } = bench({ account: SIGNED_IN, importAccount })
+      const dialog = open(view)
+      await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
+      expect(dialog.getByRole('alert').textContent).toBe(text)
+      expect(dialog.getByRole('tabpanel').innerHTML).not.toContain('invalid')
+      expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', false)
+      fireEvent.click(tab(dialog, 'Upload ZIP file'))
+      expect(dialog.queryByRole('alert')).toBeNull()
+      expect(dropZone(dialog)).toBeTruthy()
+    })
+
+    it('stops following the import when the dialog closes', () => {
+      const importAccount = vi.fn<ImportAccount>(() => new Promise(() => {}))
+      const { view } = bench({ account: SIGNED_IN, importAccount })
+      const dialog = open(view)
+      fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
+      fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+      expect(importAccount.mock.calls[0]?.[2].aborted).toBe(true)
+      expect(view.queryByRole('dialog')).toBeNull()
+    })
+
+    it('falls back to the upload when the account import stops being offered', () => {
+      const { view, setAccount } = bench({ account: SIGNED_IN })
+      const dialog = open(view)
+      setAccount({ offered: false, signedIn: true })
+      expect(dialog.queryByRole('tablist')).toBeNull()
+      expect(dropZone(dialog)).toBeTruthy()
+    })
   })
 })

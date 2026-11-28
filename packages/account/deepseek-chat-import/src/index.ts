@@ -1,7 +1,8 @@
 /**
  * Host plugin importing a DeepSeek chat export (chat.deepseek.com
- * `deepseek_data-*.zip`) uploaded by the browser as stored DSH Sessions in a
- * chosen Workspace. The upload is processed in memory and never written to disk.
+ * `deepseek_data-*.zip`) as stored DSH Sessions in a chosen Workspace. The
+ * browser uploads the archive, or the Host obtains it from the signed-in
+ * DeepSeek account. The archive is processed in memory and never written to disk.
  * @module @deepseek-ai/dsh-deepseek-chat-import
  */
 
@@ -11,22 +12,24 @@ import Schema from '@deepseek-ai/schemastery'
 import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-client-connection'
+import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { importDeepseekChatExport } from './importer.ts'
-import { UPLOAD_PATH } from './protocol.ts'
-import { createUploadRoute } from './upload.ts'
-import type { ImportClaim } from './upload.ts'
+import { ACCOUNT_PATH, UPLOAD_PATH } from './protocol.ts'
+import { createAccountRoute, createUploadRoute } from './upload.ts'
+import type { ImportClaim, UploadRouteHandler } from './upload.ts'
 import type { DeepseekChatImportLimits } from './types.ts'
 
 export { ExportEntryError, ExportSourceError } from './archive.ts'
 export { ExportConversationError } from './conversation.ts'
+export type { AccountExportArchive, AccountExportRequest, AccountExportSource } from './account-export.ts'
 export type { ExportArchive } from './archive.ts'
 export type { ConvertConversationOptions, ConvertedConversation } from './conversation.ts'
 export type { DeepseekChatImportDependencies, DeepseekChatImportRequest, DeepseekChatImportWorkspace } from './importer.ts'
-export type { ImportClaim, UploadRouteHandler } from './upload.ts'
+export type { AccountRouteHandler, ImportClaim, UploadRouteHandler } from './upload.ts'
 export type {
   DeepseekChatImportFailureReason, DeepseekChatImportLimits, DeepseekChatImportLine, DeepseekChatImportResponse, DeepseekChatImportResult,
   DeepseekChatImportSkip,
@@ -36,33 +39,46 @@ export type {
 export interface Config {
   /** Most Sessions one import writes, choosing the conversations the export index lists as most recently updated. */
   maxSessions: number
-  /** Largest export archive, in bytes, one upload may carry; the whole archive is held in memory while it is imported. */
+  /**
+   * Largest export archive, in bytes, one upload or account download may carry; the whole archive is held in memory
+   * while it is imported.
+   */
   maxUploadBytes: number
   /** Largest declared uncompressed size, in bytes, of one archive entry; larger entries are not decompressed. */
   maxEntryBytes: number
   /** Largest UTF-8 size, in bytes, of an imported title, matching the session-title service's limit of the composition. */
   maxTitleBytes: number
+  /** Account import: wait, in milliseconds, between two reads of the server's export task. */
+  exportPollIntervalMs: number
+  /** Account import: longest wait, in milliseconds, for the server to finish the export; the server-side export continues after it. */
+  exportWaitTimeoutMs: number
 }
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** Upload route and Remote limits of the DeepSeek chat export importer. */
+    /** Import routes and Remote limits of the DeepSeek chat export importer. */
     deepseekChatImport: DeepseekChatImportService
   }
 }
 
-/** Serves the owner-only export upload route and the limits the browser checks first. */
+/** Serves the owner-only upload and account import routes and the limits the browser reads first. */
 export default class DeepseekChatImportService extends TypertRemoteService {
   static inject = ['typert', 'connection', 'sessionPersistence', 'workspaceRegistry']
   static Config: Schema<Config> = Schema.object({
     maxSessions: Schema.natural().min(1).default(1000)
       .description('Most Sessions one import writes, choosing the conversations the export index lists as most recently updated.'),
     maxUploadBytes: Schema.natural().min(1).default(512 * 1024 * 1024)
-      .description('Largest export archive, in bytes, one upload may carry; the whole archive is held in memory while it is imported.'),
+      .description('Largest export archive, in bytes, one upload or account download may carry; '
+        + 'the whole archive is held in memory while it is imported.'),
     maxEntryBytes: Schema.natural().min(1).default(256 * 1024 * 1024)
       .description('Largest declared uncompressed size, in bytes, of one archive entry; larger entries are not decompressed.'),
     maxTitleBytes: Schema.natural().min(1).default(80)
       .description('Largest UTF-8 size, in bytes, of an imported title; keep it equal to the session-title maxTitleBytes.'),
+    exportPollIntervalMs: Schema.natural().min(1).default(3000)
+      .description('Account import: wait, in milliseconds, between two reads of the server\'s export task.'),
+    exportWaitTimeoutMs: Schema.natural().min(1).default(30 * 60 * 1000)
+      .description('Account import: longest wait, in milliseconds, for the server to finish the export; '
+        + 'the server-side export continues after it.'),
   })
 
   /** The running import, which owns the single import slot. */
@@ -70,7 +86,7 @@ export default class DeepseekChatImportService extends TypertRemoteService {
 
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'deepseekChatImport', { namespace: 'deepseekChatImport' })
-    const route = createUploadRoute({
+    const handler: UploadRouteHandler = {
       maxUploadBytes: config.maxUploadBytes,
       claim: () => this.claim(),
       // The registry lookup validates the wire id; an unknown id answers undefined.
@@ -89,10 +105,25 @@ export default class DeepseekChatImportService extends TypertRemoteService {
         onProgress,
       }, signal),
       failed: (error) => { ctx.logger.error('deepseek-chat-import: import failed', error) },
-    })
+    }
     ctx.effect(
-      () => ctx.connection.fetch.register({ path: UPLOAD_PATH, methods: ['POST'], requestBody: 'streaming', fetch: route }),
+      () => ctx.connection.fetch.register({
+        path: UPLOAD_PATH, methods: ['POST'], requestBody: 'streaming', fetch: createUploadRoute(handler),
+      }),
       'deepseek-chat-import: upload route',
+    )
+    ctx.effect(
+      () => ctx.connection.fetch.register({
+        path: ACCOUNT_PATH, methods: ['POST'], requestBody: 'buffered',
+        fetch: createAccountRoute({
+          ...handler,
+          // The account service is optional and may be replaced, so each request reads the one mounted now.
+          account: () => ctx.get('deepseekAccount'),
+          pollIntervalMs: config.exportPollIntervalMs,
+          waitTimeoutMs: config.exportWaitTimeoutMs,
+        }),
+      }),
+      'deepseek-chat-import: account route',
     )
     ctx.effect(() => async () => {
       // Unloading cancels the running import and completes only after it stops writing.
@@ -102,10 +133,10 @@ export default class DeepseekChatImportService extends TypertRemoteService {
   }
 
   /**
-   * Report the limits the browser checks before uploading. Only the owner may
-   * import, so every other principal is refused.
+   * Report what the browser reads before it offers an import. Only the owner
+   * may import, so every other principal is refused.
    * @param signal - Client cancellation or Remote withdrawal.
-   * @returns the largest accepted archive size.
+   * @returns the largest accepted archive size, and whether the Host can import from the DeepSeek account.
    * @throws {RemoteError} `deepseekChatImport/owner-only` for a caller that is not the owner.
    */
   @Remote
@@ -114,7 +145,7 @@ export default class DeepseekChatImportService extends TypertRemoteService {
     if (principalOf(this.ctx.invocation) !== undefined) {
       throw new RemoteError('deepseekChatImport/owner-only', 'only the owner may import DeepSeek chat exports', {})
     }
-    return { maxUploadBytes: this.config.maxUploadBytes }
+    return { maxUploadBytes: this.config.maxUploadBytes, account: this.ctx.get('deepseekAccount') !== undefined }
   }
 
   private claim(): ImportClaim | undefined {
