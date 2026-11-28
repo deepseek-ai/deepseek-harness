@@ -46,7 +46,7 @@
     - heading "数据管理" [level=3]
     - text: 在使用官方模型 API 时上传 Session Log 帮助改进 DeepSeek 模型与产品
     - switch "在使用官方模型 API 时上传 Session Log"
-    - text: 导入 DeepSeek 会话 上传 DeepSeek 官网导出的 ZIP 文件，把聊天记录导入 DSH 并继续对话
+    - text: 导入 DeepSeek 会话 从 DeepSeek 账号或官网导出的 ZIP 文件导入聊天记录，在 DSH 中继续对话
     - button "导入"
   - region "版本与更新":
     - heading "版本与更新" [level=3]

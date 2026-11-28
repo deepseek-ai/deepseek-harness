@@ -3,41 +3,47 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/account/deepseek-chat-import/README.md
 /:
-  en: 11f8b9ea6cced0a0
-  zh: 2c63bf3d5f1ca963
+  en: 62be359b7bd33082
+  zh: 7db9418cf372c271
 /deepseek-ai-dsh-deepseek-chat-import:
   en: 0fb6239780bfddd1
   zh: 6a3272490b33262a
 /deepseek-ai-dsh-deepseek-chat-import/summary:
-  en: 3250c60472cf64b7
-  zh: 659ff3c2be760c46
+  en: 13de50f2b37ba906
+  zh: 1852867ae1919720
 /deepseek-ai-dsh-deepseek-chat-import/table-of-contents:
   en: b563e4ec4727d0de
   zh: 44c7102c1efbf197
 /deepseek-ai-dsh-deepseek-chat-import/use-this-package:
-  en: afc44ba65a84cd68
-  zh: 584a854422afd357
+  en: 3d32f977f5efd0b3
+  zh: e34925c5f34e5498
 /deepseek-ai-dsh-deepseek-chat-import/use-this-package/import-a-chat-export:
   en: 0808196ebf34cd01
   zh: 838aa3397c119b07
+/deepseek-ai-dsh-deepseek-chat-import/use-this-package/import-from-the-deepseek-account:
+  en: cfa46285b0b3b0b1
+  zh: 4ce3c821ca819371
 /deepseek-ai-dsh-deepseek-chat-import/use-this-package/configuration:
-  en: beea8ad32b34feb4
-  zh: 267e1ede6fd13b7b
+  en: c85d394dafec338f
+  zh: 5a74dd330ac52375
 /deepseek-ai-dsh-deepseek-chat-import/use-this-package/import-results:
-  en: cc7e1dbbff7fcbf1
-  zh: f11aeec38ce7d23f
+  en: 67682e785ce22815
+  zh: 2a78879b8e7eae4e
 /deepseek-ai-dsh-deepseek-chat-import/use-this-package/failures:
-  en: f2414a091bfa63ef
-  zh: f32e21faae561f25
+  en: 59d5847ddbccec55
+  zh: 5d97100bb255c187
 /deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation:
   en: 42b15ac6321706aa
   zh: e15901d8462ec7c7
 /deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation/modules:
-  en: 25f9daad4b81ff55
-  zh: 015edf73d538cb68
+  en: 0cc41a8f903f9a34
+  zh: 1383f2cc95d3d4f9
 /deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation/upload:
   en: e8515279f51bac3a
   zh: 12e0d7960a2625c1
+/deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation/account-import:
+  en: 461fbcf3e58adef7
+  zh: 7990143936091447
 /deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation/event-mapping:
   en: 05ade59232b3604b
   zh: 3174025d9eb3173b
@@ -63,8 +69,8 @@
   en: e1e24cae9826663a
   zh: dfe9c44dba9edd8d
 /deepseek-ai-dsh-deepseek-chat-import/known-limitations-and-deferred-work:
-  en: 73fe50a3fda57690
-  zh: 22f4f4b867d56b71
+  en: f1c234e7390e15e6
+  zh: b618e41368579bc4
 /deepseek-ai-dsh-deepseek-chat-import/known-limitations-and-deferred-work/dev-note:
-  en: 916a9c2291db8edc
-  zh: 03a3de327e0642df
+  en: d36b148fb4b4bd45
+  zh: 1216fd04acc3e9a5

@@ -369,14 +369,14 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.deepseekChatImport` — `DeepseekChatImportService`
 
-Serves the owner-only export upload route and the limits the browser checks first.
+Serves the owner-only upload and account import routes and the limits the browser reads first.
 
 ```ts cordis-catalog
 /**
- * Report the limits the browser checks before uploading. Only the owner may
- * import, so every other principal is refused.
+ * Report what the browser reads before it offers an import. Only the owner
+ * may import, so every other principal is refused.
  * @param signal - Client cancellation or Remote withdrawal.
- * @returns the largest accepted archive size.
+ * @returns the largest accepted archive size, and whether the Host can import from the DeepSeek account.
  * @throws {RemoteError} `deepseekChatImport/owner-only` for a caller that is not the owner.
  */
 @Remote limits(signal: AbortSignal): DeepseekChatImportLimits

@@ -44,7 +44,9 @@ The user then opens any imported Session and sees the original questions, reason
 | File | Responsibility |
 |---|---|
 | `src/types.ts` | Browser-safe wire types only: results, failure reasons, limits, the NDJSON answer lines, and the `deepseekChatImport/owner-only` Remote error code |
-| `src/protocol.ts` | `UPLOAD_PATH` and its document-relative form `UPLOAD_ROUTE` |
+| `src/protocol.ts` | `UPLOAD_PATH`, `ACCOUNT_PATH`, and their document-relative forms |
+| `src/account-export.ts` | `downloadAccountExport(account, request, signal)`: the export request, the wait for the export task, and the bounded download |
+| `src/bounded-body.ts` | `readBounded(source, limit, signal)`: one HTTP body read into memory up to a byte limit |
 | `src/format.ts` | zod validation of `manifest.json`, `chat_sessions/{id}.json`, and the fragment types the package maps; unknown fragment types stay for the converter to ignore |
 | `src/archive.ts` | `openExportArchive(bytes, maxEntryBytes, signal)`: the ZIP central directory, streaming passes over the archive bytes that inflate only the entries they are asked for, and a by-name read |
 | `src/conversation.ts` | Pure functions `selectBranch(file)` and `convertConversation(file, options)` from a message tree to seed events |
@@ -78,6 +80,18 @@ The service owns one import slot. A request takes the slot or answers `busy`, re
 The answer is `application/x-ndjson` with `cache-control: no-store, no-transform`: progress lines `{ type: 'progress', done, total }`, then exactly one line `{ type: 'outcome', outcome }`, where `outcome` is `{ ok: true, value: DeepseekChatImportResult }` or `{ ok: false, error: { reason, message } }`. The Web server writes the body chunk by chunk, and the browser reads complete lines as they arrive, which also works when a proxy delivers the whole body at once. The browser validates every decoded line: it must be an object of a known `type` with the fields that type carries, so a `null`, a line missing `done`, or an outcome whose `ok` is not boolean fails the answer as invalid instead of throwing inside an `onload`/`onprogress` callback. `reason` is one of `too-large | unreadable-archive | missing-manifest | missing-index | unsupported-version | no-conversations | workspace-not-found | busy`. An unexpected failure is logged on the Host and ends the body without an outcome line, which the browser reports as an upload failure.
 
 `attachments` and `sessionProjectionCache` are optional services read through `ctx.get()`: without the attachment service, images become synthetic file cards; without the projection cache, the list row of a cold Session cannot show its original title and activity time before it is first opened.
+
+### Account import
+
+The dialog has a second source, "From account": the Host obtains the export from the signed-in DeepSeek account instead of the browser uploading it. The server exposes two requests on the Harness API, `GET /api/v0/chat_history/export` (start an export) and `GET /api/v0/chat_history/download` (read the latest export task and, once finished, a signed link to the ZIP). The ZIP is the website export in `export_format_version` 3, so the account source ends where the upload begins: it produces archive bytes and calls `importDeepseekChatExport` unchanged. No conversation is read through an API of its own.
+
+`POST /api/deepseek-chat-import/account` takes `{ workspaceId, client }` as JSON and answers with the same NDJSON stream as the upload, preceded by `{ type: 'export', state }` and `{ type: 'download', received, total }` lines. It shares the import slot with the upload route. The Host asks for a new export on every import and lets the server decide: a server that refuses because it has a recent export answers with that one, and the outcome then carries `reusedExportAt` so the dialog can say which moment the import reflects. The Host keeps no export state, so closing the dialog ends the wait and the next import asks again.
+
+The two requests live in `dsh-deepseek-account` as Host-only methods, `requestChatHistoryExport()` and `getChatHistoryExport()`, written like the notification requests that already use `harnessOrigin`. The account service therefore keeps the token, sends the client identity headers, and removes a rejected grant, and this package receives only interpreted results. The cost is that the export paths, business codes, and task statuses are account-package knowledge. Requesting the Harness API from this package through `ctx.deepseekAuth` was the alternative; it needs the account service to release its token for `harnessOrigin`, which today it releases for `inferenceOrigin` only, and is left to a later rework of account requests.
+
+Production does not serve the export API yet. Until it does, the account service sends the export requests of a sign-in issued by the test Platform to the test Harness host through a `FIXME` constant, and requests of any other sign-in to `harnessOrigin`; a production token is never sent to the test host.
+
+The browser reads `limits().account` to learn whether the Host has the account service, and the optional `accountUi`, `accountSignIn`, and `remote.account` services of the account settings plugin for the sign-in state, the sign-in action, and the name on the account card. Without the Host service or the account UI the dialog keeps the upload as its only source.
 
 ### Reading the export
 

@@ -135,7 +135,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'deepseek-chat-import',
     title: 'DeepSeek chat export import',
     mode: 'service',
-    note: 'Serves the owner-only upload route that imports each conversation of a DeepSeek chat export as a Session, and the upload limits the browser checks first.',
+    note: 'Serves the owner-only routes that import each conversation of a DeepSeek chat export as a Session, from an upload or from the signed-in account, '
+      + 'and the limits the browser reads first.',
   },
   {
     key: 'headlessStartup',

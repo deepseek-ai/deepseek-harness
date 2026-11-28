@@ -1,5 +1,5 @@
 ---
-description: "DeepSeek 官网会话导出导入：在通用设置中上传 deepseek_data ZIP，把其中最近的会话存为所选工作区中的会话。"
+description: "DeepSeek 官网会话导入：在通用设置中从已登录的 DeepSeek 账号导入，或上传 deepseek_data ZIP，把最近的会话存为所选工作区中的会话。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-把 DeepSeek 官网（chat.deepseek.com）导出的会话带进 DSH 并继续对话。“设置 → 通用设置”的“数据管理”分组中有“导入 DeepSeek 会话”一行，它打开的对话框把 `deepseek_data-*.zip` 文件上传到 Host，Host 把最近的会话存为你所选工作区中的会话。导入的会话保留原始标题和时间，显示原有的提问及其附带文件、思考、联网搜索卡片、阅读链接和回答。设计与取舍见 [Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.zh.md)。
+把 DeepSeek 官网（chat.deepseek.com）导出的会话带进 DSH 并继续对话。“设置 → 通用设置”的“数据管理”分组中有“导入 DeepSeek 会话”一行，它打开的对话框从已登录的 DeepSeek 账号取得会话，或上传 `deepseek_data-*.zip` 文件；Host 把最近的会话存为你所选工作区中的会话。导入的会话保留原始标题和时间，显示原有的提问及其附带文件、思考、联网搜索卡片、阅读链接和回答。设计与取舍见 [Agent Note](../../../.agents/notes/implemented/feature/2026-11-11-deepseek-chat-export-import.zh.md)。
 
 ## 目录
 
@@ -24,14 +24,14 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-[Web 组合](../../bundle/web-app/README.zh.md)在每个 Web 和桌面端 profile 中挂载本插件。profile 在 `cordis.patch.yml` 中写入 `- {id: deepseek-chat-import, disabled: true}` 即可关闭它，设置行与上传路由随之移除，已导入的会话保留。其他组合自行挂载这一行：
+[Web 组合](../../bundle/web-app/README.zh.md)在每个 Web 和桌面端 profile 中挂载本插件。profile 在 `cordis.patch.yml` 中写入 `- {id: deepseek-chat-import, disabled: true}` 即可关闭它，设置行与两条导入路由随之移除，已导入的会话保留。其他组合自行挂载这一行：
 
 ```yaml
 - id: deepseek-chat-import
   name: '@deepseek-ai/dsh-deepseek-chat-import'
 ```
 
-Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceRegistry`，挂载了 `sessionProjectionCache` 与 `attachments` 时读取它们。浏览器半包注入 `remote`、`slots`、`locale` 和 `sessions`，注册一个 order 为 92 的 `settings.general.group.data.item` 行，位于[“数据管理”分组](../../client/ui-settings-general/README.zh.md#the-general-section)中 Session Log 上传行之后。只有 owner 能导入：上传路由只接受 owner Peer，`limits()` 拒绝其他所有 principal，该行也只对能调用 `deepseekChatImport/limits` 的 Peer 渲染。
+Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceRegistry`，挂载了 `sessionProjectionCache`、`attachments` 与 `deepseekAccount` 时读取它们。浏览器半包注入 `remote`、`slots`、`locale` 和 `sessions`，挂载了 `accountUi`、`accountSignIn` 与 `remote.account` 时读取它们，注册一个 order 为 92 的 `settings.general.group.data.item` 行，位于[“数据管理”分组](../../client/ui-settings-general/README.zh.md#the-general-section)中 Session Log 上传行之后。只有 owner 能导入：两条导入路由只接受 owner Peer，`limits()` 拒绝其他所有 principal，该行也只对能调用 `deepseekChatImport/limits` 的 Peer 渲染。
 
 ### 导入会话导出
 
@@ -41,14 +41,25 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 4. 点击“导入”。对话框随后显示该文件、一行状态文字和进度条，只保留“取消”一个操作。在服务页面上，进度条显示上传百分比；如果页面通过自己的传输通道携带压缩包，则没有字节进度，进度条直接从 Host 读取压缩包开始。两种情况下随后都显示写入会话时的“正在导入 n/K”；关闭对话框会取消请求。
 5. 对话框报告导入了多少个会话、导入到哪个工作区、多少个较早的会话超出上限、多少个会话无法导入。无论导入以何种方式结束，会话列表都会刷新，失败或取消之前已写入的会话随之出现。
 
+### 从 DeepSeek 账号导入
+
+Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框多出第二个来源“从账号导入”；已登录账号时，对话框打开后默认选中它。两者缺一时，对话框只有上传一种来源。
+
+1. 按上文打开对话框，选择“从账号导入”。卡片显示已登录的账号；没有登录时显示“登录”，点击后打开 DeepSeek 登录对话框。
+2. 选择工作区，点击“导入”。Host 请求 DeepSeek 导出该账号的会话，等待导出完成，下载导出文件，再按上传压缩包的方式导入。对话框依次显示各阶段：请求导出、等待 DeepSeek、下载百分比，然后是“正在导入 n/K”。
+3. 在 DeepSeek 写导出期间关闭对话框，只停止本 Host 上的等待。再次点击“导入”会接着等待同一次导出，或在它完成后直接下载。
+4. 距上一次导出不久时，DeepSeek 可能拒绝重新导出。这时导入使用上一次的导出，结果中多一行说明该导出的生成时间，之后的新会话不在其中。
+
 ### 配置
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `maxSessions` | `1000` | 一次导入最多写入的会话数，按导出索引中最近更新的顺序取会话。 |
-| `maxUploadBytes` | `536870912`（512 MiB） | 一次上传可携带的最大导出压缩包；导入期间整个压缩包保存在内存中。 |
+| `maxUploadBytes` | `536870912`（512 MiB） | 一次上传或账号下载可携带的最大导出压缩包；导入期间整个压缩包保存在内存中。 |
 | `maxEntryBytes` | `268435456`（256 MiB） | 压缩包中单个条目声明的最大解压后大小；更大的条目永远不会被解压。 |
 | `maxTitleBytes` | `80` | 导入标题的最大 UTF-8 字节数；应与组合中 session-title 的 `maxTitleBytes` 保持一致。 |
+| `exportPollIntervalMs` | `3000` | 账号导入：两次读取服务端导出任务之间的等待时间。 |
+| `exportWaitTimeoutMs` | `1800000`（30 分钟） | 账号导入：等待服务端完成导出的最长时间；超过后服务端的导出仍会继续。 |
 
 ### 导入结果
 
@@ -62,6 +73,7 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 - 回答被内容过滤撤回（`CONTENT_FILTER`）的提问与该回答一起略去：两者都不显示，模型也看不到。没有其他 turn 的会话不导入。
 - 其他状态不是 `FINISHED` 的回答、模板回答以及没有可导入内容的回答不进入模型上下文；该 turn 以错误行结束，显示原因与固定的 `DEEPSEEK_EXPORT_*` 代码。提问保留。
 - 再次导入同一导出会再写入一组会话。
+- 账号导入写入的会话与上传同一份导出完全相同。导出中保存账号资料的 `user.json` 不被读取。
 
 ### 失败
 
@@ -69,7 +81,7 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 
 | 原因 | 何时出现 |
 |---|---|
-| `too-large` | 文件超过 `maxUploadBytes`，或某条目声明或实际存储的字节数超过 `maxEntryBytes`（包括 `manifest.json` 与 `chat_session_index.json`）；浏览器先检查文件大小，Host 读到 `maxUploadBytes` 即停止，超过 `maxEntryBytes` 的条目永远不会被解压。 |
+| `too-large` | 文件或账号导出超过 `maxUploadBytes`，或某条目声明或实际存储的字节数超过 `maxEntryBytes`（包括 `manifest.json` 与 `chat_session_index.json`）；浏览器先检查文件大小，Host 读到 `maxUploadBytes` 即停止，超过 `maxEntryBytes` 的条目永远不会被解压。 |
 | `unreadable-archive` | 文件不是可读取的 ZIP 压缩包，`manifest.json` 已损坏，未压缩（stored）条目声明的大小与其实际字节数不一致，或有两个中央目录条目同名。 |
 | `missing-manifest` | 压缩包中没有 `manifest.json`。 |
 | `missing-index` | 压缩包中没有可读取的 `chat_session_index.json`。 |
@@ -77,6 +89,12 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 | `no-conversations` | `chat_session_index.json` 没有列出任何会话。 |
 | `workspace-not-found` | 所选工作区已不存在。导入过程中出现时，导入停止，已写入的会话保留。 |
 | `busy` | 该 Host 上已有另一个导入正在进行。 |
+| `signed-out` | 账号导入：没有登录 DeepSeek 账号，登录在导入期间失效，或 Host 没有账号服务。 |
+| `no-chat-account` | 账号导入：已登录的账号从未使用过 DeepSeek 聊天。 |
+| `account-request-failed` | 账号导入：对 DeepSeek 账号 API 的请求失败。 |
+| `export-failed` | 账号导入：服务端未能写出导出，导入再次请求后仍然如此。 |
+| `export-timeout` | 账号导入：服务端没有在 `exportWaitTimeoutMs` 内完成导出。导出仍会继续，之后的导入会接着等待它。 |
+| `download-failed` | 账号导入：已完成的导出无法下载。 |
 
 超过上限、已损坏、无法解析或转换的会话文件，以及无法存储的会话，会被跳过并计入结果；Host 日志写明原因。压缩包无法提供的图片成为文件卡片，Host 日志同样写明。取消时已写入的会话保留。
 
@@ -92,18 +110,24 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 
 | 文件 | 职责 |
 |---|---|
-| [`src/protocol.ts`](src/protocol.ts) | 上传路径 `/api/deepseek-chat-import/archive` 及其相对文档的形式 |
-| [`src/upload.ts`](src/upload.ts) | `createUploadRoute()`：请求校验、有界的内存缓存、流式 NDJSON 应答与取消 |
+| [`src/protocol.ts`](src/protocol.ts) | 上传路径 `/api/deepseek-chat-import/archive`、账号导入路径 `/api/deepseek-chat-import/account` 及它们相对文档的形式 |
+| [`src/upload.ts`](src/upload.ts) | `createUploadRoute()` 与 `createAccountRoute()`：请求校验、流式 NDJSON 应答与取消 |
+| [`src/account-export.ts`](src/account-export.ts) | `downloadAccountExport()`：请求导出、等待导出任务，以及有界的下载 |
+| [`src/bounded-body.ts`](src/bounded-body.ts) | `readBounded()`：把一个 HTTP 请求体或响应体读入内存，以字节数为上限 |
 | [`src/archive.ts`](src/archive.ts) | `openExportArchive()`：ZIP 中央目录、只解压调用方所需条目（受 `maxEntryBytes` 约束）的流式扫描，以及按名读取单个条目 |
 | [`src/format.ts`](src/format.ts) | zod 校验 `manifest.json`、会话文件和本包映射的 fragment 类型 |
 | [`src/conversation.ts`](src/conversation.ts) | 纯函数 `selectBranch()` 与 `convertConversation()`：消息树到种子事件 |
 | [`src/importer.ts`](src/importer.ts) | `importDeepseekChatExport()`：索引选择、图片扫描、会话扫描、写入与附加工作区 |
 | [`src/index.ts`](src/index.ts) | `DeepseekChatImportService`、它的 `Config`、单一导入槽位、路由注册与 `@Remote limits()` |
-| [`src/client/`](src/client/index.ts) | 通用设置行、对话框、经页面载体或 XHR 的浏览器上传，以及 locale 字典 |
+| [`src/client/`](src/client/index.ts) | 通用设置行、对话框、经页面载体或 XHR 的浏览器上传、账号导入请求，以及 locale 字典 |
 
 ### 上传
 
 浏览器先调用 `limits()`，大于 `maxUploadBytes` 的文件不发送。服务页面用 `XMLHttpRequest`（以获得上传进度）把文件 POST 到相对文档基址解析的 `api/deepseek-chat-import/archive?workspaceId=…`。Host 跑在页面之外执行上下文中的页面（例如静态 Cloudflare Pages 预览）改为提供 `__DSH_TRANSPORT__.fetch`：压缩包经该载体传输，不报告字节进度，因此对话框直接进入读取与导入阶段。Host 在 `ctx.connection.fetch` 上把该路径注册为精确路由，只有 owner Peer 能访问。路由要求 `application/octet-stream`，占用服务的单一导入槽位，解析工作区，把流式请求体读入一个按 `content-length` 分配的缓冲区，直到读完或超过上限。上传内容从不写入磁盘。应答为 `application/x-ndjson`：写入会话期间是 `{ type: 'progress', done, total }` 行，最后是一行 `{ type: 'outcome', outcome }`，其中 `outcome` 为 `{ ok: true, value }` 或 `{ ok: false, error: { reason, message } }`；浏览器在完整的行到达时读取；遇到第一行不是合法协议值时立即结算为无效应答，并取消余下的流，后续 outcome 无法覆盖它。关闭对话框、连接断开或卸载插件都会中止导入，卸载只有在导入停止写入后才完成。
+
+### 账号导入
+
+浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先调用 `requestChatHistoryExport()`，再每隔 `exportPollIntervalMs` 读取一次 `getChatHistoryExport()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。失败、不存在或已过期的任务会再请求一次。令牌、Harness API 地址和业务码由账号服务负责，本包只解释结果。完成的任务带有签名链接，Host 不带账号令牌和任何账号请求头去下载，读入一个以 `maxUploadBytes` 为上限的缓冲区。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
 
 ### 事件映射
 
@@ -155,7 +179,10 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 - **`read()` 截断**——`ExportArchive.read` 最多返回条目声明的大小，解压结果更大时截断到该大小；`stream` 把同一情况报告为大小失败。manifest、索引与补位会话按名读取，因此其中一项可能被截断。每次按名读取还会重新解析整个中央目录：manifest 与索引各付一次，补位会话再付一次。
 - **通道形态下没有上传百分比**——页面经 `__DSH_TRANSPORT__.fetch` 携带压缩包时不报告字节进度，对话框只显示读取与导入阶段。
 - **只支持一种导出结构**——导入器针对 2026-11-12 结构：`current_message_id`、`stage_id`、工具状态、链接与查找字段以及新的记录类型。该结构新增的字段按可选读取，因此更旧的 v3 压缩包仍能导入，但它不是支持目标。
-- **只支持上传 ZIP**——不能导入解压后的导出目录或 Host 路径。
+- **不支持目录和 Host 路径**——不能导入解压后的导出目录或 Host 路径；来源只有上传的 ZIP 和账号导出。
+- **临时的导出地址**——生产环境还没有提供导出 API。账号服务把测试 Platform 签发的登录所发起的导出请求发往测试 Harness 域名，在 [`dsh-deepseek-account`](../deepseek-account/README.zh.md) 中标为 `FIXME`；用生产环境的登录时，账号导入在生产环境提供该 API 之前以 `account-request-failed` 失败。
+- **等待随对话框结束**——Host 只在对话框的请求保持打开时跟随导出。关闭对话框即结束等待，下一次导入重新询问服务端，服务端以进行中或已完成的导出作答。
+- **复用已有导出**——服务端拒绝重新导出时，导入使用上一次的导出，带不进之后写下的会话；结果中写明它的生成时间。
 - **重复导入产生重复会话**——再次导入同一导出会写入新的会话；导入不记录哪些会话已经导入过。
 - **合成文件卡片**——导出中缺失、类型不支持、超过 `maxEntryBytes` 或被附件服务拒绝（例如超过大小上限）的图片，以及所有非图片文件，都成为没有字节的卡片：不能打开，也不指向任何已保存对象。非图片文件的本体不在导出中。
 - **没有事件引用的图片**——第一遍图片扫描会在任何会话被解析之前保存每个选中会话的所有图片条目。被撤回轮次的图片、导入丢弃的分支的图片，以及转换或 `Session.create` 种子校验后来失败的会话的图片，都会成为没有任何事件引用的附件。`SessionPersistence` 与附件存储都不提供删除接口，因此这些字节会保留。
@@ -171,6 +198,6 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 <details>
 <summary>维护者工作上下文——点击展开</summary>
 
-`tests/conversation.host.spec.ts` 覆盖映射规则，`tests/archive.host.spec.ts` 覆盖压缩包视图，`tests/upload.host.spec.ts` 覆盖路由，`tests/importer.host.spec.ts` 用合成 ZIP 覆盖编排，`tests/resume.host.spec.ts` 覆盖经生产 agent loop 继续对话，`tests/composition.host.spec.ts` 覆盖 Loader 组合，`tests/*.client.spec.*` 覆盖设置行、对话框、上传与挂载。keyless Web 快照 `snapshots/web/deepseek-chat-import/`（驱动为 `apps/web/tests/deepseek-chat-import.e2e.ts`）经路由导入一个合成导出，并以一轮录制的模型回复继续其中一个导入的会话。修改 fragment 映射时，在同一变更中更新 Agent Note 中的映射表。
+`tests/conversation.host.spec.ts` 覆盖映射规则，`tests/archive.host.spec.ts` 覆盖压缩包视图，`tests/upload.host.spec.ts` 覆盖两条路由，`tests/account-export.host.spec.ts` 覆盖请求导出、等待与下载，`tests/importer.host.spec.ts` 用合成 ZIP 覆盖编排，`tests/resume.host.spec.ts` 覆盖经生产 agent loop 继续对话，`tests/composition.host.spec.ts` 覆盖 Loader 组合，`tests/*.client.spec.*` 覆盖设置行、对话框、上传与挂载。keyless Web 快照 `snapshots/web/deepseek-chat-import/`（驱动为 `apps/web/tests/deepseek-chat-import.e2e.ts`）经路由导入一个合成导出，并以一轮录制的模型回复继续其中一个导入的会话。修改 fragment 映射时，在同一变更中更新 Agent Note 中的映射表。
 
 </details>

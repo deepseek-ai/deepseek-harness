@@ -44,7 +44,9 @@ Web 组合挂载该能力：`dsh-web-app` 在每个 Web 和桌面端 profile 中
 | 文件 | 职责 |
 |---|---|
 | `src/types.ts` | 只放浏览器安全的线上类型：结果、失败原因、上限、NDJSON 应答行，以及 `deepseekChatImport/owner-only` Remote 错误码 |
-| `src/protocol.ts` | `UPLOAD_PATH` 及其相对文档的形式 `UPLOAD_ROUTE` |
+| `src/protocol.ts` | `UPLOAD_PATH`、`ACCOUNT_PATH` 及它们相对文档的形式 |
+| `src/account-export.ts` | `downloadAccountExport(account, request, signal)`：请求导出、等待导出任务，以及有界的下载 |
+| `src/bounded-body.ts` | `readBounded(source, limit, signal)`：把一个 HTTP 请求体或响应体读入内存，以字节数为上限 |
 | `src/format.ts` | 用 zod 校验 `manifest.json`、`chat_sessions/{id}.json` 和本包映射的 fragment 类型；未知 fragment 类型原样保留给转换器忽略 |
 | `src/archive.ts` | `openExportArchive(bytes, maxEntryBytes, signal)`：ZIP 中央目录、只解压调用方所需条目的流式扫描，以及按名读取单个条目 |
 | `src/conversation.ts` | 纯函数 `selectBranch(file)` 与 `convertConversation(file, options)`：消息树到种子事件 |
@@ -78,6 +80,18 @@ interface Config {
 应答为 `application/x-ndjson`，带 `cache-control: no-store, no-transform`：先是进度行 `{ type: 'progress', done, total }`，然后恰好一行 `{ type: 'outcome', outcome }`，其中 `outcome` 为 `{ ok: true, value: DeepseekChatImportResult }` 或 `{ ok: false, error: { reason, message } }`。Web server 逐块写出应答体，浏览器在完整的行到达时读取，代理一次性交付整个应答体时同样可用。浏览器校验每一条解码后的行：必须是已知 `type` 的对象，并携带该类型对应的字段，因此 `null`、缺少 `done` 的行，或 `ok` 不是布尔值的 outcome 都会让应答以无效失败，而不是在 `onload`/`onprogress` 回调里抛错。`reason` 取 `too-large | unreadable-archive | missing-manifest | missing-index | unsupported-version | no-conversations | workspace-not-found | busy` 之一。意外失败会记入 Host 日志，并在没有 outcome 行的情况下结束应答体，浏览器将其报告为上传失败。
 
 `attachments` 与 `sessionProjectionCache` 是通过 `ctx.get()` 读取的可选服务：缺少附件服务时图片变成伪造的文件卡片；缺少投影缓存时，冷会话的列表行在会话首次打开前不显示原标题与活动时间。
+
+### 账号导入
+
+对话框有第二个来源“从账号导入”：由 Host 从已登录的 DeepSeek 账号取得导出，浏览器不再上传。服务端在 Harness API 上提供两个请求：`GET /api/v0/chat_history/export`（发起导出）和 `GET /api/v0/chat_history/download`（读取最近一次导出任务，完成后带有 ZIP 的签名链接）。这个 ZIP 就是 `export_format_version` 3 的官网导出，因此账号来源在上传开始的地方结束：它产出压缩包字节，原样调用 `importDeepseekChatExport`。没有哪段对话是通过单独的 API 读取的。
+
+`POST /api/deepseek-chat-import/account` 接收 JSON 形式的 `{ workspaceId, client }`，应答与上传相同的 NDJSON 流，前面多出 `{ type: 'export', state }` 和 `{ type: 'download', received, total }` 行。它与上传路由共用导入槽位。Host 每次导入都请求一次新的导出，由服务端决定：服务端因为已有不久前的导出而拒绝时，以那一次导出作答，结果随之带有 `reusedExportAt`，对话框据此说明这次导入反映的是哪个时刻。Host 不保存导出状态，因此关闭对话框即结束等待，下一次导入重新询问。
+
+这两个请求放在 `dsh-deepseek-account` 中，是仅供 Host 使用的方法 `requestChatHistoryExport()` 和 `getChatHistoryExport()`，写法与已经使用 `harnessOrigin` 的通知请求相同。账号服务因此保管 token、发送客户端身份请求头、删除被拒绝的授权，本包只拿到解释后的结果。代价是导出的路径、业务码和任务状态成为账号包的知识。备选做法是本包经 `ctx.deepseekAuth` 自己请求 Harness API；它需要账号服务对 `harnessOrigin` 放出 token，而现在只对 `inferenceOrigin` 放出，留到以后重构账号请求时再做。
+
+生产环境还没有提供导出 API。在此之前，账号服务通过一个 `FIXME` 常量，把测试 Platform 签发的登录所发起的导出请求发往测试 Harness 域名，其他登录的请求发往 `harnessOrigin`；生产环境的 token 不会发往测试域名。
+
+浏览器读取 `limits().account` 得知 Host 是否有账号服务，并读取账号设置插件的可选服务 `accountUi`、`accountSignIn` 和 `remote.account`，分别取得登录状态、登录操作和账号卡片上的名称。Host 服务或账号界面不存在时，对话框只保留上传一种来源。
 
 ### 读取导出产物
 
