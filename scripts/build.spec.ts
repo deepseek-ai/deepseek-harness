@@ -1,9 +1,22 @@
 import { spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { buildGates, parseBuildArguments } from './build.ts'
 
 const root = resolve(import.meta.dirname, '..')
+
+/**
+ * The `scripts` object of a repository manifest, the part the build orchestration reads.
+ * @param manifest - Repository-relative manifest path.
+ * @returns The declared scripts; an absent object is an empty record.
+ */
+function packageScripts(manifest: string): Record<string, string | undefined> {
+  const parsed: unknown = JSON.parse(readFileSync(resolve(root, manifest), 'utf8'))
+  if (parsed === null || typeof parsed !== 'object' || !('scripts' in parsed) || typeof parsed.scripts !== 'object' || parsed.scripts === null) return {}
+  return parsed.scripts as Record<string, string | undefined>
+}
+
 
 const artifactGraph = {
   'native': [],
@@ -43,10 +56,10 @@ describe('repository build CLI', () => {
   })
 
   it('selects the complete build by default and one step set by scope', () => {
-    expect(parseBuildArguments([])).toEqual({ scope: 'complete', profile: undefined, serial: false })
-    expect(parseBuildArguments(['--scope', 'artifacts', '--profile', 'official'])).toEqual({ scope: 'artifacts', profile: 'official', serial: false })
-    expect(parseBuildArguments(['--scope', 'check'])).toEqual({ scope: 'check', profile: undefined, serial: false })
-    expect(parseBuildArguments(['--scope', 'typecheck'])).toEqual({ scope: 'typecheck', profile: undefined, serial: false })
+    expect(parseBuildArguments([])).toEqual({ scope: 'complete', profile: undefined, serial: false, stageDshDocs: false })
+    expect(parseBuildArguments(['--scope', 'artifacts', '--profile', 'official'])).toEqual({ scope: 'artifacts', profile: 'official', serial: false, stageDshDocs: false })
+    expect(parseBuildArguments(['--scope', 'check'])).toEqual({ scope: 'check', profile: undefined, serial: false, stageDshDocs: false })
+    expect(parseBuildArguments(['--scope', 'typecheck'])).toEqual({ scope: 'typecheck', profile: undefined, serial: false, stageDshDocs: false })
   })
 
   it.each([
@@ -54,6 +67,8 @@ describe('repository build CLI', () => {
     [['--scope', 'lib'], '--scope must be artifacts, check, or typecheck'],
     [['--scope', 'check', '--profile', 'official'], '--profile selects artifact values and does not apply to --scope check'],
     [['--scope', 'typecheck', '--profile', 'official'], '--profile selects artifact values and does not apply to --scope typecheck'],
+    [['--scope', 'check', '--stage-dsh-docs'], '--stage-dsh-docs installs build output and does not apply to --scope check'],
+    [['--scope', 'typecheck', '--stage-dsh-docs'], '--stage-dsh-docs installs build output and does not apply to --scope typecheck'],
   ])('rejects %j', (args, message) => {
     expect(() => parseBuildArguments(args)).toThrow(message)
   })
@@ -61,7 +76,22 @@ describe('repository build CLI', () => {
 
 describe('repository build steps', () => {
   it('parses the explicit serial build option', () => {
-    expect(parseBuildArguments(['--profile', 'official', '--serial'])).toEqual({ scope: 'complete', profile: 'official', serial: true })
+    expect(parseBuildArguments(['--profile', 'official', '--serial'])).toEqual({ scope: 'complete', profile: 'official', serial: true, stageDshDocs: false })
+  })
+
+  it('stages the published documentation only for the build and build:official scripts', () => {
+    const scripts = packageScripts('package.json')
+    expect(parseBuildArguments(['--profile', 'official', '--stage-dsh-docs'])).toMatchObject({ scope: 'complete', profile: 'official', stageDshDocs: true })
+    expect(parseBuildArguments(['--scope', 'artifacts', '--stage-dsh-docs'])).toMatchObject({ scope: 'artifacts', stageDshDocs: true })
+    const staging = (name: string): boolean => {
+      const args = scripts[name]?.trim().split(/\s+/u).slice(2)
+      if (args === undefined) throw new TypeError(`package.json declares no ${name} script`)
+      return parseBuildArguments(args).stageDshDocs
+    }
+    expect(staging('build')).toBe(true)
+    expect(staging('build:official')).toBe(true)
+    for (const name of ['build:artifacts', 'build:check', 'typecheck']) expect(staging(name)).toBe(false)
+    expect(packageScripts('apps/cli/package.json').prepack).toBeUndefined()
   })
 
   it.each(['complete', 'artifacts', 'check', 'typecheck'] as const)('chains every %s step when serial execution is selected', (scope) => {

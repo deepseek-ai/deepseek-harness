@@ -111,6 +111,7 @@ jobs:
             printf '需要重新打包时，可留空自动查找，或填写 `cua_macos_run_id=%s` 指定该 helper；源码和构建配置必须匹配。\n' "$CUA_MACOS_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # pnpm's default scheduler width; the recorded publish order drives publication.
       - name: Pack release tarballs
         run: pnpm run release:pack --family dsh --out dist/npm
 

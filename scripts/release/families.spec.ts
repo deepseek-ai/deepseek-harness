@@ -428,7 +428,7 @@ describe('release families', () => {
     expect(() => { vendor.validatePayload(vendored, []) }).toThrow(/empty tarball/)
   })
 
-  it('requires the installed package payload the staging hook supplies', () => {
+  it('requires the installed package payload the build stages', () => {
     const dsh = releaseFamily('dsh')
     const installed = member('apps/cli', '@deepseek-ai/dsh')
 
@@ -441,6 +441,11 @@ describe('release families', () => {
       .toThrow(/@deepseek-ai\/dsh packed no source/)
     expect(() => { dsh.validatePayload(installed, ['package/lib/index.js', ...docs, 'package/src/bin.ts']) })
       .not.toThrow()
+  })
+
+  it('requires a staged documentation tree only for the family that publishes it', () => {
+    expect(releaseFamily('dsh').requiresStagedDshDocs).toBe(true)
+    expect(releaseFamily('vendor').requiresStagedDshDocs).toBe(false)
   })
 
   it('drives the installed entry only for the family that publishes one', () => {

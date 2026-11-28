@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanStagedDshDocs, publishedDocuments, stageDshDocs } from './stage-dsh-docs.ts'
+import { publishedDocuments, STAGED_DOCS_DIRECTORY, stageDshDocs, stagePublishedDshDocs } from './stage-dsh-docs.ts'
 
 const roots: string[] = []
 
@@ -116,13 +116,14 @@ describe('documentation staging', () => {
     expect(existsSync(join(destination, 'removed.md'))).toBe(false)
   })
 
-  it('removes a staged copy', async () => {
+  it('stages the published subset a complete build installs into the @deepseek-ai/dsh package tree', async () => {
     const destination = join(temporaryRoot(), 'cli', 'docs')
-    write(destination, 'architecture.md')
+    await stagePublishedDshDocs(destination)
 
-    await cleanStagedDshDocs(destination)
-
-    expect(existsSync(destination)).toBe(false)
+    expect(STAGED_DOCS_DIRECTORY.endsWith(join('apps', 'cli', 'docs'))).toBe(true)
+    expect(readFileSync(join(destination, 'upgrade-guide/README.md'), 'utf8')).toContain('Generated when `@deepseek-ai/dsh` is packed')
+    for (const file of ['architecture.md', 'user/index.md']) expect(existsSync(join(destination, file)), file).toBe(true)
+    for (const excluded of ['AGENTS.md', 'postmortem', 'persistence-changes', 'i18n', 'testing.md']) expect(existsSync(join(destination, excluded)), excluded).toBe(false)
   })
 
   it('publishes the website manifest pages and no internal document', () => {
