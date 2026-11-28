@@ -1,0 +1,219 @@
+.dialog {
+  width: min(560px, 100%);
+  max-height: min(800px, 100%);
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+/* The list scrolls inside the card on a short viewport; the footer, with the risk acknowledgement, stays put. */
+.content {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.groupHead {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.groupTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.path,
+.groupNote,
+.fileState {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.path,
+.fileState {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.groupNote {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.project {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.projectPath {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+/* A long name wraps beside its box, which stays on the first line. */
+.pick {
+  align-items: flex-start;
+  font-weight: 500;
+}
+
+.pick > :first-child {
+  margin-top: 2px;
+}
+
+.pick > :last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Starts where the name starts: past the 16px box and its 8px gap. */
+.detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-inline-start: 24px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.detail p {
+  margin: 0;
+}
+
+.detail .target,
+.detail .keys {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.problems {
+  margin: 0;
+  padding-inline-start: 18px;
+}
+
+.risk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-md);
+  font-size: 13px;
+  line-height: 20px;
+  background: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-label-primary);
+}
+
+.risk p {
+  margin: 0;
+}
+
+.acknowledgement {
+  align-items: flex-start;
+  font-size: 13px;
+}
+
+.acknowledgement > :first-child {
+  margin-top: 2px;
+}
+
+.footer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.result {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* Centers the mark on the name's 20px line. */
+.resultMark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 20px;
+}
+
+.resultText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.resultName {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.resultOutcome {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
