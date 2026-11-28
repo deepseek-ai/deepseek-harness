@@ -9,9 +9,9 @@
  * @module
  */
 
-import { Client } from '@modelcontextprotocol/client'
+import { Client, SdkHttpError } from '@modelcontextprotocol/client'
 import type { Context } from '@deepseek-ai/cordis'
-import type { McpProbeFailure, McpProbeResult, McpProbeStage, McpProbeSuccess } from './types.ts'
+import type { McpAuthorizationReason, McpProbeFailure, McpProbeResult, McpProbeStage, McpProbeSuccess } from './types.ts'
 import { McpTemplateBinding } from './credentials.ts'
 import { McpGeneration } from './generation.ts'
 import { oauthFailure } from './diagnostic.ts'
@@ -51,6 +51,17 @@ function resolveProbeOptions(options: McpProbeOptions) {
   if (!Number.isSafeInteger(maxPages) || maxPages < 1) throw new TypeError('probeServer: maxPages must be a positive safe integer')
   if (!Number.isSafeInteger(maxToolNames) || maxToolNames < 1) throw new TypeError('probeServer: maxToolNames must be a positive safe integer')
   return { timeoutMs, maxPages, maxToolNames, signal: options.signal }
+}
+
+/**
+ * Reason a probe failure shows that the server requires authorization. Any HTTP 401 answer counts:
+ * without an auth provider the SDK reports a 401 to `initialize` or `tools/list` as a plain HTTP
+ * error that {@link oauthFailure} does not classify.
+ */
+function authorizationReason(error: unknown): McpAuthorizationReason | undefined {
+  const failure = oauthFailure(error)
+  if (failure !== undefined) return failure.reason
+  return error instanceof SdkHttpError && error.status === 401 ? 'rejected' : undefined
 }
 
 /**
@@ -115,7 +126,12 @@ export async function probeServer(ctx: Context, config: Config, options: McpProb
     if (authorizationFailure !== undefined) throw authorizationFailure
     result = { ok: true, ...serverInfo === undefined ? {} : { serverInfo }, toolNames, truncated, durationMs: Date.now() - startedAt }
   } catch (error) {
-    result = { ok: false, stage, message: spec.signal?.aborted ? 'probe aborted' : binding.diagnostic(authorizationFailure ?? error, stage), durationMs: Date.now() - startedAt }
+    const failure = authorizationFailure ?? error
+    const authorizationRequired = authorizationReason(failure)
+    result = {
+      ok: false, stage, message: spec.signal?.aborted ? 'probe aborted' : binding.diagnostic(failure, stage),
+      ...authorizationRequired === undefined ? {} : { authorizationRequired }, durationMs: Date.now() - startedAt,
+    }
   } finally {
     spec.signal?.removeEventListener('abort', abort)
   }

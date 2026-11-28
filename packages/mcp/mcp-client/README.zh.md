@@ -174,6 +174,8 @@ kind: "package-reference"
 
 宿主的 `mount` 在实例激活完成后给出其状态句柄。同一 Fiber 重载后句柄保持不变，dispose 后仍保留最终连接与清理结果；最终 dispose 会移除观察者。句柄的 `registers(definition)` 回答某个工具定义是否属于该实例当前生效的注册项（其当前世代的工具，或在按需加载时，其加载器工具以及各 Agent 已加载的工具），因此按 Agent 挂载服务器的插件可以区分自己的工具与继承而来的工具。状态观察者可以在重载时销毁 Fiber；清理仍覆盖该轮连接尝试。宿主的 `probe(config, options)` 测试服务器，不预留名称或注册工具。其 `timeoutMs` 共同约束模板解析、连接与列表查询，独立于运行时的 `startupTimeoutMs`；清理使用 `closeTimeoutMs`，并单独报告 `closeConfirmed`。传输关闭已确认时仍可能存在 `cleanupError`；关闭未确认或清理失败都会阻止替换。
 
+探测失败且该失败表明服务器要求授权时，结果会设置 `authorizationRequired`：配置了 `oauth` 的条目给出 [OAuth](#oauth) 原因；未配置 `oauth` 的条目在服务器返回 HTTP 401 时为 `rejected`。未配置 `oauth` 的条目收到 HTTP 403 时不设置该字段。
+
 SDK 通过旧版通知或现代协议订阅接收工具列表变化。监督器将每次重新同步排队并重新发布已连接的工具数；获取失败时保留之前的注册代，注册冲突则回滚本次尝试并关闭连接，再按重连策略处理。每次故障共享一个尝试预算：连续失败达到 `maxAttempts` 后注销工具并停止重连；连接持续超过 `maxDelayMs` 则重置预算。
 
 启用 `expandTemplates` 或 OAuth 时，失败诊断标明操作名称并保留原因链，其中每个已解析的值和 OAuth access token 都替换为 `[redacted]`。两者均未启用的配置保留完整错误诊断。

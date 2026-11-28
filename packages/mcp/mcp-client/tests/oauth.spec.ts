@@ -485,7 +485,7 @@ describe('MCP OAuth', () => {
   it('keeps passive probes noninteractive and connects with a committed grant', async () => {
     const world = await oauthWorld()
     const missing = await probeServer(world.ctx, world.config)
-    expect(missing).toMatchObject({ ok: false, stage: 'connect', closeConfirmed: true })
+    expect(missing).toMatchObject({ ok: false, stage: 'connect', authorizationRequired: 'missing', closeConfirmed: true })
     if (missing.ok) throw new Error('Expected a missing authorization failure')
     expect(missing.message).toContain('authorization: missing')
     expect(world.requests).toHaveLength(0)

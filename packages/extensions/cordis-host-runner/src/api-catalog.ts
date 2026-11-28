@@ -10155,7 +10155,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'McpProbeFailure',
-    declaration: 'export interface McpProbeFailure {\n    ok: false;\n    stage: McpProbeStage;\n    message: string;\n    durationMs: number;\n}',
+    declaration: 'export interface McpProbeFailure {\n    ok: false;\n    stage: McpProbeStage;\n    message: string;\n    authorizationRequired?: McpAuthorizationReason;\n    durationMs: number;\n}',
   },
   {
     name: 'McpProbeOptions',
