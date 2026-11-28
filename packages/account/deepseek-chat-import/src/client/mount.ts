@@ -10,7 +10,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-deepseek-chat-import/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { ImportSessionsRow } from './ImportSessions.tsx'
-import type { DeepseekChatImportAccountSource, DeepseekChatImportInjected, DeepseekChatImportOutcome } from './ImportSessions.tsx'
+import type {
+  DeepseekChatImportAccount, DeepseekChatImportAccountSource, DeepseekChatImportInjected, DeepseekChatImportOutcome,
+} from './ImportSessions.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { importFromAccount, uploadArchive } from './upload.ts'
 import type { UploadAnswer } from './upload.ts'
@@ -31,8 +33,19 @@ function registerUi(ctx: Context): void {
   // which supplies the sign-in state and the identity sent with account requests.
   const accountSource = createSnapshotStore<DeepseekChatImportAccountSource>({ offered: false, signedIn: false, canSignIn: false })
   let hostHasAccount = false
-  // Both account UI services are optional: the account settings plugin provides them while this Peer may watch the account.
+  // The account UI services and the account Remote namespace are optional: they exist while this Peer may watch the
+  // account. Each is read only inside the scope that injects it.
   const present = { accountUi: false, accountSignIn: false }
+  let readProfile: (() => Promise<DeepseekChatImportAccount | null>) | undefined
+  ctx.inject(['accountUi', 'remote.account'], (scope: Context) => {
+    scope.effect(() => {
+      readProfile = async () => {
+        const profile = await scope.remote.account.getProfile(scope.accountUi.clientMetadata(ctx.locale.getSnapshot().active))
+        return profile.ok && profile.value?.status === 'ready' ? { name: profile.value.value.name, contact: profile.value.value.contact } : null
+      }
+      return () => { readProfile = undefined }
+    }, 'deepseek-chat-import: account profile reader')
+  })
   const publish = (): void => {
     const accountUi = present.accountUi ? ctx.get('accountUi') : undefined
     accountSource.set({
@@ -80,11 +93,9 @@ function registerUi(ctx: Context): void {
       })
     },
     loadAccount: async () => {
-      const accountUi = present.accountUi ? ctx.get('accountUi') : undefined
-      if (accountUi === undefined) return null
+      if (readProfile === undefined) return null
       try {
-        const profile = await ctx.remote.account.getProfile(accountUi.clientMetadata(ctx.locale.getSnapshot().active))
-        return profile.ok && profile.value?.status === 'ready' ? { name: profile.value.value.name, contact: profile.value.value.contact } : null
+        return await readProfile()
       } catch (error) {
         ctx.logger.warn('deepseek-chat-import: reading the account profile failed', error)
         return null
