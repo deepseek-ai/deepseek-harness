@@ -1069,7 +1069,7 @@ export abstract class Adapter<C = unknown, M extends Record<string, Mode<any>> =
    */
   abstract readonly modeOrder: readonly (keyof M & string)[]
   abstract upload(ref: ResourceRef, scope: string, ctx: PrepareContext): Promise<ResolvedResource>
-  abstract resourceScope(target: Target, kind: ResourceKind): string
+  abstract resourceScope(target: Target, kind: ResourceKind, ref?: ResourceRef): string
   abstract sendPayload(payload: unknown, target: Target, ctx: SendContext): Promise<SentPart>
   /** Whether a retry of `sendPayload` is deduplicated by the platform when the outcome of an earlier attempt is unknown. */
   idempotentSend?(target: Target, ctx: SendContext): boolean
