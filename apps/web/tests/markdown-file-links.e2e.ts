@@ -167,7 +167,20 @@ describe('web e2e: Markdown file links', () => {
     const preview = await captureStableAria(page, '[data-textpreview-state="text"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'preview.expected.md'), preview, MODE)
     await page.getByRole('button', { name: 'Missing file', exact: true }).click()
-    await column.locator('[data-textpreview-failed="workspace-file/not-found"]').waitFor()
+    const failed = column.locator('[data-textpreview-failed="workspace-file/not-found"]')
+    await failed.waitFor()
+    // The icon and failure line sit at the body's centre in both axes.
+    const offsets = await failed.evaluate((node) => {
+      const body = node.closest('[data-textpreview-body]')!.getBoundingClientRect()
+      const first = node.firstElementChild!.getBoundingClientRect()
+      const last = node.lastElementChild!.getBoundingClientRect()
+      return {
+        x: (first.left + first.right) / 2 - (body.left + body.right) / 2,
+        y: (first.top + last.bottom) / 2 - (body.top + body.bottom) / 2,
+      }
+    })
+    expect(Math.abs(offsets.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(offsets.y)).toBeLessThanOrEqual(1)
     expect(page.url()).toBe(beforeUrl)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

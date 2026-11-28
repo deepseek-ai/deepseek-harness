@@ -194,10 +194,10 @@
   }
 }
 
-/* The failure with nothing read yet: the whole body, centred a little above
-   the middle (the spacer below). Fills the body's content box exactly (a
-   percentage height resolves against it), so the body does not scroll. The
-   body's monospace `pre` setting is undone here. */
+/* The failure with nothing read yet: the whole body, centred in both axes.
+   Fills the body's content box exactly (a percentage height resolves against
+   it), so the body does not scroll. The body's monospace `pre` setting is
+   undone here. */
 .empty {
   display: flex;
   flex-direction: column;
@@ -213,14 +213,6 @@
   line-height: 1.6;
   text-align: center;
   white-space: normal;
-}
-
-/* The lift, as a share of the pane's height (a column flex basis resolves
-   against it): the centred column rises 6% of the pane, and a short pane
-   gives it up before the content clips. */
-.empty::after {
-  content: '';
-  flex: 0 1 12%;
 }
 
 /* The type's sheet keeps its shape but gives up its colour. */
