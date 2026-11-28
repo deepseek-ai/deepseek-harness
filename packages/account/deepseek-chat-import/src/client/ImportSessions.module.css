@@ -322,6 +322,12 @@
   line-height: 20px;
 }
 
+/* The prompt wraps; its action keeps one line at its own width. */
+.signIn {
+  flex: none;
+  white-space: nowrap;
+}
+
 /* Placeholder portrait of the account card; the card names the account in text. */
 .accountIcon {
   display: flex;

@@ -339,7 +339,7 @@ function ImportDialog({
             : (
               <div className={clsx(css.source, css.signedOut)}>
                 <span className={css.signedOutText}>{t('dialog.accountSignedOut')}</span>
-                {account.canSignIn && <Button variant="outline" onClick={signIn}>{t('dialog.signIn')}</Button>}
+                {account.canSignIn && <Button className={css.signIn} variant="outline" onClick={signIn}>{t('dialog.signIn')}</Button>}
               </div>
             ))}
           {source === 'file' && (file === null
