@@ -2053,6 +2053,18 @@ describe('ChangesTab review layers', () => {
   const MANIFEST = file('package.json', { layer: 'interface', digest: 'manifest-1' })
   const LAYERED: ForgeLocalDiff = { base: BASE, files: [APP, SPEC, MANIFEST], omitted: 0 }
 
+  it('sizes the deleted count of the file headers to the widest of the files it shows', async () => {
+    // The test file holds the widest deleted count, `−1,204`; without it the widest is the `−2` of src/app.ts.
+    const wide = { ...SPEC, additions: 37, deletions: 1204 }
+    const m = mount({ setup: (faces) => { faces.localDiff.mockResolvedValue(ok({ ...LAYERED, files: [APP, wide, MANIFEST] })) } })
+    await settle()
+    const width = (): string => m.view.container.querySelector<HTMLElement>('[data-forge-changes-scroll]')!.style.getPropertyValue('--forge-deleted-width')
+    expect(width()).toBe('6ch')
+    fireEvent.click(m.view.getByRole('switch', { name: en['tests.hide'] }))
+    expect(m.paths()).toEqual(['src/app.ts', 'package.json'])
+    expect(width()).toBe('2ch')
+  })
+
   it('counts each lens, keeps the files of the chosen layer in the tree and the diff, and hides test files', async () => {
     const m = mount({ setup: (faces) => { faces.localDiff.mockResolvedValue(ok(LAYERED)) } })
     await settle()

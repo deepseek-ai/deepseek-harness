@@ -6,7 +6,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ForgeDiffFile } from '../types.ts'
-import { Counts } from './DiffFile.tsx'
+import { Counts, countsColumn } from './DiffFile.tsx'
 import { changedFileTree, filesInTreeOrder, filterFileTree, viewedNodes, type ChangedFileNode } from './file-tree.ts'
 import type { NS } from './locales.ts'
 import css from './ChangedFiles.module.css'
@@ -124,6 +124,8 @@ export function ChangedFiles(props: ChangedFilesProps): ReactNode {
   const nodes = useMemo(() => filterFileTree(tree, props.state.query), [tree, props.state.query])
   const order = useMemo(() => filesInTreeOrder(tree), [tree])
   const done = useMemo(() => viewedNodes(tree, props.viewed ?? NONE_VIEWED), [tree, props.viewed])
+  // Sized by every file, not by the filtered rows, so the counts stay where they are while the reader types a filter.
+  const column = useMemo(() => countsColumn(props.files), [props.files])
   const selectedIndex = order.findIndex(file => file.path === props.state.selected)
   const rows = useRef<HTMLDivElement>(null)
   const query = useRef(props.state.query)
@@ -152,7 +154,7 @@ export function ChangedFiles(props: ChangedFilesProps): ReactNode {
     <div className={css.search}><Input className={clsx(css.searchInput)} aria-label={props.t('diff.filterFiles')} placeholder={props.t('diff.filterFiles')}
       value={props.state.query} onChange={(event) => { props.filter(event.target.value) }}
       onKeyDown={(event) => { if (['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) event.stopPropagation() }} /></div>
-    <div ref={rows} className={css.rows}>
+    <div ref={rows} className={css.rows} style={column}>
       {nodes.length === 0 ? <div className={css.empty}>{props.t('diff.noMatchingFiles')}</div> : <Rows nodes={nodes} depth={0} done={done} props={props} />}
     </div>
   </div>
