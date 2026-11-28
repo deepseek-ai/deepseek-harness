@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-11-28-connectors-mcp-server-import.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-11-28-connectors-mcp-server-import.md
+/agent-note-importing-mcp-servers-from-codex-and-claude-code:
+  en: c2bcb3cec8e49a71
+  zh: 5aa6744da52adc1f
+/agent-note-importing-mcp-servers-from-codex-and-claude-code/problem:
+  en: 75ea79e49bf7d440
+  zh: 8f4c2ec2f3ec711b
+/agent-note-importing-mcp-servers-from-codex-and-claude-code/decision:
+  en: c5273de28aac8a3a
+  zh: 4b1f2b91f3919c54
+/agent-note-importing-mcp-servers-from-codex-and-claude-code/alternatives-considered:
+  en: 942d8c83f9e898ce
+  zh: 8ad474c4b023d8f6
+/agent-note-importing-mcp-servers-from-codex-and-claude-code/consequences:
+  en: f912227bb4028dfe
+  zh: 37d6917fdc845eac
