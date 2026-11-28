@@ -9,10 +9,11 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
+import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExport, type ChatHistoryExportRequestOutcome, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
+import { readExport, requestExport } from './chat-history.ts'
 import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
 import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin } from './protocol.ts'
@@ -31,6 +32,13 @@ declare module '@deepseek-ai/cordis' {
 
 
 const KEY = credentialKey('deepseek-account-platform', 'default')
+/**
+ * FIXME(chat-history-export): temporary. Only the test environment serves `/api/v0/chat_history`, so a sign-in the
+ * test Platform issued sends the export requests to the test Harness host, which `harnessOrigin` does not name in
+ * that environment. Once production serves the API, delete this pair and send every export request to
+ * `harnessOrigin`.
+ */
+const TEST_CHAT_HISTORY = { platform: 'https://platform-test.deepseek.com', harness: 'https://harness-test.deepseek.com' }
 const DEVICE = credentialKey('deepseek-account-platform', 'device')
 const grant = z.object({ version: z.literal(1), token: z.string().min(1), issuer: z.url() })
 const device = z.object({ id: z.uuid() })
@@ -110,6 +118,7 @@ export class DeepSeekAccount extends TypertRemoteService {
   private readonly embeddedPageDist: string
   private readonly inferenceOrigin: string
   private readonly rewriteBrowserOrigin: boolean
+  private readonly allowLoopbackHttp: boolean
   private readonly platform: 'darwin' | 'win32' | null
   private readonly requestHeaders: Record<string, string>
   private readonly accountRequestHeaders: Record<string, string>
@@ -140,6 +149,7 @@ export class DeepSeekAccount extends TypertRemoteService {
     this.embeddedPageDist = resolved.embeddedPageDist
     this.origin = platformOrigin(resolved.platformOrigin, resolved.allowLoopbackHttp, 'platformOrigin')
     this.harnessOrigin = platformOrigin(resolved.harnessOrigin, resolved.allowLoopbackHttp, 'harnessOrigin')
+    this.allowLoopbackHttp = resolved.allowLoopbackHttp
     const inference = new URL(resolved.inferenceOrigin)
     if (!['http:', 'https:'].includes(inference.protocol) || inference.username || inference.password
       || inference.pathname !== '/' || inference.search || inference.hash) {
@@ -324,6 +334,50 @@ export class DeepSeekAccount extends TypertRemoteService {
       if (error instanceof AccountUnauthorizedError) {
         await this.expireCredential(stored.token, lifetime)
         return false
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Ask the server to start a chat-history export for the signed-in account. Host-only: a consumer that imports
+   * the export calls it, then follows the task with {@link getChatHistoryExport}.
+   * @param client - identity of the requesting UI for this call.
+   * @param signal - caller cancellation.
+   * @returns what the server answered, or null if signed out or the grant changed during the request.
+   */
+  requestChatHistoryExport(client: AccountClientMetadata, signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null> {
+    return this.chatHistory(client, signal, requestExport)
+  }
+
+  /**
+   * Read the signed-in account's latest chat-history export task. Host-only.
+   * @param client - identity of the requesting UI for this call.
+   * @param signal - caller cancellation.
+   * @returns the task, or null if signed out or the grant changed during the request.
+   */
+  getChatHistoryExport(client: AccountClientMetadata, signal: AbortSignal): Promise<ChatHistoryExport | null> {
+    return this.chatHistory(client, signal, (origin, token, requestSignal, headers) =>
+      readExport(origin, token, requestSignal, headers, this.allowLoopbackHttp))
+  }
+
+  /** Send one chat-history request with the current grant; a rejected grant is removed like any account request's. */
+  private async chatHistory<T>(client: AccountClientMetadata, signal: AbortSignal,
+    request: (origin: string, token: string, signal: AbortSignal, headers: Record<string, string>) => Promise<T>): Promise<T | null> {
+    const lifetime = this.detailsLifetime
+    const headers = this.detailHeaders(client)
+    const stored = await this.readCurrentGrant(lifetime)
+    if (stored === null) return null
+    const origin = this.origin === TEST_CHAT_HISTORY.platform ? TEST_CHAT_HISTORY.harness : this.harnessOrigin
+    try {
+      const value = await request(origin, stored.token,
+        AbortSignal.any([lifetime.signal, signal, AbortSignal.timeout(this.requestTimeout)]), headers)
+      return this.detailsLifetime === lifetime ? value : null
+    } catch (error) {
+      if (this.detailsLifetime !== lifetime) return null
+      if (error instanceof AccountUnauthorizedError) {
+        await this.expireCredential(stored.token, lifetime)
+        return null
       }
       throw error
     }

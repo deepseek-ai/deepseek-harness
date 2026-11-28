@@ -136,6 +136,31 @@ export interface AccountRequestCredential {
   readonly revoked: AbortSignal
 }
 
+/**
+ * What the server answered to a chat-history export request: `created` started a new export task, `exists` refused
+ * because an earlier task is still running or its result is recent, and `no-chat-user` means the account has never
+ * used DeepSeek chat.
+ */
+export type ChatHistoryExportRequestOutcome = 'created' | 'exists' | 'no-chat-user'
+
+/** The account's latest chat-history export task on the server. */
+export type ChatHistoryExport =
+  /** The account has never used DeepSeek chat. */
+  | { readonly status: 'no-chat-user' }
+  /** No export was ever requested. */
+  | { readonly status: 'none' }
+  /** The latest export's result is past its retention. */
+  | { readonly status: 'expired' }
+  /** The latest export waits for a worker, is being written, or failed. */
+  | { readonly status: 'queued' | 'running' | 'failed' }
+  | {
+    readonly status: 'finished'
+    /** Signed link to the export ZIP; fetching it needs no credential. HTTPS, or loopback HTTP under `allowLoopbackHttp`. */
+    readonly downloadUrl: string
+    /** When the server finished the export, in Unix milliseconds. */
+    readonly exportedAt: number
+  }
+
 /** Host-only credentials for an embedded Platform document; never expose through account RPC. */
 export interface PlatformSession {
   readonly origin: string
