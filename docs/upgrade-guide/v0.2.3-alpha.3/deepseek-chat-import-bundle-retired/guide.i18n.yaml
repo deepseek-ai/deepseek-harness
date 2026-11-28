@@ -1,16 +1,16 @@
 # Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.2/deepseek-chat-import-bundle-retired/guide.md
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/deepseek-chat-import-bundle-retired/guide.md
 /:
   en: a9d49a999a7349d0
   zh: c791561263cc6fe4
 /deepseek-chat-import-bundle-removed:
-  en: 4ea3f0171cf5cdc2
-  zh: 642fbe7deedc2683
+  en: d57b3737708603a8
+  zh: 92d26453f66dc973
 /deepseek-chat-import-bundle-removed/change:
-  en: 9f885ff3e64ef70e
-  zh: fa387b791d7d0c6f
+  en: b7413cbc8b93e25d
+  zh: 0352cbf2700d9552
 /deepseek-chat-import-bundle-removed/migration:
   en: e09b5998735c46e4
   zh: ebf82ba6e435bcce

@@ -9,7 +9,7 @@ description: "“DeepSeek 会话导入”可选 bundle 已移除；Web 组合自
 
 ## 变更
 
-在 0.2.3-alpha.2 中，在插件管理页开启“DeepSeek 会话导入”会把 `@deepseek-ai/dsh-deepseek-chat-import` 追加到 `$DSH_HOME/profiles/<name>/package.json` 的 `dsh.profile.bundles`。该 bundle 插入 `deepseek-chat-import` 行，在“新建会话”旁加一个上传按钮；没有开启它的 profile 不提供导入。
+在 0.2.3-alpha.3 中，在插件管理页开启“DeepSeek 会话导入”会把 `@deepseek-ai/dsh-deepseek-chat-import` 追加到 `$DSH_HOME/profiles/<name>/package.json` 的 `dsh.profile.bundles`。该 bundle 插入 `deepseek-chat-import` 行，在“新建会话”旁加一个上传按钮；没有开启它的 profile 不提供导入。
 
 下一版本移除该包的 bundle 角色。`@deepseek-ai/dsh-web-app` 在每个 Web 和桌面端 profile 中以相同的 id 挂载这一行，因此默认提供导入。入口是“设置 → 通用设置”的“数据管理”分组中的“导入 DeepSeek 会话”一行；“新建会话”旁的按钮已移除。该包不再导出 `./cordis.patch.yml`，插件管理页也不再列出它。
 
