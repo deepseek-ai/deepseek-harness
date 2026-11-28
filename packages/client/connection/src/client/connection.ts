@@ -93,6 +93,11 @@ export class ConnectionController {
     this.config = resolveConnectionConfig(config)
   }
 
+  /** Whether browser network reports drive {@link ConnectionController.setNetworkAvailable} under the resolved recovery policy. */
+  get followsBrowserNetwork(): boolean {
+    return this.config.followBrowserNetwork
+  }
+
   /** Idempotent: begin the connect/pump/reconnect loop. */
   start(): void {
     if (this.running) return

@@ -1,7 +1,7 @@
 /** Shared validation for Host-configured and browser-local connection recovery. */
 import z from '@deepseek-ai/schemastery'
 
-/** Timing for generation readiness and automatic reconnection. */
+/** Timing for generation readiness and automatic reconnection, and whether browser network reports pause it. */
 export interface ConnectionRecoveryConfig {
   /** First-retry delay cap in ms; actual delay is 50–100% of the cap. Default: 500. */
   backoffBaseMs?: number
@@ -16,6 +16,12 @@ export interface ConnectionRecoveryConfig {
   generationReadyWarnMs?: number
   /** Deadline in ms for readiness, including physical connection setup. Default: 15000. */
   generationReadyTimeoutMs?: number
+  /**
+   * Whether browser `offline` reports suspend automatic attempts until the next `online` report, and an initially
+   * offline browser waits before the first attempt. Default: true. Disable it for a carrier that answers without the
+   * network, such as a page whose Host answers come from the page itself.
+   */
+  followBrowserNetwork?: boolean
 }
 
 // Browsers and Node share this maximum signed 32-bit timer delay.
@@ -28,6 +34,7 @@ export const ConnectionRecoveryConfigSchema: z<ConnectionRecoveryConfig> = z.obj
   backoffMaxMs: z.natural().min(1).max(MAX_TIMER_MS).default(10_000),
   generationReadyWarnMs: z.natural().min(1).max(MAX_TIMER_MS).default(3_000),
   generationReadyTimeoutMs: z.natural().min(1).max(MAX_TIMER_MS).default(15_000),
+  followBrowserNetwork: z.boolean().default(true),
 })
 
 /**
