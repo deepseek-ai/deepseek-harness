@@ -125,6 +125,21 @@ describe('SideGroups', () => {
     // The list is no longer read once the refresh settled.
     expect(main.getSnapshot()).toEqual([A])
 
+    // Unloading the plugin while a refresh is pending ends the reading, and the refresh settling later reads nothing.
+    const pending = Promise.withResolvers<undefined>()
+    refresh.mockReturnValueOnce(pending.promise)
+    ctx.emit('connection/reset')
+    await ctx.fiber.dispose()
+    list.set({ ids: [MAIN, A, B], byId: { [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN }, [B]: { id: B, origin: 'side', parentId: MAIN } }, phase: 'ready' })
+    pending.resolve(undefined)
+    await pending.promise
+    await Promise.resolve()
+    expect(main.getSnapshot()).toEqual([A])
+  })
+
+  it('ends a failed reconnect refresh with whatever the list published meanwhile', async () => {
+    const { ctx, list, groups, refresh } = harness([{ id: MAIN }, { id: A, origin: 'side', parentId: MAIN }])
+    const main = groups.of(MAIN)
     // A refresh that fails still ends the reading, with whatever the list published meanwhile.
     const again = Promise.withResolvers<undefined>()
     refresh.mockReturnValueOnce(again.promise)

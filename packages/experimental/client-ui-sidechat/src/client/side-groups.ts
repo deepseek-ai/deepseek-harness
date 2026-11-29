@@ -1,8 +1,8 @@
 /**
  * The plugin's own account of each conversation's side conversations: filled
- * once from the Session list, then kept by the `/side` command's own creations
- * and the Host's Session events, so a panel reads one group without visiting
- * the list.
+ * from the Session list at each connection and kept in between by the `/side`
+ * command's own creations and the Host's Session events, so a panel reads one
+ * group without visiting the list.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
@@ -40,10 +40,19 @@ export class SideGroups {
       ctx.effect(() => stop, 'sidechat: group load')
     }
     ctx.on('connection/reset', () => {
+      // The subscription belongs to the plugin's fiber, and a refresh that settles after the fiber ended reads nothing.
+      let live = true
+      const dispose = ctx.effect(() => {
+        const stop = list.subscribe(() => { this.fill() })
+        return () => {
+          live = false
+          stop()
+        }
+      }, 'sidechat: group refresh')
       // The refresh is single-flight, so this joins the one the Sessions service started for the new connection.
-      const stop = list.subscribe(() => { this.fill() })
       void ctx.sessions.refresh().catch(() => undefined).then(() => {
-        stop()
+        if (!live) return
+        void dispose()
         this.fill()
       })
     })
