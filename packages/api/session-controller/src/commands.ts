@@ -269,6 +269,10 @@ export class SessionCommandController {
     if (request.origin === 'side' && source.header.origin === 'subagent') {
       throw new RemoteError('gateway/bad-request', 'a subagent Session cannot be the source of a side conversation', {})
     }
+    // Side conversations do not nest: every side conversation's source is the main conversation that lists it.
+    if (request.origin === 'side' && source.header.origin === 'side') {
+      throw new RemoteError('gateway/bad-request', 'a side conversation cannot be the source of another side conversation', {})
+    }
     const boundary = atSeq ?? latestCompletedPrefixBoundary(source.events)
     if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
       throw new RemoteError(

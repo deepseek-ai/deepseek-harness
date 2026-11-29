@@ -56,6 +56,14 @@ describe('web e2e: side conversations', () => {
     expect(await mainInput.count()).toBe(1)
     await expect.poll(() => mainInput.textContent()).toBe('')
 
+    // Side conversations do not nest: `/side` inside one is declined with a notice and opens no tab.
+    await sideInput.fill('/side')
+    await sideInput.press('Enter')
+    await page.getByText('A side conversation cannot start another side conversation.').waitFor()
+    expect(await sideTab.count()).toBe(1)
+    expect(await page.getByRole('tab', { name: `${TITLE} (2)` }).count()).toBe(0)
+    await expect.poll(() => sideInput.textContent()).toBe('')
+
     const warningStart = tripwire.warnings.length
     await page.reload({ waitUntil: 'load' })
     acknowledgeReloadConnectionLoss(tripwire, warningStart)

@@ -564,10 +564,10 @@ describe('sessions.fork', () => {
     }
   })
 
-  it('refuses a side conversation of a subagent Session without creating a child', async () => {
+  it.each(['subagent', 'side'] as const)('refuses a side conversation of a %s Session without creating a child', async (origin) => {
     const ctx = await composed()
     try {
-      const source = await liveAgent(ctx, 'session-subagent-source', 1, 'none', { parentSession: sid('session-parent'), origin: 'subagent' })
+      const source = await liveAgent(ctx, `session-${origin}-source`, 1, 'none', { parentSession: sid('session-parent'), origin })
       const before = ctx.sessions.list().length
 
       const response = await (await remote(ctx)).fork(request({ sessionId: source.id, origin: 'side' }))
