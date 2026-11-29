@@ -645,6 +645,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
             processor: { scheduledDelayMillis: options.telemetryScheduledDelayMillis },
           }),
           shutdownTimeoutMillis: 1_000,
+          recordFormat: 'per-batch',
         },
       },
     // Use an ephemeral port while preserving the shipped compression policy;
