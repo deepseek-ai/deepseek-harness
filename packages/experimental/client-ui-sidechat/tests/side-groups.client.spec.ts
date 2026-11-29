@@ -106,7 +106,7 @@ describe('SideGroups', () => {
     expect(refresh).not.toHaveBeenCalled()
   })
 
-  it('fills the groups again from the lists a new connection publishes, including one after the refresh settles', async () => {
+  it('fills the groups again from the list once a new connection\'s refresh settles', async () => {
     const { ctx, list, groups, removed, refresh, refreshed } = harness([{ id: MAIN }, { id: A, origin: 'side', parentId: MAIN }])
     const main = groups.of(MAIN)
     expect(main.getSnapshot()).toEqual([A])
@@ -116,40 +116,41 @@ describe('SideGroups', () => {
 
     ctx.emit('connection/reset')
     expect(refresh).toHaveBeenCalledOnce()
-    list.set({ ids: [MAIN, A], byId: { [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN } }, phase: 'ready' })
-    expect(main.getSnapshot()).toEqual([A])
+    // The lists published while the refresh is pending are not read.
+    list.set({ ids: [MAIN, A, B], byId: { [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN }, [B]: { id: B, origin: 'side', parentId: MAIN } }, phase: 'ready' })
+    expect(main.getSnapshot()).toEqual([])
     refreshed.resolve(undefined)
     await refreshed.promise
     await Promise.resolve()
-    list.set({ ids: [MAIN, A, B], byId: { [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN }, [B]: { id: B, origin: 'side', parentId: MAIN } }, phase: 'ready' })
-    // The list is no longer read once the refresh settled.
-    expect(main.getSnapshot()).toEqual([A])
+    expect(main.getSnapshot()).toEqual([A, B])
+    list.set({ ids: [MAIN], byId: { [MAIN]: { id: MAIN } }, phase: 'ready' })
+    expect(main.getSnapshot()).toEqual([A, B])
+  })
 
-    // Unloading the plugin while a refresh is pending ends the reading, and the refresh settling later reads nothing.
+  it('reads the list once after a failed reconnect refresh, and never after the plugin unloaded', async () => {
+    const { ctx, list, groups, refresh } = harness([{ id: MAIN }, { id: A, origin: 'side', parentId: MAIN }])
+    const main = groups.of(MAIN)
+    const failing = Promise.withResolvers<undefined>()
+    refresh.mockReturnValueOnce(failing.promise)
+    ctx.emit('connection/reset')
+    list.set({ ids: [MAIN, A, B], byId: { [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN }, [B]: { id: B, origin: 'side', parentId: MAIN } }, phase: 'ready' })
+    failing.reject(new Error('response lost'))
+    await failing.promise.catch(() => undefined)
+    await Promise.resolve()
+    expect(main.getSnapshot()).toEqual([A, B])
+
+    // A refresh that settles after the plugin unloaded reads nothing.
     const pending = Promise.withResolvers<undefined>()
     refresh.mockReturnValueOnce(pending.promise)
     ctx.emit('connection/reset')
     await ctx.fiber.dispose()
-    list.set({ ids: [MAIN, A, B], byId: { [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN }, [B]: { id: B, origin: 'side', parentId: MAIN } }, phase: 'ready' })
+    list.set({ ids: [MAIN, A, B, 'side-c' as SessionId], byId: {
+      [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN }, [B]: { id: B, origin: 'side', parentId: MAIN },
+      ['side-c' as SessionId]: { id: 'side-c' as SessionId, origin: 'side', parentId: MAIN },
+    }, phase: 'ready' })
     pending.resolve(undefined)
     await pending.promise
     await Promise.resolve()
-    expect(main.getSnapshot()).toEqual([A])
-  })
-
-  it('ends a failed reconnect refresh with whatever the list published meanwhile', async () => {
-    const { ctx, list, groups, refresh } = harness([{ id: MAIN }, { id: A, origin: 'side', parentId: MAIN }])
-    const main = groups.of(MAIN)
-    // A refresh that fails still ends the reading, with whatever the list published meanwhile.
-    const again = Promise.withResolvers<undefined>()
-    refresh.mockReturnValueOnce(again.promise)
-    ctx.emit('connection/reset')
-    list.set({ ids: [MAIN, A, B], byId: { [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN }, [B]: { id: B, origin: 'side', parentId: MAIN } }, phase: 'ready' })
-    expect(main.getSnapshot()).toEqual([A, B])
-    again.reject(new Error('response lost'))
-    await again.promise.catch(() => undefined)
-    await Promise.resolve()
-    list.set({ ids: [MAIN], byId: { [MAIN]: { id: MAIN } }, phase: 'ready' })
     expect(main.getSnapshot()).toEqual([A, B])
   })
 })

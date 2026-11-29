@@ -19,7 +19,7 @@ const NO_SIDES: readonly SessionId[] = Object.freeze([])
  * side conversation the Host announces joins through `api-session/added`, and
  * a Session the Host removes leaves through `api-session/removed`. A new
  * connection replaces the list without replaying those events, so the groups
- * are filled again from every list the reconnect refresh publishes. A group's
+ * are filled again from the list once the reconnect refresh settles. A group's
  * published array is rebuilt only when it is read after its members changed,
  * and kept when the members are the same, so a group's identity changes only
  * with its members. Listeners are told after every membership change.
@@ -31,6 +31,7 @@ export class SideGroups {
   private readonly stale = new Set<SessionId>()
   private readonly sources = new Map<SessionId, ObservableSnapshot<readonly SessionId[]>>()
   private readonly listeners = new Set<() => void>()
+  private closed = false
 
   /** @param ctx - Client context with the Sessions service and the Host Remote; subscriptions end with its fiber. */
   constructor(private readonly ctx: Context) {
@@ -39,21 +40,12 @@ export class SideGroups {
       const stop = list.subscribe(() => { if (this.fill()) stop() })
       ctx.effect(() => stop, 'sidechat: group load')
     }
+    ctx.effect(() => () => { this.closed = true }, 'sidechat: groups')
     ctx.on('connection/reset', () => {
-      // The subscription belongs to the plugin's fiber, and a refresh that settles after the fiber ended reads nothing.
-      let live = true
-      const dispose = ctx.effect(() => {
-        const stop = list.subscribe(() => { this.fill() })
-        return () => {
-          live = false
-          stop()
-        }
-      }, 'sidechat: group refresh')
-      // The refresh is single-flight, so this joins the one the Sessions service started for the new connection.
+      // The Sessions service started its single-flight refresh when the generation was published, before this
+      // event, so this joins it; the replaced list is published before the refresh settles, and is read once.
       void ctx.sessions.refresh().catch(() => undefined).then(() => {
-        if (!live) return
-        void dispose()
-        this.fill()
+        if (!this.closed) this.fill()
       })
     })
     ctx.remote.$on('api-session/added', (summary) => {
