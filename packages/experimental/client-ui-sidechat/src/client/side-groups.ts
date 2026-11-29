@@ -7,6 +7,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type {} from '@deepseek-ai/dsh-client-connection/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
@@ -16,7 +17,9 @@ const NO_SIDES: readonly SessionId[] = Object.freeze([])
  * Side conversations by source. The first ready Session list fills the
  * groups; afterwards a `/side` creation joins at once through {@link add}, a
  * side conversation the Host announces joins through `api-session/added`, and
- * a Session the Host removes leaves through `api-session/removed`. A group's
+ * a Session the Host removes leaves through `api-session/removed`. A new
+ * connection replaces the list without replaying those events, so the groups
+ * are filled again from every list the reconnect refresh publishes. A group's
  * published array is rebuilt only when it is read after its members changed,
  * and kept when the members are the same, so a group's identity changes only
  * with its members. Listeners are told after every membership change.
@@ -28,27 +31,22 @@ export class SideGroups {
   private readonly stale = new Set<SessionId>()
   private readonly sources = new Map<SessionId, ObservableSnapshot<readonly SessionId[]>>()
   private readonly listeners = new Set<() => void>()
-  private loaded = false
 
   /** @param ctx - Client context with the Sessions service and the Host Remote; subscriptions end with its fiber. */
-  constructor(ctx: Context) {
+  constructor(private readonly ctx: Context) {
     const { list } = ctx.sessions
-    const load = (): void => {
-      if (this.loaded || list.getSnapshot().phase !== 'ready') return
-      this.loaded = true
-      for (const row of Object.values(list.getSnapshot().byId)) {
-        if (row.origin === 'side' && row.parentId !== undefined) this.join(row.id, row.parentId)
-      }
-      this.notify()
-    }
-    load()
-    if (!this.loaded) {
-      const stop = list.subscribe(() => {
-        load()
-        if (this.loaded) stop()
-      })
+    if (!this.fill()) {
+      const stop = list.subscribe(() => { if (this.fill()) stop() })
       ctx.effect(() => stop, 'sidechat: group load')
     }
+    ctx.on('connection/reset', () => {
+      // The refresh is single-flight, so this joins the one the Sessions service started for the new connection.
+      const stop = list.subscribe(() => { this.fill() })
+      void ctx.sessions.refresh().catch(() => undefined).then(() => {
+        stop()
+        this.fill()
+      })
+    })
     ctx.remote.$on('api-session/added', (summary) => {
       if (summary.origin === 'side' && summary.parentSessionId !== undefined) this.add(summary.sessionId, summary.parentSessionId)
     })
@@ -82,6 +80,18 @@ export class SideGroups {
       this.sources.set(source, observable)
     }
     return observable
+  }
+
+  /** Join every side conversation of a ready list; a list that is not ready yet is not read. */
+  private fill(): boolean {
+    const state = this.ctx.sessions.list.getSnapshot()
+    if (state.phase !== 'ready') return false
+    let changed = false
+    for (const row of Object.values(state.byId)) {
+      if (row.origin === 'side' && row.parentId !== undefined && this.join(row.id, row.parentId)) changed = true
+    }
+    if (changed) this.notify()
+    return true
   }
 
   private join(side: SessionId, source: SessionId): boolean {

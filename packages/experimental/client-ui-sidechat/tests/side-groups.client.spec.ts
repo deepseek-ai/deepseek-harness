@@ -23,14 +23,16 @@ function harness(rows: Row[], phase: 'pending' | 'ready' = 'ready') {
   onTestFinished(() => ctx.fiber.dispose())
   const list = createSnapshotStore({ ids: rows.map(row => row.id), byId: Object.fromEntries(rows.map(row => [row.id, row])), phase })
   const events = new Map<string, Listener>()
-  ctx.provide('sessions', { list } as never)
+  const refreshed = Promise.withResolvers<undefined>()
+  const refresh = vi.fn(() => refreshed.promise)
+  ctx.provide('sessions', { list, refresh } as never)
   ctx.provide('remote', { $on: (name: string, listener: Listener) => { events.set(name, listener); return () => {} } } as never)
   const groups = new SideGroups(ctx)
   const added = (summary: { sessionId: SessionId; origin?: 'side' | 'subagent'; parentSessionId?: SessionId }): void => {
     (events.get('api-session/added') as (summary: unknown) => void)(summary)
   }
   const removed = (id: SessionId): void => { (events.get('api-session/removed') as (id: SessionId) => void)(id) }
-  return { ctx, list, groups, added, removed }
+  return { ctx, list, groups, added, removed, refresh, refreshed }
 }
 
 describe('SideGroups', () => {
@@ -81,7 +83,7 @@ describe('SideGroups', () => {
   })
 
   it('waits for the first ready list, then stops reading it, and lets a /side creation join at once', () => {
-    const { list, groups, added } = harness([{ id: MAIN }], 'pending')
+    const { list, groups, added, refresh } = harness([{ id: MAIN }], 'pending')
     const main = groups.of(MAIN)
     expect(main.getSnapshot()).toEqual([])
     const subscribe = vi.spyOn(list, 'subscribe')
@@ -100,6 +102,39 @@ describe('SideGroups', () => {
     expect(main.getSnapshot()).toEqual([A, B])
     // The Host's announcement of the same child is already recorded.
     added({ sessionId: B, origin: 'side', parentSessionId: MAIN })
+    expect(main.getSnapshot()).toEqual([A, B])
+    expect(refresh).not.toHaveBeenCalled()
+  })
+
+  it('fills the groups again from the lists a new connection publishes, including one after the refresh settles', async () => {
+    const { ctx, list, groups, removed, refresh, refreshed } = harness([{ id: MAIN }, { id: A, origin: 'side', parentId: MAIN }])
+    const main = groups.of(MAIN)
+    expect(main.getSnapshot()).toEqual([A])
+    // The Host's shutdown removed the member; the reconnect list carries it and a side conversation created meanwhile.
+    removed(A)
+    expect(main.getSnapshot()).toEqual([])
+
+    ctx.emit('connection/reset')
+    expect(refresh).toHaveBeenCalledOnce()
+    list.set({ ids: [MAIN, A], byId: { [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN } }, phase: 'ready' })
+    expect(main.getSnapshot()).toEqual([A])
+    refreshed.resolve(undefined)
+    await refreshed.promise
+    await Promise.resolve()
+    list.set({ ids: [MAIN, A, B], byId: { [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN }, [B]: { id: B, origin: 'side', parentId: MAIN } }, phase: 'ready' })
+    // The list is no longer read once the refresh settled.
+    expect(main.getSnapshot()).toEqual([A])
+
+    // A refresh that fails still ends the reading, with whatever the list published meanwhile.
+    const again = Promise.withResolvers<undefined>()
+    refresh.mockReturnValueOnce(again.promise)
+    ctx.emit('connection/reset')
+    list.set({ ids: [MAIN, A, B], byId: { [MAIN]: { id: MAIN }, [A]: { id: A, origin: 'side', parentId: MAIN }, [B]: { id: B, origin: 'side', parentId: MAIN } }, phase: 'ready' })
+    expect(main.getSnapshot()).toEqual([A, B])
+    again.reject(new Error('response lost'))
+    await again.promise.catch(() => undefined)
+    await Promise.resolve()
+    list.set({ ids: [MAIN], byId: { [MAIN]: { id: MAIN } }, phase: 'ready' })
     expect(main.getSnapshot()).toEqual([A, B])
   })
 })
