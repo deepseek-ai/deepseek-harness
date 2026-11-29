@@ -1,10 +1,9 @@
 /** Session panel section listing the side conversations forked from the Session. */
 import { useMemo } from 'react'
 import { HoverCard, HoverCardGroup, IconCompareSplitOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { defineStore, shallowEqual, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
+import { defineStore, shallowEqual, type EngineStoreHandle, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { NS } from './locales.ts'
@@ -55,14 +54,11 @@ export type SidechatSectionProps =
 /** Rows the list shows before its fold control holds the rest back. */
 const FOLD_LIMIT = 5
 
-interface SidechatRow {
+/** One group member as the list describes it: the fields the rows derive from and nothing else. */
+interface SidechatMember {
   readonly id: SessionId
   readonly title: string
   readonly running: boolean
-}
-
-/** One group member as the list and status hooks describe it; the fields the rows derive from and nothing else. */
-interface SidechatMember extends SidechatRow {
   readonly updatedAt: number
 }
 
@@ -96,10 +92,9 @@ export function SidechatSection({
   }), sameMembers)
   const live = useSessionStatus(statuses => members.map(member => statuses.get(member.id)?.running), shallowEqual)
   const unfolded = useStore(state => state.unfolded)
-  const rows = useMemo((): readonly SidechatRow[] => members
+  const rows = useMemo((): readonly SidechatMember[] => members
     .map((member, index) => ({ ...member, running: live[index] ?? member.running }))
-    .sort((left, right) => Number(right.running) - Number(left.running) || right.updatedAt - left.updatedAt)
-    .map(({ id, title, running }) => ({ id, title, running })), [members, live])
+    .sort((left, right) => Number(right.running) - Number(left.running) || right.updatedAt - left.updatedAt), [members, live])
   if (rows.length === 0) return null
   // Folding holds back two rows or more, since the fold control takes a row itself.
   const foldable = rows.length > FOLD_LIMIT + 1
