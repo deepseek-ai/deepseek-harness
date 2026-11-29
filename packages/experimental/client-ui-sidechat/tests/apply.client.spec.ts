@@ -8,16 +8,18 @@ import { apply, inject } from '../src/client/index.ts'
 import { apply as hostApply } from '../src/index.ts'
 import { sidechatAddress } from '../src/client/resource.ts'
 import type { SidechatNoticeInjected } from '../src/client/views.tsx'
+import type { SidechatSectionInjected } from '../src/client/section.tsx'
 
 it('registers contributions through effects and removes all of them at disposal', async () => {
   hostApply()
   expect(inject).toContain('commandUi')
+  expect(inject).toContain('remote')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  const records = new Map<string, { inject?: (id: SessionId) => object }>()
+  const records = new Map<string, { inject?: (id: SessionId) => object; label?: () => string }>()
   ctx.provide('slots', {
     inject: (_name: string, register: () => () => void) => ctx.effect(register),
-    register: (options: { name: string; inject?: (id: SessionId) => object }) => {
+    register: (options: { name: string; inject?: (id: SessionId) => object; label?: () => string }) => {
       records.set(options.name, options)
       return () => { records.delete(options.name) }
     },
@@ -29,12 +31,15 @@ it('registers contributions through effects and removes all of them at disposal'
   ctx.provide('resources', { register: (value: ResourceProvider<'sidechat'>) => { provider = value; return unregisterResource } } as never)
   const release = vi.fn()
   const fork = vi.fn(async () => { throw new Error('offline') })
-  const list = { getSnapshot: () => ({ ids: [], byId: {} }), subscribe: () => () => {} }
+  const list = { getSnapshot: () => ({ ids: [], byId: {}, phase: 'ready' }), subscribe: () => () => {} }
   ctx.provide('sessions', { retain: vi.fn(() => ({ release })), fork, list } as never)
+  ctx.provide('remote', { $on: () => () => {} } as never)
   let definition: { title: () => string; canOpen: (address: string) => boolean } | undefined
   const unregisterTabs = vi.fn()
   ctx.provide('sidebarRightTabs', { register: (value: typeof definition) => { definition = value; return unregisterTabs } } as never)
-  ctx.provide('sidebarRight', { mounted: { getSnapshot: () => 'main', subscribe: () => () => {} }, openResourceIn: vi.fn() } as never)
+  const openResource = vi.fn()
+  ctx.provide('sidebarRight', { mounted: { getSnapshot: () => 'main', subscribe: () => () => {} }, openResourceIn: vi.fn(), openResource } as never)
+  ctx.provide('uiSession.sessionStatus', {} as never)
   let command: CommandContribution | undefined
   const unregisterCommand = vi.fn()
   ctx.provide('commandUi', { register: (value: CommandContribution) => { command = value; return unregisterCommand } } as never)
@@ -56,6 +61,11 @@ it('registers contributions through effects and removes all of them at disposal'
   await vi.waitFor(() => { expect(notice.hooks.notice.getSnapshot()).not.toBeNull() })
   notice.dismiss()
   expect(notice.hooks.notice.getSnapshot()).toBeNull()
+  expect(records.get('conversation.session.panel.section')!.label!()).toBe('section.title')
+  const section = records.get('conversation.session.panel.section')!.inject!('main' as SessionId) as SidechatSectionInjected
+  expect(section.hooks.sessionGroup.getSnapshot()).toEqual([])
+  section.open('child' as SessionId)
+  expect(openResource).toHaveBeenCalledExactlyOnceWith(sidechatAddress('child' as SessionId), { kind: 'sidechat' })
   const abort = new AbortController()
   const iterator = provider!.open(sidechatAddress('child' as SessionId), { signal: abort.signal })[Symbol.asyncIterator]()
   expect((await iterator.next()).done).toBe(false)

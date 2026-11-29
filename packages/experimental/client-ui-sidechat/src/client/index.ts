@@ -7,27 +7,32 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { IconCompareSplitOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import { SidechatControl } from './control.ts'
+import { SideGroups } from './side-groups.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
-import { parseSidechatAddress, SIDECHAT_ADDRESS, sidechatResourceProvider } from './resource.ts'
+import { parseSidechatAddress, SIDECHAT_ADDRESS, sidechatAddress, sidechatResourceProvider } from './resource.ts'
+import { createSidechatSectionStore, SidechatSection, type SidechatSectionInjected } from './section.tsx'
 import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast, type SidechatNoticeInjected } from './views.tsx'
 
 // Type-only re-exports publish the slot, resource and locale augmentations through the `/client` entry.
 export type {} from './locales.ts'
 export type {} from './resource.ts'
+export type {} from './section.tsx'
 export type {} from './views.tsx'
 
 /** Services used by the side conversation plugin. */
-export const inject = ['slots', 'locale', 'sessions', 'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi']
+export const inject = ['slots', 'locale', 'sessions', 'remote', 'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi']
 
 /**
- * Register the `/side` command, the child resource and its Sidebar tab for this plugin's lifetime.
+ * Register the `/side` command, the child resource, its Sidebar tab and the Session panel section for this plugin's lifetime.
  * @param ctx - Client root with Session, resource and right-Sidebar services.
  */
 export function apply(ctx: Context): void {
   const id = '@deepseek-ai/dsh-client-ui-sidechat'
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'sidechat: dictionaries')
-  const control = new SidechatControl(ctx)
+  const groups = new SideGroups(ctx)
+  const control = new SidechatControl(ctx, groups)
   ctx.effect(() => () => { control.dispose() }, 'sidechat: in-flight forks')
   const t = ctx.locale.bind(NS)
   // Always available: an unavailable command lets a typed `/side` reach the model as a message.
@@ -55,6 +60,22 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.slots.inject('sidechat.conversation', () => ctx.slots.register({
     name: 'sidechat.conversation',
   }, SidechatConversation)), 'sidechat: embedded Conversation')
+  // The section reads the `useSessionStatus` seat, so it follows the status service.
+  ctx.inject(['uiSession.sessionStatus'], (scope) => {
+    scope.effect(() => scope.slots.inject('conversation.session.panel.section', () => scope.slots.register({
+      name: 'conversation.session.panel.section',
+      id: 'sidechat',
+      // After subagents (200), before shared tasks (250).
+      order: 220,
+      label: () => t('section.title'),
+      locale: NS,
+      store: createSidechatSectionStore(),
+      inject: (sessionId): SidechatSectionInjected => ({
+        hooks: { sessionGroup: groups.of(sessionId) },
+        open: (childId) => { ctx.sidebarRight.openResource(sidechatAddress(childId), { kind: 'sidechat' }) },
+      }),
+    }, SidechatSection)), 'sidechat: Session panel section')
+  })
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: id, locale: NS,
   }, SidechatTitle)), 'sidechat: tab title')

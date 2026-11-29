@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add the **/side** command to the composer. It forks the conversation at its latest completed Turn through the ordinary Session fork and opens the child as a tab in the right Sidebar of the conversation on screen, with the Chat view, composer and message actions. The child Session records `origin: 'side'`, so the left sidebar does not list it. Default profiles do not install this plugin.
+Add the **/side** command to the composer. It forks the conversation at its latest completed Turn through the ordinary Session fork and opens the child as a tab in the right Sidebar of the conversation on screen, with the Chat view, composer and message actions. The child Session records `origin: 'side'` and its source Session, so the left sidebar does not list it and the source's Session panel does. Default profiles do not install this plugin.
 
 ## Table of Contents
 
@@ -35,7 +35,9 @@ The [patch](cordis.patch.yml) adds the `ui-sidechat` row after the Web layers; i
 
 **/side** appears in the composer's command menu and is always consumed as a command, so a typed `/side` never reaches the model as a message. It forks with the ordinary fork's omitted cut, so the Host selects the latest completed Turn and the standalone events after it; a running Turn stays with the source. The Host refuses a conversation without a completed Turn, such as a blank Session or one still in its first Turn, which the plugin reports as having no completed turn. A subagent conversation reports that it cannot start a side conversation: its child would inherit the delegated approval policy and preset without the delegation itself. A side conversation reports the same: side conversations do not nest, so a side conversation's source is the main conversation that lists it, and the Host refuses both sources as well. Each `/side` creates its own side conversation. The side conversation opens as a tab in the right Sidebar of the conversation on screen. **Branch into a new conversation** keeps its existing behavior and navigates the main area to the child.
 
-The side tab shows the child's live title with the branch glyph and renders the Chat view with its composer and message actions, like the subagent Sidebar chat; it has no Session header or view switch. The child receives a numbered title like an ordinary fork. Closing the tab closes only this window's tab; the Session and its history remain stored, but the left sidebar does not list them. Saved tabs reopen after reload; a tab whose Session can no longer be retained shows a failure message in place.
+The side tab shows the child's live title with the branch glyph and renders the Chat view with its composer and message actions, like the subagent Sidebar chat; it has no Session header or view switch. The tab opens at the child's own messages below the inherited-history divider; **Load earlier** above it pages the inherited history in. The child receives a numbered title like an ordinary fork. Closing the tab closes only this window's tab; the Session and its history remain stored, but the left sidebar does not list them. Saved tabs reopen after reload; a tab whose Session can no longer be retained shows a failure message in place.
+
+The source conversation's Session panel lists its side conversations in the **Side conversations** section, after Subagents, like the Subagents section lists subagents. Each row shows the branch glyph, the child's live title, and a spinner while it runs, with running conversations first and then the most recently updated. The list shows five rows and then a control that shows the rest, once that holds back two rows or more; hovering a row shows its full title and whether it runs. Pressing a row opens the side conversation as a tab in the right Sidebar, or reveals its open tab, and closes the panel's overlay, so a closed tab can be reopened from there. The section hides while the conversation has no side conversation; side conversations created before the source was recorded never appear there.
 
 A failed creation shows a transient notice at the top of the window; the source conversation stays unchanged. A child whose numbered title could not be set still opens.
 
@@ -47,7 +49,7 @@ A failed creation shows a transient notice at the top of the window; the source 
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-[`src/index.ts`](src/index.ts) is the inert Host discovery entry; the plugin adds no Host service, Remote or Session event. The [Client entry](src/client/index.ts) registers the `/side` command through `commandUi`, the root failure notice in `shell.overlay`, the `sidechat` resource provider, the `sidechat` Sidebar tab type and its body and title. The [control](src/client/control.ts) calls `sessions.fork` without a cut and with `increaseTitle`, then `sidebarRight.openResourceIn` for the Session that was on screen when the user asked; a released main Session store makes that open a no-op while the child remains listed. The [resource provider](src/client/resource.ts) retains the child Session with its `conversation` facet for the tab's lifetime and yields a failure frame for malformed addresses or acquisition failures. The [tab body](src/client/views.tsx) binds the retained reference through `SessionProvider` and renders the `conversation.content` Factory from [`ui-conversation`](../../client/ui-conversation/README.md) in its `embedded` variant with a fixed Chat view and no Hero.
+[`src/index.ts`](src/index.ts) is the inert Host discovery entry; the plugin adds no Host service, Remote or Session event. The [Client entry](src/client/index.ts) registers the `/side` command through `commandUi`, the root failure notice in `shell.overlay`, the `sidechat` resource provider, the `sidechat` Sidebar tab type and its body and title, and, while the `uiSession.sessionStatus` service exists, the [Session panel section](src/client/section.tsx), which reads its Session's entry of the plugin's [side groups](src/client/side-groups.ts), bound at registration, and opens a row through `sidebarRight.openResource`. The groups are filled once from the first ready Session list; afterwards a `/side` creation joins its source at once, a side conversation the Host announces joins through `api-session/added`, and a removed Session leaves through `api-session/removed`, so a panel reads one group rather than the list, and the group keeps its identity until its members change. The [control](src/client/control.ts) calls `sessions.fork` without a cut and with `origin: 'side'` and `increaseTitle`, so the Host records the source as the child's `parentSession`, then `sidebarRight.openResourceIn` for the Session that was on screen when the user asked; a released main Session store makes that open a no-op while the source's Session panel still lists the child. The [resource provider](src/client/resource.ts) retains the child Session with its `conversation` facet for the tab's lifetime and yields a failure frame for malformed addresses or acquisition failures. The [tab body](src/client/views.tsx) binds the retained reference through `SessionProvider` and renders the `conversation.content` Factory from [`ui-conversation`](../../client/ui-conversation/README.md) in its `embedded` variant with a fixed Chat view and no Hero.
 
 </details>
 
@@ -58,6 +60,7 @@ A failed creation shows a transient notice at the top of the window; the source 
 
 - [Experimental packages](../README.md) — publication and isolation policy.
 - [Conversation UI](../../client/ui-conversation/README.md) — the `conversation.content` Factory the side tab renders.
+- [Session panel](../../client/ui-session-panel/README.md) — the section, row marks and fold control the side conversation list uses.
 - [Right Sidebar](../../client/ui-sidebar-right/README.md) — tab types, resource addresses and the saved window layout.
 
 -----
@@ -76,7 +79,7 @@ None; the package does not modify model requests.
 <a id="known-limitations-and-deferred-work"></a>
 
 - **Window-local tabs** — open side tabs are part of this window's saved Sidebar layout; another window connected to the same Host does not show the child.
-- **No way back from the left sidebar** — the child header records its source as `parentSession`, but the left sidebar does not list side conversations; once its tab is closed, nothing there reopens it.
+- **Earlier side conversations stay unlisted** — a side conversation created before its header recorded the source has no `parentSession`, so no Session panel lists it; once its tab is closed, nothing offers a way back to it.
 - **Lost fork response** — if the fork response is lost after the Host created the child, the child remains stored without an open tab or a left sidebar row, and the notice reports a failure.
 
 <a id="dev-note"></a>
