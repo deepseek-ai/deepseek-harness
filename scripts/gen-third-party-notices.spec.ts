@@ -42,6 +42,8 @@ describe('THIRD_PARTY_NOTICES.md', () => {
     expect(generated.split('## Development-only npm dependencies')[0]).toContain('| [`chrome-devtools-frontend`]')
     expect(generated.split('## Development-only npm dependencies')[0]).toContain('| [`@botiverse/oar`]')
     expect(generated).toContain('third-party license and notice files supplied by the npm source')
+    // The root manifest links the `tsc-compat` command from `scripts/`; a repository directory is not third-party.
+    expect(generated).not.toContain('tsc-compat')
     expect(readFileSync(resolve(root, 'THIRD_PARTY_NOTICES.md'), 'utf8'), 'stale notices — run `pnpm run gen-third-party-notices`').toBe(generated)
   })
 })
@@ -181,6 +183,19 @@ describe('tierExternalDeps', () => {
 
     expect(tierExternalDeps(manifests, names).get('shared')).toBe(true)
     expect(tierExternalDeps(manifests, names).has('@deepseek-ai/dsh-cli')).toBe(false)
+  })
+
+  it('excludes a repository directory that a manifest links as a dependency', () => {
+    const { manifests, names } = workspace({
+      'package.json': { devDependencies: { 'tsc-compat': 'link:./scripts/tsc-compat', 'lint-tool': '^1' } },
+      'packages/mcp/mcp-client/package.json': { name: '@deepseek-ai/dsh-mcp-client', dependencies: { 'local-helper': 'link:../../../scripts/local-helper', 'link-named-lib': '^1' } },
+    })
+
+    expect(tierExternalDeps(manifests, names)).toEqual(new Map([
+      ['tsx', true],
+      ['lint-tool', false],
+      ['link-named-lib', true],
+    ]))
   })
 })
 

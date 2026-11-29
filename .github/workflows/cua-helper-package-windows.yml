@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+env:
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   package:
     runs-on: windows-latest

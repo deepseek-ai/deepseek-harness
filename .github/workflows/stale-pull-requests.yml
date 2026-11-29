@@ -14,6 +14,10 @@ concurrency:
   group: stale-pull-requests
   cancel-in-progress: false
 
+env:
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   remind:
     name: Remind and close stale pull requests

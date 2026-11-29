@@ -39,6 +39,10 @@ permissions:
   contents: read
   actions: read
 
+env:
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   route:
     runs-on: ubuntu-latest

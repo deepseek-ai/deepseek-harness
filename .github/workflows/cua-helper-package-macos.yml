@@ -40,6 +40,10 @@ concurrency:
   group: macos-desktop-package
   cancel-in-progress: false
 
+env:
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   package:
     runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]

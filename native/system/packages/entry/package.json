@@ -27,7 +27,7 @@
     "src/flock.c"
   ],
   "scripts": {
-    "build:js": "tsc -b",
+    "build:js": "tsc-compat -b",
     "prepack": "node ../../scripts/verify-entry-lib.mjs"
   },
   "engines": {

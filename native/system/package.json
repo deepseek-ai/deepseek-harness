@@ -7,10 +7,10 @@
   "packageManager": "pnpm@11.28.5",
   "scripts": {
     "build": "pnpm build:ts",
-    "build:ts": "tsc -b",
+    "build:ts": "tsc-compat -b",
     "build:native": "tsx ./scripts/build.ts",
     "build:test-oracle": "node ./scripts/build-test-oracle.mjs",
-    "typecheck": "tsc --noEmit && tsc -b --dry",
+    "typecheck": "tsc-compat --noEmit && tsc-compat -b --dry",
     "test": "node ./test/entry.test.js && node ./test/launcher.test.js && node --test ./test/flock.test.js ./test/package-matrix.test.js ./test/release-packing.test.js",
     "test:entry": "node ./test/entry.test.js",
     "test:launcher": "node ./test/launcher.test.js",

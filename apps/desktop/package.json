@@ -11,7 +11,7 @@
   "main": "lib/main.js",
   "scripts": {
     "test:installer": "node scripts/test-windows-installer.mjs",
-    "build": "tsc -b && pnpm run bundle",
+    "build": "tsc-compat -b && pnpm run bundle",
     "bundle": "tsdown --config-loader native",
     "build:native": "tsx native/shared-texture/scripts/build.ts",
     "dev": "tsx scripts/dev.ts",

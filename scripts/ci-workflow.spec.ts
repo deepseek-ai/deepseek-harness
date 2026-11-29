@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import * as yaml from 'js-yaml'
@@ -121,11 +121,21 @@ describe('CI workflow', () => {
     const windowsActive = windowsJobs.length
     // The lint lane owns its own runner, so it raises the ceiling by one; the
     // self-hosted failover pool is still admitted only up to its own limit.
-    // The build job finishes before its downstream jobs start, so the
-    // static count overstates the peak by one. Coverage counts its two
-    // shards and the benchmarks their two phases; the coverage and benchmark
-    // report jobs start after them and are not counted.
-    const linuxActive = ordinaryJobs.length + webSnapshotShards + coverageLanes + benchPhases
+    // The build job and the jobs that need it never run together, so the
+    // Linux peak is the larger of two phases: the build beside the jobs that
+    // do not need it, or its downstream jobs beside them. Coverage counts its
+    // two shards and the benchmarks their two phases; the coverage and
+    // benchmark report jobs start after them and are not counted.
+    const needsBuild = (job: unknown): boolean => isRecord(job) && [job.needs].flat().includes('node-24-build')
+    expect(ordinaryJobs.map(([name]) => name)).toContain('node-24-build')
+    expect(needsBuild(webSnapshot)).toBe(true)
+    expect(needsBuild(bench)).toBe(true)
+    expect(needsBuild(coverage)).toBe(false)
+    const afterBuild = ordinaryJobs.filter(([, job]) => needsBuild(job)).length
+    const besideBuild = ordinaryJobs.length - afterBuild - 1
+    const whileBuilding = besideBuild + 1 + coverageLanes
+    const onBuildOutput = besideBuild + afterBuild + webSnapshotShards + coverageLanes + benchPhases
+    const linuxActive = Math.max(whileBuilding, onBuildOutput)
     const beforeSdk = linuxActive + compatibilityLimit + windowsActive + 1
     const afterSdk = linuxActive + compatibilityLimit + windowsActive + Math.max(1, targets.split(',').length)
     expect(beforeSdk).toBeLessThanOrEqual(16)
@@ -176,6 +186,7 @@ describe('CI workflow', () => {
       'node-24-consumers',
       'node-24-coverage-report',
       'node-24-lint',
+      'node-24-typecheck-cross-check',
       'node-24-web-snapshot',
       'node-compat',
       'publisher-isolated',
@@ -185,6 +196,47 @@ describe('CI workflow', () => {
       'windows-native-tests',
       'windows-publisher',
     ])
+  })
+
+  it('type-checks pull requests a second time with the other TypeScript major, after the build', () => {
+    const ci = loadWorkflow('.github/workflows/ci.yml')
+    const crossCheck = workflowJob(ci, 'node-24-typecheck-cross-check')
+    const lint = workflowJob(ci, 'node-24-lint')
+    if (!Array.isArray(crossCheck.steps) || !Array.isArray(lint.steps)) {
+      throw new TypeError('The cross-check and lint jobs must define steps')
+    }
+    expect(crossCheck.name).toBe('node 24 / typecheck (other TypeScript major)')
+    expect(crossCheck.needs).toBe('node-24-build')
+    expect(crossCheck.if).toBe("github.event_name == 'pull_request'")
+    expect(crossCheck['runs-on']).toBe(lint['runs-on'])
+    // Serial steps keep the two faces' compilations apart; a required check must not fail intermittently.
+    expect(crossCheck.env).toEqual({ DSH_GATE_CONCURRENCY: '1' })
+    // It compiles a clean checkout: every step before the type check is a step of the lint lane, and none
+    // restores the build output, whose incremental state the other major does not accept.
+    expect(crossCheck.steps.slice(0, -1)).toEqual(lint.steps.slice(0, -2))
+    expect(crossCheck.steps.at(-1)).toEqual({ name: 'Type-check with the other TypeScript major', run: 'pnpm run typecheck:cross-check' })
+    expect(JSON.stringify(crossCheck.steps)).not.toContain('build-output')
+    // The job names no compiler: the compiler that builds on the runner decides which one checks.
+    expect(JSON.stringify(crossCheck)).not.toMatch(/typescript[67]|tsrs|DSH_TYPESCRIPT_COMPILER/)
+    const scripts = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
+    expect(scripts.scripts['typecheck:cross-check']).toBe('tsx scripts/build.ts --scope typecheck --cross-check')
+  })
+
+  it('passes the experimental compiler switch to every workflow from one repository variable', () => {
+    const files = readdirSync(resolve(root, '.github/workflows')).filter(file => /\.ya?ml$/.test(file))
+    expect(files).toEqual(expect.arrayContaining(['ci.yml', 'ci-windows.yml', 'ci-master.yml', 'release-publish.yml']))
+    for (const file of files) {
+      const workflow = loadWorkflow(`.github/workflows/${file}`)
+      // Every file carries the line, whether or not its jobs compile: a reusable workflow does not inherit the
+      // env of its caller. An unset repository variable expands to the empty string, which leaves the switch off.
+      expect(
+        isRecord(workflow.env) ? workflow.env.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER : undefined,
+        `${file} must pass the experimental compiler switch in its top-level env`,
+      ).toBe('${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}')
+      // No job or step sets the switch or names a compiler, so the variable alone decides for every workflow.
+      expect(JSON.stringify(workflow.jobs), `${file} must not set the switch or name a compiler in a job`)
+        .not.toMatch(/DSH_(?:EXPERIMENTAL_)?TYPESCRIPT_COMPILER|\btypescript[67]\b|\btsrs\b/)
+    }
   })
 
   it('retains aggregate diagnostics in required builds and protected publication', () => {
@@ -207,9 +259,9 @@ describe('CI workflow', () => {
     const scripts = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { scripts: Record<string, string> }
     const hostSteps = scripts.scripts['build:lib:host']!.split(' && ')
     expect(hostSteps[0]).toBe('tsx scripts/compile-referenced-projects.ts host-libraries')
-    expect(hostSteps).toContain('node --max-old-space-size=8192 ./node_modules/typescript/bin/tsc -p tsconfig.host.json')
+    expect(hostSteps).toContain('tsc-compat -p tsconfig.host.json')
     expect(hostSteps.at(-1)).toBe('pnpm --filter @deepseek-ai/dsh-desktop run bundle')
-    expect(scripts.scripts['build:lib:client']).toContain('tsc -b tsconfig.client.json')
+    expect(scripts.scripts['build:lib:client']).toContain('tsc-compat -b tsconfig.client.json')
     expect(scripts.scripts.typecheck).toBe('tsx scripts/build.ts --scope typecheck')
   })
 
@@ -433,7 +485,7 @@ describe('CI workflow', () => {
     }
   })
 
-  it.each(['node-24', 'node-24-coverage', 'node-24-coverage-report', 'node-24-build', 'node-24-consumers', 'node-24-web-snapshot'])(
+  it.each(['node-24', 'node-24-coverage', 'node-24-coverage-report', 'node-24-build', 'node-24-typecheck-cross-check', 'node-24-consumers', 'node-24-web-snapshot'])(
     '%s keeps tool and fixture temporary files under runner cleanup',
     (jobName) => {
       const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), jobName)
@@ -952,6 +1004,14 @@ describe('CI workflow', () => {
     expect(wineGates).toContain('  "$scratch/logs/client-references.log" \\')
   })
 
+  it('compiles the Wine gate with TypeScript 6 whatever compiler the caller selects', () => {
+    const wineGates = readFileSync(resolve(root, 'scripts/wine-windows-gates.sh'), 'utf8')
+    // The aggregate checks start the TypeScript 6 launcher by path; the package compilations read this variable.
+    const selection = wineGates.indexOf('\nexport DSH_TYPESCRIPT_COMPILER=typescript6\n')
+    expect(selection).toBeGreaterThan(-1)
+    expect(selection).toBeLessThan(wineGates.indexOf('scripts/compile-referenced-projects.ts host'))
+  })
+
   it('runs only Wine for its manual suite and retains master-push scheduling', () => {
     const master = loadWorkflow('.github/workflows/ci-master.yml')
     if (!isRecord(master.on) || !isRecord(master.on.workflow_dispatch)
@@ -1067,6 +1127,7 @@ describe('CI workflow', () => {
       [prWorkflow, 'node-24-coverage'],
       [prWorkflow, 'node-24-coverage-report'],
       [prWorkflow, 'node-24-build'],
+      [prWorkflow, 'node-24-typecheck-cross-check'],
       [prWorkflow, 'node-24-consumers'],
       [prWorkflow, 'node-24-web-snapshot'],
       [masterWorkflow, 'serial-linux-selfhosted'],
@@ -2255,7 +2316,9 @@ describe('Policy workflows', () => {
 
   it.each(workflows)('%s runs each check from master and reads its mode from a repository variable', (file, jobs) => {
     const workflow = loadWorkflow('.github/workflows/' + file)
-    expect(Object.keys(workflow).filter(key => key !== 'name')).toEqual(['on', 'permissions', 'concurrency', 'jobs'])
+    expect(Object.keys(workflow).filter(key => key !== 'name')).toEqual(['on', 'permissions', 'concurrency', 'env', 'jobs'])
+    // The experimental compiler switch, which every workflow file carries, is the only workflow-level variable.
+    expect(workflow.env).toEqual({ DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: '${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}' })
     const events = workflow.on
     if (!isRecord(events)) throw new TypeError(`${file} must declare events`)
     expect(events).not.toHaveProperty('pull_request')

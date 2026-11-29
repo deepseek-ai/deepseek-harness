@@ -6,6 +6,8 @@ import { join, resolve } from 'node:path'
 import { getHeapStatistics } from 'node:v8'
 import { pnpmCommand } from './release/process.ts'
 import { buildCiBenchArtifacts } from './run-ci-bench.ts'
+import { resolveCommandCompiler } from './typescript-compiler.ts'
+import type { TypeScriptCompiler } from './typescript-compiler.ts'
 
 /** Modeled machines: memory available to the whole benchmark process tree, without swap. */
 export const MEMORY_PRESSURE_MACHINES = { '4g': 4, '8g': 8 } as const
@@ -125,14 +127,15 @@ export function runScopedMemoryPressureBench(root: string, machine: MemoryPressu
  * Build benchmark artifacts unconfined, then rerun this script inside a transient memory-limited scope.
  * @param root - Repository root.
  * @param machine - Modeled machine.
+ * @param compiler - Compiler the caller resolved for the artifact build.
  * @returns The scoped benchmark exit status.
  * @throws If the host is not Linux or a build fails.
  */
-export function runMemoryPressureBench(root: string, machine: MemoryPressureMachine): number {
+export function runMemoryPressureBench(root: string, machine: MemoryPressureMachine, compiler: TypeScriptCompiler): number {
   if (process.platform !== 'linux') {
     throw new Error('run-memory-pressure-bench: memory limits need Linux cgroup v2 and a systemd user manager')
   }
-  buildCiBenchArtifacts(root)
+  buildCiBenchArtifacts(root, compiler)
   return run(root, memoryScopeCommand(machine, [
     ...pnpmCommand(), 'exec', 'tsx', 'scripts/run-memory-pressure-bench.ts', '--scoped', machine,
   ]))
@@ -143,5 +146,5 @@ if (import.meta.main) {
   const args = process.argv.slice(2)
   process.exitCode = args[0] === '--scoped'
     ? runScopedMemoryPressureBench(root, memoryPressureMachine(args[1]))
-    : runMemoryPressureBench(root, memoryPressureMachine(args[0]))
+    : runMemoryPressureBench(root, memoryPressureMachine(args[0]), resolveCommandCompiler())
 }

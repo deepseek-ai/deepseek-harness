@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { compileBlocks, extractBlocks } from './doc-typecheck.ts'
 import { removeFixtureSafely } from './test-fixture-cleanup.ts'
+import { resolveCompiler } from './typescript-compiler.ts'
 
 it('checks Client examples against their JSX project and rejects invalid props without mixing Host types', () => {
   const root = mkdtempSync(join(tmpdir(), 'dsh-doc-faces-'))
@@ -45,9 +46,9 @@ it('checks Client examples against their JSX project and rejects invalid props w
       '',
     ].join('\n')
     writeFileSync(file, markdown)
-    expect(compileBlocks(extractBlocks(file, root), false, root)).toBeUndefined()
+    expect(compileBlocks(extractBlocks(file, root), resolveCompiler(), root)).toBeUndefined()
     writeFileSync(file, markdown.replace('ready: true', "ready: 'wrong'"))
-    expect(compileBlocks(extractBlocks(file, root), false, root))
+    expect(compileBlocks(extractBlocks(file, root), resolveCompiler(), root))
       .toContain("README.md (block at line 7, +2:31): error TS2322: Type 'string' is not assignable to type 'boolean'.")
     expect(readdirSync(root).filter(name => name.startsWith('.doc-typecheck-'))).toEqual([])
   } finally {

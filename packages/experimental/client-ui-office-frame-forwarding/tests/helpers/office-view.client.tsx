@@ -94,7 +94,7 @@ export function officeViewFixture(kind: 'text' | 'spreadsheet' | 'presentation' 
       actions: { bindCommands: (commands) => { refresh = commands.refresh; return () => {} },
         openResource: () => {}, openTab: () => {}, close: () => {} } },
   }
-  const onFailure = vi.fn()
+  const onFailure = vi.fn<NonNullable<Props['onFailure']>>()
   const props: Props = { onFailure, revision: 1, connection, useTabInfo: () => tab,
     useResource: () => ({ status: 'none', value: undefined, failure: undefined }),
     registerPresentation: (_tab, value) => { presentation = value; return () => { if (presentation === value) presentation = undefined } },

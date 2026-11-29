@@ -8,6 +8,9 @@ permissions:
 concurrency:
   group: pr-check-on-head-branch-${{ github.event.pull_request.number }}
   cancel-in-progress: true
+env:
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 jobs:
   master:
     name: Master Change

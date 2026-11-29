@@ -140,6 +140,13 @@ export interface Manifest {
   peerDependencies?: Record<string, string>
 }
 
+/**
+ * Dependency specifiers that name source in this repository instead of a registry package: a workspace member,
+ * or a directory that pnpm links in place. Third-party source kept in the repository is disclosed from the
+ * vendored manifest tables.
+ */
+const REPOSITORY_SOURCE_SPECIFIER = /^(?:workspace|link):/
+
 /** One disclosed external npm dependency. */
 interface ExternalDep {
   name: string
@@ -419,7 +426,9 @@ function collectNpmDeps(manifests: Map<string, Manifest>, names: Set<string>, br
 }
 
 /**
- * Tier every external dependency the workspace declares, including named Host embeddings.
+ * Tier every external dependency the workspace declares, including named Host embeddings. A dependency that
+ * names a workspace member, or that a `workspace:` or `link:` specifier resolves inside this repository, is
+ * not external.
  * @param manifests - workspace manifests keyed by repository-relative path.
  * @param names - every workspace package name, which never counts as external.
  * @param browser - Direct third-party packages resolved by the browser builds.
@@ -441,7 +450,7 @@ export function tierExternalDeps(
     }
     for (const kind of ALL_KINDS) {
       for (const [dep, range] of Object.entries(manifest[kind] ?? {})) {
-        if (names.has(dep) || range.startsWith('workspace:')) continue
+        if (names.has(dep) || REPOSITORY_SOURCE_SPECIFIER.test(range)) continue
         const runtime = browser.has(dep) || hostBundled.includes(dep)
           || !devOnly && (RUNTIME_KINDS as readonly string[]).includes(kind)
         tiers.set(dep, (tiers.get(dep) ?? false) || runtime)

@@ -32,7 +32,8 @@ export function mountEnvironment() {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(bounds)
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return bounds.call(this).width })
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function(this: HTMLElement) { return bounds.call(this).height })
-  const drawImage = vi.fn(), putImageData = vi.fn()
+  // Each canvas method is overloaded, so one mock accepts every overload's arguments.
+  const drawImage = vi.fn<(...args: unknown[]) => void>(), putImageData = vi.fn<(...args: unknown[]) => void>()
   const drawing: Partial<CanvasRenderingContext2D> = { drawImage, putImageData, fillStyle: '#fff',
     clearRect: vi.fn(), fillRect: vi.fn(), createImageData: (size: number | ImageData, suppliedHeight?: number) => {
       const width = typeof size === 'number' ? size : size.width
@@ -42,7 +43,8 @@ export function mountEnvironment() {
     },
     getImageData: () => ({ width: 1, height: 1, colorSpace: 'srgb', data: new Uint8ClampedArray([255, 255, 255, 255]) }) }
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => drawing as CanvasRenderingContext2D)
-  const writer = { abort: vi.fn(async () => {}), write: vi.fn(async () => {}), close: vi.fn(async () => {}), releaseLock: vi.fn() }
+  const writer = { abort: vi.fn(async () => {}), write: vi.fn(async () => {}), close: vi.fn(async () => {}),
+    releaseLock: vi.fn<WritableStreamDefaultWriter['releaseLock']>() }
   vi.stubGlobal('MediaStreamTrackGenerator', class { writable = { getWriter: () => writer }; stop = vi.fn() })
   vi.stubGlobal('MediaStream', function MediaStream() {})
   vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue()
