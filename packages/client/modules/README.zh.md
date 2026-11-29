@@ -60,7 +60,7 @@ application combo 脚本只携带每个插件的 `client.js` 入口，并在启�
 
 ### 共享模块
 
-每个动态 bundle 都精确针对[共享基座](../web/README.zh.md#the-shared-module-table)解析其 external，该基座由外壳的冻结模块表以及 `ui-slots`、`ui-primitives`、`ui-dockkit` 的 `immediately` row 应答。`dsh.client.external` 只添加基座之外的精确请求；系统会将每个请求解析到其指定的动态包 row 或完全匹配的静态表键。纯类型 import 会被擦除，不产生请求。组合阶段会拒绝畸形请求、缺失提供方、自请求与同步请求环。
+每个动态 bundle 都精确针对[共享基座](../web/README.zh.md#the-shared-module-table)解析其 external，该基座由外壳的冻结模块表、[`immediately` row `ui-react` 提供的模块 id](#provided-module-ids)，以及 `ui-slots`、`ui-primitives`、`ui-dockkit` 的 `immediately` row 应答。`dsh.client.external` 只添加基座之外的精确请求；系统会将每个请求解析到其指定的动态包 row 或完全匹配的静态表键。纯类型 import 会被擦除，不产生请求。组合阶段会拒绝畸形请求、缺失提供方、自请求与同步请求环。
 
 ### 构建要求
 
@@ -83,6 +83,13 @@ application combo 脚本只携带每个插件的 `client.js` 入口，并在启�
 ### 惰性 CJS 模型
 
 执行插件 bundle 只登记其 factory 和可选的 `meta`，不调用它们。首次 import 或同步 require 会物化 JavaScript 并缓存导出；递归 require 环会被拒绝。模块记录保留 `ownerId`、所属包的隔离标志、观察到的依赖边和传入的 `meta`，不会为缺失的生产函数补值。Modules 不求值样式元信息，只向消费者提供 `activeRecords()`、`subscribeModules()` 和载体资源解析器。`activeRecords()` 列出所有已物化记录，以及正在实时替换的包的旧记录；旧记录保留到其旧运行时完成卸载。[Renderer](../ui-renderer/README.zh.md) 负责元信息求值与样式安装。包内 `require.async()` 保持惰性到达及所属模块身份。同步的 `require("./client.<name>.js")` 只能解析同一个包里已由脚本登记的 chunk；未登记的 chunk 会抛错。
+
+<a id="provided-module-ids"></a>
+### 提供的模块 id
+
+包入口的登记可以带 `provides`：一组模块 id，每个 id 对应一个与 `factory` 同签名、返回该模块的函数。模块系统把每个 id 记为由登记的包提供。`require` 或 `import` 的说明符与该 id 完全相同，且没有 record 或 factory 持有它时，模块系统用该包自己的 `require` 调用这个函数一次，并把结果缓存为 `ownerId` 是该包的 record。被提供的 id 没有 `/client` 形式：`<被提供的 id>/client` 不会被改写成它，本身以 `/client` 结尾的被提供的 id 也不会被当作包入口。包被失效、替换或逐出时，它提供的 id 及其 record 一并丢弃，其脚本下次执行时重新提供；只要还有保留下来的 entry 请求过它提供的模块，清理就会保留提供方包。
+
+提供模块 id 是本包的一个受限机制，不是给插件用的别名或替换能力。消费者同步 require 被提供的 id，且不指明提供方，所以只有第一阶段（`immediately`）层的包可以提供，因为它的脚本先于任何其他 bundle 的导入执行。以下情形的 `provides` 字段在登记时被拒绝，报错会指明是哪个包：分片登记、其包不是当前 boot graph row 的登记，以及非 `immediately` row 的登记。登记还会拒绝已经是已登记模块、boot graph row 或另一个包所提供 id 的 id，也拒绝之后以某个被提供的 id 进行的登记。被拒绝的登记不留下任何登记。只有 [`ui-react`](../ui-react/README.zh.md) 提供模块 id；它的构建使用 [Client 预设的 `provides` 选项](../AGENTS.md#shared-modules-and-the-module-graph)，该选项为每个被提供的模块构建一个包内分片文件，并在入口登记中列出这些文件（[决策](../../../.agents/notes/implemented/architecture/2026-11-28-react-runtime-as-a-client-row.zh.md)）。
 
 ### Main 执行环境
 
@@ -180,6 +187,7 @@ bundle 路由随注入的 `webServer` 生命周期注册：服务就绪时注册
 - **Host release 检测依赖图事件流**——页面只能从[插件事件流](../hmr/README.zh.md)的图帧得知 Host 换了 release。该流无法运行时（例如流以终止性错误结束后），页面在刷新前既不更新插件，也检测不到 release 变化。
 - **源码启动时 Host 半侧没有构建步骤**——从 TypeScript 源码启动的 Host 读取 `pnpm run dev:web` 放入其环境的 commit；没有该值的源码启动只发布版本号。
 - **Bootstrap 与代码替换限制**——页面保留 modules bootstrap 和静态平台模块的身份。移除或替换 bootstrap 需要刷新页面；动态替换请求会报告页面本地错误，并保留其 fiber 与导出；替换包代码及其所有现有消费者不属于普通启停同步。
+- **替换提供方 row 会留下其模块的两个实例**——替换一个包会丢弃它提供的模块 id，重建后的脚本再重新提供。已经 require 过其中某个 id 的 bundle 保留它拿到的导出，此后物化的 bundle 拿到重建后的模块。因此在已打开的页面中重建 `ui-react` 后，页面会运行两个 React 实例，后一类 bundle 的组件在第一次调用 hook 时失败，直到页面重新加载。
 - **惰性提供会保留已请求的 body**——Host 在内存中保留每个 bundle 与惰性响应计划；脚本或 map body 在首次 `GET` 后保留缓存，HMR 还会保留上一代启动响应。内存仅随客户端实际请求的响应 body 增长，同时保留一代竞态容忍。
 - **从未请求的上一代 map 会读取当前 map 文件**——combo revision 跟踪可执行 bundle，而不跟踪调试产物。若 HMR 在保留的旧 URL 首次收到 map `GET` 前重建 map，该响应会把当前 authored map 与旧 bundle offset 组合；在重建前请求 map 会固定该 URL 的响应。
 - **仅编辑 manifest 不会被察觉**——Host 在包的 Loader 条目启动或重启时读取包 manifest；只编辑 `package.json` 要到下一次条目重启或 Host 重启时才生效。资源路由经 Node 的包配置缓存解析，因此原地修改的 `./assets/*` 导出要等 boot HMR 让该包的缓存失效、或 Host 重启后才生效。

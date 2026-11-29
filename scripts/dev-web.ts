@@ -469,10 +469,8 @@ if (isMain) {
   const bundles = await watchClientPlugins(repoRoot, [...pluginDirs, ...libraryDirs], options.pollInterval)
   if (!shutdownRequested()) {
     // Through the shell's own `watch` script rather than vite's API: vite is not a
-    // repository-root dependency, and more importantly the vite root is its
-    // working directory — `resolve.dedupe` resolves react from that root, so
-    // running vite from anywhere but apps/web silently switches which react copy
-    // the bundle gets.
+    // repository-root dependency, and the vite root is its working directory,
+    // from which it resolves `public/` and `dist/`.
     spawnStage(supervisor, 'vite build --watch', 'pnpm', ['--filter', SHELL_PACKAGE, 'run', 'watch'], false)
     // The same launch vector as the root `dsh` script, so the served Host runs
     // from source exactly as `pnpm dsh web` would.

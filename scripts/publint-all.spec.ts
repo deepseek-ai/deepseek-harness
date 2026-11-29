@@ -221,9 +221,31 @@ describe('publint package runner', () => {
     expect(result.stderr).toContain('lib/client.js:3 imports "./client.shared.js"')
     expect(result.stderr).not.toContain('lib/client.js:2')
   })
+
+  it('accepts a chunk request of a provides function when the package entry file registers the chunk', async ({ signal }) => {
+    const result = await run(fixture({ files: {
+      'lib/client.js': [
+        clientRegistration('chunk:`client.lib.js`,', 'return {lib:true}'),
+        clientRegistration('deps:[`./client.lib.js`],', 'return {}', 'provides:{"lib":require=>require("./client.lib.js")}'),
+      ].join('\n'),
+    } }), signal)
+    expect(result.exitCode, result.stderr).toBe(0)
+  })
+
+  it('rejects a chunk request of a provides function that the package entry file does not register', async ({ signal }) => {
+    const result = await run(fixture({ files: {
+      'lib/client.js': [
+        clientRegistration('chunk:`client.lib.js`,', 'return {lib:true}'),
+        clientRegistration('', 'return {}', 'provides:{"lib":require=>require("./client.lib.js"),"other":require=>require("./client.other.js")}'),
+      ].join('\n'),
+    } }), signal)
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('lib/client.js:2 imports "./client.other.js"')
+    expect(result.stderr).not.toContain('imports "./client.lib.js"')
+  })
 })
 
-/** One Client module registration in the minified form the dynamic build emits. */
-function clientRegistration(fields: string, body: string): string {
-  return `window.__ModuleLoader__.load({id:\`@deepseek-ai/dsh-probe\`,${fields}factory:require=>{${body}}});`
+/** One Client module registration in the minified form the dynamic build emits; `trailing` follows the factory. */
+function clientRegistration(fields: string, body: string, trailing?: string): string {
+  return `window.__ModuleLoader__.load({id:\`@deepseek-ai/dsh-probe\`,${fields}factory:require=>{${body}}${trailing === undefined ? '' : `,${trailing}`}});`
 }

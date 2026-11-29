@@ -1,19 +1,15 @@
 /**
- * Source-only platform registrations for in-process browser assembly tests: the modules the shell seeds. Dynamic
- * Client packages are absent: a page that resolves them through the module table registers their rows, as production
- * does.
+ * Source-only platform registrations for in-process browser assembly tests: exactly the modules the shell seeds,
+ * Cordis, Zod, and the `staticLinked` client-store. Every other platform module, React among them, arrives from a
+ * Client row of the page's own composition; a page that resolves those rows through the module table registers them,
+ * as production does, and a page that needs the test process's React mounts the test runtime's provider row.
  *
  * `apps/web/tests/source-static-modules.client.ts` holds an identical copy:
  * a TypeScript test project cannot include a file outside its `rootDir`, so the `apps/web` project and
  * the package test projects each need their own. Change both together.
  */
-import * as React from 'react'
-import * as ReactJsxRuntime from 'react/jsx-runtime'
-import * as ReactDom from 'react-dom'
-import * as ReactDomClient from 'react-dom/client'
 import * as Cordis from '@deepseek-ai/cordis'
 import * as Zod from 'zod'
-import * as ReactVirtual from '@tanstack/react-virtual'
 import * as ClientStore from '@deepseek-ai/dsh-client-store'
 import type { ClientModuleCreateOptions } from '@deepseek-ai/dsh-client-modules/client'
 import type { PlatformModule } from '@deepseek-ai/dsh-client-web/src/platform.ts'
@@ -24,13 +20,8 @@ import type { PlatformModule } from '@deepseek-ai/dsh-client-web/src/platform.ts
  */
 export function getStaticModules(): ClientModuleCreateOptions['staticModules'] {
   const sources = {
-    'react': React,
-    'react/jsx-runtime': ReactJsxRuntime,
-    'react-dom': ReactDom,
-    'react-dom/client': ReactDomClient,
     '@deepseek-ai/cordis': Cordis,
     'zod': Zod,
-    '@tanstack/react-virtual': ReactVirtual,
     '@deepseek-ai/dsh-client-store': ClientStore,
   } satisfies Partial<Record<PlatformModule, Record<string, unknown>>>
   return Object.entries(sources).map(([id, exports]) => ({ id, factory: () => exports }))

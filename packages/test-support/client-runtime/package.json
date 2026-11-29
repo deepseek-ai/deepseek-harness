@@ -23,6 +23,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@tanstack/react-virtual": "3.14.10",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.3",
     "vitest": "^4.1.11"

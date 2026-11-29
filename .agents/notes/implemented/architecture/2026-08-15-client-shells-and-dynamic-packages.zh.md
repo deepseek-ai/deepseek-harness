@@ -4,7 +4,7 @@ Status: implemented
 
 [English](2026-08-15-client-shells-and-dynamic-packages.md) | 中文
 
-> [Client 插件装载模型](2026-07-23-client-plugin-loading-model.zh.md)负责模块到达、Cordis 生命周期和 HMR。本 Note 负责包归属、构建 face、共享模块请求及 npm 依赖声明；这些决定取代装载 Note 中较早的包分类和 import 边规则。
+> [Client 插件装载模型](2026-07-23-client-plugin-loading-model.zh.md)负责模块到达、Cordis 生命周期和 HMR。本 Note 负责包归属、构建 face、共享模块请求及 npm 依赖声明；这些决定取代装载 Note 中较早的包分类和 import 边规则。[React 运行时 row Note](2026-11-28-react-runtime-as-a-client-row.zh.md) 取代本 Note 的两项决定：React、React DOM 和 TanStack Virtual 由 `ui-react` row 提供，而不是由外壳提供；模块请求还有第三种提供方，即 `immediately` row 的入口登记所提供的 id。
 
 ## Problem
 
@@ -22,10 +22,10 @@ Client npm 依赖区段描述安装和开发关系，但不能可靠描述 bundl
 | --- | --- | --- | --- |
 | Web 编译壳 | `apps/web` | 拥有 `index.html`、Vite 配置、dist chunk 和静态资源 | 从已构建 package export 组装最终浏览器产物 |
 | 启动内核 | `packages/client/web` | 拥有纯 DOM 启动页、模块系统接线、Cordis settle 和 renderer handoff | `clientShell` ESM 入口；无 `dsh.client` row |
-| 外壳预置模块 | React、Cordis 及选定的第三方库 | 提供共享模块身份 | 由 Vite 打包并预置进模块表；不是 Loader entry |
+| 外壳预置模块 | Cordis 和 Zod | 提供共享模块身份 | 由 Vite 打包并预置进模块表；不是 Loader entry |
 | 静态装配库 | `client-store` | 提供共享模块身份和直接实体 API | Manifest `lib/index.js`，共享 import 由 Vite 组装，并预置进模块表；不是 Loader entry |
 | 模块自举包 | `packages/client/modules` | 提供 client 模块表及其 Cordis wrapper | 带一个普通 `lib/client.js` 的动态包；host 提前送达其 factory |
-| 动态 client 包 | connection、`ui-renderer`、主题、功能插件，以及 `ui-slots`、`ui-primitives`、`ui-dockkit` | 通过 Cordis service、slot 和 effect 参与应用；后三个包的 `/client` 实体导出是会逐步缩减的历史例外 | 声明 `dsh.client`，产出自注册 `lib/client.js`，并保留 host graph entry |
+| 动态 client 包 | connection、`ui-renderer`、主题、功能插件，以及 `ui-react`、`ui-slots`、`ui-primitives`、`ui-dockkit` | 通过 Cordis service、slot 和 effect 参与应用；`ui-react` 向模块表提供 React、React DOM 和 TanStack Virtual，后三个包的 `/client` 实体导出是会逐步缩减的历史例外 | 声明 `dsh.client`，产出自注册 `lib/client.js`，并保留 host graph entry |
 
 `packages/client/web` 把 Cordis 保持为 matching peer 与开发依赖，并把 modules 和 `client-store` 作为开发期编译输入。`apps/web` 消费已构建 package export，不通过 alias 读取 workspace 源码。
 
@@ -33,14 +33,15 @@ Client npm 依赖区段描述安装和开发关系，但不能可靠描述 bundl
 
 ### 共享模块请求
 
-动态浏览器 bundle 会隐式 external 统一基座（[共享模块表](../../../../packages/client/web/README.zh.md#the-shared-module-table)）：外壳播种的 React、Cordis、选定的第三方库和 `client-store`，以及 `immediately` row 先于其他插件登记的 `ui-slots`、`ui-primitives`、`ui-dockkit`；`PRELOADED_CLIENT_EXTERNALS` 则为必须先于 shell 启动到达的动态身份预留，当前为空。包只在精确请求基座外实体时使用 `dsh.client.external`。纯类型 import 会被擦除，不产生请求；基座外的第三方实现库保留为 bundle 私有内容。共享第三方库使用外壳声明的版本，不为单个插件协商版本；只有测量确认外壳与随包插件 bundle 的总体积减少，才将库纳入基座。
+动态浏览器 bundle 会隐式 external 统一基座（[共享模块表](../../../../packages/client/web/README.zh.md#the-shared-module-table)）：外壳播种的 Cordis、Zod 和 `client-store`，`immediately` row `ui-react` 提供的 React、React DOM 和 TanStack Virtual，以及 `immediately` row 先于其他插件登记的 `ui-slots`、`ui-primitives`、`ui-dockkit`；`PRELOADED_CLIENT_EXTERNALS` 则为必须先于 shell 启动到达的动态身份预留，当前为空。包只在精确请求基座外实体时使用 `dsh.client.external`。纯类型 import 会被擦除，不产生请求；基座外的第三方实现库保留为 bundle 私有内容。共享第三方库使用其提供方声明的版本，不为单个插件协商版本；只有测量确认外壳与随包插件 bundle 的总体积减少，才将库纳入基座。
 
-请求只有两种提供方：
+请求有三种提供方：
 
 1. 请求所命名的 dynamic package row；末尾 `/client` 会别名到该 package row。
 2. 外壳静态模块表中的精确 key。
+3. `immediately` row 的入口登记所提供的精确 id（[React 运行时 row Note](2026-11-28-react-runtime-as-a-client-row.zh.md)）。
 
-不存在通用 `dsh.client.provide` 别名机制。动态 row 和静态 key 已穷尽实际提供方，Cordis service provide 与此相互独立。图组合会拒绝畸形或缺失请求、自请求和同步请求环，并把动态提供方排在消费者之前。`ClientModuleSystem.import()` 与 `prefetch()` 会在消费者能够物化前递归登记这些动态提供方的 factory，因此网络时序无法破坏同步请求图。
+不存在 `dsh.client.provide` manifest 字段，也不存在通用别名机制。包只能通过其 bundle 入口登记的 `provides` 字段应答自身之外的模块 id；模块系统只接受 `immediately` row 的这一字段，目前只有 `ui-react` 使用。Cordis service provide 与此相互独立。图组合会拒绝畸形或缺失请求、自请求和同步请求环，并把动态提供方排在消费者之前。`ClientModuleSystem.import()` 与 `prefetch()` 会在消费者能够物化前递归登记这些动态提供方的 factory，因此网络时序无法破坏同步请求图。
 
 ### Parser 预载与 React 移交
 
@@ -76,7 +77,7 @@ Theme 的 Host 贡献会前置到 index 收集顺序。head 中的 CSS 选择初
 
 **把全部共享模块编进 Vite entry。** 这会让业务插件失去部署组合与插件级替换能力，包括 renderer 和主题。
 
-**保留通用模块 provider 声明。** Package row 和精确静态 key 已命名全部提供方；别名会增加另一套归属协议，却没有第三种供给来源。
+**保留通用模块 provider 声明。** Package row、精确静态 key 和 `immediately` row 的登记所提供的 id 已命名全部提供方；声明式别名会给每个包增加另一套归属协议，[React 运行时 row Note](2026-11-28-react-runtime-as-a-client-row.zh.md) 同样否决了它。
 
 **在 `apps/web/index.html` 中硬编码预载 URL。** URL 与 `rev` 属于 host 当前 graph。改写实际返回的 HTML 才能让 queue、bundle URL 和 manifest 使用同一 graph revision。
 

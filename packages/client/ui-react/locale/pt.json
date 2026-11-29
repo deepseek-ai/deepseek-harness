@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "ambiente de execução do React",
+    "description": "Fornece React, React DOM e a virtualização de listas aos plug-ins do navegador."
+  }
+}

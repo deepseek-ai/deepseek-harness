@@ -36,8 +36,8 @@
   en: 5c0aa6f1d8df8e1c
   zh: 34005131c9bdce3b
 /deepseek-ai-dsh-client-modules/use-this-package/sharing-modules:
-  en: a9afb5955b52a42f
-  zh: c2ef6b47acc304df
+  en: 238617d86a4c8c5e
+  zh: 0200a58caba44467
 /deepseek-ai-dsh-client-modules/use-this-package/build-requirements:
   en: b6a4d3b901c89efe
   zh: 615b5f3eec41f281
@@ -48,8 +48,11 @@
   en: 49dcadc166c2d06e
   zh: bbf67c6dc47f4ead
 /deepseek-ai-dsh-client-modules/understand-the-implementation/lazy-cjs-model:
-  en: 7685cf8d45d4e223
-  zh: 58cebfaaa6125151
+  en: 30f508e3a12b5578
+  zh: d092dee838affa14
+/deepseek-ai-dsh-client-modules/understand-the-implementation/provided-module-ids:
+  en: b1f794ad18289de0
+  zh: f704ea3d504866f0
 /deepseek-ai-dsh-client-modules/understand-the-implementation/main-execution-environment:
   en: 3b2d663c0304e78a
   zh: 32aa738248e6080b
@@ -78,8 +81,8 @@
   en: ca75c51c89c2c9b0
   zh: de54f3467ef3b9be
 /deepseek-ai-dsh-client-modules/known-limitations-and-deferred-work:
-  en: 8ba377999c1cd27e
-  zh: 6e04e6dcb6704539
+  en: 2933c3d271884ccc
+  zh: 2fd8a2437ad5360d
 /deepseek-ai-dsh-client-modules/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

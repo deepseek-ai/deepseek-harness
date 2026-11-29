@@ -106,6 +106,19 @@ The [generic Remote proxy](../remote-mock/README.md#remote-proxy) supports every
 
 `webApp` is the `web` profile's browser roster, read when the assembly entry is first imported from its bundles (`dsh-base`, then `dsh-web-app`) as the launcher composes them, except that a patch matching nothing throws here where the launcher warns: each bundle's `dsh.bundle.patch` list is parsed with the include plugin's YAML dialect and composed by its `applyEntryPatches`, and every enabled row whose package declares `dsh.client.platform === 'web'` becomes a row carrying that declaration's `inject` and `immediately`; `bundleRoster(bundles, anchor, disabledContext)` accepts an explicit Loader evaluation scope for conditional `disabled` flags; without one, browser expressions are rejected. Both bundle and browser-entry lookup prefer an anchor manifest with the requested package name over dependency directories, including self-referencing bundles. `webApp` supplies the Web profile name, not business Host services. Nothing is copied from the bundles, so a bundle change is visible at the next test run. `webApp.closure(names)` keeps the named rows plus everything they inject, transitively (the rows a spec needs to boot those plugins as the bundle composes them), `webApp.pick(names)` and `webApp.without(names)` cut it down by hand, all three throw on unknown names, and `ClientRoster.of(rows)` builds one inline. `remoteDefaultResponses` holds default responses for exactly the Remote endpoints the roster calls while booting with no sessions, no workspaces, and default settings; a spec layers its own `RemoteTable` on top with `mock.load(table)`, and any call without a rule fails the test at `dispose()` through `mock.assertNoUnmatched()`. `mount` requires a roster that provides `uiRenderer`; `start` fails loud otherwise instead of returning an empty container. `client.connection` is the roster's Connection service (no `Context` augmentation declares it), and `connectTimeoutMs` bounds the readiness wait, whose failure message lists the mock log. `reload(name)` rebuilds one Loader entry through the shared Client Modules helper (registry-first teardown, then `entry.refresh()`); each client retains its own module system and instance-bound Connection replacement, so starts and reloads can overlap without changing a page global. `unload(name)` removes an entry and waits for plugin cleanup; `flush()` settles React inside `act`. jsdom implements neither `EventSource` (client-hmr opens one at apply) nor `ResizeObserver`, `matchMedia`, or the `document.fonts` event target (layout components observe size, media queries, and font loading at mount), so `start` reference-counts inert stubs for whichever global is absent and `dispose` removes exactly those — a jsdom gap, not a client identity channel. The `@deepseek-ai/dsh-api-remotes` row is dropped from every roster: its generated Remote clients exist only in built `lib/`, and `remote.<ns>` is what the tier replaces anyway. The `@deepseek-ai/dsh-api-remote-access` row, which mounts its own generated contribution, is dropped too, and `start` installs `allowAllAccessPlugin`, or `staticAccessPlugin(options.access)`, in its place; a plan `provide` entry for either row is refused. `start` instead provides one contract-free proxy per `remote.<ns>` service the roster injects (plus the namespaces the mock has rules for at that point; a namespace first registered later has no proxy); `ctx.remote.<ns>.<method>(...args)` becomes a call on the endpoint `<ns>/<method>` carrying the positional args, a stream when the mock registered a `stream()` script and a unary call otherwise, with the generated client's outcome folding (`gateway/internal` for carrier throws, `gateway/cancelled` on abort). An endpoint without a rule is still dispatched, so the mock logs it and `dispose()` fails the test.
 
+<a id="mounting-the-test-react-provider"></a>
+### Mounting the test React provider
+
+A test page that needs the test process's React mounts the test provider row, `@deepseek-ai/dsh-client-ui-react-test`, in place of the product `ui-react` row. The row's registration provides `react`, `react/jsx-runtime`, `react-dom`, `react-dom/client`, and `@tanstack/react-virtual` from this process's own imports, so `@testing-library/react` and the application it drives share one development React whose `act` flushes the application's updates. Product compositions keep the `ui-react` row and its production React.
+
+`mountReactTestProvider(graph, target)` takes the page's boot graph and its `window.__ModuleLoader__` facade before the shell calls `create()`: it puts the provider row where the product row was, replaces that row in every batch (every row stays batched, as the boot manifest requires, and no bundle of the product row is fetched), and queues the registration, which the shell drains when it creates the module system. It returns the graph to boot. One page mounts one provider: a second registration of these ids, or a page that seeds them itself, is rejected by the module system.
+
+```text
+import { mountReactTestProvider } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/react-test-provider.ts'
+
+window.__DSH_BOOT__ = mountReactTestProvider(graph, window.__ModuleLoader__)
+```
+
 ### When to use it
 
 Use the bench for feature suites that exercise slots, stores, rendering, and disposal under a real runtime — the production `SlotRegistry`, renderer, and provide-bundle materialization are mounted, never reimplemented. It is client-side test infrastructure: it never reaches a model request, and feature packages depend on it in `devDependencies` only.
@@ -150,6 +163,7 @@ The bench copies no production logic: it mounts the production `SlotRegistry`, p
 | [`src/assembly/remote-default-responses.ts`](src/assembly/remote-default-responses.ts) | `remoteDefaultResponses`: default responses of the Remote endpoints the roster calls at boot |
 | [`src/assembly/remote-proxies.ts`](src/assembly/remote-proxies.ts) | Contract-free `remote.<ns>` proxies over the Connection: `remoteNamespacesOf`, `remoteProxiesPlugin` |
 | [`src/assembly/bundle-roster.ts`](src/assembly/bundle-roster.ts) | `bundleRoster` and `webApp`: the browser roster read from bundle patch files with the include plugin's own schema and patch application |
+| [`src/assembly/react-test-provider.ts`](src/assembly/react-test-provider.ts) | `mountReactTestProvider`: the test provider row that answers the React ids from the test process |
 
 ### Lifecycle
 
@@ -169,6 +183,7 @@ Read these pages when the package-level contract is not enough. They move from t
 - [UI renderer package](../../client/ui-renderer/README.md) — the renderer the bench installs.
 - [Testing policy](../../../docs/testing.md) — the coverage tiers and browser snapshot lane.
 - [Test-support group map](../README.md) — sibling harnesses and support packages.
+- [ui-react package](../../client/ui-react/README.md) — the product row whose ids the test provider stands in for.
 
 -----
 

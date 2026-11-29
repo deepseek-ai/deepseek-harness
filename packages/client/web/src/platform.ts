@@ -6,8 +6,9 @@
 
 /**
  * Module specifiers every dynamic Client bundle requires from the module table without declaring them: the shell
- * seeds the third-party identities, Cordis, and the `staticLinked` client-store, and each other workspace package in
- * the list is a dynamic Client package with `immediately: true` that registers through its own Client row.
+ * seeds Cordis, Zod, and the `staticLinked` client-store; the `immediately` row `@deepseek-ai/dsh-client-ui-react`
+ * provides React, React DOM, and TanStack Virtual from its own bundle; and each other workspace package in the list
+ * is a dynamic Client package with `immediately: true` that registers through its own Client row.
  */
 export const PLATFORM_MODULES = [
   'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client', '@deepseek-ai/cordis',

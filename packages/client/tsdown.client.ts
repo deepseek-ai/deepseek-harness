@@ -24,6 +24,9 @@
  * the entry requires move into `client.js` ahead of the entry's registration,
  * without source mappings for their lines; a dynamic import of one of those
  * chunks stays a synchronous `require` because no file is left to download.
+ * The `provides` option of an `immediately` package bundles each listed module
+ * id as one more chunk that `client.js` carries, and names the ids in the
+ * `provides` field of the entry registration.
  */
 import { randomBytes } from 'node:crypto'
 import { readFile, readdir, rm, rmdir, stat, utimes } from 'node:fs/promises'
@@ -155,8 +158,11 @@ function browserSourcePath(source: string, sourcemapPath: string): string {
  * own images and fonts the browser bundle may reference, beside the files its
  * imported dependency stylesheets reference.
  * @param libEntry - node-half entries.
- * @param options - phase placement, lib overrides, optional independently bundled Node Client, companion configs, and per-file Client banner.
- * @returns ENV-selected tsdown config for the current build face.
+ * @param options - phase placement, lib overrides, optional independently bundled Node Client, companion configs,
+ * per-file Client banner, and the module ids the browser bundle provides.
+ * @returns ENV-selected tsdown config for the current build face. Evaluating it throws when `options.provides` is set
+ * for a package that does not declare `dsh.client.immediately: true`, names the package itself, or gives two ids one
+ * chunk file name.
  * @throws {Error} when `<packageDir>/package.json` is unreadable or declares no name.
  */
 export function clientBundle(
@@ -169,7 +175,7 @@ export function clientBundle(
   return ({ env }) => {
     const face = buildFace(env?.DSH_BUILD_FACE)
     const clientEntry = face === undefined ? 'src/client/index.ts' : 'lib/types/client/index.js'
-    const client = clientConfig(manifest, packageDir, clientEntry, options.clientBanner, options.dualClient === true)
+    const client = clientConfig(manifest, packageDir, clientEntry, face === undefined, options.clientBanner, options.dualClient === true, options.provides)
     const node = [lib, ...(options.companions ?? [])]
     const clientFaces = options.dualClient === true
       ? [nodeClientConfig(manifest, clientEntry), client]
@@ -266,6 +272,13 @@ interface ClientBundleOptions {
    * minification, so its comment lines reach the artifact byte for byte.
    */
   readonly clientBanner?: (fileName: string) => string | undefined
+  /**
+   * Module ids this package provides to every other bundle of the page, such as `react`, each with the source file
+   * that re-exports it. The file becomes a package-local chunk named after itself, beside `client.js`. The package
+   * must declare `dsh.client.immediately: true`: a consumer requires a provided id synchronously and names no
+   * supplier, so only the stage-one tier registers in time.
+   */
+  readonly provides?: Readonly<Record<string, string>>
 }
 
 type BuildFace = 'host' | 'client' | undefined
@@ -573,7 +586,7 @@ interface PackageManifest {
   readonly optionalDependencies?: Record<string, string>
   /** Package exports; the browser face emits assets only while `./assets/*` publishes `lib/assets`. */
   readonly exports?: Readonly<Record<string, unknown>>
-  readonly dsh?: { readonly client?: { readonly external?: unknown } }
+  readonly dsh?: { readonly client?: { readonly external?: unknown, readonly immediately?: unknown } }
 }
 
 /**
@@ -669,6 +682,69 @@ function matchesSpecifier(patterns: readonly RegExp[], specifier: string): boole
   return patterns.some(pattern => pattern.test(specifier))
 }
 
+/** One module id a package provides, with the file that re-exports it and the chunk that file becomes. */
+interface ProvidedModule {
+  /** Module id consumer bundles request. */
+  readonly id: string
+  /** Source file whose default export is the module, relative to the package directory. */
+  readonly file: string
+  /** Build input of {@link file}: the source itself, or its `lib/types` counterpart during the artifact pass. */
+  readonly input: string
+  /** Emitted chunk file of {@link file}. */
+  readonly chunk: string
+}
+
+/**
+ * The chunk of each module id a package provides, named after the file that re-exports it: `src/client/react.ts`
+ * becomes `client.react.js` beside the entry file.
+ * @param manifest - the package's own manifest.
+ * @param packageDir - the package's own directory, the base of every provided file.
+ * @param provided - module ids with their source files, as the `provides` option maps them.
+ * @param chunkFile - the package's chunk file name for one chunk name.
+ * @param fromSource - Whether this pass bundles sources, as the entry selection of {@link clientBundle} decides.
+ * @returns each provided id with its source file, build input and chunk, in option order; undefined when the package
+ * provides no module id.
+ * @throws {Error} when the package does not declare `dsh.client.immediately: true`, an id names the package itself,
+ * a source file is missing, or two ids name one file.
+ */
+function providedModules(
+  manifest: PackageManifest,
+  packageDir: string,
+  provided: Readonly<Record<string, string>> | undefined,
+  chunkFile: (name: string) => string,
+  fromSource: boolean,
+): readonly ProvidedModule[] | undefined {
+  const ids = Object.entries(provided ?? {})
+  if (ids.length === 0) return undefined
+  if (manifest.dsh?.client?.immediately !== true) {
+    throw new Error(
+      `tsdown: ${manifest.name}: the provides option requires dsh.client.immediately: true — a consumer requires a `
+      + 'provided id synchronously and names no supplier, so only a package of the stage-one tier may provide',
+    )
+  }
+  const modules: ProvidedModule[] = []
+  const files = new Set<string>()
+  for (const [id, file] of ids) {
+    if (stripClientSuffix(id) === manifest.name) {
+      throw new Error(`tsdown: ${manifest.name}: provides lists the package itself (${JSON.stringify(id)}), which its entry already answers`)
+    }
+    if (files.has(file)) {
+      throw new Error(`tsdown: ${manifest.name}: provided id ${JSON.stringify(id)} reuses the file of an earlier id (${file})`)
+    }
+    files.add(file)
+    if (!existsSync(resolvePath(packageDir, file))) {
+      throw new Error(`tsdown: ${manifest.name}: provided id ${JSON.stringify(id)} names a source file the package does not have (${file})`)
+    }
+    modules.push({
+      id,
+      file,
+      input: fromSource ? file : resolvePath(packageDir, 'lib/types', relative('src', file).replace(/\.tsx?$/u, '.js')),
+      chunk: chunkFile(basename(file, '.ts')),
+    })
+  }
+  return modules
+}
+
 /** The static imports of a rendered or emitted chunk, by emitted file name. */
 interface ChunkImports {
   readonly imports: readonly string[]
@@ -704,6 +780,63 @@ function localClosure(chunks: Readonly<Record<string, ChunkImports>>, start: str
   return order
 }
 
+/**
+ * Chunks the entry file carries: those the entry requires synchronously, dependencies before their dependents.
+ * @param chunks - Chunks of one output by file name.
+ * @param entryFileName - The package entry's emitted file name.
+ * @returns The carried chunk file names.
+ */
+function carriedChunks(
+  chunks: Readonly<Record<string, ChunkImports>>,
+  entryFileName: string,
+): string[] {
+  return localClosure(chunks, entryFileName)
+}
+
+/**
+ * Resolve every import of a provided module id to the chunk of the file that re-exports it, and record which modules
+ * require it. The file that provides the id keeps its own import, which Rolldown bundles into that chunk; every other
+ * importer requires the chunk instead of a second copy of the module. The `paths` output option renders the id as
+ * that chunk file.
+ * @param provided - Provided module ids with their source files and chunks.
+ * @param packageDir - the package's own directory, the base of every provided file.
+ * @returns The resolving plugin, and the record of the provided ids each module imports.
+ */
+function providedExternalPlugin(
+  provided: readonly ProvidedModule[] | undefined,
+  packageDir: string,
+): { plugin: TsdownPlugin; imported: ReadonlyMap<string, ReadonlySet<string>> } {
+  const ids = new Set(provided?.map(module => module.id) ?? [])
+  const owners = new Map<string, string>()
+  if (provided !== undefined) {
+    // Either half of the same file provides: the source the entry names, or its `lib/types` counterpart, which the
+    // artifact pass bundles and every importer sees.
+    for (const { id: provide, input, file } of provided) {
+      owners.set(resolvePath(packageDir, file), provide)
+      owners.set(resolvePath(packageDir, input), provide)
+    }
+  }
+  /** Provided ids each module imports, keyed by module id. */
+  const imported = new Map<string, Set<string>>()
+  return {
+    imported,
+    plugin: {
+      name: 'dsh-client-provided-external',
+      buildStart() { imported.clear() },
+      resolveId: {
+        // Answer before any other resolver, so which plugin sees the id first cannot change the rule.
+        order: 'pre',
+        handler(source: string, importer: string | undefined) {
+          if (!ids.has(source)) return null
+          if (importer !== undefined && owners.get(resolvePath(importer)) === source) return null
+          if (importer !== undefined) imported.set(importer, new Set(imported.get(importer)).add(source))
+          return { id: source, external: true }
+        },
+      },
+    },
+  }
+}
+
 /** Trailing source-map reference of one emitted chunk, removed when the chunk moves into the entry file. */
 const CHUNK_SOURCEMAP_COMMENT = /\n\/\/# sourceMappingURL=\S+\s*$/u
 
@@ -714,22 +847,23 @@ const CHUNK_SOURCEMAP_COMMENT = /\n\/\/# sourceMappingURL=\S+\s*$/u
  * chunk keeps Rolldown's synchronous `require` inside a resolved promise: the entry file registers the chunk before
  * any code of the package runs, and the chunk has no file left to download.
  * @param entryFileName - The package entry's emitted file name.
+ * @param provided - Provided module ids with their chunks, which the build must emit as entries of those names.
  * @returns The rendering plugin.
  */
-function asyncChunkRequirePlugin(entryFileName: string): TsdownPlugin {
+function asyncChunkRequirePlugin(entryFileName: string, provided: readonly ProvidedModule[] | undefined): TsdownPlugin {
   return {
     name: 'dsh-client-async-chunk-require',
     renderChunk(code, chunk, outputOptions, meta) {
       if (outputOptions.format !== 'cjs') return null
       // The loader keys the entry by its package id, so a chunk has no relative specifier that reaches it.
-      if (!chunk.isEntry && [...chunk.imports, ...chunk.dynamicImports.map(file => file.replace(/^\.\//u, ''))].includes(entryFileName)) {
+      if (chunk.fileName !== entryFileName && [...chunk.imports, ...chunk.dynamicImports.map(file => file.replace(/^\.\//u, ''))].includes(entryFileName)) {
         throw new Error(
           `client bundle compiler: ${chunk.fileName} imports the package entry ${entryFileName}; `
           + 'move the code it shares with the entry into a module that both import',
         )
       }
       const transformed = new Rolldown.RolldownMagicString(code)
-      const colocated = new Set(localClosure(meta.chunks, entryFileName))
+      const colocated = new Set(carriedChunks(meta.chunks, entryFileName))
       for (const dynamicImport of chunk.dynamicImports) {
         const fileName = dynamicImport.startsWith('./') ? dynamicImport.slice(2) : dynamicImport
         if (!CLIENT_CHUNK_FILE.test(fileName) || colocated.has(fileName)) continue
@@ -760,7 +894,15 @@ function asyncChunkRequirePlugin(entryFileName: string): TsdownPlugin {
         if (entry?.type !== 'chunk') return
         const chunks: Record<string, Rolldown.OutputChunk> = {}
         for (const output of Object.values(bundle)) if (output.type === 'chunk') chunks[output.fileName] = output
-        const colocated = localClosure(chunks, entryFileName)
+        if (provided !== undefined) {
+          for (const { chunk, id: provide } of provided) {
+            // The entry registration names each provided chunk by the file it re-exports; a renamed file would lie.
+            if (chunks[chunk]?.isEntry !== true) {
+              throw new Error(`client bundle compiler: ${entryFileName} provides ${JSON.stringify(provide)} through ${chunk}, which the build did not emit as that file's chunk`)
+            }
+          }
+        }
+        const colocated = carriedChunks(chunks, entryFileName)
         if (colocated.length === 0) return
         // Each chunk keeps its own registration, so the entry file registers them before the entry.
         const prefix = colocated.map(file => `${chunks[file]!.code.replace(CHUNK_SOURCEMAP_COMMENT, '')}\n`).join('')
@@ -781,7 +923,7 @@ function asyncChunkRequirePlugin(entryFileName: string): TsdownPlugin {
       },
     },
     async writeBundle(outputOptions, bundle) {
-      const entry = Object.values(bundle).find(output => output.type === 'chunk' && output.isEntry)
+      const entry = bundle[entryFileName]
       if (entry === undefined || outputOptions.dir === undefined) return
       const entryPath = resolvePath(outputOptions.dir, entry.fileName)
       const current = await stat(entryPath)
@@ -1143,12 +1285,26 @@ function clientConfig(
   manifest: PackageManifest,
   packageDir: string,
   entry: string,
+  fromSource: boolean,
   clientBanner?: (fileName: string) => string | undefined,
   dualClient = false,
+  provides?: Readonly<Record<string, string>>,
 ): UserConfig {
   const id = manifest.name
+  const entryFileName = dualClient ? 'client.browser.js' : 'client.js'
+  const chunkFile = (name: string): string => dualClient ? `client.browser.${name}.js` : `client.${name}.js`
+  const provided = providedModules(manifest, packageDir, provides, chunkFile, fromSource)
+  /** The entry registration's `provides` field: each id answers with the exports of its chunk. */
+  let providesField = ''
+  if (provided !== undefined) {
+    providesField = `, provides: {${provided.map(({ id: provide, chunk }) =>
+      `${JSON.stringify(provide)}: (require) => require(${JSON.stringify(`./${chunk}`)})`).join(',')}}`
+  }
   let requested: ReadonlySet<string> | undefined
-  const isRequested = (specifier: string): boolean => coversRequest(requested ??= clientExternals(manifest), specifier)
+  // A provided id is bundled into the chunk of the file that re-exports it; every other request keeps its rule.
+  const providedIds = new Set(provided?.map(module => module.id))
+  const isRequested = (specifier: string): boolean =>
+    !providedIds.has(specifier) && coversRequest(requested ??= clientExternals(manifest), specifier)
   const isolation = clientInputIsolation(id)
   const assets = packageAssets(manifest, packageDir)
   const styles = new Map<string, CompiledClientStyle>()
@@ -1178,10 +1334,15 @@ function clientConfig(
     })
     return { code: code.toString(), exports, references: stylesheetAssets.references }
   }
-  const entryFileName = dualClient ? 'client.browser.js' : 'client.js'
+  const providedExternal = providedExternalPlugin(provided, packageDir)
+  // Each provided file is one more entry, so its chunk value is what that file exports.
+  const entries: Record<string, string> = { client: entry }
+  if (provided !== undefined) {
+    for (const { chunk, input } of provided) entries[basename(chunk, '.js').replace(/^client\./u, '')] = input
+  }
   return {
     name: `${id}/client`,
-    entry: { client: entry },
+    entry: entries,
     // Browser bundle lands beside the Node artifacts. clean must stay off:
     // cleaning this invocation would wipe the independently emitted Node entry.
     outDir: 'lib',
@@ -1255,7 +1416,7 @@ function clientConfig(
           + '(type-only imports are erased and never reach this gate)',
         )
       },
-    }, tscSourceMapPlugin(), asyncChunkRequirePlugin(entryFileName), isolation.plugin, {
+    }, providedExternal.plugin, tscSourceMapPlugin(), asyncChunkRequirePlugin(entryFileName, provided), isolation.plugin, {
       name: 'dsh-client-style-factory',
       renderChunk(code, chunk) {
         const marker = code.indexOf(styleMarker)
@@ -1271,7 +1432,8 @@ function clientConfig(
           `${JSON.stringify(style.path)}: { text: (context) => ${style.expression} }`).join(',')
         const output = new Rolldown.RolldownMagicString(code)
         output.overwrite(marker, marker + styleMarker.length,
-          resources.size === 0 ? '' : `, meta: () => ({ stylesheets: {${expression}} })`)
+          (resources.size === 0 ? '' : `, meta: () => ({ stylesheets: {${expression}} })`)
+          + (chunk.fileName === entryFileName ? providesField : ''))
         return output
       },
     }, {
@@ -1324,10 +1486,20 @@ function clientConfig(
       },
     }, assets.plugin],
     outputOptions: {
-      entryFileNames: entryFileName,
+      entryFileNames: provided === undefined
+        ? entryFileName
+        : chunk => chunk.name === 'client' ? entryFileName : chunkFile(String(chunk.name)),
+      // Inside the providing package a provided id renders as the chunk of the file that re-exports it, so every
+      // other import of that module in the package requires that one chunk instead of bundling another copy.
+      ...provided === undefined ? {} : {
+        paths: (specifier: string) => {
+          const module = provided.find(({ id: provide }) => provide === specifier)
+          return module === undefined ? specifier : `./${module.chunk}`
+        },
+      },
       // The imported source basename becomes the published chunk name; package
       // files lists and artifact tests pin every intentional chunk.
-      chunkFileNames: dualClient ? 'client.browser.[name].js' : 'client.[name].js',
+      chunkFileNames: chunkFile('[name]'),
       sourcemapExcludeSources: false,
       // The map is served from /plugins/<scoped-package>/client.js.map. The
       // browser resolves its local sources back into URLs that mirror the
@@ -1338,8 +1510,19 @@ function clientConfig(
         return browserSourcePath(source, mapPath)
       },
       banner: (chunk) => {
-        const deps = localImports(chunk).map(file => `./${file}`)
-        return `window.__ModuleLoader__.load({ id: ${JSON.stringify(id)}, ${chunk.isEntry ? '' : `chunk: ${JSON.stringify(chunk.fileName)}, `}`
+        const isPackageEntry = chunk.fileName === entryFileName
+        // A chunk requires the chunk of every provided id its modules import; the entry reaches all of them through
+        // its `provides` functions.
+        const required = new Set(localImports(chunk))
+        if (provided !== undefined) {
+          for (const { chunk: file, id: provide } of provided) {
+            if (file === chunk.fileName) continue
+            const imports = chunk.moduleIds.some(module => providedExternal.imported.get(module)?.has(provide) === true)
+            if (imports || isPackageEntry) required.add(file)
+          }
+        }
+        const deps = [...required].map(file => `./${file}`)
+        return `window.__ModuleLoader__.load({ id: ${JSON.stringify(id)}, ${isPackageEntry ? '' : `chunk: ${JSON.stringify(chunk.fileName)}, `}`
           + `${deps.length === 0 ? '' : `deps: ${JSON.stringify(deps)}, `}factory: (require) => {`
       },
       postBanner: (chunk) => {

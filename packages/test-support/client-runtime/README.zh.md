@@ -106,6 +106,19 @@ test('registers into the sidebar', async ({ remote, start }) => {
 
 `webApp` 是 `web` profile 的浏览器 roster，首次 import 装配入口时从它的 bundle（先 `dsh-base`、再 `dsh-web-app`）按启动器的方式现读，只是匹配不到任何行的补丁在这里抛错、启动器只警告：每个 bundle 的 `dsh.bundle.patch` 列表用 include 插件的 YAML 方言解析、用它的 `applyEntryPatches` 合成，每个未禁用且其包声明 `dsh.client.platform === 'web'` 的行成为一行，带上该声明的 `inject` 与 `immediately`；`bundleRoster(bundles, anchor, disabledContext)` 接受显式 Loader 求值作用域来处理条件 `disabled` 标记；未提供作用域时拒绝浏览器表达式。查找 bundle 和浏览器入口时，优先使用包名匹配的 anchor 清单，再搜索依赖目录；这也适用于注册自身浏览器入口的 bundle。`webApp` 仅提供 Web profile 名称，不提供业务 Host 服务。没有任何东西从 bundle 拷贝出来，bundle 一改下次跑测试就能看见。`webApp.closure(names)` 保留点名的行及其传递注入的全部行（即按 bundle 组合方式起这些插件所需的行），`webApp.pick(names)` 与 `webApp.without(names)` 手工裁剪，三者都对未知名字抛错，`ClientRoster.of(rows)` 内联构造一份。`remoteDefaultResponses` 是 roster 在没有 session、没有 workspace、默认设置下启动时恰好会打的那些 Remote 端点的默认响应；测试用 `mock.load(table)` 在其上叠加自己的 `RemoteTable`，任何没有规则的调用都会在 `dispose()` 时经 `mock.assertNoUnmatched()` 让测试失败。`mount` 要求 roster 提供 `uiRenderer`；否则 `start` 响亮失败而不是返回一个空容器。`client.connection` 是 roster 的 Connection 服务（没有任何 `Context` 增强声明它），`connectTimeoutMs` 限定等就绪的时长，超时消息列出 mock log。`reload(name)` 通过共享的 Client Modules 辅助函数重建一个 Loader entry（先拆 registry，再 `entry.refresh()`）；每个客户端都保留自己的模块系统和绑定实例的 Connection 替换，因此启动与重载可以重叠而无需改写页面全局变量。`unload(name)` 移除 entry 并等待插件清理完成，`flush()` 在 `act` 内让 React 落定。jsdom 既没有 `EventSource`（client-hmr 在 apply 时打开一个）也没有 `ResizeObserver`、`matchMedia` 和 `document.fonts` 事件目标（布局组件挂载时观察尺寸、媒体查询与字体加载），所以 `start` 对缺失的全局惰性桩做引用计数，`dispose` 只移除它装的那些——这是 jsdom 的缺口，不是客户端身份通道。每个 roster 里的 `@deepseek-ai/dsh-api-remotes` 行都会被去掉：它生成的 Remote 客户端只存在于构建后的 `lib/`，而 `remote.<ns>` 正是本档要替掉的东西。自行挂载其生成 contribution 的 `@deepseek-ai/dsh-api-remote-access` 行同样会被去掉，`start` 改为安装 `allowAllAccessPlugin` 或 `staticAccessPlugin(options.access)`；计划中为这两行之一提供的 `provide` 项会被拒绝。`start` 改为给 roster 注入的每个 `remote.<ns>` 服务（加上此刻 mock 登记过规则的命名空间；之后才首次登记的命名空间没有代理）提供一个无契约代理；`ctx.remote.<ns>.<method>(...args)` 变成对端点 `<ns>/<method>` 的调用，携带位置参数，mock 登记了 `stream()` 脚本的走流、否则走一元，并沿用生成客户端的结果折叠（载体抛错折成 `gateway/internal`，中止折成 `gateway/cancelled`）。没有规则的端点照样发出，所以 mock 会记下它、`dispose()` 让测试失败。
 
+<a id="mounting-the-test-react-provider"></a>
+### 挂载测试版 React 提供者
+
+需要测试进程自己那份 React 的测试页面，会在产品 `ui-react` row 的位置挂载测试提供者 row `@deepseek-ai/dsh-client-ui-react-test`。该 row 的登记用本进程自己的 import 提供 `react`、`react/jsx-runtime`、`react-dom`、`react-dom/client` 与 `@tanstack/react-virtual`，因此 `@testing-library/react` 与被它驱动的应用共用同一个开发版 React，其 `act` 会冲刷应用的更新。产品组合保留 `ui-react` row 及其生产版 React。
+
+`mountReactTestProvider(graph, target)` 接收页面的启动图与外壳调用 `create()` 之前的 `window.__ModuleLoader__` facade：它把提供者 row 放在产品 row 的位置、在每个 batch 里替换该行（每行仍归属某个 batch，这是 boot manifest 的要求，且不会取用产品 row 的任何 bundle），并把登记排进队列，由外壳创建模块系统时排空。它返回要启动的图。一个页面只挂载一个提供者：这些 id 的第二次登记，或页面自己预置了同样的 id，都会被模块系统拒绝。
+
+```text
+import { mountReactTestProvider } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/react-test-provider.ts'
+
+window.__DSH_BOOT__ = mountReactTestProvider(graph, window.__ModuleLoader__)
+```
+
 ### 何时使用
 
 当功能套件要在真实运行时下检验 slot、存储、渲染与销毁时使用本测试台——生产 `SlotRegistry`、渲染器与 provide bundle 物化都会被挂载，绝不重实现。它是客户端测试基础设施：永远不触及模型请求，功能包仅以 `devDependencies` 依赖之。
@@ -150,6 +163,7 @@ test('registers into the sidebar', async ({ remote, start }) => {
 | [`src/assembly/remote-default-responses.ts`](src/assembly/remote-default-responses.ts) | `remoteDefaultResponses`：roster 启动期 Remote 端点的默认响应 |
 | [`src/assembly/remote-proxies.ts`](src/assembly/remote-proxies.ts) | 经 Connection 的无契约 `remote.<ns>` 代理：`remoteNamespacesOf`、`remoteProxiesPlugin` |
 | [`src/assembly/bundle-roster.ts`](src/assembly/bundle-roster.ts) | `bundleRoster` 与 `webApp`：用 include 插件自己的 schema 与补丁应用从 bundle 补丁文件读出浏览器 roster |
+| [`src/assembly/react-test-provider.ts`](src/assembly/react-test-provider.ts) | `mountReactTestProvider`：由测试进程应答 React 各 id 的测试提供者 row |
 
 ### 生命周期
 
@@ -169,6 +183,7 @@ test('registers into the sidebar', async ({ remote, start }) => {
 - [UI renderer 包](../../client/ui-renderer/README.zh.md)——测试台安装的渲染器。
 - [测试策略](../../../docs/testing.zh.md)——覆盖层级与浏览器快照流水线。
 - [test-support 组地图](../README.zh.md)——兄弟 harness 与支持包。
+- [ui-react 包](../../client/ui-react/README.zh.md)——测试提供者所替代其 id 的产品 row。
 
 -----
 

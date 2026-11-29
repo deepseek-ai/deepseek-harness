@@ -298,6 +298,12 @@
     - id: ui-responsive
       name: '@deepseek-ai/dsh-client-ui-responsive'
 
+    # Provides React, React DOM, and TanStack Virtual to the browser module
+    # table; the shell holds none of them. A composition swaps them by
+    # replacing this row.
+    - id: ui-react
+      name: '@deepseek-ai/dsh-client-ui-react'
+
     - id: ui-slots
       name: '@deepseek-ai/dsh-client-ui-slots'
 

@@ -107,6 +107,14 @@ function chunkUrl(row: BootModuleRow, fileName: string, rev: string): string {
   return `${url.slice(0, resourceStart)}/${row.id}/${fileName}?${url.slice(revisionStart + 1)}`
 }
 
+/** One registered function with the registration, isolation, and revision of its owning package. */
+interface RegisteredFactory {
+  manifest: ClientBundleRegistration
+  factory: ClientBundleRegistration['factory']
+  isolation: BootModuleRow['isolation']
+  rev: string | undefined
+}
+
 /**
  * The client module system: state tables plus the arrival/materialization
  * machinery implementing {@link ClientModuleLoader} (whose members carry the
@@ -125,7 +133,12 @@ export class ClientModuleSystem implements ClientModuleLoader {
   /** Previous records of packages under replacement, by package id, until their old runtime is released. */
   private readonly replaced = new Map<string, ClientModuleRecord[]>()
   private readonly moduleListeners = new Set<() => void>()
-  private readonly factories = new Map<string, { manifest: ClientBundleRegistration; factory: ClientBundleRegistration['factory']; isolation: BootModuleRow['isolation']; rev: string | undefined }>()
+  private readonly factories = new Map<string, RegisteredFactory>()
+  /**
+   * Functions of the `provides` field of entry registrations, by provided module id. Each `manifest` names the
+   * providing package, so a provided module materializes with that package's `require` and as its record.
+   */
+  private readonly provided = new Map<string, RegisteredFactory>()
   private readonly bootstrapIds = new Set<string>()
   private readonly staticIds = new Set<string>()
   /** In-flight script transport per URL. */
@@ -220,12 +233,22 @@ export class ClientModuleSystem implements ClientModuleLoader {
     for (const result of [main, packages]) if (result.status === 'rejected') throw result.reason
   }
 
+  /**
+   * Module-table id of a specifier. A specifier that is registered or provided keeps its exact text; otherwise
+   * `<package>/client` names the entry of `<package>`. A provided id names one module and has no `/client` form.
+   */
   private resolveModuleId(specifier: string): string {
-    return this.staticIds.has(specifier) || this.factories.has(specifier) || this.loadCache.has(specifier)
-      ? specifier : stripClientSuffix(specifier)
+    if (this.staticIds.has(specifier) || this.factories.has(specifier) || this.loadCache.has(specifier)
+      || this.provided.has(specifier)) return specifier
+    const stripped = stripClientSuffix(specifier)
+    if (this.provided.has(stripped)) return specifier
+    return stripped
   }
 
-  /** Register one bundle factory, rejecting a script that executes twice without invalidation. */
+  /**
+   * Register one bundle factory and the module ids its registration provides, rejecting a script that executes
+   * twice without invalidation. A rejected registration registers nothing.
+   */
   private register(registration: ClientBundleRegistration): void {
     const ownerId = registration.id
     if (registration.chunk !== undefined && !CLIENT_CHUNK_FILE.test(registration.chunk)) {
@@ -234,19 +257,56 @@ export class ClientModuleSystem implements ClientModuleLoader {
     const id = registration.chunk === undefined ? ownerId : chunkId(ownerId, registration.chunk)
     // A malformed dependency list fails the registering script instead of a later arrival.
     chunkFilesOf(registration.deps ?? [], `"${id}"`)
+    const provider = this.provided.get(id)?.manifest.id
+    if (provider !== undefined) throw new Error(`client-modules: cannot register "${id}": "${provider}" already provides that id`)
     if (this.loadCache.has(id) || this.factories.has(id)) {
       const registrationName = registration.chunk === undefined ? registration.id : id
       throw new Error(`client-modules: duplicate factory registration for "${registrationName}" (bundle executed twice without invalidate?)`)
     }
+    if (registration.provides !== undefined) this.assertMayProvide(registration, Object.keys(registration.provides))
     const row = this.graphRows.get(ownerId)
     if (row !== undefined) this.packageRealms.registered(ownerId)
-    this.factories.set(id, {
+    const registered: RegisteredFactory = {
       manifest: registration,
       factory: registration.factory,
       isolation: this.staticIds.has(ownerId) || this.bootstrapIds.has(ownerId) ? NO_ISOLATION
         : this.factories.get(ownerId)?.isolation ?? row?.isolation ?? NO_ISOLATION,
       rev: this.reloadTargets.get(ownerId)?.rev ?? row?.rev,
-    })
+    }
+    this.factories.set(id, registered)
+    if (registration.provides !== undefined) {
+      for (const [provided, factory] of Object.entries(registration.provides)) {
+        this.provided.set(provided, { ...registered, manifest: { id: ownerId, factory }, factory })
+      }
+    }
+  }
+
+  /**
+   * Check the `provides` field of one registration. Providing is a restricted mechanism of the module system: a
+   * consumer requires a provided id synchronously and names no supplier, so only a package of the stage-one
+   * (`immediately`) tier, whose script runs before any other bundle is imported, may provide.
+   * @param registration - Registration that carries the field.
+   * @param ids - Provided module ids.
+   * @throws {Error} when the registration is a chunk, its package is not an `immediately` row of the current boot
+   * graph, or an id already names a module, a boot graph row, or an id that another package provides.
+   */
+  private assertMayProvide(registration: ClientBundleRegistration, ids: readonly string[]): void {
+    const ownerId = registration.id
+    if (registration.chunk !== undefined || this.manifest.plugins.find(row => row.id === ownerId)?.immediately !== true) {
+      const subject = registration.chunk === undefined ? `"${ownerId}"` : `chunk ${registration.chunk} of "${ownerId}"`
+      throw new Error(
+        `client-modules: ${subject} cannot provide module ids: only the entry registration of a package whose boot graph row is immediately may`,
+      )
+    }
+    for (const id of ids) {
+      const provider = this.provided.get(id)?.manifest.id
+      if (provider !== undefined) {
+        throw new Error(`client-modules: "${ownerId}" cannot provide "${id}": "${provider}" already provides it`)
+      }
+      if (this.loadCache.has(id) || this.factories.has(id) || this.graphRows.has(id)) {
+        throw new Error(`client-modules: "${ownerId}" cannot provide "${id}": that id already names a registered module or a boot graph row`)
+      }
+    }
   }
 
   /** Run one shared script transport per URL. */
@@ -394,12 +454,12 @@ export class ClientModuleSystem implements ClientModuleLoader {
     }
   }
 
-  /** Materialize a registered factory (synchronous; memoized in loadCache). */
+  /** Materialize a registered factory or a provided module (synchronous; memoized in loadCache). */
   private materialize(id: string): ClientModuleRecord {
     const existing = this.loadCache.get(id)
     if (existing !== undefined) return existing
-    const registered = this.factories.get(id)
-    /* v8 ignore next -- callers check the factory branch before dispatching here. */
+    const registered = this.factories.get(id) ?? this.provided.get(id)
+    /* v8 ignore next -- callers check the factory and provided branches before dispatching here. */
     if (registered === undefined) throw new Error(`client-modules: no registered factory for "${id}"`)
     if (this.materializing.has(id)) {
       throw new Error(`client-modules: require cycle through "${id}" (factory-form CJS cannot deliver partial exports)`)
@@ -435,7 +495,7 @@ export class ClientModuleSystem implements ClientModuleLoader {
       const id = this.resolveModuleId(spec)
       const record = this.loadCache.get(id)
       if (record !== undefined) return record.exports
-      if (this.factories.has(id)) return this.materialize(id).exports
+      if (this.factories.has(id) || this.provided.has(id)) return this.materialize(id).exports
       throw new Error(
         `client-modules: require("${spec}") missed the module table — not a materialized module, `
         + 'and no registered package factory (a build-time externals drift, or a dynamic dependency that did not arrive)',
@@ -576,7 +636,7 @@ export class ClientModuleSystem implements ClientModuleLoader {
     if (existing !== undefined) return existing.exports
     const row = this.graphRows.get(id)
     if (row === undefined) {
-      if (this.factories.has(id)) return this.materialize(id).exports
+      if (this.factories.has(id) || this.provided.has(id)) return this.materialize(id).exports
       throw new Error(
         `client-modules: cannot resolve "${specifier}" — not a materialized module, `
         + 'and not a row in the boot graph (the runtime mirror of the bundle purity gate)',
@@ -643,6 +703,9 @@ export class ClientModuleSystem implements ClientModuleLoader {
       const id = this.resolveModuleId(specifier)
       if (retained.has(id)) return
       retained.add(id)
+      // A requested provided module keeps the package that provides it.
+      const provider = this.provided.get(id)?.manifest.id
+      if (provider !== undefined) visit(provider)
       const row = this.graphRows.get(id)
       // A replaced runtime that is still mounted keeps the modules its previous records requested.
       const observed = [this.loadCache.get(id), ...this.replaced.get(id) ?? []].flatMap(record => [...record?.edges ?? []])
@@ -683,9 +746,13 @@ export class ClientModuleSystem implements ClientModuleLoader {
     for (const key of this.factories.keys()) {
       if (key === normalized || key.startsWith(`${normalized}/client.`)) this.factories.delete(key)
     }
+    for (const [key, provided] of this.provided) {
+      if (provided.manifest.id === normalized) this.provided.delete(key)
+    }
     const removed: ClientModuleRecord[] = []
     for (const [key, record] of this.loadCache) {
-      if (key === normalized || key.startsWith(`${normalized}/client.`)) {
+      // The entry, the package-local chunks, and the provided modules of the package.
+      if (record.ownerId === normalized) {
         this.loadCache.delete(key)
         removed.push(record)
       }

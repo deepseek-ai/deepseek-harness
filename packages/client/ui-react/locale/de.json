@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "React-Laufzeit",
+    "description": "Stellt Browser-Plug-ins React, React DOM und die Listenvirtualisierung bereit."
+  }
+}

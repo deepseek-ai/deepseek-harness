@@ -33,8 +33,11 @@
   en: a0d72c709f6fad43
   zh: 4fadf2e8eb566237
 /deepseek-ai-dsh-client-test-runtime/use-this-package/roster-and-startup-behavior:
-  en: 4dc5a5be6d89f43c
-  zh: df2d67460aa863d9
+  en: 74f243f8d63a8aca
+  zh: a664a68a8951bba5
+/deepseek-ai-dsh-client-test-runtime/use-this-package/mounting-the-test-react-provider:
+  en: 512a1555e87c6642
+  zh: 62d2ae9080061e16
 /deepseek-ai-dsh-client-test-runtime/use-this-package/when-to-use-it:
   en: eb2f9bc90acb7a62
   zh: cb59a2134bc83106
@@ -48,14 +51,14 @@
   en: 3264640018c1a0e8
   zh: d777e0b8ad8b602f
 /deepseek-ai-dsh-client-test-runtime/understand-the-implementation/source-map:
-  en: 7e8519ba5fd4fde0
-  zh: f0f0038909611737
+  en: 995dc4ff618a273d
+  zh: 60066b79e4844007
 /deepseek-ai-dsh-client-test-runtime/understand-the-implementation/lifecycle:
   en: b42779f364504719
   zh: a10bad7ea1161388
 /deepseek-ai-dsh-client-test-runtime/further-exploration:
-  en: 7da91d03f5e40b35
-  zh: c35021982fdde126
+  en: 6661077660b61879
+  zh: d723bd8ee60e1276
 /deepseek-ai-dsh-client-test-runtime/model-experience:
   en: 53b590e95981d312
   zh: 326a89a5a4e15155

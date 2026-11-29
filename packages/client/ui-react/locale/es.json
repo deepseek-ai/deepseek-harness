@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "entorno de ejecución de React",
+    "description": "Proporciona React, React DOM y la virtualización de listas a los complementos del navegador."
+  }
+}

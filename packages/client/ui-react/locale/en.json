@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "React runtime",
+    "description": "Provides React, React DOM, and list virtualization to browser plugins."
+  }
+}

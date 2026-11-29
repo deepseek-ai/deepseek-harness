@@ -122,7 +122,10 @@ function addPath(path: string, paths: Set<string>): void {
 interface RelativeImport {
   specifier: string
   line: number
-  /** Whether the request is a synchronous `require` inside the factory of a `__ModuleLoader__.load` registration. */
+  /**
+   * Whether the request is a synchronous `require` inside the `factory` or a `provides` function of a
+   * `__ModuleLoader__.load` registration.
+   */
   factoryRequire: boolean
 }
 
@@ -137,10 +140,11 @@ interface ScriptRequests {
 
 /**
  * Return relative imports whose targets are absent from the publication view. A synchronous
- * `require("./client.<name>.js")` inside a registered module factory is also satisfied when a published script in the
- * requester's directory registers the package entry and that chunk, because the Client build moves the chunks an
- * entry requires into the entry file and deletes their own files. Every other relative request, such as an ESM
- * `import` that Node resolves itself, still needs its published file.
+ * `require("./client.<name>.js")` inside a registered module factory, or inside a function of a registration's
+ * `provides` field, is also satisfied when a published script in the requester's directory registers the package
+ * entry and that chunk, because the Client build moves the chunks an entry requires or provides into the entry file
+ * and deletes their own files. Every other relative request, such as an ESM `import` that Node resolves itself,
+ * still needs its published file.
  */
 function publicationClosureViolations(target: PackageTarget, files: readonly PackFile[]): string[] {
   const published = new Set(files.map(file => file.name))
@@ -199,7 +203,7 @@ function resolutionCandidates(target: string): string[] {
 
 /**
  * Extract relative static imports, re-exports, dynamic imports, and requires, and the Client module factories the
- * script registers through `__ModuleLoader__.load({ id, chunk?, factory })`.
+ * script registers through `__ModuleLoader__.load({ id, chunk?, factory, provides? })`.
  */
 function scriptRequests(file: string, sourceText: string): ScriptRequests {
   const source = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS)
@@ -218,7 +222,7 @@ function scriptRequests(file: string, sourceText: string): ScriptRequests {
     if (chunk === undefined) requests.registersEntry = true
     else if (ts.isStringLiteralLike(chunk.initializer)) requests.registeredChunks.push(chunk.initializer.text)
   }
-  /** @param inFactory - Whether the node lies inside the `factory` of a `__ModuleLoader__.load` registration. */
+  /** @param inFactory - Whether the node lies inside the `factory` or `provides` of a `__ModuleLoader__.load` registration. */
   const visit = (node: ts.Node, inFactory: boolean): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       record(node, node.moduleSpecifier, false)
@@ -240,10 +244,10 @@ function scriptRequests(file: string, sourceText: string): ScriptRequests {
   return requests
 }
 
-/** Whether a registration member is its `factory`. */
+/** Whether a registration member is its `factory`, or its `provides`, whose functions receive the same `require`. */
 function isFactoryProperty(property: ts.ObjectLiteralElementLike): boolean {
   return (ts.isPropertyAssignment(property) || ts.isMethodDeclaration(property))
-    && ts.isIdentifier(property.name) && property.name.text === 'factory'
+    && ts.isIdentifier(property.name) && (property.name.text === 'factory' || property.name.text === 'provides')
 }
 
 /** Whether a callee is `__ModuleLoader__.load`, directly or as a `window` property. */
