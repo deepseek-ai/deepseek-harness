@@ -29,6 +29,7 @@ interface OtlpCapture {
   resourceLogs: { scopeLogs: { logRecords: {
     eventName: string
     attributes: { key: string; value: { stringValue?: string; intValue?: number | string } }[]
+    body: { stringValue: string }
   }[] }[] }[]
 }
 
@@ -52,13 +53,13 @@ describe.each(MODE === 'record' ? ['deepseek-official'] : ['deepseek-official', 
     return uploads.flatMap((upload) => {
       const capture = JSON.parse(upload) as OtlpCapture
       return capture.resourceLogs.flatMap(resource => resource.scopeLogs.flatMap(scope =>
-        scope.logRecords.map((record) => {
+        scope.logRecords.flatMap((record) => {
           const attribute = (key: string) => record.attributes.find(value => value.key === key)?.value
           expect(record.eventName).toBe('session-log')
-          const content = attribute('content')?.stringValue
-          expect(typeof content).toBe('string')
-          const event = JSON.parse(content!) as SessionEvent
-          return [attribute('sessionId')?.stringValue, event.seq, event.type] as [string | undefined, number, string | undefined]
+          const identity = attribute('session.id')?.stringValue
+          expect(typeof identity).toBe('string')
+          return (JSON.parse(record.body.stringValue) as { events: SessionEvent[] }).events
+            .map(event => [identity, event.seq, event.type] as [string | undefined, number, string | undefined])
         })))
     })
   }
@@ -77,7 +78,7 @@ describe.each(MODE === 'record' ? ['deepseek-official'] : ['deepseek-official', 
     await expect.poll(captured, { timeout: 10_000 }).toEqual(expected)
     const uploadedEvents = uploads.flatMap(upload => (JSON.parse(upload) as OtlpCapture).resourceLogs
       .flatMap(resource => resource.scopeLogs.flatMap(scope => scope.logRecords))
-      .map(record => JSON.parse(record.attributes.find(attribute => attribute.key === 'content')!.value.stringValue!) as SessionEvent))
+      .flatMap(record => (JSON.parse(record.body.stringValue) as { events: SessionEvent[] }).events))
     expect(uploadedEvents).toEqual(authorized)
     suffixes.push(authorized.slice(releasedCount).map(event => event.type))
     releasedCount = authorized.length
