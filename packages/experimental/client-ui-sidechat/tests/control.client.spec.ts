@@ -5,12 +5,13 @@ import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { increasedForkTitle, SidechatControl } from '../src/client/control.ts'
+import { SidechatControl } from '../src/client/control.ts'
 import { sidechatAddress } from '../src/client/resource.ts'
 
 const SOURCE = 'session-source' as SessionId
 const MAIN = 'session-main' as SessionId
 const CHILD = 'session-child' as SessionId
+const TAKEN = 'session-taken' as SessionId
 
 function ok<Value>(value: Value): RemoteResult<Value> { return { ok: true, value } }
 function failed<Value>(error: RemoteFailure): RemoteResult<Value> { return { ok: false, error } }
@@ -25,10 +26,11 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
   const rows = {
     [SOURCE]: { id: SOURCE, ...(origin === undefined ? {} : { origin }), ...(title === undefined ? {} : { title }) },
     [MAIN]: { id: MAIN, title: 'Release checklist (1)' },
+    [TAKEN]: { id: TAKEN, title: '计划（4）' },
   }
   // The Host's announcement of the child, listed without a title yet, arrives before the fork response or on refresh.
-  const withChild = { ids: [SOURCE, MAIN, CHILD], byId: { ...rows, [CHILD]: { id: CHILD } } }
-  const list = createSnapshotStore(listsChild ? withChild : { ids: [SOURCE, MAIN], byId: rows })
+  const withChild = { ids: [SOURCE, MAIN, TAKEN, CHILD], byId: { ...rows, [CHILD]: { id: CHILD } } }
+  const list = createSnapshotStore(listsChild ? withChild : { ids: [SOURCE, MAIN, TAKEN], byId: rows })
   const refresh = vi.fn(() => { list.set(withChild); return Promise.resolve() })
   ctx.provide('sessions', { list, refresh })
   ctx.provide('sidebarRight', {
@@ -49,6 +51,17 @@ describe('SidechatControl.fork', () => {
     // `(1)` is taken by a listed Session, so the child receives the next number.
     expect(rename).toHaveBeenCalledExactlyOnceWith({ sessionId: CHILD, title: 'Release checklist (2)' })
     expect(opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }])
+  })
+
+  it.each([
+    ['Plan', 'Plan (1)'],
+    ['Plan (3)', 'Plan (4)'],
+    ['计划（3）', '计划（5）'],
+  ])('numbers the child after the source title %j as %j, skipping taken numbers', async (title, expected) => {
+    const h = harness(MAIN, undefined, title)
+    h.control.fork(SOURCE)
+    await vi.waitFor(() => { expect(h.opened).toHaveLength(1) })
+    expect(h.rename).toHaveBeenCalledExactlyOnceWith({ sessionId: CHILD, title: expected })
   })
 
   it('reads the list from the Host before opening a child the Host has not announced yet', async () => {
@@ -132,13 +145,5 @@ describe('SidechatControl.fork', () => {
     failing.control.fork(SOURCE)
     await vi.waitFor(() => { expect(failing.error).toHaveBeenCalled() })
     expect(failing.control.notice.getSnapshot()).toBeNull()
-  })
-})
-
-describe('increasedForkTitle', () => {
-  it('numbers an unnumbered title, increments half-width and full-width numbers, and skips taken ones', () => {
-    expect(increasedForkTitle('Plan', new Set())).toBe('Plan (1)')
-    expect(increasedForkTitle('Plan (3)', new Set())).toBe('Plan (4)')
-    expect(increasedForkTitle('计划（3）', new Set(['计划（4）']))).toBe('计划（5）')
   })
 })

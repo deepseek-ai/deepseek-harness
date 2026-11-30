@@ -27,13 +27,8 @@ function incrementedTitle(title: string): string {
   return `${title} (1)`
 }
 
-/**
- * Increment the fork number until the candidate is not taken, as the ordinary fork numbers its child.
- * @param title - source conversation's durable title.
- * @param taken - durable titles of Host-listed sessions.
- * @returns the title assigned to the side conversation.
- */
-export function increasedForkTitle(title: string, taken: ReadonlySet<string>): string {
+/** Increment the fork number until the candidate is not taken, as the ordinary fork numbers its child. */
+function increasedForkTitle(title: string, taken: ReadonlySet<string>): string {
   let next = incrementedTitle(title)
   while (taken.has(next)) next = incrementedTitle(next)
   return next
