@@ -42,14 +42,23 @@ final class WindowPointerInput {
     }
 
     @MainActor static func checkSystemHit(_ route: WindowRoute, at screen: CGPoint) throws {
-        try requireSystemPointerTarget(route, frontPID: NativePlatform.frontPID(), hitWindowID: NativePlatform.mouseWindow(at: screen))
+        let hitWindowID = NativePlatform.mouseWindow(at: screen)
+        try requireSystemPointerTarget(route, at: screen, frontPID: NativePlatform.frontPID(), hitWindowID: hitWindowID) {
+            PointerObstruction.observe(hitWindowID: hitWindowID, route: route, at: screen)
+        }
     }
 
     /// Input-transparent windows do not obscure a target; AppKit owns mouse hit testing.
-    static func requireSystemPointerTarget(_ route: WindowRoute, frontPID: Int32?, hitWindowID: Int) throws {
-        guard frontPID == route.owner.pid, hitWindowID == Int(route.windowID) else {
+    /// A foreground mismatch or a point outside the window is FOREGROUND_REQUIRED; another receiver inside it is WINDOW_OBSCURED.
+    static func requireSystemPointerTarget(_ route: WindowRoute, at screen: CGPoint, frontPID: Int32?, hitWindowID: Int,
+                                           obstruction: () -> PointerObstruction) throws {
+        if frontPID == route.owner.pid, hitWindowID == Int(route.windowID) { return }
+        let bounds = route.bounds
+        let inside = screen.x >= bounds.x && screen.x < bounds.x + bounds.width && screen.y >= bounds.y && screen.y < bounds.y + bounds.height
+        guard frontPID == route.owner.pid, inside else {
             throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Pointer input requires foreground PID \(route.owner.pid) and mouse-hit window \(route.windowID); observed foreground PID \(frontPID.map(String.init) ?? "unknown") and mouse-hit window \(hitWindowID). Call app.activate() or use performAction with an advertised AXRaise, then observe again")
         }
+        throw obstruction().failure
     }
 
     /// Save the exact window release before posting the down event.
