@@ -1,3 +1,8 @@
+/**
+ * Complete session log validation without constructing a Session.
+ * @module @deepseek-ai/dsh-session-store/validation
+ */
+
 import { checkSessionLog, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionMessageProjection, SessionSeedEventState } from '@deepseek-ai/dsh-session'
 import { SurfaceManager } from './surface.ts'

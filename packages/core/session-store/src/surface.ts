@@ -1,3 +1,11 @@
+/**
+ * The surface fold: replays `surfaceOp` markers and message projections over a
+ * session event log, as one complete pass ({@link foldSurface}) or
+ * incrementally behind `session.surface` ({@link SurfaceManager}).
+ *
+ * @module @deepseek-ai/dsh-session-store/surface
+ */
+
 import type { Message, ToolSchema } from '@deepseek-ai/dsh-llm'
 import {
   deriveEventMessage,
@@ -17,6 +25,11 @@ import type {
   SurfaceOp,
   SystemSurfaceNode,
 } from '@deepseek-ai/dsh-session'
+
+/** Whether a payload field is a JSON object rather than an array or scalar. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 /** Mutable state shared by complete and incremental folds. */
 interface SurfaceFoldState {
@@ -43,6 +56,15 @@ type SurfacePlan =
 /** Create an empty surface fold state. */
 function createFoldState(): SurfaceFoldState {
   return { nodes: [], replaceGeneration: 0, contentGeneration: 0, projectedMessages: new Map(), projections: new Set() }
+}
+
+/** Require a replacement to cite every surface node it shadows. Precondition: `validateSurfaceMetadata` accepted the event. */
+function assertShadowedNodesCited(event: SessionEvent, shadowedSeqs: readonly SessionSeq[]): void {
+  const sources = new Set<SessionSeq>(event.sourceEventSeqs ?? [])
+  const missing = shadowedSeqs.filter(seq => !sources.has(seq))
+  if (missing.length > 0) {
+    throw new Error(`surface replace: sourceEventSeqs must include every shadowed surface node; missing ${missing.join(', ')}`)
+  }
 }
 
 /** Resolve tool additions against their immutable historical request header. */
@@ -204,7 +226,7 @@ function planSurfaceEvent(
     return { kind: 'append', seq: event.seq }
   }
   const range = replacementRange(state, surfaceOp)
-  assertSourceEventReferences(event, range.shadowedSeqs)
+  assertShadowedNodesCited(event, range.shadowedSeqs)
   assertToolResultRewrite(event, range.shadowedSeqs, read)
   assertSystemHeadRewrite(event, state, range.startIdx, range.shadowedSeqs, read)
   return {

@@ -3,7 +3,7 @@
  * the derived LLM message history. Persistence is a plugin concern (subscribe
  * to `session/event`, drain on `session/flush`).
  *
- * @module @deepseek-ai/dsh-session
+ * @module @deepseek-ai/dsh-session-store
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -34,6 +34,7 @@ import type {
   SessionEventInput,
   SessionEventMap,
   SessionEventType,
+  SessionForkSource,
   SessionHeader,
   SessionId,
   SessionMessageProjection,
@@ -43,6 +44,7 @@ import type {
   SurfaceEventType,
   SurfaceIntent,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface, SessionStore as SessionStoreInterface } from '@deepseek-ai/dsh-session'
 import { SurfaceManager } from './surface.ts'
 import { foldRequestHeader } from './request-header.ts'
 import { ToolHistoryProjection } from './tool-history.ts'
@@ -83,8 +85,8 @@ function invokeContainedSessionObservers(
 /** All mutable lifecycle state for one exact store entry. */
 interface SessionEntry {
   readonly id: SessionId
-  readonly session: Session
-  readonly carrier: Scoped<Session>
+  readonly session: SessionInterface
+  readonly carrier: Scoped<SessionInterface>
   readonly emitCtx: Context
   announcement: 'pending' | 'dispatching' | 'complete' | 'failed'
   appending: boolean
@@ -93,7 +95,7 @@ interface SessionEntry {
 }
 
 /** Store-owned Sessions retain a null entry while unentered; absent keys are independent. */
-const attachments = new WeakMap<Session, SessionEntry | null>()
+const attachments = new WeakMap<SessionInterface, SessionEntry | null>()
 
 /**
  * Grammar of a {@link PluginRecordType}: `plugin:` followed by
@@ -156,11 +158,11 @@ let commitPluginRecord: (session: Session, type: PluginRecordType, data: unknown
  *   a rejected record does not change the log.
  */
 export function appendPluginRecord<K extends Extract<keyof PluginRecordMap, PluginRecordType>>(
-  session: Session,
+  session: SessionInterface,
   type: K,
   data: NoInfer<PluginRecordMap[K]>,
 ): SessionSeq {
-  return commitPluginRecord(session, type, data)
+  return commitPluginRecord(session as Session, type, data)
 }
 
 /**
@@ -210,57 +212,27 @@ function createAppendEvent(snapshot: ReturnType<typeof snapshotAppend>, seq: Ses
  * Plain class (not a Service) — create live instances via
  * `ctx.sessions.create()` and detached instances via {@link create}.
  * Seeding with an existing event log replays/forks a session.
- * @typert object
  */
-export class Session {
+export class Session implements SessionInterface {
   private log: SessionEvent[] = []
   private batchPublication: SessionEvent | undefined
   /** Single incremental owner of surface acceptance and projection state. */
   private readonly surfaceManager: SurfaceManager
 
-  /** The ordered surface over this session's event log. */
   get surface(): SessionSurface {
     return this.surfaceManager
   }
 
-  /**
-   * Detached, deep-frozen creation metadata (format version, cwd, lineage,
-   * and whether fork history exists). Supplied by the store via `ctx.sessions.create()`. When a
-   * `Session` is created without a store-owned header, a minimal header is
-   * synthesized (stamped with the current {@link SESSION_FORMAT_VERSION}) so
-   * `session.header` is always present. Kept out of the event log — it is a
-   * storage concern, not replayable conversation state.
-   */
   readonly header: SessionHeader
 
-  /** Number of leading events inherited from this Session's fork parent. */
   readonly inheritedEventCount: SessionLogOffset
 
-  /** The session identity, derived from its durable header's single copy. */
   get id(): SessionId {
     return this.header.id
   }
 
-  /**
-   * The constructor seed length (0 without one), before any marker appended
-   * during construction. Seed events never publish on `session/event`. A
-   * marker appended before the store attaches occupies this seq without
-   * publishing either; otherwise this seq is available for the next append.
-   *
-   * This in-process offset is not persisted. A fork seed can already contain
-   * the child's inherited marker and synthetic closers, so its child-owned
-   * history starts at {@link inheritedEventCount}, before this offset. A
-   * resumed Session's seed contains its full stored log, while its inherited
-   * count keeps the durable fork cut. Consumers needing complete canonical
-   * history start at seq 0.
-   */
   readonly firstLiveSeq: SessionLogOffset
 
-  /**
-   * First event produced for this object lifecycle. A new fork includes its
-   * child-owned seed marker and closers; a restored Session starts after its
-   * complete stored prefix. This in-process capture offset is not persisted.
-   */
   readonly firstLifecycleSeq: SessionLogOffset
 
   /**
@@ -388,78 +360,20 @@ export class Session {
     return this.snapshotEvents(this.inheritedEventCount)
   }
 
-  /**
-   * Whether one existing event position is outside the fork-inherited prefix.
-   * @param seq - event position in this Session.
-   * @returns true when the event belongs to this Session rather than its parent.
-   */
   isOwnSeq(seq: SessionSeq): boolean {
     return seq >= this.inheritedEventCount && seq < this.seq
   }
 
-  /** The next event's sequence number — always the log length (the `seq = log.length` contiguity contract). */
   get seq(): SessionLogOffset {
     return SessionLogOffset(this.log.length)
   }
 
-  /** Current event while synchronously notifying a batch's observers. */
   get currentBatchPublication(): SessionEvent | undefined {
     return this.batchPublication
   }
 
-  /**
-   * Append consecutive events together after validating every candidate and dispatch.
-   * Observers read the complete committed log and final message surface.
-   * Listener registration changes during publication take effect on the next append.
-   * Persistence listeners retain their own durability rules.
-   * @param inputs - event payloads and surface intents in commit order. An empty array records no events.
-   * @returns immutable committed events in the same order.
-   * @throws if the Session cannot accept writes, including an empty append, or any candidate or synchronous dispatch validation fails.
-   */
   append(inputs: readonly SessionEventInput[]): readonly SessionEvent[]
 
-  /**
-   * Append one typed event to the log and synchronously notify observers via
-   * the store-owned, module-private publication hooks. The hot path never blocks
-   * on I/O — persistence plugins buffer asynchronously. Once the event enters
-   * the log, the append is committed: observer failures are logged and
-   * contained per listener, so they do not change the return value or prevent
-   * later listeners from observing the same accepted event.
-   * Independent Sessions append without notifying store observers. Once a store
-   * prepares or enters the instance, writes require a completed creation
-   * announcement and remain disabled after removal.
-   *
-   * @param type - The event type (key of {@link SessionEventMap}).
-   * @param data - The event payload; must be JSON-serializable.
-   * @param opts - Surface metadata: `surfaceOp` controls how the event enters
-   *   the ordered surface; `sourceEventSeqs` lists the seq numbers of earlier
-   *   events this one derives from. REQUIRED for
-   *   {@link SurfaceEventType} events (every message-producing event must
-   *   declare how it joins the surface, the sole source of derived model
-   *   history) and
-   *   rejected by the compiler for non-surface types like `turn/start` or
-   *   `assistant/attempt`. Assistant messages embed their exact provider
-   *   stream and cannot cite top-level source events.
-   * @returns the logged event — its assigned `seq`/`time` plus the SNAPSHOT of
-   *   `data` that entered the log, so reading `event.data` back sees the logged
-   *   value, never the caller's still-mutable input.
-   * @throws if a store-owned Session is unentered or its creation announcement
-   *   has not completed, or if `data` or surface
-   *   metadata is not losslessly JSON-serializable
-   *   (BigInt, function, symbol, undefined, negative zero, non-finite number,
-   *   circular reference, sparse array, or an exotic object such as
-   *   Map/Set/Date/class instance), or when the candidate violates the
-   *   request-header empty-field or tool-error consistency rules, or the
-   *   canonical surface contract (marker shape and eligibility, unique
-   *   earlier source-event references, positional replacement validity, and complete
-   *   shadowed-node coverage). One iterative pass reads, validates, and
-   *   copies each nested value once, so a stateful getter cannot supply one value
-   *   to validation and another to storage. The event log is the durable source
-   *   of truth, so a bad event fails at the append site rather than later during
-   *   a backend flush. A synchronous internal dispatch validation failure or an
-   *   append reentered while this acceptance/publication boundary is open also
-   *   rejects before the log changes.
-   */
   append<T extends SessionEventType>(
     type: T,
     data: SessionEventMap[T],
@@ -606,14 +520,6 @@ export class Session {
   /** Log position (events consumed) the header fold has reached. */
   private headerFoldSeq = 0
 
-  /**
-   * The {@link EpochHeader} in force after the log's last header event — the
-   * header the NEXT request will be compared against — or undefined before
-   * the first `request/header` snapshot. The live, incrementally-maintained
-   * form of `foldRequestHeader(session.snapshotEvents())`: each header event is folded
-   * once, when first seen, so a per-step read costs O(new events).
-   * @returns the folded header, or undefined when no header event exists yet.
-   */
   requestHeader(): EpochHeader | undefined {
     if (this.headerFoldSeq < this.log.length) {
       // Frozen on update: the fold is session state exposed by reference — a
@@ -630,11 +536,6 @@ export class Session {
   private contextFold: RequestContext | undefined
   private contextFoldSeq = 0
 
-  /**
-   * Return the latest resolved route metadata, or `undefined` before the first
-   * `request/context` event. Each event is folded once.
-   * @returns the latest immutable route metadata.
-   */
   requestContext(): RequestContext | undefined {
     if (this.contextFoldSeq < this.log.length) {
       for (const event of this.log.slice(this.contextFoldSeq)) {
@@ -650,11 +551,6 @@ export class Session {
   /** Index of the next committed event not yet consumed by the tool-history fold. */
   private toolHistorySeq = 0
 
-  /**
-   * Fold unseen committed events into capability-independent tool history.
-   * Initial access reconstructs inherited history; later reads consume only new events.
-   * @returns an immutable snapshot for LLM request projection, including historical addition definitions.
-   */
   toolHistory(): ToolHistory {
     for (const event of this.log.slice(this.toolHistorySeq)) this.toolHistoryProjection.apply(event)
     this.toolHistorySeq = this.log.length
@@ -668,24 +564,6 @@ export class Session {
   /** {@link SurfaceManager.contentGeneration} the cache was built under. */
   private derivedGeneration = 0
 
-  /**
-   * Derive the LLM message history by walking the ordered sequences of
-   * message-producing events maintained by `surfaceOp` markers. The
-   * surface is the single source of derived history: every message-producing
-   * append records its `surfaceOp`, so a raw event with no marker (a chunk, a
-   * turn boundary) is correctly absent, and a compaction `replace` deletes the
-   * shadowed nodes from the derivation. The projection rules are
-   * {@link deriveEventMessage}, with logged message projections applied
-   * without changing node membership or message identity.
-   *
-   * CACHED: pure tail growth costs O(new nodes); a replacement or message projection
-   * ({@link SessionSurface.contentGeneration}) rebuilds. The returned array is
-   * a fresh snapshot per call (later appends never grow an array a caller
-   * already holds); the `Message` objects in it are SHARED and **deep-frozen**.
-   * Unchanged content reuses frozen event data; projected blocks are frozen
-   * derived copies. Consumers cannot mutate the log through either form.
-   * @returns a fresh array of the shared, frozen derived history.
-   */
   deriveMessages(): Message[] {
     const surface = this.surface
     const nodes = surface.nodes
@@ -709,19 +587,10 @@ export class Session {
     return [...this.derived]
   }
 
-  /**
-   * Project one event with all committed message projections applied.
-   * The original durable event remains unchanged.
-   * @param event - the event to project.
-   * @returns the derived message, or null when the event produces none.
-   */
   deriveEventMessage(event: SessionEvent): Message | null {
     return this.surfaceManager.deriveEventMessage(event)
   }
 }
-
-/** A fork source: either the live session object or its live store id. */
-export type SessionForkSource = Session | SessionId
 
 /**
  * In-memory session store (`ctx.sessions`).
@@ -730,23 +599,15 @@ export type SessionForkSource = Session | SessionId
  * attaches a session-log writer to each published session's write handle;
  * a session published outside that lifecycle persists nothing.
  */
-export class SessionStore extends Service {
+export class SessionStore extends Service implements SessionStoreInterface {
   private store = new Map<SessionId, SessionEntry>()
   private counter = 0
   private readonly projections: SessionMessageProjection[] = []
 
-  /** Borrowed definitions for detached replay; contributions live until their registering fibers unload. */
   get messageProjections(): readonly SessionMessageProjection[] {
     return this.projections
   }
 
-  /**
-   * Register one event interpreter for live creation, restore, and fork.
-   * Disposing the contribution makes sessions that used it refuse further derivation.
-   * @param projection - pure definition owned by the event's plugin.
-   * @returns the fiber-owned disposer.
-   * @throws when another definition already owns this event type.
-   */
   registerMessageProjection(projection: SessionMessageProjection): () => Promise<void> {
     if (this.projections.some(item => item.type === projection.type)) {
       throw new Error(`session message projection "${projection.type}" is already registered`)
@@ -771,28 +632,7 @@ export class SessionStore extends Service {
     })
   }
 
-  /**
-   * Create a session owned by the calling fiber: disposing that fiber stops
-   * event notification and removes the session from the store. `options.seed`
-   * populates the session with a copy of those events (replay/fork);
-   * `options.meta` attaches creation metadata (validated absolute `cwd`, seed
-   * and parent lineage, and delegation depth) as the immutable
-   * {@link SessionHeader} (the store fills `version`/`id`/`createdAt`).
-   *
-   * For an agent whose session must be torn down IN ORDER with its loop (so the
-   * loop's final events are published before the store attachment ends), do NOT use this
-   * — fold the session lifecycle into the agent's own effect via
-   * {@link prepare} + {@link enter} + {@link announce} (see
-   * `dsh-agent-loop`'s creation transaction).
-   *
-   * @param id - the session id; omitted, the store mints `session-<n>`.
-   * @param options - seed events and/or creation metadata for the header.
-   * @returns the live session, already entered and announced.
-   * @throws if a session with `id` already exists, metadata is not a plain
-   *   lossless-JSON record with valid scalar fields, or `meta.cwd` is a
-   *   non-absolute path (storage backends key directories off it).
-   */
-  create(id?: SessionId, options?: CreateSessionOptions): Session {
+  create(id?: SessionId, options?: CreateSessionOptions): SessionInterface {
     const session = this.prepare(id, options)
     // Single effect owned by the calling fiber. Yield the detach BEFORE
     // announcing so a throwing `session/created` listener rolls the attach back
@@ -805,26 +645,7 @@ export class SessionStore extends Service {
     return session
   }
 
-  /**
-   * Build a session WITHOUT entering it into the store — validate the id/cwd and
-   * construct the {@link Session} (with its immutable {@link SessionHeader}).
-   * Pairs with {@link enter} + {@link announce}: a caller that owns a composite
-   * `ctx.effect` (the agent factory) folds the session lifecycle into that ONE
-   * effect so a fiber unload tears the session + agent down as a single ORDERED
-   * chain rather than as racing sibling effects — which would remove the publication hooks
-   * before the driver's closing events commit, dropping them.
-   *
-   * @param id - the session id; omitted, the store mints `session-<n>`.
-   * @param options - seed events and/or creation metadata for the header. With
-   *   `eventState`, every seed event is either independently owned or any
-   *   shared value is deeply frozen; {@link Session.fromRestore} validates and
-   *   adopts those values without copying or freezing them.
-   * @returns the store-owned session, not yet entered and read-only until announced.
-   * @throws if a session with `id` already exists, metadata is not a plain
-   *   lossless-JSON record with valid scalar fields, or `meta.cwd` is a
-   *   non-absolute path.
-   */
-  prepare(id?: SessionId, options?: PrepareSessionOptions): Session {
+  prepare(id?: SessionId, options?: PrepareSessionOptions): SessionInterface {
     let sessionId: SessionId
     if (id === undefined) {
       do sessionId = brandString<SessionId>(`session-${++this.counter}`)
@@ -862,30 +683,7 @@ export class SessionStore extends Service {
     return session
   }
 
-  /**
-   * Enter a session into the store: install the module-private
-   * append publication hooks and add it to the store. Writes remain disabled
-   * until {@link announce} completes successfully. Returns the DETACH
-   * disposer (hooks + store removal). Does NOT emit `session/created` —
-   * the caller yields this disposer inside its effect and THEN calls
-   * {@link announce}, so a throwing `session/created` listener rolls the attach
-   * back instead of leaking it.
-   *
-   * Re-checks the id for a duplicate: `prepare` and `enter` are public
-   * cross-package primitives and a caller may interleave arbitrary work (or
-   * another create) between them, so a stale prepared session must NOT overwrite
-   * a live store entry of the same id — its detach disposer would later delete
-   * the REAL session. The {@link create} convenience and the agent factory call
-   * the two back-to-back so they never trip this, but the public API cannot
-   * assume that.
-   *
-   * @param session - an unentered session; independent instances become store-owned.
-   * @returns the detach disposer (publication hooks + store removal). When called from
-   *   a synchronous `session/created` listener, removal and disposal wait until
-   *   that creation dispatch unwinds.
-   * @throws if a session with this id is already in the store.
-   */
-  enter(session: Session): () => void {
+  enter(session: SessionInterface): () => void {
     const id = session.id
     const carrier = scopeTarget(session, scopeOf(this.ctx))
     // This is the authoritative collision boundary after arbitrary unpublished
@@ -932,16 +730,7 @@ export class SessionStore extends Service {
     if (entry.announcement !== 'pending') this.emitDisposed(entry)
   }
 
-  /** Emit `session/created` exactly once for an {@link enter}ed session (with
-   * the carrier {@link enter} captured). Separate from {@link enter} so the
-   * caller can yield the detach disposer first (rollback safety — see
-   * {@link enter}). The Session remains read-only throughout synchronous
-   * dispatch; successful completion enables appends. A failed announcement
-   * leaves it read-only and cannot be retried.
-   * @param session - the entered session to announce to listeners.
-   * @throws if the session is not live or its announcement already began,
-   *   including a reentrant call from a creation listener. */
-  announce(session: Session): void {
+  announce(session: SessionInterface): void {
     const entry = this.liveEntryFor(session)
     if (entry.announcement !== 'pending') {
       throw new Error(`session "${entry.id}" was already announced`)
@@ -983,20 +772,7 @@ export class SessionStore extends Service {
     }
   }
 
-  /**
-   * Dispatch the awaited `session/flush` durability checkpoint for `session`,
-   * with the carrier captured at {@link enter}. THE flush entry point: the
-   * store owns the carrier, so callers (the checkpoint policy's per-request
-   * barrier, goal-round-driver's idle checkpoint, teardown drains, and consumers
-   * that flush themselves before reading storage) must come through here
-   * rather than dispatch a raw `ctx.parallel('session/flush', …)` — one owner
-   * and one spelling.
-   * @param session - the session whose buffered events must reach durable storage.
-   * @returns whether at least one durability listener participated, after every
-   *   listener has settled successfully.
-   * @throws the first registered listener failure after every listener settles.
-   */
-  async flush(session: Session): Promise<boolean> {
+  async flush(session: SessionInterface): Promise<boolean> {
     const { carrier } = this.liveEntryFor(session)
     const callbackArgs: unknown[] = [session]
     const callbacks = collectSessionCallbacks(this.ctx, [carrier, 'session/flush', session])
@@ -1016,7 +792,7 @@ export class SessionStore extends Service {
   }
 
   /** Return the exact live entry; detached/prepared objects reject. */
-  private liveEntryFor(session: Session): SessionEntry {
+  private liveEntryFor(session: SessionInterface): SessionEntry {
     const entry = attachments.get(session)
     if (entry == null || this.store.get(entry.id) !== entry) {
       throw new Error(`session "${session.id}" is not live in this store`)
@@ -1024,40 +800,15 @@ export class SessionStore extends Service {
     return entry
   }
 
-  /**
-   * Look up a live session.
-   * @param id - the session id to look up.
-   * @returns the session, or undefined when no live session has that id.
-   */
-  get(id: SessionId): Session | undefined {
+  get(id: SessionId): SessionInterface | undefined {
     return this.store.get(id)?.session
   }
 
-  /**
-   * All live sessions, in creation order.
-   * @returns a fresh array; mutating it does not affect the store.
-   */
-  list(): Session[] {
+  list(): SessionInterface[] {
     return [...this.store.values()].map(entry => entry.session)
   }
 
-  /**
-   * Create an independent live session from an exact prefix of a live source.
-   * `boundary` is an inclusive source event seq; omitted means the source's
-   * current last event. An open tail receives synthetic tool results and
-   * step/turn closers with the forked cause. Closed steps and turns remain
-   * unchanged, including any failed tool calls already missing results.
-   * `inheritedEventCount` counts only copied source events, excluding these closers.
-   *
-   * @param source - Live source session object or id.
-   * @param boundary - Inclusive source event seq to fork through; omitted means
-   *   the source's current last event, and omitted on an empty source forks an
-   *   empty child.
-   * @param childSessionId - Optional child session id; omitted delegates to
-   *   `SessionStore`'s id policy.
-   * @returns The created live child session.
-   */
-  fork(source: SessionForkSource, boundary?: SessionSeq, childSessionId?: SessionId): Session {
+  fork(source: SessionForkSource, boundary?: SessionSeq, childSessionId?: SessionId): SessionInterface {
     if (childSessionId !== undefined && this.get(childSessionId) !== undefined) {
       throw new SessionForkError(`session "${childSessionId}" already exists`, 'SESSION_ALREADY_EXISTS')
     }
@@ -1111,7 +862,7 @@ export class SessionStore extends Service {
     return boundary
   }
 
-  private _resolveForkSource(source: SessionForkSource): Session {
+  private _resolveForkSource(source: SessionForkSource): SessionInterface {
     if (typeof source === 'string') {
       const session = this.get(source)
       if (session === undefined) throw new SessionForkError(`session "${source}" not found`, 'SESSION_NOT_FOUND')

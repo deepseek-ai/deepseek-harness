@@ -371,13 +371,29 @@ export function validateSeedEvent(source: SessionEvent, index: number, mode: Ses
 }
 
 /**
+ * The incremental surface validator that seed admission drives. It is
+ * constructed over the log array the caller passes alongside it and reads each
+ * accepted event from that array before it validates the next candidate.
+ */
+export interface SurfaceTransitionValidator {
+  /**
+   * Validate the next candidate against the events already in the log, without
+   * changing the accepted surface.
+   * @param event - candidate event that has not entered the log yet.
+   * @throws when the candidate is not the next event of that log or violates its
+   *   surface, developer-header, message-projection, or replacement rules.
+   */
+  validateNext(event: SessionEvent): void
+}
+
+/**
  * Admit one validated seed event through the surface transition.
  * @param event - validated event at `index`, not yet in the log `surface` reads.
  * @param index - position in the seed.
  * @param surface - incremental surface validator carrying the message interpreters.
  * @throws `invalid seed event at index <index>: …` when the surface rejects the event.
  */
-export function replaySurfaceEvent(event: SessionEvent, index: number, surface: SurfaceManager): void {
+export function replaySurfaceEvent(event: SessionEvent, index: number, surface: SurfaceTransitionValidator): void {
   // A seed is accepted incrementally through the same transition as a
   // live append and a full-log fold. The candidate is planned before it
   // enters `log`, so a failure cannot partially mutate the surface.
@@ -401,7 +417,7 @@ export function acceptSeedEvents(
   seed: readonly SessionEvent[],
   mode: SessionSeedMode,
   log: SessionEvent[],
-  surface: SurfaceManager,
+  surface: SurfaceTransitionValidator,
 ): void {
   for (const [index, source] of seed.entries()) {
     const snapshot = validateSeedEvent(source, index, mode)
@@ -503,7 +519,7 @@ export function checkSessionLog(
   inheritedEventCount: SessionLogOffset | undefined,
   mode: SessionSeedMode,
   events: SessionEvent[],
-  surface: SurfaceManager,
+  surface: SurfaceTransitionValidator,
 ): CheckSessionLogResult {
   const restoredHeader = mode === 'snapshot' ? undefined : validateRestoredSessionHeader(id, header)
   // Validate the seed to the SAME invariants `append` enforces, so a

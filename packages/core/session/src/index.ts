@@ -1,7 +1,19 @@
+/**
+ * Session definitions: the event, header, and surface types; the `Session` and
+ * `SessionStore` interfaces; the `Context.sessions`, `session/*` event, and
+ * Typert lookup declarations; and the constants, type guards, validators, and
+ * pure functions that read or check a session log. This package provides no
+ * service: the Session Store plugin provides `ctx.sessions`.
+ *
+ * @module @deepseek-ai/dsh-session
+ */
+
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { TypertLookup } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionEvent, SessionId } from './types.ts'
+import type { Session } from './session.ts'
+import type { SessionStore } from './store.ts'
 import { validateSessionEventData, validateSurfaceMetadata } from './surface.ts'
 import { assertMessageEventShape } from './validation.ts'
 
@@ -9,12 +21,15 @@ export { buildForkSeed } from './fork.ts'
 export { SessionForkError } from './fork-error.ts'
 export type { SessionForkErrorCode } from './fork-error.ts'
 export * from './types.ts'
+export type { Session, SessionForkSource } from './session.ts'
+export type { SessionStore } from './store.ts'
 export type { AssistantMessage, DeveloperMessage, SystemMessage, ToolResultMessage, UserMessage } from '@deepseek-ai/dsh-llm'
 export { interruptedTurnClosers, ToolCallRecovery, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from './repair.ts'
 export type { SystemSurfaceNode, SessionSurface, SurfaceFoldReplacement, SurfaceFoldResult, SessionMessageProjection, SessionMessageProjectionContext } from './surface.ts'
 export { deriveEventMessage, isAppendSurfaceEvent, isReplacementSurfaceEvent, isSurfaceEvent, isSurfaceEligibleType } from './surface.ts'
-export { KNOWN_SESSION_EVENT_TYPES } from './known-event-types.ts'
-export { buildSessionHeader, needsInheritedSeedMarker } from './validation.ts'
+export { KNOWN_SESSION_EVENT_TYPES, MESSAGE_PROJECTION_EVENT_TYPES } from './known-event-types.ts'
+export { buildSessionHeader, checkSessionLog, needsInheritedSeedMarker } from './validation.ts'
+export type { CheckSessionLogResult, SessionSeedMode, SurfaceTransitionValidator } from './validation.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
