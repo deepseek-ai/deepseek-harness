@@ -176,7 +176,7 @@ function openProgramCall(container: HTMLElement): void {
 }
 
 describe('program sub-calls through the real chat machinery', () => {
-  it('heads a program call with its description and sub-call count over the source row and the sub-calls', async () => {
+  it('heads a program call whose sub-calls differ in activity with the generic title, their count, and its description', async () => {
     const parent = 'call-64'
     const subCalls = [
       subCall(11, parent, 1, 'bash', { command: 'ls notes', description: 'List notes' }, 'demo.txt'),
@@ -186,14 +186,16 @@ describe('program sub-calls through the real chat machinery', () => {
     const view = mountApp(b.runtime)
     const call = view.container.querySelector(`[data-chat-call-id="${parent}"]`)!
     const header = call.querySelector('[data-program-call="run_code"] [data-disclosure-row]')!
-    expect(header.textContent).toBe('List the notes directory2 tool calls')
+    expect(header.textContent).toBe('Tool call×2List the notes directory')
+    expect(header.querySelector('[data-tone]')).toBeNull()
+    expect(header.querySelector('[data-icon="dsw-icon-hub-outline-regular"]')).not.toBeNull()
     expect(header.getAttribute('aria-expanded')).toBe('false')
     expect(call.querySelector('[data-variant="code"]')).toBeNull()
     expect(call.querySelector('[data-subcalls]')).toBeNull()
 
     fireEvent.keyDown(header, { key: 'Enter' })
     expect(header.getAttribute('aria-expanded')).toBe('true')
-    expect(header.textContent).toBe('List the notes directory2 tool calls')
+    expect(header.textContent).toBe('Tool call×2List the notes directory')
     const source = call.querySelector('[data-variant="code"] [data-disclosure-row]')!
     expect(source.textContent).toBe('Source code')
     expect(source.getAttribute('aria-expanded')).toBe('false')
@@ -214,15 +216,35 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(view.container.querySelector('[data-subcalls]')).toBeNull()
   })
 
-  it('labels a single sub-call in the singular', async () => {
+  it('heads a program call with one sub-call with that activity and its icon, without a count', async () => {
     const parent = 'call-64'
-    const b = await bench(snapshotWith([codeResult(10, parent)], [subCall(11, parent, 1, 'mystery', { n: 1 }, 'ok')]))
-    const view = mountApp(b.runtime)
-    expect(view.container.querySelector('[data-program-call] [data-disclosure-row]')?.textContent)
-      .toBe('List the notes directory1 tool call')
+    const read = subCall(11, parent, 1, 'read', { file_path: 'notes/demo.txt' }, 'demo')
+    const b = await bench(snapshotWith([codeResult(10, parent)], [read]))
+    const header = mountApp(b.runtime).container.querySelector('[data-program-call] [data-disclosure-row]')!
+    expect(header.textContent).toBe('Read filesList the notes directory')
+    expect(header.querySelector('[data-icon="dsw-icon-browse-outline-regular"]')).not.toBeNull()
+    expect(header.textContent).not.toContain('×')
+
+    const unknown = await bench(snapshotWith([codeResult(10, parent)], [subCall(11, parent, 1, 'mystery', { n: 1 }, 'ok')]))
+    const generic = mountApp(unknown.runtime).container.querySelector('[data-program-call] [data-disclosure-row]')!
+    expect(generic.textContent).toBe('Tool callList the notes directory')
+    expect(generic.querySelector('[data-icon="dsw-icon-hub-outline-regular"]')).not.toBeNull()
   })
 
-  it('shows a failed program call as its description and the failed state, with the first error line on the source row', async () => {
+  it('heads a program call whose sub-calls share an activity with that activity and their count', async () => {
+    const parent = 'call-live'
+    const subCalls = [
+      subCall(11, parent, 1, 'read', { file_path: 'notes/demo.txt' }, 'demo'),
+      startedSubCall(parent, 2, 'read_image', { file_path: 'notes/demo.png' }),
+    ]
+    const b = await bench(snapshotWith([], subCalls, [runningCode(parent)]))
+    const header = mountApp(b.runtime).container.querySelector('[data-program-call][data-state="running"] [data-disclosure-row]')!
+    expect(header.querySelector('[data-shimmer] > :not([inert])')?.textContent).toBe('Read files×2List the notes directory')
+    expect(header.querySelector('[data-icon="dsw-icon-browse-outline-regular"]')).not.toBeNull()
+
+  })
+
+  it('shows the failed state of a program call after its description, with the first error line on the source row', async () => {
     const parent = 'call-64'
     const failed: ToolResultNode = {
       ...codeResult(10, parent), isError: true,
@@ -231,7 +253,7 @@ describe('program sub-calls through the real chat machinery', () => {
     const b = await bench(snapshotWith([failed], [subCall(11, parent, 1, 'mystery', { n: 1 }, 'ok')]))
     const view = mountApp(b.runtime)
     const header = view.container.querySelector('[data-program-call][data-state="error"] [data-disclosure-row]')!
-    expect(header.textContent).toBe('List the notes directoryFailed')
+    expect(header.textContent).toBe('Tool callList the notes directoryFailed')
     expect(view.getAllByText('Failed')).toHaveLength(1)
     fireEvent.click(header)
     expect(view.container.querySelector('[data-variant="code"][data-state="error"] [data-disclosure-row]')?.textContent)
@@ -247,7 +269,7 @@ describe('program sub-calls through the real chat machinery', () => {
     const b = await bench(snapshotWith([stopped], [subCall(11, parent, 1, 'mystery', { n: 1 }, 'ok')]))
     const view = mountApp(b.runtime)
     const header = view.container.querySelector('[data-program-call][data-state="stopped"] [data-disclosure-row]')!
-    expect(header.textContent).toBe('List the notes directoryStopped')
+    expect(header.textContent).toBe('Tool callList the notes directoryStopped')
     expect(view.getAllByText('Stopped')).toHaveLength(1)
     fireEvent.click(header)
     expect(view.container.querySelector('[data-variant="code"][data-state="stopped"] [data-disclosure-row]')?.textContent)
@@ -276,7 +298,7 @@ describe('program sub-calls through the real chat machinery', () => {
     const b = await bench(snapshotWith([codeResult(10, parent)], subCalls))
     const view = mountApp(b.runtime)
     expect(view.container.querySelector('[data-program-call] [data-disclosure-row]')?.textContent)
-      .toBe('List the notes directory33 tool calls')
+      .toBe('Tool call×33List the notes directory')
     openProgramCall(view.container)
     const rows = [...view.container.querySelectorAll('[data-subcalls] > *')]
     expect(rows).toHaveLength(21)
@@ -356,7 +378,8 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(nest!.querySelector('[data-sample="bash"]')).not.toBeNull()
     expect(view.getByText('Bash')).toBeTruthy()
     expect(view.getByText('List notes')).toBeTruthy()
-    expect(view.getByText('Tool call')).toBeTruthy()
+    // The header row and the unclassified sub-call's own row both carry the generic title.
+    expect(view.getAllByText('Tool call')).toHaveLength(2)
 
     const bashRow = nest!.querySelector('[data-sample="bash"] [data-disclosure-row]')!
     expect(bashRow.getAttribute('role')).toBe('button')
