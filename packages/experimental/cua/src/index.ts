@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Buffer } from 'node:buffer'
 import { tmpdir } from 'node:os'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ComputerUseProviderName } from '@deepseek-ai/dsh-computer-use/types'
@@ -478,4 +478,29 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   }, 'dsh-cua.runtime')
 }
 
-export { apply, Config } from './input-preference.ts'
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Applied ui-cua preference for the active native provider. */
+    cuaInputPreference: { blocked: boolean; entry: Context['fiber']['entry'] }
+  }
+}
+
+/** Settings owned by the ui-cua profile entry. */
+export interface Config {
+  /** Hide and reject explicit requests for the system mouse or keyboard. */
+  blockSystemInput: Volatile<boolean>
+}
+/** Expose the switch through the standard profile configuration form. */
+export const Config = Schema.object({ blockSystemInput: Schema.boolean().default(true).volatile() })
+
+/**
+ * Reload dependent native tool registrations when the form changes the input policy.
+ * @param ctx The ui-cua entry context.
+ * @param config Validated profile settings.
+ */
+export function apply(ctx: Context, config: Config): void {
+  const policy = ctx.plugin((scope: Context, blocked: boolean) => {
+    scope.provide('cuaInputPreference', { blocked, entry: ctx.fiber.entry })
+  }, config.blockSystemInput.get())
+  ctx.on('loader/volatile-update', () => { void policy.update(config.blockSystemInput.get(), true) })
+}
