@@ -52,9 +52,33 @@
   cursor: pointer;
 }
 
+/* The blank part of this header line belongs to the title row: a
+   pseudo-element of the row covers the header beneath all of the header's
+   content, so pointing at the blank part hovers and clicks the row itself, and
+   every hover rule of the row and of its callers applies there. The row stays
+   unpositioned so that the header, not the row's overflow clip, contains the
+   pseudo-element; the isolated header keeps it above the header's background. */
+.header[data-blank-expands] {
+  position: relative;
+  isolation: isolate;
+}
+
+.header[data-blank-expands] > .row {
+  position: static;
+}
+
+.header[data-blank-expands] > .row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
 @media (hover: hover) {
   .row:hover {
     color: var(--dsw-alias-label-secondary);
+    --disclosure-icon-opacity: 0;
+    --disclosure-chevron-opacity: 1;
   }
 }
 
@@ -85,9 +109,11 @@ button.leading {
   cursor: pointer;
 }
 
+/* The hovered title row swaps the icon for the chevron through these two
+   properties. */
 .iconIdle {
   display: inline-flex;
-  opacity: 1;
+  opacity: var(--disclosure-icon-opacity, 1);
   transition: opacity 100ms ease;
 }
 
@@ -95,18 +121,8 @@ button.leading {
   position: absolute;
   inset: 0;
   margin: auto;
-  opacity: 0;
+  opacity: var(--disclosure-chevron-opacity, 0);
   transition: opacity 100ms ease;
-}
-
-@media (hover: hover) {
-  .row:hover .iconIdle {
-    opacity: 0;
-  }
-
-  .row:hover .chevronHover {
-    opacity: 1;
-  }
 }
 
 .title {

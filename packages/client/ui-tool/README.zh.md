@@ -63,7 +63,7 @@ ctx.slots.inject('tool.call.annotation', () =>
   }, CallAnnotation))
 ```
 
-owner 载荷为 `ToolCallAnnotationOwnerProps`：该调用的 `callId` 和 `toolName`。调用树为每个调用（根调用或嵌套调用）渲染一次该 slot，并通过 `DisclosureAccessoryProvider` 基础组件把结果提供给该调用的视图。程序调用（`run_code`、`cua_run_code`）的注解显示在其标题行上；该标题行展开后的源代码行不显示注解，各子调用行显示各自的注解。基于 `DisclosureRow` 的视图（包括所有使用本包共享行的视图和通用行）无需放置任何内容即可显示这些注解：它们紧随摘要行，位于其展开触发区域和运行高光之外，并排在该行自身提供的附属内容之前。不基于 `DisclosureRow` 的视图不显示注解。调用显示注解时，其摘要行止于自身内容，因此该行剩余的空白处不再展开该行；没有注解的调用仍以整行作为触发区域。过长的摘要会在注解之前被截断。条目只渲染不高于该行的紧凑行内元素或不渲染。
+owner 载荷为 `ToolCallAnnotationOwnerProps`：该调用的 `callId` 和 `toolName`。调用树为每个调用（根调用或嵌套调用）渲染一次该 slot，并通过 `DisclosureAccessoryProvider` 基础组件把结果提供给该调用的视图。程序调用（`run_code`、`cua_run_code`）的注解显示在其标题行上；该标题行展开后的源代码行不显示注解，各子调用行显示各自的注解。基于 `DisclosureRow` 的视图（包括所有使用本包共享行的视图和通用行）无需放置任何内容即可显示这些注解：它们紧随摘要行，位于其展开触发区域和运行高光之外，并排在该行自身提供的附属内容之前。不基于 `DisclosureRow` 的视图不显示注解。每个调用的摘要行都止于自身内容，该行剩余的空白处与摘要行一样可以展开该行，因此有注解和没有注解的调用对相同的点击作出相同响应；点击注解不会展开该行。过长的摘要会在注解之前被截断。条目只渲染不高于该行的紧凑行内元素或不渲染。
 
 ### 内置视图
 
@@ -163,7 +163,6 @@ terminal model 使用浏览器安全入口 `@deepseek-ai/dsh-spill-policy/notice
 - **历史嵌套相对位置**——缺少展示元数据的旧 PTC dispatch 不推断相对文件目标或命令目录；绝对调用路径仍可使用。
 - **第一方工具视图集中在本包**：它们可以通过 keyed slot 独立迁移到各自所属的业务包。
 - **Web 工具链接总是打开新标签页**：折叠的 `web_fetch` URL 与展开的 web 卡片链接不遵循 `ui-chat` 的链接打开方式设置，因为工具视图没有外部链接回调。
-- **崩溃的注解条目会留下空的附属位**：slot 渲染器的崩溃标记是 slot 包裹元素内的一个元素，因此该行的摘要行仍止于自身内容，其后的空白处不再展开该行。
 - **工具文案复用 `ui-conversation` locale namespace**：工具标题、行 chrome 与无 Cordis 的 primitive label 使用该字典；展示转换器模型保留 locale key 或数据，而不是已渲染文案。
 
 <a id="dev-note"></a>

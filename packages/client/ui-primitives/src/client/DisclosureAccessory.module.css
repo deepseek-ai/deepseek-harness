@@ -8,16 +8,9 @@
   margin-inline-start: 8px;
 }
 
-/* Content can render nothing after it mounts, for example a slot without an
-   entry for this row, and still leave an empty wrapper element. Such a seat
-   takes no space. */
-.seat:not(:has(> :not(:empty))) {
-  display: none;
-}
-
-/* While the seat shows something, the DisclosureRow header line before it
-   stops growing and ends at its own content, so the seat follows the summary
-   and a long summary is cut first. */
-[data-disclosure-row]:has(~ .seat > :not(:empty)) {
+/* The DisclosureRow header line before a seat stops growing and ends at its
+   own content, whether or not the seat shows something, so the seat follows
+   the summary and a long summary is cut first. */
+[data-disclosure-row]:has(~ .seat) {
   flex: 0 1 auto;
 }

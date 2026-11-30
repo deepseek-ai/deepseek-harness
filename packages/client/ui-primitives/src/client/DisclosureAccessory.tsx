@@ -8,9 +8,8 @@ const ScopedAccessory = createContext<ReactNode>(null)
 export interface DisclosureAccessoryProviderProps {
   /**
    * Content for the accessory seat of each outermost disclosure row in `children`; null supplies none.
-   * Supply elements: text outside an element, and an element without child nodes such as an image,
-   * are not shown. Keep the node stable while its content is unchanged, because a new node re-renders
-   * every seat.
+   * Keep the node stable while its content is unchanged, because a new node re-renders every row that
+   * shows it.
    */
   readonly accessory: ReactNode
   readonly children: ReactNode
@@ -28,9 +27,17 @@ export function DisclosureAccessoryProvider({ accessory, children }: DisclosureA
 }
 
 /**
+ * Whether the nearest provider supplies accessory content. `DisclosureRow` then ends its header line
+ * at the line's content, whatever that content renders.
+ * @returns true inside a provider whose content is not null.
+ */
+export function useHasDisclosureAccessory(): boolean {
+  return useContext(ScopedAccessory) !== null
+}
+
+/**
  * Seat that shows the accessory content of the nearest provider. `DisclosureRow` places one after its
- * header line, which ends at its content while the seat shows something. The seat takes no space and
- * leaves the line at its full width unless a top-level element of its content has a child node.
+ * header line. Content that renders nothing leaves the seat without width.
  * @returns the seat, or null outside a provider.
  */
 export function DisclosureAccessory(): ReactNode {

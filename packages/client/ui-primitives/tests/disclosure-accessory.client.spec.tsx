@@ -29,6 +29,20 @@ describe('DisclosureAccessoryProvider', () => {
     expect(onToggle).toHaveBeenCalledOnce()
   })
 
+  it('extends the title row over the blank part of its header line only for a row-click disclosure under scoped content', () => {
+    // jsdom has no hit testing; the attribute selects the stylesheet rule that extends the row's pointer target.
+    const blankExpands = (element: ReturnType<typeof row>) => {
+      const view = render(element)
+      const marked = view.container.querySelector('[data-disclosure-header]')!.hasAttribute('data-blank-expands')
+      view.unmount()
+      return marked
+    }
+    expect(blankExpands(<DisclosureAccessoryProvider accessory={mark}>{row()}</DisclosureAccessoryProvider>)).toBe(true)
+    expect(blankExpands(row({ headerAccessory: <button type="button">Open</button> }))).toBe(false)
+    expect(blankExpands(<DisclosureAccessoryProvider accessory={mark}>{row({ expandOnRowClick: false })}</DisclosureAccessoryProvider>))
+      .toBe(false)
+  })
+
   it('places its content between the title row and the accessory the row owner supplies', () => {
     const view = render(
       <DisclosureAccessoryProvider accessory={mark}>

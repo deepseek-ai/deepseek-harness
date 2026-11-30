@@ -2,7 +2,7 @@ import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react
 import clsx from 'clsx'
 import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from './icons/index.tsx'
 import { TextShimmer } from './TextShimmer.tsx'
-import { DisclosureAccessory, DisclosureAccessoryProvider } from './DisclosureAccessory.tsx'
+import { DisclosureAccessory, DisclosureAccessoryProvider, useHasDisclosureAccessory } from './DisclosureAccessory.tsx'
 import css from './DisclosureRow.module.css'
 
 /** Shared 24px process row: tertiary text and icons, secondary on hover. */
@@ -14,7 +14,12 @@ export interface DisclosureRowProps {
   onToggle: () => void
   /** Animate the complete header while its owning operation is running. */
   running?: boolean | undefined
-  /** Makes the title row the disclosure target; with an accessory, it shrinks to its content width. */
+  /**
+   * Makes the title row the disclosure target; with an accessory, it shrinks to its content width.
+   * Under an enclosing `DisclosureAccessoryProvider` it also ends at its content, and a click on the
+   * blank part of the header line is part of the title row's pointer target: it toggles the row and
+   * shows the row's hover state, including the hover rules of the row's caller.
+   */
   expandOnRowClick?: boolean | undefined
   /** Replaces the collapsed icon with a chevron while the row is hovered. */
   previewChevron?: boolean | undefined
@@ -67,6 +72,10 @@ export const DisclosureRow = memo(function DisclosureRow({
   titleClassName,
 }: DisclosureRowProps) {
   const rowExpands = expandable && expandOnRowClick
+  // Scoped accessory content ends the title row at its content. The row's stylesheet extends its
+  // pointer target over the blank part of the header line, so the row toggles and shows its hover
+  // state from the same places with and without that content.
+  const blankExpands = useHasDisclosureAccessory() && rowExpands
   const toggleFromLeading = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
     onToggle()
@@ -95,7 +104,12 @@ export const DisclosureRow = memo(function DisclosureRow({
 
   return (
     <div className={clsx(css.root, className)} data-open={open || undefined}>
-      <div className={css.header} data-disclosure-header data-has-accessory={!!headerAccessory || undefined}>
+      <div
+        className={css.header}
+        data-disclosure-header
+        data-has-accessory={!!headerAccessory || undefined}
+        data-blank-expands={blankExpands || undefined}
+      >
         <div
           className={clsx(css.row, rowClassName)}
           data-disclosure-row
