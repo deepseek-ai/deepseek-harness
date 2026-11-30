@@ -13,6 +13,8 @@ const applications: CuaApplicationState = {
 type CuaRemote = Context['remote']['cuaAccess']
 function fixture() {
   const actions = {
+    systemInputConfiguration: vi.fn(async () => ({ ok: true as const, value: { blocked: false, writable: true } })),
+    setSystemInputBlocked: vi.fn(async () => ({ ok: true as const, value: undefined })),
     ptcConfiguration: vi.fn<CuaRemote['ptcConfiguration']>(async () => ({ ok: true, value: { persistent: false, writable: true } })),
     systemStatus: vi.fn<CuaRemote['systemStatus']>(async () => ({ ok: true, value })),
     applications: vi.fn<CuaRemote['applications']>(async () => ({ ok: true, value: applications })),

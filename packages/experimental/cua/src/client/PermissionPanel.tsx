@@ -1,6 +1,6 @@
 /** Native permission status and revocable application consent on the existing plugin page. */
-import { useEffect, type ReactNode } from 'react'
-import { Button, IconLayersOutlineRegular, IconSettingsOutlineRegular, IconWarningOutlineRegular, Modal, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Button, IconLayersOutlineRegular, IconSettingsOutlineRegular, IconWarningOutlineRegular, Modal, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -15,6 +15,39 @@ export type PermissionProps = InjectFace<PermissionFace> & PropsLocale<typeof NS
 /** Permission guidance only navigates to the existing bundle details. */
 export type PermissionSetupProps = PermissionProps
   & Pick<PropsRuntime<'plugins.bundle.activation'>, 'onDismiss' | 'onOpenDetails'>
+
+/** The permission page lets the user change the provider's input policy. */
+export type PermissionPanelProps = PermissionProps & { setSystemInputBlocked: (blocked: boolean) => Promise<void> }
+
+function SystemInputSetting({
+  t, useCuaPermissions, setSystemInputBlocked, refresh, className,
+}: PermissionPanelProps & { className?: string | undefined }) {
+  const { systemInput, changing } = useCuaPermissions(value => value)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  if (systemInput.value?.blocked === null) return null
+  const save = async (allowed: boolean) => {
+    setSaving(true)
+    setError(null)
+    try { await setSystemInputBlocked(!allowed) }
+    catch (error) { setError(error instanceof Error ? error.message : String(error)) }
+    finally { setSaving(false) }
+  }
+  const failure = systemInput.error ?? error
+  return <div className={className}>
+    <div className={css.permission}>
+      <div><strong>{t('allowInputTitle')}</strong><p>{t('allowInputBody')}</p></div>
+      <Switch checked={systemInput.value?.blocked === false} label={t('allowInputTitle')}
+        className={systemInput.value === null ? css.pendingHint : undefined}
+        disabled={!systemInput.value?.writable || changing || saving || systemInput.busy || systemInput.error !== null}
+        onChange={(allowed) => { void save(allowed) }} />
+    </div>
+    {failure !== null && <div className={css.notice} role="alert">
+      <span className={css.error}>{t('failed', { message: failure })}</span>
+      {systemInput.error !== null && <Button size="sm" variant="outline" onClick={refresh}>{t('retry')}</Button>}
+    </div>}
+  </div>
+}
 
 function ApplicationIcon({ app, icons, iconsBusy, iconsFailed }: {
   app: CuaApplicationGrant
@@ -154,7 +187,7 @@ function systemReady(system: CuaSystemPermissionState): boolean {
 }
 
 /** @param props Host observation and explicit user actions. @returns Permission controls without automatic system prompts. */
-export function PermissionPanel(props: PermissionProps) {
+export function PermissionPanel(props: PermissionPanelProps) {
   const { t, refresh } = props
   const state = props.useCuaPermissions(value => value)
   const observed = state.system.value
@@ -198,6 +231,7 @@ export function PermissionPanel(props: PermissionProps) {
           {t('permissionsIntro')}
         </p>}
         <div className={css.card}>
+          <SystemInputSetting {...props} />
           {mac === null ? <UnknownStatus loading={loading} t={t} />
             : (['accessibility', 'screenRecording'] as const).map(permission => <div className={css.permission} key={permission}
               role="group" aria-label={t(permission)}>
@@ -211,6 +245,7 @@ export function PermissionPanel(props: PermissionProps) {
             </div>)}
         </div>
       </section>}
+    {windows && <SystemInputSetting {...props} className={`${css.panel} ${css.card}`} />}
     <section className={css.panel} aria-label={t('applicationsTitle')}>
       <h3>{t('applicationsTitle')}</h3>
       <div className={css.card}>

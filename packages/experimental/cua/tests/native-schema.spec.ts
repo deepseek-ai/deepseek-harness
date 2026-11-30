@@ -51,7 +51,7 @@ it('admits arbitrary pressKey modifier names without a generated string enum', (
 
 it('admits key events with only an explicit direction enum', () => {
   const native = nativeProtocol()
-  expect(native.fields.get('sendKeyEvent')).toEqual(new Set(['appHandle', 'windowId', 'key', 'direction']))
+  expect(native.fields.get('sendKeyEvent')).toEqual(new Set(['appHandle', 'windowId', 'key', 'direction', 'useSystemInput']))
   expect(native.enums.get('sendKeyEvent')?.get('direction')).toEqual(new Set(['down', 'up']))
   expect(native.enums.get('sendKeyEvent')?.has('modifiers') ?? false).toBe(false)
   expect(native.enums.get('sendKeyEvent')?.has('key') ?? false).toBe(false)
@@ -59,9 +59,15 @@ it('admits key events with only an explicit direction enum', () => {
 
 it('admits mouse-button events with explicit button and direction enums and no coordinates', () => {
   const native = nativeProtocol()
-  expect(native.fields.get('toggleMouse')).toEqual(new Set(['appHandle', 'windowId', 'mouseButton', 'direction']))
+  expect(native.fields.get('toggleMouse')).toEqual(new Set(['appHandle', 'windowId', 'mouseButton', 'direction', 'useSystemInput']))
   expect(native.enums.get('toggleMouse')?.get('mouseButton')).toEqual(new Set(['left', 'right', 'middle']))
   expect(native.enums.get('toggleMouse')?.get('direction')).toEqual(new Set(['down', 'up']))
+})
+
+it('admits useSystemInput on exactly the six input methods', () => {
+  const native = nativeProtocol()
+  const methods = [...native.fields].filter(([, names]) => names.has('useSystemInput')).map(([method]) => method)
+  expect(methods.sort()).toEqual(['click', 'drag', 'mouseMove', 'pressKey', 'sendKeyEvent', 'toggleMouse'])
 })
 
 it('accepts a parameter-free object schema without a properties dictionary', () => {

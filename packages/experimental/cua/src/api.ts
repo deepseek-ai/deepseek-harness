@@ -43,13 +43,11 @@ function validatedCall(dispatch: CuaDispatch) {
  */
 export function createCuaApi(dispatch: CuaDispatch): CuaApi {
   const call = validatedCall(dispatch)
-  let capabilities: CuaCapabilities | undefined
   const objects = createCuaObjects(call)
 
   const api: CuaApi = {
     async getCapabilities() {
-      capabilities = CapabilitiesResult.parse(await call('getCapabilities', {}))
-      return capabilities
+      return CapabilitiesResult.parse(await call('getCapabilities', {}))
     },
     async listApps() {
       return NativeAppsResult.parse(await call('listApps', {})).map(({ id, name, bundleId, ...state }) => {
@@ -66,7 +64,7 @@ export function createCuaApi(dispatch: CuaDispatch): CuaApi {
     async getApp(selector) {
       const request = Request.safeParse({ method: 'getApp', params: { selector } })
       if (!request.success) throw new Error(`getApp ${requestIssueMessage(request.error.issues)}`)
-      const current = capabilities ?? await api.getCapabilities()
+      const current = await api.getCapabilities()
       const { appHandle } = AppResult.parse(await call('getApp', { selector }))
       return objects.createCuaApp(appHandle, current)
     },

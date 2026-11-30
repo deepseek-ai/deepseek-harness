@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /** Permission UI distinguishes missing privileges, uncertainty, and application consent. */
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { CuaApplicationId, CuaApplicationState, CuaSystemPermissionState } from '../src/access-types.ts'
 import { afterEach, expect, it, vi } from 'vitest'
-import { PermissionPanel, PermissionSetup, PermissionToast, type PermissionProps } from '../src/client/PermissionPanel.tsx'
+import { PermissionPanel, PermissionSetup, PermissionToast, type PermissionPanelProps } from '../src/client/PermissionPanel.tsx'
 import type { PermissionView } from '../src/client/controller.ts'
 import { en, zh } from '../src/client/locales.ts'
 
@@ -22,19 +22,60 @@ function observe(value: CuaApplicationState & { system: CuaSystemPermissionState
 
 function fixture() {
   const state = createSnapshotStore<PermissionView>({
+    systemInput: { value: { blocked: true, writable: true }, busy: false, error: null },
     windowsProvider: { value: null, busy: false, error: null },
     system: { value: null, busy: true, error: null }, applications: { value: null, busy: true, error: null },
     icons: { value: null, busy: true, error: null }, busy: true, changing: false, toast: null,
   })
   const refresh = vi.fn()
   const props = { useCuaPermissions: bindSnapshotSelector(state), t: makeTranslate(en),
+    setSystemInputBlocked: vi.fn(async (_blocked: boolean) => {}),
     refresh, request: vi.fn(), openSettings: vi.fn(), revoke: vi.fn(),
     retryApproval: vi.fn(), dismissToast: vi.fn(),
-  } satisfies PermissionProps
+  } satisfies PermissionPanelProps
   return { state, props,
     publish(patch: Partial<PermissionView>) { act(() => { state.set({ ...state.getSnapshot(), ...patch }) }) },
   }
 }
+
+it('shows whether requests are allowed and saves the inverse block policy when toggled', async () => {
+  const f = fixture()
+  render(<PermissionPanel {...f.props} />)
+  const control = screen.getByRole('switch', { name: en.allowInputTitle })
+  expect(control.getAttribute('aria-checked')).toBe('false')
+  expect(screen.getByText(en.allowInputBody)).toBeTruthy()
+  const write = Promise.withResolvers<undefined>()
+  f.props.setSystemInputBlocked.mockReturnValueOnce(write.promise)
+  fireEvent.click(control)
+  expect(control.hasAttribute('disabled')).toBe(true)
+  await act(async () => { write.reject(new Error('read-only profile')); await Promise.allSettled([write.promise]) })
+  expect(screen.getByRole('alert').textContent).toContain('read-only profile')
+  expect(control.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(control)
+  await waitFor(() => { expect(control.hasAttribute('disabled')).toBe(false) })
+  f.publish({ systemInput: { value: { blocked: false, writable: true }, busy: false, error: null } })
+  expect(control.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(control)
+  await waitFor(() => { expect(f.props.setSystemInputBlocked.mock.calls).toEqual([[false], [false], [true]]) })
+  f.publish({ systemInput: { value: { blocked: null, writable: false }, busy: false, error: null } })
+  expect(screen.queryByRole('switch')).toBeNull()
+})
+
+it('offers retry when the input setting cannot be read and keeps a failed write visible', async () => {
+  const f = fixture()
+  f.publish({ systemInput: { value: null, busy: true, error: null } })
+  render(<PermissionPanel {...f.props} />)
+  expect(screen.getByRole('switch', { hidden: true }).hasAttribute('disabled')).toBe(true)
+  f.publish({ systemInput: { value: null, busy: false, error: 'offline' } })
+  fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: en.retry }))
+  expect(f.props.refresh).toHaveBeenCalledTimes(2)
+  f.publish({ systemInput: { value: { blocked: true, writable: false }, busy: false, error: null } })
+  expect(screen.getByRole('switch').hasAttribute('disabled')).toBe(true)
+  f.publish({ systemInput: { value: { blocked: true, writable: true }, busy: false, error: null } })
+  f.props.setSystemInputBlocked.mockRejectedValueOnce('write refused')
+  fireEvent.click(screen.getByRole('switch'))
+  await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain('write refused') })
+})
 
 it('requests only a missing privilege and leaves OS attribution to the system prompt', () => {
   const f = fixture()
@@ -435,6 +476,22 @@ it.each([en, zh])('highlights the experimental notice and keeps the PTC recommen
   const heading = screen.getByRole('heading', { name: dictionary.title })
   expect(note.compareDocumentPosition(ptc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(ptc.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+})
+
+it('lets a Windows user allow system input requests without macOS permission controls', async () => {
+  const f = fixture()
+  f.publish({ system: { value: { platform: 'windows', sessionLocked: false, captureAvailable: true,
+    elevated: false, helper: {} }, error: null, busy: false } })
+  render(<PermissionPanel {...f.props} />)
+  const toggle = screen.getByRole('switch', { name: en.allowInputTitle })
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(toggle)
+  await waitFor(() => { expect(f.props.setSystemInputBlocked).toHaveBeenCalledExactlyOnceWith(false) })
+  f.publish({ systemInput: { value: { blocked: false, writable: true }, error: null, busy: false } })
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(toggle)
+  await waitFor(() => { expect(f.props.setSystemInputBlocked).toHaveBeenLastCalledWith(true) })
+  expect(screen.queryByRole('group', { name: en.accessibility })).toBeNull()
 })
 
 it.each([true, false, null] as const)('omits system permissions on Windows and places warnings above the experimental notice for lock=%s', (sessionLocked) => {

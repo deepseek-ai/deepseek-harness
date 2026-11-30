@@ -102,7 +102,7 @@ class OverflowRecoveryAdapter extends LlmAdapter {
     const trailing = options.messages.at(-1)?.content
       .map(block => (block.type === 'text' ? block.text : ''))
       .join('') ?? ''
-    if (trailing.includes('acting as a compaction engine')) {
+    if (trailing.includes('CONTEXT CHECKPOINT COMPACTION')) {
       this.summaryRequests.push(options)
       yield { type: 'block-start', index: 0, blockType: 'text' }
       yield { type: 'block-end', index: 0, block: { type: 'text', text: 'RECOVERY CHECKPOINT' } }
@@ -420,8 +420,8 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
         const instruction = adapter.summaryRequests[0]!.messages.at(-1)?.content
           .map(block => (block.type === 'text' ? block.text : ''))
           .join('') ?? ''
-        expect(instruction).toContain('Write concise English engineering prose.')
-        expect(instruction).toContain('numeric values, function signatures, and syntax fragments.')
+        expect(instruction).toContain('CONTEXT CHECKPOINT COMPACTION')
+        expect(instruction).toContain('What remains to be done (clear next steps)')
         expect(JSON.stringify(adapter.conversationRequests[0]!.messages)).toContain('OLD HISTORY SENTINEL')
         const retry = JSON.stringify(adapter.conversationRequests[1]!.messages)
         expect(retry).toContain('RECOVERY CHECKPOINT')

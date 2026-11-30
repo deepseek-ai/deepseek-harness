@@ -201,7 +201,10 @@ export const ActionResult = z.object({
   foregroundChanged: z.boolean().nullable().optional(),
 })
 /** Hover reports whether the selected route moved the user's system pointer. */
-export const HoverResult = ActionResult.extend({ hoverRoute: z.enum(['accessibility', 'system-pointer']), systemPointerMoved: z.boolean() })
+export const HoverResult = ActionResult.extend({
+  hoverRoute: z.enum(['accessibility', 'system-pointer', 'window-message']),
+  systemPointerMoved: z.boolean(),
+})
 /** Background restoration dispatch and sampled foreground changes; null means the observation was unavailable. */
 export const ShowResult = ActionResult.extend({ windowId: windowId.nullable(), foregroundChanged: z.boolean().nullable() })
 

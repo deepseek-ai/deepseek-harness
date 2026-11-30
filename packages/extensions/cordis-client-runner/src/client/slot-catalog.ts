@@ -2999,6 +2999,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-session-panel EnvironmentSection',
       'client-ui-subagent SubagentsSection id \'subagents\'',
       'experimental-client-ui-forge ChangeRequestsSection id \'change-requests\'',
+      'client-ui-sidechat SidechatSection id \'sidechat\'',
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.session.panel.section\', () => ctx.slots.register(\n      { name: \'conversation.session.panel.section\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',

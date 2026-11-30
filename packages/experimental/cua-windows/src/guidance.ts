@@ -1,8 +1,8 @@
 /** Platform setup guidance prefixed to the shared application and window instructions. */
-import { COMMON_GUIDANCE } from '@deepseek-ai/dsh-cua/guidance'
+import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
 
 /** Windows operation levels, application selectors, and input availability. */
-export const PLATFORM_GUIDANCE = 'Windows: accessibility tree operations are available only at window level. Simulated mouse and keyboard input are available at window level. Supported modifiers: ctrl, alt, shift, win. control is an alias for ctrl. Key and mouse holds use desktop input. Keep the target in front while holding inputs. Release through the same window. After focus changes, an up releases desktop input without restoring focus; the original window may not receive that event.'
+export const PLATFORM_GUIDANCE = 'Windows: accessibility tree operations are available only at window level. Simulated mouse and keyboard input are available at window level. Supported modifiers: ctrl, alt, shift, win. control is an alias for ctrl.'
 
 const methodDetails = new Map<string, string>([
   ['cua.listApps', 'Windows aggregates applications from eligible visible top-level windows in the current Windows session.'],
@@ -16,8 +16,15 @@ const methodDetails = new Map<string, string>([
   ['performAction', 'Use the exact Pattern.Action name. Omit argument or pass null for a parameter-free operation. Pass a single parameter as its direct JSON value; pass multiple parameters as an object using their native names. Enum values use their exact names as strings. Examples: await win.performAction(id, "Value.SetValue", "hello"); await win.performAction(id, "Window.SetWindowVisualState", "Normal"); await win.performAction(id, "Transform.Resize", { width: 800, height: 600 }).'],
 ])
 
-/** Native operation instructions; the shared Host adds guidance for declared capabilities. */
-export const GUIDANCE = `${PLATFORM_GUIDANCE}
+const backgroundInputNotes = `Windows posts background keyboard and mouse input via PostMessage. Known limits:
+- Simulated keyboard does not support UWP applications because AttachThreadInput is unavailable.
+- Modifier and multi-key combinations can be unreliable because of PostMessage limits.
+- Simulated mouse does not support UI frameworks with EnableMouseInPointer enabled, including UWP, WPF, and WinUI; Chromium-based applications are known to work.`
+const systemInputNotes = `With useSystemInput: true, Windows posts system input via SendInput. Known limits:
+- Input may not be received when the user changes focus mid-operation.
+- Raw-input enabled games do not process SendInput.`
+
+const catalog = `${PLATFORM_GUIDANCE}
 
 ${COMMON_GUIDANCE.replace(/^CuaAppInfo = .*$/m,
   '$& Windows application IDs are opaque selectors. Copy the returned id unchanged; do not construct an ID from an application name or executable. An executable hosting multiple applications requires a specific returned id. Windows records have identity: null.')
@@ -27,3 +34,16 @@ ${COMMON_GUIDANCE.replace(/^CuaAppInfo = .*$/m,
     if (method === 'getAccessibilityTree' || method === 'paste') return `${entry.replace(/ — .*$/, '')} — ${detail}`
     return `${entry} ${detail}`
   })}`
+
+/**
+ * Describes the Windows input routes available to the model.
+ * @param systemInput Whether the profile allows explicit system input.
+ * @returns Windows operation instructions for the available input routes.
+ */
+export function windowsGuidance(systemInput: boolean): string {
+  const notes = systemInput ? `${backgroundInputNotes}\n${systemInputNotes}` : backgroundInputNotes
+  return catalog.replace(PLATFORM_INPUT_NOTES, `${notes}\n\n`)
+}
+
+/** Windows instructions for the default profile. */
+export const GUIDANCE = windowsGuidance(false)

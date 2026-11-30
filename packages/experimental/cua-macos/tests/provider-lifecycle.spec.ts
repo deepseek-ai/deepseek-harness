@@ -19,7 +19,7 @@ import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import Hmr from '@deepseek-ai/dsh-hmr'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
-import { COMMON_GUIDANCE } from '@deepseek-ai/dsh-cua/guidance'
+import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
 import { CuaConfig, installCua } from '@deepseek-ai/dsh-cua'
 import { createConfigProjector } from '@deepseek-ai/dsh-app-boot/src/config-schema/projector.ts'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
@@ -89,7 +89,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 }))
 
 const config = {
-  permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000, requireSystemInputApproval: true,
+  permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000, blockSystemInput: false, requireSystemInputApproval: true,
   agentPreset: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
@@ -1050,7 +1050,8 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
   await writeFile(join(home, 'package.json'), '{"name":"test-installation"}\n')
   await writeFile(join(bundle, 'package.json'), JSON.stringify({ name: 'permission-fixture-bundle', version: '1.0.0',
     dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
-  await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'cua', name: 'cordis:cua', config: { ...config, allowedApps } }] }]))
+  const { blockSystemInput: _optIn, ...profileConfig } = config
+  await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'cua', name: 'cordis:cua', config: { ...profileConfig, allowedApps } }] }]))
   await writeFile(join(dir, 'cordis.yml'), '[]\n')
   const profile: ProfileContext = { name: 'test', startedBundles: ['permission-fixture-bundle'], dir,
     patchPath: join(dir, 'cordis.patch.yml'), installAnchor: join(home, 'package.json'), cwd: home, home,
@@ -1075,6 +1076,34 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
   await f.ctx.hmr.runExclusive(async () => {})
   return { ...f, profile }
 }
+
+it('changes the active profile input policy for an existing agent before any approval or native input', async () => {
+  const f = await permissionProfile()
+  expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: true, writable: true })
+  const interfaceText = async () => {
+    const view = await f.ctx.systemPrompt.assemble({ scope: f.handle.agent })
+    return JSON.stringify([view.sections, f.ctx.tools.get('cua', f.handle.agent)!.parameters])
+  }
+  expect(await interfaceText()).not.toContain('useSystemInput')
+  expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: false })
+  await selectApplication(f)
+  const ask = vi.spyOn(f.ctx.userQuestions, 'ask')
+  native.request.mockClear()
+  for (const useSystemInput of [true, false]) {
+    const result = await f.execute('pressKey', { appHandle: 'app-one', key: 'Tab', modifiers: [], useSystemInput })
+    expect(result.isError).toBe(true)
+    expect(JSON.stringify(result.content)).toContain('useSystemInput')
+  }
+  expect(ask).not.toHaveBeenCalled()
+  expect(native.request).not.toHaveBeenCalled()
+  expect((await f.execute('pressKey', { appHandle: 'app-one', key: 'Tab', modifiers: [] })).isError).toBe(false)
+  await f.ctx.cuaAccess.setSystemInputBlocked(false)
+  expect(await interfaceText()).toContain('useSystemInput')
+  expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: true })
+  expect(await readFile(f.profile.patchPath, 'utf8')).toContain('blockSystemInput: false')
+  await f.ctx.cuaAccess.setSystemInputBlocked(true)
+  expect(await interfaceText()).not.toContain('useSystemInput')
+})
 
 it('stores revocation without entering the HMR configuration queue', async () => {
   const grant = { id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' }
@@ -1421,7 +1450,7 @@ it.each([true, false])('uses the declared systemInput capability for a non-macOS
     installCua(ctx, CuaConfig(config), {
       helperPath: config.helperPath,
       createChannel: (owner, nativeConfig) => native.connect(owner, nativeConfig, config.recentActivityWindowMs),
-      getGuidance: () => COMMON_GUIDANCE,
+      getGuidance: () => COMMON_GUIDANCE.replace(PLATFORM_INPUT_NOTES, ''),
       permissionParameters: () => ({}),
       capabilities: { platform: 'fixture', methods: ['getApp', 'getCapabilities', 'mouseMove'], systemInput,
         appLevelAccessibility: true, keyboard: ['app'], coordinateSpace: 'screenshot-pixels', browser: false },
