@@ -43,6 +43,9 @@ const COMPACTION_INSTRUCTION = [
   '',
   'Be concise, structured, and focused on helping the next LLM seamlessly continue the work.',
   '',
+  '- Output only the checkpoint text: do not call any tool.',
+  `- If the conversation contains an earlier ${SUMMARY_OPEN_TAG} block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.`,
+  '',
 ].join('\n')
 
 /** Framing that makes the replacement user message established context. */

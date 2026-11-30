@@ -1534,6 +1534,9 @@ describe('default one-shot summarizer', () => {
       - Any critical data, examples, or references needed to continue
 
       Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
+
+      - Output only the checkpoint text: do not call any tool.
+      - If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
       "
     `)
   })
