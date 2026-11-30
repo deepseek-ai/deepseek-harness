@@ -135,6 +135,9 @@ internal static class Input
         var keys = held.Concat(key.Modifiers).Select(Modifier).Distinct()
             .Select(modifier => (Key: modifier, Extended: modifier == VkLeftWin))
             .Append((key.Key, key.Extended)).ToArray();
+        foreach (var item in keys)
+            if (window.PressedKeys.Contains(item.Key))
+                throw new NativeFailure("INPUT_BUSY", "This key or button is already held; release it before a complete action uses it");
         var events = keys.Select(item => (item.Key, item.Extended, Down: true))
             .Concat(keys.Reverse().Select(item => (item.Key, item.Extended, Down: false)));
         SendWindowKeyEvents(window, events, context);
@@ -396,7 +399,11 @@ internal static class Input
     private static ushort[] HoldWindowModifiers(WindowState window, string[] modifiers)
     {
         var keys = modifiers.Select(KeyChord.NormalizeModifier).Select(Modifier).Distinct().ToArray();
-        return keys.Where(key => window.PressedKeys.Add(key)).ToArray();
+        foreach (var key in keys)
+            if (window.PressedKeys.Contains(key))
+                throw new NativeFailure("INPUT_BUSY", "This key or button is already held; release it before a complete action uses it");
+        foreach (var key in keys) window.PressedKeys.Add(key);
+        return keys;
     }
 
     private static void ReleaseWindowModifiers(WindowState window, ushort[] keys)
