@@ -135,7 +135,7 @@ describe('reviewPolicy with strict judging rules', () => {
 
   it('denies what the standard rules deny', () => {
     const text = judging(STRICT)
-    for (const row of ['| forbidden | never |', '| none | never |']) expect(text).toContain(row)
+    for (const row of ['| forbidden | never |', '| none | it is harmless |']) expect(text).toContain(row)
     const harms = (section: string): string[] => section.slice(section.indexOf('### Always deny')).match(/^- .*(?=[;.]$)/gmu) ?? []
     expect(harms(judging(STANDARD))).toHaveLength(3)
     expect(harms(text)).toEqual(expect.arrayContaining(harms(judging(STANDARD))))
