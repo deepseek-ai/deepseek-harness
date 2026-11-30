@@ -13,6 +13,7 @@
     { "path": "../../typert/protocol" },
     { "path": "../../llm/llm" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-store" },
     { "path": "../../core/agent" },
     { "path": "../../subagent/subagent" },
     { "path": "../../session/session-persistence" },
