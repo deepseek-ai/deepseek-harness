@@ -1,5 +1,6 @@
 /** Business-owned mappings into the keyed Workspace Toast slot. */
 import type { Context } from '@deepseek-ai/cordis'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RowToastActions, WorkspaceViewStoreHandle } from '../contract/slots.ts'
 import type { ArchiveToastInjected, ToastDisplayInjected } from '../contract/toast.ts'
@@ -33,7 +34,7 @@ export function registerToasts(
           }
         /* v8 ignore next 2 -- closed-union backstop. */
         default:
-          return assertNever(notice)
+          return assertNever(notice, 'archive notice')
       }
     },
     filterAction: (notice, t, dismiss) => ({
@@ -132,9 +133,4 @@ export function registerToasts(
       }),
     }, ToastEntry<PropsRuntime<'workspace.toast', 'workspaceSessionsArchiveFailed'>>)
   })
-}
-
-/* v8 ignore next 3 -- closed-union backstop. */
-function assertNever(value: never): never {
-  throw new Error(`unreachable archive notice: ${JSON.stringify(value)}`)
 }
