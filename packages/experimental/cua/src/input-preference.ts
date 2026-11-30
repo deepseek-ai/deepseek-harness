@@ -2,7 +2,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import Schema from '@deepseek-ai/schemastery'
-import { CuaConfigFields } from './config.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -20,7 +19,7 @@ export const inject = []
 /** System input requests are off until the user enables them. */
 export interface Config { blockSystemInput: boolean }
 /** Validate the profile's explicit system input policy. */
-export const Config = Schema.object({ blockSystemInput: CuaConfigFields.blockSystemInput })
+export const Config = Schema.object({ blockSystemInput: Schema.boolean().default(true) })
 
 /**
  * Provide the preference independently of the platform helper configuration.

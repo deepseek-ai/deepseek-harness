@@ -39,8 +39,8 @@ export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */
 export interface CuaConfig {
-  /** Hide explicit system input from model instructions and reject it before approval or dispatch. */
-  blockSystemInput: boolean
+  /** Override the profile preference. Without either setting, explicit system input is blocked. */
+  blockSystemInput?: boolean | undefined
   /** Ask once per live Session before explicitly requested system keyboard or mouse input. */
   requireSystemInputApproval: boolean
   /**
@@ -228,9 +228,8 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   const { helperPath } = backend
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
   const providerEntry = ctx.fiber.entry
-  const preference = providerEntry && !Object.hasOwn(providerEntry.options.config ?? {}, 'blockSystemInput')
-    ? ctx.get('cuaInputPreference') : undefined
-  const blocked = preference?.blocked ?? config.blockSystemInput
+  const preference = config.blockSystemInput === undefined ? ctx.get('cuaInputPreference') : undefined
+  const blocked = config.blockSystemInput ?? preference?.blocked ?? true
   const systemInput = backend.capabilities.systemInput === true && !blocked
   const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
   const requestSchema = systemInput ? SystemInputRequest : Request

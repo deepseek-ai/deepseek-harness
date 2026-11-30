@@ -52,7 +52,7 @@ export class CuaAccess extends TypertRemoteService {
   constructor(ctx: Context, private readonly policy: ApplicationAccess,
     private readonly control: Control, private readonly permissionParameters: ControlOptions['permissionParameters'],
     private readonly systemInputBlocked: boolean | null = null,
-    private readonly systemInputEntry: Context['fiber']['entry'] = undefined) {
+    private readonly systemInputEntry?: Context['fiber']['entry']) {
     super(ctx, 'cuaAccess')
   }
 
