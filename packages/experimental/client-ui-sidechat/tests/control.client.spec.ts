@@ -68,22 +68,15 @@ describe('SidechatControl.fork', () => {
     expect(h.rename).toHaveBeenCalledExactlyOnceWith({ sessionId: CHILD, title: expected })
   })
 
-  it('opens the child once the Host announces it, and the next side conversation skips the number this control assigned', async () => {
+  it('opens the child once the Host announces it', async () => {
     const h = harness(MAIN, undefined, 'Release checklist', false)
     h.control.fork(SOURCE)
     await vi.waitFor(() => { expect(h.rename).toHaveBeenCalledOnce() })
     await Promise.resolve()
     expect(h.opened).toEqual([])
-    // The announcement lands after the fork response; the title frame has not.
+    // The announcement lands after the fork response.
     h.announce()
     await vi.waitFor(() => { expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }]) })
-    h.fork.mockResolvedValueOnce(ok({ sessionId: SECOND }))
-    h.control.fork(SOURCE)
-    await vi.waitFor(() => { expect(h.rename).toHaveBeenCalledTimes(2) })
-    h.announce(SECOND)
-    await vi.waitFor(() => { expect(h.opened).toHaveLength(2) })
-    expect(h.rename.mock.calls.map(([request]) => request.title)).toEqual(['Release checklist (2)', 'Release checklist (3)'])
-    expect(h.opened[1]).toEqual({ main: MAIN, address: sidechatAddress(SECOND) })
   })
 
   it('releases a wait for an announcement at disposal without opening', async () => {

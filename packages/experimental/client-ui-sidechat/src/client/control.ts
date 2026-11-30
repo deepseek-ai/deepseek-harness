@@ -43,8 +43,6 @@ export class SidechatControl {
   readonly notice = createSnapshotStore<SidechatNotice | null>(null)
   private serial = 0
   private closed = false
-  /** Titles this control assigned, counted as taken before the Host's title frames reach the list. */
-  private readonly assigned = new Set<string>()
   /** Waits for the Host's announcement of a created child, released at disposal. */
   private readonly waiting = new Set<() => void>()
 
@@ -107,17 +105,14 @@ export class SidechatControl {
   }
 
   /**
-   * Number the child's title after the source's, skipping numbers that Host-listed titles or this control's
-   * earlier assignments already use, then open it once the Client lists it. A refused rename is logged and the
-   * child still opens.
+   * Number the child's title after the source's, skipping numbers Host-listed titles already use, then open
+   * it once the Client lists it. A refused rename is logged and the child still opens.
    */
   private async open(childId: SessionId, main: SessionId, sourceTitle: string | undefined): Promise<void> {
     if (sourceTitle !== undefined) {
       const list = this.ctx.sessions.list.getSnapshot()
-      const taken = new Set([...this.assigned, ...list.ids.flatMap(id => list.byId[id]?.title ?? [])])
-      const title = increasedForkTitle(sourceTitle, taken)
-      this.assigned.add(title)
-      const renamed = await this.ctx.remote.session.rename({ sessionId: childId, title })
+      const taken = new Set(list.ids.flatMap(id => list.byId[id]?.title ?? []))
+      const renamed = await this.ctx.remote.session.rename({ sessionId: childId, title: increasedForkTitle(sourceTitle, taken) })
       if (!renamed.ok) this.ctx.logger.error('Side conversation setup failed after creation', renamed.error)
     }
     await this.listed(childId)
