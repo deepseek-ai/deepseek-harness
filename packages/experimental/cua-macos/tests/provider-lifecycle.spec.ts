@@ -20,7 +20,7 @@ import Hmr from '@deepseek-ai/dsh-hmr'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
-import * as InputPreference from '@deepseek-ai/dsh-cua/input-preference'
+import * as Cua from '@deepseek-ai/dsh-cua'
 import { CuaConfig, installCua } from '@deepseek-ai/dsh-cua'
 import { createConfigProjector } from '@deepseek-ai/dsh-app-boot/src/config-schema/projector.ts'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
@@ -1054,14 +1054,14 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
     dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
   const { blockSystemInput: _optIn, ...profileConfig } = config
   await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [
-    { id: 'cua-macos-input-preference', name: 'cordis:input-preference' },
+    { id: 'ui-cua', name: 'cordis:ui-cua' },
     { id: 'cua', name: 'cordis:cua', inject: ['cuaInputPreference'], config: { ...profileConfig, allowedApps } },
   ] }]))
   if (homeProviderConfig) await writeFile(join(home, 'cordis.patch.yml'), typeof homeProviderConfig === 'string'
     ? `- id: cua\n  config: !!js ${JSON.stringify(homeProviderConfig)}\n`
     : JSON.stringify([{ id: 'cua', config: homeProviderConfig }]))
   if (profileBlocked !== undefined) await writeFile(join(dir, 'cordis.patch.yml'), JSON.stringify([
-    { id: 'cua-macos-input-preference', config: { blockSystemInput: profileBlocked } },
+    { id: 'ui-cua', config: { blockSystemInput: profileBlocked } },
   ]))
   await writeFile(join(dir, 'cordis.yml'), '[]\n')
   const profile: ProfileContext = { name: 'test', startedBundles: ['permission-fixture-bundle'], dir,
@@ -1072,7 +1072,7 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
   f.ctx.provide('appReady', { onReady: (listener: () => void) => { listener(); return () => {} } })
   await f.ctx.plugin(Loader)
   f.ctx.loader.builtins.cua = NativeProvider
-  f.ctx.loader.builtins['input-preference'] = InputPreference
+  f.ctx.loader.builtins['ui-cua'] = Cua
   await f.ctx.plugin(ConfigEditor)
   await f.ctx.plugin(Storage)
   await f.ctx.plugin(StorageJson, { root: join(home, 'storages') })
@@ -1123,10 +1123,10 @@ it('saves the switch in the profile while a home patch configures native signing
   const initialHome = await readFile(homePatch, 'utf8')
   for (const blocked of [false, true]) {
     expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: !blocked, writable: true })
-    await f.ctx.cuaAccess.setSystemInputBlocked(blocked)
+    await f.ctx.settings.update('ui-cua', { blockSystemInput: blocked })
     expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: !blocked })
     const saved = await readFile(f.profile.patchPath, 'utf8')
-    expect(saved).toContain('id: cua-macos-input-preference')
+    expect(saved).toContain('id: ui-cua')
     expect(saved).not.toContain('sourceSigning')
     expect(await readFile(homePatch, 'utf8')).toBe(initialHome)
   }
@@ -1139,7 +1139,7 @@ it.each([
   const f = await permissionProfile([], expression ? `(${JSON.stringify(provider)})` : provider, !blocked)
   expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked, writable: false })
   const before = await readFile(f.profile.patchPath, 'utf8')
-  await expect(f.ctx.cuaAccess.setSystemInputBlocked(!blocked)).rejects.toThrow('read-only')
+  await expect(f.ctx.cuaAccess.setSystemInputBlocked(!blocked)).rejects.toThrow('no editable provider entry')
   expect(await readFile(f.profile.patchPath, 'utf8')).toBe(before)
   expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: !blocked })
 })

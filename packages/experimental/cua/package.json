@@ -65,10 +65,6 @@
       "types": "./lib/types/native-build.d.ts",
       "default": "./lib/native-build.js"
     },
-    "./input-preference": {
-      "types": "./lib/types/input-preference.d.ts",
-      "default": "./lib/input-preference.js"
-    },
     "./guidance": {
       "types": "./lib/types/guidance.d.ts",
       "default": "./lib/guidance.js"
@@ -87,7 +83,6 @@
     "lib/native-schema.js",
     "lib/native-build.js",
     "lib/guidance.js",
-    "lib/input-preference.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -162,6 +157,7 @@
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-client-ui-plugin-manager": "workspace:*",
     "@deepseek-ai/dsh-client-ui-layout": "workspace:*",
+    "@deepseek-ai/dsh-client-ui-settings": "workspace:*",
     "@deepseek-ai/dsh-client-test-runtime": "workspace:*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -181,6 +177,7 @@
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-user-questions",
         "@deepseek-ai/dsh-client-ui-approval",
         "@deepseek-ai/dsh-client-ui-conversation"

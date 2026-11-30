@@ -7,6 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { ApplicationApproval, selectApplicationApproval } from './ApplicationApproval.tsx'
 import { PermissionController } from './controller.ts'
@@ -21,7 +22,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /** Existing browser registries needed by the optional permission UI. */
-export const inject = ['remote', 'slots', 'locale']
+export const inject = ['remote', 'slots', 'locale', 'configForms']
 
 /**
  * Mount the optional permission Remote and its browser controls.
@@ -53,12 +54,14 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
         return () => { unsubscribe(); controller.setChanging(false) }
       })
     })
+    const inputForm = ctx.configForms.get<{ blockSystemInput: boolean }>('ui-cua')
     const settings = {
       ...face,
+      hooks: { ...face.hooks, cuaInputPreference: inputForm },
       setSystemInputBlocked: async (blocked: boolean) => {
-        const result = await ctx.remote.cuaAccess.setSystemInputBlocked(blocked)
+        const saved = await inputForm.set('blockSystemInput', blocked)
         face.refresh()
-        if (!result.ok) throw result.error
+        return saved
       },
     }
     ctx.effect(() => () => controller.dispose())

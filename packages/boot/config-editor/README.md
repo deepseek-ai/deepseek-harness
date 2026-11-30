@@ -30,7 +30,7 @@ Mount this service in a profile application with Loader and `profileContext`. It
   name: '@deepseek-ai/dsh-config-editor'
 ```
 
-Use [settings](../../settings/settings/README.md) for forms restricted to live fields. Use `ctx.configEditor.canEditConfig(entry)` to check whether a home or command-line layer controls a row before offering a profile edit. Callers that edit complete configuration can use `ctx.configEditor.edit()`; ordinary fields retain Loader’s normal lifecycle.
+Use [settings](../../settings/settings/README.md) for forms restricted to live fields. Callers that edit complete configuration can use `ctx.configEditor.edit()`; ordinary fields retain Loader’s normal lifecycle.
 
 Callers that manage rows have three more operations. `insert()` appends a row to the profile patch and starts it. `remove()` deletes a row that the profile patch inserted, together with the patch’s overrides of that row; `configuration()` marks such a row as `inserted`, and `remove()` refuses every other row. `editRow()` replaces a row’s config as `edit()` does and also accepts a row that is switched off or failed: that row stores the config as given, and its plugin validates it at the next start.
 

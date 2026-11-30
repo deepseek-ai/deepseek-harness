@@ -63,7 +63,7 @@ export class CuaAccess extends TypertRemoteService {
   systemInputConfiguration(): { blocked: boolean | null; writable: boolean } {
     const entry = this.systemInputEntry
     return { blocked: this.systemInputBlocked,
-      writable: this.systemInputBlocked !== null && entry !== undefined && this.ctx.get('configEditor')?.canEditConfig(entry) === true }
+      writable: this.systemInputBlocked !== null && entry !== undefined && this.ctx.get('configEditor')?.entries().includes(entry) === true }
   }
 
   /** Save the input policy and reload the provider with its corresponding tool schema.
@@ -75,10 +75,7 @@ export class CuaAccess extends TypertRemoteService {
     const editor = this.ctx.get('configEditor')
     const entry = this.systemInputEntry
     if (this.systemInputBlocked === null || !editor || !entry) throw new Error('System input has no editable provider entry')
-    await editor.edit(entry, (current) => {
-      if (!editor.canEditConfig(entry)) throw new Error('System input policy is read-only in this profile')
-      return { ...current, blockSystemInput: blocked }
-    })
+    await editor.edit(entry, current => ({ ...current, blockSystemInput: blocked }))
   }
 
   /** Read PTC execution state separately from native permission checks.

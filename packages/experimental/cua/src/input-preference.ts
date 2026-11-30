@@ -1,31 +1,28 @@
-/** Profile-owned system input preference shared by the bundled native providers. */
-import type { Context } from '@deepseek-ai/cordis'
+/** Profile preference for the native system-input option on the Computer Use detail page. */
+import type { Context, Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import Schema from '@deepseek-ai/schemastery'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** Effective profile preference and the Loader entry that persists it. */
+    /** Applied ui-cua preference for the active native provider. */
     cuaInputPreference: { blocked: boolean; entry: Context['fiber']['entry'] }
   }
 }
 
-/** Plugin name shared by the platform-specific preference entries. */
-export const name = 'cua-input-preference'
-
-/** The preference has no service dependencies. */
-export const inject = []
-
-/** System input requests are off until the user enables them. */
-export interface Config { blockSystemInput: boolean }
-/** Validate the profile's explicit system input policy. */
-export const Config = Schema.object({ blockSystemInput: Schema.boolean().default(true) })
+/** Settings owned by the ui-cua profile entry. */
+export interface Config { blockSystemInput: Volatile<boolean> }
+/** Expose the switch through the standard profile configuration form. */
+export const Config = Schema.object({ blockSystemInput: Schema.boolean().default(true).volatile() })
 
 /**
- * Provide the preference independently of the platform helper configuration.
- * @param ctx Preference plugin context.
- * @param config Applied profile preference.
+ * Reload dependent native tool registrations when the form changes the input policy.
+ * @param ctx The ui-cua entry context.
+ * @param config Validated profile settings.
  */
 export function apply(ctx: Context, config: Config): void {
-  ctx.provide('cuaInputPreference', { blocked: config.blockSystemInput, entry: ctx.fiber.entry })
+  const policy = ctx.plugin((scope: Context, blocked: boolean) => {
+    scope.provide('cuaInputPreference', { blocked, entry: ctx.fiber.entry })
+  }, config.blockSystemInput.get())
+  ctx.on('loader/volatile-update', () => policy.update(config.blockSystemInput.get(), true))
 }

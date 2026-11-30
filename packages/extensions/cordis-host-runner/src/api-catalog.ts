@@ -770,12 +770,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Active entries with unique profile patch ids.',
       },
       {
-        signature: 'canEditConfig(entry: Entry): boolean',
-        description: 'Whether a profile edit can change fields in this entry\'s config.',
-        parameters: [{ name: 'entry', description: 'Current Loader entry.' }],
-        returns: 'False for unaddressable entries, whole-config expressions, and configs owned by home or command-line patches.',
-      },
-      {
         signature: 'configuration(): Array<{ entry: Entry; inherited: Record<string, unknown>; override: Record<string, unknown>; inserted: boolean }>',
         description: 'Read inherited and explicit profile values for the active entries.',
         parameters: [],

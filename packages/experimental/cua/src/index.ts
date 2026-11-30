@@ -13,7 +13,6 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { NativeClient, NativeError, type NativeClientConfig, type NativeChannelFactory } from './native-client.ts'
-import type {} from './input-preference.ts'
 import { SystemInputControl } from './system-input.ts'
 import { CuaHeldInputs } from './held-inputs.ts'
 import { withHeldInputGuidance, withSystemInputGuidance } from './guidance.ts'
@@ -227,8 +226,7 @@ export interface CuaBackend {
 export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend): void {
   const { helperPath } = backend
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
-  const providerEntry = ctx.fiber.entry
-  const preference = config.blockSystemInput === undefined ? ctx.get('cuaInputPreference') : undefined
+  const preference = ctx.get('cuaInputPreference')
   const blocked = config.blockSystemInput ?? preference?.blocked ?? true
   const systemInput = backend.capabilities.systemInput === true && !blocked
   const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
@@ -248,7 +246,8 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   }
   const access = installCuaAccess(ctx, {
     systemInputBlocked: backend.capabilities.systemInput ? blocked : null,
-    systemInputEntry: preference ? preference.entry : providerEntry,
+    systemInputEntry: config.blockSystemInput === undefined ? preference?.entry ?? ctx.fiber.entry
+      : preference ? undefined : ctx.fiber.entry,
     native, createChannel: backend.createChannel,
     permissionParameters: backend.permissionParameters,
     store: new CuaPermissionStore(ctx, config.allowedApps.map(grant => ({ ...grant, id: grant.id as CuaApplicationId })), config.timeoutMs),
@@ -479,5 +478,4 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   }, 'dsh-cua.runtime')
 }
 
-/** Host marker for the optional Client contribution; platform providers install native execution separately. */
-export function apply(): void {}
+export { apply, Config } from './input-preference.ts'

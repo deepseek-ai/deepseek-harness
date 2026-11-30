@@ -30,7 +30,7 @@ kind: "package-reference"
   name: '@deepseek-ai/dsh-config-editor'
 ```
 
-使用 [settings](../../settings/settings/README.zh.md) 提供只编辑即时字段的表单。界面可用 `ctx.configEditor.canEditConfig(entry)` 判断条目的配置是否由用户目录或命令行控制。编辑完整配置的调用方可使用 `ctx.configEditor.edit()`；普通字段保留 Loader 的正常生命周期。
+使用 [settings](../../settings/settings/README.zh.md) 提供只编辑即时字段的表单。编辑完整配置的调用方可使用 `ctx.configEditor.edit()`；普通字段保留 Loader 的正常生命周期。
 
 管理行的调用方还有三个操作。`insert()` 把一行追加到 profile patch 并启动它。`remove()` 删除 profile patch 插入的行，以及该 patch 对这一行的覆盖项；`configuration()` 用 `inserted` 标记这样的行，`remove()` 拒绝其他所有行。`editRow()` 与 `edit()` 一样替换一行的配置，并且接受已停用或启动失败的行：这样的行按原样保存配置，由其插件在下次启动时验证。
 

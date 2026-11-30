@@ -38,6 +38,9 @@
       "path": "../../client/ui-layout"
     },
     {
+      "path": "../../client/ui-settings/tsconfig.client.json"
+    },
+    {
       "path": "../../api/remotes/tsconfig.client.json"
     },
     {
