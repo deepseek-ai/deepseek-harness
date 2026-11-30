@@ -29,7 +29,7 @@ import Foundation
         guard let point = CGEvent(source: nil)?.location else {
             throw NativeFailure(code: "NATIVE_ERROR", message: "Could not read the current pointer position")
         }
-        try WindowPointerInput.checkSystemHit(route, at: point)
+        try WindowPointerInput.checkSystemHit(route, at: point, gesture: .currentPointer)
         try WindowPointerInput.requireReleasedButtons(except: held.systemButtonsHeld(by: owner, in: route))
         let group = Int64(bitPattern: DispatchTime.now().uptimeNanoseconds)
         let down = try Self.event(WindowPointerInput.down(button), source: nil, at: point, button: button, group: group)
@@ -42,7 +42,7 @@ import Foundation
         try WindowPointerInput.validate(point, in: route)
         try WindowPointerInput.validateWindow(route)
         let screen = WindowPointerInput.screenPoint(point, in: route)
-        try WindowPointerInput.checkSystemHit(route, at: screen)
+        try WindowPointerInput.checkSystemHit(route, at: screen, gesture: .target)
         try held.moveSystem(owner: owner, route: route, screen: screen, checkCancellation: checkCancellation)
         try checkCancellation()
     }
