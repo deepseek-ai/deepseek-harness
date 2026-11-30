@@ -10,7 +10,7 @@ interface PermissionData {
   windowsProvider: boolean
   system: CuaSystemPermissionState
   applications: CuaApplicationState
-  icons: Record<string, string | null>
+  icons: Record<string, string>
 }
 /** Query failures retain the last observation without presenting it as current. */
 interface Query<T> {

@@ -106,10 +106,9 @@ Browser controls for provider-owned native permission and application decisions.
 
 /**
  * Load presentation icons separately from application decisions.
- * @returns Native PNG icons keyed by saved icon target or executable path, with null for a queried target the platform
- * returns no icon for, such as one that no longer exists; applications without either path are skipped.
+ * @returns Optional native PNG icons keyed by saved icon target or executable path; applications without either are skipped.
  */
-@Remote async applicationIcons(): Promise<Record<string, string | null>>
+@Remote async applicationIcons(): Promise<Record<string, string>>
 
 /**
  * Request the selected system privilege through the native provider.

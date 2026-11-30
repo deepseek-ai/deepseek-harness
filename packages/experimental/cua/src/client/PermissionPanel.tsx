@@ -16,25 +16,27 @@ export type PermissionProps = InjectFace<PermissionFace> & PropsLocale<typeof NS
 export type PermissionSetupProps = PermissionProps
   & Pick<PropsRuntime<'plugins.bundle.activation'>, 'onDismiss' | 'onOpenDetails'>
 
-function ApplicationIcon({ app, icons, iconsFailed }: {
+function ApplicationIcon({ app, icons, iconsBusy, iconsFailed }: {
   app: CuaApplicationGrant
-  icons: Record<string, string | null> | null
+  icons: Record<string, string> | null
+  iconsBusy: boolean
   iconsFailed: boolean
 }) {
   const iconPath = app.iconPath ?? app.executablePath
   const icon = iconPath === undefined ? undefined : icons?.[iconPath]
-  if (typeof icon === 'string') return <img src={icon} alt="" width={32} height={32} draggable={false} data-cua-app-icon="resolved" />
-  // Null marks a target the platform returned no icon for; a target absent from the map has not been queried yet, so it stays pending.
-  if (iconPath === undefined || icon === null || iconsFailed) {
+  if (icon !== undefined) return <img src={icon} alt="" width={32} height={32} draggable={false} data-cua-app-icon="resolved" />
+  // A retained map can predate the record during a refresh, so missing artwork is unavailable only once the icon query settles.
+  if (iconPath === undefined || iconsFailed || (icons !== null && !iconsBusy)) {
     return <span className={css.iconUnavailable} aria-hidden data-cua-app-icon="unavailable"><IconWarningOutlineRegular size={22} /></span>
   }
   return <span className={css.iconPlaceholder} aria-hidden data-cua-app-icon="placeholder"><IconLayersOutlineRegular size={24} /></span>
 }
 
-function Applications({ title, apps, icons, iconsFailed, onAction, label, disabled }: {
+function Applications({ title, apps, icons, iconsBusy, iconsFailed, onAction, label, disabled }: {
   title: string
   apps: readonly CuaApplicationGrant[]
-  icons: Record<string, string | null> | null
+  icons: Record<string, string> | null
+  iconsBusy: boolean
   iconsFailed: boolean
   disabled: boolean
   label: string
@@ -44,7 +46,7 @@ function Applications({ title, apps, icons, iconsFailed, onAction, label, disabl
     <h4>{title}</h4>
     <ul className={css.apps}>{apps.map(app => <li key={app.id}>
       <div className={css.application} title={app.executablePath}>
-        <ApplicationIcon app={app} icons={icons} iconsFailed={iconsFailed} />
+        <ApplicationIcon app={app} icons={icons} iconsBusy={iconsBusy} iconsFailed={iconsFailed} />
         <strong>{app.name}</strong>
       </div>
       <Button size="sm" variant="outline" disabled={disabled} onClick={() => { onAction(app.id) }}>{label}</Button>
@@ -219,10 +221,10 @@ export function PermissionPanel(props: PermissionProps) {
         {apps === null ? <p className={css.emptyState}><span className={css.appsPlaceholder} aria-hidden>{t('noApps')}</span></p> : <>
           {apps.allowedApps.length === 0 && apps.blockedApps.length === 0 && <p className={css.emptyState}>{t('noApps')}</p>}
           {apps.allowedApps.length > 0 && <Applications title={t('allowedApps')} apps={apps.allowedApps} icons={state.icons.value}
-            iconsFailed={state.icons.error !== null}
+            iconsBusy={state.icons.busy} iconsFailed={state.icons.error !== null}
             onAction={props.revoke} label={t('revoke')} disabled={appsBusy || !apps.persistentAvailable} />}
           {apps.blockedApps.length > 0 && <Applications title={t('blockedApps')} apps={apps.blockedApps} icons={state.icons.value}
-            iconsFailed={state.icons.error !== null}
+            iconsBusy={state.icons.busy} iconsFailed={state.icons.error !== null}
             onAction={props.retryApproval} label={t('retryApproval')} disabled={appsBusy} />}
         </>}
       </div>

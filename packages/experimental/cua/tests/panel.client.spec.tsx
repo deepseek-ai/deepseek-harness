@@ -200,19 +200,19 @@ it('separates pending artwork from vanished, failed, and pathless application en
   f.publish({ ...observe({ ...value, allowedApps: [withPath, withoutPath] }), icons: { value: null, busy: true, error: null } })
   expect(iconState('Fixture')).toBe('placeholder')
   expect(iconState('Pathless')).toBe('unavailable')
-  // The icon query marks an installation that vanished with null.
-  f.publish({ ...f.state.getSnapshot(), icons: { value: { '/fixture/app': null }, busy: false, error: null } })
+  // Artwork resolves per application, so the platform icon query supplies no entry for an installation that vanished.
+  f.publish({ ...f.state.getSnapshot(), icons: { value: {}, busy: false, error: null } })
   expect(iconState('Fixture')).toBe('unavailable')
+  expect(iconState('Pathless')).toBe('unavailable')
+  // A refresh retains the previous map, so a grant added meanwhile stays pending until the icon query settles.
+  const added = { id: 'c'.repeat(64) as CuaApplicationId, name: 'Added', executablePath: '/fixture/added' }
+  f.publish({ ...observe({ ...value, allowedApps: [withPath, withoutPath, added] }), icons: { value: {}, busy: true, error: null } })
+  expect(iconState('Added')).toBe('placeholder')
   expect(iconState('Pathless')).toBe('unavailable')
   f.publish({ ...f.state.getSnapshot(), icons: { value: { '/fixture/app': 'data:image/png;base64,aWNvbg==' }, busy: false, error: null } })
   expect(iconState('Fixture')).toBe('resolved')
-  // A grant added during a refresh stays pending while the retained map predates it.
-  const added = { id: 'c'.repeat(64) as CuaApplicationId, name: 'Added', executablePath: '/fixture/added' }
-  f.publish({ ...observe({ ...value, allowedApps: [withPath, withoutPath, added] }),
-    icons: { value: { '/fixture/app': 'data:image/png;base64,aWNvbg==' }, busy: true, error: null } })
-  expect(iconState('Added')).toBe('placeholder')
-  expect(iconState('Fixture')).toBe('resolved')
-  f.publish({ ...f.state.getSnapshot(), icons: { value: null, busy: false, error: 'icons unavailable' } })
+  expect(iconState('Added')).toBe('unavailable')
+  f.publish({ ...f.state.getSnapshot(), icons: { value: null, busy: true, error: 'icons unavailable' } })
   expect(iconState('Fixture')).toBe('unavailable')
   expect(iconState('Pathless')).toBe('unavailable')
   expect(iconState('Added')).toBe('unavailable')
