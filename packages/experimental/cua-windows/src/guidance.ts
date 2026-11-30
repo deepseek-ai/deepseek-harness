@@ -36,6 +36,7 @@ ${COMMON_GUIDANCE.replace(/^CuaAppInfo = .*$/m,
   })}`
 
 /**
+ * Describes the Windows input routes available to the model.
  * @param systemInput Whether the profile allows explicit system input.
  * @returns Windows operation instructions for the available input routes.
  */
