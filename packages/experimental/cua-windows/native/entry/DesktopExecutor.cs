@@ -358,6 +358,12 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
     internal async Task ReleaseConnection(ClientState state, int graceMs)
     {
         await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs);
+        var windows = state.Apps.Values.SelectMany(app => app.Windows.Values).ToArray();
+        if (windows.Length != 0)
+        {
+            try { await sta.Invoke(() => Input.ReleaseWindowInputs(windows), CancellationToken.None); }
+            catch (Exception error) { _ = error; /* The disconnected owner cannot retry a background release. */ }
+        }
         if (state.Notifications is { } notifications)
         {
             var removal = mta.Invoke(() => { notifications.Stop(); return true; }, CancellationToken.None);

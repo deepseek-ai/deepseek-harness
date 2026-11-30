@@ -411,6 +411,63 @@ internal static class Input
         foreach (var key in keys) window.PressedKeys.Remove(key);
     }
 
+    internal static void ReleaseWindowInputs(IEnumerable<WindowState> windows)
+    {
+        foreach (var window in windows) ReleaseWindowInput(window);
+    }
+
+    private static void ReleaseWindowInput(WindowState window)
+    {
+        if (window.PressedKeys.Count == 0 && window.MouseCapture is null) return;
+        var targetThread = Win32.GetWindowThreadProcessId(window.Handle, out _);
+        if (targetThread == 0) { window.PressedKeys.Clear(); window.MouseCapture = null; return; }
+        var thread = Win32.GetCurrentThreadId();
+        if (!Win32.AttachThreadInput(thread, targetThread, true)) { window.PressedKeys.Clear(); window.MouseCapture = null; return; }
+        try
+        {
+            Win32.SetFocus(window.Handle);
+            var info = new Win32.GuiThreadInfo { Size = (uint)Marshal.SizeOf<Win32.GuiThreadInfo>() };
+            var recipient = Win32.GetGUIThreadInfo(targetThread, ref info) && info.Focus != 0 ? info.Focus : window.Handle;
+            var layout = Win32.GetKeyboardLayout(targetThread);
+            var state = new byte[256];
+            if (!Win32.GetKeyboardState(state)) return;
+            foreach (var pressed in window.PressedKeys) UpdateKeyboardState(state, pressed, down: true);
+            Win32.SetKeyboardState(state);
+
+            // Release the held mouse button(s) before the keys their up wParam still reflects.
+            if (window.MouseCapture is { } capture)
+            {
+                var point = window.MousePosition ?? new Win32.Point();
+                var parameter = unchecked((nint)((point.Y << 16) | (point.X & 0xFFFF)));
+                var flags = capture.Buttons;
+                if (window.PressedKeys.Contains(VkShift)) flags |= Win32.MK_SHIFT;
+                if (window.PressedKeys.Contains(VkControl)) flags |= Win32.MK_CONTROL;
+                if ((flags & Win32.MK_LBUTTON) != 0) { Win32.PostMessage(capture.Recipient, 0x0202, flags & ~Win32.MK_LBUTTON, parameter); flags &= ~Win32.MK_LBUTTON; }
+                if ((flags & Win32.MK_RBUTTON) != 0) { Win32.PostMessage(capture.Recipient, 0x0205, flags & ~Win32.MK_RBUTTON, parameter); flags &= ~Win32.MK_RBUTTON; }
+                if ((flags & Win32.MK_MBUTTON) != 0) { Win32.PostMessage(capture.Recipient, 0x0208, flags & ~Win32.MK_MBUTTON, parameter); flags &= ~Win32.MK_MBUTTON; }
+            }
+
+            // Release held keys.
+            foreach (var key in window.PressedKeys)
+            {
+                UpdateKeyboardState(state, key, down: false);
+                Win32.SetKeyboardState(state);
+                var scan = Win32.MapVirtualKeyEx(key, 4, layout);
+                var parameter = 1u | ((scan & 0xFF) << 16);
+                if ((scan & 0xFF00) == 0xE000) parameter |= 1u << 24;
+                parameter |= (1u << 30) | (1u << 31);
+                Win32.PostMessage(recipient, 0x0101, key, unchecked((nint)(int)parameter));
+                Thread.Sleep(WindowMessageHoldMs);
+            }
+        }
+        finally
+        {
+            Win32.AttachThreadInput(thread, targetThread, false);
+            window.PressedKeys.Clear();
+            window.MouseCapture = null;
+        }
+    }
+
     internal static void ClickWindowMouse(AppState app, WindowState window, double x, double y, string button, int count,
         string[] modifiers, int? holdMs, RequestContext context)
     {
