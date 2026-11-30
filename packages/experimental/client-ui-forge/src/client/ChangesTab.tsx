@@ -12,7 +12,7 @@
 
 import {
   useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent,
-  type ReactNode,
+  type ReactNode, type RefObject,
 } from 'react'
 import clsx from 'clsx'
 import {
@@ -69,7 +69,7 @@ import type { SourcedAnnotation, ViewAnnotations } from './annotations.ts'
 import { foldedHunks, useLensRun } from './lens-filter.ts'
 import { LensFilterMenu, type LensChoice } from './LensFilter.tsx'
 import type {} from './slots.ts'
-import { observeToolbarFold } from './toolbar-fold.ts'
+import { observeHeaderFold, observeToolbarFold } from './toolbar-fold.ts'
 import type { FileThreads, ThreadActions, ThreadFocus, ThreadWrite } from './ReviewThreads.tsx'
 import { inFileOrder, type ThreadFilter } from './review-threads.ts'
 import { usePlacedThreads, useThreadRead, type PlacedThread } from './thread-state.ts'
@@ -449,6 +449,20 @@ function badgeOf(file: ForgeDiffFile, data: ChangesData, t: Translate): string {
   return parts.join(' · ')
 }
 
+/**
+ * Fold a header row for as long as it shows: its names shorten first, then its controls take their compact forms.
+ * @returns the ref of the row.
+ */
+function useHeaderFold(): RefObject<HTMLDivElement | null> {
+  const row = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    /* v8 ignore next -- a header renders its row whenever it renders */
+    if (row.current === null) return
+    return observeHeaderFold(row.current)
+  }, [])
+  return row
+}
+
 function ChangeHeader({ url, entry, status, openLink, commitMenu, reviewCount, reviewDisabled, onReview, t }: {
   readonly url: string
   readonly entry: ChangeRequestEntry | undefined
@@ -466,11 +480,15 @@ function ChangeHeader({ url, entry, status, openLink, commitMenu, reviewCount, r
   const number = numberOf(entry ?? { ref: null, url })
   const tone = toneOf(snapshot)
   const href = snapshot === null ? url : snapshot.url
+  const row = useHeaderFold()
+  const title = snapshot === null ? url : snapshot.title
   return (
-    <div className={css.header}>
+    <div ref={row} className={css.header}>
       <ChangeRequestGlyph tone={tone} label={t('change.stateAria', { state: t(TONE_LABEL[tone]) })} />
       <span className={css.headerName}>
-        <span className={css.headerTitle}>{snapshot === null ? url : snapshot.title}</span>
+        <Tooltip label={title} side="bottom" portal delayMs={500} maxWidth={360} onlyWhenClipped>
+          <span className={css.headerTitle} data-fold-floor="">{title}</span>
+        </Tooltip>
         {number !== null && <span className={css.headerNumber}>{t('change.number', { number })}</span>}
       </span>
       <span className={css.headerEnd}>
@@ -530,8 +548,9 @@ function LocalHeader({
   const listHeads = useCallback((query: string, signal: AbortSignal) => diffBases(null, query, signal), [diffBases])
   // A branch that no worktree has checked out is read from its commits; a checkout's comparison counts its uncommitted changes.
   const committedOnly = head !== null && head.worktree === null
+  const row = useHeaderFold()
   return (
-    <div className={css.header}>
+    <div ref={row} className={css.header}>
       <span className={css.headerIcon}><IconBranchOutlineRegular size={15} /></span>
       <HeadMenu chosen={head} own={checkout?.branch ?? checkout?.commit ?? GIT_HEAD} missing={headMissing} visible={visible}
         list={listHeads} choose={chooseHead} t={t} />
@@ -540,13 +559,25 @@ function LocalHeader({
         <BaseMenu chosen={base} label={base?.name ?? (head === null ? state?.local?.base : baseLabel) ?? t('diff.base.automatic')}
           missing={missing} note={t(committedOnly ? 'diff.base.noteCommitted' : 'diff.base.note')}
           visible={visible} list={listBases} choose={choose} t={t} />
-      </> : <span className={css.headerNote}>{t(SCOPE_NOTE[scope])}</span>}
+      </> : (
+        <Tooltip label={t(SCOPE_NOTE[scope])} side="bottom" portal delayMs={500} onlyWhenClipped>
+          <span className={css.headerNote}>{t(SCOPE_NOTE[scope])}</span>
+        </Tooltip>
+      )}
       {(scope === 'branch' || creatable || bulk !== null) && <span className={css.headerEnd} data-forge-header-buttons={scope === 'branch' ? undefined : ''}>
         {scope === 'branch' && commitMenu}
         {bulk !== null && (
           <Button size="sm" variant="outline" className={css.headerAction} disabled={bulk.disabled} data-forge-write-all="" onClick={bulk.run}>{bulk.label}</Button>
         )}
-        {creatable && <Button size="sm" variant="outline" className={css.headerAction} onClick={createChangeRequest}>{t('changes.local.create')}</Button>}
+        {creatable && (
+          // The tooltip names the button only in its icon form, where the label is cut off.
+          <Tooltip label={t('changes.local.create')} side="bottom" align="end" portal delayMs={500} onlyWhenClipped>
+            <Button size="sm" variant="outline" className={clsx(css.headerAction, css.compactable)} onClick={createChangeRequest}>
+              <span className={css.compactIcon} aria-hidden="true"><ChangeRequestGlyph tone="open" tinted={false} size={15} /></span>
+              <span className={css.compactText}>{t('changes.local.create')}</span>
+            </Button>
+          </Tooltip>
+        )}
       </span>}
     </div>
   )
@@ -1491,10 +1522,15 @@ export function ChangesView({
   const viewedCount = files.filter(file => viewedStateOf(marks, file.path, file.digest) === 'viewed').length
   const treeShown = allFiles.length > 0 && treePosition !== 'hidden'
   const lensProps = { lens, counts: lensCounts, hideTests, choose: (next: ChangesLens) => { actions.lensed(tab.id, next) }, t }
-  const commitMenu = source.kind === 'local' && scope !== 'branch' ? null : <CommitMenu chosen={chosenCommits} visible={tab.visible}
-    list={source.kind === 'local' ? listLocalCommits : listChangeCommits} kept={source.kind === 'local' ? 'newest' : 'oldest'}
-    version={commitsVersion}
-    choose={(next) => { actions.committed(tab.id, next) }} t={t} />
+  const commitMenu = source.kind === 'local' && scope !== 'branch' ? null : (
+    // The narrowest header leaves out a picker that shows every commit; chosen commits stay, to say what the files are of.
+    <span className={clsx(css.commitSlot, chosenCommits === null && css.foldCommits)}>
+      <CommitMenu chosen={chosenCommits} visible={tab.visible}
+        list={source.kind === 'local' ? listLocalCommits : listChangeCommits} kept={source.kind === 'local' ? 'newest' : 'oldest'}
+        version={commitsVersion}
+        choose={(next) => { actions.committed(tab.id, next) }} t={t} />
+    </span>
+  )
   const toolbarStyle: CSSProperties & { '--forge-tree-width': string } = { '--forge-tree-width': `${treeWidth}px` }
   return (
     <div className={css.root} data-forge-changes={source.kind} onKeyDown={toggleViewed}>

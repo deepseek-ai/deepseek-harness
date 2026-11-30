@@ -6,8 +6,9 @@
   min-width: 0;
 }
 
-/* The name keeps its natural width; the directory takes only the space left, so it shortens first. One line shows:
-   a directory without room for its end and an ellipsis wraps to a second line, which the height cuts off. */
+/* One line shows. The name keeps its natural width and the directory takes only the space left, so the directory
+   shortens first; a directory without room for its floor wraps to a second line, which the height cuts off, and the
+   name then shortens on a line of its own. */
 .parts {
   display: flex;
   flex-wrap: wrap;
@@ -20,46 +21,24 @@
   white-space: nowrap;
 }
 
-.shortened {
-  display: flex;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.head {
-  min-width: 0;
+.name,
+.directory {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .name {
   flex: 0 1 auto;
+  min-width: 0;
   color: var(--dsw-alias-label-primary);
 }
 
-/* Its least width is its end and an ellipsis, which is what keeps it on the name's line. */
+/* `FileLabel` sets the floor: the directory's own length, or the fewest characters worth showing. */
 .directory {
   flex: 1 1 0;
-  min-width: min-content;
+  min-width: var(--forge-directory-floor);
   color: var(--dsw-alias-label-tertiary);
   font-size: 11px;
-}
-
-/* The start may break at any character, so its least width is the ellipsis alone; one clamped line draws the ellipsis
-   where a nowrap text's least width would be the whole text. */
-.directory > .head {
-  display: -webkit-box;
-  min-width: 1.5em;
-  white-space: normal;
-  word-break: break-all;
-  line-break: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 1;
-}
-
-.tail {
-  flex: none;
 }
 
 .visuallyHidden {

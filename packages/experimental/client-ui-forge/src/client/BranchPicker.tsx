@@ -11,7 +11,6 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { useBranchSearch, type BranchSearch } from './branch-search.tsx'
-import { Shortened } from './FileLabel.tsx'
 import css from './BaseMenu.module.css'
 
 /** One selectable row of a branch picker. */
@@ -128,7 +127,7 @@ export function BranchPicker<T, L>({
           <button type="button" className={clsx(css.trigger, missing && css.missing)} aria-haspopup="menu" aria-expanded={state.shown}
             aria-label={label} {...triggerMark} onClick={state.toggle}>
             {missing && <IconWarningTriangleOutlineRegular size={12} className={css.warning} />}
-            <Shortened text={name} className={css.triggerName} />
+            <span className={css.triggerName} data-fold-floor="">{name}</span>
             <IconChevronDownOutlineRegular size={12} />
           </button>
         </Tooltip>

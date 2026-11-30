@@ -3043,36 +3043,43 @@ async function openLocalChanges(failureShot: string): Promise<PanelLaunch & { re
   return { ...launch, view }
 }
 
-it.skipIf(MODE === 'record')('keeps the changes toolbar on one line, folding view controls into the More menu, and moves the header\'s trailing controls to a second line as they narrow', async () => {
+it.skipIf(MODE === 'record')('keeps the changes toolbar and header on one line, folding view controls into the More menu and the header\'s controls into their compact forms as they narrow', async () => {
   const { page, view, tripwire } = await openLocalChanges('web-e2e-forge-toolbar-fold')
   const toolbar = view.locator('[data-fold]')
   const more = toolbar.getByRole('button', { name: '更多视图选项', exact: true })
   const create = view.getByRole('button', { name: '创建变更请求', exact: true })
+  const commits = view.getByRole('button', { name: /^查看的提交：/ })
   const layout = () => toolbar.evaluate((row) => {
     const header = row.closest('[data-forge-changes]')!.firstElementChild!
     return { fold: row.getAttribute('data-fold'), overflow: row.scrollWidth - row.clientWidth, height: row.getBoundingClientRect().height,
-      header: header.getBoundingClientRect().height }
+      header: header.getBoundingClientRect().height, headerFold: header.getAttribute('data-header-fold'),
+      headerOverflow: header.scrollWidth - header.clientWidth,
+      // Every text the header cuts: its branch names are short enough here to stay whole at each width.
+      cut: [...header.querySelectorAll('*')].filter(part => part.children.length === 0 && part.clientWidth > 0 && part.scrollWidth > part.clientWidth)
+        .map(part => part.textContent) }
   })
-  // The button keeps a fixed height when its label wraps, so the label's own height tells one line from two.
-  const labelHeight = () => create.evaluate((button) => {
-    const range = document.createRange()
-    range.selectNodeContents(button)
-    return Math.round(range.getBoundingClientRect().height)
-  })
-  const lineHeight = await labelHeight()
   const seen: string[] = []
+  const headerSeen: string[] = []
   for (const width of [1680, 700, 560, 390, 340]) {
     await page.setViewportSize({ width, height: 800 })
     await expect.poll(async () => (await layout()).overflow).toBeLessThanOrEqual(0)
-    const { fold, height, header } = await layout()
-    // One 28px control row inside the toolbar's padding. The header keeps its single-line height while its line holds
-    // both branch names and the trailing controls, which then take a second line with their labels whole.
+    const { fold, height, header, headerFold, headerOverflow, cut } = await layout()
+    // One 28px control row inside the toolbar's padding. The header keeps its single-line height with nothing past its
+    // edge and no text cut short.
     expect([width, height]).toEqual([width, 38])
-    expect([width, header]).toEqual([width, width >= 560 ? 44 : 75])
-    expect([width, await labelHeight()]).toEqual([width, lineHeight])
-    expect([width, await view.getByRole('button', { name: /^查看的提交：/ }).evaluate(button => button.scrollWidth - button.clientWidth)]).toEqual([width, 0])
+    expect([width, header, headerOverflow, cut]).toEqual([width, 44, 0, []])
     seen.push(`${width}:${fold}`)
+    headerSeen.push(`${width}:${headerFold}`)
   }
+  // The header folds on its own measure: the button draws as its icon first, and the narrowest view also leaves out the
+  // arrow and the commit picker, which shows every commit.
+  expect(headerSeen).toEqual(['1680:0', '700:0', '560:0', '390:1', '340:3'])
+  expect([await create.evaluate(button => button.getBoundingClientRect().width), await commits.isVisible()]).toEqual([28, false])
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect.poll(() => view.locator('[data-header-fold]').getAttribute('data-header-fold')).toBe('1')
+  expect([await create.evaluate(button => button.getBoundingClientRect().width), await commits.isVisible()]).toEqual([28, true])
+  await page.setViewportSize({ width: 340, height: 800 })
+  await expect.poll(async () => (await layout()).overflow).toBeLessThanOrEqual(0)
   expect(seen[0]).toBe('1680:0')
   expect(seen.at(-1)).toBe('340:3')
   expect(await more.isVisible()).toBe(true)

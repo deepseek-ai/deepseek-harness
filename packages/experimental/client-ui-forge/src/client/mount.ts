@@ -268,7 +268,7 @@ function registerUi(ctx: Context): void {
   const copyPath = (path: string): void => { copy(path, 'toast.pathCopied') }
   /**
    * Put the request for a change request into the Session's main input, after any draft there, and hand the input the
-   * keyboard; the user sends it.
+   * keyboard; the user sends it. The text arriving under the caret is the feedback, so only a failure is reported.
    */
   const createChangeRequest = (sessionId: SessionId): void => {
     const scope = ctx.sessions.scope(sessionId)
@@ -280,7 +280,6 @@ function registerUi(ctx: Context): void {
       return
     }
     conversation.input.for(scope).focus()
-    notices.report('review.quoted', { tone: 'success' })
   }
   /** Insert one quote into the Session's main input, numbering it after the quotes of the same heading already there. */
   const quoteInInput = (sessionId: SessionId, heading: RegExp, quote: (index: number) => string, summary: QuoteSummary): boolean => {

@@ -21,6 +21,17 @@
   cursor: pointer;
 }
 
+/* From the header's first fold level, a button with an outcome mark draws the mark alone. The label keeps its place in
+   the accessibility tree at no width, which also tells the button's tooltip that the text is cut off. */
+:is([data-header-fold='1'], [data-header-fold='2'], [data-header-fold='3']) .toggle:has(> [data-forge-check]) {
+  gap: 0;
+}
+
+:is([data-header-fold='1'], [data-header-fold='2'], [data-header-fold='3']) .toggle > [data-forge-check] + .label {
+  width: 0;
+  overflow: hidden;
+}
+
 .toggle[aria-expanded='true'] { background: var(--dsw-alias-interactive-bg-hover); }
 
 @media (hover: hover) {

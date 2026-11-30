@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChangeRequestSnapshot } from '@deepseek-ai/dsh-experimental-forge/types'
 import { ChecksMark } from './ChangeRequestCard.tsx'
@@ -36,7 +37,7 @@ export interface ChangeStatusProps extends ChangeStatusFacts, PropsLocale<typeof
 /**
  * Render the button and, while open, the panel. A press outside the panel, or Escape, closes it; a press or a key in
  * a menu that a block opens belongs to that menu. Opening hands the keyboard to the panel, and Escape hands it back to
- * the button.
+ * the button. A folded header draws a button that has an outcome mark as the mark alone.
  * @param props - the change request, its snapshot, the number locale, the actions, and copy.
  * @returns the button with its panel.
  */
@@ -69,11 +70,14 @@ export function ChangeStatus({ entry, snapshot, locale, actions, t }: ChangeStat
   const label = t('change.status')
   return (
     <span className={css.control} onPointerDownCapture={() => { pressedInside.current = true }} onKeyDown={onKeyDown}>
-      <button ref={button} type="button" className={css.toggle} aria-expanded={open} aria-controls={open ? id : undefined}
-        data-forge-change-status="" onClick={() => { setOpen(!open) }}>
-        <ChecksMark snapshot={snapshot} />
-        {label}
-      </button>
+      {/* The tooltip names the button only where the header folded it to its mark. */}
+      <Tooltip label={label} side="bottom" portal delayMs={500} disabled={open} onlyWhenClipped>
+        <button ref={button} type="button" className={css.toggle} aria-expanded={open} aria-controls={open ? id : undefined}
+          data-forge-change-status="" onClick={() => { setOpen(!open) }}>
+          <ChecksMark snapshot={snapshot} />
+          <span className={css.label}>{label}</span>
+        </button>
+      </Tooltip>
       {open && (
         <div ref={panel} id={id} className={css.panel} role="group" aria-label={label} tabIndex={-1}
           data-forge-change-status-menu="">

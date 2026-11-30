@@ -1367,7 +1367,8 @@ describe('mountForgePanel changes view', () => {
     expect(conversation.input.for).toHaveBeenCalledWith(scope)
     expect(focus).toHaveBeenCalledOnce()
     expect(send).not.toHaveBeenCalled()
-    expect(f.notice()).toMatchObject({ key: 'review.quoted', tone: 'success' })
+    // The text in the input is the feedback: no notice repeats it.
+    expect(f.notice()).toBeNull()
 
     // An input that a pending submission locks takes nothing, and the keyboard stays where it is.
     requestDraftInitialization.mockReturnValueOnce('blocked')

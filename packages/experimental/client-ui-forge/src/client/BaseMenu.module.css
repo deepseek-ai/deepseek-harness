@@ -1,7 +1,8 @@
 /* The head and base branch triggers in the local changes header and their searchable menus. */
-/* The head name takes the space the header's line has left, up to its whole length, and is the first to shorten:
-   the line is laid out as if it were 12em wide. On a line too narrow even for that, both triggers shorten together,
-   so neither name disappears before the other. */
+/* Both names shorten at their end, the head name first: it is the longer one, and a base name cut short reads the
+   same as another remote's. The shrink factors differ by enough that the base name's share of a shortage stays under
+   a layout unit, where any share at all would draw its ellipsis. The header folds its other controls before either
+   name gets too short to tell. */
 .anchor,
 .headAnchor {
   min-width: 3.5em;
@@ -13,8 +14,7 @@
 }
 
 .headAnchor {
-  flex: 1 1 12em;
-  max-width: max-content;
+  flex: 0 1000000 auto;
 }
 
 .trigger {
