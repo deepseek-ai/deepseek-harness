@@ -174,6 +174,8 @@ internal static class Input
                 if (key.Extended || (scan & 0xFF00) == 0xE000) parameter |= 1u << 24;
                 if (!key.Down) parameter |= (1u << 30) | (1u << 31);
                 var message = key.Down ? 0x0100u : 0x0101u;
+
+                // Don't check the return value of PostMessage. It's the same in callers view whether PostMessage failed or the target program doesn't process it.
                 Win32.PostMessage(recipient, message, key.Key, unchecked((nint)(int)parameter));
 
                 // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
@@ -331,8 +333,16 @@ internal static class Input
                 // DO NOT set the mouse button state in SetKeyboardState. This can cause VSCode to hang.
                 Win32.SetKeyboardState(state);
             }
+
+            // Don't check the return value of PostMessage. It's the same in callers view whether PostMessage failed or the target program doesn't process it.
             Win32.PostMessage(recipient, message, flags, parameter);
             var settle = attachedThread != 0 ? Math.Max(delayMs, WindowMouseHoldMs) : delayMs;
+
+            // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
+            // SendMessage invokes target WndProc directly and behaves differently. The best thing we can do is to wait for some time for target window to process the message.
+
+            // TODO: refactor
+            // If we use a persistant thread attached to the input queue, we can return immediately because the keyboard state is held.
             if (settle > 0) Thread.Sleep(settle);
         }
         finally
