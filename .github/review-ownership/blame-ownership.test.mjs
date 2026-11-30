@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { productionOwnership, resolveBlameAuthors } from './blame-ownership.mjs'
+import { productionOwnership, purgeWriteCredentials, resolveBlameAuthors } from './blame-ownership.mjs'
 
 const sha = number => number.toString(16).padStart(40, '0')
 
@@ -111,6 +111,19 @@ test('fetches history with READ_TOKEN and strips credential variables from child
   }
   assert.equal(calls.at(-1).file, 'python3')
   assert.equal(calls.at(-1).options.env.PATH, '/usr/bin')
+})
+
+test('removes every write credential from the process environment', () => {
+  const environment = {
+    READ_TOKEN: 'app-read-token',
+    GITHUB_TOKEN: 'job-token',
+    APPROVAL_TOKEN: 'machine-pat',
+    COMMENT_TOKEN: 'comment-token',
+    DECISION_TOKEN: 'decision-token',
+    LEGACY_WRITE_TOKEN: 'legacy-write-token',
+  }
+  purgeWriteCredentials(environment)
+  assert.deepEqual(environment, { READ_TOKEN: 'app-read-token', GITHUB_TOKEN: 'job-token' })
 })
 
 test('requires READ_TOKEN for history ownership without a GITHUB_TOKEN fallback', async () => {

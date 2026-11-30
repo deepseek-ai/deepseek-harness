@@ -13,7 +13,6 @@ import {
   parseApprovalPolicy,
   runApprovalCheck as runPublisher,
   publishApprovalPhase,
-  withdrawLegacyWriteCredentials,
 } from './check-approval.mjs'
 import {
   HEAD_SHA,
@@ -549,12 +548,6 @@ test('skips the check when only one decision credential is set', async () => {
   assert.deepEqual(states, ['pending'])
   assert.deepEqual(checks, [])
   assert.match(output.at(-1), /DECISION_TOKEN and DECISION_APP_SLUG are not both set/u)
-})
-
-test('withdraws legacy write credentials from the process environment', () => {
-  const environment = { READ_TOKEN: 'read', LEGACY_WRITE_TOKEN: 'write', DECISION_TOKEN: 'check', GITHUB_TOKEN: 'job' }
-  assert.deepEqual(withdrawLegacyWriteCredentials(environment), { writeToken: 'write', decisionToken: 'check' })
-  assert.deepEqual(environment, { READ_TOKEN: 'read', GITHUB_TOKEN: 'job' })
 })
 
 test('routes every repository read, legacy write, and decision check to its own client', async () => {

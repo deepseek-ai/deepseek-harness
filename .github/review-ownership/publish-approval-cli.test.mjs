@@ -6,10 +6,10 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-import { comment } from './review-fixtures.mjs'
+import { comment, credentialProbe } from './review-fixtures.mjs'
 
 const exec = promisify(execFile)
 const cli = fileURLToPath(new URL('publish-approval.mjs', import.meta.url))
@@ -348,35 +348,25 @@ test('ignores marked comments from other accounts and updates only its own', asy
   assert.match(stub.state.comments[4].body, /0\.2\/2 points/u)
 })
 
-test('removes both write tokens from the environment before evaluation', async t => {
+test('removes every write credential from the environment before evaluation', async t => {
   const directory = await eventDirectory(t)
-  const probe = join(directory, 'credential-probe.mjs')
-  const output = join(directory, 'credential-probe.json')
-  await writeFile(probe, [
-    "import { writeFileSync } from 'node:fs'",
-    "process.on('exit', () => {",
-    '  writeFileSync(process.env.DSH_CREDENTIAL_PROBE, JSON.stringify({',
-    '    approval: process.env.APPROVAL_TOKEN ?? null,',
-    '    comment: process.env.COMMENT_TOKEN ?? null,',
-    '    read: process.env.READ_TOKEN ?? null,',
-    '    job: process.env.GITHUB_TOKEN ?? null,',
-    '  }))',
-    '})',
-    '',
-  ].join('\n'))
+  const { nodeOptions, output } = await credentialProbe(directory)
   const stub = await startStub(t)
   const eventPath = join(directory, 'dispatch.json')
   await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
   await runCli(stub, eventPath, {
-    NODE_OPTIONS: `--import ${pathToFileURL(probe).href}`,
+    NODE_OPTIONS: nodeOptions,
     DSH_CREDENTIAL_PROBE: output,
+    LEGACY_WRITE_TOKEN: 'legacy-write-test-token',
+    DECISION_TOKEN: 'decision-check-test-token',
   })
   assert.equal(stub.state.comments.length, 1)
   assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), {
-    approval: null,
-    comment: null,
-    read: READ_TOKEN,
-    job: null,
+    READ_TOKEN,
+    APPROVAL_TOKEN: null,
+    COMMENT_TOKEN: null,
+    DECISION_TOKEN: null,
+    LEGACY_WRITE_TOKEN: null,
   })
 })
 

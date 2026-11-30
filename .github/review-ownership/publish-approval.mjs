@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
-import { productionOwnership } from './blame-ownership.mjs'
+import { productionOwnership, purgeWriteCredentials } from './blame-ownership.mjs'
 import { countMergedAuthorPulls } from './author-weight.mjs'
 import {
   approvalEventFromComment, approvalEventFromPullRequest, approvalEventFromWorkflowRun, createGitHubApi,
@@ -38,21 +38,6 @@ export async function verifyPublisherIdentity(api) {
     throw new Error(`APPROVAL_TOKEN is not the @${PUBLISHER_LOGIN} machine user (User ID ${PUBLISHER_USER_ID})`)
   }
   return { id: PUBLISHER_USER_ID, login: PUBLISHER_LOGIN }
-}
-
-/**
- * Capture the write-scoped credentials and remove them from the process environment, so evaluation
- * and its child processes cannot inherit them. The read token stays available to the ownership
- * child through an http extraheader, not through its environment.
- * @param {NodeJS.ProcessEnv} [environment] Process environment to read and clear.
- * @returns {{reviewToken: string | undefined, commentToken: string | undefined}} Captured write tokens.
- */
-export function withdrawWriteCredentials(environment = process.env) {
-  const reviewToken = environment.APPROVAL_TOKEN
-  const commentToken = environment.COMMENT_TOKEN
-  delete environment.APPROVAL_TOKEN
-  delete environment.COMMENT_TOKEN
-  return { reviewToken, commentToken }
 }
 
 /**
@@ -341,9 +326,11 @@ async function main() {
     throw new Error('READ_TOKEN is not set; the native publisher requires a read-only App installation token with contents: read and pull-requests: read')
   }
   const readApi = createGitHubApi({ token: readToken, apiUrl })
-  const { reviewToken, commentToken } = withdrawWriteCredentials()
+  const reviewToken = process.env.APPROVAL_TOKEN
+  const commentToken = process.env.COMMENT_TOKEN
   const reviewApi = reviewToken ? createGitHubApi({ token: reviewToken, apiUrl }) : undefined
   const commentApi = commentToken ? createGitHubApi({ token: commentToken, apiUrl }) : undefined
+  purgeWriteCredentials()
   if (isRecord(event) && Object.hasOwn(event, 'inputs')) {
     event = await approvalEventFromWorkflowDispatch({ event, readApi })
   } else if (isRecord(event) && isRecord(event.issue)) {

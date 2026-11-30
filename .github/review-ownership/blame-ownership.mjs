@@ -7,12 +7,24 @@ const exec = promisify(execFile)
 /** GitHub account syntax shared by policy and commit-author validation. */
 export const LOGIN = /^[A-Za-z0-9-]+(?:\[bot\])?$/u
 const SHA = /^[0-9a-f]{40}$/u
+// Write-scoped credentials both publishers remove from their own environment after reading them;
+// CREDENTIAL_VARIABLES also keeps them out of child environments.
+const WRITE_CREDENTIAL_VARIABLES = ['APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN']
 // Credentials that must not reach child environments. The git fetch receives the read token
 // separately in its scoped http extraheader, never as a credential variable.
 const CREDENTIAL_VARIABLES = [
-  'READ_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', 'APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DECISION_TOKEN',
-  'LEGACY_WRITE_TOKEN', 'GITHUB_APP_PRIVATE_KEY', 'DSH_APPROVAL_APP_PRIVATE_KEY',
+  'READ_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', ...WRITE_CREDENTIAL_VARIABLES,
+  'GITHUB_APP_PRIVATE_KEY', 'DSH_APPROVAL_APP_PRIVATE_KEY',
 ]
+
+/**
+ * Delete the write-scoped credentials from the environment once the publisher has read them.
+ * @param {NodeJS.ProcessEnv} [environment] Process environment to clear.
+ * @returns {void}
+ */
+export function purgeWriteCredentials(environment = process.env) {
+  for (const name of WRITE_CREDENTIAL_VARIABLES) delete environment[name]
+}
 
 function withoutCredentials(environment) {
   const child = { ...environment }

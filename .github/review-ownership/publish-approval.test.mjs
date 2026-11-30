@@ -13,7 +13,6 @@ import {
   isPublisherReview,
   isStatusComment,
   runApprovalCheck as runPublisher,
-  withdrawWriteCredentials,
 } from './publish-approval.mjs'
 import {
   ACTIONS_BOT,
@@ -920,13 +919,6 @@ test('does not require the comment token when the policy holds and no comment ex
   assert.equal(result.state, 'success')
   assert.ok(reviewCalls.some(call => call.method === 'POST' && call.path.endsWith('/pulls/42/reviews')))
   assert.equal(comments.length, 0)
-})
-
-test('withdraws the write tokens from the environment', () => {
-  const environment = { READ_TOKEN: 'read-token', APPROVAL_TOKEN: 'review-token', COMMENT_TOKEN: 'comment-token' }
-  assert.deepEqual(withdrawWriteCredentials(environment), { reviewToken: 'review-token', commentToken: 'comment-token' })
-  assert.deepEqual(environment, { READ_TOKEN: 'read-token' })
-  assert.deepEqual(withdrawWriteCredentials({}), { reviewToken: undefined, commentToken: undefined })
 })
 
 test('does not construct the machine PAT for a pending evaluation without a marked approval', async () => {

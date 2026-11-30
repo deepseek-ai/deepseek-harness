@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -7,6 +8,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+
+import { credentialProbe } from './review-fixtures.mjs'
 
 const exec = promisify(execFile)
 const cli = fileURLToPath(new URL('check-approval.mjs', import.meta.url))
@@ -218,6 +221,7 @@ async function sandbox(t) {
   t.after(() => rm(directory, { recursive: true, force: true }))
   let next = 0
   return {
+    directory,
     output: join(directory, 'github-output'),
     writeEvent: async (event) => {
       const path = join(directory, `event-${next++}.json`)
@@ -275,6 +279,30 @@ test('publishes through the read, legacy write, and decision tokens on every eve
       .every(request => request.path === `/statuses/${SHA}` || request.path.endsWith('/dismissals')
         || request.path.endsWith('/requested_reviewers')), route)
   }
+})
+
+test('removes every write credential from the environment before evaluation', async t => {
+  const state = initialState()
+  state.reviews = [human('turtle2099', 'APPROVED', 10), human('writer', 'APPROVED', 20)]
+  const stub = await startStub(t, state)
+  const box = await sandbox(t)
+  const eventPath = await box.writeEvent(eventFor(state, 'pull_request_target'))
+  const { nodeOptions, output } = await credentialProbe(box.directory)
+  const result = await runCli(stub, eventPath, {
+    NODE_OPTIONS: nodeOptions,
+    DSH_CREDENTIAL_PROBE: output,
+    APPROVAL_TOKEN: 'machine-test-token',
+    COMMENT_TOKEN: 'comment-test-token',
+  })
+  assert.equal(result.code, 0, result.stderr)
+  assert.deepEqual(stub.state.statuses.map(body => body.state), ['pending', 'success'])
+  assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), {
+    READ_TOKEN,
+    APPROVAL_TOKEN: null,
+    COMMENT_TOKEN: null,
+    DECISION_TOKEN: null,
+    LEGACY_WRITE_TOKEN: null,
+  })
 })
 
 test('dismisses delegated reviews with the write token and a repeated event is benign', async t => {

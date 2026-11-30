@@ -1,8 +1,32 @@
 import { readFileSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 import { evaluateApproval } from './check-approval.mjs'
 
 const policySource = readFileSync(new URL('approval-policy.json', import.meta.url), 'utf8')
+
+// Variables both publishers must purge after reading them; the probe records the process's copy
+// when the CLI exits.
+const CREDENTIAL_PROBE_NAMES = ['READ_TOKEN', 'APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN']
+
+/**
+ * Write an import hook that records the credential variables its process inherits at exit.
+ * @param {string} directory Temporary directory that receives the probe and its output file.
+ * @returns {Promise<{nodeOptions: string, output: string}>} `NODE_OPTIONS` value and the output path.
+ */
+export async function credentialProbe(directory) {
+  const module = join(directory, 'credential-probe.mjs')
+  const output = join(directory, 'credential-probe.json')
+  await writeFile(module, [
+    "import { writeFileSync } from 'node:fs'",
+    `const names = ${JSON.stringify(CREDENTIAL_PROBE_NAMES)}`,
+    "process.on('exit', () => writeFileSync(process.env.DSH_CREDENTIAL_PROBE, JSON.stringify(Object.fromEntries(names.map(name => [name, process.env[name] ?? null])))))",
+    '',
+  ].join('\n'))
+  return { nodeOptions: `--import ${pathToFileURL(module).href}`, output }
+}
 
 export const HEAD_SHA = '1234567890abcdef1234567890abcdef12345678'
 export const PUBLISHER = { id: 359_032_549, login: 'deepseek-ai-harness' }

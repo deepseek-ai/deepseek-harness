@@ -4,7 +4,7 @@ import { appendFileSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
-import { productionOwnership, LOGIN } from './blame-ownership.mjs'
+import { productionOwnership, LOGIN, purgeWriteCredentials } from './blame-ownership.mjs'
 import { FIXED_AUTHOR_POINTS, authorCreditPoints, countMergedAuthorPulls } from './author-weight.mjs'
 
 const API_VERSION = '2026-03-10'
@@ -690,21 +690,6 @@ function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/**
- * Capture the legacy write and decision installation tokens and remove them from the process
- * environment, so evaluation and its child processes cannot inherit a credential that writes. The
- * constructed API clients retain their token values.
- * @param {NodeJS.ProcessEnv} [environment] Process environment to read and clear.
- * @returns {{writeToken: string | undefined, decisionToken: string | undefined}} Captured write-scoped tokens.
- */
-export function withdrawLegacyWriteCredentials(environment = process.env) {
-  const writeToken = environment.LEGACY_WRITE_TOKEN
-  const decisionToken = environment.DECISION_TOKEN
-  delete environment.LEGACY_WRITE_TOKEN
-  delete environment.DECISION_TOKEN
-  return { writeToken, decisionToken }
-}
-
 async function main() {
   const eventPath = process.env.GITHUB_EVENT_PATH
   if (!eventPath) throw new Error('GITHUB_EVENT_PATH is not set')
@@ -722,7 +707,7 @@ async function main() {
   const readApi = createGitHubApi({ token: readToken, apiUrl })
   const writeApi = createGitHubApi({ token: writeToken, apiUrl })
   const checkApi = decisionToken ? createGitHubApi({ token: decisionToken, apiUrl }) : undefined
-  withdrawLegacyWriteCredentials()
+  purgeWriteCredentials()
   if (isRecord(event) && isRecord(event.issue)) {
     event = await approvalEventFromComment({ event, api: readApi })
   } else if (isRecord(event) && isRecord(event.workflow_run)) {
