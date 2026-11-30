@@ -161,7 +161,42 @@ describe('SidechatControl.fork', () => {
     const failing = harness()
     failing.fork.mockImplementationOnce(() => { failing.control.dispose(); return Promise.resolve(failed(new RemoteError('gateway/internal', 'late', {}))) })
     failing.control.fork(SOURCE)
-    await vi.waitFor(() => { expect(failing.error).toHaveBeenCalled() })
+    await vi.waitFor(() => { expect(failing.fork).toHaveBeenCalledOnce() })
+    await Promise.resolve()
     expect(failing.control.notice.getSnapshot()).toBeNull()
+    expect(failing.error).not.toHaveBeenCalled()
+  })
+
+  it.each(['fork', 'rename'] as const)('touches nothing on its released Cordis scope when the %s response lands after release', async (pending) => {
+    {
+      const root = new Context()
+      onTestFinished(() => root.fiber.dispose())
+      const opened: unknown[] = []
+      const forkCall = Promise.withResolvers<RemoteResult<{ sessionId: SessionId }>>()
+      const renameCall = Promise.withResolvers<RemoteResult<{ title: string; seq: number }>>()
+      root.provide('remote', {
+        sidechat: { fork: () => pending === 'fork' ? forkCall.promise : Promise.resolve(ok({ sessionId: CHILD })) },
+        session: { rename: () => renameCall.promise },
+      })
+      root.provide('sessions', { list: createSnapshotStore({ ids: [SOURCE], byId: { [SOURCE]: { id: SOURCE, title: 'Plan' } } }) })
+      root.provide('sidebarRight', { mounted: createSnapshotStore<SessionId | undefined>(MAIN), openResourceIn: (...args: unknown[]) => { opened.push(args) } })
+      let control: SidechatControl | undefined
+      const fiber = root.plugin({ inject: ['remote', 'sessions', 'sidebarRight'], apply: (scope: Context) => {
+        control = new SidechatControl(scope)
+        scope.effect(() => () => { control?.dispose() })
+      } })
+      await fiber.await()
+      control!.fork(SOURCE)
+      await vi.waitFor(() => { expect(pending === 'fork' ? true : renameCall.promise).toBeDefined() })
+      await Promise.resolve()
+      await fiber.dispose()
+      forkCall.resolve(ok({ sessionId: CHILD }))
+      renameCall.resolve(ok({ title: 'Plan (1)', seq: 1 }))
+      await forkCall.promise
+      await renameCall.promise
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(opened).toEqual([])
+    }
   })
 })

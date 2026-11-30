@@ -74,7 +74,10 @@ export class SidechatControl {
     void this.create(sessionId, main)
   }
 
-  /** Stop publishing results; a fork already issued settles on the Host without further effect here. */
+  /**
+   * Stop publishing results; a fork already issued settles on the Host without further effect here. The owning
+   * scope is released with this call, so a Remote response that lands afterwards touches nothing on it.
+   */
   dispose(): void {
     this.closed = true
     for (const release of this.waiting) release()
@@ -88,6 +91,7 @@ export class SidechatControl {
   private async create(sessionId: SessionId, main: SessionId): Promise<void> {
     const sourceTitle = this.ctx.sessions.list.getSnapshot().byId[sessionId]?.title
     const result = await this.ctx.remote.sidechat.fork({ sessionId })
+    if (this.closed) return
     if (result.ok) {
       await this.open(result.value.sessionId, main, sourceTitle)
       return
@@ -100,7 +104,7 @@ export class SidechatControl {
       return
     }
     const unavailable = error.code === 'session/fork-unavailable'
-    if (!this.closed) this.notice.set({ serial: ++this.serial, key: unavailable ? 'noTurn' : 'createFailed' })
+    this.notice.set({ serial: ++this.serial, key: unavailable ? 'noTurn' : 'createFailed' })
     if (!unavailable) this.ctx.logger.error('Side conversation creation failed', error)
   }
 
@@ -113,11 +117,13 @@ export class SidechatControl {
       const list = this.ctx.sessions.list.getSnapshot()
       const taken = new Set(list.ids.flatMap(id => list.byId[id]?.title ?? []))
       const renamed = await this.ctx.remote.session.rename({ sessionId: childId, title: increasedForkTitle(sourceTitle, taken) })
+      if (this.closed) return
       if (!renamed.ok) this.ctx.logger.error('Side conversation setup failed after creation', renamed.error)
     }
     await this.listed(childId)
+    if (this.closed) return
     // A released main Session store makes the open a no-op; the stored child then has no left sidebar row.
-    if (!this.closed) this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId))
+    this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId))
   }
 
   /**
