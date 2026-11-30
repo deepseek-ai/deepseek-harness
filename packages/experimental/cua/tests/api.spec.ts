@@ -527,6 +527,7 @@ describe('application and window observations', () => {
     const f = fixture()
     const app = await f.api.getApp('Editor')
     await app.getAccessibilityTree()
+    f.dispatch.mockResolvedValueOnce(capabilities)
     f.dispatch.mockResolvedValueOnce({ appHandle: 'app-18', name: 'Utility', running: true })
     f.dispatch.mockResolvedValueOnce(state({ appHandle: 'app-18', snapshotId: 'other', windows: [] }))
     const other = await f.api.getApp('Utility')
