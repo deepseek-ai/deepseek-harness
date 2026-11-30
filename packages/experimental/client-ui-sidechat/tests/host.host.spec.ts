@@ -1,10 +1,13 @@
 /**
- * The Host half: each side conversation is recorded on its source and the
- * source's `sideConversations` projection lists it; a fork of the source does
- * not inherit the list; a cold source is resumed through the Session
- * Controller; a source that cannot be resumed is logged.
+ * The Host half: each side conversation is recorded on its source when its
+ * Agent is first created and the source's `sideConversations` projection lists
+ * it; a resumed side conversation and a fork of the source add nothing; a cold
+ * source is resumed through the Session Controller; a source that cannot be
+ * resumed is logged.
  */
 import { Context } from '@deepseek-ai/cordis'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
+import type { Agent, SessionStartSource } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import SessionStore, { pluginRecordOf } from '@deepseek-ai/dsh-session'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
@@ -27,6 +30,7 @@ async function harness(): Promise<Harness> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(AgentRegistry)
   const resumable = new Map<SessionId, () => Session>()
   const resolved: SessionId[] = []
   ctx.provide('sessionController', {
@@ -47,6 +51,14 @@ async function harness(): Promise<Harness> {
 
 const sides = (ctx: Context, session: Session): unknown => ctx.sessionProjections.snapshot(session).values.sideConversations
 
+/** Create a Session and announce its Agent the way the loop does for a fresh creation or a resume. */
+function started(ctx: Context, id: string, meta: { origin?: 'side' | 'subagent'; parentSession?: SessionId }, source: SessionStartSource = 'startup'): Session {
+  const session = ctx.sessions.get(sid(id)) ?? ctx.sessions.create(sid(id), { meta: { cwd: '/proj', ...meta } })
+  const agent = { id: session.id, session, status: 'idle', ctx } as Agent
+  void ctx.serial('agent/created', { agent, source })
+  return session
+}
+
 /** Let the announcement return and the queued record land. */
 const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0) })
 
@@ -58,9 +70,9 @@ describe('side conversation Host half', () => {
     main.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     expect(sides(ctx, main)).toEqual([])
 
-    const first = ctx.sessions.create(sid('side-1'), { meta: { cwd: '/proj', origin: 'side', parentSession: main.id } })
-    ctx.sessions.create(sid('agent'), { meta: { cwd: '/proj', origin: 'subagent', parentSession: main.id } })
-    ctx.sessions.create(sid('fork'), { meta: { cwd: '/proj', parentSession: main.id } })
+    const first = started(ctx, 'side-1', { origin: 'side', parentSession: main.id })
+    started(ctx, 'agent', { origin: 'subagent', parentSession: main.id })
+    started(ctx, 'fork', { parentSession: main.id })
     await settled()
     expect(sides(ctx, main)).toEqual([first.id])
     const record = main.snapshotEvents().map(pluginRecordOf).find(candidate => candidate?.type === FORKED_RECORD)
@@ -70,10 +82,15 @@ describe('side conversation Host half', () => {
     const forked = ctx.sessions.fork(main)
     expect(sides(ctx, forked)).toEqual([])
     expect(forked.snapshotEvents().map(pluginRecordOf).filter(candidate => candidate?.type === FORKED_RECORD)).toHaveLength(1)
-    const second = ctx.sessions.create(sid('side-2'), { meta: { cwd: '/proj', origin: 'side', parentSession: main.id } })
+    const second = started(ctx, 'side-2', { origin: 'side', parentSession: main.id })
     await settled()
     expect(sides(ctx, main)).toEqual([first.id, second.id])
     expect(sides(ctx, forked)).toEqual([])
+
+    // Resuming, clearing, or compacting a recorded side conversation, or creating its Agent again, adds no record.
+    for (const source of ['resume', 'clear', 'compact', 'startup'] as const) started(ctx, 'side-1', { origin: 'side', parentSession: main.id }, source)
+    await settled()
+    expect(main.snapshotEvents().map(pluginRecordOf).filter(candidate => candidate?.type === FORKED_RECORD)).toHaveLength(2)
     expect(resolved).toEqual([])
   })
 
@@ -81,7 +98,7 @@ describe('side conversation Host half', () => {
     const { ctx, resumable, resolved, warnings } = await harness()
     const cold = sid('cold-main')
     resumable.set(cold, () => ctx.sessions.get(cold) ?? ctx.sessions.create(cold, { meta: { cwd: '/proj' } }))
-    const side = ctx.sessions.create(sid('cold-side'), { meta: { cwd: '/proj', origin: 'side', parentSession: cold } })
+    const side = started(ctx, 'cold-side', { origin: 'side', parentSession: cold })
     await settled()
     expect(resolved).toEqual([cold])
     const main = ctx.sessions.get(cold)
@@ -89,7 +106,7 @@ describe('side conversation Host half', () => {
     if (main === undefined) return
     expect(sides(ctx, main)).toEqual([side.id])
 
-    ctx.sessions.create(sid('orphan-side'), { meta: { cwd: '/proj', origin: 'side', parentSession: sid('gone') } })
+    started(ctx, 'orphan-side', { origin: 'side', parentSession: sid('gone') })
     await settled()
     expect(warnings).toEqual([expect.stringContaining('recording side conversation "orphan-side" on "gone" failed: Error: session "gone" not found')])
   })
@@ -108,7 +125,7 @@ describe('side conversation Host half', () => {
   it('restores a checkpoint to the state a full fold reaches, and rejects one from another build', async () => {
     const { ctx } = await harness()
     const main = ctx.sessions.create(sid('checkpoint-main'), { meta: { cwd: '/proj' } })
-    ctx.sessions.create(sid('checkpoint-side'), { meta: { cwd: '/proj', origin: 'side', parentSession: main.id } })
+    started(ctx, 'checkpoint-side', { origin: 'side', parentSession: main.id })
     await settled()
     const row = ctx.sessionProjections.checkpoint(main).sideConversations
     expect(row?.ver).toBe(sideConversationsProjection.stateVersion)
