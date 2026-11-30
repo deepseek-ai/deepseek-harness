@@ -522,6 +522,9 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(header.getAttribute('aria-expanded')).toBe('true')
     expect(view.container.querySelectorAll('[data-subcalls] [data-chat-call-id]')).toHaveLength(2)
     expect(view.container.querySelector('[data-current-subcall]')).toBeNull()
+    const bashTerminal = () => view.container.querySelector('[data-subcalls] [data-terminal]')
+    fireEvent.click(view.container.querySelector('[data-subcalls] [data-sample="bash"]')!)
+    expect(bashTerminal()).not.toBeNull()
 
     // An untouched row follows the mode.
     showMode('detailed')
@@ -529,6 +532,8 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(view.container.querySelector('[data-current-subcall]')).not.toBeNull()
     showMode('verbose')
     expect(header.getAttribute('aria-expanded')).toBe('true')
+    // Closing the program row unmounts its sub-call rows, so reopening shows them in their default display.
+    expect(bashTerminal()).toBeNull()
 
     // A row the user closed stays closed across mode changes.
     fireEvent.click(header)
