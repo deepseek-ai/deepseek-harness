@@ -2,7 +2,7 @@
   <p>
     #text "Trusted commands stay off: $\\href{javascript:alert(1)}{unsafe}$."
   <p>
-    #text "Unbalanced errors render the error arm: $\\frac{$"
+    #text "A formula that does not parse stays text: $\\frac{$"
   <div class="_tableScroll_a633fb _tableFill_a633fb">
     <table>
       <thead>
@@ -29,3 +29,17 @@
       <pre class="_plain_3f7d3d">
         <code>
           #text "\\sqrt{2}"
+  <p>
+    #text "A fence that does not parse renders the error arm:"
+  <div class="_block_3f7d3d md-code-block">
+    <div class="_bannerWrap_3f7d3d">
+      <div class="_banner_3f7d3d" data-code-block-banner="true">
+        <div class="_infostring_3f7d3d" data-text-interaction-exclude="">
+          #text "math"
+        <div class="_action_3f7d3d">
+          <button class="_copyButton_3f7d3d" type="button">
+            #text "复制"
+    <div class="_content_3f7d3d" data-code-block-content="true">
+      <pre class="_plain_3f7d3d">
+        <code>
+          #text "\\frac{"

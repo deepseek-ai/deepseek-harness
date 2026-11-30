@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-11-25-self-owned-math-grammar.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-25-self-owned-math-grammar.md
+/agent-note-self-owned-math-grammar-for-settled-markdown:
+  en: 15d1568ded0b12f7
+  zh: ebd5cd38b0a10caa
+/agent-note-self-owned-math-grammar-for-settled-markdown/problem:
+  en: 02af34f8717a9fcf
+  zh: 9d78b2b94b144357
+/agent-note-self-owned-math-grammar-for-settled-markdown/decision:
+  en: 76b561ae69f944d9
+  zh: 7d9179cdca513442
+/agent-note-self-owned-math-grammar-for-settled-markdown/alternatives-considered:
+  en: 2969b05f8ab680dc
+  zh: 8dcf88517a758941
+/agent-note-self-owned-math-grammar-for-settled-markdown/consequences:
+  en: fbd6efb9ec17c01e
+  zh: c994de83486bed1c
+/agent-note-self-owned-math-grammar-for-settled-markdown/verification:
+  en: f503b604be3e0404
+  zh: 803d9e1f0f120e75
