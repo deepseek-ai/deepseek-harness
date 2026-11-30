@@ -199,7 +199,7 @@ export interface CuaBackend {
    * @param systemInput Whether explicit system input is available in this profile.
    * @returns Instructions before shared capability guidance and configured limits are added.
    */
-  getGuidance(kind: 'raw' | 'standalone', systemInput?: boolean): string
+  getGuidance(kind: 'raw' | 'standalone', systemInput: boolean): string
   capabilities: CuaStartupCapabilities
   /** Preserve discovery PIDs when getApp accepts a decimal PID as an exact process selector. */
   acceptsPidSelector?: boolean

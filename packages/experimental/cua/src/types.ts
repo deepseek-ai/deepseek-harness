@@ -312,7 +312,7 @@ export interface CuaApi {
   getState(): Promise<{ apps: CuaAppInfo[]; browsers: [] }>
   /**
    * Select an app, obtain consent, and launch it only where the provider supports launch, without reading the accessibility tree.
-   * Selection never activates it.
+   * Each selection reads current provider capabilities. Selection never activates the application.
    * @param selector - Provider-issued id or identity, or a supported exact name, bundle ID or absolute path; ambiguous selectors reject.
    * @returns An application handle tied to this process lifetime; call getAccessibilityTree explicitly before element operations.
    */

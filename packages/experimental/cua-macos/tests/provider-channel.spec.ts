@@ -34,6 +34,9 @@ it.each([1001, 'off'] as const)('forwards activity setting %s to each channel an
   expect(backend.createChannel(owner, native)).toBe(channel)
   expect(createSharedNativeChannel).toHaveBeenCalledExactlyOnceWith(owner, native, lookback)
   for (const mode of ['raw', 'standalone'] as const) {
-    expect(backend.getGuidance(mode).includes('Recent activity notices')).toBe(lookback !== 'off')
+    const background = backend.getGuidance(mode, false)
+    expect(background.includes('Recent activity notices')).toBe(lookback !== 'off')
+    expect(background).not.toContain('useSystemInput')
+    expect(backend.getGuidance(mode, true)).toContain('useSystemInput')
   }
 })
