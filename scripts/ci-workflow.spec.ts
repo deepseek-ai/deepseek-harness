@@ -2157,7 +2157,8 @@ describe('Plugin compatibility workflows', () => {
     // The daily run only deletes expired preview refs, with the contents token alone.
     const prune = workflowJob(publisher, 'prune-previews')
     if (!Array.isArray(prune.steps)) throw new TypeError('plugin-compat-publish prune job must define steps')
-    expect(prune).toMatchObject({ if: "github.event_name == 'schedule'", permissions: { contents: 'write' } })
+    expect(prune.if).toBe("github.event_name == 'schedule'")
+    expect(prune.permissions).toEqual({ contents: 'write' })
     const pruneSteps = prune.steps.filter(isRecord)
     for (const step of pruneSteps) {
       if (typeof step.uses === 'string' && step.uses !== CHECK_ACTION) expect(step.uses).toMatch(/^[^@]+@[0-9a-f]{40}$/u)
