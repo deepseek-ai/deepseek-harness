@@ -82,13 +82,13 @@ const NO_SIDES: readonly SessionId[] = []
 export function SidechatSection({
   sessionId, dismissOverlay, useSessions, useSessionStatus, useStore, actions, open, renderFactorySlot, t,
 }: SidechatSectionProps) {
-  // The projected list keeps its identity until the Session records another side conversation; the rows and
-  // statuses are selected for those members only, so the list's other rows never re-render this section.
-  const sides = useSessions(state => state.projectionsBySession[sessionId]?.values.sideConversations ?? NO_SIDES)
-  const members = useSessions(state => sides.flatMap((id): SidechatMember[] => {
-    const summary = state.byId[id]
-    return summary === undefined ? [] : [{ id, title: summary.displayTitle, running: summary.running, updatedAt: summary.updatedAt }]
-  }), sameMembers)
+  // The projected ids and their rows are read from one snapshot and compared by value, so neither the list's other
+  // rows nor a republished projection with the same ids re-renders this section.
+  const members = useSessions(state => (state.projectionsBySession[sessionId]?.values.sideConversations ?? NO_SIDES)
+    .flatMap((id): SidechatMember[] => {
+      const summary = state.byId[id]
+      return summary === undefined ? [] : [{ id, title: summary.displayTitle, running: summary.running, updatedAt: summary.updatedAt }]
+    }), sameMembers)
   const live = useSessionStatus(statuses => members.map(member => statuses.get(member.id)?.running), shallowEqual)
   const unfolded = useStore(state => state.unfolded)
   const rows = useMemo((): readonly SidechatMember[] => members

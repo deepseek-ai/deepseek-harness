@@ -137,9 +137,10 @@ it('re-renders only when its own rows change, not on updates elsewhere in the li
   const view = render(<SidechatSection {...props as Props} />)
   expect(renders).toBe(1)
 
-  // Another row's title, running state, and status: the list publishes new objects, the section stays as rendered.
+  // Another row's title, running state, and status, and the projection republished with the same ids: the list
+  // publishes new objects, the section stays as rendered.
   act(() => {
-    list.set({ ...list.getSnapshot(), byId: { ...list.getSnapshot().byId, other: { id: 'other', displayTitle: 'Renamed', running: true, updatedAt: 9 } } })
+    list.set({ byId: { ...list.getSnapshot().byId, other: { id: 'other', displayTitle: 'Renamed', running: true, updatedAt: 9 } }, projectionsBySession: projection(['mine']) })
     statuses.set(new Map([['other', { running: true }]]))
   })
   expect(renders).toBe(1)
