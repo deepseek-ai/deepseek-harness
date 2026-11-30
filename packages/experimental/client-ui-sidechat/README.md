@@ -81,6 +81,7 @@ None; the package does not modify model requests.
 - **Window-local tabs** — open side tabs are part of this window's saved Sidebar layout; another window connected to the same Host does not show the child.
 - **Earlier side conversations stay unlisted** — a side conversation created before this Host half recorded it on its source has no record there, so no Session panel lists it; once its tab is closed, nothing offers a way back to it.
 - **Lost fork response** — if the fork response is lost after the Host created the child, the child remains stored without an open tab or a left sidebar row, and the notice reports a failure.
+- **Enabling the plugin on an open page** — the Host does not push a newly registered projection to a connected Client, so the Client entry reads the projections of every held Session again at load. A Session whose projections the page already read in full before the plugin was enabled, such as one whose subagent switcher was opened, is served from that earlier read and lists its side conversations only after the page is reloaded.
 
 <a id="dev-note"></a>
 ### Dev Note
