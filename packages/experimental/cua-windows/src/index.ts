@@ -18,6 +18,7 @@ const CAPABILITIES: CuaStartupCapabilities = {
     'typeText', 'paste', 'pressKey', 'sendKeyEvent', 'scroll', 'drag', 'screenshot',
   ],
   appLevelAccessibility: false,
+  systemInput: true,
   keyboard: ['window'],
   browser: false,
   coordinateSpace: 'screenshot-pixels',

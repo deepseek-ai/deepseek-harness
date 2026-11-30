@@ -52,25 +52,19 @@ it.skipIf(process.platform !== 'win32')('loads the Windows provider, rejects inv
   const promptText = prompt.sections.find(section => section.name === 'computer-use:dsh-cua')?.text
   if (promptText === undefined) throw new Error('Windows CUA prompt section is missing')
   expect(promptText).toContain('Windows:')
-  expect(promptText).not.toContain('useSystemInput')
+  expect(promptText).toContain('useSystemInput')
   expect(promptText).toContain('a system reminder lists any remaining keys and mouse buttons')
   const toggleMouse = promptText.split('\n').find(line => line.startsWith('- toggleMouse('))
-  expect(toggleMouse).toContain("toggleMouse(mouseButton: 'left' | 'right' | 'middle', direction: 'down' | 'up') -> ActionResult")
+  expect(toggleMouse).toContain("toggleMouse(mouseButton: 'left' | 'right' | 'middle', direction: 'down' | 'up', options?: { useSystemInput?: boolean }) -> ActionResult")
   expect(toggleMouse).toContain("Send 'up' to release a held button immediately.")
   expect(toggleMouse).toContain('press or release the specified mouse button at the current pointer position without moving it.')
   expect(toggleMouse).not.toContain('Not implemented')
   expect(`${promptText}\n`).toBe(await readFile(new URL('./fixtures/provider-prompt.expected.md', import.meta.url), 'utf8'))
-  expect(JSON.stringify(ctx.tools.get('cua', agent)!.parameters)).not.toContain('useSystemInput')
+  expect(JSON.stringify(ctx.tools.get('cua', agent)!.parameters)).toContain('useSystemInput')
   const batch = await ctx.tools.execute({ agent, signal: new AbortController().signal, calls: [{
     type: 'tool-call', id: brandString<ToolCallId>('invalid-window'), name: 'cua',
     arguments: JSON.stringify({ method: 'screenshot', params: { appHandle: 'app', windowId: 7 } }),
-  }, {
-    type: 'tool-call', id: brandString<ToolCallId>('unsupported-pointer'), name: 'cua',
-    arguments: JSON.stringify({ method: 'drag', params: { appHandle: 'app', windowId: '7', fromX: 1, fromY: 1,
-      toX: 2, toY: 2, useSystemInput: true } }),
   }] })
-  expect(batch.results[1]?.result.isError).toBe(true)
-  expect(JSON.stringify(batch.results[1]?.result.content)).toContain('useSystemInput')
   expect(batch.results[0]?.result.isError).toBe(true)
   expect(JSON.stringify(batch.results[0]?.result.content)).toContain('string')
   const apps = [

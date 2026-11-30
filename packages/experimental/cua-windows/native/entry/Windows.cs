@@ -12,10 +12,17 @@ internal readonly record struct WindowGeometry(Win32.Rect Pixels, uint Dpi)
     internal Bounds Bounds => new(Pixels.Left, Pixels.Top, Pixels.Width, Pixels.Height);
 }
 
+internal readonly record struct WindowMouseCapture(nint Recipient, uint Buttons);
+internal readonly record struct WindowMouseDown(nint Recipient, string Button, Win32.Point Position, long Time);
+
 internal sealed class WindowState(nint handle)
 {
     internal nint Id => Handle;
     internal nint Handle { get; } = handle;
+    internal HashSet<ushort> PressedKeys { get; } = [];
+    internal Win32.Point? MousePosition { get; set; }
+    internal WindowMouseCapture? MouseCapture { get; set; }
+    internal WindowMouseDown? LastMouseDown { get; set; }
     private WindowGeometry? observation;
 
     internal void RequireCurrent(AppState app, RequestContext context)
@@ -57,6 +64,7 @@ internal sealed class WindowState(nint handle)
     }
 
     internal void Observe(WindowGeometry value) => observation = value;
+    internal void InvalidateObservation() => observation = null;
 
     internal WindowGeometry RequireObservation(AppState app, RequestContext context)
     {
@@ -116,7 +124,8 @@ internal static class Windows
             context.Check();
             if (!string.Equals(window.AppId, app.AppId, StringComparison.Ordinal)) continue;
             app.Snapshots.Remove(window.Handle);
-            app.Windows[window.Handle] = new WindowState(window.Handle);
+            if (app.Windows.TryGetValue(window.Handle, out var current)) current.InvalidateObservation();
+            else app.Windows[window.Handle] = new WindowState(window.Handle);
         }
         return app.Windows.Values.OrderBy(window => (long)window.Handle).ToArray();
     }
