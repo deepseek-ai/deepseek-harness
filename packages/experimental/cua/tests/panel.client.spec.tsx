@@ -478,6 +478,22 @@ it.each([en, zh])('highlights the experimental notice and keeps the PTC recommen
   expect(ptc.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
+it('lets a Windows user allow system input requests without macOS permission controls', async () => {
+  const f = fixture()
+  f.publish({ system: { value: { platform: 'windows', sessionLocked: false, captureAvailable: true,
+    elevated: false, helper: {} }, error: null, busy: false } })
+  render(<PermissionPanel {...f.props} />)
+  const toggle = screen.getByRole('switch', { name: en.allowInputTitle })
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  fireEvent.click(toggle)
+  await waitFor(() => { expect(f.props.setSystemInputBlocked).toHaveBeenCalledExactlyOnceWith(false) })
+  f.publish({ systemInput: { value: { blocked: false, writable: true }, error: null, busy: false } })
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(toggle)
+  await waitFor(() => { expect(f.props.setSystemInputBlocked).toHaveBeenLastCalledWith(true) })
+  expect(screen.queryByRole('group', { name: en.accessibility })).toBeNull()
+})
+
 it.each([true, false, null] as const)('omits system permissions on Windows and places warnings above the experimental notice for lock=%s', (sessionLocked) => {
   const f = fixture()
   f.publish({ ...observe(value), system: { value: { platform: 'windows', sessionLocked, captureAvailable: true,

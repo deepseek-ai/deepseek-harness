@@ -19,7 +19,9 @@ export type PermissionSetupProps = PermissionProps
 /** The permission page lets the user change the provider's input policy. */
 export type PermissionPanelProps = PermissionProps & { setSystemInputBlocked: (blocked: boolean) => Promise<void> }
 
-function SystemInputSetting({ t, useCuaPermissions, setSystemInputBlocked, refresh }: PermissionPanelProps) {
+function SystemInputSetting({
+  t, useCuaPermissions, setSystemInputBlocked, refresh, className,
+}: PermissionPanelProps & { className?: string | undefined }) {
   const { systemInput, changing } = useCuaPermissions(value => value)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -32,7 +34,7 @@ function SystemInputSetting({ t, useCuaPermissions, setSystemInputBlocked, refre
     finally { setSaving(false) }
   }
   const failure = systemInput.error ?? error
-  return <div>
+  return <div className={className}>
     <div className={css.permission}>
       <div><strong>{t('allowInputTitle')}</strong><p>{t('allowInputBody')}</p></div>
       <Switch checked={systemInput.value?.blocked === false} label={t('allowInputTitle')}
@@ -243,6 +245,7 @@ export function PermissionPanel(props: PermissionPanelProps) {
             </div>)}
         </div>
       </section>}
+    {windows && <SystemInputSetting {...props} className={css.card} />}
     <section className={css.panel} aria-label={t('applicationsTitle')}>
       <h3>{t('applicationsTitle')}</h3>
       <div className={css.card}>

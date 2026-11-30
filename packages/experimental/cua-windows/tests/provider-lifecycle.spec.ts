@@ -54,7 +54,10 @@ it('provides the Host runtime cleanup to CUA when using an absolute helper overr
   expect(backend.capabilities.methods).toContain('findApps')
   expect(backend.capabilities.methods).toContain('launchApp')
   expect(backend.heldInputState).toBe(true)
-  expect(GUIDANCE).toContain('With useSystemInput: true, Windows posts system input via SendInput.')
+  for (const kind of ['raw', 'standalone'] as const) {
+    expect(backend.getGuidance(kind, false)).not.toMatch(/useSystemInput|SendInput/)
+    expect(backend.getGuidance(kind, true)).toContain('With useSystemInput: true, Windows posts system input via SendInput.')
+  }
   const channel = { marker: 'native stream' }
   native.connect.mockReturnValue(channel)
   const options = { ...Config({}), helperPath: backend.helperPath, cwd: process.cwd() }
