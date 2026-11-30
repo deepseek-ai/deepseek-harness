@@ -262,20 +262,32 @@ function parsesFromHere(context: TokenizeContext, displayMode: boolean): (closin
 }
 
 /**
- * Read the whitespace and block quote markers that start the line of `source` holding `index`.
+ * The number of block quotes that hold display math whose opening delimiter ends at `from` in `source`.
+ * Display math starts the content of its line, so only whitespace and the markers of its block quotes, list
+ * items, and footnote precede that delimiter there.
+ */
+function quoteDepthAt(source: string, from: number): number {
+  let depth = 0
+  for (let at = from - 3; !endsLineAt(source, at); at--) {
+    if (source.charCodeAt(at) === codes.greaterThan) depth++
+  }
+  return depth
+}
+
+/**
+ * Where the content of the line of `source` holding `index` starts, after whitespace and block quote markers.
  * @param source - The Markdown source.
  * @param index - A position on the line to read.
  * @param limit - The most markers to read; a further `>` is content of the line.
- * @returns `depth`, the number of markers read, which is the nesting depth of the line's block quotes when
- * unlimited, and `end`, where the content of the line starts.
+ * @returns The position of that content.
  */
-function quotePrefix(source: string, index: number, limit = Infinity): { depth: number; end: number } {
+function afterQuoteMarkers(source: string, index: number, limit: number): number {
   let depth = 0
   let at = Math.max(source.lastIndexOf('\n', index - 1), source.lastIndexOf('\r', index - 1)) + 1
   for (;;) {
     const code = source.charCodeAt(at)
     if (code === codes.space || code === codes.ht) at++
-    else if (code !== codes.greaterThan || depth === limit) return { depth, end: at }
+    else if (code !== codes.greaterThan || depth === limit) return at
     else {
       depth++
       at++
@@ -290,7 +302,7 @@ function quotePrefix(source: string, index: number, limit = Infinity): { depth: 
  */
 function closingDelimiter(source: string, from: number, closer: Closer, withinParagraph: boolean): number | undefined {
   /** The markers of the block quotes that hold the formula: only these make a line blank, as they do inside a block quote. */
-  const quoteDepth = quotePrefix(source, from).depth
+  const quoteDepth = quoteDepthAt(source, from)
   /**
    * Whether the current line holds only whitespace and those markers so far, as a blank line inside a
    * block quote does; the opening delimiter is on the first line.
@@ -333,14 +345,13 @@ function closingDelimiter(source: string, from: number, closer: Closer, withinPa
 }
 
 /**
- * Whether the delimiters of display math each have a line to themselves: only whitespace, and the markers
- * of the block quotes that hold the formula, share the line of the opening delimiter that ends at `from`
- * and the line of the closing delimiter at `closing`, which ends its line.
+ * Whether the delimiters of display math each have a line to themselves. The opening delimiter, which ends
+ * at `from`, starts the content of its line, after the markers of its containers. Only whitespace and the
+ * markers of the block quotes that hold the formula precede the closing delimiter at `closing`, which ends
+ * its line.
  */
 function delimitersOwnLines(source: string, from: number, closing: number): boolean {
-  const opening = quotePrefix(source, from)
-  return opening.end === from - 2 && endsLineAfter(source, from)
-    && quotePrefix(source, closing, opening.depth).end === closing
+  return endsLineAfter(source, from) && afterQuoteMarkers(source, closing, quoteDepthAt(source, from)) === closing
 }
 
 /**
@@ -348,7 +359,7 @@ function delimitersOwnLines(source: string, from: number, closing: number): bool
  * start its later lines. A line of a block quote repeats the markers of the line that opens the formula.
  */
 function displayFormulaText(source: string, from: number, to: number): string {
-  const quoteDepth = quotePrefix(source, from).depth
+  const quoteDepth = quoteDepthAt(source, from)
   const formulaText = source.slice(from, to)
   if (quoteDepth === 0) return formulaText
   return formulaText.replace(new RegExp(`(\\r\\n?|\\n)(?:[ \\t]*>){1,${quoteDepth}}`, 'g'), '$1')

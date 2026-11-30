@@ -184,6 +184,11 @@ describe('display math whose delimiters each have a line to themselves', () => {
     ['- bullet\n  \\[\nx\n\\]', 'root(list(listItem(paragraph(text), math:"\\nx\\n")))'],
     ['> quote\n> $$\n> x\n$$', 'root(blockquote(paragraph(text), math:"\\nx\\n"))'],
     ['> $$\n> x\n$$', 'root(blockquote(math:"\\nx\\n"))'],
+    // The opening delimiter follows the marker of its list item on that line.
+    ['- \\[\nx\n\\]', 'root(list(listItem(math:"\\nx\\n")))'],
+    ['1) $$\nx\n$$\n2) next', 'root(list(listItem(math:"\\nx\\n"), listItem(paragraph(text))))'],
+    ['- - \\[\nx\n\\]', 'root(list(listItem(list(listItem(math:"\\nx\\n")))))'],
+    ['> - \\[\n> x\n> \\]', 'root(blockquote(list(listItem(math:"\\nx\\n"))))'],
     // The line after the formula starts a paragraph outside the container.
     ['- bullet\n\\[\nx\n\\]\nafter', 'root(list(listItem(paragraph(text), math:"\\nx\\n")), paragraph(text))'],
   ])('reads %j across lines that lazily continue a container', (source, tree) => {
@@ -193,6 +198,7 @@ describe('display math whose delimiters each have a line to themselves', () => {
   it.each([
     // Text shares the line of a delimiter.
     '- bullet\n\\[ x\ny\n\\]',
+    '- \\[ x\ny\n\\]',
     '- bullet\n\\[\nx \\] y\n\\]',
     '- bullet\n\\[\nx\ny \\]',
     '- a \\[\nx\n\\]',
@@ -409,7 +415,19 @@ describe('a formula that KaTeX cannot parse', () => {
     // The formula follows a list in its block quote, so it is not the whole content of a paragraph.
     expect(formulas('> - a\n>\n> $$\n> \\hspace\n> {1em}\n>\n> b\n> $$')).toEqual([['math', '\n\\hspace\n{1em}\n\nb\n']])
     expect(formulas('> > $$\r\n> > \\hspace\r\n>> {1em}\r\n> >\r\n> > $$')).toEqual([['math', '\r\n\\hspace\r\n{1em}\r\n\r\n']])
+    // A `>` after the markers of the formula's own block quotes is formula text.
     expect(formulas('- > $$\n  > a > b\n  >\n  > $$')).toEqual([['math', '\na > b\n\n']])
+  })
+
+  it.each([
+    ['- > \\[\n  > \\hspace\n  > {1em}\n  > \\]', 'root(list(listItem(blockquote(math))))'],
+    ['1. > \\[\n   > \\begin{array}{c}\n   > \\hline\n   > a\n   > \\end{array}\n   > \\]', 'root(list(listItem(blockquote(math))))'],
+    ['> - > \\[\n>   > \\hspace\n>   > {1em}\n>   > \\]', 'root(blockquote(list(listItem(blockquote(math)))))'],
+    ['[^1]: > \\[\n    > \\hspace\n    > {1em}\n    > \\]', 'root(footnoteDefinition(blockquote(math)))'],
+  ])('counts the block quotes of %j after the markers of its list items and footnote', (source, tree) => {
+    const outline = (node: Nodes): string =>
+      'children' in node ? `${node.type}(${node.children.map(outline).join(', ')})` : node.type
+    expect(outline(parseGfmWithMath(source))).toBe(tree)
   })
 
   it('leaves inline math as text', () => {
