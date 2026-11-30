@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-11-27-flat-side-families.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-27-flat-side-families.md
+/agent-note-side-conversations-do-not-nest-so-a-side-family-is-one-flat-group:
+  en: 691e1bc21748185d
+  zh: aa334b3460fbb377
+/agent-note-side-conversations-do-not-nest-so-a-side-family-is-one-flat-group/problem:
+  en: ba82407a9c01b55e
+  zh: bd335d0dac24037e
+/agent-note-side-conversations-do-not-nest-so-a-side-family-is-one-flat-group/decision:
+  en: ef0149ef25cc5b77
+  zh: 36002604244f963c
+/agent-note-side-conversations-do-not-nest-so-a-side-family-is-one-flat-group/alternatives-considered:
+  en: 0b134a12cce3a976
+  zh: 7ee0b69ca2b9ac6c
+/agent-note-side-conversations-do-not-nest-so-a-side-family-is-one-flat-group/consequences:
+  en: 0d16155d5bb5d679
+  zh: a8286baf07e9cfbf
+/agent-note-side-conversations-do-not-nest-so-a-side-family-is-one-flat-group/testing:
+  en: 799c753b8e978ae2
+  zh: cb32302d908e3ca4

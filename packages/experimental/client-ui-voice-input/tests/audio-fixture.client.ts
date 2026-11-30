@@ -8,7 +8,8 @@ import { Recording } from '../src/client/audio.ts'
  * @returns the recording, device controls, and resource observations.
  */
 export function captureFixture(options: { empty?: boolean; recorderError?: boolean; constructError?: boolean } = {}) {
-  const trackStop = vi.fn(), close = vi.fn(async () => {}), disposed = vi.fn()
+  const trackStop = vi.fn<MediaStreamTrack['stop']>(), close = vi.fn(async () => {})
+  const disposed = vi.fn<ConstructorParameters<typeof Recording>[0]>()
   const decoding = vi.fn(async (_data: ArrayBuffer) => ({ duration: 2 }))
   const rendering = vi.fn(async () => ({ getChannelData: () => new Float32Array([0.5, -0.5]) }))
   let failRecorder: () => void

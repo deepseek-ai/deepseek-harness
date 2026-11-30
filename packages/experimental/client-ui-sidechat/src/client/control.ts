@@ -7,7 +7,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { sidechatAddress } from './resource.ts'
 
 /** Transient outcome rendered by the root overlay; `serial` restarts the Toast for a repeated notice. */
-export interface SidechatNotice { readonly serial: number; readonly key: 'createFailed' | 'noTurn' | 'subagentSource' }
+export interface SidechatNotice { readonly serial: number; readonly key: 'createFailed' | 'noTurn' | 'subagentSource' | 'sideSource' }
 
 /** Client plugin bundles do not share error-class identity, so the Host refusal is told by name and code. */
 function forkUnavailable(error: unknown): boolean {
@@ -27,9 +27,10 @@ export class SidechatControl {
 
   /**
    * Fork at the latest completed Turn, as the ordinary fork does with an omitted cut, and open the child in
-   * the right Sidebar of the Session on screen. Forking from a side conversation therefore adds the child
-   * beside it, not inside it. A subagent source reports that it cannot start a side conversation: its child
-   * would inherit the delegated approval policy and preset without the delegation itself. The Host refuses a
+   * the right Sidebar of the Session on screen. A subagent source reports that it cannot start a side
+   * conversation: its child would inherit the delegated approval policy and preset without the delegation
+   * itself. A side conversation reports the same: side conversations do not nest, so a side conversation's
+   * source is the main conversation that lists it. The Host refuses both sources as well. It also refuses a
    * source without a completed Turn, which the notice reports as having no completed turn. The child records
    * `origin: 'side'`, which keeps it out of the left Sidebar. Every other call forks.
    * @param sessionId - source conversation.
@@ -40,8 +41,9 @@ export class SidechatControl {
       this.ctx.logger.warn('Side conversation not created: no conversation is on screen')
       return
     }
-    if (this.ctx.sessions.list.getSnapshot().byId[sessionId]?.origin === 'subagent') {
-      this.notice.set({ serial: ++this.serial, key: 'subagentSource' })
+    const origin = this.ctx.sessions.list.getSnapshot().byId[sessionId]?.origin
+    if (origin === 'subagent' || origin === 'side') {
+      this.notice.set({ serial: ++this.serial, key: origin === 'subagent' ? 'subagentSource' : 'sideSource' })
       return
     }
     void this.create(sessionId, main)

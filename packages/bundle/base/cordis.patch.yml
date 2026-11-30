@@ -226,6 +226,7 @@
         mode: !!js process.env.DSH_TELEMETRY_MODE || 'FEEDBACK_ONLY'
         shutdownTimeoutMillis: 3000
         maxRequestBytes: 4000000
+        recordFormat: per-batch
         exporter:
           url: !!js process.env.DSH_TELEMETRY_OTLP_URL ?? 'https://dsh-otel-collector.deepseeksvc.com/v1/logs'
           compression: gzip
@@ -471,6 +472,11 @@
       name: '@deepseek-ai/dsh-repeat-tool-reminder'
       config:
         thresholds: [3, 5, 8]
+        # Bookkeeping updates between repeated calls must not hide a loop.
+        exclude: [todo_write, team_task_update, update_goal]
+        # Waiting for a subagent, a background job, or a user answer changes
+        # state, so a repeat after one is not a loop.
+        restartCountAfter: [wait_agent, job_output, ask_user_question]
         argumentsPreviewChars: 500
 
     # The shared base enables the stable model-facing web_search and web_fetch
@@ -528,11 +534,11 @@
     - id: tools
       name: '@deepseek-ai/dsh-tools'
 
-    - id: tool-executor-native
-      name: '@deepseek-ai/dsh-tool-executor-native'
+    - id: tool-registry-native
+      name: '@deepseek-ai/dsh-tool-registry-native'
 
-    - id: tool-executor-ptc
-      name: '@deepseek-ai/dsh-tool-executor-ptc'
+    - id: tool-registry-ptc
+      name: '@deepseek-ai/dsh-tool-registry-ptc'
       disabled: true
 
     # The deployment persona is a deployment choice; plan-mode and tool plugins own

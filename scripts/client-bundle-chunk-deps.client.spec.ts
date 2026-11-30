@@ -1,13 +1,15 @@
 /**
  * Package-local chunk dependencies end to end: the dynamic Client preset builds a fixture package whose entry and
- * lazy chunks share modules and a CommonJS dependency, and the real module system loads the written artifacts.
+ * lazy chunks share modules and a CommonJS dependency, and the real module system loads the written artifacts. A
+ * second fixture pair covers the `provides` option: one package bundles the module ids it provides as chunks of its
+ * entry file, and a consumer built by the same preset requires those ids from the module table.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import { build } from 'tsdown'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest'
 import { clientBundle } from '../packages/client/tsdown.client.ts'
 import {
   createClientModuleSystem,
@@ -310,5 +312,288 @@ describe('package-local chunk dependency runtime', () => {
     expect(entry.value).toEqual(['shared', 'cjs-entry'])
     await expect(entry.loadC()).resolves.toEqual(LAZY.c.exports)
     expect(fetched).toEqual([BATCH_URL, entryUrl('next'), chunkUrl('client.c.js', 'next'), chunkUrl('client.deep.js', 'next')])
+  })
+})
+
+const PROVIDER = '@deepseek-ai/dsh-client-provider-fixture'
+const CONSUMER = '@deepseek-ai/dsh-client-consumer-fixture'
+/** Provided module ids of the provider fixture with the source file that re-exports each, as the option maps them. */
+const PROVIDED = {
+  'cjs-lib': 'src/client/cjs-lib.ts',
+  'cjs-lib/extra': 'src/client/cjs-lib-extra.ts',
+  'cjs-dom': 'src/client/cjs-dom.ts',
+  '@fixture/esm-lib': 'src/client/fixture-esm-lib.ts',
+} as const
+/** Chunk file of each provided id: the source file's base name under the package's chunk prefix. */
+const PROVIDED_CHUNKS = Object.fromEntries(
+  Object.keys(PROVIDED).map((id, index) => [id, `client.${Object.values(PROVIDED)[index]!.split('/').pop()!.replace(/\.ts$/u, '')}.js`]),
+) as Readonly<Record<keyof typeof PROVIDED, string>>
+
+/**
+ * Third-party packages of the provider fixture, by file under `node_modules`: a CommonJS library with a subpath, a
+ * CommonJS package that requires the library, and an ES module that imports both, as `react`, `react/jsx-runtime`,
+ * `react-dom`, and `@tanstack/react-virtual` relate.
+ */
+const PROVIDED_PACKAGES: Readonly<Record<string, string>> = {
+  'cjs-lib/package.json': JSON.stringify({ name: 'cjs-lib', main: 'index.js' }),
+  'cjs-lib/index.js': 'exports.marker = "cjs-lib"\nexports.state = { evaluations: (globalThis.cjsLibEvaluations = (globalThis.cjsLibEvaluations ?? 0) + 1) }\n',
+  'cjs-lib/extra.js': 'exports.extra = "cjs-lib/extra"\n',
+  'cjs-dom/package.json': JSON.stringify({ name: 'cjs-dom', main: 'index.js' }),
+  'cjs-dom/index.js': 'const lib = require("cjs-lib")\nexports.state = lib.state\n',
+  '@fixture/esm-lib/package.json': JSON.stringify({ name: '@fixture/esm-lib', type: 'module', exports: './index.js' }),
+  '@fixture/esm-lib/index.js': 'import lib, { marker } from "cjs-lib"\nimport { state } from "cjs-dom"\nexport const read = () => [marker, lib.state === state]\n',
+}
+
+/** Consumer source: every import form a bundle uses for a module-table request. */
+const CONSUMER_SOURCE = [
+  'import lib, { marker } from "cjs-lib"',
+  'import * as namespace from "cjs-lib"',
+  'import { extra } from "cjs-lib/extra"',
+  'import { state } from "cjs-dom"',
+  'import { read } from "@fixture/esm-lib"',
+  'export const seen = { default: lib, marker, namespaceMarker: namespace.marker, extra, sameState: lib.state === state, read: read() }',
+].join('\n')
+
+/** Written fixture package: its directory, and its browser config as the package's own tsdown.config.ts would have. */
+interface Fixture {
+  readonly directory: string
+  readonly config: ReturnType<ReturnType<typeof clientBundle>>[number]
+}
+
+/** Write one fixture package. */
+function fixturePackage(
+  directory: string,
+  manifest: Record<string, unknown>,
+  entry: string,
+  options: Parameters<typeof clientBundle>[2] = {},
+): Fixture {
+  mkdirSync(join(directory, 'src/client'), { recursive: true })
+  mkdirSync(join(directory, 'lib/types/client'), { recursive: true })
+  writeFileSync(join(directory, 'package.json'), JSON.stringify({ type: 'module', ...manifest }))
+  writeFileSync(join(directory, 'lib/types/client/index.js'), `${entry}\n`)
+  // Every provided file exists as a source file and as the tsc output the artifact pass bundles.
+  for (const [id, file] of Object.entries(options.provides ?? {})) {
+    const wrapper = `import * as value from ${JSON.stringify(id)}\nexport default value\n`
+    writeFileSync(join(directory, file), wrapper)
+    writeFileSync(join(directory, file.replace(/^src\//u, 'lib/types/').replace(/\.ts$/u, '.js')), wrapper)
+  }
+  const config = clientBundle(directory, ['lib/types/index.js'], options)({ env: { DSH_BUILD_FACE: 'client' } })
+    .find(candidate => candidate.platform === 'browser')
+  if (config === undefined) throw new Error('client config missing')
+  return { directory, config }
+}
+
+describe('provided module build', () => {
+  let fixtures: string
+  /** Written `lib` files of each fixture package, by package name. */
+  const written = new Map<string, Map<string, string>>()
+
+  beforeAll(async () => {
+    fixtures = mkdtempSync(join(tmpdir(), 'dsh-client-provides-'))
+    const provider = join(fixtures, 'provider')
+    for (const [file, source] of Object.entries(PROVIDED_PACKAGES)) {
+      mkdirSync(join(provider, 'node_modules', file, '..'), { recursive: true })
+      writeFileSync(join(provider, 'node_modules', file), source)
+    }
+    const configs = {
+      [PROVIDER]: fixturePackage(provider, { name: PROVIDER, dsh: { client: { platform: 'web', immediately: true } } },
+        'export function apply() {}', { provides: PROVIDED }),
+      [CONSUMER]: fixturePackage(join(fixtures, 'consumer'),
+        { name: CONSUMER, dsh: { client: { platform: 'web', external: Object.keys(PROVIDED) } } }, CONSUMER_SOURCE),
+    } as const
+    for (const [name, { directory, config }] of Object.entries(configs)) {
+      const builds = await build({ ...config, cwd: directory, config: false, tsconfig: false, clean: false, exports: false, report: false, logLevel: 'silent' })
+      for (const bundle of builds) await bundle[Symbol.asyncDispose]()
+      written.set(name, new Map(readdirSync(join(directory, 'lib')).filter(file => file !== 'types')
+        .map(file => [file, readFileSync(join(directory, 'lib', file), 'utf8')])))
+    }
+  })
+
+  afterAll(() => { rmSync(fixtures, { recursive: true, force: true }) })
+
+  const script = (name: string): string => written.get(name)!.get('client.js')!
+  /** One written artifact of a fixture package. */
+  const file = (name: string, artifact: string): string => {
+    const text = written.get(name)!.get(artifact)
+    if (text === undefined) throw new Error(`fixture artifact missing: ${name}/${artifact}`)
+    return text
+  }
+  const packageUrl = (name: string): string => `plugins/??${name}/client.js&rev=0`
+  /** Package a bundle URL belongs to: its own entry, or one of its chunks. */
+  const owner = (url: string): string => url.includes(`/??${PROVIDER}/`) || url.includes(`/${PROVIDER}/`) ? PROVIDER : CONSUMER
+
+  /** Real module system over both written entry files; the provider row is `immediately`, as its build requires. */
+  function page(): { system: ClientModuleLoader; fetched: string[] } {
+    const fetched: string[] = []
+    const target: ClientModuleLoaderTarget = {
+      mode: 'queue',
+      pendingQueue: [],
+      load(registration) { target.pendingQueue.push(registration) },
+      create() { throw new Error('the harness creates its module system directly') },
+    }
+    const context = { window: { __ModuleLoader__: target } }
+    const system = createClientModuleSystem(target, { id: '@deepseek-ai/dsh-client-modules', exports: {} }, {
+      boot: {
+        rev: 'graph',
+        entries: [PROVIDER, CONSUMER].map(id => ({ id, url: packageUrl(id), rev: '0', immediately: id === PROVIDER })),
+        batches: [PROVIDER, CONSUMER].map(id => ({ phase: 'application' as const, url: packageUrl(id), rev: '0', entries: [id] })),
+      },
+      staticModules: [],
+      loadBundle: async (url) => {
+        fetched.push(url)
+        runInNewContext(url.includes('/??') ? script(owner(url)) : file(owner(url), /\/([^/?]+)\?rev=/u.exec(url)![1]!), context)
+      },
+    })
+    return { system, fetched }
+  }
+
+  it('writes one chunk file per provided file and an entry file that only holds the registration', () => {
+    expect([...written.get(PROVIDER)!.keys()].filter(file => file.endsWith('.js')).sort()).toEqual([
+      'client.cjs-dom.js', 'client.cjs-lib-extra.js', 'client.cjs-lib.js', 'client.fixture-esm-lib.js',
+      'client.js', 'client.rolldown-runtime.js',
+    ])
+    expect(registrationsOf(script(PROVIDER)).map(({ chunk, deps }) => ({ chunk, deps }))).toEqual([
+      { chunk: undefined, deps: Object.values(PROVIDED_CHUNKS).map(file => `./${file}`) },
+    ])
+  })
+
+  it('keeps the implementation in the chunk of the file that re-exports it and requires that chunk elsewhere', () => {
+    const registrations = (chunk: string): ClientBundleRegistration[] => registrationsOf(file(PROVIDER, chunk))
+    expect(registrations(PROVIDED_CHUNKS['cjs-lib']).map(({ chunk, deps }) => ({ chunk, deps }))).toEqual([
+      { chunk: PROVIDED_CHUNKS['cjs-lib'], deps: ['./client.rolldown-runtime.js'] },
+    ])
+    expect(registrations(PROVIDED_CHUNKS['cjs-lib/extra']).map(({ chunk, deps }) => ({ chunk, deps })))
+      .toEqual([{ chunk: PROVIDED_CHUNKS['cjs-lib/extra'], deps: ['./client.rolldown-runtime.js'] }])
+    // `cjs-dom` requires `cjs-lib` in its own code; the require names the chunk of the file that provides it.
+    expect(registrations(PROVIDED_CHUNKS['cjs-dom']).map(({ chunk, deps }) => ({ chunk, deps })))
+      .toEqual([{ chunk: PROVIDED_CHUNKS['cjs-dom'], deps: ['./client.rolldown-runtime.js', './client.cjs-lib.js'] }])
+    expect(file(PROVIDER, PROVIDED_CHUNKS['cjs-dom'])).toContain('require("./client.cjs-lib.js")')
+    expect(registrations(PROVIDED_CHUNKS['@fixture/esm-lib']).map(({ chunk, deps }) => ({ chunk, deps })))
+      .toEqual([{
+        chunk: PROVIDED_CHUNKS['@fixture/esm-lib'],
+        deps: ['./client.rolldown-runtime.js', './client.cjs-lib.js', './client.cjs-dom.js'],
+      }])
+    expect(registrations('client.rolldown-runtime.js')).toHaveLength(1)
+  })
+
+  it('names each provided id on the entry registration with a function that requires its chunk', () => {
+    const provides = registrationsOf(script(PROVIDER)).at(-1)?.provides ?? {}
+    expect(Object.keys(provides)).toEqual(Object.keys(PROVIDED))
+    const requested: string[] = []
+    const require = Object.assign((specifier: string) => { requested.push(specifier); return {} }, {
+      async: async () => ({}), asset: (reference: string) => reference,
+    })
+    for (const produce of Object.values(provides)) produce(require)
+    expect(requested).toEqual(Object.values(PROVIDED_CHUNKS).map(file => `./${file}`))
+  })
+
+  it('leaves the same ids to the module table in a bundle that does not provide them', () => {
+    expect(registrationsOf(script(CONSUMER)).map(({ chunk, provides }) => ({ chunk, provides })))
+      .toEqual([{ chunk: undefined, provides: undefined }])
+    for (const id of Object.keys(PROVIDED)) expect(script(CONSUMER)).toContain(`require("${id}")`)
+  })
+
+  it('answers a consumer bundle with each module\'s exports, from one library instance', async () => {
+    const { system, fetched } = page()
+    await system.prefetch(PROVIDER)
+    expect([...system.loadCache.keys()]).toEqual(['@deepseek-ai/dsh-client-modules'])
+    const { seen } = await system.import(CONSUMER, '', {}) as { seen: Record<string, unknown> }
+    // A provided id answers with the namespace the providing file exports; every importer sees that one instance.
+    const lib = await system.import('cjs-lib', '', {}) as { marker: string; state: { evaluations: number } }
+    expect(Object.keys(lib).sort()).toEqual(['default', 'marker', 'state'])
+    expect(seen).toMatchObject({
+      marker: 'cjs-lib', namespaceMarker: 'cjs-lib', extra: 'cjs-lib/extra', sameState: true, read: ['cjs-lib', true],
+    })
+    expect(lib.state.evaluations).toBe(1)
+    expect((await system.import('cjs-dom', '', {}) as { state: { evaluations: number } }).state).toBe(lib.state)
+    // The entry's deps download every provided chunk, each with the bundler runtime chunk the chunks require.
+    expect(fetched).toEqual([
+      packageUrl(PROVIDER),
+      ...Object.values(PROVIDED_CHUNKS).map(chunk => `plugins/${PROVIDER}/${chunk}?rev=0`),
+      `plugins/${PROVIDER}/client.rolldown-runtime.js?rev=0`,
+      packageUrl(CONSUMER),
+    ])
+    expect(system.loadCache.get('cjs-lib/extra')).toMatchObject({ ownerId: PROVIDER })
+  })
+
+  it('misses the module table for the consumer when the provider script has not run', async () => {
+    const { system } = page()
+    await expect(system.import(CONSUMER, '', {})).rejects.toThrow('missed the module table')
+  })
+})
+
+describe('provides option', () => {
+  /** Config of a fixture package with the option; nothing is built. */
+  function configure(client: Record<string, unknown> | undefined, provides: Readonly<Record<string, string>>): () => Fixture {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-client-provides-option-'))
+    onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
+    return () => fixturePackage(directory, { name: PROVIDER, ...(client === undefined ? {} : { dsh: { client } }) }, 'export {}', { provides })
+  }
+
+
+  it.each([
+    ['declares no Client row', undefined],
+    ['declares a row that is not immediately', { platform: 'web' }],
+    ['declares immediately: false', { platform: 'web', immediately: false }],
+  ])('fails the build of a package that %s', (_case, client) => {
+    expect(configure(client, { 'cjs-lib': 'src/client/cjs-lib.ts' })).toThrow(
+      `tsdown: ${PROVIDER}: the provides option requires dsh.client.immediately: true — a consumer requires a provided id `
+      + 'synchronously and names no supplier, so only a package of the stage-one tier may provide',
+    )
+    // The same package builds without the option.
+    expect(configure(client, {})).not.toThrow()
+  })
+
+  it('accepts the option on an immediately package and adds one entry per provided file', () => {
+    const { config, directory } = configure({ platform: 'web', immediately: true }, {
+      'cjs-lib': 'src/client/cjs-lib.ts',
+      '@fixture/esm-lib': 'src/client/fixture-esm-lib.ts',
+    })() as Fixture & { config: { entry: Record<string, string> } }
+    // The artifact pass bundles the file's tsc output; the chunk is named after the source file either way.
+    expect(config.entry).toEqual({
+      'client': 'lib/types/client/index.js',
+      'cjs-lib': join(directory, 'lib/types/client/cjs-lib.js'),
+      'fixture-esm-lib': join(directory, 'lib/types/client/fixture-esm-lib.js'),
+    })
+  })
+
+  it('fails the build when a provided file is not emitted under the chunk name the entry registration uses', () => {
+    const { config } = configure({ platform: 'web', immediately: true }, { 'cjs-lib': 'src/client/cjs-lib.ts' })() as Fixture & {
+      config: { plugins: { name?: string; generateBundle?: { handler: (options: object, bundle: Record<string, object>) => void } }[] }
+    }
+    const generateBundle = config.plugins.find(plugin => plugin.name === 'dsh-client-async-chunk-require')?.generateBundle
+    if (generateBundle === undefined) throw new Error('chunk plugin missing')
+    const chunk = (fileName: string): object => ({ type: 'chunk', fileName, isEntry: true, code: '', imports: [], map: null })
+    const emitted = (provided: string): Record<string, object> => ({ 'client.js': chunk('client.js'), [provided]: chunk(provided) })
+    // The bundler renames a chunk whose name is taken; the registration would then require another module.
+    expect(() => { generateBundle.handler({}, emitted('client2.cjs-lib.js')) }).toThrow(
+      'client bundle compiler: client.js provides "cjs-lib" through client.cjs-lib.js, which the build did not emit as that file\'s chunk',
+    )
+    expect(() => { generateBundle.handler({}, emitted('client.cjs-lib.js')) }).not.toThrow()
+  })
+
+  it.each([PROVIDER, `${PROVIDER}/client`])('fails the build when the map names the package itself as %s', (id) => {
+    expect(configure({ platform: 'web', immediately: true }, { [id]: 'src/client/cjs-lib.ts' }))
+      .toThrow(`tsdown: ${PROVIDER}: provides lists the package itself ("${id}"), which its entry already answers`)
+  })
+
+  it('fails the build when the map names a source file the package does not have', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'dsh-client-provides-missing-'))
+    onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
+    mkdirSync(join(directory, 'lib/types/client'), { recursive: true })
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({
+      type: 'module',
+      name: PROVIDER,
+      dsh: { client: { platform: 'web', immediately: true } },
+    }))
+    writeFileSync(join(directory, 'lib/types/client/index.js'), 'export {}\n')
+    expect(() => clientBundle(directory, ['lib/types/index.js'], { provides: { 'cjs-lib': 'src/client/missing.ts' } })({ env: { DSH_BUILD_FACE: 'client' } }))
+      .toThrow(`tsdown: ${PROVIDER}: provided id "cjs-lib" names a source file the package does not have (src/client/missing.ts)`)
+  })
+
+  it.each([
+    ['two ids name one file', { 'a/b': 'src/client/cjs-lib.ts', 'a-b': 'src/client/cjs-lib.ts' }, '"a-b" reuses the file of an earlier id (src/client/cjs-lib.ts)'],
+  ])('fails the build when %s', (_case, provides, message) => {
+    expect(configure({ platform: 'web', immediately: true }, provides)).toThrow(`tsdown: ${PROVIDER}: provided id ${message}`)
   })
 })

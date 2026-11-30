@@ -16,13 +16,18 @@
  *
  * Resolution branch order (import): memoized
  * record → exports; graph row → register its dependency factories and own
- * factory; registered factory → materialize; anything else → throw (loud —
- * the runtime mirror of the build-time bundle purity gate).
+ * factory; registered factory → materialize; module id that an entry
+ * registration provides → materialize it with the providing package's
+ * `require`, as a record of that package; anything else → throw (loud — the
+ * runtime mirror of the build-time bundle purity gate).
  * The synchronous `require` handed to factories walks the same order minus
  * the load branch. Loading is async, so a requested dynamic package must have
  * registered its factory before a consumer materializes; likewise a
  * `./client.<name>.js` request answers only a registered chunk of the same
- * package, which the registration `deps` of its requester bring in first.
+ * package, which the registration `deps` of its requester bring in first. A
+ * provided id has no supplier that a consumer could name, so only an
+ * `immediately` row, whose script runs before any bundle is imported, may
+ * provide one.
  *
  * This file is the browser-safe contract face (zero node imports): the
  * `__DSH_BOOT__` wire types, the boot-manifest parser, and the boundaries around
@@ -464,9 +469,9 @@ export interface DshWindow {
 
 /** Per-module bookkeeping in {@link ClientModuleLoader.loadCache} (flat module-graph boundary). */
 export interface ClientModuleRecord {
-  /** Module id (entry name / package name). */
+  /** Module id: an entry name (the package name), a package-local chunk id, or a provided module id. */
   id: string
-  /** Package identity shared by its entry and package-local chunks. */
+  /** Package identity shared by its entry, its package-local chunks, and the modules it provides. */
   readonly ownerId: string
   /** Isolation of the owning package when its factory was loaded. */
   readonly isolation: ClientIsolationFlags
@@ -509,7 +514,7 @@ export interface ClientModuleLoader extends ScriptRealmRegistryHost {
   manifest: BootManifest
   /** Page-owned entry reconciliation, shared by boot, graph updates and HMR. */
   entries: ClientEntries
-  /** Materialized-module registry: entry or package-local chunk id → record. */
+  /** Materialized-module registry: entry, package-local chunk, or provided module id → record. */
   loadCache: Map<string, ClientModuleRecord>
   /** Initial execution environment, fixed when the module system is constructed. */
   readonly mainRealm: Pick<ScriptRealm, 'id' | 'execute' | 'dispose'>
@@ -546,10 +551,10 @@ export interface ClientModuleLoader extends ScriptRealmRegistryHost {
    */
   importError(id: string): Error | undefined
   /**
-   * Full reset of one non-bootstrap package: drop its entry and chunk factories
-   * and materialized records so the next prefetch/import loads its one-resource
-   * combo script rather than the initial multi-resource request. The bootstrap
-   * module remains materialized.
+   * Full reset of one non-bootstrap package: drop its entry and chunk factories,
+   * the module ids it provides, and their materialized records so the next
+   * prefetch/import loads its one-resource combo script rather than the initial
+   * multi-resource request. The bootstrap module remains materialized.
    * @param id - entry name to invalidate.
    * @param rev - New content revision from the HMR frame; omitted to reuse
    * the graph revision or for page-local modules that register directly.

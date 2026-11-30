@@ -1,0 +1,10 @@
+{
+  "name": "tsc-compat",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The tsc-compat command: starts the TypeScript compiler that scripts/typescript-compiler.ts selects.",
+  "type": "module",
+  "bin": {
+    "tsc-compat": "./bin.ts"
+  }
+}

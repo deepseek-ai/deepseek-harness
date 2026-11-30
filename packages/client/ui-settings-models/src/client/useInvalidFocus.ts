@@ -9,7 +9,7 @@ import type { RefObject } from 'react'
  * @param attempt - count of the card's refused saves.
  * @returns the ref the card puts on its root element.
  */
-export function useInvalidFocus(attempt: number): RefObject<HTMLDivElement> {
+export function useInvalidFocus(attempt: number): RefObject<HTMLDivElement | null> {
   const card = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (attempt > 0) card.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()

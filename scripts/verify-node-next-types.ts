@@ -9,6 +9,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
+import { implementationArgs } from './typescript-compiler.ts'
 
 const root = resolve(import.meta.dirname, '..')
 
@@ -145,11 +146,12 @@ try {
     .join('\n')
   writeFileSync(resolve(tmp, 'index.ts'), `${imports}\n`)
 
-  // tsc's JS entry via the current node, not the .bin shim: the extensionless
-  // shim isn't spawnable on Windows (CVE-2024-27980) and the .cmd variant needs
-  // shell:true, which space-joins args UNESCAPED (DEP0190) — a hazard for the
-  // temp tsconfig path. The JS entry behaves identically on every platform.
-  execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '-p', resolve(tmp, 'tsconfig.json'), '--pretty', 'false'], {
+  // Named, not selected: this gate checks a temporary project that shares no incremental state with the
+  // repository. With `preserveSymlinks` over the project's linked `node_modules`, the TypeScript 7 compilers
+  // load each package once per link path and need 47 to 63 GB where TypeScript 6 needs under 1 GB. The
+  // consumer contract checked here is NodeNext resolution of the emitted declarations, which both majors
+  // implement.
+  execFileSync(process.execPath, implementationArgs('typescript6', ['-p', resolve(tmp, 'tsconfig.json'), '--pretty', 'false']), {
     cwd: root,
     stdio: 'pipe',
   })

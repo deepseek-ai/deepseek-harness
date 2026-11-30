@@ -69,6 +69,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   pluginMarket: 'boot.md',
   connectorAccounts: 'boot.md',
   cliAccounts: 'boot.md',
+  connectors: 'boot.md',
   pluginRegistryProbe: 'boot.md',
   configEditor: 'boot.md',
   profileContext: 'boot.md',
@@ -86,6 +87,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   attachments: 'attachment.md',
   shell: 'shell.md',
   shellEnv: 'shell.md',
+  sharedTexture: 'shared-texture.md',
   clientModules: 'client-modules.md',
   config: 'client-modules.md',
   ptcRuntime: 'ptc-runtime.md',
@@ -134,6 +136,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   sessionProjections: 'session-projection.md',
   workingDirectory: 'working-directory.md',
   worktrees: 'worktrees.md',
+  environments: 'environment.md',
   forge: 'forge.md',
   forgePanel: 'forge.md',
   forgeSession: 'forge.md',
@@ -187,15 +190,19 @@ export const SERVICE_PAGE: Record<string, string> = {
  * or names itself here. Client-face keys (the projection analyzes the host
  * face only) name the package README that owns their surface.
  *
- * Two categories remain, and neither is a projection gap a scanning rule could
+ * Three categories remain, and none is a projection gap a scanning rule could
  * close. An OPTIONAL key (`key?: X`) is a value the launcher or boot code
  * installs before the tree mounts, which the analyzer skips by rule because no
  * plugin provides it and `inject` cannot reach it. A client-face key belongs to
  * the browser Context, which this host-face program never sees; the browser
  * surface has its own generated catalog (`scripts/gen-client-catalog.ts`, served
- * to a model as `cordis_runtime_inspect what:"client"`).
+ * to a model as `cordis_runtime_inspect what:"client"`). An experimental
+ * service whose package README is its only documentation until it stabilizes
+ * declares its key outside the package's top-level modules, so neither a
+ * subsystems page nor the model-visible runtime catalog publishes it.
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
+  desktopFrameReceiver: 'internal Desktop receiver for the experimental frame-forwarding plugin — packages/experimental/frame-forwarding/README.md owns its availability and lifecycle',
   timeline: 'experimental session data service internal to the bundle — packages/experimental/timeline/README.md owns its behavior',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
   fileActions: 'client-side interface-typed file actions — packages/client/ui-file-actions/README.md owns the API',
@@ -245,6 +252,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   sidebarRightTabs: 'client-side right-Sidebar tab-type registry — packages/client/ui-sidebar-right/README.md owns the API',
   forgeChanges: 'client-side changes view face for other plugins — docs/subsystems/forge.md#extension-api owns the API',
   documentPreviews: 'client-side document renderer registry — docs/subsystems/sidebar-right.md owns the API',
+  frameForwarding: 'experimental Desktop service whose package README is its only documentation until it stabilizes — packages/experimental/frame-forwarding/README.md owns the API',
 }
 
 /**
@@ -272,6 +280,7 @@ export const EVENT_SCOPE_PAGE: Record<string, string> = {
   'credentials': 'credentials.md',
   'deepseek-account': 'account.md',
   'domain': 'storage.md',
+  'environments': 'environment.md',
   'forge': 'forge.md',
   'fs': 'filesystem.md',
   'goal': 'goal.md',
@@ -403,6 +412,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   OfficeConversionRequest: 'office-kit.md',
   OfficeRecalculationRequest: 'office-kit.md',
   OfficeFileResult: 'office-kit.md',
+  OfficeEditorRequest: 'office-kit.md',
   OfficeKitPriority: 'office-kit.md',
   OfficeKitGeneration: 'office-kit.md',
   AddShareSessionsRequest: 'liveshare.md',
@@ -441,6 +451,16 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ContentBlock: 'llm-streaming.md',
   CreateAgentOptions: 'core.md',
   CreateWorktreeRequest: 'worktrees.md',
+  EnvironmentHandle: 'environment.md',
+  EnvironmentInfo: 'environment.md',
+  EnvironmentContext: 'environment.md',
+  EnvironmentFunction: 'environment.md',
+  EnvironmentHostHandler: 'environment.md',
+  EnvironmentHandlers: 'environment.md',
+  EnvironmentDefineOptions: 'environment.md',
+  EnvironmentRunner: 'environment.md',
+  EnvironmentTransport: 'environment.md',
+  EnvironmentValue: 'environment.md',
   CreatedWorktree: 'worktrees.md',
   CreateWorktreePhase: 'worktrees.md',
   EnterWorktreeRequest: 'worktrees.md',
@@ -671,6 +691,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ShellProcess: 'shell.md',
   ShellPromotionOffer: 'shell.md',
   ShellRunResult: 'shell.md',
+  SharedTextureClaim: 'shared-texture.md',
   DshEnvironment: 'subprocess.md',
   SubprocessHandle: 'subprocess.md',
   SubprocessOutcome: 'subprocess.md',
@@ -993,16 +1014,16 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ToolGuardDenial: 'tools.md',
   ToolRuntime: 'tools.md',
   ToolsService: 'tools.md',
-  ToolExecutor: 'tools.md',
-  ToolModelInput: 'tools.md',
-  ToolPromptSection: 'tools.md',
+  ToolRegistry: 'tools.md',
+  ToolStep: 'tools.md',
+  AgentToolRegistry: 'tools.md',
+  NativeToolRegistry: 'tools.md',
+  ToolCompositionError: 'tools.md',
+  ToolRegistryUnavailableError: 'tools.md',
   ToolBatchInput: 'tools.md',
   ToolCallResult: 'tools.md',
   ToolBatchResult: 'tools.md',
   ToolRestriction: 'tools.md',
-  ToolActivationContext: 'tools.md',
-  ToolRegistrationOptions: 'tools.md',
-  ResolvedToolSet: 'tools.md',
   ToolSchema: 'tools.md',
   SettingsNamespace: 'settings.md',
   SettingsDescriptor: 'settings.md',
@@ -1158,6 +1179,7 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
   'Extract',
   'Map',
   'NonNullable',
+  'NoInfer',
   'Omit',
   'Partial',
   'Pick',
@@ -1214,6 +1236,8 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   StreamOptions: 'Satori v4 stream options are owned by vendor/im/core (vendored upstream fork)',
   McpResourceProvider: 'scoped resource provider is owned by packages/mcp/mcp-resources/README.md',
   McpAccountRegistration: 'Plugins page account registration is owned by packages/mcp/mcp-account/README.md',
+  CustomServersList: 'custom MCP server list is owned by packages/experimental/client-ui-connectors/README.md',
+  ServerDraft: 'custom MCP server form draft is owned by packages/experimental/client-ui-connectors/README.md',
   'z.ZodType': 'Zod response validation API is owned by https://zod.dev/packages/zod',
   Socket: 'Node.js byte stream API is owned by https://nodejs.org/api/net.html#class-netsocket',
   z: 'schemastery schema constructor is owned by vendor/schemastery (vendored upstream)',
@@ -1224,6 +1248,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   AgentHandle: 'agent ownership handle is owned by packages/core/agent/README.md',
   McpManagedServerStatus: 'managed-server status union is owned by packages/mcp/mcp-manager/README.md',
   McpManagedServerView: 'managed-server list view is owned by packages/mcp/mcp-manager/README.md',
+  TimelineInstallation: 'event-local installation record is owned by packages/experimental/timeline/src/delegation.ts',
   McpServerRegistration: 'plugin-registered server entry is owned by packages/mcp/mcp-manager/README.md',
   McpProbeOptions: 'probe options are owned by packages/mcp/mcp-client/README.md',
   McpProbeResult: 'probe outcome union is owned by packages/mcp/mcp-client/README.md',
@@ -1288,6 +1313,8 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   CommandExecution: 'executor return contract is owned by packages/interaction/commands/src/index.ts',
   'z.core.JSONSchema.BaseSchema': 'zod projection output is owned by the zod v4 API',
   'z.core.ToJSONSchemaParams': 'zod projection parameters are owned by the zod v4 API',
+  RuntimeInfo: 'Kit runtime metadata is owned by the @deepseek-ai/libreoffice-kit API',
+  EditorDocument: 'interactive native editor handle is owned by the @deepseek-ai/libreoffice-kit/editor API',
   TypertDisposer: 'Typert lifecycle contract is owned by packages/typert/protocol/README.md',
   InvokeRemoteRequest: 'gateway invocation contract is owned by packages/api/gateway/README.md',
   LocaleDict: 'service-local dictionary fields are owned by packages/client/i18n/src/index.ts',

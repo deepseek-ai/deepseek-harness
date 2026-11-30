@@ -11,7 +11,7 @@
 ### 前置条件
 
 - Node.js 要求 24.22.3 或更高的 24.x 版本，或 26.13.1 或更高版本。CI 覆盖 24.22.3、最新的 24 和 26；见 [Node 引擎下限 Agent Note](../.agents/notes/implemented/process/2026-10-15-node-24-runtime-floor.zh.md)。
-- 启用 Node.js TypeScript 类型剥离。仓库构建脚本用 tsdown 的 native 配置加载器加载 `tsdown.config.ts`，因此当 `NODE_OPTIONS` 含 `--no-experimental-strip-types` 或 Node.js 构建缺少 TypeScript 支持时会失败；`pnpm run build` 会先检查这一条件并指出原因。
+- 启用 Node.js TypeScript 类型剥离。仓库构建脚本用 tsdown 的 native 配置加载器加载 `tsdown.config.ts`，并把[编译器入口](#typescript-project-layout)作为 TypeScript 文件启动，因此当 `NODE_OPTIONS` 含 `--no-experimental-strip-types` 或 Node.js 构建缺少 TypeScript 支持时会失败；`pnpm run build` 会先检查这一条件并指出原因。
 - 启用了 Corepack 的 pnpm。仓库在 `package.json` 中固定使用 `pnpm@11.28.5`；如果 `pnpm --version` 无法通过 Corepack 解析，请先运行 `corepack enable`。
 - Git 2.26 或更高版本；钩子设置会启用 Git 的 worktree 专属配置扩展。
 - 可选：一个 DeepSeek API key，用于 Web、headless 和 ACP（Agent Client Protocol）自动化 agent（智能体）演示以及真实 API 的 e2e 测试。
@@ -70,7 +70,21 @@ pnpm run typecheck
 | `tsconfig.base.json` | 共享 compilerOptions 与源码 `paths` 映射。同时是各 vitest 配置让 vite-tsconfig-paths 指向的解析门面：它没有 `include`，因此其 `paths` 适用于任何 importer。 | 否 |
 | `tsconfig.base.client.json` | 浏览器编译设置（`jsx`、DOM lib、`types: []`），由 Client aggregate 和每个 `packages/client/*` 包 extends。 | 否 |
 
-Host 和 Client aggregate 类型检查为 Node 老生代堆设置 8 GiB 上限。这是单个编译进程的上限；并发构建步骤还需要额外内存。`pnpm run build:official --serial` 阻止构建步骤重叠，即使设置了 `DSH_GATE_CONCURRENCY` 也不例外；DSH 发布 workflow 使用此选项。
+这些 program 可以用三种可互换的 TypeScript 编译器编译和做类型检查：`typescript6` 是 `typescript` 依赖里的 JavaScript 编译器；`typescript7` 是官方的原生编译器，冷跑 `typecheck` 或 `build` 时比 `typescript6` 快四到五倍；`tsrs` 即 [tsrs](https://github.com/oxc-project/tsrs)，是 TypeScript 7 的 Rust 移植，速度更快，内存约为 `typescript6` 的一半。会编译的命令按下面三条规则判断，最先满足的那条决定所用的编译器：
+
+1. `DSH_TYPESCRIPT_COMPILER` 指定编译器，在任何机器上都有效。取值不是这三个名字时，命令在任何步骤开始之前就报错。
+2. `DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER=1` 是实验开关：CI 机器（`CI=true`）用 `typescript7`，其他机器用 `tsrs`。未设置或为空表示关闭；其他取值同样在任何步骤开始之前报错，第一个变量已经指定编译器时也不例外。
+3. 两个变量都没有设置时，每台机器都用 `typescript6` 编译。
+
+这项选择对每条会编译的命令生效，包括 `typecheck`、`build`、`dev:web`、pre-push 钩子和包脚本。有两个门禁始终用 `typescript6` 编译：`verify-node-next-types` 和 `pnpm run check:windows-wine`。门禁、Typert、测试和编辑器导入的编译器 API 不受影响，它始终来自 `typescript` 依赖，即 TypeScript 6。在 CI 中，仓库变量 `DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER` 就是实验开关，所有工作流一起切换。决定、机制和测量数据见[编译器 Agent Note](../.agents/notes/implemented/process/2026-11-28-typescript-7-native-compiler.zh.md)。
+
+启动编译器只能经过编译器入口 [`scripts/typescript-compiler.ts`](../scripts/typescript-compiler.ts)。命令文本写 `tsc-compat`，参数与 `tsc` 相同：包脚本里写 `tsc-compat -b tsconfig.client.json`，终端、工作流、钩子和 shell 脚本里写 `pnpm exec tsc-compat -b tsconfig.client.json`；仓库脚本则导入这个模块。`pnpm run hygiene` 的 `verify-typescript-compiler` 检查项会拒绝其他启动方式，因为裸的 `tsc` 用哪个 TypeScript 大版本编译，取决于执行它的是哪个包的脚本。
+
+`pnpm run typecheck:cross-check` 用另一个 TypeScript 大版本的官方编译器再做一次类型检查：用 `typescript6` 构建时是 `typescript7`，用 `typescript7` 或 `tsrs` 构建时是 `typescript6`。PR（Pull Request）把它作为必需的 job `node 24 / typecheck (other TypeScript major)` 运行，所以只有那个大版本才报的错误也会让 PR 失败。
+
+`pnpm run verify-compiler-parity <compiler> <compiler>` 逐项比较三者中的任意两个：步骤结果、诊断、产物文件名和产物文件字节。其中一个是 `typescript6` 时要加 `--outputs names`，因为它写出的文本按设计就与另外两个不同。这条命令会删除构建产物，要单独运行。`typescript7` 与 `tsrs` 的版本要在同一个改动里一起升级，升级后运行 `verify-compiler-parity typescript7 tsrs`。
+
+`typescript6` 的每一次编译都带 8 GiB 的 Node 老生代堆上限；这是单个编译进程的上限，并发的构建步骤还需要更多内存。冷跑 `typecheck` 或 `build` 时，进程树的内存峰值用 `typescript6` 约为 8 到 12 GiB，用 `typescript7` 约为 13 GiB，用 `tsrs` 为 4.5 到 7 GiB。`DSH_GATE_CONCURRENCY=1` 让步骤逐个运行，可以把 `typescript7` 跑 `typecheck` 的峰值降到约 9 GiB；`pnpm run build:official --serial` 即使设置了 `DSH_GATE_CONCURRENCY` 也不让构建步骤重叠，DSH 发布工作流使用这个选项。
 
 Host 与 Client 保持两个 aggregate program，是因为两侧在相同键下以不同服务对 cordis `Context` 接口做声明合并；单一 program 同时看到两份合并会报冲突。这种冲突只存在于 `ts.Program` 内部——模块解析永远不会触发它——所以 solution 可以同时引用两个 aggregate，一个 paths 门面也可以横跨两侧。由此推出三条纪律：
 
@@ -93,7 +107,7 @@ tsdown --env.DSH_BUILD_FACE client
 pnpm run build:web
 ```
 
-`pnpm run build:check` 只并发运行 `tsc -p tsconfig.host.json` 与 `tsc -p tsconfig.client.json`。project mode 依据磁盘上已有的包声明检查各 aggregate 的仓库级测试和脚本 program，从不编译 reference，因此 `build:check` 既不检测也不重建缺失或过期的 `build:artifacts` 产物；产物缺失时表现为编译器错误。`pnpm run build` 把两组步骤作为一张[调度](../scripts/run-gates.ts)依赖图运行：每个 aggregate 检查在本 face 的包编译完成后立即开始，与其余产物步骤重叠执行。三个命令中，`DSH_GATE_CONCURRENCY` 限制并发步骤数（`1` 按依赖顺序执行），`DSH_GATE_FAIL_FAST=1` 在第一个失败时停止其余步骤；否则失败只跳过其依赖方，因此会报告所有相互独立的错误。失败步骤打印自身输出，任一失败都以非零状态退出且不写 client build record。 Host TypeScript 编译进程的 V8 old-space 上限为 8 GiB，用于包依赖图和无缓存的 aggregate 检查。
+`pnpm run build:check` 只并发运行 `tsc -p tsconfig.host.json` 与 `tsc -p tsconfig.client.json`。project mode 依据磁盘上已有的包声明检查各 aggregate 的仓库级测试和脚本 program，从不编译 reference，因此 `build:check` 既不检测也不重建缺失或过期的 `build:artifacts` 产物；产物缺失时表现为编译器错误。`pnpm run build` 把两组步骤作为一张[调度](../scripts/run-gates.ts)依赖图运行：每个 aggregate 检查在本 face 的包编译完成后立即开始，与其余产物步骤重叠执行。三个命令中，`DSH_GATE_CONCURRENCY` 限制并发步骤数（`1` 按依赖顺序执行），`DSH_GATE_FAIL_FAST=1` 在第一个失败时停止其余步骤；否则失败只跳过其依赖方，因此会报告所有相互独立的错误。失败步骤打印自身输出，任一失败都以非零状态退出且不写 client build record。
 
 按改动需要选择命令：
 
@@ -203,7 +217,9 @@ pnpm run start:desktop   # launch built Desktop artifacts
 pnpm run dev:desktop     # build, then launch Desktop
 ```
 
-Web 命令后面的参数会传给 `dsh web`，例如 `pnpm run dev:web --no-open --port 3081`；`dev:web` 还接受 `--skip-build` 复用现有产物树，以及 `--no-serve` 只运行重建 watcher、配合别处启动的服务器。要测试 [Client 包隔离](../packages/client/modules/README.zh.md#script-isolated-packages)，每个 Loader 条目传一次 `--isolate <entry-id>[:mode]`。只写条目 id 时使用 `script`；`--isolate=ui-schedule:style` 仅限制样式作用域，`scriptandstyle` 同时启用脚本和样式隔离。临时 overlay 作为最后一个 `--patch` 传入；找不到条目时会记录 `patch: entry "<id>" not found`，不应用该补丁。Web 与 Desktop 命令都使用正常的 Harness home；[Desktop README](../apps/desktop/README.zh.md) 说明 Desktop 何时继续使用本地开发 home。根目录 `Makefile` 以 `make web`、`make dev-web`、`make desktop`、`make dev-desktop` 和 `make build` 命名同一套命令；`ARGS='--no-open'` 用于转发参数。
+Web 命令后面的参数会传给 `dsh web`，例如 `pnpm run dev:web --no-open --port 3081`；`dev:web` 还接受 `--skip-build` 复用现有产物树，以及 `--no-serve` 只运行重建 watcher、配合别处启动的服务器。`dev:web` 这条脚本自带 `--poll[=ms]`，它把 tsdown 与 vite 的 watcher 切换为轮询，编译器的 watcher 只有用 `typescript6` 时才轮询：在不投递文件事件的挂载上，原生编译器只会输出一次 `lib/types`，所以在那里请用默认的 `typescript6` 编译。如果 `typescript7` 在 watch 模式下把未跟踪的 `.js`、`.d.ts` 或 map 文件留在某个包的 `src` 目录里，直接删除即可。要测试 [Client 包隔离](../packages/client/modules/README.zh.md#script-isolated-packages)，每个 Loader 条目传一次 `--isolate <entry-id>[:mode]`。只写条目 id 时使用 `script`；`--isolate=ui-schedule:style` 仅限制样式作用域，`scriptandstyle` 同时启用脚本和样式隔离。临时 overlay 作为最后一个 `--patch` 传入；找不到条目时会记录 `patch: entry "<id>" not found`，不应用该补丁。Web 与 Desktop 命令都使用正常的 Harness home；[Desktop README](../apps/desktop/README.zh.md) 说明 Desktop 何时继续使用本地开发 home。根目录 `Makefile` 以 `make web`、`make dev-web`、`make desktop`、`make dev-desktop` 和 `make build` 命名同一套命令；`ARGS='--no-open'` 用于转发参数。
+
+`pnpm dsh`、`start:web` 和 `dev:web` 以 `--heapsnapshot-near-heap-limit=1` 和 `--report-on-fatalerror` 启动源码启动器。进程耗尽 V8 堆时，会在堆接近上限时写入一个 `Heap.*.heapsnapshot`，并在中止时写入一份 `report.*.json` 诊断报告；两者都位于仓库根目录，并已被 Git 忽略。为数 GB 的堆写入快照会阻塞进程数十秒，需要堆之外的空闲内存，占用的磁盘空间与堆大小相当；可在 Chrome DevTools 的 Memory 面板中打开。两个文件都包含进程内存，其中有 `DEEPSEEK_API_KEY` 等凭据和会话内容，因此只应保存在可信机器上，不要附加到 Issue 或聊天中。
 
 ### TODO 标记
 

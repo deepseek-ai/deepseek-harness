@@ -10,6 +10,7 @@ describe('connection recovery configuration', () => {
       backoffMaxMs: 10_000,
       generationReadyWarnMs: 3_000,
       generationReadyTimeoutMs: 15_000,
+      followBrowserNetwork: true,
     })
   })
 
@@ -22,8 +23,13 @@ describe('connection recovery configuration', () => {
     { generationReadyWarnMs: NaN },
     { generationReadyTimeoutMs: 2_147_483_648 },
     { generationReadyTimeoutMs: '15000' },
+    { followBrowserNetwork: 'false' },
   ])('rejects timing that could disable recovery or overflow a timer: %j', (config) => {
     expect(() => resolveConnectionConfig(config)).toThrow()
+  })
+
+  it('keeps an explicit choice not to follow browser network reports', () => {
+    expect(resolveConnectionConfig({ followBrowserNetwork: false }).followBrowserNetwork).toBe(false)
   })
 
   it('preserves a finite fractional growth factor', () => {

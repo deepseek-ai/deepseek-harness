@@ -53,8 +53,9 @@
         enabled: true
         appVersion: !!js process.env.DSH_CLIENT_VERSION
 
-    # Host-owned authorization sampled at Agent creation. The Plugins page
-    # edits this settings namespace independently of the selected preset.
+    # Host-owned default child route and route authorization, read at each
+    # delegation. The Plugins page edits this settings namespace independently
+    # of the selected preset.
     - id: subagent-model-selection-settings
       name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 
@@ -83,6 +84,11 @@
       name: '@deepseek-ai/dsh-client-ui-context-menu'
     - id: ui-open-in-app
       name: '@deepseek-ai/dsh-client-ui-open-in-app'
+
+    # Renderer shared-texture bridge: the Client half provides ctx.sharedTexture where
+    # Desktop's product preload exposes textures; other documents get no service.
+    - id: shared-texture
+      name: '@deepseek-ai/dsh-shared-texture'
 
     - id: workspace
       name: '@deepseek-ai/dsh-workspace'
@@ -291,6 +297,21 @@
     # Page media queries and the device class behind useMediaQuery and useMobile.
     - id: ui-responsive
       name: '@deepseek-ai/dsh-client-ui-responsive'
+
+    # Provides React, React DOM, and TanStack Virtual to the browser module
+    # table; the shell holds none of them. A composition swaps them by
+    # replacing this row.
+    - id: ui-react
+      name: '@deepseek-ai/dsh-client-ui-react'
+
+    - id: ui-slots
+      name: '@deepseek-ai/dsh-client-ui-slots'
+
+    - id: ui-primitives
+      name: '@deepseek-ai/dsh-client-ui-primitives'
+
+    - id: ui-dockkit
+      name: '@deepseek-ai/dsh-client-ui-dockkit'
 
     - id: ui-renderer
       name: '@deepseek-ai/dsh-client-ui-renderer'

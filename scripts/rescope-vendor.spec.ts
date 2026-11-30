@@ -101,6 +101,8 @@ describe('product identifiers', () => {
     'docs/upgrade-guide/v0.2.2-alpha.2/fs-observation-policy-default-off/guide.zh.md',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.md',
     'docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.zh.md',
+    'docs/upgrade-guide/v0.2.3-alpha.2/apply-patch-default-on/guide.md',
+    'docs/upgrade-guide/v0.2.3-alpha.2/apply-patch-default-on/guide.zh.md',
     'docs/user/guide/schedule.md',
     'docs/user/guide/schedule.zh.md',
     'packages/bundle/web-app/cordis.patch.yml',
@@ -224,6 +226,23 @@ describe('product identifiers', () => {
     const file = 'vendor/loader/src/config/diff.ts'
     const text = "const key = Symbol.for('schemastery')\nconst metadata = { vendor: 'schemastery' }\nimport Schema from 'schemastery'\n"
     const scoped = "const key = Symbol.for('schemastery')\nconst metadata = { vendor: 'schemastery' }\nimport Schema from '@deepseek-ai/schemastery'\n"
+    expectRoundTrip(file, text, scoped, 1)
+  })
+
+  it.each([
+    'apps/web/tests/client-config-sync.e2e.ts',
+    'apps/web/tests/input-plugin-extensions.e2e.ts',
+  ])('preserves the `node_modules/@deepseek-ai` directory name in %s', (file) => {
+    const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+    expect(text).toMatch(/(['"`])schemastery\1/)
+    expect(isRescopeExcluded(file)).toBe(false)
+    expect(rescopeText(text, file)).toEqual({ text, lines: 0 })
+  })
+
+  it('keeps the `node_modules/@deepseek-ai` directory name while rewriting a same-file import', () => {
+    const file = 'apps/web/tests/input-plugin-extensions.e2e.ts'
+    const text = "await symlink(source, join(scopeDir, 'schemastery'), 'junction')\nimport Schema from 'schemastery'\n"
+    const scoped = "await symlink(source, join(scopeDir, 'schemastery'), 'junction')\nimport Schema from '@deepseek-ai/schemastery'\n"
     expectRoundTrip(file, text, scoped, 1)
   })
 

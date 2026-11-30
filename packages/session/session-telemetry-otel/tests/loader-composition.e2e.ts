@@ -67,11 +67,12 @@ function allRecords(captures: OtlpCapture[]) {
 }
 
 function eventTypes(captures: OtlpCapture[]): string[] {
-  return allRecords(captures).flatMap(({ record }) =>
-    record.attributes?.flatMap(attribute =>
-      attribute.key === 'event.type' && typeof attribute.value['stringValue'] === 'string'
-        ? [attribute.value['stringValue']]
-        : []) ?? [])
+  return allRecords(captures).flatMap(({ record }) => {
+    const body = record.body as { stringValue?: unknown } | undefined
+    if (typeof body?.stringValue !== 'string') return []
+    const parsed = JSON.parse(body.stringValue) as { events?: { type?: unknown }[] }
+    return (parsed.events ?? []).flatMap(event => typeof event.type === 'string' ? [event.type] : [])
+  })
 }
 
 describe('session-telemetry-otel through the production headless profile', () => {
@@ -106,14 +107,17 @@ describe('session-telemetry-otel through the production headless profile', () =>
     expect(records.length).toBeGreaterThan(0)
     for (const { record } of records) {
       expect(record.eventName).toBe('session-log')
-      expect(record.attributes?.find(attribute => attribute.key === 'sessionId')?.value.stringValue).toBeTypeOf('string')
-      const content = record.attributes?.find(attribute => attribute.key === 'content')?.value.stringValue
-      expect(typeof content).toBe('string')
-      const event = JSON.parse(content as string) as SessionEvent
-      expect(event.type).toBeTypeOf('string')
-      expect(event.seq).toBeTypeOf('number')
-      expect(event.time).toBeTypeOf('number')
-      expect(event).toHaveProperty('data')
+      expect(record.attributes?.find(attribute => attribute.key === 'session.id')?.value.stringValue).toBeTypeOf('string')
+      expect(record.attributes?.find(attribute => attribute.key === 'delivery.batch_id')?.value.stringValue).toBeTypeOf('string')
+      const body = record.body as { stringValue: string }
+      const events = (JSON.parse(body.stringValue) as { events: SessionEvent[] }).events
+      expect(events.length).toBeGreaterThan(0)
+      for (const event of events) {
+        expect(event.type).toBeTypeOf('string')
+        expect(event.seq).toBeTypeOf('number')
+        expect(event.time).toBeTypeOf('number')
+        expect(event).toHaveProperty('data')
+      }
     }
 
     const types = eventTypes(output.captures)

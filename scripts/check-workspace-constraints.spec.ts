@@ -365,21 +365,13 @@ describe('package payload constraints', () => {
     } })).toContainEqual(expect.stringContaining('exports["./pipeline"] must expose'))
   })
 
-  it('publishes the reusable program factory and its shared implementation', () => {
-    const dir = 'packages/core/tool-executor-ptc'
+  it('publishes the PTC registry from its single entry point', () => {
+    const dir = 'packages/core/tool-registry-ptc'
     const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
     expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
-    for (const omitted of ['lib/run-code.js', 'lib/_chunks/*.js']) {
-      expect(checkWorkspaceManifest({ dir, manifest: {
-        ...manifest, files: manifest.files!.filter(file => file !== omitted),
-      } })).toContainEqual(expect.stringContaining('package.json files must be'))
-    }
     expect(checkWorkspaceManifest({ dir, manifest: {
-      ...manifest, exports: {
-        ...manifest.exports,
-        './run-code': { types: './lib/types/run-code.d.ts', default: './lib/index.js' },
-      },
-    } })).toContainEqual(expect.stringContaining('exports["./run-code"] must expose'))
+      ...manifest, files: [...manifest.files!, 'lib/run-code.js'],
+    } })).toContainEqual(expect.stringContaining('package.json files must be'))
   })
 
   it('publishes the pi-ai provider row plugin and its locale resources under the package\'s provider subpath', () => {
@@ -593,6 +585,34 @@ describe('package payload constraints', () => {
       } })).toEqual([expect.stringContaining('package.json files must be')])
     },
   )
+})
+
+describe('package root declarations', () => {
+  const dir = 'packages/client/ui-slots'
+  const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
+  const withRootTypes = (types: string, exports = manifest.exports): WorkspaceManifest['manifest'] =>
+    ({ ...manifest, types, exports: { ...exports, '.': { types: `./${types}`, default: './lib/index.js' } } })
+
+  it('accepts a package root that reuses the declarations of its ./client entry', () => {
+    expect(manifest.types).toBe('lib/types/client/index.d.ts')
+    expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
+    expect(checkWorkspaceManifest({ dir, manifest: withRootTypes('lib/types/index.d.ts') })).toEqual([])
+  })
+
+  it('rejects package root declarations that are neither lib/types/index.d.ts nor the ./client declarations', () => {
+    expect(checkWorkspaceManifest({ dir, manifest: withRootTypes('lib/types/other.d.ts') })).toEqual([
+      expect.stringContaining('package.json must set "types": "lib/types/index.d.ts" or "lib/types/client/index.d.ts"'),
+      expect.stringContaining('package.json exports["."].types must be "./lib/types/index.d.ts" or "./lib/types/client/index.d.ts"'),
+    ])
+  })
+
+  it('rejects the ./client declarations at the root when the ./client entry declares other types', () => {
+    const exports = { ...manifest.exports, './client': { types: './lib/types/browser.d.ts', default: './lib/client.js' } }
+    expect(checkWorkspaceManifest({ dir, manifest: withRootTypes('lib/types/client/index.d.ts', exports) })).toEqual([
+      expect.stringContaining('package.json must set "types": "lib/types/index.d.ts" or "lib/types/browser.d.ts"'),
+      expect.stringContaining('package.json exports["."].types must be "./lib/types/index.d.ts" or "./lib/types/browser.d.ts"'),
+    ])
+  })
 })
 
 it('publishes CLI runtime declarations and rejects a payload that omits them', () => {

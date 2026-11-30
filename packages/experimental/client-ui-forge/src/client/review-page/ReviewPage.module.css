@@ -883,14 +883,19 @@
   font-weight: 600;
 }
 
+/* The case-sensitive forms of the UI font centre `+` and `−` on the digits; its default forms sit lower. */
+.added,
+.deleted {
+  font-feature-settings: 'case';
+  font-weight: 400;
+}
+
 .added {
   color: var(--dsw-alias-state-success-primary);
-  font-weight: 400;
 }
 
 .deleted {
   color: var(--dsw-alias-state-error-primary);
-  font-weight: 400;
 }
 
 .panel {
@@ -1071,6 +1076,15 @@ button.activityLine:focus-visible,
   line-height: 16px;
 }
 
+/* A comment reads as the page's main text: its compact Markdown takes the primary ink, and its links the link color. */
+.activityBody > [data-markdown-variant='compact'] {
+  color: var(--dsw-alias-label-primary);
+}
+
+.activityBody > [data-markdown-variant='compact'] a {
+  color: var(--dsw-alias-link);
+}
+
 /* A long comment starts as its first lines; the control under it shows the rest. */
 .activityClamp {
   max-height: 120px;
@@ -1183,8 +1197,8 @@ button.activityLine:focus-visible,
   font-size: 12px;
 }
 
-/* The status column: bordered blocks. A card holds rows of the Session panel's change request card on that card's
-   row grid, without the indent that aligns them under the card's title there. */
+/* The status column: bordered blocks. A card holds rows of the Session panel's change request card on the same four
+   tracks, without the indent that aligns them under the card's title there; `.statusRows` sets the track widths. */
 .statusCard,
 .statusSection {
   border: 0.5px solid var(--dsw-alias-border-l3);
@@ -1200,7 +1214,10 @@ button.activityLine:focus-visible,
   /* Contains the visually hidden row labels. */
   position: relative;
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto 12px;
+  /* A row's 8px side padding lies inside the first and the last track. That leaves the icon the 20px of `.statusIcon`,
+     so the rows start their icons and text where the lines of the other blocks do, and it leaves the chevron 12px that
+     end where those lines end their trailing text. */
+  grid-template-columns: 28px minmax(0, 1fr) auto 20px;
   gap: 0 8px;
   padding: 4px;
 }

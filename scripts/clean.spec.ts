@@ -73,6 +73,17 @@ describe('RepositoryCleaner', () => {
     expect(existsSync(join(root, 'products/shell/lib'))).toBe(true)
   })
 
+  it('removes the documentation tree a complete build stages into the @deepseek-ai/dsh package', async () => {
+    const root = fixture()
+    addProject(root, 'apps/cli')
+    write(join(root, 'apps/cli/docs/upgrade-guide/README.md'), '# Upgrade guides\n')
+
+    await new RepositoryCleaner(root).clean()
+
+    expect(existsSync(join(root, 'apps/cli/docs'))).toBe(false)
+    expect(existsSync(join(root, 'apps/cli/src/index.ts'))).toBe(true)
+  })
+
   it('removes the native Landlock entry output and solution build info', async () => {
     const root = fixture()
     const entry = 'native/system/packages/entry'
