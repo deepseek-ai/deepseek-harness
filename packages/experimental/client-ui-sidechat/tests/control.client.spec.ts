@@ -174,10 +174,9 @@ describe('SidechatControl.fork', () => {
       const opened: unknown[] = []
       const forkCall = Promise.withResolvers<RemoteResult<{ sessionId: SessionId }>>()
       const renameCall = Promise.withResolvers<RemoteResult<{ title: string; seq: number }>>()
-      root.provide('remote', {
-        sidechat: { fork: () => pending === 'fork' ? forkCall.promise : Promise.resolve(ok({ sessionId: CHILD })) },
-        session: { rename: () => renameCall.promise },
-      })
+      const fork = vi.fn(() => pending === 'fork' ? forkCall.promise : Promise.resolve(ok({ sessionId: CHILD })))
+      const rename = vi.fn(() => renameCall.promise)
+      root.provide('remote', { sidechat: { fork }, session: { rename } })
       root.provide('sessions', { list: createSnapshotStore({ ids: [SOURCE], byId: { [SOURCE]: { id: SOURCE, title: 'Plan' } } }) })
       root.provide('sidebarRight', { mounted: createSnapshotStore<SessionId | undefined>(MAIN), openResourceIn: (...args: unknown[]) => { opened.push(args) } })
       let control: SidechatControl | undefined
@@ -187,8 +186,8 @@ describe('SidechatControl.fork', () => {
       } })
       await fiber.await()
       control!.fork(SOURCE)
-      await vi.waitFor(() => { expect(pending === 'fork' ? true : renameCall.promise).toBeDefined() })
-      await Promise.resolve()
+      // The pending call is in flight when the scope is released.
+      await vi.waitFor(() => { expect(pending === 'fork' ? fork : rename).toHaveBeenCalledOnce() })
       await fiber.dispose()
       forkCall.resolve(ok({ sessionId: CHILD }))
       renameCall.resolve(ok({ title: 'Plan (1)', seq: 1 }))

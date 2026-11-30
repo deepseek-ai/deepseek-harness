@@ -1,6 +1,7 @@
 /**
  * Side conversations: `/side` opens the child in the right Sidebar as a sidebar chat, the tab survives a reload,
- * and the plugin can be disabled and enabled between side conversations.
+ * and the plugin can be disabled and enabled between side conversations. One flow, as each step builds on the
+ * numbered titles the earlier ones created.
  */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -43,7 +44,7 @@ describe('web e2e: side conversations', () => {
     await scaffold?.close()
   })
 
-  it('opens /side as a sidebar chat beside the main composer and restores the tab after reload', async () => {
+  it('opens /side as a sidebar chat, restores the tab after reload, and keeps creating side conversations across disabling and enabling the plugin', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidechat'))
     // The main composer excludes sidebar chats, as the other Web specs select it.
     const mainInput = page.locator('[data-composer-input]:not([data-sidebar-chat] [data-composer-input])')
@@ -74,14 +75,7 @@ describe('web e2e: side conversations', () => {
     await sideTab.waitFor()
     await sideInput.waitFor()
 
-    expect(tripwire.pageErrors).toEqual([])
-    expect(tripwire.warnings).toEqual([])
-  })
-
-  it('creates side conversations across disabling and enabling the plugin, each with the next number', async () => {
-    onTestFailed(() => saveFailureShot(page, 'web-e2e-sidechat-toggle'))
-    const mainEditable = page.locator('[data-composer-input]:not([data-sidebar-chat] [data-composer-input])')
-      .and(page.locator('[contenteditable="true"]'))
+    // Later side conversations take the next numbers, across disabling and enabling the plugin.
     const sideTabs = page.getByRole('tab', { name: new RegExp(`${TITLE} \\(\\d+\\)`) })
     const side = async (number: number): Promise<void> => {
       await mainEditable.fill('/side')
