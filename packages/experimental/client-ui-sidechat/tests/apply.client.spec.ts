@@ -52,7 +52,11 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   }
   const list = { getSnapshot: () => ({ ids: Object.keys(byId), byId }), subscribe: () => () => {} }
   const refreshProjections = vi.fn((id: string) => id === 'failing' ? Promise.reject(new Error('offline')) : Promise.resolve())
-  ctx.provide('sessions', { retain: vi.fn(() => ({ release })), list, refreshProjections } as never)
+  const binding = { sessionId: 'child' as SessionId }
+  ctx.provide('sessions', { retain: vi.fn(() => ({ release, binding })), list, refreshProjections } as never)
+  const setInheritedHistoryFolded = vi.fn()
+  const conversationOf = vi.fn(() => ({ setInheritedHistoryFolded }))
+  ctx.provide('uiConversation', { binding: conversationOf } as never)
   let definition: { title: () => string; canOpen: (address: string) => boolean } | undefined
   const unregisterTabs = vi.fn()
   ctx.provide('sidebarRightTabs', { register: (value: typeof definition) => { definition = value; return unregisterTabs } } as never)
@@ -92,9 +96,13 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const abort = new AbortController()
   const iterator = provider!.open(sidechatAddress('child' as SessionId), { signal: abort.signal })[Symbol.asyncIterator]()
   expect((await iterator.next()).done).toBe(false)
+  // Opening the child folds its inherited history through the Conversation service.
+  expect(conversationOf).toHaveBeenCalledExactlyOnceWith(binding)
+  expect(setInheritedHistoryFolded).toHaveBeenCalledExactlyOnceWith(true)
   const stopped = iterator.next()
   abort.abort()
   expect((await stopped).done).toBe(true)
+  expect(setInheritedHistoryFolded).toHaveBeenLastCalledWith(false)
   expect(release).toHaveBeenCalledOnce()
 
   await fiber.dispose()
@@ -119,6 +127,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   ctx.provide('sessions', { list: { getSnapshot: () => ({ ids: [], byId: {} }), subscribe: () => () => {} } } as never)
   for (const name of ['resources', 'sidebarRightTabs', 'commandUi']) ctx.provide(name, { register: () => () => {} } as never)
   ctx.provide('sidebarRight', {} as never)
+  ctx.provide('uiConversation', {} as never)
   const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
   await fiber.await()
   expect(remote.mounted).toHaveBeenCalledExactlyOnceWith(contribution)
@@ -131,7 +140,7 @@ it('withdraws the Remote when the UI fails to register', async () => {
   onTestFinished(() => ctx.fiber.dispose())
   const remote = new MountingRemote(ctx, { sidechat: {}, session: {} })
   ctx.provide('locale', { register: () => { throw new Error('no dictionaries') }, bind: () => (key: string) => key } as never)
-  for (const name of ['slots', 'sessions', 'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi']) ctx.provide(name, {} as never)
+  for (const name of ['slots', 'sessions', 'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation']) ctx.provide(name, {} as never)
   const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountSidechat(child, contribution) })
   await expect(fiber.await()).rejects.toThrow('no dictionaries')
   expect(remote.unmounted).toHaveBeenCalledOnce()
