@@ -174,7 +174,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   for (const allowed of [true, false]) {
     await systemInput.click()
     await expect.poll(() => systemInput.getAttribute('aria-checked')).toBe(String(allowed))
-    expect(await panel.getByRole('alert').count()).toBe(0)
+    expect(scaffold.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: !allowed, writable: true })
   }
   try {
     for (const width of [1680, 390]) {

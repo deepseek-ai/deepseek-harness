@@ -159,6 +159,12 @@ Persist complete raw configs and profile rows, and apply them through the normal
  */
 entries(): Entry[]
 
+/** Whether a profile edit can change this entry's config in the composed tree.
+ * @param entry Current Loader entry.
+ * @returns False for unaddressable entries and configs owned by home or command-line patches.
+ */
+canEditConfig(entry: Entry): boolean
+
 /** Read inherited and explicit profile values for the active entries.
  * @returns Detached layer values alongside their Loader entries. `inserted` marks a row that an `insert` item of
  * the profile patch lists directly; `remove()` accepts only such a row.
