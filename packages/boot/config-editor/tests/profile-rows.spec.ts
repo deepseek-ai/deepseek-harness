@@ -14,12 +14,14 @@ const BASE_OFF = '- id: base\n  disabled: true\n'
 
 it('reports whether the profile owns a writable config independently of higher-layer enabled flags', async () => {
   const { ctx, row } = await editorProfile({
-    bundle: ['profile', 'locked'].map(id => ({ id, name: PROBE })),
+    bundle: ['profile', 'locked', 'expression'].map(id => ({ id, name: PROBE })),
+    patch: '- id: expression\n  config: !!js "({ label: 1 })"\n',
     home: '- id: profile\n  disabled: false\n- id: locked\n  config: {}\n- insert:\n  - id: home\n    name: cordis:probe\n',
   })
   expect(ctx.configEditor.canEditConfig(row('profile'))).toBe(true)
   expect(ctx.configEditor.canEditConfig(row('locked'))).toBe(false)
   expect(ctx.configEditor.canEditConfig(row('home'))).toBe(false)
+  expect(ctx.configEditor.canEditConfig(row('expression'))).toBe(false)
   await ctx.configEditor.insert({ id: 'temporary', name: PROBE, config: {} })
   const added = row('temporary')
   expect(ctx.configEditor.canEditConfig(added)).toBe(true)

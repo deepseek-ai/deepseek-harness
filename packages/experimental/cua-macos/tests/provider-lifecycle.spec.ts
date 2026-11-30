@@ -1041,7 +1041,7 @@ it('rejects an unsupported native host before starting preparation', async () =>
 
 
 async function permissionProfile(allowedApps: Array<{ id: string; name: string; executablePath?: string }> = [],
-  homeProviderConfig?: Record<string, unknown>) {
+  homeProviderConfig?: Record<string, unknown> | string, profileBlocked?: boolean) {
   const f = await setup()
   await f.provider.dispose()
   const home = await mkdtemp(join(tmpdir(), 'cua-grant-profile-')), dir = join(home, 'profile')
@@ -1057,7 +1057,12 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
     { id: 'cua-macos-input-preference', name: 'cordis:input-preference' },
     { id: 'cua', name: 'cordis:cua', inject: ['cuaInputPreference'], config: { ...profileConfig, allowedApps } },
   ] }]))
-  if (homeProviderConfig) await writeFile(join(home, 'cordis.patch.yml'), JSON.stringify([{ id: 'cua', config: homeProviderConfig }]))
+  if (homeProviderConfig) await writeFile(join(home, 'cordis.patch.yml'), typeof homeProviderConfig === 'string'
+    ? `- id: cua\n  config: !!js ${JSON.stringify(homeProviderConfig)}\n`
+    : JSON.stringify([{ id: 'cua', config: homeProviderConfig }]))
+  if (profileBlocked !== undefined) await writeFile(join(dir, 'cordis.patch.yml'), JSON.stringify([
+    { id: 'cua-macos-input-preference', config: { blockSystemInput: profileBlocked } },
+  ]))
   await writeFile(join(dir, 'cordis.yml'), '[]\n')
   const profile: ProfileContext = { name: 'test', startedBundles: ['permission-fixture-bundle'], dir,
     patchPath: join(dir, 'cordis.patch.yml'), installAnchor: join(home, 'package.json'), cwd: home, home,
@@ -1127,11 +1132,14 @@ it('saves the switch in the profile while a home patch configures native signing
   }
 })
 
-it.each([true, false])('keeps an explicit home system-input policy read-only (blocked=%s)', async (blocked) => {
-  const f = await permissionProfile([], { agentPreset: false, blockSystemInput: blocked, helperPath: config.helperPath })
+it.each([
+  { blocked: true, expression: true }, { blocked: false, expression: true }, { blocked: true, expression: false },
+])('keeps the home policy ahead of the opposite profile preference ($blocked, expression=$expression)', async ({ blocked, expression }) => {
+  const provider = { agentPreset: false, blockSystemInput: blocked, helperPath: config.helperPath }
+  const f = await permissionProfile([], expression ? `(${JSON.stringify(provider)})` : provider, !blocked)
   expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked, writable: false })
   const before = await readFile(f.profile.patchPath, 'utf8')
-  await expect(f.ctx.cuaAccess.setSystemInputBlocked(!blocked)).rejects.toThrow('overridden')
+  await expect(f.ctx.cuaAccess.setSystemInputBlocked(!blocked)).rejects.toThrow('read-only')
   expect(await readFile(f.profile.patchPath, 'utf8')).toBe(before)
   expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: !blocked })
 })

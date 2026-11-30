@@ -771,9 +771,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'canEditConfig(entry: Entry): boolean',
-        description: 'Whether a profile edit can change this entry\'s config in the composed tree.',
+        description: 'Whether a profile edit can change fields in this entry\'s config.',
         parameters: [{ name: 'entry', description: 'Current Loader entry.' }],
-        returns: 'False for unaddressable entries and configs owned by home or command-line patches.',
+        returns: 'False for unaddressable entries, whole-config expressions, and configs owned by home or command-line patches.',
       },
       {
         signature: 'configuration(): Array<{ entry: Entry; inherited: Record<string, unknown>; override: Record<string, unknown>; inserted: boolean }>',

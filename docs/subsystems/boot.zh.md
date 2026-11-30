@@ -159,9 +159,9 @@ Persist complete raw configs and profile rows, and apply them through the normal
  */
 entries(): Entry[]
 
-/** Whether a profile edit can change this entry's config in the composed tree.
+/** Whether a profile edit can change fields in this entry's config.
  * @param entry Current Loader entry.
- * @returns False for unaddressable entries and configs owned by home or command-line patches.
+ * @returns False for unaddressable entries, whole-config expressions, and configs owned by home or command-line patches.
  */
 canEditConfig(entry: Entry): boolean
 
