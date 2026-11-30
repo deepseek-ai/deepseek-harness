@@ -183,7 +183,7 @@ internal static class Input
 
                 // TODO: refactor
                 // If we use a persistant thread attached to the input queue, we can return immediately because the keyboard state is held.
-                Thread.Sleep(50);
+                Thread.Sleep(WindowMessageHoldMs);
 
                 if (key.Down) window.PressedKeys.Add(key.Key);
                 else window.PressedKeys.Remove(key.Key);
@@ -296,7 +296,7 @@ internal static class Input
         }
     }
 
-    private const int WindowMouseHoldMs = 50;
+    private const int WindowMessageHoldMs = 50;
 
     private static void PostWindowMouse(WindowState window, nint recipient, uint message, uint buttons,
         Win32.Point screen, int delayMs, RequestContext context)
@@ -336,7 +336,7 @@ internal static class Input
 
             // Don't check the return value of PostMessage. It's the same in callers view whether PostMessage failed or the target program doesn't process it.
             Win32.PostMessage(recipient, message, flags, parameter);
-            var settle = attachedThread != 0 ? Math.Max(delayMs, WindowMouseHoldMs) : delayMs;
+            var settle = attachedThread != 0 ? Math.Max(delayMs, WindowMessageHoldMs) : delayMs;
 
             // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
             // SendMessage invokes target WndProc directly and behaves differently. The best thing we can do is to wait for some time for target window to process the message.
@@ -424,7 +424,7 @@ internal static class Input
                 context.Check();
                 PostWindowMouse(window, recipient, count == 2 && click == 1 ? messages.DoubleClick : messages.Down,
                     messages.Mask, screen, hold, context);
-                PostWindowMouse(window, recipient, messages.Up, 0, screen, click + 1 < count ? WindowMouseHoldMs : 0, context);
+                PostWindowMouse(window, recipient, messages.Up, 0, screen, click + 1 < count ? WindowMessageHoldMs : 0, context);
             }
         }
         finally { ReleaseWindowModifiers(window, pressed); }
