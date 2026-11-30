@@ -13,7 +13,7 @@ import SessionStore, { pluginRecordOf } from '@deepseek-ai/dsh-session'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { apply, inject, name } from '../src/index.ts'
+import SidechatController from '../src/index.ts'
 import { FORKED_RECORD, sideConversationsProjection } from '../src/projection.ts'
 
 const sid = (id: string): SessionId => brandString<SessionId>(id)
@@ -42,9 +42,13 @@ async function harness(): Promise<Harness> {
         : { agent: { session: resume() } })
     },
   } as never)
+  // The fork's services; `fork.host.spec.ts` exercises them.
+  ctx.provide('sessionQuery', {} as never)
+  ctx.provide('agentDefaultModel', {} as never)
+  ctx.provide('workspaceRegistry', {} as never)
   const warnings: string[] = []
   vi.spyOn(ctx.logger, 'warn').mockImplementation((message: string) => { warnings.push(message) })
-  await ctx.plugin({ name, inject, apply })
+  await ctx.plugin(SidechatController)
   onTestFinished(() => ctx.fiber.dispose())
   return { ctx, resumable, resolved, warnings }
 }

@@ -76,8 +76,9 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
 
 /** Runtime exports that require every consumer to resolve the provider's shared peer instance. */
 const PEER_REQUIRED_HOST_EXPORTS = {
-  // Agent notifications must use the installed Agent and scope dispatch implementation.
-  '@deepseek-ai/dsh-agent': ['emitAgentEvent'],
+  // Agent notifications must use the installed Agent and scope dispatch implementation; a side conversation's
+  // setup installs model selection into the installed Agent scope.
+  '@deepseek-ai/dsh-agent': ['emitAgentEvent', 'installModelSelection'],
   // Profile settings must match the installed Node provider's configuration schema.
   '@deepseek-ai/dsh-ptc-runtime-node/configuration': ['resolvePersistentExecution'],
   // CUA mounts the installed provider and shares registry error classes with PTC.
@@ -105,8 +106,12 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeTarget'],
   // appendPluginRecord writes through the Session class's private log; pluginRecordOf is stateless.
   // The DeepSeek chat importer validates its seed with the installed Session log validation before storing it.
-  '@deepseek-ai/dsh-session': ['SESSION_FORMAT_VERSION', 'appendPluginRecord', 'pluginRecordOf', 'validateSessionLog'],
+  // The side conversation's fork seed and offsets follow the installed Session log's event validation.
+  '@deepseek-ai/dsh-session': ['SESSION_FORMAT_VERSION', 'SessionLogOffset', 'appendPluginRecord', 'pluginRecordOf', 'validateSessionLog'],
+  '@deepseek-ai/dsh-session/fork': ['buildForkSeed'],
   '@deepseek-ai/dsh-session-persistence': ['SessionPersistenceNotFoundError'],
+  // The side conversation's fork matches a missing source with `instanceof` against the installed query's error class.
+  '@deepseek-ai/dsh-session-query': ['SessionQueryError'],
   // Imported titles follow the installed title service's normalization.
   '@deepseek-ai/dsh-session-title': ['normalizeSessionTitle'],
   // Error classes have instance identity; CUA and Liveshare throw the registry's own copy so `instanceof` against it matches.

@@ -15,6 +15,9 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../api/remotes/tsconfig.client.json"
+    },
+    {
       "path": "../../api/session-controller/tsconfig.client.json"
     },
     {
@@ -54,10 +57,10 @@
       "path": "../../core/session"
     },
     {
-      "path": "../../typert/protocol"
+      "path": "../../session/session-projection"
     },
     {
-      "path": "../../session/session-projection"
+      "path": "../../typert/protocol"
     }
   ]
 }

@@ -435,6 +435,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Plans a stored reply as segments and synthesizes one segment per call, so the browser paces what is submitted.',
   },
   {
+    key: 'sidechat',
+    pkg: 'client-ui-sidechat',
+    title: 'Side conversation Remote and records',
+    mode: 'core',
+    consumers: ['client-ui-sidechat'],
+    note: 'Forks a side conversation at its source\'s latest event with the inherited queue canceled, records it on its source, and projects the source\'s list; its Client half calls the fork from `/side` and lists the records in the Session panel.',
+  },
+  {
     key: 'sessionStatus',
     pkg: 'client-ui-session-status',
     title: 'Host Session reading records',
