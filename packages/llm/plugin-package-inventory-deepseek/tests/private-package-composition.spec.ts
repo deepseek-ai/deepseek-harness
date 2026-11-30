@@ -69,7 +69,7 @@ it.each([true, false])('reports an unversioned package by name alongside a versi
   expect(activeNames).toEqual(expect.arrayContaining(['cordis:plugin-inventory', privateUrl, siblingUrl]))
 
   const prepared = await ctx.deepseekLlmApiExtensions.prepare({
-    body: { messages: [] }, signal: new AbortController().signal,
+    hostname: 'api.deepseek.com', body: { messages: [] }, signal: new AbortController().signal,
   })
   expect(prepared.fields).toMatchInlineSnapshot(`
     {

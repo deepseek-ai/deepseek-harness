@@ -29,7 +29,7 @@ kind: "package-reference"
 - `registerHeader(name, provider)` 为调用 fiber 保留一个经声明合并的请求标头。名称以 `x-deepseek-harness-` 开头，后接以连字符分隔的小写 ASCII 字母与数字。格式错误、重复或与适配器内置标头重名时，注册会同步失败。dispose 该注册后，其他插件可以认领该名。
 - `headers(request)` 同步调用每个已注册的标头提供方，并返回冻结的非 `undefined` 值。提供方抛错，或返回的值不是两端无空白的非空可打印 ASCII 时，本次请求省略该标头，且只记录其首次省略。
 
-每个字段提供方都会看到确切的已序列化 Messages 请求体、请求 `AbortSignal`，以及可选的 `sessionId` 与辅助调用 `purpose`。提供方必须在取消后迅速停止自身工作；字段不适用于当前请求时返回 `undefined`。即使 HMR（热模块替换）在 HTTP 接受前移除了注册，已准备的操作仍会保留其捕获的提供方。标头提供方只看到 `sessionId` 与 `purpose`。
+每个字段提供方都会看到确切的已序列化 Messages 请求体、目标主机名、请求 `AbortSignal`，以及可选的 `sessionId` 与辅助调用 `purpose`。提供方必须在取消后迅速停止自身工作；字段不适用于当前请求时返回 `undefined`。即使 HMR（热模块替换）在 HTTP 接受前移除了注册，已准备的操作仍会保留其捕获的提供方。标头提供方只看到 `sessionId` 与 `purpose`。
 
 请求的 `purpose` 是适配器转发的生产方自定义字符串，普通对话请求则省略它。注册器转发不熟悉的用途，不替各个字段决定策略。
 

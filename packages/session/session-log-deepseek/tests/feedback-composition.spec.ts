@@ -1,3 +1,4 @@
+import { mockDeepSeekDomain } from '../../../test-support/llm-mock-server/tests/deepseek-domain.ts'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -41,6 +42,7 @@ async function boot(
   vi.stubEnv('DSH_HOME', root)
   vi.stubEnv('DEEPSEEK_API_KEY', 'feedback-test-key')
   server = await startMockLlmServer(mock)
+  const baseURL = mockDeepSeekDomain(server.baseURL)
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-session', SessionStore],
     ['@deepseek-ai/dsh-session-persistence-jsonl', JsonlSessionPersistence],
@@ -59,7 +61,7 @@ async function boot(
       : name === '@deepseek-ai/dsh-message-feedback'
         ? { config: { maxNoteBytes: 1024 } }
         : name === '@deepseek-ai/dsh-llm-deepseek-api-key'
-          ? { config: { baseURL: server!.baseURL } }
+          ? { config: { baseURL } }
           : name === '@deepseek-ai/dsh-session-log-deepseek'
             ? { config: sessionLog }
             : {},
