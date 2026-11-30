@@ -15,7 +15,7 @@ import type {
 } from '@deepseek-ai/dsh-experimental-forge'
 import type { SessionChangeRequest } from '@deepseek-ai/dsh-experimental-forge-session'
 import type { WorktreeCleanup } from '@deepseek-ai/dsh-experimental-worktree/types'
-import { appendPluginRecord } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-session-projection-cache'

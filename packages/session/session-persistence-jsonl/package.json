@@ -34,6 +34,7 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-session-store": "workspace:*",
     "@deepseek-ai/dsh-session-persistence": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
   },
@@ -50,6 +51,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-session-store": "workspace:*",
     "@deepseek-ai/dsh-session-format-v0-to-v1": "workspace:*",
     "@deepseek-ai/dsh-session-persistence": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"

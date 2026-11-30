@@ -13,7 +13,7 @@
     # and screenshots) and the projections that approval, sandbox policy, and the
     # Agent registry derive from it.
     - id: session
-      name: '@deepseek-ai/dsh-session'
+      name: '@deepseek-ai/dsh-session-store'
 
     - id: session-persistence-jsonl
       name: '@deepseek-ai/dsh-session-persistence-jsonl'

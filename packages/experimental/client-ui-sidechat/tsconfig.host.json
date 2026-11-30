@@ -28,6 +28,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
       "path": "../../preset/agent-preset-registry"
     },
     {
