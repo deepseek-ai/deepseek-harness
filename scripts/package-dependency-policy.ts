@@ -110,7 +110,7 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // The Session Store declares the definition package as a peer: it checks, folds, and forks logs with the installed copy.
   '@deepseek-ai/dsh-session': [
     'SESSION_FORMAT_VERSION', 'SessionLogOffset', 'buildForkSeed',
-    'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionForkError', 'SessionSeq', 'buildSessionHeader', 'checkSessionLog',
+    'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionForkError', 'SessionSeq', 'assertSourceEventReferences', 'buildSessionHeader', 'checkSessionLog',
     'deriveEventMessage', 'needsInheritedSeedMarker', 'validateSessionEventData', 'validateSurfaceMetadata',
   ],
   // appendPluginRecord writes through the Session class's private log; pluginRecordOf is stateless.

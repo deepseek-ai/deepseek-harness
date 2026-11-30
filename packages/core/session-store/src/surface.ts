@@ -8,6 +8,7 @@
 
 import type { Message, ToolSchema } from '@deepseek-ai/dsh-llm'
 import {
+  assertSourceEventReferences,
   deriveEventMessage,
   MESSAGE_PROJECTION_EVENT_TYPES,
   SessionLogOffset,
@@ -56,15 +57,6 @@ type SurfacePlan =
 /** Create an empty surface fold state. */
 function createFoldState(): SurfaceFoldState {
   return { nodes: [], replaceGeneration: 0, contentGeneration: 0, projectedMessages: new Map(), projections: new Set() }
-}
-
-/** Require a replacement to cite every surface node it shadows. Precondition: `validateSurfaceMetadata` accepted the event. */
-function assertShadowedNodesCited(event: SessionEvent, shadowedSeqs: readonly SessionSeq[]): void {
-  const sources = new Set<SessionSeq>(event.sourceEventSeqs ?? [])
-  const missing = shadowedSeqs.filter(seq => !sources.has(seq))
-  if (missing.length > 0) {
-    throw new Error(`surface replace: sourceEventSeqs must include every shadowed surface node; missing ${missing.join(', ')}`)
-  }
 }
 
 /** Resolve tool additions against their immutable historical request header. */
@@ -226,7 +218,7 @@ function planSurfaceEvent(
     return { kind: 'append', seq: event.seq }
   }
   const range = replacementRange(state, surfaceOp)
-  assertShadowedNodesCited(event, range.shadowedSeqs)
+  assertSourceEventReferences(event, range.shadowedSeqs)
   assertToolResultRewrite(event, range.shadowedSeqs, read)
   assertSystemHeadRewrite(event, state, range.startIdx, range.shadowedSeqs, read)
   return {

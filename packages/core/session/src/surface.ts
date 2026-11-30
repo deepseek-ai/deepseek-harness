@@ -308,8 +308,13 @@ function surfaceOpOf(event: SessionEvent): SurfaceOp | undefined {
   return op
 }
 
-/** Validate cited source-event seqs against prior log entries and the replacement range. */
-function assertSourceEventReferences(
+/**
+ * Validate cited source-event seqs against prior log entries and the replacement range.
+ * @param event - event whose `sourceEventSeqs` is inspected.
+ * @param shadowedSeqs - surface nodes a replacement removes; empty when only the format is checked.
+ * @throws when the list is malformed, cites the event itself or a later event, or omits a shadowed node.
+ */
+export function assertSourceEventReferences(
   event: SessionEvent,
   shadowedSeqs: readonly SessionSeq[],
 ): void {
