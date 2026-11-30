@@ -11,6 +11,8 @@ import { sidechatAddress } from './resource.ts'
 /** Transient outcome rendered by the root overlay; `serial` restarts the Toast for a repeated notice. */
 export interface SidechatNotice { readonly serial: number; readonly key: 'createFailed' | 'noTurn' | 'subagentSource' | 'sideSource' }
 
+/* jscpd:ignore-start -- the numbering matches the Session Controller Client's fork, whose helpers are
+ * private to it; the side conversation numbers its child like an ordinary fork. */
 /**
  * Increment a trailing fork number while preserving its half-width or
  * full-width parentheses; an unnumbered title starts with ` (1)`.
@@ -33,6 +35,7 @@ function increasedForkTitle(title: string, taken: ReadonlySet<string>): string {
   while (taken.has(next)) next = incrementedTitle(next)
   return next
 }
+/* jscpd:ignore-end */
 
 /** Forks through the `sidechat` Remote and opens the child beside the Session that was on screen when the user asked. */
 export class SidechatControl {

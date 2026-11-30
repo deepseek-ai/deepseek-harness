@@ -131,6 +131,8 @@ export async function forkSideConversation(ctx: Context, sessionId: SessionId): 
   } catch (error) {
     throw new RemoteError('gateway/internal', `failed to fork session "${sessionId}": ${String(error)}`, {})
   }
+  /* jscpd:ignore-start -- the attachment and its failure match the Session Controller's fork, whose
+   * implementation is private to it; the side fork is a copy of that fork with its own cut. */
   if (workspace !== undefined) {
     try {
       await workspace.attachSession(childId)
@@ -142,5 +144,6 @@ export async function forkSideConversation(ctx: Context, sessionId: SessionId): 
       )
     }
   }
+  /* jscpd:ignore-end */
   return { sessionId: childId }
 }
