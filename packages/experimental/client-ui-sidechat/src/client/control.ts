@@ -105,7 +105,7 @@ export class SidechatControl {
 
   /**
    * Number the child's title after the source's, skipping numbers Host-listed titles already use, then open
-   * it. A refused rename is logged and the child still opens.
+   * it once the Client lists it. A refused rename is logged and the child still opens.
    */
   private async open(childId: SessionId, main: SessionId, sourceTitle: string | undefined): Promise<void> {
     if (sourceTitle !== undefined) {
@@ -114,6 +114,9 @@ export class SidechatControl {
       const renamed = await this.ctx.remote.session.rename({ sessionId: childId, title: increasedForkTitle(sourceTitle, taken) })
       if (!renamed.ok) this.ctx.logger.error('Side conversation setup failed after creation', renamed.error)
     }
+    // The Host announces the child over its event stream, which has no order against the fork response, and the
+    // tab's `retain` refuses a Session the Client does not list, so a child not listed yet is read from the Host.
+    if (this.ctx.sessions.list.getSnapshot().byId[childId] === undefined) await this.ctx.sessions.refresh()
     // A released main Session store makes the open a no-op; the stored child then has no left sidebar row.
     if (!this.closed) this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId))
   }

@@ -15,31 +15,29 @@ const CHILD = 'session-child' as SessionId
 function ok<Value>(value: Value): RemoteResult<Value> { return { ok: true, value } }
 function failed<Value>(error: RemoteFailure): RemoteResult<Value> { return { ok: false, error } }
 
-function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side', title?: string) {
+function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side', title?: string, listsChild = true) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const opened: { main: SessionId; address: string }[] = []
   const fork = vi.fn((_request: { sessionId: SessionId }) => Promise.resolve(ok({ sessionId: CHILD })))
   const rename = vi.fn((_request: { sessionId: SessionId; title: string }) => Promise.resolve(ok({ title: 'renamed', seq: 1 })))
   ctx.provide('remote', { sidechat: { fork }, session: { rename } })
-  ctx.provide('sessions', {
-    list: createSnapshotStore({
-      ids: [SOURCE, MAIN, CHILD],
-      byId: {
-        [SOURCE]: { id: SOURCE, ...(origin === undefined ? {} : { origin }), ...(title === undefined ? {} : { title }) },
-        [MAIN]: { id: MAIN, title: 'Release checklist (1)' },
-        // Listed without a title yet, as a fresh child is.
-        [CHILD]: { id: CHILD },
-      },
-    }),
-  })
+  const rows = {
+    [SOURCE]: { id: SOURCE, ...(origin === undefined ? {} : { origin }), ...(title === undefined ? {} : { title }) },
+    [MAIN]: { id: MAIN, title: 'Release checklist (1)' },
+  }
+  // The Host's announcement of the child, listed without a title yet, arrives before the fork response or on refresh.
+  const withChild = { ids: [SOURCE, MAIN, CHILD], byId: { ...rows, [CHILD]: { id: CHILD } } }
+  const list = createSnapshotStore(listsChild ? withChild : { ids: [SOURCE, MAIN], byId: rows })
+  const refresh = vi.fn(() => { list.set(withChild); return Promise.resolve() })
+  ctx.provide('sessions', { list, refresh })
   ctx.provide('sidebarRight', {
     mounted: createSnapshotStore<SessionId | undefined>(mounted ?? undefined),
     openResourceIn: (main: SessionId, address: string) => { opened.push({ main, address }) },
   })
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  return { control: new SidechatControl(ctx), fork, rename, opened, error, warn }
+  return { control: new SidechatControl(ctx), fork, rename, refresh, opened, error, warn }
 }
 
 describe('SidechatControl.fork', () => {
@@ -51,6 +49,18 @@ describe('SidechatControl.fork', () => {
     // `(1)` is taken by a listed Session, so the child receives the next number.
     expect(rename).toHaveBeenCalledExactlyOnceWith({ sessionId: CHILD, title: 'Release checklist (2)' })
     expect(opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }])
+  })
+
+  it('reads the list from the Host before opening a child the Host has not announced yet', async () => {
+    const h = harness(MAIN, undefined, undefined, false)
+    h.control.fork(SOURCE)
+    await vi.waitFor(() => { expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }]) })
+    expect(h.refresh).toHaveBeenCalledOnce()
+    // A child already listed opens without a read.
+    const listed = harness()
+    listed.control.fork(SOURCE)
+    await vi.waitFor(() => { expect(listed.opened).toHaveLength(1) })
+    expect(listed.refresh).not.toHaveBeenCalled()
   })
 
   it('skips the rename for an untitled source, forks on every call, and never without a mounted Session', async () => {

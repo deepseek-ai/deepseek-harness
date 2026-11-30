@@ -41,10 +41,10 @@ class TestSessionQuery extends SessionQueryEngine {
   }
 }
 
-/** The Session, projection, query, model, and Workspace services the Host half injects, with a factory that creates Sessions in place. */
 /** The Workspace fields the fork reads and calls. */
 type ForkWorkspace = Pick<Workspace, 'id' | 'sessionIds' | 'attachSession'>
 
+/** The Session, projection, query, model, and Workspace services the Host half injects, with a factory that creates Sessions in place. */
 async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
