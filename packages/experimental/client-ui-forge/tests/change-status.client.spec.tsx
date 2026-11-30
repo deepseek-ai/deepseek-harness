@@ -64,6 +64,23 @@ describe('ChangeStatus', () => {
     expect(c.panel()!.querySelector('[data-forge-review-finished]')?.textContent).toContain('Merged into')
   })
 
+  it('closes on the first press elsewhere after a pointer opened it', () => {
+    const c = renderControl()
+    // A mouse or a finger presses the button before it clicks it.
+    fireEvent.pointerDown(c.button)
+    fireEvent.click(c.button)
+    expect(c.panel()).not.toBeNull()
+    fireEvent.pointerDown(c.elsewhere)
+    expect(c.panel()).toBeNull()
+
+    // The same press and click on the open control close it.
+    fireEvent.pointerDown(c.button)
+    fireEvent.click(c.button)
+    fireEvent.pointerDown(c.button)
+    fireEvent.click(c.button)
+    expect(c.panel()).toBeNull()
+  })
+
   it('closes on a press elsewhere and stays open for a press in the panel', () => {
     const c = renderControl()
     fireEvent.click(c.button)

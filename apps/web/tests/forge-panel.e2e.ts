@@ -2689,10 +2689,11 @@ it.skipIf(MODE === 'record')('overlays the review threads of a change request an
   await expect.poll(() => list.locator('[data-forge-thread-item]').count()).toBe(5)
   await compareOrRefreshGolden(join(EXPECTED, 'review-thread-list.expected.md'),
     await captureStableAria(page, '[data-forge-thread-list]', scaffold.workspaceCwd), MODE)
-  // A view narrower than 760px, which shows no file tree, gives the list the files' whole width and closes it before opening a thread.
-  await view.evaluate((element) => { element.style.width = '420px'; element.style.flex = 'none' })
+  // A view narrower than 760px, which shows no file tree, gives the list the files' whole width and closes it before
+  // opening a thread; at 700px the list floated over half of the files while the limit was 480px.
+  await view.evaluate((element) => { element.style.width = '700px'; element.style.flex = 'none' })
   await expect.poll(() => list.evaluate(element => [getComputedStyle(element).position, element.getBoundingClientRect().width]))
-    .toEqual(['absolute', 420])
+    .toEqual(['absolute', 700])
   await list.locator('[data-forge-thread-item="on-line"]').click()
   await list.waitFor({ state: 'detached' })
   await view.evaluate((element) => { element.style.width = ''; element.style.flex = '' })

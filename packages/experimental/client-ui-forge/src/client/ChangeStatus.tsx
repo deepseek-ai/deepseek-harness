@@ -50,6 +50,8 @@ export function ChangeStatus({ entry, snapshot, locale, actions, t }: ChangeStat
   const id = useId()
   useEffect(() => {
     if (!open) return
+    // The press that opened the panel went through this control before the listener below existed to clear its mark.
+    pressedInside.current = false
     panel.current?.focus({ preventScroll: true })
     // React hears a press at its root, before the document does.
     const onPointerDown = (): void => {
