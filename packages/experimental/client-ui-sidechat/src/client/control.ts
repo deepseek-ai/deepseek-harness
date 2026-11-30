@@ -40,6 +40,8 @@ export class SidechatControl {
   readonly notice = createSnapshotStore<SidechatNotice | null>(null)
   private serial = 0
   private closed = false
+  /** Titles this control assigned, counted as taken before the Host's title frames reach the list. */
+  private readonly assigned = new Set<string>()
 
   /** @param ctx - Client Remote, Session and right-Sidebar services. */
   constructor(private readonly ctx: Context) {}
@@ -99,20 +101,32 @@ export class SidechatControl {
   }
 
   /**
-   * Number the child's title after the source's, skipping numbers Host-listed titles already use, then open
-   * it once the Client lists it. A refused rename is logged and the child still opens.
+   * Number the child's title after the source's, skipping numbers that Host-listed titles or this control's
+   * earlier assignments already use, then open it once the Client lists it. A refused rename is logged and the
+   * child still opens.
    */
   private async open(childId: SessionId, main: SessionId, sourceTitle: string | undefined): Promise<void> {
     if (sourceTitle !== undefined) {
       const list = this.ctx.sessions.list.getSnapshot()
-      const taken = new Set(list.ids.flatMap(id => list.byId[id]?.title ?? []))
-      const renamed = await this.ctx.remote.session.rename({ sessionId: childId, title: increasedForkTitle(sourceTitle, taken) })
+      const taken = new Set([...this.assigned, ...list.ids.flatMap(id => list.byId[id]?.title ?? [])])
+      const title = increasedForkTitle(sourceTitle, taken)
+      this.assigned.add(title)
+      const renamed = await this.ctx.remote.session.rename({ sessionId: childId, title })
       if (!renamed.ok) this.ctx.logger.error('Side conversation setup failed after creation', renamed.error)
     }
-    // The Host announces the child over its event stream, which has no order against the fork response, and the
-    // tab's `retain` refuses a Session the Client does not list, so a child not listed yet is read from the Host.
-    if (this.ctx.sessions.list.getSnapshot().byId[childId] === undefined) await this.ctx.sessions.refresh()
+    await this.listed(childId)
     // A released main Session store makes the open a no-op; the stored child then has no left sidebar row.
     if (!this.closed) this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId))
+  }
+
+  /**
+   * Wait until the Client lists the child, which the tab's `retain` requires. The Host announces the child over its
+   * event stream, which has no order against the fork response, so a child not listed yet is read from the Host:
+   * the first read may join a list request that was already in flight before the fork, the second is sent after it.
+   */
+  private async listed(childId: SessionId): Promise<void> {
+    for (let reads = 0; reads < 2 && !this.closed && this.ctx.sessions.list.getSnapshot().byId[childId] === undefined; reads++) {
+      await this.ctx.sessions.refresh()
+    }
   }
 }

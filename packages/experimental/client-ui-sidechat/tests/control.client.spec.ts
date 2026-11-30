@@ -12,6 +12,7 @@ const SOURCE = 'session-source' as SessionId
 const MAIN = 'session-main' as SessionId
 const CHILD = 'session-child' as SessionId
 const TAKEN = 'session-taken' as SessionId
+const SECOND = 'session-second' as SessionId
 
 function ok<Value>(value: Value): RemoteResult<Value> { return { ok: true, value } }
 function failed<Value>(error: RemoteFailure): RemoteResult<Value> { return { ok: false, error } }
@@ -74,6 +75,23 @@ describe('SidechatControl.fork', () => {
     listed.control.fork(SOURCE)
     await vi.waitFor(() => { expect(listed.opened).toHaveLength(1) })
     expect(listed.refresh).not.toHaveBeenCalled()
+  })
+
+  it('reads again when the first read joined a list request older than the fork, and opens after two reads regardless', async () => {
+    const h = harness(MAIN, undefined, 'Release checklist', false)
+    // The first read returns the stale list; the second, sent after the fork, lists the child.
+    h.refresh.mockImplementationOnce(() => Promise.resolve())
+    h.control.fork(SOURCE)
+    await vi.waitFor(() => { expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }]) })
+    expect(h.refresh).toHaveBeenCalledTimes(2)
+    // A second side conversation created before the Host's title frame arrives skips the number this control assigned.
+    h.fork.mockResolvedValueOnce(ok({ sessionId: SECOND }))
+    h.refresh.mockImplementation(() => Promise.resolve())
+    h.control.fork(SOURCE)
+    await vi.waitFor(() => { expect(h.opened).toHaveLength(2) })
+    expect(h.rename.mock.calls.map(([request]) => request.title)).toEqual(['Release checklist (2)', 'Release checklist (3)'])
+    expect(h.refresh).toHaveBeenCalledTimes(4)
+    expect(h.opened[1]).toEqual({ main: MAIN, address: sidechatAddress(SECOND) })
   })
 
   it('skips the rename for an untitled source, forks on every call, and never without a mounted Session', async () => {
