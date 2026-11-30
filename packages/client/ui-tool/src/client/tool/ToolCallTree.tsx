@@ -84,6 +84,7 @@ type SubCallListProps = Pick<ToolTreeProps, 'renderSlot' | 'cwd' | 'openFile' | 
   renderFallback: (owner: ToolCallOwnerProps) => ReactNode
   subCalls: readonly ToolCallBlock[]
   home?: string | undefined
+  programCallsOpen: boolean
 }
 
 /**
@@ -135,6 +136,8 @@ type ProgramCallBranchProps = Pick<ToolTreeProps, 'renderSlot' | 'cwd' | 'openFi
   toolName: string
   block: ToolCallBlock
   home?: string | undefined
+  /** Whether the row starts open; the work-details mode decides it. */
+  programCallsOpen: boolean
   /** The program's own toolview and its sub-call rows, mounted only while this row is open. */
   children: ReactNode
 }
@@ -146,9 +149,10 @@ type ProgramCallBranchProps = Pick<ToolTreeProps, 'renderSlot' | 'cwd' | 'openFi
  * @returns The program call's row, followed by its current sub-call row while it runs closed.
  */
 const ProgramCallBranch = memo(function ProgramCallBranch({
-  toolName, block, renderSlot, cwd, home, openFile, renderFallback, inspectCall, loadImage, useDisclosure, t, children,
+  toolName, block, renderSlot, cwd, home, openFile, renderFallback, inspectCall, loadImage, useDisclosure, t,
+  programCallsOpen, children,
 }: ProgramCallBranchProps) {
-  const { expanded, toggle } = useDisclosure()
+  const { expanded, toggle } = useDisclosure(programCallsOpen)
   const state = useMemo(() => toolRowModel(toolName, block).state, [toolName, block])
   // The sub-call under a running, closed row: the last one started that has not settled. Between
   // two sub-calls it is the last one started, so the rows below do not shift.
@@ -179,11 +183,12 @@ const ProgramCallBranch = memo(function ProgramCallBranch({
 
 /** One call's rows: its dispatched view and its sub-calls, under a header row when the call runs a program. */
 const ToolCallBranch = memo(function ToolCallBranch({
-  renderSlot, block, cwd, home, openFile, renderFallback, inspectCall, loadImage, useDisclosure, t,
+  renderSlot, block, cwd, home, openFile, renderFallback, inspectCall, loadImage, useDisclosure, t, programCallsOpen,
 }: Pick<ToolTreeProps, 'renderSlot' | 'cwd' | 'openFile' | 'inspectCall' | 'loadImage' | 'useDisclosure' | 't'> & {
   renderFallback: (owner: ToolCallOwnerProps) => ReactNode
   block: ToolCallBlock
   home?: string | undefined
+  programCallsOpen: boolean
 }) {
   const call = useMemo(() => toolCallPhase(block), [block])
   const callId = block.callId
@@ -215,6 +220,7 @@ const ToolCallBranch = memo(function ToolCallBranch({
       useDisclosure={useDisclosure}
       loadImage={loadImage}
       t={t}
+      programCallsOpen={programCallsOpen}
     />
   ) : null
   return (
@@ -229,6 +235,7 @@ const ToolCallBranch = memo(function ToolCallBranch({
           block={block}
           useDisclosure={useDisclosure}
           t={t}
+          programCallsOpen={programCallsOpen}
           renderSlot={renderSlot}
           openFile={openFile}
           renderFallback={renderFallback}
@@ -259,7 +266,8 @@ const ToolCallBranch = memo(function ToolCallBranch({
  * @returns the Tool call tree.
  */
 export function ToolCallTree({
-  renderSlot, node, cwd, openFile, inspectCall, loadImage, useDisclosure, useHostInfo, t, useContextMenu, sessionId, resolveFilePath,
+  renderSlot, node, cwd, openFile, inspectCall, loadImage, useDisclosure, usePresentation, useHostInfo, t, useContextMenu,
+  sessionId, resolveFilePath,
 }: ToolTreeProps) {
   const { getTriggerProps } = useContextMenu()
   const getFileTriggerProps = useCallback((path: string) => getTriggerProps(() => ({
@@ -268,6 +276,7 @@ export function ToolCallTree({
   const renderFallback = useCallback((owner: ToolCallOwnerProps) =>
     <GenericToolCard {...owner} t={t} getFileTriggerProps={getFileTriggerProps} />, [t, getFileTriggerProps])
   const home = useHostInfo(info => info.home)
+  const programCallsOpen = usePresentation(policy => policy.programCallsOpen)
   return (
     <ToolCallBranch
       renderSlot={renderSlot}
@@ -280,6 +289,7 @@ export function ToolCallTree({
       useDisclosure={useDisclosure}
       loadImage={loadImage}
       t={t}
+      programCallsOpen={programCallsOpen}
     />
   )
 }

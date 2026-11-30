@@ -3,20 +3,27 @@ import { useCallback, useState, useSyncExternalStore } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { UseDisclosure } from '../contract/slots.ts'
 
+/** The open state a user chose, valid only for the reset generation it was chosen in. */
+interface DisclosureChoice {
+  readonly version: number
+  readonly open: boolean
+}
+
 /**
- * Own one initially collapsed disclosure without an external subscription.
- * @param version - reset generation; unchanged generations retain local open state.
+ * Own one disclosure without an external subscription.
+ * @param defaultExpanded - open state before any choice in the current generation.
+ * @param version - reset generation; unchanged generations retain the chosen open state.
  * @returns the open state, an explicit setter, and a toggle action.
  */
-export function useDisclosure(version = 0): ReturnType<UseDisclosure> {
-  const [expandedVersion, setExpandedVersion] = useState<number | null>(null)
-  const expanded = expandedVersion === version
+export function useDisclosure(defaultExpanded = false, version = 0): ReturnType<UseDisclosure> {
+  const [choice, setChoice] = useState<DisclosureChoice | null>(null)
+  const expanded = choice?.version === version ? choice.open : defaultExpanded
   const setExpanded = useCallback((open: boolean) => {
-    setExpandedVersion(open ? version : null)
+    setChoice({ version, open })
   }, [version])
   const toggle = useCallback(() => {
-    setExpandedVersion(previous => previous === version ? null : version)
-  }, [version])
+    setChoice(previous => ({ version, open: !(previous?.version === version ? previous.open : defaultExpanded) }))
+  }, [version, defaultExpanded])
   return { expanded, setExpanded, toggle }
 }
 
@@ -28,8 +35,8 @@ export function useDisclosure(version = 0): ReturnType<UseDisclosure> {
 export function bindDisclosure(reset: ObservableSnapshot<number>): UseDisclosure {
   const subscribe = (listener: () => void) => reset.subscribe(listener)
   const getSnapshot = () => reset.getSnapshot()
-  return function useBoundDisclosure() {
+  return function useBoundDisclosure(defaultExpanded) {
     const version = useSyncExternalStore(subscribe, getSnapshot)
-    return useDisclosure(version)
+    return useDisclosure(defaultExpanded, version)
   }
 }

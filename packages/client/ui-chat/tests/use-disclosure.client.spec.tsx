@@ -96,4 +96,28 @@ describe('injected disclosure state', () => {
     act(() => { reset.set(2) })
     expect(second.getAttribute('aria-expanded')).toBe('false')
   })
+
+  it('follows its default until the user chooses, and returns to the default after a reset', () => {
+    const reset = createSnapshotStore(0)
+    const useBound = bindDisclosure(reset)
+    function Defaulted({ defaultExpanded }: { defaultExpanded: boolean }) {
+      const { expanded, toggle } = useBound(defaultExpanded)
+      return <button aria-expanded={expanded} onClick={toggle}>Program</button>
+    }
+    const view = render(<Defaulted defaultExpanded />)
+    const button = view.getByRole('button', { name: 'Program' })
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    view.rerender(<Defaulted defaultExpanded={false} />)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    view.rerender(<Defaulted defaultExpanded />)
+
+    fireEvent.click(button)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    view.rerender(<Defaulted defaultExpanded={false} />)
+    view.rerender(<Defaulted defaultExpanded />)
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+
+    act(() => { reset.set(1) })
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+  })
 })
