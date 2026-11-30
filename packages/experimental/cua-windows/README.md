@@ -102,7 +102,7 @@ Inspected results append to model history. Retaining an App, Window, or returned
 <a id="known-limitations-and-deferred-work"></a>
 
 - The npm package omits the Windows helper. Use the [standalone ZIP on x64 or a matching build on ARM64](#setup).
-- With `useSystemInput: true`, hover, click, scroll and drag use the system pointer. `requireSystemInputApproval` does not prompt separately for Windows pointer operations. Scroll has no window-message route.
+- With `useSystemInput: true`, hover, click, scroll and drag use the system pointer and share the keyboard system-input approval. Scroll has no window-message route.
 - Background input (`useSystemInput` omitted or false) does not support UWP applications for keyboard because their input threads cannot be attached, and does not support UI frameworks with mouse-in-pointer enabled (UWP, WPF, WinUI) for mouse; Chromium-based applications are known to work. Held modifier and multi-key combinations rely on window-message delivery and can be unreliable.
 - Drag checks the topmost window only at its starting point. An overlay from another application along the path or at the destination can receive the drop even while the selected window stays in the foreground.
 - Held-input reminders and cleanup use the helper's own dispatches. If you press the same key or button while the helper holds it, its next up can also interrupt your press.

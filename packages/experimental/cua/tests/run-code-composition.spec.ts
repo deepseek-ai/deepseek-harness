@@ -30,7 +30,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 import { createNativeFixture, png } from '../../../../snapshots/session/cua-run-code/native-channel.mjs'
 import { CuaConfig, installCua } from '../src/index.ts'
-import { COMMON_GUIDANCE } from '../src/guidance.ts'
+import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '../src/guidance.ts'
 import { Request } from '../src/protocol.ts'
 import { NativeClient } from '../src/native-client.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -109,7 +109,7 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
       inject: ['computerUse', 'subprocess', 'tools', 'systemPrompt', 'agents'], Config: CuaConfig,
       apply(owner: Context, config: CuaConfig) {
         installCua(owner, config, { helperPath: process.execPath, createChannel: native.createChannel,
-          getGuidance: () => COMMON_GUIDANCE,
+          getGuidance: () => COMMON_GUIDANCE.replace(PLATFORM_INPUT_NOTES, ''),
           acceptsPidSelector: selectorPid !== undefined, heldInputState,
           ...disposeNative ? { disposeNative: () => disposeNative(native.state) } : {},
           capabilities: { platform, methods: ['getCapabilities', 'listApps', 'findApps', 'getApp', 'getState', 'click', 'screenshot', 'sendKeyEvent', 'toggleMouse'],
