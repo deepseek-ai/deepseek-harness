@@ -1409,7 +1409,6 @@ it.skipIf(MODE === 'record')('shows the local changes of the Session by scope an
 
   const local = page.locator('[data-forge-changes="local"]')
   await local.getByRole('button', { name: '基准分支：origin/main', exact: true }).waitFor({ timeout: 20_000 })
-  await local.getByText('包含未提交的修改', { exact: true }).waitFor()
   const files = local.locator('[data-forge-diff-file]')
   await expect.poll(() => files.evaluateAll(sections => sections.map(section => section.getAttribute('data-forge-diff-file'))), { timeout: 20_000 })
     .toEqual(['src/app.ts', 'src/extra.ts', 'README.md', 'notes.md'])
@@ -2690,7 +2689,7 @@ it.skipIf(MODE === 'record')('overlays the review threads of a change request an
   await expect.poll(() => list.locator('[data-forge-thread-item]').count()).toBe(5)
   await compareOrRefreshGolden(join(EXPECTED, 'review-thread-list.expected.md'),
     await captureStableAria(page, '[data-forge-thread-list]', scaffold.workspaceCwd), MODE)
-  // A view narrower than 480px gives the list the files' whole width and closes it before opening a thread.
+  // A view narrower than 760px, which shows no file tree, gives the list the files' whole width and closes it before opening a thread.
   await view.evaluate((element) => { element.style.width = '420px'; element.style.flex = 'none' })
   await expect.poll(() => list.evaluate(element => [getComputedStyle(element).position, element.getBoundingClientRect().width]))
     .toEqual(['absolute', 420])
@@ -3044,7 +3043,7 @@ async function openLocalChanges(failureShot: string): Promise<PanelLaunch & { re
   return { ...launch, view }
 }
 
-it.skipIf(MODE === 'record')('keeps the changes toolbar and header on one line, folding view controls into the More menu as they narrow', async () => {
+it.skipIf(MODE === 'record')('keeps the changes toolbar on one line, folding view controls into the More menu, and moves the header\'s trailing controls to a second line as they narrow', async () => {
   const { page, view, tripwire } = await openLocalChanges('web-e2e-forge-toolbar-fold')
   const toolbar = view.locator('[data-fold]')
   const more = toolbar.getByRole('button', { name: '更多视图选项', exact: true })
@@ -3066,10 +3065,12 @@ it.skipIf(MODE === 'record')('keeps the changes toolbar and header on one line, 
     await page.setViewportSize({ width, height: 800 })
     await expect.poll(async () => (await layout()).overflow).toBeLessThanOrEqual(0)
     const { fold, height, header } = await layout()
-    // One 28px control row inside the toolbar's padding, and the header keeps its single-line height.
+    // One 28px control row inside the toolbar's padding. The header keeps its single-line height while its line holds
+    // both branch names and the trailing controls, which then take a second line with their labels whole.
     expect([width, height]).toEqual([width, 38])
-    expect([width, header]).toEqual([width, 44])
+    expect([width, header]).toEqual([width, width >= 560 ? 44 : 75])
     expect([width, await labelHeight()]).toEqual([width, lineHeight])
+    expect([width, await view.getByRole('button', { name: /^查看的提交：/ }).evaluate(button => button.scrollWidth - button.clientWidth)]).toEqual([width, 0])
     seen.push(`${width}:${fold}`)
   }
   expect(seen[0]).toBe('1680:0')
@@ -3176,7 +3177,6 @@ it.skipIf(MODE === 'record')('opens the local changes of a clean checkout and sh
   expect(await shownPaths(view)).toEqual(['topic.md'])
   expect(await head.getAttribute('data-forge-head')).toBe('refs/heads/topic')
   expect(await view.locator('[data-forge-scope]').count()).toBe(0)
-  expect(await view.getByText('包含未提交的修改', { exact: true }).count()).toBe(0)
   // Without a chosen base, another branch is compared with the Session's own branch.
   expect(await view.locator('[data-forge-base]').innerText()).toBe('main')
 
@@ -3187,7 +3187,6 @@ it.skipIf(MODE === 'record')('opens the local changes of a clean checkout and sh
   expect(await shownPaths(view)).toEqual(['cache.md', 'draft.md'])
   expect(await head.getAttribute('data-forge-head')).toBe('refs/heads/cache')
   expect(await view.locator('[data-forge-base]').innerText()).toBe('main')
-  expect(await view.getByText('包含未提交的修改', { exact: true }).count()).toBe(1)
   await view.getByRole('button', { name: '分支', exact: true }).click()
   await page.getByRole('menuitem', { name: '未暂存', exact: true }).click()
   await view.locator('[data-forge-diff-file="draft.md"]').waitFor()

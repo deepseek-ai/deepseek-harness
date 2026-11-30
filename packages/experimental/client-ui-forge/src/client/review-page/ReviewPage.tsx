@@ -33,9 +33,10 @@ import css from './ReviewPage.module.css'
 
 /**
  * What the changes view of the review page reads and does, each naming the change request by URL; the page quotes
- * comments and threads into its own conversation.
+ * comments and threads into its own conversation, and its summary shows the status the view's header would open.
  */
-export type ReviewChangesFace = Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect' | 'addReviewToInput' | 'addThreadToInput'>
+export type ReviewChangesFace = Omit<ChangesTabInjected,
+  'keyedHooks' | 'hooks' | 'reconnect' | 'addReviewToInput' | 'addThreadToInput' | 'changeActions'>
 
 /** The quote copy of the review page, which quotes into the change request's conversation. */
 const CHAT_QUOTE_COPY: QuoteCopy = { add: 'reviewPage.addToChat', added: 'reviewPage.addedToChat', failed: 'reviewPage.addToChatFailed' }
@@ -102,7 +103,7 @@ function useMinuteClock(): number {
 function ReviewChanges({ frame, visible, changes, useStore, actions, t }: {
   readonly frame: ForgeReviewChangeRequest
   readonly visible: boolean
-  readonly changes: Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect'>
+  readonly changes: Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect' | 'changeActions'>
   readonly useStore: ReviewPageProps['useStore']
   readonly actions: ReviewPageProps['actions']
   readonly t: ReviewPageProps['t']

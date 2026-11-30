@@ -340,6 +340,8 @@ async function base() {
     // A reference to a retained Session whose opening has settled; only its identity, readiness, open state, and release are supplied.
     retain: vi.fn((sessionId: SessionId, _options: { readonly source: string; readonly signal?: AbortSignal }) =>
       ({ sessionId, ready: Promise.resolve(opened()), release: vi.fn() })),
+    // The retained binding of a Session, of which the input's draft request reads only the identity here.
+    binding: vi.fn<(id: SessionId) => { readonly sessionId: SessionId } | undefined>(sessionId => ({ sessionId })),
   }
   ctx.provide('sessions', sessions)
   const worktreeForm = stubConfigForm<WorktreeSettingsFields>()
@@ -1349,29 +1351,38 @@ describe('mountForgePanel changes view', () => {
     await f.dispose()
   })
 
-  it('sends the request for a change request to the Session as a message and confirms it', async () => {
+  it('puts the request for a change request into the Session input after its draft, without sending it, and hands the input the keyboard', async () => {
     const f = await fixture()
-    const send = vi.fn(async (_text: string) => {})
+    const focus = vi.fn()
+    const requestDraftInitialization = vi.fn<(binding: unknown, options: { prompt: string; whenDraftExists: string }) => string>(() => 'applied')
+    const send = vi.fn()
     const scope = f.sessions.scope(S1)!
-    vi.spyOn(scope, 'get').mockImplementation(name => name === 'conversation' ? { send } as never : undefined)
+    const conversation = { send, input: { requestDraftInitialization, for: vi.fn(() => ({ focus })) } }
+    vi.spyOn(scope, 'get').mockImplementation(name => name === 'conversation' ? conversation as never : undefined)
     f.changes(S1).createChangeRequest()
-    await settle()
-    const text = send.mock.calls[0]?.[0]
-    expect([en['changes.local.prompt'], zh['changes.local.prompt']]).toContain(text)
-    expect(f.notice()).toMatchObject({ key: 'toast.prompted', tone: 'success', params: { text } })
+    const [binding, options] = requestDraftInitialization.mock.calls[0]!
+    expect(binding).toEqual({ sessionId: S1 })
+    expect([en['changes.local.prompt'], zh['changes.local.prompt']]).toContain(options.prompt)
+    expect(options.whenDraftExists).toBe('append')
+    expect(conversation.input.for).toHaveBeenCalledWith(scope)
+    expect(focus).toHaveBeenCalledOnce()
+    expect(send).not.toHaveBeenCalled()
+    expect(f.notice()).toMatchObject({ key: 'review.quoted', tone: 'success' })
 
-    send.mockRejectedValueOnce(new Error('rejected'))
+    // An input that a pending submission locks takes nothing, and the keyboard stays where it is.
+    requestDraftInitialization.mockReturnValueOnce('blocked')
     f.local(S1).createChangeRequest()
-    await settle()
-    expect(send).toHaveBeenCalledTimes(2)
+    expect(requestDraftInitialization).toHaveBeenCalledTimes(2)
+    expect(focus).toHaveBeenCalledOnce()
     expect(f.notice()).toMatchObject({ key: 'toast.promptFailed', tone: 'failure' })
     await f.dispose()
   })
 
-  it.each(['no scope', 'no conversation'] as const)('reports a prompt failure with %s', async (missing) => {
+  it.each(['no scope', 'no binding', 'no conversation'] as const)('reports that the input took no request with %s', async (missing) => {
     const f = await fixture()
     const view = f.changes(S1)
     if (missing === 'no scope') f.sessions.scope.mockReturnValue(undefined)
+    else if (missing === 'no binding') f.sessions.binding.mockReturnValue(undefined)
     else vi.spyOn(f.sessions.scope(S1)!, 'get').mockReturnValue(undefined)
     view.createChangeRequest()
     expect(f.notice()).toMatchObject({ key: 'toast.promptFailed', tone: 'failure' })

@@ -1,7 +1,8 @@
 /**
  * The label of a changed file in the files menu, the local changes list, and a
  * file's header: its name, then its directory in smaller subdued type, with the
- * complete path in a tooltip.
+ * complete path in a tooltip; and the text both parts are drawn with, which
+ * shortens in its middle.
  */
 
 import type { ReactNode } from 'react'
@@ -26,8 +27,13 @@ function partsOf(text: string): { readonly start: string; readonly end: string }
   return { start: characters.slice(0, -KEPT_END).join(''), end: characters.slice(-KEPT_END).join('') }
 }
 
-/** One text whose start ends in an ellipsis when space runs out, while its end stays whole. */
-function Shortened({ text, className }: { readonly text: string; readonly className: string | undefined }): ReactNode {
+/**
+ * Render one text on one line whose start ends in an ellipsis when space runs out, while its end stays whole.
+ * @param props.text - the complete text.
+ * @param props.className - class of the outer element, which callers size within their row.
+ * @returns the text in two parts.
+ */
+export function Shortened({ text, className }: { readonly text: string; readonly className?: string | undefined }): ReactNode {
   const { start, end } = partsOf(text)
   return (
     <span className={clsx(css.shortened, className)}>
@@ -39,7 +45,8 @@ function Shortened({ text, className }: { readonly text: string; readonly classN
 
 /**
  * Render a changed file's name and directory. The directory gives up its space
- * before the name does; assistive technology reads the complete path.
+ * before the name does, and shows nothing once its end and an ellipsis no longer
+ * fit; assistive technology reads the complete path.
  * @param props.path - the file's path in the repository.
  * @param props.tooltip - the hover text, such as both paths of a renamed file; defaults to the path.
  * @param props.className - class of the outer element, which callers size within their row.

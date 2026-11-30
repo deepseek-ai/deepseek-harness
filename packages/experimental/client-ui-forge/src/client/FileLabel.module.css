@@ -6,14 +6,31 @@
   min-width: 0;
 }
 
-/* The name keeps its natural width; the directory takes only the space left, so it shortens first. */
+/* The name keeps its natural width; the directory takes only the space left, so it shortens first. One line shows:
+   a directory without room for its end and an ellipsis wraps to a second line, which the height cuts off. */
 .parts {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px;
+  column-gap: 6px;
+  min-width: 0;
+  max-height: 1.5em;
+  max-height: 1lh;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.shortened {
+  display: flex;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
+}
+
+.head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .name {
@@ -21,22 +38,24 @@
   color: var(--dsw-alias-label-primary);
 }
 
+/* Its least width is its end and an ellipsis, which is what keeps it on the name's line. */
 .directory {
   flex: 1 1 0;
+  min-width: min-content;
   color: var(--dsw-alias-label-tertiary);
   font-size: 11px;
 }
 
-.shortened {
-  display: flex;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.head {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+/* The start may break at any character, so its least width is the ellipsis alone; one clamped line draws the ellipsis
+   where a nowrap text's least width would be the whole text. */
+.directory > .head {
+  display: -webkit-box;
+  min-width: 1.5em;
+  white-space: normal;
+  word-break: break-all;
+  line-break: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
 }
 
 .tail {

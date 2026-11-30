@@ -32,9 +32,10 @@ import type {
   ForgePanelChangeRequest, ForgePanelState,
 } from '../src/types.ts'
 import type {
-  ChangeRequestKey, ForgeCommitList, ForgeReviewData, ForgeReviewId, ForgeReviewThread, ForgeReviewWriteResult, ForgeThreadId,
+  ChangeRequestKey, ForgeCheckId, ForgeCommitList, ForgeReviewData, ForgeReviewId, ForgeReviewThread, ForgeReviewWriteResult,
+  ForgeThreadId,
 } from '@deepseek-ai/dsh-experimental-forge/types'
-import { entry, hostCopy, ready, snapshot } from './client-fixtures.client.ts'
+import { check, entry, hostCopy, ready, snapshot } from './client-fixtures.client.ts'
 import { reviewComment, reviewThread } from './thread-fixtures.client.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -241,7 +242,7 @@ async function settle(): Promise<void> {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
 }
 
-type Faces = { -readonly [K in Exclude<keyof ChangesTabInjected, 'keyedHooks' | 'hooks' | 'viewedFiles'>]: ReturnType<typeof vi.fn<ChangesTabInjected[K]>> }
+type Faces = { -readonly [K in Exclude<keyof ChangesTabInjected, 'keyedHooks' | 'hooks' | 'viewedFiles' | 'changeActions'>]: ReturnType<typeof vi.fn<ChangesTabInjected[K]>> }
 
 interface MountOptions {
   readonly translate?: typeof t
@@ -337,6 +338,13 @@ function mount(options: MountOptions = {}) {
     changesLens: vi.fn<ChangesTabInjected['changesLens']>(() => hostStream([])),
   }
   options.setup?.(faces)
+  const changeActions = {
+    readChecks: vi.fn<ChangesTabInjected['changeActions']['readChecks']>(async () => snapshot(7)),
+    rerunChecks: vi.fn<ChangesTabInjected['changeActions']['rerunChecks']>(async () => {}),
+    requestReviews: vi.fn<ChangesTabInjected['changeActions']['requestReviews']>(async () => {}),
+    reviewerCandidates: vi.fn<ChangesTabInjected['changeActions']['reviewerCandidates']>(async () => []),
+    updateBranch: vi.fn<ChangesTabInjected['changeActions']['updateBranch']>(async () => {}),
+  }
   const extensions = createSnapshotStore<StreamSnapshot<ForgeExtensionState | null>>({
     state: options.extensions === undefined ? { lenses: [], maxAnnotationsPerFile: 100 } : options.extensions, disconnected: false,
   })
@@ -371,9 +379,11 @@ function mount(options: MountOptions = {}) {
     usePanel,
     useExtensions: bindSnapshotSelector(extensions),
     useLenses: bindSnapshotSelector(lenses),
+    useLocale: bindSnapshotSelector(createSnapshotStore('en')),
     useAnnotations,
     renderSlot,
     ...faces,
+    changeActions,
     viewedFiles,
     t: options.translate ?? t,
   }
@@ -386,8 +396,8 @@ function mount(options: MountOptions = {}) {
   }
   const paths = (): (string | null)[] => [...view.container.querySelectorAll('[data-forge-diff-file]')].map(element => element.getAttribute('data-forge-diff-file'))
   return {
-    view, panel, visibility, stops, navigation, store, aborter, tabActions, unbind, faces, viewedFiles, section, paths, extensions, lenses,
-    annotations, slotCalls,
+    view, panel, visibility, stops, navigation, store, aborter, tabActions, unbind, faces, changeActions, viewedFiles, section, paths,
+    extensions, lenses, annotations, slotCalls,
   }
 }
 
@@ -611,7 +621,8 @@ describe('ChangesTab local reads', () => {
     expect(m.paths()).toEqual(['assets/logo.png', 'docs/gone.txt', 'lib/b.txt', 'logs/big.log', 'src/app.ts', 'src/new.ts'])
     expect(m.view.container.querySelector('[data-forge-head]')?.textContent).toBe('main')
     expect(m.view.getByRole('button', { name: 'Base branch: origin/main' })).toBeTruthy()
-    expect(m.view.getByText(en['diff.base.uncommitted'])).toBeTruthy()
+    // Whether uncommitted changes count is the base menu's note; the header's line holds controls only.
+    expect(m.view.container.querySelector(`.${css.header}`)?.textContent).toBe(`main→origin/main${en['commits.all']}${en['changes.local.create']}`)
     expect(m.view.getByRole('status').textContent).toBe('2 more untracked files are not listed')
     expect(m.view.getByRole('button', { name: 'All 6 files' })).toBeTruthy()
     expect(m.view.container.querySelector(`.${css.totals}`)?.textContent).toBe('+4−3')
@@ -1569,9 +1580,34 @@ describe('ChangesTab change requests', () => {
     expect(m.faces.changeRequestReview).toHaveBeenCalledOnce()
   })
 
+  it('opens the status of a change request from its header, with the actions the Session offers and no changed lines', async () => {
+    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
+    const failing = snapshot(7, {
+      canRerunChecks: true, checksRollup: 'failure',
+      checks: [check('lint', { state: 'failure', rerun: 'actions:7' as ForgeCheckId, url: 'https://github.com/octo/demo/runs/1' })],
+    })
+    const m = mount({ source, state: ready({ changeRequests: [entry(7, failing)] }) })
+    await settle()
+    // The title and its number stay together before the trailing controls.
+    expect(m.view.container.querySelector(`.${css.headerName}`)?.textContent).toBe(`${failing.title}#7`)
+    fireEvent.click(m.view.getByRole('button', { name: en['change.status'] }))
+    const panel = m.view.getByRole('group', { name: en['change.status'] })
+    expect(panel.querySelector('[data-forge-review-merge]')).not.toBeNull()
+    expect(panel.querySelector('[data-forge-review-changes]')).toBeNull()
+    fireEvent.click(within(panel).getByRole('button', { name: en['checks.rerunFailed'] }))
+    await settle()
+    expect(m.changeActions.rerunChecks).toHaveBeenCalledWith(expect.objectContaining({ url: URL7 }), { headSha: failing.headSha })
+    // A link in the panel opens through the view's own action.
+    fireEvent.click(within(panel).getByRole('button', { name: /lint/ }))
+    expect(m.faces.openLink).toHaveBeenLastCalledWith('https://github.com/octo/demo/runs/1')
+    vi.unstubAllGlobals()
+  })
+
   it('names a change request without a snapshot by its URL and the number the URL ends in', async () => {
     const m = mount({ source, state: ready() })
     expect(m.view.getByRole('img', { name: 'Change request state: Unknown' })).toBeTruthy()
+    // Without a snapshot there is no status to open.
+    expect(m.view.queryByRole('button', { name: en['change.status'] })).toBeNull()
     expect(m.view.getByText(URL7)).toBeTruthy()
     expect(m.view.getByText('#7')).toBeTruthy()
     // Before the Session's state names the provider, the action names the host of the URL and carries the leaving arrow.
@@ -3379,7 +3415,6 @@ describe('ChangesTab heads', () => {
     expect(head(m)?.textContent).toBe('cache')
     expect(head(m)?.getAttribute('data-forge-head')).toBe(CACHE.ref)
     expect(m.view.getByRole('button', { name: 'Base branch: origin/main' })).toBeTruthy()
-    expect(m.view.getByText(en['diff.base.uncommitted'])).toBeTruthy()
     expect(m.faces.localCommits).toHaveBeenLastCalledWith(CACHE.ref, null, expect.any(AbortSignal))
     expect(m.view.queryByRole('button', { name: en['changes.local.create'] })).toBeNull()
     expect(m.slotCalls).toEqual([])
@@ -3416,7 +3451,6 @@ describe('ChangesTab heads', () => {
     await settle()
     expect(head(m)?.getAttribute('data-forge-head')).toBe(TOPIC.ref)
     expect(m.view.container.querySelector('[data-forge-scope]')).toBeNull()
-    expect(m.view.queryByText(en['diff.base.uncommitted'])).toBeNull()
     fireEvent.click(m.view.getByRole('button', { name: 'Base branch: origin/main' }))
     await settle()
     expect(within(document.body).getByText(en['diff.base.noteCommitted'])).toBeTruthy()
@@ -3437,7 +3471,10 @@ describe('ChangesTab heads', () => {
     await settle()
     expect(m.store.getSnapshot().byTab[TAB]?.head).toEqual(CACHE_HEAD)
     expect(m.view.container.querySelector('[data-forge-scope]')).not.toBeNull()
-    expect(m.view.getByText(en['diff.base.uncommitted'])).toBeTruthy()
+    fireEvent.click(m.view.getByRole('button', { name: 'Base branch: origin/main' }))
+    await settle()
+    expect(within(document.body).getByText(en['diff.base.note'])).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: 'Escape' })
 
     // The worktree is gone by the next read of its unstaged changes, which the Host refuses.
     const refused = { ok: false as const, error: new RemoteError('forgePanel/no-working-tree', 'no working tree', {}) }

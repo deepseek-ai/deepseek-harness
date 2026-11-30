@@ -46,6 +46,7 @@ import { BaseMenu } from './BaseMenu.tsx'
 import { HeadMenu } from './HeadMenu.tsx'
 import { parseChangesAddress, type ChangesSource, type ChangesTarget } from './changes-address.ts'
 import type { ChangesHead, ChangesLens, createChangesStore } from './changes-store.ts'
+import { ChangeStatus, type BoundStatusActions, type ChangeStatusFacts } from './ChangeStatus.tsx'
 import { CommitMenu } from './CommitMenu.tsx'
 import { HideTestsSwitch, LensControl, LensMenu, LENSES, ViewedProgress } from './ReviewControls.tsx'
 import { viewedStateOf, type ViewedFiles, type ViewedMarks } from './viewed-files.ts'
@@ -104,11 +105,17 @@ export interface ChangesTabInjected {
     readonly panel: (visibility: string) => HostObservable<PanelSnapshot> | undefined
     readonly annotations: (address: string) => HostObservable<ViewAnnotations>
   }
-  /** Lens titles Client plugins describe and the Host's lenses and annotation limit; bound as `useLenses` and `useExtensions`. */
+  /**
+   * Lens titles Client plugins describe, the Host's lenses and annotation limit, and the active UI language; bound as
+   * `useLenses`, `useExtensions`, and `useLocale`.
+   */
   readonly hooks: {
     readonly lenses: HostObservable<readonly ForgeLensDescription[]>
     readonly extensions: HostObservable<StreamSnapshot<ForgeExtensionState | null>>
+    readonly locale: HostObservable<string>
   }
+  /** The actions the status blocks of a change request's view run on it, beyond opening a link. */
+  readonly changeActions: BoundStatusActions
   /** Classify the shown files with a Host lens; `signal` aborts the stream. */
   readonly changesLens: (request: ForgeLensRequest, signal: AbortSignal) => HostStream<ForgeLensFrame>
   /** Open the panel stream again after it ended. */
@@ -183,8 +190,11 @@ export interface ChangesViewTab extends Pick<SidebarRightTabInfo['tab'], 'visibl
   readonly actions: Pick<SidebarRightTabInfo['tab']['actions'], 'bindCommands'>
 }
 
+/** The tab's props that it resolves itself before it draws the view. */
+type TabOnlyProps = 'useTabInfo' | 'sessionId' | 'usePanel' | 'useAnnotations' | 'useLocale' | 'changeActions'
+
 /** Props of the changes view, which the changes tab and the review page draw. */
-export type ChangesViewProps = Omit<ChangesTabProps, 'useTabInfo' | 'sessionId' | 'usePanel' | 'useAnnotations'> & {
+export type ChangesViewProps = Omit<ChangesTabProps, TabOnlyProps> & {
   /** Tab facts. */
   readonly tab: ChangesViewTab
   /** What the view shows. */
@@ -199,6 +209,11 @@ export type ChangesViewProps = Omit<ChangesTabProps, 'useTabInfo' | 'sessionId' 
   readonly openFile: ((path: string) => void) | undefined
   /** Copy of the quote actions where they quote somewhere other than the Session's input. */
   readonly quoteCopy?: QuoteCopy | undefined
+  /**
+   * What the status control of a change request's view needs; undefined where the surroundings show the status, as on
+   * the review page, and the view then has no such control.
+   */
+  readonly status?: ChangeStatusFacts | undefined
 }
 
 /** Changes of either source as the view draws them. */
@@ -434,9 +449,11 @@ function badgeOf(file: ForgeDiffFile, data: ChangesData, t: Translate): string {
   return parts.join(' · ')
 }
 
-function ChangeHeader({ url, entry, openLink, commitMenu, reviewCount, reviewDisabled, onReview, t }: {
+function ChangeHeader({ url, entry, status, openLink, commitMenu, reviewCount, reviewDisabled, onReview, t }: {
   readonly url: string
   readonly entry: ChangeRequestEntry | undefined
+  /** What the status control needs, or undefined for a view without one. */
+  readonly status: ChangeStatusFacts | undefined
   /** Commit picker left of the review button. */
   readonly commitMenu: ReactNode
   readonly reviewCount: number
@@ -452,9 +469,14 @@ function ChangeHeader({ url, entry, openLink, commitMenu, reviewCount, reviewDis
   return (
     <div className={css.header}>
       <ChangeRequestGlyph tone={tone} label={t('change.stateAria', { state: t(TONE_LABEL[tone]) })} />
-      <span className={css.headerTitle}>{snapshot === null ? url : snapshot.title}</span>
-      {number !== null && <span className={css.headerNumber}>{t('change.number', { number })}</span>}
+      <span className={css.headerName}>
+        <span className={css.headerTitle}>{snapshot === null ? url : snapshot.title}</span>
+        {number !== null && <span className={css.headerNumber}>{t('change.number', { number })}</span>}
+      </span>
       <span className={css.headerEnd}>
+        {status !== undefined && entry !== undefined && snapshot !== null && (
+          <ChangeStatus entry={entry} snapshot={snapshot} {...status} t={t} />
+        )}
         {commitMenu}
         <Button size="sm" variant="outline" className={css.headerAction} disabled={reviewDisabled} onClick={onReview}>
           {t('review.submit')}{reviewCount > 0 ? ` (${reviewCount})` : ''}
@@ -470,9 +492,9 @@ function ChangeHeader({ url, entry, openLink, commitMenu, reviewCount, reviewDis
 }
 
 /**
- * The local view's header: the head picker, then for the `branch` scope the base branch picker and, while a working
- * tree is read, a note that uncommitted changes count; for another scope, what it compares. Writes and the create
- * button belong to the Session's own checkout.
+ * The local view's header: the head picker, then for the `branch` scope the base branch picker, whose menu says
+ * whether uncommitted changes count; for another scope, what it compares. Writes and the create button belong to the
+ * Session's own checkout.
  */
 function LocalHeader({
   state, scope, head, headMissing, base, baseLabel, missing, visible, diffBases, chooseHead, choose, commitMenu, bulk, createChangeRequest,
@@ -518,7 +540,6 @@ function LocalHeader({
         <BaseMenu chosen={base} label={base?.name ?? (head === null ? state?.local?.base : baseLabel) ?? t('diff.base.automatic')}
           missing={missing} note={t(committedOnly ? 'diff.base.noteCommitted' : 'diff.base.note')}
           visible={visible} list={listBases} choose={choose} t={t} />
-        {!committedOnly && <span className={clsx(css.headerNote, css.headerSuffix)}>{t('diff.base.uncommitted')}</span>}
       </> : <span className={css.headerNote}>{t(SCOPE_NOTE[scope])}</span>}
       {(scope === 'branch' || creatable || bulk !== null) && <span className={css.headerEnd} data-forge-header-buttons={scope === 'branch' ? undefined : ''}>
         {scope === 'branch' && commitMenu}
@@ -597,8 +618,13 @@ function OrphanReviews({ path, actions, t }: PropsLocale<typeof NS> & {
  * @param props - tab information, the tab's choices, the panel snapshot hook, reads and actions, and copy.
  * @returns the view body.
  */
-export function ChangesTab({ useTabInfo, sessionId, usePanel, useAnnotations, ...props }: ChangesTabProps): ReactNode {
+export function ChangesTab({
+  useTabInfo, sessionId, usePanel, useAnnotations, useLocale, changeActions, ...props
+}: ChangesTabProps): ReactNode {
   const { tab } = useTabInfo()
+  const locale = useLocale(value => value)
+  const { openLink } = props
+  const status = useMemo(() => ({ locale, actions: { ...changeActions, openLink } }), [locale, changeActions, openLink])
   const target = useMemo(() => parseChangesAddress(tab.contentId), [tab.contentId])
   if (target === undefined) throw new Error(`forge-panel: not a changes address "${tab.contentId}"`)
   const snapshot = usePanel(tab.visible ? 'visible' : 'inactive')
@@ -608,7 +634,7 @@ export function ChangesTab({ useTabInfo, sessionId, usePanel, useAnnotations, ..
     tabActions.openResource(fileAddressFor(sessionId, undefined, path))
   }, [tabActions, sessionId])
   return <ChangesView {...props} tab={tab} source={target.source} target={target} snapshot={snapshot} annotations={annotations}
-    openFile={openFile} />
+    openFile={openFile} status={status} />
 }
 
 /**
@@ -617,7 +643,8 @@ export function ChangesTab({ useTabInfo, sessionId, usePanel, useAnnotations, ..
  * @returns the view body.
  */
 export function ChangesView({
-  tab, source, target: viewTarget, snapshot, annotations: viewAnnotations, openFile, quoteCopy, useStore, actions, reconnect, localDiff,
+  tab, source, target: viewTarget, snapshot, annotations: viewAnnotations, openFile, quoteCopy, status, useStore, actions, reconnect,
+  localDiff,
   localWrite, diffBases, localText,
   localCommits, changeRequestDiff, changeRequestText, changeRequestCommits, changeRequestReview, changeRequestReviewWrite, viewedFiles,
   changeRequestViewed, setFileViewed, openLink, copyPath, createChangeRequest, addReviewToInput, addThreadToInput, reviewQueue,
@@ -1482,7 +1509,7 @@ export function ChangesView({
             run: () => { writes.write(writeSide === 'unstaged' ? 'stage' : 'unstage', files) },
           }}
           createChangeRequest={createChangeRequest} t={t} />
-        : <ChangeHeader url={source.url} entry={entry} openLink={openLink} commitMenu={commitMenu}
+        : <ChangeHeader url={source.url} entry={entry} status={status} openLink={openLink} commitMenu={commitMenu}
           reviewCount={(pendingReview?.comments ?? 0) + reviewState.comments.length}
           reviewDisabled={data === null || changeCommits !== null} onReview={() => { setReviewOpen(true) }} t={t} />}
       {!reviewOpen && reviewState.error !== null && <Notice>{t(reviewState.error === 'load' ? 'review.loadFailed' : 'review.saveFailed')}</Notice>}

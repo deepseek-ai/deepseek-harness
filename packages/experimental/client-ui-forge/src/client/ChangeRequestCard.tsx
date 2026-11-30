@@ -140,7 +140,7 @@ export function ChangesRow({ entry, snapshot, name, actions, locale, t }: {
   readonly entry: ChangeRequestEntry
   readonly snapshot: ChangeRequestSnapshot
   readonly name: string
-  readonly actions: ChangeRequestActions
+  readonly actions: Pick<ChangeRequestActions, 'viewChanges'>
   readonly locale: string
   readonly t: Translate
 }): ReactNode {
@@ -188,10 +188,12 @@ function finished(snapshot: ChangeRequestSnapshot, now: number, t: Translate): s
 }
 
 /**
- * The checks outcome after the number: a spinner before the first read, the combined outcome of an open change
- * request that has checks, and nothing for a finished one, whose glyph already says how it ended.
+ * Render the checks outcome of a change request as one glyph: a spinner before the first read, the combined outcome of
+ * an open change request that has checks, and nothing for a finished one, whose own glyph already says how it ended.
+ * @param props.snapshot - the latest snapshot, or null before the first read.
+ * @returns the glyph, or null.
  */
-function Mark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot | null }): ReactNode {
+export function ChecksMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot | null }): ReactNode {
   if (snapshot === null) return <StateDot state="ongoing" size={12} />
   if (snapshot.state !== 'open') return null
   const ci = ciSummary(snapshot)
@@ -628,7 +630,7 @@ export function ChangeRequestCard({
       </button>
       <span data-row-part="trailing" className={css.status}>
         {number !== null && <span className={css.number}>{t('change.number', { number })}</span>}
-        {notice === undefined && <Mark snapshot={snapshot} />}
+        {notice === undefined && <ChecksMark snapshot={snapshot} />}
         {!expanded && notice === undefined && status !== undefined && <span className={css.visuallyHidden}>{status.label}</span>}
         {actions.renderActions?.({ url: entry.url, ref: entry.ref, headSha: snapshot?.headSha ?? null, state: snapshot?.state ?? null })}
       </span>

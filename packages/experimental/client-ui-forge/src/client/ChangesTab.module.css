@@ -16,14 +16,19 @@
 }
 
 
+/* One line while the names can shorten enough for it; in a narrower view the trailing controls take a second line
+   whole, so no control's text is cut for another's sake. */
 .header {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 6px 8px;
   box-sizing: border-box;
+  /* Positions the status panel of a change request's view. */
+  position: relative;
   min-height: 44px;
-  padding: 0 8px 0 14px;
+  padding: 7px 8px 7px 14px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
 }
 
@@ -31,6 +36,15 @@
   display: inline-flex;
   flex: none;
   color: var(--dsw-alias-label-secondary);
+}
+
+/* A change request's title with its number: it takes the space the other parts leave, and the title shortens. */
+.headerName {
+  display: flex;
+  flex: 1 1 10em;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .headerTitle {
@@ -50,6 +64,7 @@
 }
 
 .headerNote {
+  flex: 1 1 8em;
   min-width: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-secondary);
@@ -60,16 +75,6 @@
 .headerArrow {
   flex: none;
   color: var(--dsw-alias-label-tertiary);
-}
-
-.headerSuffix {
-  color: var(--dsw-alias-label-tertiary);
-}
-
-@container forge-changes (max-width: 520px) {
-  .headerSuffix {
-    display: none;
-  }
 }
 
 @container forge-changes (max-width: 380px) {
@@ -655,8 +660,9 @@
   }
 }
 
+/* Keeps its words while the path before it shortens; only a badge longer than half the title is cut. */
 .badge {
-  flex: 0 1 auto;
+  flex: none;
   min-width: 0;
   max-width: 50%;
   overflow: hidden;
@@ -668,6 +674,13 @@
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* In the narrowest views the file name needs the room more, so the badge shortens with the path as it did. */
+@container forge-changes (max-width: 520px) {
+  .badge {
+    flex: 0 1 auto;
+  }
 }
 
 /* Lines of one file: one column of grid rows, or two cells per row side by side. */
