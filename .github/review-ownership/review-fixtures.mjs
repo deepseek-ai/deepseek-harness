@@ -8,17 +8,19 @@ export const HEAD_SHA = '1234567890abcdef1234567890abcdef12345678'
 export const PUBLISHER = { id: 359_032_549, login: 'deepseek-ai-harness' }
 /** Marker the pilot writes on its status comments and approving reviews. */
 export const STATUS_MARKER = '<!-- weighted-approval -->'
-/** GitHub Actions bot account that authors status comments with the workflow token. */
+/** Dedicated approval App bot account that authors the status comment with its installation token. */
+export const APPROVAL_BOT = { id: 345_756_341, login: 'dsh-weighted-approval[bot]' }
+/** Shared GitHub Actions bot account that must never own the status comment. */
 export const ACTIONS_BOT = { id: 41_898_282, login: 'github-actions[bot]' }
 
 /**
- * Build a status comment with the Actions bot identity.
+ * Build a status comment with the approval App bot identity.
  * @param {string} [body] Comment body; the default starts with the marker.
  * @param {number} [id] Comment ID.
  * @returns {object} Comment record.
  */
-export const actionsBotComment = (body = `${STATUS_MARKER}\nold status`, id = 90) => ({
-  id, body, created_at: '2026-09-15T00:00:00Z', user: { ...ACTIONS_BOT },
+export const statusComment = (body = `${STATUS_MARKER}\nold status`, id = 90) => ({
+  id, body, created_at: '2026-09-15T00:00:00Z', user: { ...APPROVAL_BOT },
 })
 
 const accountIds = new Map()

@@ -16,10 +16,15 @@ const STATUS_MARKER = '<!-- weighted-approval -->'
 const CANONICAL_PULL_NUMBER = /^[1-9][0-9]*$/u
 
 /**
- * Pinned numeric ID of the GitHub Actions bot that authors status comments with the workflow token.
- * Other repository workflows share the account, so a status comment also needs the marker on its first line.
+ * Pinned numeric ID of the bot account for the dedicated approval App (App ID 5409087).
+ * The App installation token creates, updates, and deletes the status comment, so only this account
+ * with the marker on the first line identifies the publisher's comment. Comments authored by
+ * github-actions[bot] or the machine user are not recognized even when they copy the marker.
  */
-export const ACTIONS_BOT_USER_ID = 41_898_282
+export const APPROVAL_BOT_USER_ID = 345_756_341
+
+/** Login of the dedicated approval App's bot account. */
+export const APPROVAL_BOT_LOGIN = 'dsh-weighted-approval[bot]'
 
 /**
  * Prove that the machine-user PAT belongs to the expected account before any review write.
@@ -36,12 +41,26 @@ export async function verifyPublisherIdentity(api) {
 }
 
 /**
- * Identify a status comment by its first line and the Actions bot account.
+ * Capture the write-scoped credentials and remove them from the process environment, so the
+ * ownership and classifier child processes inherit only the read token.
+ * @param {NodeJS.ProcessEnv} [environment] Process environment to read and clear.
+ * @returns {{reviewToken: string | undefined, commentToken: string | undefined}} Captured write tokens.
+ */
+export function withdrawWriteCredentials(environment = process.env) {
+  const reviewToken = environment.APPROVAL_TOKEN
+  const commentToken = environment.COMMENT_TOKEN
+  delete environment.APPROVAL_TOKEN
+  delete environment.COMMENT_TOKEN
+  return { reviewToken, commentToken }
+}
+
+/**
+ * Identify a status comment by its first line and the approval App's bot account.
  * @param {unknown} record Pull-request comment record.
  * @returns {boolean} Whether the record is a status comment this publisher maintains.
  */
-export function isActionsBotComment(record) {
-  return isRecord(record) && isRecord(record.user) && record.user.id === ACTIONS_BOT_USER_ID
+export function isStatusComment(record) {
+  return isRecord(record) && isRecord(record.user) && record.user.id === APPROVAL_BOT_USER_ID
     && typeof record.body === 'string' && record.body.split('\n', 1)[0] === STATUS_MARKER
 }
 
@@ -55,14 +74,17 @@ export function isPublisherReview(record) {
 }
 
 /**
- * Evaluate the approval policy with the Actions App token and publish its outcome, using the machine-user PAT only for a review write.
- * @param {{event: unknown, policySource: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, write?: (line: string) => void}} options Runtime inputs; readApi owns every repository read and status comment, reviewApi is optional until an approval submit or dismissal.
+ * Evaluate the approval policy and publish its outcome: repository reads use the workflow token,
+ * status-comment mutations use the approval App's installation token, and review writes use the
+ * machine-user PAT.
+ * @param {{event: unknown, policySource: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, commentApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, write?: (line: string) => void}} options Runtime inputs; readApi owns every repository read, commentApi owns creating, updating, and deleting the status comment, reviewApi is optional until an approval submit or dismissal, and each write client fails only when the phase that needs it starts.
  * @returns {Promise<Awaited<ReturnType<typeof evaluateApproval>>>} Evaluated approval decision.
  */
-export async function runApprovalCheck({ event, policySource, readApi, reviewApi, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, write = line => process.stdout.write(`${line}\n`) }) {
-  if (typeof readApi !== 'function') throw new Error('runApprovalCheck requires the Actions App token API as readApi')
+export async function runApprovalCheck({ event, policySource, readApi, commentApi, reviewApi, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, write = line => process.stdout.write(`${line}\n`) }) {
+  if (typeof readApi !== 'function') throw new Error('runApprovalCheck requires the workflow token API as readApi')
   const pull = pullRequestFromEvent(event)
   const reviewWrite = lazyReviewWrite(reviewApi)
+  const commentWrite = lazyCommentWrite(commentApi)
   let result
   try {
     result = await evaluateApproval({ event, policySource, api: readApi, getOwnership, getMergedCount })
@@ -90,7 +112,7 @@ export async function runApprovalCheck({ event, policySource, readApi, reviewApi
   const approvalReviews = reviews.filter(isApprovalReview)
   if (pull.draft) {
     await retractApprovalReviews({ reviewWrite, pull, reviews: approvalReviews, write })
-    await removeStatusComment(readApi, pull, write)
+    await removeStatusComment({ commentWrite, readApi, pull, write })
   } else if (result.state === 'success') {
     // A pushed head between evaluation and publication must not receive an approval for older code.
     await requireEvaluatedHead(readApi, pull)
@@ -108,10 +130,10 @@ export async function runApprovalCheck({ event, policySource, readApi, reviewApi
     }
     // Keep the pending comment until the approval is confirmed, so a failed review leaves the
     // previous, still-accurate status visible.
-    await removeStatusComment(readApi, pull, write)
+    await removeStatusComment({ commentWrite, readApi, pull, write })
   } else {
     await retractApprovalReviews({ reviewWrite, pull, reviews: approvalReviews, write })
-    await upsertStatusComment(readApi, pull, result, write)
+    await upsertStatusComment({ commentWrite, readApi, pull, result, write })
   }
   return result
 }
@@ -145,6 +167,17 @@ function lazyReviewWrite(reviewApi) {
       verified = true
     }
     return reviewApi(path, options)
+  }
+}
+
+// The comment client is checked at the first mutation, so a retraction that must precede the
+// comment update still runs when COMMENT_TOKEN is missing.
+function lazyCommentWrite(commentApi) {
+  return async (path, options) => {
+    if (typeof commentApi !== 'function') {
+      throw new Error(`COMMENT_TOKEN is not set; creating, updating, or deleting the weighted approval comment requires the @${APPROVAL_BOT_LOGIN} App installation token`)
+    }
+    return commentApi(path, options)
   }
 }
 
@@ -190,26 +223,29 @@ function errorMessage(error) {
   return error instanceof Error ? error.message : String(error)
 }
 
-async function upsertStatusComment(readApi, pull, result, write) {
+async function upsertStatusComment({ commentWrite, readApi, pull, result, write }) {
   const comments = await listRecords(readApi, `/repos/${pull.repository}/issues/${pull.number}/comments`, 'pull-request comments')
-  const existing = comments.find(isActionsBotComment)
+  const existing = comments.find(isStatusComment)
   const body = statusCommentBody(result)
   if (!existing) {
-    await readApi(`/repos/${pull.repository}/issues/${pull.number}/comments`, { method: 'POST', body: { body } })
+    const created = await commentWrite(`/repos/${pull.repository}/issues/${pull.number}/comments`, { method: 'POST', body: { body } })
+    if (!isRecord(created) || !isRecord(created.user) || created.user.id !== APPROVAL_BOT_USER_ID) {
+      throw new Error(`the status comment was not created by the @${APPROVAL_BOT_LOGIN} App account; COMMENT_TOKEN must be that App's installation token`)
+    }
     write('Created the weighted approval comment.')
     return
   }
   const commentId = positiveInteger(existing.id, 'approval comment ID')
   if (existing.body === body) return
-  await readApi(`/repos/${pull.repository}/issues/comments/${commentId}`, { method: 'PATCH', body: { body } })
+  await commentWrite(`/repos/${pull.repository}/issues/comments/${commentId}`, { method: 'PATCH', body: { body } })
   write(`Updated the weighted approval comment ${commentId}.`)
 }
 
-async function removeStatusComment(readApi, pull, write) {
+async function removeStatusComment({ commentWrite, readApi, pull, write }) {
   const comments = await listRecords(readApi, `/repos/${pull.repository}/issues/${pull.number}/comments`, 'pull-request comments')
-  for (const comment of comments.filter(isActionsBotComment)) {
+  for (const comment of comments.filter(isStatusComment)) {
     const commentId = positiveInteger(comment.id, 'approval comment ID')
-    await readApi(`/repos/${pull.repository}/issues/comments/${commentId}`, { method: 'DELETE' })
+    await commentWrite(`/repos/${pull.repository}/issues/comments/${commentId}`, { method: 'DELETE' })
     write(`Deleted the weighted approval comment ${commentId}.`)
   }
 }
@@ -295,15 +331,16 @@ async function main() {
   let event = JSON.parse(readFileSync(eventPath, 'utf8'))
   const policySource = readFileSync(new URL('approval-policy.json', import.meta.url), 'utf8')
   const apiUrl = process.env.GITHUB_API_URL
-  // The workflow token owns every repository read and every status comment. The machine-user PAT is
-  // captured for review writes, verified only when one is needed, and removed before ownership or
-  // classifier child processes run, so those processes never inherit it.
+  // The workflow token owns every repository read. The approval App's installation token owns the
+  // status comment, and the machine-user PAT owns review writes. Both write credentials are removed
+  // from the environment before evaluation, so the ownership and classifier child processes never
+  // inherit them.
   const readToken = process.env.GITHUB_TOKEN
   if (!readToken) throw new Error('GITHUB_TOKEN is not set')
   const readApi = createGitHubApi({ token: readToken, apiUrl })
-  const reviewToken = process.env.APPROVAL_TOKEN
+  const { reviewToken, commentToken } = withdrawWriteCredentials()
   const reviewApi = reviewToken ? createGitHubApi({ token: reviewToken, apiUrl }) : undefined
-  delete process.env.APPROVAL_TOKEN
+  const commentApi = commentToken ? createGitHubApi({ token: commentToken, apiUrl }) : undefined
   if (isRecord(event) && Object.hasOwn(event, 'inputs')) {
     event = await approvalEventFromWorkflowDispatch({ event, readApi })
   } else if (isRecord(event) && isRecord(event.issue)) {
@@ -322,6 +359,7 @@ async function main() {
     event,
     policySource,
     readApi,
+    commentApi,
     reviewApi,
   })
 }

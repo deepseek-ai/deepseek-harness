@@ -1753,6 +1753,7 @@ describe('Weighted approval workflow', () => {
         + "(github.event.action == 'edited' && github.event.changes.base.ref == null))) || "
         + "(github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') || "
         + "(github.event_name == 'issue_comment' && (!github.event.issue.pull_request || github.event.issue.state != 'open' || "
+        + 'github.event.comment.user.id == 345756341 || '
         + "(!contains(github.event.comment.body, '/delegate') && !contains(github.event.changes.body.from, '/delegate'))))) && "
         + "format('ignored:{0}', github.run_id) || "
         + "((github.event.pull_request.number || github.event.issue.number) && format('weighted-approval-review-event:{0}', github.event.pull_request.number || github.event.issue.number) || "
@@ -1764,6 +1765,7 @@ describe('Weighted approval workflow', () => {
         + "(github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) && "
         + "(github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && "
         + "(github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&\n"
+        + '  github.event.comment.user.id != 345756341 &&\n'
         + "  (contains(github.event.comment.body, '/delegate') || contains(github.event.changes.body.from, '/delegate'))))",
       name: 'weighted approval publisher',
       outputs: { dismissed: '${{ steps.publish.outputs.dismissed }}' },
@@ -1833,8 +1835,11 @@ describe('Weighted approval workflow', () => {
       if: "always() && needs.publish-status.outputs.dismissed == 'true'",
       uses: './.github/workflows/weighted-approval-machine.yml',
     })
-    expect(machineJob.permissions).toEqual({ contents: 'read', issues: 'write', 'pull-requests': 'read' })
-    expect(machineJob.secrets).toEqual({ DSH_APPROVAL_BOT_TOKEN: '${{ secrets.DSH_APPROVAL_BOT_TOKEN }}' })
+    expect(machineJob.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' })
+    expect(machineJob.secrets).toEqual({
+      DSH_APPROVAL_BOT_TOKEN: '${{ secrets.DSH_APPROVAL_BOT_TOKEN }}',
+      DSH_APPROVAL_APP_PRIVATE_KEY: '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
+    })
     expect(recordJob).toMatchObject({
       if: "github.event.pull_request.state == 'open'",
       name: 'record weighted approval review event',
@@ -1845,7 +1850,7 @@ describe('Weighted approval workflow', () => {
     expect(record?.run).toBe("echo 'Recorded a weighted approval review event.'")
     expect(recordSteps).toHaveLength(1)
     expect(JSON.stringify(publisher)).not.toContain('github.event.pull_request.head')
-    expect(JSON.stringify(publisher).match(/secrets\.[A-Za-z0-9_]+/gu)).toEqual(['secrets.DSH_APPROVAL_APP_PRIVATE_KEY', 'secrets.DSH_APPROVAL_BOT_TOKEN'])
+    expect([...new Set(JSON.stringify(publisher).match(/secrets\.[A-Za-z0-9_]+/gu))]).toEqual(['secrets.DSH_APPROVAL_APP_PRIVATE_KEY', 'secrets.DSH_APPROVAL_BOT_TOKEN'])
     expect(JSON.stringify(reviewEvent)).not.toContain('github.token')
     expect(JSON.stringify(reviewEvent)).not.toContain('secrets.')
   })
@@ -1873,22 +1878,25 @@ describe('Weighted approval workflow', () => {
     // issue_comment and workflow_run payloads have no top-level pull_request. The group expression
     // reads its number with GitHub's null-safe access, so the fixtures supply it for the
     // JavaScript evaluation.
+    const approvalAppUserId = 345_756_341
     const pullRequest = { number: 42 }
     const pullRequestEvent = (action: string, changes: Record<string, unknown>): Record<string, unknown> => ({
       event_name: 'pull_request_target',
       run_id: '9001',
       event: { action, changes, pull_request: { ...pullRequest, state: 'open' } },
     })
-    const comment = (body: string, previous: string | null = null): Record<string, unknown> => ({
+    const comment = (body: string, previous: string | null = null, userId = 4): Record<string, unknown> => ({
       event_name: 'issue_comment',
       run_id: '9001',
       event: {
         issue: { number: 42, pull_request: {}, state: 'open' },
-        comment: { body },
+        comment: { body, user: { id: userId } },
         changes: { body: { from: previous } },
         pull_request: pullRequest,
       },
     })
+    const appComment = (body: string, previous: string | null = null): Record<string, unknown> =>
+      comment(body, previous, approvalAppUserId)
     const workflowRun = (conclusion: string): Record<string, unknown> => ({
       event_name: 'workflow_run',
       run_id: '9001',
@@ -1915,6 +1923,10 @@ describe('Weighted approval workflow', () => {
       ['base retarget', pullRequestEvent('edited', { base: { ref: { from: '0' } } }), true],
       ['current /delegate', comment('/delegate @reviewer'), true],
       ['previous /delegate', comment('plain text', '/delegate @reviewer'), true],
+      ['human command edited to status marker', comment('<!-- weighted-approval -->\n/delegate @reviewer', '/delegate @reviewer'), true],
+      ['human status marker edited to command', comment('/delegate @reviewer', '<!-- weighted-approval -->\nApproval score: 1/2'), true],
+      ['app status comment mentioning /delegate', appComment('<!-- weighted-approval -->\nComment /delegate @reviewer to delegate.'), false],
+      ['app comment edited from /delegate', appComment('Approval score: 1/2', '/delegate @reviewer'), false],
       ['status comment', comment('<!-- weighted-approval -->\nApproval score: 1/2'), false],
       ['plain chat', comment('plain text'), false],
       ['failed review signal', workflowRun('failure'), false],
@@ -1929,6 +1941,17 @@ describe('Weighted approval workflow', () => {
       expect(condition(machineCondition, github), label).toBe(scores)
       expect(group(publisher.concurrency, github), label).toBe(`weighted-approval-${suffix}`)
       expect(group(machineJob.concurrency, github), label).toBe(`weighted-approval-machine-${suffix}`)
+    }
+    // Red control: the immutable App author is what keeps the publisher's own comment from scoring
+    // when its text mentions /delegate. Removing that guard from the real expression makes the App
+    // comment score. The human marker edits above still score because author identity, not content,
+    // selects the skip.
+    const authorGuard = 'github.event.comment.user.id != 345756341'
+    const appCommentMentioningDelegate = appComment('<!-- weighted-approval -->\nComment /delegate @reviewer to delegate.')
+    for (const conditionText of [publishCondition, machineCondition]) {
+      const unguarded = conditionText.replaceAll(authorGuard, 'true')
+      expect(unguarded).not.toBe(conditionText)
+      expect(condition(unguarded, appCommentMentioningDelegate)).toBe(true)
     }
   })
 })
@@ -1950,13 +1973,16 @@ describe('Weighted approval machine workflow', () => {
       pull_number: { description: 'Open pull request to re-evaluate', type: 'string', required: true },
     })
     expect(publisher.on.workflow_call).toEqual({
-      secrets: { DSH_APPROVAL_BOT_TOKEN: { description: "Approval credential supplied by the called job's protected environment", required: true } },
+      secrets: {
+        DSH_APPROVAL_APP_PRIVATE_KEY: { description: 'Approval App private key for the status comment token', required: true },
+        DSH_APPROVAL_BOT_TOKEN: { description: "Approval credential supplied by the called job's protected environment", required: true },
+      },
     })
     expect(job.environment).toBe('weighted-approval')
     expect(workflowEvent(publisher, 'issue_comment').types).toEqual(['created', 'edited', 'deleted'])
     expect(pullRequest.types).toEqual(['opened', 'synchronize', 'reopened', 'ready_for_review', 'converted_to_draft', 'edited'])
     expect(workflowRun).toEqual({ workflows: ['weighted-approval-review-event'], types: ['completed'] })
-    expect(publisher.permissions).toEqual({ contents: 'read', issues: 'write', 'pull-requests': 'read' })
+    expect(publisher.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' })
     expect(job.permissions).toBeUndefined()
     expect(publisher.concurrency).toBeUndefined()
     expect(job.concurrency).toEqual({
@@ -1965,6 +1991,7 @@ describe('Weighted approval machine workflow', () => {
         + "(github.event_name == 'workflow_dispatch' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) || "
         + "(github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') || "
         + "(github.event_name == 'issue_comment' && (!github.event.issue.pull_request || github.event.issue.state != 'open' || "
+        + 'github.event.comment.user.id == 345756341 || '
         + "(!contains(github.event.comment.body, '/delegate') && !contains(github.event.changes.body.from, '/delegate'))))) && "
         + "format('ignored:{0}', github.run_id) || "
         + "((inputs.pull_number || github.event.pull_request.number || github.event.issue.number) && format('weighted-approval-review-event:{0}', inputs.pull_number || github.event.pull_request.number || github.event.issue.number) || "
@@ -1980,6 +2007,7 @@ describe('Weighted approval machine workflow', () => {
         + "(github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) && "
         + "(github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && "
         + "(github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&\n"
+        + '  github.event.comment.user.id != 345756341 &&\n'
         + "  (contains(github.event.comment.body, '/delegate') || contains(github.event.changes.body.from, '/delegate'))))",
       name: 'weighted approval review',
       'runs-on': 'ubuntu-latest',
@@ -1992,8 +2020,25 @@ describe('Weighted approval machine workflow', () => {
         'persist-credentials': false,
       },
     })
-    expect(JSON.stringify(steps)).not.toContain('create-github-app-token')
+    // The machine workflow mints one repository-scoped App token for the status comment. It carries
+    // pull-requests write only, and a failed mint leaves the final step to retract a stale review.
+    const token = steps.find(step => step.id === 'comment-token')
+    expect(token).toMatchObject({
+      name: 'Create comment token',
+      'continue-on-error': true,
+      uses: 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1',
+    })
+    expect(token?.with).toEqual({
+      'client-id': '${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}',
+      'private-key': '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
+      owner: 'deepseek-harness',
+      repositories: 'deepseek-harness',
+      'permission-pull-requests': 'write',
+    })
     const setupIndex = steps.findIndex(step => typeof step.uses === 'string' && step.uses.startsWith('actions/setup-python@'))
+    const tokenIndex = steps.indexOf(token!)
+    expect(tokenIndex).toBeGreaterThan(steps.indexOf(checkout!))
+    expect(tokenIndex).toBeLessThan(setupIndex)
     expect(setupIndex).toBeGreaterThan(steps.indexOf(checkout!))
     expect(steps[setupIndex]?.if).toBeUndefined()
     expect(steps[setupIndex]?.uses).toBe('actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1')
@@ -2004,19 +2049,25 @@ describe('Weighted approval machine workflow', () => {
       name: 'Evaluate weighted approval',
       run: 'node .github/review-ownership/publish-approval.mjs',
     })
-    // The final step receives the configured scope verbatim; an unset variable stays unset.
+    // The final step receives the configured scope verbatim; an unset variable stays unset. It also
+    // receives the PAT for native reviews and the App token for the status comment; the workflow
+    // token stays read-only.
     expect(steps.at(-1)?.env).toEqual({
       APPROVAL_TOKEN: '${{ secrets.DSH_APPROVAL_BOT_TOKEN }}',
       GITHUB_TOKEN: '${{ github.token }}',
+      COMMENT_TOKEN: '${{ steps.comment-token.outputs.token }}',
       DSH_APPROVAL_REVIEW_SCOPE: '${{ vars.DSH_APPROVAL_REVIEW_SCOPE }}',
     })
     expect(steps.filter(step => typeof step.run === 'string' && step.run.startsWith('node .github/review-ownership/publish-approval.mjs'))).toHaveLength(1)
     expect(JSON.stringify(publisher)).not.toContain('GITHUB_RUN_URL')
     expect(JSON.stringify(steps.slice(0, -1))).not.toContain('DSH_APPROVAL_BOT_TOKEN')
+    expect(steps.filter(step => JSON.stringify(step).includes('DSH_APPROVAL_APP_PRIVATE_KEY'))).toEqual([token])
+    expect(JSON.stringify(steps.slice(0, -1))).not.toContain('COMMENT_TOKEN')
     expect(JSON.stringify(publisher)).not.toContain('statuses')
-    expect(JSON.stringify(publisher)).not.toContain('checks')
+    expect(JSON.stringify(publisher)).not.toContain('permission-checks')
+    expect(JSON.stringify(publisher)).not.toContain('permission-issues')
     expect(JSON.stringify(publisher)).not.toContain('github.event.pull_request.head')
-    expect(JSON.stringify(publisher).match(/secrets\.[A-Za-z0-9_]+/gu)).toEqual(['secrets.DSH_APPROVAL_BOT_TOKEN'])
+    expect(JSON.stringify(publisher).match(/secrets\.[A-Za-z0-9_]+/gu)).toEqual(['secrets.DSH_APPROVAL_APP_PRIVATE_KEY', 'secrets.DSH_APPROVAL_BOT_TOKEN'])
   })
 })
 

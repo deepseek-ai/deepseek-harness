@@ -17,12 +17,14 @@ permissions:
 
 concurrency:
   # Events the publisher skips take a run-scoped group so they cannot replace queued scoring
-  # work; a base-branch retarget is not skipped.
+  # work; a base-branch retarget is not skipped. Comments from the approval App's immutable bot
+  # account are skipped, so a human edit cannot make a command look App-authored.
   group: >-
     weighted-approval-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' ||
     (github.event.action == 'edited' && github.event.changes.base.ref == null))) ||
     (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') ||
     (github.event_name == 'issue_comment' && (!github.event.issue.pull_request || github.event.issue.state != 'open' ||
+    github.event.comment.user.id == 345756341 ||
     (!contains(github.event.comment.body, '/delegate') && !contains(github.event.changes.body.from, '/delegate'))))) &&
     format('ignored:{0}', github.run_id) ||
     ((github.event.pull_request.number || github.event.issue.number) && format('weighted-approval-review-event:{0}', github.event.pull_request.number || github.event.issue.number) ||
@@ -40,6 +42,7 @@ jobs:
       (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
       (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+        github.event.comment.user.id != 345756341 &&
         (contains(github.event.comment.body, '/delegate') || contains(github.event.changes.body.from, '/delegate'))))
     name: weighted approval publisher
     runs-on: ubuntu-latest
@@ -56,8 +59,10 @@ jobs:
           persist-credentials: false
       # The decision check run is published by a dedicated approval App so GitHub associates its
       # check suite with the pull request and no other workflow owns that identity; the job token
-      # alone keeps the run out of the merge box. The App holds only Checks write. A missing App
-      # permission leaves the token empty and the publisher falls back to the job token.
+      # alone keeps the run out of the merge box. This token remains limited to Checks write and is
+      # dedicated to the decision check; the machine workflow mints its own pull-requests-only token
+      # for the status comment. A missing App permission leaves this token empty and the publisher
+      # falls back to the job token.
       - name: Create decision check token
         id: decision-token
         continue-on-error: true
@@ -116,9 +121,10 @@ jobs:
     if: always() && needs.publish-status.outputs.dismissed == 'true'
     permissions:
       contents: read
-      issues: write
       pull-requests: read
     uses: ./.github/workflows/weighted-approval-machine.yml
-    # Forward only this name. The called job receives the value from its protected environment.
+    # Forward only these names, never inherit. The called job's protected environment supplies the
+    # PAT value; the App private key is the caller's repository secret.
     secrets:
       DSH_APPROVAL_BOT_TOKEN: ${{ secrets.DSH_APPROVAL_BOT_TOKEN }}
+      DSH_APPROVAL_APP_PRIVATE_KEY: ${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}

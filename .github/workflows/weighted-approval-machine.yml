@@ -16,13 +16,17 @@ on:
         required: true
   workflow_call:
     secrets:
+      DSH_APPROVAL_APP_PRIVATE_KEY:
+        description: Approval App private key for the status comment token
+        required: true
       DSH_APPROVAL_BOT_TOKEN:
         description: Approval credential supplied by the called job's protected environment
         required: true
 
+# The workflow token is read-only. The App token writes the status comment and the machine PAT
+# writes native reviews.
 permissions:
   contents: read
-  issues: write
   pull-requests: read
 
 env:
@@ -33,14 +37,17 @@ jobs:
   evaluate:
     concurrency:
       # Events this job skips take a run-scoped group so they cannot replace queued evaluations;
-      # a base-branch retarget is not skipped. Review scope is omitted: a run outside the scope
-      # targets a different pull request's group, or no evaluation exists when the scope is unset.
+      # a base-branch retarget is not skipped. Comments from the approval App's immutable bot
+      # account are skipped, so a human edit cannot make a command look App-authored. Review
+      # scope is omitted: a run outside the scope targets a different pull request's group, or
+      # no evaluation exists when the scope is unset.
       group: >-
         weighted-approval-machine-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' ||
         (github.event.action == 'edited' && github.event.changes.base.ref == null))) ||
         (github.event_name == 'workflow_dispatch' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) ||
         (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') ||
         (github.event_name == 'issue_comment' && (!github.event.issue.pull_request || github.event.issue.state != 'open' ||
+        github.event.comment.user.id == 345756341 ||
         (!contains(github.event.comment.body, '/delegate') && !contains(github.event.changes.body.from, '/delegate'))))) &&
         format('ignored:{0}', github.run_id) ||
         ((inputs.pull_number || github.event.pull_request.number || github.event.issue.number) && format('weighted-approval-review-event:{0}', inputs.pull_number || github.event.pull_request.number || github.event.issue.number) ||
@@ -55,6 +62,7 @@ jobs:
       (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
       (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+        github.event.comment.user.id != 345756341 &&
         (contains(github.event.comment.body, '/delegate') || contains(github.event.changes.body.from, '/delegate'))))
     name: weighted approval review
     environment: weighted-approval
@@ -67,6 +75,19 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
+      # The comment token needs pull-requests write only. continue-on-error keeps a failed mint from
+      # blocking retraction of a stale native review; the publisher fails explicitly when it must
+      # mutate the status comment without this token.
+      - name: Create comment token
+        id: comment-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          client-id: ${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}
+          owner: deepseek-harness
+          repositories: deepseek-harness
+          permission-pull-requests: write
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.10'
@@ -78,5 +99,6 @@ jobs:
         env:
           APPROVAL_TOKEN: ${{ secrets.DSH_APPROVAL_BOT_TOKEN }}
           GITHUB_TOKEN: ${{ github.token }}
+          COMMENT_TOKEN: ${{ steps.comment-token.outputs.token }}
           DSH_APPROVAL_REVIEW_SCOPE: ${{ vars.DSH_APPROVAL_REVIEW_SCOPE }}
         run: node .github/review-ownership/publish-approval.mjs
