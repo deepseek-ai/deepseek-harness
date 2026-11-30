@@ -9,7 +9,7 @@
 
 import { callConfigEquals } from '@deepseek-ai/dsh-llm'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
-import type { EpochHeader, SessionEvent } from './types.ts'
+import type { EpochHeader, SessionEvent } from '@deepseek-ai/dsh-session'
 
 /**
  * Normalize a header to canonical form: an empty tool list becomes an absent
