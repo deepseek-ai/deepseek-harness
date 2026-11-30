@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Session, type SessionId, SessionPreparation } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { Session, SessionPreparation } from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 describe('SessionPreparation', () => {

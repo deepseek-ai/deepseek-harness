@@ -1,6 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
-  Session,
   SESSION_FORMAT_VERSION,
   type SessionId,
   SessionLogOffset,
@@ -11,6 +10,7 @@ import {
   type SessionSeq as SessionSeqType,
   type SessionSeqCursor,
 } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 describe('Session log positions', () => {

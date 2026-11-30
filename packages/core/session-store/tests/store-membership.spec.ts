@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
-import SessionStore, {
-  appendPluginRecord,
-  Session,
+import {
   type SessionId,
   SessionLogOffset,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { appendPluginRecord, Session } from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 declare module '@deepseek-ai/dsh-session/types' {
@@ -30,8 +30,8 @@ describe('Session store membership', () => {
   })
 
   it.each([
-    { name: 'events', append: (session: Session) => session.append('turn/start', { turn: 1 }) },
-    { name: 'plugin records', append: (session: Session) => appendPluginRecord(session, 'plugin:test/store-membership', { value: 1 }) },
+    { name: 'events', append: (session: SessionInterface) => session.append('turn/start', { turn: 1 }) },
+    { name: 'plugin records', append: (session: SessionInterface) => appendPluginRecord(session, 'plugin:test/store-membership', { value: 1 }) },
   ])('keeps independent $name local and adopts their history without replaying notifications', async ({ append }) => {
     const session = Session.create(brandString<SessionId>('independent'))
     const observed: SessionEvent[] = []
@@ -70,8 +70,8 @@ describe('Session store membership', () => {
   })
 
   it.each([
-    { name: 'events', append: (session: Session) => session.append('turn/start', { turn: 1 }) },
-    { name: 'plugin records', append: (session: Session) => appendPluginRecord(session, 'plugin:test/store-membership', { value: 1 }) },
+    { name: 'events', append: (session: SessionInterface) => session.append('turn/start', { turn: 1 }) },
+    { name: 'plugin records', append: (session: SessionInterface) => appendPluginRecord(session, 'plugin:test/store-membership', { value: 1 }) },
   ])('allows $name only after creation announcement and before removal', async ({ append }) => {
     const session = ctx.sessions.prepare(brandString<SessionId>('membership'))
     const observed: SessionEvent[] = []

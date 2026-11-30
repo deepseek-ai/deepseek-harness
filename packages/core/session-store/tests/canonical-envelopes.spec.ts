@@ -1,10 +1,9 @@
 import { Context } from '@deepseek-ai/cordis'
 import { createMessage, createSystemMessage, createToolResultMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
-import SessionStore, {
+import {
   adoptSessionEvent,
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
   SessionLogOffset,
   SessionSeq,
@@ -15,6 +14,8 @@ import SessionStore, {
   type SurfaceIntent,
   type SurfaceOp,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const id = brandString<SessionId>('canonical-envelopes')
@@ -37,7 +38,7 @@ function toolData(isError: boolean) {
   }
 }
 
-function appendEvent(session: Session, event: SessionEvent) {
+function appendEvent(session: SessionInterface, event: SessionEvent) {
   return Reflect.apply(session.append.bind(session), session, [event.type, event.data, {
     ...event.surfaceOp === undefined ? {} : { surfaceOp: event.surfaceOp },
     ...event.sourceEventSeqs === undefined ? {} : { sourceEventSeqs: event.sourceEventSeqs },

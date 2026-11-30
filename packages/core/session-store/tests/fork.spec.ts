@@ -3,8 +3,10 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ToolCallId, createMessage } from '@deepseek-ai/dsh-llm'
 import type { MessageSource } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionForkError, type SessionId, SessionLogOffset, SessionSeq, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
+import { SessionForkError, type SessionId, SessionLogOffset, SessionSeq, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SurfaceEvent, TurnEndReason } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface, SessionStore as SessionStoreInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
@@ -14,14 +16,14 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
-async function setup(): Promise<{ ctx: Context; sessions: SessionStore }> {
+async function setup(): Promise<{ ctx: Context; sessions: SessionStoreInterface }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   return { ctx, sessions: ctx.sessions }
 }
 
 function appendClosedTurn(
-  session: Session,
+  session: SessionInterface,
   turn: number,
   text = `hello ${turn}`,
   reason: TurnEndReason = { kind: 'completed' },
@@ -34,7 +36,7 @@ function appendClosedTurn(
   session.append('turn/end', { turn, reason })
 }
 
-function appendOpenTurn(session: Session, turn: number): void {
+function appendOpenTurn(session: SessionInterface, turn: number): void {
   session.append('turn/start', { turn })
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: `open ${turn}` }],
@@ -48,14 +50,14 @@ function firstUserMessage(events: readonly SessionEvent[]): SessionEvent<'user/m
   return event
 }
 
-function lastSeq(session: Session): SessionSeq {
+function lastSeq(session: SessionInterface): SessionSeq {
   const event = session.snapshotEvents().at(-1)
   if (event === undefined) throw new Error('missing last event')
   return event.seq
 }
 
 /** A seeded child's fork-inherited prefix. */
-function inherited(session: Session): readonly SessionEvent[] {
+function inherited(session: SessionInterface): readonly SessionEvent[] {
   return session.snapshotEvents(SessionLogOffset(0), session.inheritedEventCount)
 }
 
@@ -257,7 +259,7 @@ describe('SessionStore.fork', () => {
 
 describe('fork boundaries inside an open turn', () => {
   /** Open turn 2 after a closed turn 1 and return the source. */
-  async function openTurnSource(id: string): Promise<{ ctx: Context; sessions: SessionStore; source: Session }> {
+  async function openTurnSource(id: string): Promise<{ ctx: Context; sessions: SessionStoreInterface; source: SessionInterface }> {
     const { ctx, sessions } = await setup()
     const source = ctx.sessions.create(brandString<SessionId>(id))
     appendClosedTurn(source, 1, 'first')
@@ -266,7 +268,7 @@ describe('fork boundaries inside an open turn', () => {
   }
 
   /** Append the open step + assistant tool request of turn 2. */
-  function appendToolRequest(session: Session, callId: ToolCallId): void {
+  function appendToolRequest(session: SessionInterface, callId: ToolCallId): void {
     session.append('step/start', { turn: 2, step: 1 })
     session.append('assistant/message', {
       stream: [],
@@ -424,8 +426,8 @@ describe('fork boundaries around a surface replacement', () => {
    * (the compaction surface pattern: a `user/message` with a range replace op).
    */
   async function replacementSource(id: string): Promise<{
-    sessions: SessionStore
-    source: Session
+    sessions: SessionStoreInterface
+    source: SessionInterface
     replacedSeq: SessionSeq
     replacementSeq: SessionSeq
   }> {

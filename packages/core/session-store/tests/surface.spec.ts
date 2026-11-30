@@ -1,18 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionEvent, SurfaceEvent, SurfaceEventType } from '@deepseek-ai/dsh-session'
 import {
-  Session,
   type SessionId,
   SessionLogOffset,
   SessionSeq,
-  foldSurface,
   snapshotSessionEvent,
   isAppendSurfaceEvent,
   isReplacementSurfaceEvent,
   isSurfaceEligibleType,
   isSurfaceEvent,
 } from '@deepseek-ai/dsh-session'
-import { SurfaceManager } from '@deepseek-ai/dsh-session/surface'
+import { Session, foldSurface } from '@deepseek-ai/dsh-session-store'
+import { SurfaceManager } from '../src/surface.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import {
   type MessageId,

@@ -1,16 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, {
-  appendPluginRecord,
+import {
   buildForkSeed,
-  pluginRecordOf,
-  Session,
   type SessionId,
   SessionLogOffset,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionStore, { appendPluginRecord, pluginRecordOf, Session } from '@deepseek-ai/dsh-session-store'
 import type { PluginRequestFixture } from './plugin-records.type-test.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
