@@ -7,7 +7,7 @@ import { CuaConfig, installCua, type CuaStartupCapabilities } from '@deepseek-ai
 import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
 import { prepareNativeExecutable, nativeHostArchitecture } from './native-build.ts'
 import { WindowsNativeRuntime } from './native-runtime.ts'
-import { GUIDANCE } from './guidance.ts'
+import { windowsGuidance } from './guidance.ts'
 import { windowsHost, prepareWsl, retainWslHelper } from './windows-host.ts'
 
 const CAPABILITIES: CuaStartupCapabilities = {
@@ -92,7 +92,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, config.timeoutMs, host === 'wsl' ? 'stdio' : 'pipe')
   installCua(ctx, config, {
     helperPath, createChannel: (_owner, native) => runtime.connect({ ...native, maxDiffNotifications: config.maxDiffNotifications }),
-    getGuidance: () => GUIDANCE, capabilities: CAPABILITIES,
+    getGuidance: (_kind, systemInput) => windowsGuidance(systemInput), capabilities: CAPABILITIES,
     disposeNative: () => runtime.dispose(), heldInputState: true,
     permissionParameters: (_method, permission) => ({ permission }),
   })

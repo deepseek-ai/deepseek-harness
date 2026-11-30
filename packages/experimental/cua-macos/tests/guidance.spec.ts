@@ -2,7 +2,7 @@
 import { expect, it } from 'vitest'
 import type { CuaApi, CuaApp, CuaSurface, CuaWindow } from '@deepseek-ai/dsh-cua/api'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES, withHeldInputGuidance, withSystemInputGuidance } from '@deepseek-ai/dsh-cua/guidance'
-import { GUIDANCE, PLATFORM_GUIDANCE, PROGRAM_GUIDANCE } from '../src/guidance.ts'
+import { GUIDANCE, macosGuidance, PLATFORM_GUIDANCE, PROGRAM_GUIDANCE } from '../src/guidance.ts'
 
 const apiNames: Array<keyof CuaApi> = ['getCapabilities', 'listApps', 'findApps', 'getState', 'getApp']
 const accessibilityNames: Array<Exclude<keyof CuaSurface, 'sendKeyEvent'>> = [
@@ -39,7 +39,8 @@ it('clears the shared input-notes slot without leaving platform input limits', (
   for (const catalog of [GUIDANCE, PROGRAM_GUIDANCE]) expect(catalog).not.toContain(PLATFORM_INPUT_NOTES)
 })
 
-it.each([GUIDANCE, PROGRAM_GUIDANCE])('explains when macOS mouse input needs a system-pointer prompt', (catalog) => {
+it.each(['raw', 'standalone'] as const)('explains when macOS mouse input needs a system-pointer prompt in %s', (mode) => {
+  const catalog = macosGuidance(mode, true, true)
   const instructions = withSystemInputGuidance(catalog)
   expect(catalog.split('- mouseMove(')[0]).toContain('Leave useSystemInput unset')
   expect(instructions).toContain('When approval is enabled, the first explicit system input requests permission;')
@@ -50,6 +51,17 @@ it.each([GUIDANCE, PROGRAM_GUIDANCE])('explains when macOS mouse input needs a s
   expect(drag).toContain('useSystemInput?: boolean')
   expect(drag).toContain('Omitting useSystemInput or passing false directs the drag to the window without asking for mouse control.')
   expect(COMMON_GUIDANCE).not.toContain('window-directed drag')
+})
+
+it.each(['raw', 'standalone'] as const)('describes level 1 without exposing the system-input option when blocked in %s', (mode) => {
+  const guidance = macosGuidance(mode, true)
+  expect(guidance).toContain('You cannot request system input.')
+  expect(guidance).toContain('level 3')
+  expect(guidance).toContain('level 2')
+  expect(guidance).not.toMatch(/useSystemInput|system (?:hold|down|input requires)/i)
+  const enabled = withSystemInputGuidance(macosGuidance(mode, true, true))
+  expect(enabled).toContain('You can request system input.')
+  expect(enabled).not.toContain('You cannot request system input.')
 })
 
 it('states the macOS accessibility, keyboard, and mouse levels', () => {
@@ -86,7 +98,8 @@ it('documents explicit mouse-button events immediately after mouseMove', () => {
   expect(index).toBeLessThan(lines.indexOf('## Simulated keyboard'))
 })
 
-it.each([GUIDANCE, PROGRAM_GUIDANCE])('documents the default window release and the optional system hold', (catalog) => {
+it.each(['raw', 'standalone'] as const)('documents the default window release and the optional system hold in %s', (mode) => {
+  const catalog = macosGuidance(mode, true, true)
   const entry = catalog.split('\n').find(line => line.startsWith('- toggleMouse('))
   expect(entry).toContain('By default the window receives the events, even a release outside it, and the system button stays up.')
   expect(entry).toContain('Pass useSystemInput: true on each down to hold multiple system buttons in the same window.')
@@ -244,6 +257,12 @@ it('adds system-input selection to exactly the six supported methods', () => {
   const selected = catalog.split('\n').filter(line => line.startsWith('- ') && line.split(' -> ')[0]?.includes('useSystemInput'))
     .map(line => line.slice(2, line.indexOf('(')))
   expect(selected).toEqual(['mouseMove', 'toggleMouse', 'click', 'drag', 'pressKey', 'sendKeyEvent'])
+})
+
+it('includes the approval rules for a provider with its own guidance', () => {
+  const guidance = withSystemInputGuidance('Provider-specific guidance.')
+  expect(guidance).toContain('Provider-specific guidance.\n\nSystem keyboard or mouse input')
+  expect(guidance).toContain('Subagents cannot request system input.')
 })
 
 it('rejects malformed provider input signatures instead of truncating their text', () => {

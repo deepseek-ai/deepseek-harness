@@ -14,6 +14,7 @@ export { ApplicationAuthorizationResult } from './application-access.ts'
 export type * from './access-types.ts'
 
 interface ControlOptions extends AccessOptions {
+  systemInputBlocked?: boolean | null
   native: NativeClientConfig
   createChannel: NativeChannelFactory
   permissionParameters: (method: 'requestPermission' | 'openPermissionSettings', permission: CuaSystemPermission, locale: string) => Record<string, JsonValue>
@@ -44,10 +45,37 @@ export class CuaAccess extends TypertRemoteService {
    * @param policy Application decision owner.
    * @param control Serialized native permission dispatch.
    * @param permissionParameters Provider-owned native parameters for the selected action and Client language.
+   * @param systemInputBlocked Profile setting, or null for a provider without explicit system input.
    */
   constructor(ctx: Context, private readonly policy: ApplicationAccess,
-    private readonly control: Control, private readonly permissionParameters: ControlOptions['permissionParameters']) {
+    private readonly control: Control, private readonly permissionParameters: ControlOptions['permissionParameters'],
+    private readonly systemInputBlocked: boolean | null = null) {
     super(ctx, 'cuaAccess')
+    this.providerEntry = ctx.fiber.entry
+  }
+
+  private readonly providerEntry: Context['fiber']['entry']
+
+  /** Read the provider policy independently of native permissions.
+   * @returns The applied setting and whether the active profile can edit it. Null means unsupported.
+   */
+  @Remote
+  systemInputConfiguration(): { blocked: boolean | null; writable: boolean } {
+    const entry = this.providerEntry
+    return { blocked: this.systemInputBlocked,
+      writable: this.systemInputBlocked !== null && entry !== undefined && this.ctx.get('configEditor')?.entries().includes(entry) === true }
+  }
+
+  /** Save the input policy and reload the provider with its corresponding tool schema.
+   * @param blocked Whether to prohibit explicit system input.
+   * @returns Completion after profile persistence and provider reconciliation.
+   */
+  @Remote
+  async setSystemInputBlocked(blocked: boolean): Promise<void> {
+    const editor = this.ctx.get('configEditor')
+    const entry = this.providerEntry
+    if (this.systemInputBlocked === null || !editor || !entry) throw new Error('System input has no editable provider entry')
+    await editor.edit(entry, current => ({ ...current, blockSystemInput: blocked }))
   }
 
   /** Read PTC execution state separately from native permission checks.
@@ -175,7 +203,7 @@ export function installCuaAccess(ctx: Context, options: ControlOptions): Pick<Ap
     await Promise.allSettled([policy.dispose(), tail])
     await client?.dispose()
   }, 'cua-access.dispose')
-  new CuaAccess(ctx, policy, control, options.permissionParameters)
+  new CuaAccess(ctx, policy, control, options.permissionParameters, options.systemInputBlocked ?? null)
   return { select: policy.select.bind(policy), run: policy.run.bind(policy), readCached: policy.readCached.bind(policy),
     forget: policy.forget.bind(policy), dispose }
 }

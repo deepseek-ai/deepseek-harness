@@ -38,6 +38,8 @@ export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */
 export interface CuaConfig {
+  /** Hide explicit system input from model instructions and reject it before approval or dispatch. */
+  blockSystemInput: boolean
   /** Ask once per live Session before explicitly requested system keyboard or mouse input. */
   requireSystemInputApproval: boolean
   /**
@@ -194,9 +196,10 @@ export interface CuaBackend {
   /**
    * Select platform operation instructions for the exposed tool form.
    * @param kind Raw cua calls or standalone cua_run_code programs.
+   * @param systemInput Whether explicit system input is available in this profile.
    * @returns Instructions before shared capability guidance and configured limits are added.
    */
-  getGuidance(kind: 'raw' | 'standalone'): string
+  getGuidance(kind: 'raw' | 'standalone', systemInput: boolean): string
   capabilities: CuaStartupCapabilities
   /** Preserve discovery PIDs when getApp accepts a decimal PID as an exact process selector. */
   acceptsPidSelector?: boolean
@@ -223,7 +226,7 @@ export interface CuaBackend {
 export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend): void {
   const { helperPath } = backend
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
-  const systemInput = backend.capabilities.systemInput === true
+  const systemInput = backend.capabilities.systemInput === true && !config.blockSystemInput
   const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
   const requestSchema = systemInput ? SystemInputRequest : Request
   const formatGuidance = (text: string): string => {
@@ -231,8 +234,8 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
     const instructions = systemInput ? withSystemInputGuidance(inputGuidance) : inputGuidance
     return `${instructions}\n\nAccessibility tree defaults: maxElements=${config.maxElements}, maxDepth=${config.maxDepth}.\n\nMaximum click holdMs: ${config.maxClickHoldMs} ms.`
   }
-  const guidance = formatGuidance(backend.getGuidance('raw'))
-  const programGuidance = formatGuidance(backend.getGuidance('standalone'))
+  const guidance = formatGuidance(backend.getGuidance('raw', systemInput))
+  const programGuidance = formatGuidance(backend.getGuidance('standalone', systemInput))
   const native: NativeClientConfig = {
     helperPath, cwd: process.cwd(), timeoutMs: config.timeoutMs, axTimeoutMs: config.axTimeoutMs,
     connectTimeoutMs: config.connectTimeoutMs, screenshotTimeoutMs: config.screenshotTimeoutMs,
@@ -240,6 +243,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
     textEventIntervalMs: config.textEventIntervalMs, maxClickHoldMs: config.maxClickHoldMs,
   }
   const access = installCuaAccess(ctx, {
+    systemInputBlocked: backend.capabilities.systemInput ? config.blockSystemInput : null,
     native, createChannel: backend.createChannel,
     permissionParameters: backend.permissionParameters,
     store: new CuaPermissionStore(ctx, config.allowedApps.map(grant => ({ ...grant, id: grant.id as CuaApplicationId })), config.timeoutMs),

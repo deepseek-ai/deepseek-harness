@@ -44,6 +44,7 @@ async function fixture(fail = false) {
     expect(name).toBe('@deepseek-ai/dsh-cua-bundle')
     return changes
   } })
+  const setBlocked = vi.fn<Context['remote']['cuaAccess']['setSystemInputBlocked']>().mockResolvedValue({ ok: true, value: undefined })
   const status = vi.fn<() => Promise<RemoteResult<CuaApplicationState>>>().mockResolvedValue({ ok: true, value })
   const systemStatus = vi.fn<() => Promise<RemoteResult<CuaSystemPermissionState>>>().mockResolvedValue({ ok: true, value: value.system })
   const applicationIcons = vi.fn<() => Promise<RemoteResult<Record<string, string>>>>()
@@ -54,6 +55,8 @@ async function fixture(fail = false) {
   const revoke = vi.fn<() => Promise<RemoteResult<void>>>().mockResolvedValue({ ok: true, value: undefined })
   const retryApproval = vi.fn<() => Promise<RemoteResult<void>>>().mockResolvedValue({ ok: true, value: undefined })
   ctx.provide('remote.cuaAccess', {
+    systemInputConfiguration: vi.fn(async () => ({ ok: true as const, value: { blocked: false, writable: true } })),
+    setSystemInputBlocked: setBlocked,
     applications: status, systemStatus, applicationIcons, requestPermission, openSettings, revoke, retryApproval })
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
@@ -64,7 +67,7 @@ async function fixture(fail = false) {
   } } as never, () => null)
   if (fail) vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot unavailable') })
   return { ctx, changes, unmount, status, systemStatus, applicationIcons, list,
-    requestPermission, openSettings, revoke, retryApproval,
+    requestPermission, openSettings, revoke, retryApproval, setBlocked,
   }
 }
 
@@ -137,6 +140,13 @@ it('withdraws the permission Remote and all controls with the optional plugin', 
       actionsOf(otherActions)
       expect(otherActions.hooks.cuaPermissions).toBe(actions.hooks.cuaPermissions)
     }
+    const settings = f.ctx.slots.entries('plugins.bundle.config')[0]!.inject!()
+    assert(typeof settings.setSystemInputBlocked === 'function')
+    const setBlocked = settings.setSystemInputBlocked as (blocked: boolean) => Promise<void>
+    await setBlocked(true)
+    expect(f.setBlocked).toHaveBeenCalledExactlyOnceWith(true)
+    f.setBlocked.mockResolvedValueOnce(failed)
+    await expect(setBlocked(false)).rejects.toThrow('offline')
     await fiber.dispose()
     expect(f.ctx.slots.entries('conversation.composer')).toHaveLength(0)
     expect(f.ctx.slots.entries('plugins.bundle.config')).toHaveLength(0)

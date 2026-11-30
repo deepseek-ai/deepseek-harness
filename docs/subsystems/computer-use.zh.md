@@ -82,6 +82,17 @@ Source: [`packages/computer-use/computer-use/src/index.ts`](../../packages/compu
 Browser controls for provider-owned native permission and application decisions.
 
 ```ts cordis-catalog
+/** Read the provider policy independently of native permissions.
+ * @returns The applied setting and whether the active profile can edit it. Null means unsupported.
+ */
+@Remote systemInputConfiguration(): { blocked: boolean | null; writable: boolean }
+
+/** Save the input policy and reload the provider with its corresponding tool schema.
+ * @param blocked Whether to prohibit explicit system input.
+ * @returns Completion after profile persistence and provider reconciliation.
+ */
+@Remote async setSystemInputBlocked(blocked: boolean): Promise<void>
+
 /** Read PTC execution state separately from native permission checks.
  * @returns Whether the shared runtime retains memory and has an editable profile entry.
  */
