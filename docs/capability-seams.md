@@ -139,6 +139,8 @@ flowchart LR
   svc_speechController["ctx.speechController<br/>Experimental transcription Remote"]
   pkg_read_aloud["read-aloud"]
   svc_readAloud["ctx.readAloud<br/>Experimental read-aloud Remote"]
+  pkg_client_ui_sidechat["client-ui-sidechat"]
+  svc_sidechat["ctx.sidechat<br/>Side conversation Remote and records"]
   pkg_client_ui_session_status["client-ui-session-status"]
   svc_sessionStatus["ctx.sessionStatus<br/>Host Session reading records"]
   svc_sessionController["ctx.sessionController<br/>Host Session Remote controller"]
@@ -397,6 +399,7 @@ flowchart LR
   pkg_client_ui_connectors --> svc_connectors
   pkg_client_ui_plugin_manager --> svc_pluginRegistryProbe
   pkg_client_ui_session_status --> svc_sessionStatus
+  pkg_client_ui_sidechat --> svc_sidechat
   pkg_command_feedback --> svc_sessionFeedback
   pkg_commands --> svc_commands
   pkg_compaction --> svc_compaction
@@ -668,6 +671,7 @@ flowchart LR
   svc_shell --> pkg_tool_pwsh
   svc_shellEnv --> pkg_tool_bash
   svc_shellEnv --> pkg_tool_pwsh
+  svc_sidechat --> pkg_client_ui_sidechat
   svc_skills --> pkg_tool_skill
   svc_speechToText --> pkg_experimental_api_speech_to_text
   svc_spillStore --> pkg_spill_policy
@@ -781,6 +785,7 @@ flowchart LR
 | `ctx.sessions` | `core` | [`session`](../packages/core/session) | - | [`agent-loop`](../packages/core/agent-loop), [`agent`](../packages/core/agent), [`session-persistence`](../packages/session/session-persistence), [`session-query`](../packages/session-query/session-query), [`session-query-sqlite`](../packages/session-query/session-query-sqlite), [`subagent`](../packages/subagent/subagent), [`message-feedback`](../packages/feedback/message-feedback) | - | Owns append-only Session instances and emits the durable session event feed. |
 | `ctx.speechController` | `core` | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text) | - | - | - | Validates bounded browser audio before provider dispatch. |
 | `ctx.readAloud` | `core` | [`read-aloud`](../packages/experimental/read-aloud) | - | - | - | Plans a stored reply as segments and synthesizes one segment per call, so the browser paces what is submitted. |
+| `ctx.sidechat` | `core` | [`client-ui-sidechat`](../packages/experimental/client-ui-sidechat) | - | [`client-ui-sidechat`](../packages/experimental/client-ui-sidechat) | - | Forks a side conversation at its source's latest event with the inherited queue canceled, records it on its source, and projects the source's list; its Client half calls the fork from `/side` and lists the records in the Session panel. |
 | `ctx.sessionStatus` | `core` | [`client-ui-session-status`](../packages/client/ui-session-status) | - | [`client-ui-session-status`](../packages/client/ui-session-status) | - | Stores owner reading acknowledgements and manual unread marks outside Session history; its Client half follows committed changes over Remote, acknowledges loaded completions, and serves the Session status table. |
 | `ctx.sessionController` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | Owns Session commands, cold reads, durable-event following, live control state, model catalogs, workspace opening, and Agent activation policy. |
 | `ctx.sessionFileReferences` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | Delegates file-reference discovery through the Session Controller's established Agent lookup policy. |

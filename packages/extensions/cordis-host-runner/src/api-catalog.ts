@@ -4548,6 +4548,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'sidechat',
+    summary: 'Register the `sideConversations` projection and record every side conversation on its source when its Agent is first created; a resumed, cleared, or compacted side conversation is already recorded.',
+    description: 'Register the `sideConversations` projection and record every side conversation on its source when its Agent is first created; a resumed, cleared, or compacted side conversation is already recorded. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. The record is appended after the creation returns, so the side conversation\'s own creation never waits on its source, and a source that already lists the side conversation is left alone. A source that cannot be resumed is logged and the side conversation stays unlisted. Pending records are drained before the plugin is released.',
+    methods: [
+      {
+        signature: '@Remote(\'fork\') fork(request: SidechatForkRequest): Promise<SidechatForkValue>',
+        description: 'Fork a side conversation from the source\'s latest stored event, a running turn included, which requires a started turn. The child records the source as its `parentSession` with `origin: \'side\'`, joins the source\'s Workspace, and never runs the input its source had queued: the inherited queue is canceled before the child\'s setup. A subagent or a side conversation cannot be the source.',
+        parameters: [{ name: 'request', description: 'source Session.' }],
+        returns: 'the new Session identity.',
+      },
+    ],
+  },
+  {
     key: 'skills',
     summary: 'Layered registry of skill providers, the host+per-scope shape the tools registry established.',
     description: 'Layered registry of skill providers, the host+per-scope shape the tools registry established. A registration files into the layer of its calling context\'s scope (scopeOf): host rows and repository plugins land in the global layer, while a plugin mounted by an agent preset\'s standing composition lands in that preset\'s layer. A read merges the global layer with the viewing scope\'s chain — the nearest layer\'s entry wins a duplicate name outright, and the rank order decides duplicates only within one layer. It exposes sorted invocation-neutral summaries and loads full skill bodies on demand.',
@@ -11623,6 +11636,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ShellSandboxInfo',
     declaration: 'export interface ShellSandboxInfo {\n    mode: SandboxMode;\n    denied: boolean;\n    enforcement?: SandboxEnforcement;\n    runnerFailed?: boolean;\n}',
+  },
+  {
+    name: 'SidechatForkRequest',
+    declaration: 'export interface SidechatForkRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'SidechatForkValue',
+    declaration: 'export interface SidechatForkValue {\n    readonly sessionId: SessionId;\n}',
   },
   {
     name: 'SignInAttemptId',

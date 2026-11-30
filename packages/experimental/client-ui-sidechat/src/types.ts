@@ -1,9 +1,19 @@
 /**
- * Types both faces of the side conversation plugin share: the record a source
- * Session keeps for each side conversation and the projection that lists them.
- * Types only.
+ * Types both faces of the side conversation plugin share: the `sidechat.fork`
+ * Remote request and value, the record a source Session keeps for each side
+ * conversation, and the projection that lists them. Types only.
  */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+
+/** `sidechat.fork` request: the source conversation; the Host selects the cut. */
+export interface SidechatForkRequest {
+  readonly sessionId: SessionId
+}
+
+/** `sidechat.fork` value: the side conversation's Session identity. */
+export interface SidechatForkValue {
+  readonly sessionId: SessionId
+}
 
 /** Record name under which a source Session keeps each side conversation forked from it. */
 export type SidechatForkedRecordType = 'plugin:client-ui-sidechat/forked'

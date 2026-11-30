@@ -3,29 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/client-ui-sidechat/README.md
 /:
-  en: 9c5b4536f955fcf8
-  zh: 4e2553531f513ca4
+  en: 0684f9356eeec00f
+  zh: 43f83e922772d3dc
 /deepseek-ai-dsh-client-ui-sidechat:
   en: d32acbb2e8411960
   zh: 2bba812bce5b4158
 /deepseek-ai-dsh-client-ui-sidechat/summary:
-  en: 549ba9e46f591332
-  zh: cf76b75f68f0186b
+  en: 8cc22052ef0884cc
+  zh: 7ed85c7dd74af1e2
 /deepseek-ai-dsh-client-ui-sidechat/table-of-contents:
   en: d152484eb41ac6b4
   zh: 5d3dac343897acf0
 /deepseek-ai-dsh-client-ui-sidechat/use-this-package:
-  en: 89c8599d3b362769
-  zh: d61d37a3a92f9891
+  en: 7d73ee02b7557037
+  zh: ff076422644d6b3d
 /deepseek-ai-dsh-client-ui-sidechat/understand-the-implementation:
-  en: ba71bcd533ffd4bd
-  zh: af17fe7a168185f5
+  en: e5c7ccc462d0d5ca
+  zh: 0279576f65e8f26c
 /deepseek-ai-dsh-client-ui-sidechat/further-exploration:
   en: 536084e2dc8c547e
   zh: 3c251ee765376967
 /deepseek-ai-dsh-client-ui-sidechat/model-experience:
-  en: d6ef719f84002eb8
-  zh: 45443b2d184c630c
+  en: 64d26166ccf0b8c7
+  zh: d3817a0b6eb44f98
 /deepseek-ai-dsh-client-ui-sidechat/model-experience/kv-cache-effect:
   en: 258d6659c6cb3789
   zh: 960a85533c3697ca

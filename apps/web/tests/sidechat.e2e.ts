@@ -1,4 +1,8 @@
-/** Side conversations: `/side` opens the child in the right Sidebar as a sidebar chat, and the tab survives a reload. */
+/**
+ * Side conversations: `/side` opens the child in the right Sidebar as a sidebar chat, the tab survives a reload,
+ * and the plugin can be disabled and enabled between side conversations. One flow, as each step builds on the
+ * numbered titles the earlier ones created.
+ */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Page } from 'playwright'
@@ -10,6 +14,7 @@ const SEED = fileURLToPath(new URL('../../../snapshots/web/seeded-history/sessio
 const SIDECHAT = fileURLToPath(new URL('../../../packages/experimental/client-ui-sidechat', import.meta.url))
 const TITLE = 'Release checklist'
 const SIDE_TITLE = `${TITLE} (1)`
+const BUNDLE = '@deepseek-ai/dsh-client-ui-sidechat'
 
 describe('web e2e: side conversations', () => {
   let scaffold: WebScaffold
@@ -39,7 +44,7 @@ describe('web e2e: side conversations', () => {
     await scaffold?.close()
   })
 
-  it('opens /side as a sidebar chat beside the main composer and restores the tab after reload', async () => {
+  it('opens /side as a sidebar chat, restores the tab after reload, and keeps creating side conversations across disabling and enabling the plugin', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidechat'))
     // The main composer excludes sidebar chats, as the other Web specs select it.
     const mainInput = page.locator('[data-composer-input]:not([data-sidebar-chat] [data-composer-input])')
@@ -69,6 +74,26 @@ describe('web e2e: side conversations', () => {
     acknowledgeReloadConnectionLoss(tripwire, warningStart)
     await sideTab.waitFor()
     await sideInput.waitFor()
+
+    // Later side conversations take the next numbers, across disabling and enabling the plugin.
+    const sideTabs = page.getByRole('tab', { name: new RegExp(`${TITLE} \\(\\d+\\)`) })
+    const side = async (number: number): Promise<void> => {
+      await mainEditable.fill('/side')
+      await mainEditable.press('Enter')
+      await page.getByRole('tab', { name: `${TITLE} (${String(number)})` }).waitFor()
+      await expect.poll(() => mainEditable.textContent()).toBe('')
+    }
+
+    await side(2)
+    await side(3)
+    for (const next of [4, 5]) {
+      expect(await scaffold.ctx.pluginManager.setBundleEnabled(BUNDLE, false)).toMatchObject({ changed: true, application: 'applied' })
+      // The tab type leaves with the plugin, and so do its tabs.
+      await expect.poll(() => sideTabs.count()).toBe(0)
+      expect(await scaffold.ctx.pluginManager.setBundleEnabled(BUNDLE, true)).toMatchObject({ changed: true, application: 'applied' })
+      await side(next)
+    }
+    expect(await sideTabs.count()).toBeGreaterThanOrEqual(2)
 
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

@@ -1,0 +1,336 @@
+/**
+ * `sidechat.fork`: a side conversation cuts at its source's latest stored
+ * event once a turn has started, a running turn included; the inherited
+ * pending input is canceled before the child's setup, a cold read's repairs
+ * stay out of the inherited prefix, and a subagent, a side conversation, or a
+ * source without a started turn is refused.
+ */
+import { Context, Service } from '@deepseek-ai/cordis'
+import AgentRegistry from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
+import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { type ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import SessionStore, { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
+import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
+import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import SidechatController from '../src/index.ts'
+
+const sid = (id: string): SessionId => brandString<SessionId>(id)
+const wid = (id: string): WorkspaceId => brandString<WorkspaceId>(id)
+const message = (text: string) => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+
+/** Concrete point-read query; the fork never searches. */
+class TestSessionQuery extends SessionQueryEngine {
+  initialize(): Promise<void> {
+    return this[Service.init]()
+  }
+
+  override searchSessions(): Promise<never> {
+    return Promise.reject(new Error('session search is not configured in this test'))
+  }
+
+  override searchEvents(): Promise<never> {
+    return Promise.reject(new Error('event search is not configured in this test'))
+  }
+}
+
+/** The Workspace fields the fork reads and calls. */
+type ForkWorkspace = Pick<Workspace, 'id' | 'sessionIds' | 'attachSession'>
+
+/** The Session, projection, query, model, and Workspace services the Host half injects, with a factory that creates Sessions in place. */
+/** Sessions whose Agent's inbox the fork cleared, in creation order. */
+const cleared = new WeakMap<Context, SessionId[]>()
+
+async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Context> {
+  const ctx = new Context()
+  const clears: SessionId[] = []
+  cleared.set(ctx, clears)
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(AgentRegistry)
+  await new TestSessionQuery(ctx).initialize()
+  ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
+  ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'default-provider', model: 'default-model' }) } as never)
+  ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }) } as never)
+  ctx.agents.setFactory({
+    createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
+      const session = ctx.sessions.create(options.sessionId, {
+        ...options.seed === undefined ? {} : { seed: [...options.seed] },
+        ...options.meta === undefined ? {} : { meta: options.meta },
+        ...options.inheritedEventCount === undefined ? {} : { inheritedEventCount: options.inheritedEventCount },
+      })
+      const agent = {} as Agent
+      Object.assign(agent, { id: session.id, session, status: 'idle', ctx: ownerCtx, inbox: { clear: () => { clears.push(session.id) } } })
+      await options.setup?.(ownerCtx, agent)
+      await ctx.agents.register(agent)
+      return { agent, dispose: () => Promise.resolve() }
+    },
+    resume: () => Promise.reject(new Error('fork test sources are live')),
+  })
+  await ctx.plugin(SidechatController)
+  return ctx
+}
+
+/** Tail turn appended after the completed ones: none, or left open. */
+type Tail = 'none' | 'open'
+
+async function liveAgent(
+  ctx: Context,
+  id: string,
+  turns: number,
+  tail: Tail = 'none',
+  lineage: { parentSession?: SessionId; origin?: 'subagent' | 'side' } = {},
+): Promise<Session> {
+  const session = ctx.sessions.create(sid(id), { meta: { cwd: '/proj', ...lineage } })
+  for (let turn = 1; turn <= turns; turn++) {
+    session.append('turn/start', { turn })
+    session.append('user/message', message(`prompt ${String(turn)}`), { surfaceOp: 'append' })
+    session.append('turn/end', { turn, reason: { kind: 'completed' } })
+  }
+  if (tail === 'open') {
+    session.append('turn/start', { turn: turns + 1 })
+    session.append('user/message', message('open prompt'), { surfaceOp: 'append' })
+  }
+  await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+  return session
+}
+
+const failure = (promise: Promise<unknown>) => promise.then(() => undefined, (error: unknown) => remoteErrorOf(error))
+
+describe('sidechat.fork', () => {
+  it.each([
+    { turns: 1, tail: 'none', own: ['session/end-seed'] },
+    { turns: 1, tail: 'open', own: ['session/end-seed', 'turn/end'] },
+    { turns: 0, tail: 'open', own: ['session/end-seed', 'turn/end'] },
+  ] as const)('cuts at the last event with $turns completed turn(s) and a $tail tail, as a side child of the source', async ({ turns, tail, own }) => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-latest', turns, tail)
+    const inherited = source.snapshotEvents()
+    const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
+    const child = ctx.sessions.get(sessionId)!
+    expect(child.header).toMatchObject({ origin: 'side', parentSession: source.id, isSeeded: true, cwd: '/proj' })
+    expect(child.inheritedEventCount).toBe(inherited.length)
+    expect(child.snapshotEvents().slice(0, inherited.length)).toEqual(inherited)
+    expect(child.snapshotEvents().slice(inherited.length).map(event => event.type)).toEqual(own)
+    const closer = child.snapshotEvents().at(-1)
+    if (tail === 'open') expect(closer?.type === 'turn/end' && closer.data.reason).toEqual({ kind: 'forked' })
+    expect(cleared.get(ctx)).toEqual([sessionId])
+    // The source only gains the record that lists its side conversation.
+    await vi.waitFor(() => { expect(ctx.sessionProjections.snapshot(source).values.sideConversations).toEqual([sessionId]) })
+    expect(source.snapshotEvents().slice(0, inherited.length)).toEqual(inherited)
+    expect(source.snapshotEvents().slice(inherited.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
+  })
+
+  it('rejects a source before its first turn starts, a subagent, a side conversation, and an unknown Session', async () => {
+    const ctx = await composed()
+    const unstarted = await liveAgent(ctx, 'session-unstarted', 0)
+    unstarted.append('session/title', { title: 'Named before any turn', messageSeqs: [], source: { kind: 'user' } })
+    const unavailable = await failure(ctx.sidechat.fork({ sessionId: unstarted.id }))
+    expect(unavailable).toMatchObject({ code: 'session/fork-unavailable', details: { sessionId: unstarted.id } })
+    expect(unavailable?.message).toContain('no started turn')
+    const subagent = await liveAgent(ctx, 'session-subagent', 1, 'none', { origin: 'subagent', parentSession: unstarted.id })
+    const fromSubagent = await failure(ctx.sidechat.fork({ sessionId: subagent.id }))
+    expect(fromSubagent?.code).toBe('gateway/bad-request')
+    expect(fromSubagent?.message).toContain('subagent')
+    const side = await liveAgent(ctx, 'session-side', 1, 'none', { origin: 'side', parentSession: unstarted.id })
+    const fromSide = await failure(ctx.sidechat.fork({ sessionId: side.id }))
+    expect(fromSide?.code).toBe('gateway/bad-request')
+    expect(fromSide?.message).toContain('another side conversation')
+    expect(await failure(ctx.sidechat.fork({ sessionId: sid('missing') }))).toMatchObject({
+      code: 'session/not-found', details: { sessionId: sid('missing') },
+    })
+    expect(ctx.sessions.list().map(session => session.id)).toEqual([unstarted.id, subagent.id, side.id])
+  })
+
+  it('attaches the child to the source\'s Workspace and reports a published child whose attachment failed', async () => {
+    const attached: SessionId[] = []
+    const workspace = {
+      id: wid('ws-1'), sessionIds: [sid('session-in-workspace')],
+      attachSession: (id: SessionId) => { attached.push(id); return id === attached[0] ? Promise.resolve() : Promise.reject(new Error('full')) },
+    } satisfies ForkWorkspace
+    const ctx = await composed([workspace])
+    const source = await liveAgent(ctx, 'session-in-workspace', 1)
+    const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
+    expect(attached).toEqual([sessionId])
+    const refused = await failure(ctx.sidechat.fork({ sessionId: source.id }))
+    expect(refused).toMatchObject({ code: 'session/workspace-attach-failed', details: { sessionId: attached[1], workspaceId: 'ws-1' } })
+    expect(ctx.sessions.get(attached[1]!)).toBeDefined()
+  })
+
+  it('composes the child from the source\'s Agent preset and cancels the inherited input before mounting it', async () => {
+    const ctx = await composed()
+    const order: string[] = []
+    const presets = {
+      resolve: vi.fn((id?: string) => Promise.resolve({ id: id ?? 'default-preset' })),
+      mount: vi.fn((_agentCtx: Context, id: string) => { order.push(`mount ${id}`); return Promise.resolve({ id }) }),
+    }
+    ctx.provide('agentPresets', presets as never)
+    await ctx.sessionProjections.register(agentPresetProjectionDefinition)
+    const source = await liveAgent(ctx, 'session-preset', 1)
+    source.append('agent-preset/selected', { agentPreset: 'reviewer' })
+    const create = vi.spyOn(ctx.agents, 'create').mockImplementation(async (options) => {
+      const agent = { inbox: { clear: () => { order.push('clear') } } } as Agent
+      await options.setup?.(ctx, agent)
+      return { agent, dispose: () => Promise.resolve() }
+    })
+    await ctx.sidechat.fork({ sessionId: source.id })
+    expect(create.mock.calls[0]?.[0].meta).toMatchObject({ agentPreset: 'reviewer' })
+    expect(order).toEqual(['clear', 'mount reviewer'])
+    // An observation without projections resolves the configured default preset.
+    const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
+    vi.spyOn(ctx.sessionQuery, 'observeSession').mockImplementationOnce(async (id) => {
+      const { projections: _projections, ...observation } = await observe(id)
+      return observation
+    })
+    await ctx.sidechat.fork({ sessionId: source.id })
+    expect(create.mock.calls[1]?.[0].meta).toMatchObject({ agentPreset: 'default-preset' })
+  })
+
+  it('attaches a side conversation of an unattached subagent-created source through the lineage, and reports a lineage read failure', async () => {
+    const attached: SessionId[] = []
+    const workspace = { id: wid('ws-root'), sessionIds: [sid('session-root')], attachSession: (id: SessionId) => { attached.push(id); return Promise.resolve() } }
+    const ctx = await composed([workspace])
+    const root = await liveAgent(ctx, 'session-root', 1)
+    const child = await liveAgent(ctx, 'session-child-of-root', 1, 'none', { parentSession: root.id })
+    const { sessionId } = await ctx.sidechat.fork({ sessionId: child.id })
+    expect(attached).toEqual([sessionId])
+    // A lineage without an attached ancestor leaves the side conversation unattached.
+    const loose = await liveAgent(ctx, 'session-loose', 1)
+    const orphan = await liveAgent(ctx, 'session-child-of-loose', 1, 'none', { parentSession: loose.id })
+    await ctx.sidechat.fork({ sessionId: orphan.id })
+    expect(attached).toEqual([sessionId])
+    vi.spyOn(ctx.sessionQuery, 'traceSession').mockRejectedValueOnce(new Error('lineage unavailable'))
+    const unreadable = await failure(ctx.sidechat.fork({ sessionId: child.id }))
+    expect(unreadable?.code).toBe('gateway/internal')
+    expect(unreadable?.message).toContain('lineage unavailable')
+  })
+
+  it('reports a source the query cannot read', async () => {
+    const ctx = await composed()
+    vi.spyOn(ctx.sessionQuery, 'observeSession').mockRejectedValueOnce(new Error('storage offline'))
+    const offline = await failure(ctx.sidechat.fork({ sessionId: sid('unreadable') }))
+    expect(offline?.code).toBe('gateway/internal')
+    expect(offline?.message).toContain('storage offline')
+  })
+
+  it('reports a creation the Agent factory refused', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-refused', 1)
+    vi.spyOn(ctx.agents, 'create').mockRejectedValueOnce(new Error('factory closed'))
+    const refused = await failure(ctx.sidechat.fork({ sessionId: source.id }))
+    expect(refused?.code).toBe('gateway/internal')
+    expect(refused?.message).toContain('factory closed')
+  })
+
+  it('cuts a cold source at the last stored event, before the closers the read appended', async () => {
+    const ctx = await composed()
+    const sourceId = sid('session-cold-interrupted')
+    const callId = brandString<ToolCallId>('cold-interrupted')
+    const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: sourceId, createdAt: 1, cwd: '/proj', isSeeded: false }
+    const stored = [
+      { type: 'turn/start', seq: 0, time: 1, data: { turn: 1 } },
+      { type: 'step/start', seq: 1, time: 2, data: { turn: 1, step: 1 } },
+      { type: 'user/message', seq: 2, time: 3, data: message('work'), surfaceOp: 'append' },
+      {
+        type: 'assistant/message', seq: 3, time: 4, surfaceOp: 'append',
+        data: {
+          stream: [], turn: 1, step: 1,
+          message: createMessage({
+            role: 'assistant',
+            content: [{ type: 'tool-call', id: callId, name: 'read', arguments: '{}' }],
+            source: { kind: 'model', provider: 'mock', model: 'mock' },
+          }),
+        },
+      },
+      { type: 'tool/call', seq: 4, time: 5, data: { turn: 1, step: 1, callId, name: 'read', arguments: '{}' } },
+    ] as SessionEvent[]
+    // A read-only persistence double serving the stored log; the cold read appends the open turn's closers in memory.
+    const revision = 'test:cold'
+    const handle = {
+      id: sourceId, header, inheritedEventCount: 0, access: 'read',
+      read: (offset = 0, length?: number) => Promise.resolve({
+        eventState: 'detached', events: structuredClone(stored.slice(offset, length === undefined ? undefined : offset + length)),
+      }),
+      append: () => Promise.reject(new Error('read only')),
+      flush: () => Promise.reject(new Error('read only')),
+      close: () => Promise.resolve(),
+      [Symbol.asyncDispose]: () => Promise.resolve(),
+    }
+    ctx.provide('sessionPersistence', {
+      list: () => Promise.resolve([{ header, revision }]),
+      stat: (id: SessionId) => Promise.resolve(id === sourceId ? { header, revision } : undefined),
+      open: () => Promise.resolve(handle),
+    } as never)
+    const create = vi.spyOn(ctx.agents, 'create')
+
+    const { sessionId } = await ctx.sidechat.fork({ sessionId: sourceId })
+
+    expect(create.mock.calls[0]?.[0]).toMatchObject({
+      inheritedEventCount: stored.length, parentSource: { sessionId: sourceId, endSeq: stored.length },
+    })
+    const child = ctx.sessions.get(sessionId)!
+    expect(child.inheritedEventCount).toBe(stored.length)
+    expect(child.snapshotEvents().slice(0, stored.length)).toEqual(stored)
+    expect(child.snapshotEvents().slice(stored.length).map(event => event.type)).toEqual([
+      'session/end-seed', 'tool/result', 'step/end', 'turn/end',
+    ])
+    expect(child.snapshotEvents().some(event => event.type === 'turn/end' && event.data.reason.kind === 'interrupted')).toBe(false)
+  })
+
+  it('cancels the input the child inherits and keeps input injected at creation, through the real agent loop', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await mountAgentLoopTestDependencies(ctx)
+    const harness = await mountAgentLoopTestHarness(ctx)
+    const adapter = new MockAdapter(Array.from({ length: 2 }, () => textResponse('reply')))
+    ctx.llm.registerAdapter(['mock'], adapter)
+    await new TestSessionQuery(ctx).initialize()
+    ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) } as never)
+    ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }) } as never)
+    await ctx.plugin(SidechatController)
+    const source = await harness.create(sid('source-queued'), { provider: 'mock', model: 'mock' })
+    source.followup(message('A'))
+    await source.whenIdle()
+    source.inbox.append('next-turn', message('B'))
+    const original = source.session.snapshotEvents()
+    // A SessionStart hook injects context for every created Agent, the side child included.
+    ctx.on('agent/created', ({ agent }) => {
+      if (agent.id === source.id) return
+      agent.inject(createUserMessage({ content: [{ type: 'text', text: 'preamble' }], source: { kind: 'test' } }))
+    })
+
+    const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
+
+    const child = ctx.agents.get(sessionId)!
+    expect(child.session.inheritedEventCount).toBe(original.length)
+    expect(child.session.snapshotEvents().slice(0, original.length)).toEqual(original)
+    expect(child.session.snapshotEvents().slice(original.length)).toMatchObject([
+      { type: 'session/end-seed', data: { inherited: true } },
+      { type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } },
+      { type: 'agent/inbox/spliced', data: { target: 'next-step', start: 0, inserted: [{ source: { kind: 'test' } }] } },
+    ])
+    expect(child.inbox.nextTurn).toEqual([])
+    expect(child.inbox.nextStep.map(item => item.source.kind)).toEqual(['test'])
+    const requestCount = adapter.requests.length
+    child.followup(message('C'))
+    await child.whenIdle()
+    const userTexts = child.session.deriveMessages().flatMap(item => item.role === 'user'
+      ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : [])
+    expect(userTexts).toEqual(['A', 'preamble', 'C'])
+    expect(adapter.requests.slice(requestCount)).toHaveLength(1)
+    expect(source.inbox.nextTurn).toHaveLength(1)
+    // The source lists its side conversation once the record lands, and its queue stays.
+    await vi.waitFor(() => { expect(ctx.sessionProjections.snapshot(source.session).values.sideConversations).toEqual([sessionId]) })
+    expect(source.session.snapshotEvents().slice(0, original.length)).toEqual(original)
+    expect(source.session.snapshotEvents().slice(original.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
+  })
+})
