@@ -53,12 +53,15 @@ it.each(['raw', 'standalone'] as const)('explains when macOS mouse input needs a
   expect(COMMON_GUIDANCE).not.toContain('window-directed drag')
 })
 
-it.each(['raw', 'standalone'] as const)('keeps only background and foreground guidance when system input is blocked in %s', (mode) => {
+it.each(['raw', 'standalone'] as const)('describes level 1 without exposing the system-input option when blocked in %s', (mode) => {
   const guidance = macosGuidance(mode, true)
+  expect(guidance).toContain('You cannot request system input.')
   expect(guidance).toContain('level 3')
   expect(guidance).toContain('level 2')
   expect(guidance).not.toMatch(/useSystemInput|system (?:hold|down|input requires)/i)
-  expect(withSystemInputGuidance(macosGuidance(mode, true, true))).toContain('level 1')
+  const enabled = withSystemInputGuidance(macosGuidance(mode, true, true))
+  expect(enabled).toContain('You can request system input.')
+  expect(enabled).not.toContain('You cannot request system input.')
 })
 
 it('states the macOS accessibility, keyboard, and mouse levels', () => {
@@ -254,6 +257,12 @@ it('adds system-input selection to exactly the six supported methods', () => {
   const selected = catalog.split('\n').filter(line => line.startsWith('- ') && line.split(' -> ')[0]?.includes('useSystemInput'))
     .map(line => line.slice(2, line.indexOf('(')))
   expect(selected).toEqual(['mouseMove', 'toggleMouse', 'click', 'drag', 'pressKey', 'sendKeyEvent'])
+})
+
+it('includes the approval rules for a provider with its own guidance', () => {
+  const guidance = withSystemInputGuidance('Provider-specific guidance.')
+  expect(guidance).toContain('Provider-specific guidance.\n\nSystem keyboard or mouse input')
+  expect(guidance).toContain('Subagents cannot request system input.')
 })
 
 it('rejects malformed provider input signatures instead of truncating their text', () => {

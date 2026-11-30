@@ -72,6 +72,8 @@ it.each([false, true])('shows and dispatches explicit Windows system input only 
   const promptText = prompt.sections.find(section => section.name === 'computer-use:dsh-cua')?.text
   if (promptText === undefined) throw new Error('Windows CUA prompt section is missing')
   expect(promptText).toContain('Windows:')
+  expect(promptText.includes('You can request system input.')).toBe(allow)
+  expect(promptText.includes('You cannot request system input.')).toBe(!allow)
   expect(promptText.includes('useSystemInput')).toBe(allow)
   expect(promptText.includes('SendInput')).toBe(allow)
   expect(promptText).toContain('PostMessage')
