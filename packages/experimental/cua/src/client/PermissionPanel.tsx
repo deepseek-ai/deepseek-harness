@@ -245,7 +245,7 @@ export function PermissionPanel(props: PermissionPanelProps) {
             </div>)}
         </div>
       </section>}
-    {windows && <SystemInputSetting {...props} className={css.card} />}
+    {windows && <SystemInputSetting {...props} className={`${css.panel} ${css.card}`} />}
     <section className={css.panel} aria-label={t('applicationsTitle')}>
       <h3>{t('applicationsTitle')}</h3>
       <div className={css.card}>
