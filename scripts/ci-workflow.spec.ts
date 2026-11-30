@@ -2149,7 +2149,8 @@ describe('Plugin compatibility workflows', () => {
       },
     ])
     expect(JSON.stringify(publisher)).not.toContain('secrets.')
-    expect(JSON.stringify(publisher)).not.toContain('vars.')
+    // The only repository variable is the workflow-level compiler switch every workflow carries; no job reads one.
+    expect(JSON.stringify(publisher.jobs)).not.toContain('vars.')
   })
 })
 
