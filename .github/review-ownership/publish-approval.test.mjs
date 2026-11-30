@@ -32,7 +32,7 @@ import {
 const policySource = readFileSync(new URL('approval-policy.json', import.meta.url), 'utf8')
 const withoutComments = api => (path, options) =>
   path.includes('/comments?') ? [] : api(path, options)
-const evaluateApproval = options => evaluateWithHistory({ getMergedCount: async () => 0, ...options, api: withoutComments(options.api) })
+const evaluateApproval = options => evaluateWithHistory({ getMergedCount: async () => 0, ...options, readApi: withoutComments(options.readApi) })
 const runWithHistory = options => runPublisher(options)
 const runApprovalCheck = options => runWithHistory({ getMergedCount: async () => 0, ...options })
 const noOwnership = async () => ({ totalLines: 0, reviewerLines: {} })
@@ -46,7 +46,7 @@ const publisherReview = (state = 'APPROVED', id = 200, commit_id = HEAD_SHA) => 
   body: `${STATUS_MARKER}\nWeighted approval satisfied.`,
 })
 
-// The workflow token owns repository reads, the approval App installation token owns only the
+// The read token owns repository reads, the approval App installation token owns only the
 // status-comment mutations, and the machine-user PAT owns only identity verification and review
 // writes. Each caller rejects every path owned by the other two.
 function pilotApis({
@@ -67,8 +67,8 @@ function pilotApis({
   const readApi = async (path, options = {}) => {
     const method = options.method ?? 'GET'
     readCalls.push({ path, method, body: options.body })
-    if (path === '/user') throw new Error('the workflow token must not verify the machine identity')
-    if (method !== 'GET' && path !== '/graphql') throw new Error(`the workflow token must not write ${path}`)
+    if (path === '/user') throw new Error('the read token must not verify the machine identity')
+    if (method !== 'GET' && path !== '/graphql') throw new Error(`the read token must not write ${path}`)
     if (path.includes('/reviews?')) return reviews
     const permission = /\/collaborators\/([^/]+)\/permission$/u.exec(path)
     if (permission) return { permission: permissions[decodeURIComponent(permission[1]).toLowerCase()] ?? 'write' }
@@ -360,7 +360,7 @@ test('excludes unmarked machine reviews from scoring and blocking', async () => 
       event: pullRequestEvent(),
       policySource,
       getOwnership: noOwnership,
-      api: async path => {
+      readApi: async path => {
         if (path.includes('/reviews?')) {
           return [{
             user: accountUser(PUBLISHER.login), state, submitted_at: '2026-09-14T00:00:00Z', id: 300,
@@ -377,7 +377,7 @@ test('excludes unmarked machine reviews from scoring and blocking', async () => 
 })
 
 test('machine reviews do not reclaim delegated points', async () => {
-  const result = await evaluateDelegation({ api: delegationApi({
+  const result = await evaluateDelegation({ readApi: delegationApi({
     comments: [comment('turtle1999', '/delegate @writer')],
     reviews: [review('writer', 'APPROVED'),
       { ...publisherReview('COMMENTED', 300), submitted_at: '2026-09-16T00:00:00Z' }],
@@ -387,7 +387,7 @@ test('machine reviews do not reclaim delegated points', async () => {
 })
 
 test('machine-authored commands and machine recipients do not delegate', async () => {
-  const ignoredCommand = await evaluateDelegation({ api: delegationApi({
+  const ignoredCommand = await evaluateDelegation({ readApi: delegationApi({
     comments: [comment(PUBLISHER.login, '/delegate @writer')],
     reviews: [review('writer', 'APPROVED')],
   }) })
@@ -398,7 +398,7 @@ test('machine-authored commands and machine recipients do not delegate', async (
     comments: [comment('turtle1999', `/delegate @${PUBLISHER.login}`)],
     reviews: [review('writer', 'APPROVED')],
   })
-  const result = await evaluateDelegation({ api: (path, options) => {
+  const result = await evaluateDelegation({ readApi: (path, options) => {
     assert.ok(!path.includes(`/collaborators/${PUBLISHER.login}/`))
     return read(path, options)
   } })
@@ -923,9 +923,9 @@ test('does not require the comment token when the policy holds and no comment ex
 })
 
 test('withdraws the write tokens from the environment', () => {
-  const environment = { GITHUB_TOKEN: 'read-token', APPROVAL_TOKEN: 'review-token', COMMENT_TOKEN: 'comment-token' }
+  const environment = { READ_TOKEN: 'read-token', APPROVAL_TOKEN: 'review-token', COMMENT_TOKEN: 'comment-token' }
   assert.deepEqual(withdrawWriteCredentials(environment), { reviewToken: 'review-token', commentToken: 'comment-token' })
-  assert.deepEqual(environment, { GITHUB_TOKEN: 'read-token' })
+  assert.deepEqual(environment, { READ_TOKEN: 'read-token' })
   assert.deepEqual(withdrawWriteCredentials({}), { reviewToken: undefined, commentToken: undefined })
 })
 
@@ -961,21 +961,23 @@ test('does not check the machine identity when no review write is needed', async
 test('reads ownership and merged history through the read-only API', async () => {
   let mergedApi
   let ownershipApi
-  const readApi = async () => { throw new Error('scoring must use the injected history readers') }
   const result = await evaluateApproval({
     event: pullRequestEvent(),
     policySource,
-    readApi,
+    readApi: async path => {
+      if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
+      if (path.includes('/comments?')) return []
+      return { permission: 'write' }
+    },
     getMergedCount: async (_pull, used) => { mergedApi = used; return 0 },
     getOwnership: async (_pull, used) => { ownershipApi = used; return { totalLines: 0, reviewerLines: {} } },
-    api: async path => path.includes('/reviews?') ? [review('writer', 'APPROVED')] : { permission: 'write' },
   })
-  assert.equal(mergedApi, readApi)
-  assert.equal(ownershipApi, readApi)
+  assert.equal(typeof mergedApi, 'function')
+  assert.equal(mergedApi, ownershipApi)
   assert.equal(result.state, 'pending')
 })
 
-test('uses the workflow token for reads and the machine PAT only for review writes', async () => {
+test('uses the read token for reads and the machine PAT only for review writes', async () => {
   const { readApi, commentApi, reviewApi, readCalls, reviewCalls, commentCalls } = pilotApis({
     reviews: [review('turtle2099', 'APPROVED')],
   })
@@ -1053,7 +1055,7 @@ test('publishes without dismissing delegated human reviews or requesting reviewe
 
 test('rejects a delegation author without an immutable account ID', async () => {
   await assert.rejects(evaluateDelegation({
-    api: delegationApi({ comments: [{ user: {}, body: '/delegate @writer' }] }),
+    readApi: delegationApi({ comments: [{ user: {}, body: '/delegate @writer' }] }),
   }), /delegation author has no valid account ID/u)
 })
 

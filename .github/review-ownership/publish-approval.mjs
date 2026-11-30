@@ -41,8 +41,9 @@ export async function verifyPublisherIdentity(api) {
 }
 
 /**
- * Capture the write-scoped credentials and remove them from the process environment, so the
- * ownership and classifier child processes inherit only the read token.
+ * Capture the write-scoped credentials and remove them from the process environment, so evaluation
+ * and its child processes cannot inherit them. The read token stays available to the ownership
+ * child through an http extraheader, not through its environment.
  * @param {NodeJS.ProcessEnv} [environment] Process environment to read and clear.
  * @returns {{reviewToken: string | undefined, commentToken: string | undefined}} Captured write tokens.
  */
@@ -74,20 +75,20 @@ export function isPublisherReview(record) {
 }
 
 /**
- * Evaluate the approval policy and publish its outcome: repository reads use the workflow token,
- * status-comment mutations use the approval App's installation token, and review writes use the
- * machine-user PAT.
+ * Evaluate the approval policy and publish its outcome: repository reads use the read-only App
+ * installation token, status-comment mutations use the approval App's installation token, and
+ * review writes use the machine-user PAT.
  * @param {{event: unknown, policySource: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, commentApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, reviewApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls, write?: (line: string) => void}} options Runtime inputs; readApi owns every repository read, commentApi owns creating, updating, and deleting the status comment, reviewApi is optional until an approval submit or dismissal, and each write client fails only when the phase that needs it starts.
  * @returns {Promise<Awaited<ReturnType<typeof evaluateApproval>>>} Evaluated approval decision.
  */
 export async function runApprovalCheck({ event, policySource, readApi, commentApi, reviewApi, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, write = line => process.stdout.write(`${line}\n`) }) {
-  if (typeof readApi !== 'function') throw new Error('runApprovalCheck requires the workflow token API as readApi')
+  if (typeof readApi !== 'function') throw new Error('runApprovalCheck requires the read token API as readApi')
   const pull = pullRequestFromEvent(event)
   const reviewWrite = lazyReviewWrite(reviewApi)
   const commentWrite = lazyCommentWrite(commentApi)
   let result
   try {
-    result = await evaluateApproval({ event, policySource, api: readApi, getOwnership, getMergedCount })
+    result = await evaluateApproval({ event, policySource, readApi, getOwnership, getMergedCount })
   } catch (error) {
     try {
       await retractApprovalOnScoringFailure({ readApi, reviewWrite, pull, write })
@@ -331,12 +332,14 @@ async function main() {
   let event = JSON.parse(readFileSync(eventPath, 'utf8'))
   const policySource = readFileSync(new URL('approval-policy.json', import.meta.url), 'utf8')
   const apiUrl = process.env.GITHUB_API_URL
-  // The workflow token owns every repository read. The approval App's installation token owns the
-  // status comment, and the machine-user PAT owns review writes. Both write credentials are removed
-  // from the environment before evaluation, so the ownership and classifier child processes never
-  // inherit them.
-  const readToken = process.env.GITHUB_TOKEN
-  if (!readToken) throw new Error('GITHUB_TOKEN is not set')
+  // READ_TOKEN is a dedicated read-only App installation token. The native publisher never reads
+  // GITHUB_TOKEN or falls back to it. Comment mutations use the approval App's installation token,
+  // and review writes use the machine-user PAT. The write credentials leave the environment before
+  // evaluation, and shared ownership strips every credential from its child processes.
+  const readToken = process.env.READ_TOKEN
+  if (!readToken) {
+    throw new Error('READ_TOKEN is not set; the native publisher requires a read-only App installation token with contents: read and pull-requests: read')
+  }
   const readApi = createGitHubApi({ token: readToken, apiUrl })
   const { reviewToken, commentToken } = withdrawWriteCredentials()
   const reviewApi = reviewToken ? createGitHubApi({ token: reviewToken, apiUrl }) : undefined

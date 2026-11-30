@@ -110,4 +110,5 @@ export const evaluateDelegation = options => evaluateApproval({
   getMergedCount: async () => 0,
   getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
   ...options,
+  readApi: options.readApi ?? options.api,
 })

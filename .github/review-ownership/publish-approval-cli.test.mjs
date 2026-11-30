@@ -14,7 +14,7 @@ import { comment } from './review-fixtures.mjs'
 const exec = promisify(execFile)
 const cli = fileURLToPath(new URL('publish-approval.mjs', import.meta.url))
 
-const READ_TOKEN = 'workflow-read-test-token'
+const READ_TOKEN = 'app-read-test-token'
 const COMMENT_TOKEN = 'approval-app-test-token'
 const REVIEW_TOKEN = 'machine-user-test-token'
 const APPROVAL_BOT = { id: 345_756_341, login: 'dsh-weighted-approval[bot]' }
@@ -47,7 +47,7 @@ const pageOf = (url, records) => {
   return records.slice((page - 1) * perPage, page * perPage)
 }
 
-// The stub owns three credentials with disjoint route permissions: the workflow token reads the
+// The stub owns three credentials with disjoint route permissions: the read token reads the
 // repository, the approval App installation token maintains the status comment, and the machine PAT
 // identifies itself and writes reviews. A request on another credential's route, or with no
 // recognized token, is rejected.
@@ -221,7 +221,7 @@ function runCli(stub, eventPath, overrides = {}) {
     PATH: process.env.PATH,
     GITHUB_API_URL: stub.url,
     GITHUB_EVENT_PATH: eventPath,
-    GITHUB_TOKEN: READ_TOKEN,
+    READ_TOKEN,
     COMMENT_TOKEN,
     APPROVAL_TOKEN: REVIEW_TOKEN,
     DSH_APPROVAL_REVIEW_SCOPE: '7',
@@ -358,7 +358,8 @@ test('removes both write tokens from the environment before evaluation', async t
     '  writeFileSync(process.env.DSH_CREDENTIAL_PROBE, JSON.stringify({',
     '    approval: process.env.APPROVAL_TOKEN ?? null,',
     '    comment: process.env.COMMENT_TOKEN ?? null,',
-    '    read: process.env.GITHUB_TOKEN ?? null,',
+    '    read: process.env.READ_TOKEN ?? null,',
+    '    job: process.env.GITHUB_TOKEN ?? null,',
     '  }))',
     '})',
     '',
@@ -375,16 +376,34 @@ test('removes both write tokens from the environment before evaluation', async t
     approval: null,
     comment: null,
     read: READ_TOKEN,
+    job: null,
   })
 })
 
-test('fails before any request when GITHUB_TOKEN is missing', async t => {
+test('fails before any request when READ_TOKEN is missing even if a job token is supplied', async t => {
   const directory = await eventDirectory(t)
   const stub = await startStub(t)
   const eventPath = join(directory, 'dispatch.json')
   await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
-  await assert.rejects(runCli(stub, eventPath, { GITHUB_TOKEN: undefined }), /GITHUB_TOKEN is not set/u)
+  await assert.rejects(
+    runCli(stub, eventPath, { READ_TOKEN: undefined, GITHUB_TOKEN: 'unrelated-job-token' }),
+    /READ_TOKEN is not set/u,
+  )
   assert.deepEqual(stub.requests, [])
+})
+
+test('reads repository state with the App installation token while a job token is present', async t => {
+  const directory = await eventDirectory(t)
+  const stub = await startStub(t)
+  const eventPath = join(directory, 'dispatch.json')
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+  await runCli(stub, eventPath, { GITHUB_TOKEN: 'unrelated-job-token' })
+  assert.equal(stub.state.comments.length, 1)
+  assert.equal(stub.state.comments[0].user.id, APPROVAL_BOT.id)
+  assert.ok(stub.requests.length > 0)
+  assert.ok(stub.requests.every(request => request.role !== 'anonymous'))
+  assert.ok(stub.requestsFor('read').length > 0)
+  assert.deepEqual(stub.requestsFor('review'), [])
 })
 
 test('fails before dismissing when the machine PAT is missing', async t => {
@@ -533,7 +552,7 @@ test('does not require the comment token when no comment mutation is needed', as
   assert.ok(holding.state.reviews.some(entry => entry.user.id === MACHINE.id && entry.state === 'APPROVED'))
 })
 
-test('reads pull request, reviews, comments, permissions, and delegation with the workflow token', async t => {
+test('reads pull request, reviews, comments, permissions, and delegation with the read token', async t => {
   const directory = await eventDirectory(t)
   const delegation = comment('turtle1999', '/delegate @writer')
   const stub = await startStub(t, {
@@ -558,7 +577,7 @@ test('reads pull request, reviews, comments, permissions, and delegation with th
   assert.equal(stub.state.comments[1].user.id, APPROVAL_BOT.id)
 })
 
-test('reads merged author history with the workflow token when author credit is not fixed', async t => {
+test('reads merged author history with the read token when author credit is not fixed', async t => {
   const directory = await eventDirectory(t)
   const stub = await startStub(t, {
     pull: {

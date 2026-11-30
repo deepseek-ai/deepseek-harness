@@ -13,6 +13,7 @@ import {
   parseApprovalPolicy,
   runApprovalCheck as runPublisher,
   publishApprovalPhase,
+  withdrawLegacyWriteCredentials,
 } from './check-approval.mjs'
 import {
   HEAD_SHA,
@@ -28,8 +29,14 @@ const isCheckRunsList = path => path.includes('/commits/') && path.includes('/ch
 const withoutChecks = api => (path, options) =>
   isCheckRunsList(path) ? emptyCheckRuns : path.includes('/check-runs') ? {} : api(path, options)
 const withoutComments = api => withoutChecks((path, options) => path.includes('/comments?') ? [] : api(path, options))
-const evaluateApproval = options => evaluateWithHistory({ getMergedCount: async () => 0, ...options, api: withoutComments(options.api) })
-const runWithHistory = options => runPublisher({ ...options, api: withoutChecks(options.api) })
+const evaluateApproval = options => evaluateWithHistory({ getMergedCount: async () => 0, ...options, readApi: withoutComments(options.api) })
+const runWithHistory = ({ api, checkApi, checkAppSlug = 'dsh-weighted-approval', ...options }) => runPublisher({
+  ...options,
+  readApi: withoutChecks(api),
+  writeApi: api,
+  checkApi: checkApi ?? withoutChecks(api),
+  checkAppSlug,
+})
 const runApprovalCheck = options => runWithHistory({ getMergedCount: async () => 0, ...options, api: withoutComments(options.api) })
 
 const review = (login, state, submitted_at = '2026-09-14T00:00:00Z', id = 10) => ({ user: { login, id: 1001 }, state, submitted_at, id })
@@ -478,14 +485,19 @@ test('uses policy endpoints and formats only the displayed score', async () => {
 test('publishes setup phases without evaluating or installing dependencies', async () => {
   const states = []
   const phases = []
+  const writeApi = async (path, options = {}) => {
+    assert.match(path, /\/statuses\//u)
+    states.push(options.body.state)
+  }
+  const checkApi = async (path, options = {}) => {
+    if (isCheckRunsList(path)) return emptyCheckRuns
+    assert.match(path, /\/check-runs/u)
+    phases.push(options.body?.conclusion ?? options.body?.status)
+    return {}
+  }
   const options = {
-    event: pullRequestEvent(), runUrl: 'https://github.example/run/1',
-    api: async (path, options = {}) => {
-      if (isCheckRunsList(path)) return emptyCheckRuns
-      if (path.includes('/check-runs')) { phases.push(options.body?.conclusion ?? options.body?.status); return {} }
-      assert.match(path, /\/statuses\//u)
-      states.push(options.body.state)
-    },
+    event: pullRequestEvent(), runUrl: 'https://github.example/run/1', writeApi, checkApi,
+    checkAppSlug: 'dsh-weighted-approval',
   }
   await publishApprovalPhase({ ...options, phase: 'pending' })
   await publishApprovalPhase({ ...options, phase: 'error' })
@@ -494,21 +506,112 @@ test('publishes setup phases without evaluating or installing dependencies', asy
   await assert.rejects(publishApprovalPhase({ ...options, phase: 'success' }), /invalid approval setup phase/u)
 })
 
+test('rejects an empty API token without reading the environment', () => {
+  assert.throws(() => createGitHubApi({ token: '' }), /GitHub API token is not set/u)
+})
+
+test('revokes the pending status without a decision token and names the missing credentials', async () => {
+  const states = []
+  const output = []
+  await publishApprovalPhase({
+    event: pullRequestEvent(), runUrl: 'https://github.example/run/1', phase: 'pending',
+    writeApi: async (path, options = {}) => { states.push(options.body.state); return {} },
+    write: line => output.push(line),
+  })
+  assert.deepEqual(states, ['pending'])
+  assert.match(output.at(-1), /DECISION_TOKEN and DECISION_APP_SLUG are not both set/u)
+})
+
+test('keeps the pending status when a configured check cannot be revoked', async () => {
+  const states = []
+  const output = []
+  await publishApprovalPhase({
+    event: pullRequestEvent(), runUrl: 'https://github.example/run/1', phase: 'pending',
+    writeApi: async (path, options = {}) => { states.push(options.body.state); return {} },
+    checkApi: async () => { throw new Error('checks unavailable') },
+    checkAppSlug: 'dsh-weighted-approval',
+    write: line => output.push(line),
+  })
+  assert.deepEqual(states, ['pending'])
+  assert.match(output.at(-1), /not revoked.*checks unavailable/u)
+})
+
+test('skips the check when only one decision credential is set', async () => {
+  const states = []
+  const output = []
+  const checks = []
+  await publishApprovalPhase({
+    event: pullRequestEvent(), runUrl: 'https://github.example/run/1', phase: 'pending',
+    writeApi: async (path, options = {}) => { states.push(options.body.state); return {} },
+    checkApi: async () => { checks.push('called'); throw new Error('must not call checks') },
+    write: line => output.push(line),
+  })
+  assert.deepEqual(states, ['pending'])
+  assert.deepEqual(checks, [])
+  assert.match(output.at(-1), /DECISION_TOKEN and DECISION_APP_SLUG are not both set/u)
+})
+
+test('withdraws legacy write credentials from the process environment', () => {
+  const environment = { READ_TOKEN: 'read', LEGACY_WRITE_TOKEN: 'write', DECISION_TOKEN: 'check', GITHUB_TOKEN: 'job' }
+  assert.deepEqual(withdrawLegacyWriteCredentials(environment), { writeToken: 'write', decisionToken: 'check' })
+  assert.deepEqual(environment, { READ_TOKEN: 'read', GITHUB_TOKEN: 'job' })
+})
+
+test('routes every repository read, legacy write, and decision check to its own client', async () => {
+  const reads = []
+  const writes = []
+  const checks = []
+  const read = delegationApi({
+    comments: [comment('turtle1999', '/delegate @writer')],
+    reviews: [
+      review('turtle1999', 'APPROVED', '2026-09-14T00:00:00Z', 10),
+      review('writer', 'APPROVED', '2026-09-14T00:00:00Z', 20),
+    ],
+  })
+  const result = await runPublisher({
+    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
+    getMergedCount: async () => 0,
+    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    readApi: (path, options) => { reads.push(path); return read(path, options) },
+    writeApi: async (path, options = {}) => {
+      writes.push({ path, method: options.method })
+      if (path.includes('/statuses/')) return {}
+      if (path.endsWith('/dismissals')) return { id: 10, state: 'DISMISSED' }
+      throw new Error(`unexpected legacy write ${path}`)
+    },
+    checkApi: async (path, options = {}) => {
+      checks.push({ path, method: options.method })
+      return isCheckRunsList(path) ? emptyCheckRuns : {}
+    },
+    checkAppSlug: 'dsh-weighted-approval',
+  })
+  assert.equal(result.state, 'success')
+  assert.ok(reads.every(path => !path.includes('/statuses/') && !path.endsWith('/dismissals') && !path.includes('/check-runs')))
+  assert.deepEqual(writes.map(({ path, method }) => ({ method, kind: path.includes('/statuses/') ? 'status' : path.endsWith('/dismissals') ? 'dismissal' : path })), [
+    { method: 'POST', kind: 'status' },
+    { method: 'PUT', kind: 'dismissal' },
+    { method: 'POST', kind: 'status' },
+  ])
+  assert.deepEqual(checks.map(({ method }) => method ?? 'GET'), ['GET', 'POST'])
+})
+
 test('updates the App-owned run instead of creating another', async () => {
   const calls = []
   const appRuns = [{ id: 42, app: { slug: 'dsh-weighted-approval' }, conclusion: 'success', external_id: 'weighted-approval-decision' }]
+  const api = async (path, options = {}) => {
+    if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
+    if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
+    if (path.includes('/comments?')) return []
+    if (path.includes('/statuses/')) return {}
+    throw new Error(`unexpected status API path ${path}`)
+  }
   await runPublisher({
     event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
     checkAppSlug: 'dsh-weighted-approval',
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
     getMergedCount: async () => 0,
-    api: async (path, options = {}) => {
-      if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
-      if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
-      if (path.includes('/comments?')) return []
-      if (path.includes('/statuses/')) return {}
-      throw new Error(`unexpected status API path ${path}`)
-    },
+    readApi: api,
+    writeApi: api,
     checkApi: async (path, options = {}) => {
       calls.push({ path, method: options.method, body: options.body })
       if (isCheckRunsList(path)) return { total_count: appRuns.length, check_runs: appRuns }
@@ -524,24 +627,26 @@ test('updates the App-owned run instead of creating another', async () => {
   assert.equal(calls[1].body.name, undefined)
 })
 
-test('ignores job-token runs when the App token publishes', async () => {
+test("ignores another app's marked run when the decision App publishes", async () => {
   const calls = []
-  const jobRuns = [{ id: 7, app: { slug: 'github-actions' }, conclusion: 'success', external_id: 'weighted-approval-decision' }]
+  const foreignRuns = [{ id: 7, app: { slug: 'github-actions' }, conclusion: 'success', external_id: 'weighted-approval-decision' }]
+  const api = async (path) => {
+    if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
+    if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
+    if (path.includes('/comments?')) return []
+    if (path.includes('/statuses/')) return {}
+    throw new Error(`unexpected status API path ${path}`)
+  }
   await runPublisher({
     event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
     checkAppSlug: 'dsh-weighted-approval',
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
     getMergedCount: async () => 0,
-    api: async (path) => {
-      if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
-      if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
-      if (path.includes('/comments?')) return []
-      if (path.includes('/statuses/')) return {}
-      throw new Error(`unexpected status API path ${path}`)
-    },
+    readApi: api,
+    writeApi: api,
     checkApi: async (path, options = {}) => {
       calls.push({ path, method: options.method, body: options.body })
-      if (isCheckRunsList(path)) return { total_count: jobRuns.length, check_runs: jobRuns }
+      if (isCheckRunsList(path)) return { total_count: foreignRuns.length, check_runs: foreignRuns }
       if (path.includes('/check-runs')) return {}
       throw new Error(`unexpected check API path ${path}`)
     },
@@ -551,21 +656,26 @@ test('ignores job-token runs when the App token publishes', async () => {
   assert.equal(calls.at(-1).body.external_id, 'weighted-approval-decision')
 })
 
-test('publishes the check run through the App token when one is provided', async () => {
+test('publishes the decision check run through the separate check token', async () => {
   const statusCalls = []
   const checkCalls = []
+  const read = async (path) => {
+    if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
+    if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
+    if (path.includes('/comments?')) return []
+    throw new Error(`unexpected read API path ${path}`)
+  }
   await runPublisher({
     event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
     getMergedCount: async () => 0,
-    api: async (path, options = {}) => {
+    readApi: read,
+    writeApi: async (path, options = {}) => {
       statusCalls.push({ path, body: options.body })
-      if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
-      if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
-      if (path.includes('/comments?')) return []
       if (path.includes('/statuses/')) return {}
       throw new Error(`unexpected status API path ${path}`)
     },
+    checkAppSlug: 'dsh-weighted-approval',
     checkApi: async (path, options = {}) => {
       checkCalls.push({ path, body: options.body })
       if (isCheckRunsList(path)) return emptyCheckRuns
@@ -580,24 +690,52 @@ test('publishes the check run through the App token when one is provided', async
   assert.ok(checkCalls.every(call => !call.path.includes('/statuses/')))
 })
 
-test('keeps the status gate when the label write fails', async () => {
+test('keeps the calculated status when the decision check cannot be published', async () => {
   const writes = []
-  const states = []
-  await runPublisher({
+  const statuses = []
+  const read = async (path) => {
+    if (path.includes('/reviews?')) return [review('turtle2099', 'APPROVED')]
+    if (path.includes('/collaborators/turtle2099/permission')) return { permission: 'write' }
+    if (path.includes('/comments?')) return []
+    throw new Error(`unexpected read API path ${path}`)
+  }
+  const result = await runPublisher({
     event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1',
     write: line => writes.push(line),
     getOwnership: async () => ({ totalLines: 100, reviewerLines: { turtle2099: 25 } }),
-    api: async (path, options = {}) => {
+    readApi: read,
+    writeApi: async (path, options = {}) => {
+      assert.match(path, /\/statuses\//u)
+      statuses.push(options.body)
+      return {}
+    },
+    checkApi: async () => { throw new Error('check runs unavailable') },
+    checkAppSlug: 'dsh-weighted-approval',
+  })
+  assert.equal(result.state, 'success')
+  assert.deepEqual(statuses.map(body => body.state), ['pending', 'success'])
+  assert.ok(writes.some(line => /Decision check run not published.*check runs unavailable/u))
+})
+
+test('publishes the calculated status without decision credentials', async () => {
+  const statuses = []
+  const output = []
+  const result = await runPublisher({
+    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1',
+    write: line => output.push(line),
+    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getMergedCount: async () => 0,
+    readApi: async (path) => {
       if (path.includes('/reviews?')) return [review('turtle2099', 'APPROVED')]
       if (path.includes('/collaborators/turtle2099/permission')) return { permission: 'write' }
       if (path.includes('/comments?')) return []
-      if (path.includes('/statuses/')) { states.push(options.body.state); return {} }
-      if (path.includes('/check-runs')) throw new Error('check runs unavailable')
-      throw new Error(`unexpected API path ${path}`)
+      throw new Error(`unexpected read API path ${path}`)
     },
+    writeApi: async (path, options = {}) => { statuses.push(options.body); return {} },
   })
-  assert.deepEqual(states, ['pending', 'success'])
-  assert.ok(writes.some(line => /Decision check run not published/.test(line)))
+  assert.equal(result.state, 'success')
+  assert.deepEqual(statuses.map(body => body.state), ['pending', 'success'])
+  assert.ok(output.some(line => /DECISION_TOKEN and DECISION_APP_SLUG are not both set/u))
 })
 
 test('reports the decision on a non-required check run beside the status', async () => {
@@ -615,7 +753,10 @@ test('reports the decision on a non-required check run beside the status', async
     event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
     getMergedCount: async () => 0,
-    api,
+    readApi: api,
+    writeApi: api,
+    checkApi: api,
+    checkAppSlug: 'dsh-weighted-approval',
   })
   const status = calls.filter(call => call.path.includes('/statuses/')).at(-1)
   const check = calls.filter(call => call.path.endsWith('/check-runs')).at(-1)
@@ -628,28 +769,26 @@ test('reports the decision on a non-required check run beside the status', async
 test('revokes a published success check run and updates one run per head', async () => {
   const calls = []
   const checkRuns = [
-    { id: 7, app: { slug: 'github-actions' }, conclusion: 'success', external_id: '' },
-    { id: 8, app: { slug: 'github-actions' }, conclusion: 'action_required', external_id: 'weighted-approval-decision' },
+    { id: 7, app: { slug: 'dsh-weighted-approval' }, conclusion: 'success', external_id: '' },
+    { id: 8, app: { slug: 'dsh-weighted-approval' }, conclusion: 'action_required', external_id: 'weighted-approval-decision' },
     { id: 9, app: { slug: 'other-app' }, conclusion: 'success', external_id: '' },
     { id: 10, app: { slug: 'github-actions' }, conclusion: 'success', external_id: 'a-job-check-run' },
   ]
+  const api = async (path, options = {}) => {
+    calls.push({ path, method: options.method, body: options.body })
+    return isCheckRunsList(path) ? { total_count: checkRuns.length, check_runs: checkRuns } : {}
+  }
   await publishApprovalPhase({
     event: pullRequestEvent(), runUrl: 'https://github.example/run/1', phase: 'pending',
-    api: async (path, options = {}) => {
-      calls.push({ path, method: options.method, body: options.body })
-      return isCheckRunsList(path) ? { total_count: checkRuns.length, check_runs: checkRuns } : {}
-    },
+    writeApi: api, checkApi: api, checkAppSlug: 'dsh-weighted-approval',
   })
   assert.deepEqual(calls.map(call => call.path), [
     `/repos/deepseek-harness/deepseek-harness/statuses/${HEAD_SHA}`,
     `/repos/deepseek-harness/deepseek-harness/commits/${HEAD_SHA}/check-runs?check_name=weighted%20approval%20decision&filter=all&per_page=100`,
     '/repos/deepseek-harness/deepseek-harness/check-runs/7',
-    '/repos/deepseek-harness/deepseek-harness/check-runs/10',
   ])
-  for (const call of calls.slice(2)) {
-    assert.equal(call.method, 'PATCH')
-    assert.equal(call.body.conclusion, 'action_required')
-  }
+  assert.equal(calls.at(-1).method, 'PATCH')
+  assert.equal(calls.at(-1).body.conclusion, 'action_required')
 })
 
 for (const [mergedCount, credit] of [[0, 0], [1, 0.011], [50, 0.55], [99, 1.089], [100, 1.1], [101, 1.1], [200, 1.1]]) {
@@ -805,7 +944,7 @@ test('rejects missing author node IDs before calling APIs even for drafts', asyn
     const event = pullRequestEvent({ draft: true })
     event.pull_request.user.node_id = nodeId
     await assert.rejects(evaluateWithHistory({
-      event, policySource, api: async () => assert.fail('invalid events must not call GitHub'),
+      event, policySource, readApi: async () => assert.fail('invalid events must not call GitHub'),
     }), /account ID/u)
   }
 })

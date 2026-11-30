@@ -1711,6 +1711,94 @@ describe('Python release workflows', () => {
   })
 })
 
+const readTokenExpression = '${{ steps.read-token.outputs.token }}'
+
+// The job token carries no permissions in these workflows. Checkout, setup-python, and every
+// repository read must use the read token minted before checkout; a missing explicit token would
+// let the action fall back to its implicit `github.token` default.
+function workflowTokenViolations(workflow: unknown): string[] {
+  const violations: string[] = []
+  if (!isRecord(workflow)) return ['workflow must be an object']
+  if (!isRecord(workflow.permissions) || Object.keys(workflow.permissions).length !== 0) {
+    violations.push('workflow permissions must be empty')
+  }
+  const serialized = JSON.stringify(workflow)
+  if (serialized.includes('github.token')) violations.push('workflow must not reference the job token')
+  if (serialized.includes('GITHUB_TOKEN')) violations.push('workflow must not pass GITHUB_TOKEN')
+  if (!isRecord(workflow.jobs)) return [...violations, 'workflow must define jobs']
+  for (const [jobName, job] of Object.entries(workflow.jobs)) {
+    if (!isRecord(job) || !Array.isArray(job.steps)) continue
+    const steps = job.steps.filter(isRecord)
+    const guard = steps.findIndex(step => typeof step.run === 'string'
+      && step.run.includes('-z "$READ_TOKEN"') && step.run.includes('exit 1'))
+    if (guard === -1) violations.push(`${jobName}: missing read-token guard`)
+    for (const [index, step] of steps.entries()) {
+      if (typeof step.uses !== 'string'
+        || (!step.uses.startsWith('actions/checkout@') && !step.uses.startsWith('actions/setup-python@'))) continue
+      if (!isRecord(step.with) || step.with.token !== readTokenExpression) {
+        violations.push(`${jobName}: ${step.uses} must pass the read token explicitly`)
+      }
+      if (guard !== -1 && index < guard) violations.push(`${jobName}: ${step.uses} runs before the read-token guard`)
+    }
+  }
+  return violations
+}
+
+// The decision check run is advisory. Its token is optional: a failed mint or write can only
+// remove that check, never the calculated required status. The mint stays continue-on-error and
+// the publisher receives the token without a job-token fallback.
+function decisionFallbackViolations(workflow: unknown): string[] {
+  const violations: string[] = []
+  const jobs = isRecord(workflow) && isRecord(workflow.jobs) ? workflow.jobs : undefined
+  const publishStatus = jobs?.['publish-status']
+  if (!isRecord(publishStatus) || !Array.isArray(publishStatus.steps)) return ['publish-status must define steps']
+  const steps = publishStatus.steps.filter(isRecord)
+  const mint = steps.find(step => step.id === 'decision-token')
+  if (!isRecord(mint) || !isRecord(mint.with) || mint.with['permission-checks'] !== 'write') {
+    violations.push('decision token must be minted with checks write')
+  }
+  if (!isRecord(mint) || mint['continue-on-error'] !== true) {
+    violations.push('decision token mint must not block the required status')
+  }
+  if (steps.some(step => step.name === 'Require decision credentials')) {
+    violations.push('decision check must remain advisory')
+  }
+  for (const step of steps.filter(value => typeof value.run === 'string'
+    && value.run.startsWith('node .github/review-ownership/check-approval.mjs'))) {
+    if (!isRecord(step.env) || step.env.DECISION_TOKEN !== '${{ steps.decision-token.outputs.token }}') {
+      violations.push('decision publisher must read only the decision token')
+    }
+    if (!isRecord(step.env) || step.env.DECISION_APP_SLUG !== '${{ vars.DSH_APPROVAL_APP_SLUG }}') {
+      violations.push('decision publisher must require the App slug')
+    }
+  }
+  return violations
+}
+
+function workflowStepsForTest(workflow: Record<string, unknown>, jobName: string): Record<string, unknown>[] {
+  const job = workflowJob(workflow, jobName)
+  if (!Array.isArray(job.steps)) throw new TypeError(`${jobName} must define steps`)
+  if (!job.steps.every(isRecord)) throw new TypeError(`${jobName} steps must be records`)
+  return job.steps
+}
+
+function removeWorkflowStep(steps: Record<string, unknown>[], name: string): void {
+  const index = steps.findIndex(step => step.name === name)
+  if (index === -1) throw new TypeError(`missing workflow step: ${name}`)
+  steps.splice(index, 1)
+}
+
+function expectImplicitDefaultDetected(
+  workflow: Record<string, unknown>,
+  jobName: string,
+  mutate: (steps: Record<string, unknown>[]) => void,
+  violation: string,
+): void {
+  const clone = structuredClone(workflow)
+  mutate(workflowStepsForTest(clone, jobName))
+  expect(workflowTokenViolations(clone)).toContain(violation)
+}
+
 describe('Weighted approval workflow', () => {
   it('publishes from the trusted default branch after pull request and review updates', () => {
     const publisher = loadWorkflow('.github/workflows/weighted-approval.yml')
@@ -1742,12 +1830,7 @@ describe('Weighted approval workflow', () => {
     // A review body edit changes no approval state; only a submission or dismissal re-evaluates.
     expect(review.types).toEqual(['submitted', 'dismissed'])
     expect(reviewEvent.permissions).toEqual({})
-    expect(publisher.permissions).toEqual({
-      checks: 'write',
-      contents: 'read',
-      'pull-requests': 'write',
-      statuses: 'write',
-    })
+    expect(publisher.permissions).toEqual({})
     expect(publisher.concurrency).toEqual({
       group: "weighted-approval-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' || "
         + "(github.event.action == 'edited' && github.event.changes.base.ref == null))) || "
@@ -1776,11 +1859,50 @@ describe('Weighted approval workflow', () => {
       uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
       with: {
         ref: '${{ github.event.repository.default_branch }}',
+        token: readTokenExpression,
         'persist-credentials': false,
       },
     })
+    const readToken = steps.find(step => step.id === 'read-token')
+    expect(readToken).toMatchObject({
+      name: 'Create read token',
+      'continue-on-error': true,
+      uses: 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1',
+    })
+    expect(readToken?.with).toEqual({
+      'client-id': '${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}',
+      'private-key': '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
+      owner: 'deepseek-harness',
+      repositories: 'deepseek-harness',
+      'permission-contents': 'read',
+      'permission-pull-requests': 'read',
+    })
+    const readGuardIndex = steps.findIndex(step => step.name === 'Require read token')
+    expect(readGuardIndex).toBeGreaterThan(steps.indexOf(readToken!))
+    expect(readGuardIndex).toBeLessThan(steps.indexOf(checkout!))
+    expect(steps[readGuardIndex]).toMatchObject({
+      env: { READ_TOKEN: '${{ steps.read-token.outputs.token }}' },
+      shell: 'bash',
+    })
+    expect(String(steps[readGuardIndex]?.run)).toContain('if [ -z "$READ_TOKEN" ]; then')
+    expect(String(steps[readGuardIndex]?.run)).toContain('exit 1')
+    const legacyWriteToken = steps.find(step => step.id === 'legacy-write-token')
+    expect(legacyWriteToken).toMatchObject({
+      name: 'Create legacy write token',
+      uses: 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1',
+    })
+    expect(legacyWriteToken?.with).toEqual({
+      'client-id': '${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}',
+      'private-key': '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
+      owner: 'deepseek-harness',
+      repositories: 'deepseek-harness',
+      'permission-statuses': 'write',
+      'permission-pull-requests': 'write',
+    })
+    expect(steps.indexOf(legacyWriteToken!)).toBeGreaterThan(steps.indexOf(checkout!))
     const token = steps.find(step => step.id === 'decision-token')
     expect(token).toMatchObject({
+      name: 'Create decision check token',
       'continue-on-error': true,
       uses: 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1',
       with: {
@@ -1791,22 +1913,29 @@ describe('Weighted approval workflow', () => {
         'permission-checks': 'write',
       },
     })
+    expect(steps.filter(step => JSON.stringify(step).includes('DSH_APPROVAL_APP_PRIVATE_KEY'))).toEqual([readToken, legacyWriteToken, token])
     const tokenIndex = steps.indexOf(token!)
-    expect(tokenIndex).toBeGreaterThan(steps.indexOf(checkout!))
+    expect(tokenIndex).toBeGreaterThan(steps.indexOf(legacyWriteToken!))
     expect(tokenIndex).toBeLessThan(steps.findIndex(step => step.id === 'revoke'))
     for (const step of steps.filter(step => typeof step.run === 'string' && step.run.startsWith('node .github/review-ownership/check-approval.mjs'))) {
       expect(step.env).toMatchObject({
+        READ_TOKEN: '${{ steps.read-token.outputs.token }}',
+        LEGACY_WRITE_TOKEN: '${{ steps.legacy-write-token.outputs.token }}',
         DECISION_TOKEN: '${{ steps.decision-token.outputs.token }}',
         DECISION_APP_SLUG: '${{ vars.DSH_APPROVAL_APP_SLUG }}',
       })
+      expect(step.env).not.toHaveProperty('GITHUB_TOKEN')
     }
     const setupIndex = steps.findIndex(step => typeof step.uses === 'string' && step.uses.startsWith('actions/setup-python@'))
     expect(steps[setupIndex]?.if).toBe("steps.revoke.outputs.active == 'true'")
     expect(steps[setupIndex]?.uses).toBe('actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1')
+    expect(steps[setupIndex]?.with).toMatchObject({ token: readTokenExpression })
     const revokeIndex = steps.findIndex(step => step.id === 'revoke')
     expect(revokeIndex).toBeGreaterThan(steps.indexOf(checkout!))
     expect(revokeIndex).toBeLessThan(setupIndex)
     expect(steps[revokeIndex]?.run).toBe('node .github/review-ownership/check-approval.mjs pending')
+    // The decision check is advisory: no step gates the calculated required status on its token.
+    expect(steps.some(step => step.name === 'Require decision credentials')).toBe(false)
     expect(steps.at(-1)).toMatchObject({
       if: "failure() && steps.revoke.outputs.active == 'true'",
       run: 'node .github/review-ownership/check-approval.mjs error',
@@ -1824,18 +1953,22 @@ describe('Weighted approval workflow', () => {
       id: 'publish',
       if: "steps.revoke.outputs.active == 'true'",
       env: {
-        GITHUB_TOKEN: '${{ github.token }}',
+        READ_TOKEN: '${{ steps.read-token.outputs.token }}',
+        LEGACY_WRITE_TOKEN: '${{ steps.legacy-write-token.outputs.token }}',
+        DECISION_TOKEN: '${{ steps.decision-token.outputs.token }}',
+        DECISION_APP_SLUG: '${{ vars.DSH_APPROVAL_APP_SLUG }}',
         GITHUB_RUN_URL: '${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}',
       },
       run: 'node .github/review-ownership/check-approval.mjs',
     })
+    expect(publish?.env).not.toHaveProperty('GITHUB_TOKEN')
     expect(machineJob).toMatchObject({
       needs: 'publish-status',
       // The called workflow owns the review scope and the event filters.
       if: "always() && needs.publish-status.outputs.dismissed == 'true'",
       uses: './.github/workflows/weighted-approval-machine.yml',
     })
-    expect(machineJob.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' })
+    expect(machineJob.permissions).toEqual({})
     expect(machineJob.secrets).toEqual({
       DSH_APPROVAL_BOT_TOKEN: '${{ secrets.DSH_APPROVAL_BOT_TOKEN }}',
       DSH_APPROVAL_APP_PRIVATE_KEY: '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
@@ -1849,6 +1982,10 @@ describe('Weighted approval workflow', () => {
     expect(record).toBeDefined()
     expect(record?.run).toBe("echo 'Recorded a weighted approval review event.'")
     expect(recordSteps).toHaveLength(1)
+    expect(workflowTokenViolations(publisher)).toEqual([])
+    expect(decisionFallbackViolations(publisher)).toEqual([])
+    expect(JSON.stringify(publisher)).not.toContain('github.token')
+    expect(JSON.stringify(publisher)).not.toContain('GITHUB_TOKEN')
     expect(JSON.stringify(publisher)).not.toContain('github.event.pull_request.head')
     expect([...new Set(JSON.stringify(publisher).match(/secrets\.[A-Za-z0-9_]+/gu))]).toEqual(['secrets.DSH_APPROVAL_APP_PRIVATE_KEY', 'secrets.DSH_APPROVAL_BOT_TOKEN'])
     expect(JSON.stringify(reviewEvent)).not.toContain('github.token')
@@ -1974,7 +2111,7 @@ describe('Weighted approval machine workflow', () => {
     })
     expect(publisher.on.workflow_call).toEqual({
       secrets: {
-        DSH_APPROVAL_APP_PRIVATE_KEY: { description: 'Approval App private key for the status comment token', required: true },
+        DSH_APPROVAL_APP_PRIVATE_KEY: { description: 'Approval App private key for the read and status-comment tokens', required: true },
         DSH_APPROVAL_BOT_TOKEN: { description: "Approval credential supplied by the called job's protected environment", required: true },
       },
     })
@@ -1982,7 +2119,7 @@ describe('Weighted approval machine workflow', () => {
     expect(workflowEvent(publisher, 'issue_comment').types).toEqual(['created', 'edited', 'deleted'])
     expect(pullRequest.types).toEqual(['opened', 'synchronize', 'reopened', 'ready_for_review', 'converted_to_draft', 'edited'])
     expect(workflowRun).toEqual({ workflows: ['weighted-approval-review-event'], types: ['completed'] })
-    expect(publisher.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' })
+    expect(publisher.permissions).toEqual({})
     expect(job.permissions).toBeUndefined()
     expect(publisher.concurrency).toBeUndefined()
     expect(job.concurrency).toEqual({
@@ -2017,9 +2154,35 @@ describe('Weighted approval machine workflow', () => {
       uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
       with: {
         ref: '${{ github.event.repository.default_branch }}',
+        token: readTokenExpression,
         'persist-credentials': false,
       },
     })
+    // The read token is minted before checkout and reused by setup-python and the publisher, so
+    // neither action can fall back to its implicit `github.token` default.
+    const readToken = steps.find(step => step.id === 'read-token')
+    expect(readToken).toMatchObject({
+      name: 'Create read token',
+      'continue-on-error': true,
+      uses: 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1',
+    })
+    expect(readToken?.with).toEqual({
+      'client-id': '${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}',
+      'private-key': '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
+      owner: 'deepseek-harness',
+      repositories: 'deepseek-harness',
+      'permission-contents': 'read',
+      'permission-pull-requests': 'read',
+    })
+    const readGuardIndex = steps.findIndex(step => step.name === 'Require read token')
+    expect(readGuardIndex).toBeGreaterThan(steps.indexOf(readToken!))
+    expect(readGuardIndex).toBeLessThan(steps.indexOf(checkout!))
+    expect(steps[readGuardIndex]).toMatchObject({
+      env: { READ_TOKEN: '${{ steps.read-token.outputs.token }}' },
+      shell: 'bash',
+    })
+    expect(String(steps[readGuardIndex]?.run)).toContain('if [ -z "$READ_TOKEN" ]; then')
+    expect(String(steps[readGuardIndex]?.run)).toContain('exit 1')
     // The machine workflow mints one repository-scoped App token for the status comment. It carries
     // pull-requests write only, and a failed mint leaves the final step to retract a stale review.
     const token = steps.find(step => step.id === 'comment-token')
@@ -2042,6 +2205,7 @@ describe('Weighted approval machine workflow', () => {
     expect(setupIndex).toBeGreaterThan(steps.indexOf(checkout!))
     expect(steps[setupIndex]?.if).toBeUndefined()
     expect(steps[setupIndex]?.uses).toBe('actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1')
+    expect(steps[setupIndex]?.with).toMatchObject({ token: readTokenExpression })
     expect(steps.find(step => step.name === 'Install production lexer')).toMatchObject({
       run: 'python3 -m pip install -r .github/review-ownership/requirements.txt',
     })
@@ -2050,24 +2214,90 @@ describe('Weighted approval machine workflow', () => {
       run: 'node .github/review-ownership/publish-approval.mjs',
     })
     // The final step receives the configured scope verbatim; an unset variable stays unset. It also
-    // receives the PAT for native reviews and the App token for the status comment; the workflow
-    // token stays read-only.
+    // receives the read token for repository reads, the PAT for native reviews, and the App token
+    // for the status comment; no job token is available to fall back to.
     expect(steps.at(-1)?.env).toEqual({
+      READ_TOKEN: '${{ steps.read-token.outputs.token }}',
       APPROVAL_TOKEN: '${{ secrets.DSH_APPROVAL_BOT_TOKEN }}',
-      GITHUB_TOKEN: '${{ github.token }}',
       COMMENT_TOKEN: '${{ steps.comment-token.outputs.token }}',
       DSH_APPROVAL_REVIEW_SCOPE: '${{ vars.DSH_APPROVAL_REVIEW_SCOPE }}',
     })
+    expect(steps.at(-1)?.env).not.toHaveProperty('GITHUB_TOKEN')
     expect(steps.filter(step => typeof step.run === 'string' && step.run.startsWith('node .github/review-ownership/publish-approval.mjs'))).toHaveLength(1)
     expect(JSON.stringify(publisher)).not.toContain('GITHUB_RUN_URL')
     expect(JSON.stringify(steps.slice(0, -1))).not.toContain('DSH_APPROVAL_BOT_TOKEN')
-    expect(steps.filter(step => JSON.stringify(step).includes('DSH_APPROVAL_APP_PRIVATE_KEY'))).toEqual([token])
+    expect(steps.filter(step => JSON.stringify(step).includes('DSH_APPROVAL_APP_PRIVATE_KEY'))).toEqual([readToken, token])
     expect(JSON.stringify(steps.slice(0, -1))).not.toContain('COMMENT_TOKEN')
     expect(JSON.stringify(publisher)).not.toContain('statuses')
     expect(JSON.stringify(publisher)).not.toContain('permission-checks')
     expect(JSON.stringify(publisher)).not.toContain('permission-issues')
     expect(JSON.stringify(publisher)).not.toContain('github.event.pull_request.head')
-    expect(JSON.stringify(publisher).match(/secrets\.[A-Za-z0-9_]+/gu)).toEqual(['secrets.DSH_APPROVAL_APP_PRIVATE_KEY', 'secrets.DSH_APPROVAL_BOT_TOKEN'])
+    expect(JSON.stringify(publisher)).not.toContain('github.token')
+    expect(JSON.stringify(publisher)).not.toContain('GITHUB_TOKEN')
+    expect([...new Set(JSON.stringify(publisher).match(/secrets\.[A-Za-z0-9_]+/gu))]).toEqual(['secrets.DSH_APPROVAL_APP_PRIVATE_KEY', 'secrets.DSH_APPROVAL_BOT_TOKEN'])
+    expect(workflowTokenViolations(publisher)).toEqual([])
+  })
+})
+
+describe('Weighted approval credentials', () => {
+  const workflows = [
+    ['.github/workflows/weighted-approval.yml', 'publish-status'],
+    ['.github/workflows/weighted-approval-machine.yml', 'evaluate'],
+  ] as const
+
+  it.each(workflows)('%s passes every action token explicitly and leaves the job token unset', (file, jobName) => {
+    const workflow = loadWorkflow(file)
+    expect(workflowTokenViolations(workflow)).toEqual([])
+    expect(JSON.stringify(workflow)).not.toContain('github.token')
+    expect(JSON.stringify(workflow)).not.toContain('GITHUB_TOKEN')
+
+    // Red controls: deleting an explicit token input must make the checker report the action's
+    // implicit `github.token` default, so the assertion above cannot pass after a regression.
+    const checkoutViolation = `${jobName}: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 must pass the read token explicitly`
+    expectImplicitDefaultDetected(workflow, jobName, (steps) => {
+      const step = steps.find(value => value.name === 'Check out trusted approval policy')
+      if (!isRecord(step) || !isRecord(step.with)) throw new TypeError('checkout step must define with')
+      delete step.with.token
+    }, checkoutViolation)
+    const setupViolation = `${jobName}: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 must pass the read token explicitly`
+    expectImplicitDefaultDetected(workflow, jobName, (steps) => {
+      const step = steps.find(value => typeof value.uses === 'string' && value.uses.startsWith('actions/setup-python@'))
+      if (!isRecord(step) || !isRecord(step.with)) throw new TypeError('setup-python step must define with')
+      delete step.with.token
+    }, setupViolation)
+    expectImplicitDefaultDetected(workflow, jobName, (steps) => {
+      removeWorkflowStep(steps, 'Require read token')
+    }, `${jobName}: missing read-token guard`)
+    expectImplicitDefaultDetected(workflow, jobName, (steps) => {
+      const last = steps.at(-1)
+      if (!isRecord(last) || !isRecord(last.env)) throw new TypeError('publisher step must define env')
+      last.env.GITHUB_TOKEN = '${{ github.token }}'
+    }, 'workflow must not reference the job token')
+
+    const widened = structuredClone(workflow)
+    widened.permissions = { contents: 'read' }
+    expect(workflowTokenViolations(widened)).toContain('workflow permissions must be empty')
+  })
+
+  it('keeps the decision check advisory so it never blocks the required status', () => {
+    const workflow = loadWorkflow('.github/workflows/weighted-approval.yml')
+    expect(decisionFallbackViolations(workflow)).toEqual([])
+
+    const withGate = structuredClone(workflow)
+    workflowStepsForTest(withGate, 'publish-status').push({ name: 'Require decision credentials' })
+    expect(decisionFallbackViolations(withGate)).toContain('decision check must remain advisory')
+
+    const blockingMint = structuredClone(workflow)
+    const mint = workflowStepsForTest(blockingMint, 'publish-status').find(step => step.id === 'decision-token')
+    if (!isRecord(mint)) throw new TypeError('decision token step must exist')
+    delete mint['continue-on-error']
+    expect(decisionFallbackViolations(blockingMint)).toContain('decision token mint must not block the required status')
+
+    const withoutDecisionToken = structuredClone(workflow)
+    const publisher = workflowStepsForTest(withoutDecisionToken, 'publish-status').find(step => step.name === 'Publish weighted approval status')
+    if (!isRecord(publisher) || !isRecord(publisher.env)) throw new TypeError('publish step must define env')
+    delete publisher.env.DECISION_TOKEN
+    expect(decisionFallbackViolations(withoutDecisionToken)).toContain('decision publisher must read only the decision token')
   })
 })
 

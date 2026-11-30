@@ -159,7 +159,10 @@ test('records dismissed=true after a delegated review is dismissed', async t => 
   await runApprovalCheck({
     event: delegationEvent(),
     policySource,
-    api,
+    readApi: api,
+    writeApi: api,
+    checkApi: api,
+    checkAppSlug: 'dsh-weighted-approval',
     runUrl: 'https://github.example/run/1',
     getMergedCount: async () => 0,
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
@@ -187,7 +190,10 @@ test('records dismissed=true before a failed final status write', async t => {
   await assert.rejects(runApprovalCheck({
     event: delegationEvent(),
     policySource,
-    api,
+    readApi: api,
+    writeApi: api,
+    checkApi: api,
+    checkAppSlug: 'dsh-weighted-approval',
     runUrl: 'https://github.example/run/1',
     getMergedCount: async () => 0,
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
@@ -214,7 +220,10 @@ test('records dismissed=true when the delegated review request fails after dismi
   await runApprovalCheck({
     event: delegationEvent(),
     policySource,
-    api,
+    readApi: api,
+    writeApi: api,
+    checkApi: api,
+    checkAppSlug: 'dsh-weighted-approval',
     runUrl: 'https://github.example/run/1',
     getMergedCount: async () => 0,
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
@@ -245,7 +254,10 @@ test('records dismissed=true when the re-evaluation after dismissal fails', asyn
   await assert.rejects(runApprovalCheck({
     event: delegationEvent(),
     policySource,
-    api,
+    readApi: api,
+    writeApi: api,
+    checkApi: api,
+    checkAppSlug: 'dsh-weighted-approval',
     runUrl: 'https://github.example/run/1',
     getMergedCount: async () => 0,
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
@@ -274,7 +286,10 @@ test('records dismissed=true once when a later delegated dismissal fails', async
   await assert.rejects(runApprovalCheck({
     event: delegationEvent(),
     policySource,
-    api,
+    readApi: api,
+    writeApi: api,
+    checkApi: api,
+    checkAppSlug: 'dsh-weighted-approval',
     runUrl: 'https://github.example/run/1',
     getMergedCount: async () => 0,
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
@@ -317,7 +332,13 @@ test('standalone pending, legacy dismissal, called pilot approval in one statefu
   assert.match(comments[1].body, /Blocking change requests/u)
   assert.equal(reviews.filter(entry => entry.user.id === PUBLISHER.id && entry.state === 'APPROVED').length, 0)
 
-  const legacy = await runApprovalCheck({ ...options, checkApi: stateful.api, checkAppSlug: 'github-actions' })
+  const legacy = await runApprovalCheck({
+    ...options,
+    readApi,
+    writeApi: stateful.api,
+    checkApi: stateful.api,
+    checkAppSlug: 'dsh-weighted-approval',
+  })
   assert.equal(legacy.state, 'success')
   assert.deepEqual(legacy.blockers, [])
   assert.equal(reviews.find(entry => entry.id === 10).state, 'DISMISSED')
@@ -355,7 +376,10 @@ test('does not record dismissed=true without a delegated dismissal', async t => 
   await runApprovalCheck({
     event: delegationEvent(),
     policySource,
-    api,
+    readApi: api,
+    writeApi: api,
+    checkApi: api,
+    checkAppSlug: 'dsh-weighted-approval',
     runUrl: 'https://github.example/run/1',
     getMergedCount: async () => 0,
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
@@ -377,7 +401,10 @@ test('does not record dismissed=true when the dismissal fails', async t => {
   await assert.rejects(runApprovalCheck({
     event: delegationEvent(),
     policySource,
-    api,
+    readApi: api,
+    writeApi: api,
+    checkApi: api,
+    checkAppSlug: 'dsh-weighted-approval',
     runUrl: 'https://github.example/run/1',
     getMergedCount: async () => 0,
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
@@ -395,7 +422,10 @@ test('does not dismiss a machine-authored delegation command or review', async t
   await runApprovalCheck({
     event: delegationEvent(),
     policySource,
-    api,
+    readApi: api,
+    writeApi: api,
+    checkApi: api,
+    checkAppSlug: 'dsh-weighted-approval',
     runUrl: 'https://github.example/run/1',
     getMergedCount: async () => 0,
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
