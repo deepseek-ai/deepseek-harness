@@ -13,6 +13,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { NativeClient, NativeError, type NativeClientConfig, type NativeChannelFactory } from './native-client.ts'
+import type {} from './input-preference.ts'
 import { SystemInputControl } from './system-input.ts'
 import { CuaHeldInputs } from './held-inputs.ts'
 import { withHeldInputGuidance, withSystemInputGuidance } from './guidance.ts'
@@ -226,7 +227,11 @@ export interface CuaBackend {
 export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend): void {
   const { helperPath } = backend
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
-  const systemInput = backend.capabilities.systemInput === true && !config.blockSystemInput
+  const providerEntry = ctx.fiber.entry
+  const preference = providerEntry && !Object.hasOwn(providerEntry.options.config ?? {}, 'blockSystemInput')
+    ? ctx.get('cuaInputPreference') : undefined
+  const blocked = preference?.blocked ?? config.blockSystemInput
+  const systemInput = backend.capabilities.systemInput === true && !blocked
   const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
   const requestSchema = systemInput ? SystemInputRequest : Request
   const formatGuidance = (text: string): string => {
@@ -243,7 +248,8 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
     textEventIntervalMs: config.textEventIntervalMs, maxClickHoldMs: config.maxClickHoldMs,
   }
   const access = installCuaAccess(ctx, {
-    systemInputBlocked: backend.capabilities.systemInput ? config.blockSystemInput : null,
+    systemInputBlocked: backend.capabilities.systemInput ? blocked : null,
+    systemInputEntry: preference ? preference.entry : providerEntry,
     native, createChannel: backend.createChannel,
     permissionParameters: backend.permissionParameters,
     store: new CuaPermissionStore(ctx, config.allowedApps.map(grant => ({ ...grant, id: grant.id as CuaApplicationId })), config.timeoutMs),

@@ -20,6 +20,7 @@ import Hmr from '@deepseek-ai/dsh-hmr'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
+import * as InputPreference from '@deepseek-ai/dsh-cua/input-preference'
 import { CuaConfig, installCua } from '@deepseek-ai/dsh-cua'
 import { createConfigProjector } from '@deepseek-ai/dsh-app-boot/src/config-schema/projector.ts'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
@@ -1039,7 +1040,8 @@ it('rejects an unsupported native host before starting preparation', async () =>
 })
 
 
-async function permissionProfile(allowedApps: Array<{ id: string; name: string; executablePath?: string }> = []) {
+async function permissionProfile(allowedApps: Array<{ id: string; name: string; executablePath?: string }> = [],
+  homeProviderConfig?: Record<string, unknown>) {
   const f = await setup()
   await f.provider.dispose()
   const home = await mkdtemp(join(tmpdir(), 'cua-grant-profile-')), dir = join(home, 'profile')
@@ -1051,7 +1053,11 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
   await writeFile(join(bundle, 'package.json'), JSON.stringify({ name: 'permission-fixture-bundle', version: '1.0.0',
     dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
   const { blockSystemInput: _optIn, ...profileConfig } = config
-  await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [{ id: 'cua', name: 'cordis:cua', config: { ...profileConfig, allowedApps } }] }]))
+  await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ insert: [
+    { id: 'cua-macos-input-preference', name: 'cordis:input-preference' },
+    { id: 'cua', name: 'cordis:cua', inject: ['cuaInputPreference'], config: { ...profileConfig, allowedApps } },
+  ] }]))
+  if (homeProviderConfig) await writeFile(join(home, 'cordis.patch.yml'), JSON.stringify([{ id: 'cua', config: homeProviderConfig }]))
   await writeFile(join(dir, 'cordis.yml'), '[]\n')
   const profile: ProfileContext = { name: 'test', startedBundles: ['permission-fixture-bundle'], dir,
     patchPath: join(dir, 'cordis.patch.yml'), installAnchor: join(home, 'package.json'), cwd: home, home,
@@ -1061,6 +1067,7 @@ async function permissionProfile(allowedApps: Array<{ id: string; name: string; 
   f.ctx.provide('appReady', { onReady: (listener: () => void) => { listener(); return () => {} } })
   await f.ctx.plugin(Loader)
   f.ctx.loader.builtins.cua = NativeProvider
+  f.ctx.loader.builtins['input-preference'] = InputPreference
   await f.ctx.plugin(ConfigEditor)
   await f.ctx.plugin(Storage)
   await f.ctx.plugin(StorageJson, { root: join(home, 'storages') })
@@ -1103,6 +1110,30 @@ it('changes the active profile input policy for an existing agent before any app
   expect(await readFile(f.profile.patchPath, 'utf8')).toContain('blockSystemInput: false')
   await f.ctx.cuaAccess.setSystemInputBlocked(true)
   expect(await interfaceText()).not.toContain('useSystemInput')
+})
+
+it('saves the switch in the profile while a home patch configures native signing', async () => {
+  const f = await permissionProfile([], { agentPreset: 'ptc', sourceSigning: 'ad-hoc', helperPath: config.helperPath })
+  const homePatch = join(f.profile.home, 'cordis.patch.yml')
+  const initialHome = await readFile(homePatch, 'utf8')
+  for (const blocked of [false, true]) {
+    expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: !blocked, writable: true })
+    await f.ctx.cuaAccess.setSystemInputBlocked(blocked)
+    expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: !blocked })
+    const saved = await readFile(f.profile.patchPath, 'utf8')
+    expect(saved).toContain('id: cua-macos-input-preference')
+    expect(saved).not.toContain('sourceSigning')
+    expect(await readFile(homePatch, 'utf8')).toBe(initialHome)
+  }
+})
+
+it.each([true, false])('keeps an explicit home system-input policy read-only (blocked=%s)', async (blocked) => {
+  const f = await permissionProfile([], { blockSystemInput: blocked, helperPath: config.helperPath })
+  expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked, writable: false })
+  const before = await readFile(f.profile.patchPath, 'utf8')
+  await expect(f.ctx.cuaAccess.setSystemInputBlocked(!blocked)).rejects.toThrow('overridden')
+  expect(await readFile(f.profile.patchPath, 'utf8')).toBe(before)
+  expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: !blocked })
 })
 
 it('stores revocation without entering the HMR configuration queue', async () => {

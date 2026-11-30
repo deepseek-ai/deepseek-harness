@@ -65,6 +65,10 @@
       "types": "./lib/types/native-build.d.ts",
       "default": "./lib/native-build.js"
     },
+    "./input-preference": {
+      "types": "./lib/types/input-preference.d.ts",
+      "default": "./lib/input-preference.js"
+    },
     "./guidance": {
       "types": "./lib/types/guidance.d.ts",
       "default": "./lib/guidance.js"
@@ -83,6 +87,7 @@
     "lib/native-schema.js",
     "lib/native-build.js",
     "lib/guidance.js",
+    "lib/input-preference.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",

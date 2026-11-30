@@ -12,6 +12,21 @@ const ADDED = '    - id: added\n      name: cordis:probe\n      config: {}\n'
 /** A profile override that switches the bundle row `base` off. */
 const BASE_OFF = '- id: base\n  disabled: true\n'
 
+it('reports whether the profile owns a writable config independently of higher-layer enabled flags', async () => {
+  const { ctx, row } = await editorProfile({
+    bundle: ['profile', 'locked'].map(id => ({ id, name: PROBE })),
+    home: '- id: profile\n  disabled: false\n- id: locked\n  config: {}\n- insert:\n  - id: home\n    name: cordis:probe\n',
+  })
+  expect(ctx.configEditor.canEditConfig(row('profile'))).toBe(true)
+  expect(ctx.configEditor.canEditConfig(row('locked'))).toBe(false)
+  expect(ctx.configEditor.canEditConfig(row('home'))).toBe(false)
+  await ctx.configEditor.insert({ id: 'temporary', name: PROBE, config: {} })
+  const added = row('temporary')
+  expect(ctx.configEditor.canEditConfig(added)).toBe(true)
+  await ctx.configEditor.remove(added)
+  expect(ctx.configEditor.canEditConfig(added)).toBe(false)
+})
+
 it('inserts a row at the end of the profile patch and starts it', async () => {
   const { ctx, starts, row, read } = await editorProfile({ bundle: [{ id: 'base', name: PROBE, config: {} }] })
   await ctx.configEditor.insert({ id: 'added', name: PROBE, config: { label: 'one' } })

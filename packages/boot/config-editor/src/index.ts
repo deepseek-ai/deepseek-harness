@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { Context, FiberState, Service } from '@deepseek-ai/cordis'
-import { parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
+import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import type { Entry, EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-hmr'
 import { composeEntries, loadProfileDirectory, readProfilePatches, reconcileProfilePatches } from '@deepseek-ai/dsh-app-boot'
@@ -52,6 +52,20 @@ export class ConfigEditor extends Service {
     const counts = new Map<string, number>()
     for (const entry of candidates) counts.set(entry.options.id, (counts.get(entry.options.id) ?? 0) + 1)
     return candidates.filter(entry => counts.get(entry.options.id) === 1)
+  }
+
+  /** Whether a profile edit can change this entry's config in the composed tree.
+   * @param entry Current Loader entry.
+   * @returns False for unaddressable entries and configs owned by home or command-line patches.
+   */
+  canEditConfig(entry: Entry): boolean {
+    if (!this.entries().includes(entry)) return false
+    const profile = this.ownerContext.profileContext
+    const loaded = loadProfileDirectory('dsh', profile.dir, profile.installAnchor)
+    const patches = readProfilePatches('dsh', profile, loaded)
+    const owner = applyEntryPatches([], patches).index.key(entry.options.id, 'config')
+    const profileEnd = loaded.layers.reduce((count, layer) => count + layer.patches.length, loaded.patches.length)
+    return owner.type !== 'file' && owner.index < profileEnd
   }
 
   /** Read inherited and explicit profile values for the active entries.
