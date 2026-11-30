@@ -11,7 +11,15 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/** Plugin name shared by the platform-specific preference entries. */
+export const name = 'cua-input-preference'
+
+/** The preference has no service dependencies. */
+export const inject = []
+
 /** System input requests are off until the user enables them. */
+export interface Config { blockSystemInput: boolean }
+/** Validate the profile's explicit system input policy. */
 export const Config = Schema.object({ blockSystemInput: CuaConfigFields.blockSystemInput })
 
 /**
@@ -19,6 +27,6 @@ export const Config = Schema.object({ blockSystemInput: CuaConfigFields.blockSys
  * @param ctx Preference plugin context.
  * @param config Applied profile preference.
  */
-export function apply(ctx: Context, config: { blockSystemInput: boolean }): void {
+export function apply(ctx: Context, config: Config): void {
   ctx.provide('cuaInputPreference', { blocked: config.blockSystemInput, entry: ctx.fiber.entry })
 }

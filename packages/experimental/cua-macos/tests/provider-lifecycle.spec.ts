@@ -1113,7 +1113,7 @@ it('changes the active profile input policy for an existing agent before any app
 })
 
 it('saves the switch in the profile while a home patch configures native signing', async () => {
-  const f = await permissionProfile([], { agentPreset: 'ptc', sourceSigning: 'ad-hoc', helperPath: config.helperPath })
+  const f = await permissionProfile([], { agentPreset: false, sourceSigning: 'ad-hoc', helperPath: config.helperPath })
   const homePatch = join(f.profile.home, 'cordis.patch.yml')
   const initialHome = await readFile(homePatch, 'utf8')
   for (const blocked of [false, true]) {
@@ -1128,7 +1128,7 @@ it('saves the switch in the profile while a home patch configures native signing
 })
 
 it.each([true, false])('keeps an explicit home system-input policy read-only (blocked=%s)', async (blocked) => {
-  const f = await permissionProfile([], { blockSystemInput: blocked, helperPath: config.helperPath })
+  const f = await permissionProfile([], { agentPreset: false, blockSystemInput: blocked, helperPath: config.helperPath })
   expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked, writable: false })
   const before = await readFile(f.profile.patchPath, 'utf8')
   await expect(f.ctx.cuaAccess.setSystemInputBlocked(!blocked)).rejects.toThrow('overridden')
