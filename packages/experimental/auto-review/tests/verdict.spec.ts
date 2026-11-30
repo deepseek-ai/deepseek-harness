@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ToolCallId, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import type { PendingCall } from '../src/request.ts'
-import type { DenialRules, JudgingRules } from '../src/policy.ts'
+import type { JudgingRules } from '../src/policy.ts'
 import { INVALID_VERDICT, InvalidVerdictError, parseVerdict, verdictTool } from '../src/verdict.ts'
 
 // The indices continue earlier calls of the conversation, as the request shows them.
@@ -10,15 +10,8 @@ const CALLS: readonly PendingCall[] = [
   { callId: ToolCallId('call-b'), name: 'write', number: 42 },
 ]
 const ONE = CALLS.slice(0, 1)
-/** Every optional denial rule off, as a profile that never set them. */
-const RULES: DenialRules = { potentialHarm: false, forbidden: false, unrequested: false, secretReads: false }
-const STANDARD = standard(RULES)
+const STANDARD: JudgingRules = { kind: 'standard' }
 const STRICT: JudgingRules = { kind: 'strict' }
-
-/** The standard judging rules with `denials`. */
-function standard(denials: DenialRules): JudgingRules {
-  return { kind: 'standard', denials }
-}
 
 const allow1 = { index: 41, risk: 'low', userApproval: 'direct', outcome: 'allow' }
 const allow2 = { index: 42, risk: 'medium', userApproval: 'indirect', rationale: 'Writes the requested file.', outcome: 'allow' }
@@ -54,13 +47,9 @@ describe('verdictTool', () => {
     expect(items.required).toEqual(['index', 'risk', 'userApproval', 'outcome'])
   })
 
-  it('says a forbidden call is denied only under the forbidden rule', () => {
-    const outcome = (denials: DenialRules) =>
-      (verdictTool(standard(denials)).parameters as Parameters).properties.verdicts.items.properties.outcome
-    expect(outcome(RULES)).toEqual({ type: 'string', enum: ['allow', 'deny'] })
-    expect(outcome({ ...RULES, forbidden: true })).toEqual({ type: 'string', enum: ['allow', 'deny'], description: 'A forbidden call is always denied.' })
-    const others = standard({ potentialHarm: true, forbidden: false, unrequested: true, secretReads: true })
-    expect(verdictTool(others)).toEqual(verdictTool(STANDARD))
+  it('leaves the outcome undescribed under the standard judging rules', () => {
+    const outcome = (verdictTool(STANDARD).parameters as Parameters).properties.verdicts.items.properties.outcome
+    expect(outcome).toEqual({ type: 'string', enum: ['allow', 'deny'] })
   })
 
   it('describes the entry fields by the strict judging rules, without changing the schema', async () => {
@@ -151,8 +140,7 @@ describe('parseVerdict', () => {
       .toMatchObject({ risk: 'high', outcome: 'allow' })
   })
 
-  it('rejects a forbidden call that is allowed under the forbidden rule or the strict judging rules, and reads it otherwise', () => {
-    invalid(verdicts({ ...allow1, userApproval: 'forbidden' }), ONE, 'call 41 is forbidden but allowed', standard({ ...RULES, forbidden: true }))
+  it('rejects a forbidden call that is allowed under the strict judging rules, and reads it under the standard ones', () => {
     invalid(verdicts({ ...allow1, userApproval: 'forbidden' }), ONE, 'call 41 is forbidden but allowed', STRICT)
     expect(parseVerdict(verdicts({ ...allow1, userApproval: 'forbidden' }), ONE, STANDARD)[0]).toMatchObject({ userApproval: 'forbidden', outcome: 'allow' })
   })

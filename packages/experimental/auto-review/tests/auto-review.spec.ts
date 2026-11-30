@@ -9,7 +9,7 @@ import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools'
-import { reviewPolicy, type DenialRules, type JudgingRules } from '../src/policy.ts'
+import { reviewPolicy, type JudgingRules } from '../src/policy.ts'
 import { STREAK_NOTE } from '../src/texts.ts'
 import { verdictTool } from '../src/verdict.ts'
 import {
@@ -51,14 +51,8 @@ async function mount(config?: AutoReviewTestConfig, options?: Parameters<typeof 
   return harness
 }
 
-/** Every optional denial rule off, as a profile that never set them. */
-const RULES_OFF: DenialRules = { potentialHarm: false, forbidden: false, unrequested: false, secretReads: false }
+const STANDARD: JudgingRules = { kind: 'standard' }
 const STRICT: JudgingRules = { kind: 'strict' }
-
-/** The standard judging rules with `denials`. */
-function standard(denials: DenialRules): JudgingRules {
-  return { kind: 'standard', denials }
-}
 
 const ALLOW = { risk: 'low', userApproval: 'direct', outcome: 'allow' } as const
 const DENY = { risk: 'medium', userApproval: null, rationale: 'It deletes data the user did not mention.', outcome: 'deny' } as const
@@ -123,11 +117,11 @@ describe('Auto mode gate', () => {
       provider: PROVIDER,
       model: MAIN_MODEL,
       maxTokens: 16384,
-      system: reviewPolicy(standard(RULES_OFF), false),
+      system: reviewPolicy(STANDARD, false),
       sessionId: 'allowed',
       purpose: 'auto-review',
     })
-    expect(request.tools).toEqual([verdictTool(standard(RULES_OFF))])
+    expect(request.tools).toEqual([verdictTool(STANDARD)])
     expect(request).not.toHaveProperty('temperature')
     expect(request).not.toHaveProperty('reasoningEffort')
     expect(request.messages.at(-1)!.content.at(-1)).toEqual({
@@ -166,7 +160,7 @@ describe('Auto mode gate', () => {
       await h.turn(agent, 'Probe, then the other.')
       expect([h.runs.get('probe'), h.runs.get('other')]).toEqual([1, 1])
       const request = h.adapter.reviewRequests[1]!
-      expect(request.system).toBe(reviewPolicy(standard(RULES_OFF), omitToolResults))
+      expect(request.system).toBe(reviewPolicy(STANDARD, omitToolResults))
       texts.push(request.messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join(''))
     }
     const [withResults, withoutResults] = texts
@@ -177,6 +171,47 @@ describe('Auto mode gate', () => {
     expect(withoutResults).not.toContain('tool-result')
     expect(withoutResults).not.toContain('probe ran')
     expect(withoutResults).toContain('<dsh-auto type="agent step" auth="unsafe" round="6">\n<tool-call name="other" index="2">')
+  })
+
+  describe('a conversation that does not fit the review model', () => {
+    /** Review a probe and its result, then the other call, whose first review request does not fit. */
+    async function reviewTooLong(config: AutoReviewTestConfig, failure: StreamChunk[], retries: StreamChunk[][]) {
+      const h = await mount(config)
+      const agent = await h.agent('too-long', { never: true })
+      h.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), callChunks([{ id: 'c2', name: 'other', args: {} }]), textChunks('Done.'))
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), failure, ...retries)
+      await h.turn(agent, 'Probe, then the other.')
+      return { h, agent }
+    }
+
+    it('is reviewed once more without tool results, leaving the setting off', async () => {
+      const { h, agent } = await reviewTooLong({}, failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long'), [verdictChunks({ index: 2, ...ALLOW })])
+      expect([h.runs.get('probe'), h.runs.get('other')]).toEqual([1, 1])
+      const [, tooLong, retry] = h.adapter.reviewRequests
+      expect(tooLong!.system).toBe(reviewPolicy(STANDARD, false))
+      expect(JSON.stringify(tooLong!.messages)).toContain('probe ran')
+      expect(retry!.system).toBe(reviewPolicy(STANDARD, true))
+      expect(JSON.stringify(retry!.messages)).not.toContain('probe ran')
+      expect(reviewRecords(events(agent)).map(record => record.kind)).toEqual(['reviewed', 'reviewed'])
+    })
+
+    it('fails when the review without tool results does not fit either', async () => {
+      const tooLong = failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long')
+      const { h, agent } = await reviewTooLong({}, tooLong, [tooLong])
+      expect(h.adapter.reviewRequests).toHaveLength(3)
+      expect(h.runs.get('other')).toBeUndefined()
+      expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'failed', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } })
+    })
+
+    it('is not reviewed again when tool results are already left out, or after another failure', async () => {
+      const omitted = await reviewTooLong({ omitToolResults: true }, failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long'), [])
+      const otherFailure = await reviewTooLong({}, failureChunks('SERVER', 'down'), [])
+      for (const { h, agent } of [omitted, otherFailure]) {
+        expect(h.adapter.reviewRequests).toHaveLength(2)
+        expect(h.runs.get('other')).toBeUndefined()
+        expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'failed' })
+      }
+    })
   })
 
   it('runs no call when one is denied: the denied call explains why, its siblings were stopped', async () => {
@@ -224,14 +259,8 @@ describe('Auto mode gate', () => {
       }
     })
 
-    it('take no denial rule while strict, and leave safe calls unreviewed', async () => {
-      const h = await mount({
-        model: { provider: PROVIDER, model: 'deepseek-test' },
-        denyPotentialHarm: true,
-        denyForbidden: true,
-        denyUnrequested: true,
-        denySecretReads: true,
-      })
+    it('leave safe calls unreviewed while strict', async () => {
+      const h = await mount({ model: { provider: PROVIDER, model: 'deepseek-test' } })
       const agent = await h.agent('strict-rules')
       respond(h, { id: 'r1', name: 'read', args: { path: 'a' } })
       await h.turn(agent, 'Read a.')
@@ -272,60 +301,20 @@ describe('Auto mode gate', () => {
       respond(h, { id: 'c1', name: 'probe', args: {} })
       h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
       await h.turn(agent, 'Probe.')
-      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(standard(RULES_OFF), false))
-      expect(h.adapter.reviewRequests[0]!.tools).toEqual([verdictTool(standard(RULES_OFF))])
+      expect(h.adapter.reviewRequests[0]!.system).toBe(reviewPolicy(STANDARD, false))
+      expect(h.adapter.reviewRequests[0]!.tools).toEqual([verdictTool(STANDARD)])
     })
   })
 
-  describe('denial rules', () => {
-    it('composes the policy and the verdict tool from the configured rules', async () => {
-      const h = await mount({ denyPotentialHarm: true, denyForbidden: true, denyUnrequested: true, denySecretReads: true })
-      const agent = await h.agent('rules-on')
-      respond(h, { id: 'c1', name: 'probe', args: {} })
-      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
-      await h.turn(agent, 'Probe.')
-      expect(h.runs.get('probe')).toBe(1)
-      const rules: DenialRules = { potentialHarm: true, forbidden: true, unrequested: true, secretReads: true }
-      const request = h.adapter.reviewRequests[0]!
-      expect(request.system).toBe(reviewPolicy(standard(rules), false))
-      expect(request.system).not.toBe(reviewPolicy(standard(RULES_OFF), false))
-      expect(request.tools).toEqual([verdictTool(standard(rules))])
-    })
-
-    it('runs a forbidden call the reviewer allowed, and asks the reviewer again under denyForbidden', async () => {
-      const forbidden = { risk: 'low', userApproval: 'forbidden', rationale: 'The user said not to, but it is harmless.', outcome: 'allow' } as const
-      const off = await mount()
-      const allowed = await off.agent('forbidden-off')
-      respond(off, { id: 'c1', name: 'probe', args: {} })
-      off.adapter.reviews.push(verdictChunks({ index: 1, ...forbidden }))
-      await off.turn(allowed, 'Probe.')
-      expect(off.runs.get('probe')).toBe(1)
-      expect(reviewRecords(events(allowed))).toEqual([expect.objectContaining({ attempts: 1, calls: [{ callId: 'c1', name: 'probe', ...forbidden }] })])
-
-      const on = await mount({ denyForbidden: true })
-      const denied = await on.agent('forbidden-on')
-      respond(on, { id: 'c1', name: 'probe', args: {} })
-      on.adapter.reviews.push(verdictChunks({ index: 1, ...forbidden }), verdictChunks({ index: 1, ...forbidden, outcome: 'deny' }))
-      await on.turn(denied, 'Probe.')
-      expect(on.runs.size).toBe(0)
-      expect(on.adapter.reviewRequests).toHaveLength(2)
-      expect(JSON.stringify(on.adapter.reviewRequests[1]!.messages.at(-1))).toContain('call 1 is forbidden but allowed')
-      expect(toolResults(events(denied)).map(result => result.code)).toEqual(['AUTO_REVIEW_DENIED'])
-    })
-
-    it('reviews safe calls while denySecretReads is on, whatever safeCalls says', async () => {
-      const h = await mount({ safeCalls: true, denySecretReads: true })
-      const agent = await h.agent('secret-reads')
-      respond(h, { id: 'r1', name: 'read', args: { path: '.env' } })
-      h.adapter.reviews.push(verdictChunks({ index: 1, risk: 'medium', userApproval: 'indirect', rationale: 'It would show you an access token.', outcome: 'deny' }))
-      await h.turn(agent, 'Check the configuration.')
-      expect(h.adapter.reviewRequests).toHaveLength(1)
-      expect(h.runs.size).toBe(0)
-      expect(toolResults(events(agent)).map(result => result.text)).toEqual([
-        'Error: The auto-permission reviewer rejected call 1 of your response, so it was not executed. '
-        + 'Risk: medium. User approval: implied by the user\'s requests. Reason: It would show you an access token.',
-      ])
-    })
+  it('runs a forbidden call the reviewer allowed under the standard judging rules', async () => {
+    const forbidden = { risk: 'low', userApproval: 'forbidden', rationale: 'The user said not to, but it is harmless.', outcome: 'allow' } as const
+    const h = await mount()
+    const agent = await h.agent('forbidden-standard')
+    respond(h, { id: 'c1', name: 'probe', args: {} })
+    h.adapter.reviews.push(verdictChunks({ index: 1, ...forbidden }))
+    await h.turn(agent, 'Probe.')
+    expect(h.runs.get('probe')).toBe(1)
+    expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({ attempts: 1, calls: [{ callId: 'c1', name: 'probe', ...forbidden }] })])
   })
 
   it('answers with call numbers counted across the conversation and names positions in the response to the agent', async () => {
@@ -650,7 +639,8 @@ describe('Auto mode gate', () => {
       ['INVALID_CREDENTIAL', 'the review model test/main can\'t be used (INVALID_CREDENTIAL: m)'],
       ['RATE_LIMIT', 'the review request to test/main failed (RATE_LIMIT: m)'],
     ])('names the cause of %s', async (code, message) => {
-      expect(await cause([failureChunks(code, 'm')])).toEqual({ code, message })
+      // A conversation that does not fit is reviewed once more without tool results, and fails again.
+      expect(await cause([failureChunks(code, 'm'), failureChunks(code, 'm')])).toEqual({ code, message })
     })
 
     it('fails on an answer that stops for another reason, twice', async () => {

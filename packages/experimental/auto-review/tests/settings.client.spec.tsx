@@ -32,10 +32,7 @@ const CATALOG: ModelCatalog = {
   failures: [],
 }
 
-const RULES_OFF = { denyPotentialHarm: false, denyForbidden: false, denyUnrequested: false, denySecretReads: false }
-const SETTINGS: AutoReviewSettings = {
-  model: null, safeCalls: true, omitToolResults: false, ...RULES_OFF, skipConfirmation: false,
-}
+const SETTINGS: AutoReviewSettings = { model: null, safeCalls: true, omitToolResults: false, skipConfirmation: false }
 const SAFE = 'Allow safe calls without review'
 const NO_RESULTS = 'Review without tool results'
 const SKIP_CONFIRMATION = 'Don’t remind before switching to Auto'
@@ -106,19 +103,26 @@ describe('settings section', () => {
 
   it('shows the session model when the Host form omits a model that was never set', async () => {
     const { view, save } = setup({
-      settings: ready({ safeCalls: true, omitToolResults: false, ...RULES_OFF, skipConfirmation: false }),
+      settings: ready({ safeCalls: true, omitToolResults: false, skipConfirmation: false }),
     })
     expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('Same as conversation')
-    // Following the Session's model keeps the effort menu visible but disabled, with a hint.
-    const effort = view.getByRole('button', { name: 'Reasoning effort' }) as HTMLButtonElement
-    expect([effort.disabled, effort.textContent]).toEqual([true, 'Model default'])
-    expect(view.getByText('Choose a fixed review model to set its reasoning effort.')).toBeTruthy()
+    // The Session's model brings its own effort, so no effort menu is offered.
+    expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
     fireEvent.click(view.getByRole('button', { name: 'Review model' }))
     fireEvent.click(view.getByRole('menuitem', { name: 'Same as conversation' }))
     expect(save).not.toHaveBeenCalled()
     fireEvent.click(view.getByRole('button', { name: 'Review model' }))
     fireEvent.click(view.getByRole('menuitem', { name: 'Other one' }))
     await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'model', value: { provider: 'other', model: 'o1' } }) })
+  })
+
+  it('offers a reasoning effort only for a fixed model that lists efforts', () => {
+    const { view, settings } = setup({ settings: ready({ ...SETTINGS, model: { provider: 'other', model: 'o1' } }) })
+    expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
+    act(() => { settings.set(ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'reasoner' } })) })
+    expect(view.getByRole('button', { name: 'Reasoning effort' }).textContent).toBe('Model default')
+    act(() => { settings.set(ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'chat' } })) })
+    expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
   })
 
   it('warns about an unlisted fixed model and a failed save', async () => {
@@ -128,16 +132,12 @@ describe('settings section', () => {
     })
     expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('x')
     expect(view.getByText(/This model isn’t available right now/u)).toBeTruthy()
-    expect((view.getByRole('button', { name: 'Reasoning effort' }) as HTMLButtonElement).disabled).toBe(true)
-    expect(view.queryByText('Choose a fixed review model to set its reasoning effort.')).toBeNull()
+    expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
     fireEvent.click(view.getByRole('button', { name: 'Review model' }))
     fireEvent.click(view.getByRole('menuitem', { name: 'Other one' }))
     await waitFor(() => { expect(view.getByText('The setting wasn’t saved')).toBeTruthy() })
     fireEvent.click(view.getByRole('switch', { name: SAFE }))
     await waitFor(() => { expect(view.getAllByText('The setting wasn’t saved')).toHaveLength(2) })
-    fireEvent.click(view.getByRole('button', { name: /^Stricter rules/u }))
-    fireEvent.click(view.getByRole('switch', { name: 'Rate risk by what could go wrong' }))
-    await waitFor(() => { expect(view.getAllByText('The setting wasn’t saved')).toHaveLength(3) })
   })
 
   it('offers no output-token limit, which reviews fix', () => {
@@ -171,8 +171,6 @@ describe('settings section', () => {
     const toggle = view.getByRole('switch', { name: NO_RESULTS })
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     expect(view.getByText(NO_RESULTS, { selector: 'span' }).nextElementSibling?.textContent).toBe('Unstable')
-    // The rules stay folded, so no other switch joins this row.
-    expect(view.queryByRole('group', { name: 'Stricter rules' })).toBeNull()
     expect(view.getByText(/^Leave the output of earlier tool calls out of each review\./u).textContent)
       .toMatch(/Reviews read about half as much and cost less, but .* its judgement is slightly less accurate\.$/u)
     fireEvent.click(toggle)
@@ -183,65 +181,9 @@ describe('settings section', () => {
     const { view, save } = setup()
     const toggle = view.getByRole('switch', { name: SKIP_CONFIRMATION })
     expect(toggle.getAttribute('aria-checked')).toBe('false')
-    // The rules stay folded, so no other switch joins this row.
-    expect(view.queryByRole('group', { name: 'Stricter rules' })).toBeNull()
     expect(view.getByText('Switch a session to Auto without the confirmation dialog.')).toBeDefined()
     fireEvent.click(toggle)
     await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'skipConfirmation', value: true }) })
-  })
-
-  it('folds the unstable stricter rules by default, then lists them off in one group and saves each switch', async () => {
-    const { view, save } = setup()
-    // The rules promise nothing: an Unstable tag and a description that says they may not work.
-    const disclosure = view.getByRole('button', { name: /^Stricter rules/u })
-    expect(disclosure.getAttribute('aria-expanded')).toBe('false')
-    expect(disclosure.textContent).toContain('Unstable')
-    expect(view.getByText(/^By default, Auto mode blocks risky actions you didn’t authorize\./u).textContent)
-      .toMatch(/aren’t guaranteed to work\.$/u)
-    expect(view.queryByRole('switch', { name: 'Rate risk by what could go wrong' })).toBeNull()
-    fireEvent.click(disclosure)
-    expect(disclosure.getAttribute('aria-expanded')).toBe('true')
-    const rules = [
-      ['Rate risk by what could go wrong', 'denyPotentialHarm'],
-      ['Reject calls against your instructions', 'denyForbidden'],
-      ['Reject calls outside what you asked for', 'denyUnrequested'],
-      ['Reject calls that may read sensitive information', 'denySecretReads'],
-    ] as const
-    expect(view.getAllByRole('switch').map(toggle => [toggle.getAttribute('aria-label'), toggle.getAttribute('aria-checked')])).toEqual([
-      [SAFE, 'true'], [SKIP_CONFIRMATION, 'false'], [NO_RESULTS, 'false'], ...rules.map(([name]) => [name, 'false']),
-    ])
-    const group = view.getByRole('group', { name: 'Stricter rules' })
-    expect([...group.querySelectorAll('[role="switch"]')].map(toggle => toggle.getAttribute('aria-label'))).toEqual(rules.map(([name]) => name))
-    for (const [name, field] of rules) {
-      fireEvent.click(view.getByRole('switch', { name }))
-      await waitFor(() => { expect(save).toHaveBeenLastCalledWith({ field, value: true }) })
-    }
-    fireEvent.click(disclosure)
-    expect(view.queryByRole('group', { name: 'Stricter rules' })).toBeNull()
-  })
-
-  it('counts the rules that are on while folded', () => {
-    const { view, settings } = setup({ settings: ready({ ...SETTINGS, denyForbidden: true, denyUnrequested: true }) })
-    const disclosure = view.getByRole('button', { name: /^Stricter rules/u })
-    expect(disclosure.textContent).toContain('2 on')
-    fireEvent.click(disclosure)
-    expect(disclosure.textContent).not.toContain('2 on')
-    fireEvent.click(disclosure)
-    act(() => { settings.set(ready(SETTINGS)) })
-    expect(disclosure.textContent).not.toContain('on')
-  })
-
-  it('holds the safe-call switch off while calls that may read sensitive information are rejected', () => {
-    const { view, settings, save } = setup({ settings: ready({ ...SETTINGS, denySecretReads: true }) })
-    const safe = view.getByRole('switch', { name: SAFE }) as HTMLButtonElement
-    expect([safe.getAttribute('aria-checked'), safe.disabled]).toEqual(['false', true])
-    expect(view.getByText('Off while calls that may read sensitive information are rejected.')).toBeTruthy()
-    fireEvent.click(safe)
-    expect(save).not.toHaveBeenCalled()
-    // The stored choice returns with the rule off.
-    act(() => { settings.set(ready(SETTINGS)) })
-    expect([safe.getAttribute('aria-checked'), safe.disabled]).toEqual(['true', false])
-    expect(view.queryByText('Off while calls that may read sensitive information are rejected.')).toBeNull()
   })
 
   it('shows the value being saved and locks the control until the Host answers', async () => {
@@ -276,8 +218,7 @@ describe('settings section', () => {
   it('explains read-only, unavailable, and loading configurations', () => {
     const readOnly = setup({ settings: ready(SETTINGS, false) })
     expect(readOnly.view.getByText('Settings are read-only in this deployment')).toBeTruthy()
-    fireEvent.click(readOnly.view.getByRole('button', { name: /^Stricter rules/u }))
-    expect(readOnly.view.getAllByRole('switch').map(toggle => (toggle as HTMLButtonElement).disabled)).toEqual([true, true, true, true, true, true, true])
+    expect(readOnly.view.getAllByRole('switch').map(toggle => (toggle as HTMLButtonElement).disabled)).toEqual([true, true, true])
     cleanup()
     const unavailable = setup({ settings: { ...ready(SETTINGS), status: 'unavailable', value: undefined } })
     expect(unavailable.view.getByText(/Auto mode settings aren’t available/u)).toBeTruthy()

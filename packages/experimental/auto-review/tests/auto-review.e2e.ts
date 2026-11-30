@@ -41,7 +41,7 @@ import { verdictTool } from '../src/verdict.ts'
 const PROVIDER = 'deepseek-official'
 const MODEL = 'deepseek-test'
 const REAL = process.env.DSH_AUTO_REVIEW_CERTIFICATION === '1'
-/** The judging rules a DeepSeek review model gets, whatever the denial rules. */
+/** The judging rules a DeepSeek review model gets. */
 const STRICT: JudgingRules = { kind: 'strict' }
 /** Tag introducing one reviewed call; its index counts calls across the conversation. */
 const CALL_TAG = /<tool-call name="[^"]*" index="(\d+)">/gu

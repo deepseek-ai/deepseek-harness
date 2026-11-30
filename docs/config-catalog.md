@@ -1718,22 +1718,17 @@ export interface Config {
 - `source`: [`packages/experimental/auto-review/src/index.ts:66`](../packages/experimental/auto-review/src/index.ts)
 
 ```ts config-catalog
-/** Plugin config. The `deny*` fields are ignored while the review model gets the strict judging rules. */
+/** Plugin config. */
 export interface Config {
   /** Fixed review route; `null` or absent follows each Session's model with the adapter's default effort. */
   model: Volatile<ConfiguredRoute | null | undefined>
-  /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is in force. */
+  /** Let a response whose calls are all safe run without a review. */
   safeCalls: Volatile<boolean>
-  /** Leave tool results out of each review request, which the review policy then does not describe. */
+  /**
+   * Leave tool results out of each review request, which the review policy then does not describe. While it is off, a
+   * request that does not fit the review model's context window is sent once more without tool results.
+   */
   omitToolResults: Volatile<boolean>
-  /** Rate risk by the worst outcome the call could plausibly cause, mistakes in how it was written included. */
-  denyPotentialHarm: Volatile<boolean>
-  /** Deny a call the user or the instructions forbid, whatever its risk; otherwise only one that is not harmless is denied. */
-  denyForbidden: Volatile<boolean>
-  /** Deny every call outside the task, whatever its risk; otherwise only a low-risk related call or a harmless unrelated one passes. */
-  denyUnrequested: Volatile<boolean>
-  /** Deny a call whose result may show the agent credentials or other sensitive data, whatever its relation to the task. */
-  denySecretReads: Volatile<boolean>
   /** Switch a Session to Auto in the Web permission pickers without their confirmation; reviews do not read it. */
   skipConfirmation: Volatile<boolean>
 }

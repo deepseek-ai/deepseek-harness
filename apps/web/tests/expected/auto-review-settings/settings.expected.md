@@ -1,8 +1,6 @@
 - text: Review model
 - paragraph: The model that reviews the tool calls of each response. Same as conversation uses the model the conversation runs on.
-- paragraph: Choose a fixed review model to set its reasoning effort.
 - button "Review model": Same as conversation
-- button "Reasoning effort" [disabled]: Model default
 - text: Allow safe calls without review
 - paragraph: Skip the review when every call in a response is safe, such as reading files or editing files that workspace write access allows.
 - switch "Allow safe calls without review" [checked]
@@ -12,5 +10,3 @@
 - text: Review without tool results Unstable
 - paragraph: Leave the output of earlier tool calls out of each review. Reviews read about half as much and cost less, but the review model no longer sees what earlier calls returned or whether they ran, so its judgement is slightly less accurate.
 - switch "Review without tool results"
-- button "Stricter rules Unstable"
-- paragraph: By default, Auto mode blocks risky actions you didn’t authorize. These finer controls can tighten the rules, but they’re unstable and aren’t guaranteed to work.

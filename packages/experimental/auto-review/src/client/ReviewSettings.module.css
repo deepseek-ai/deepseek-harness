@@ -51,41 +51,6 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* Header of the folded rules: the whole line toggles, and the chevron takes
-   the trailing edge where the other rows keep their switches. */
-.disclosure {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  width: 100%;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.disclosureChevron {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin-left: auto;
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.disclosure .hint {
-  margin: 0;
-}
-
-@media (hover: hover) {
-  .disclosure:hover .disclosureChevron {
-    color: var(--dsw-alias-label-secondary);
-  }
-}
-
 /* A setting's label with an optional tag after it. */
 .heading {
   display: flex;
@@ -99,38 +64,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-
-/* Options of one row: a group under the row's text, indented from the text
-   edge, without dividers and with a smaller label, so they read as part of
-   that row. Their switches keep the trailing edge of the other rows. */
-.options {
-  display: flex;
-  flex: 1 1 100%;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 4px;
-  padding-left: 16px;
-}
-
-.option {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 24px;
-}
-
-.optionLabel {
-  display: block;
-  font-size: 13px;
-  line-height: 20px;
-  color: var(--dsw-alias-label-primary);
-}
-
-.option .desc,
-.option .warn {
-  margin-top: 2px;
 }
 
 .controls {

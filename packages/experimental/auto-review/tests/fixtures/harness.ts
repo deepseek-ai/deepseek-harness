@@ -114,10 +114,6 @@ export interface AutoReviewTestConfig {
   readonly model?: { provider: string; model: string; reasoningEffort?: string } | null
   readonly safeCalls?: boolean
   readonly omitToolResults?: boolean
-  readonly denyPotentialHarm?: boolean
-  readonly denyForbidden?: boolean
-  readonly denyUnrequested?: boolean
-  readonly denySecretReads?: boolean
 }
 
 /** A mounted composition and its owned resources. */

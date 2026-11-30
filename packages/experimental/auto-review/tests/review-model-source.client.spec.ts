@@ -14,10 +14,7 @@ const CATALOG: ModelCatalog = {
   failures: [],
 }
 
-const SETTINGS: AutoReviewSettings = {
-  safeCalls: true, omitToolResults: false,
-  denyPotentialHarm: false, denyForbidden: false, denyUnrequested: false, denySecretReads: false, skipConfirmation: false,
-}
+const SETTINGS: AutoReviewSettings = { safeCalls: true, omitToolResults: false, skipConfirmation: false }
 
 describe('review model source', () => {
   it('names the configured route and observes the catalog only while the route is fixed', () => {

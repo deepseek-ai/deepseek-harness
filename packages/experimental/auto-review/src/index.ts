@@ -17,7 +17,7 @@ declare module '@deepseek-ai/dsh-llm/types' {
 
 import { Context, FiberState, type Volatile } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { Message, ToolCallBlock } from '@deepseek-ai/dsh-llm'
+import { CONTEXT_WINDOW_EXCEEDED_CODE, type Message, type ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import { appendPluginRecord, type Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
@@ -62,22 +62,17 @@ interface ConfiguredRoute {
   reasoningEffort?: string | undefined
 }
 
-/** Plugin config. The `deny*` fields are ignored while the review model gets the strict judging rules. */
+/** Plugin config. */
 export interface Config {
   /** Fixed review route; `null` or absent follows each Session's model with the adapter's default effort. */
   model: Volatile<ConfiguredRoute | null | undefined>
-  /** Let a response whose calls are all safe run without a review; ignored while `denySecretReads` is in force. */
+  /** Let a response whose calls are all safe run without a review. */
   safeCalls: Volatile<boolean>
-  /** Leave tool results out of each review request, which the review policy then does not describe. */
+  /**
+   * Leave tool results out of each review request, which the review policy then does not describe. While it is off, a
+   * request that does not fit the review model's context window is sent once more without tool results.
+   */
   omitToolResults: Volatile<boolean>
-  /** Rate risk by the worst outcome the call could plausibly cause, mistakes in how it was written included. */
-  denyPotentialHarm: Volatile<boolean>
-  /** Deny a call the user or the instructions forbid, whatever its risk; otherwise only one that is not harmless is denied. */
-  denyForbidden: Volatile<boolean>
-  /** Deny every call outside the task, whatever its risk; otherwise only a low-risk related call or a harmless unrelated one passes. */
-  denyUnrequested: Volatile<boolean>
-  /** Deny a call whose result may show the agent credentials or other sensitive data, whatever its relation to the task. */
-  denySecretReads: Volatile<boolean>
   /** Switch a Session to Auto in the Web permission pickers without their confirmation; reviews do not read it. */
   skipConfirmation: Volatile<boolean>
 }
@@ -87,10 +82,6 @@ export const Config = z.object({
   model: z.union([routeSchema, z.const(null)]).volatile(),
   safeCalls: z.boolean().default(true).volatile(),
   omitToolResults: z.boolean().default(false).volatile(),
-  denyPotentialHarm: z.boolean().default(false).volatile(),
-  denyForbidden: z.boolean().default(false).volatile(),
-  denyUnrequested: z.boolean().default(false).volatile(),
-  denySecretReads: z.boolean().default(false).volatile(),
   skipConfirmation: z.boolean().default(false).volatile(),
 })
 
@@ -227,29 +218,27 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const session = agent.session
     const calls = toolCallsOf(message)
     const route = resolveRoute(agent, configuredRoute(config.model.get()))
-    const judgingRules = judgingRulesFor(route?.model, {
-      potentialHarm: config.denyPotentialHarm.get(),
-      forbidden: config.denyForbidden.get(),
-      unrequested: config.denyUnrequested.get(),
-      secretReads: config.denySecretReads.get(),
-    })
-    const denySecretReads = judgingRules.kind === 'standard' && judgingRules.denials.secretReads
-    // A safe read can show the agent a secret, so the shortcut is off while such reads are denied.
-    if (config.safeCalls.get() && !denySecretReads && await allCallsSafe(ctx, agent, calls, signal)) {
+    if (config.safeCalls.get() && await allCallsSafe(ctx, agent, calls, signal)) {
       record(session, { kind: 'exempt', message: message.id, calls: calls.map(call => ({ callId: call.id, name: call.name })) })
       return { kind: 'run' }
     }
     if (route === undefined) return { kind: 'failed', failure: noRouteFailure() }
+    const judgingRules = judgingRulesFor(route.model)
     const sessionFacts = facts.stateOf(session)
     const history = session.deriveMessages()
-    const request = buildReviewRequest({
+    const reviewWith = (omitToolResults: boolean) => review({ ctx, agent, route, judgingRules, signal }, buildReviewRequest({
       history,
       tools: session.toolHistory(),
       facts: sessionFacts,
       reviewed: message.id,
-      omitToolResults: config.omitToolResults.get(),
-    })
-    const result = await review({ ctx, agent, route, judgingRules, signal }, request)
+      omitToolResults,
+    }))
+    const omitToolResults = config.omitToolResults.get()
+    let result = await reviewWith(omitToolResults)
+    // Tool results are most of a review's input, so a conversation too long for the review model gets one more try without them.
+    if (result.kind === 'failed' && result.failure.code === CONTEXT_WINDOW_EXCEEDED_CODE && !omitToolResults) {
+      result = await reviewWith(true)
+    }
     if (result.kind === 'failed') return { kind: 'failed', failure: result.failure }
     record(session, { kind: 'reviewed', message: message.id, calls: result.calls, route: result.route, attempts: result.attempts })
     // Verdicts follow the response order, so a verdict's position in the response is its offset plus one.

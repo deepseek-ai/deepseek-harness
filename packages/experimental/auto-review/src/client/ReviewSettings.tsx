@@ -1,14 +1,12 @@
 /**
- * Auto mode settings on the bundle's Plugins page: review model and reasoning
- * effort, the safe-call shortcut, the switch that skips the Auto confirmation,
- * and two unstable settings: the tool-result switch and the denial rules,
- * folded by default. Each control saves its field to the
- * `auto-review` row configuration as soon as it changes.
+ * Auto mode settings on the bundle's Plugins page: review model and, for a
+ * fixed model that offers a choice, reasoning effort; the safe-call shortcut;
+ * the switch that skips the Auto confirmation; and the unstable tool-result
+ * switch. Each control saves its field to the `auto-review` row
+ * configuration as soon as it changes.
  */
 import { useState, type ReactNode } from 'react'
-import {
-  Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, Menu, Switch, Tag, type MenuEntry,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconChevronDownOutlineRegular, Menu, Switch, Tag, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { HostObservable, InjectFace, PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ModelCatalog, ModelCatalogModel } from '@deepseek-ai/dsh-api-remotes/client'
@@ -23,21 +21,14 @@ type Translate = TranslateNS<typeof NS>
 export interface AutoReviewSettings {
   /** Fixed review route; null or absent follows the reviewed Session's model. The Host omits a field that was never set. */
   readonly model?: AutoReviewRoute | null
-  /** Stored safe-call choice; the Host ignores it while `denySecretReads` is on. */
   readonly safeCalls: boolean
   readonly omitToolResults: boolean
-  readonly denyPotentialHarm: boolean
-  readonly denyForbidden: boolean
-  readonly denyUnrequested: boolean
-  readonly denySecretReads: boolean
   /** Switch to Auto without the permission pickers' confirmation. */
   readonly skipConfirmation: boolean
 }
 
 /** Fields edited by one switch each. */
-type SwitchField =
-  | 'safeCalls' | 'omitToolResults' | 'denyPotentialHarm' | 'denyForbidden' | 'denyUnrequested' | 'denySecretReads'
-  | 'skipConfirmation'
+type SwitchField = 'safeCalls' | 'omitToolResults' | 'skipConfirmation'
 
 /** One field write. */
 export type AutoReviewSettingsWrite =
@@ -132,14 +123,6 @@ function sameRoute(left: AutoReviewRoute | null, right: AutoReviewRoute | null):
   return left.provider === right.provider && left.model === right.model && left.reasoningEffort === right.reasoningEffort
 }
 
-/** The optional denial rules in page order: the configuration field of each and the name its locale keys use. */
-const RULES = [
-  { field: 'denyPotentialHarm', locale: 'potentialHarm' },
-  { field: 'denyForbidden', locale: 'forbidden' },
-  { field: 'denyUnrequested', locale: 'unrequested' },
-  { field: 'denySecretReads', locale: 'secretReads' },
-] as const
-
 /** Shared save state of one control: the value shown while saving, and whether the last save failed. */
 function useSaving<T>(save: (value: T) => Promise<boolean>) {
   const [pending, setPending] = useState<{ value: T } | undefined>(undefined)
@@ -189,11 +172,13 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
     </button>
   )
   const effortName = efforts.find(effort => effort.id === route?.reasoningEffort)?.name ?? t('settings.effort.default')
+  // Effort is chosen only for a fixed model whose catalog entry offers efforts.
+  const effortRoute = efforts.length > 0 ? route : null
   const effortTrigger = (
     <button
       type="button"
       className={css.selector}
-      disabled={locked || route === null || efforts.length === 0}
+      disabled={locked}
       aria-haspopup="menu"
       aria-expanded={menu === 'effort'}
       aria-label={t('settings.effort.label')}
@@ -227,7 +212,6 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
         {route !== null && catalog.status === 'ready' && found === undefined && (
           <p className={css.warn} role="alert">{t('settings.model.unavailable')}</p>
         )}
-        {route === null && <p className={css.hint}>{t('settings.effort.sessionHint')}</p>}
         {failed && <p className={css.warn} role="alert">{t('settings.saveFailed')}</p>}
       </div>
       <div className={css.controls}>
@@ -242,26 +226,27 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
           onSelect={(id) => { pick(routeFromMenu(id)) }}
           onClose={() => { setMenu(null) }}
         />
-        <Menu
-          open={menu === 'effort' && route !== null}
-          anchor={effortTrigger}
-          items={[{ id: '', label: t('settings.effort.default') }, ...efforts.map(effort => ({ id: effort.id, label: effort.name }))]}
-          portal
-          align="end"
-          selectedId={route?.reasoningEffort ?? ''}
-          onSelect={(id) => {
-            /* v8 ignore next -- the menu opens only for a fixed route. */
-            if (route === null) return
-            pick(id === '' ? { provider: route.provider, model: route.model } : { provider: route.provider, model: route.model, reasoningEffort: id })
-          }}
-          onClose={() => { setMenu(null) }}
-        />
+        {effortRoute !== null && (
+          <Menu
+            open={menu === 'effort'}
+            anchor={effortTrigger}
+            items={[{ id: '', label: t('settings.effort.default') }, ...efforts.map(effort => ({ id: effort.id, label: effort.name }))]}
+            portal
+            align="end"
+            selectedId={effortRoute.reasoningEffort ?? ''}
+            onSelect={(id) => {
+              const { provider, model } = effortRoute
+              pick(id === '' ? { provider, model } : { provider, model, reasoningEffort: id })
+            }}
+            onClose={() => { setMenu(null) }}
+          />
+        )}
       </div>
     </div>
   )
 }
 
-function SwitchRow({ field, value, label, hint, badge, heldOff, nested = false, save, disabled, t }: {
+function SwitchRow({ field, value, label, hint, badge, save, disabled, t }: {
   field: SwitchField
   /** Stored value of the field. */
   value: boolean
@@ -269,86 +254,29 @@ function SwitchRow({ field, value, label, hint, badge, heldOff, nested = false, 
   hint: string
   /** Tag after the label, such as the mark of an unstable setting. */
   badge?: string | undefined
-  /** Why the switch shows off and cannot change whatever its stored value; undefined when it follows that value. */
-  heldOff?: string | undefined
-  /** Lay the switch out as one option of the row that contains it, instead of a row of its own. */
-  nested?: boolean
   save: ReviewSettingsInjected['save']
   disabled: boolean
   t: Translate
 }): ReactNode {
   const { pending, failed, commit } = useSaving((next: boolean) => save({ field, value: next }))
   return (
-    <div className={nested ? css.option : css.row}>
+    <div className={css.row}>
       <div className={css.text}>
         <div className={css.heading}>
-          <span className={nested ? css.optionLabel : css.label}>{label}</span>
+          <span className={css.label}>{label}</span>
           {badge !== undefined && <Tag tone="warning">{badge}</Tag>}
         </div>
         <p className={css.desc}>{hint}</p>
-        {heldOff !== undefined && <p className={css.hint}>{heldOff}</p>}
         {failed && <p className={css.warn} role="alert">{t('settings.saveFailed')}</p>}
       </div>
       <div className={css.controls}>
         <Switch
-          checked={heldOff === undefined && (pending?.value ?? value)}
+          checked={pending?.value ?? value}
           label={label}
-          disabled={disabled || pending !== undefined || heldOff !== undefined}
+          disabled={disabled || pending !== undefined}
           onChange={(next) => { void commit(next) }}
         />
       </div>
-    </div>
-  )
-}
-
-/**
- * The unstable denial rules, folded until the reader opens them. While folded, the header counts the rules
- * that are on, so a folded group never hides that it changes reviews.
- */
-function RulesRow({ settings, save, disabled, t }: {
-  settings: AutoReviewSettings
-  save: ReviewSettingsInjected['save']
-  disabled: boolean
-  t: Translate
-}): ReactNode {
-  const [open, setOpen] = useState(false)
-  const active = RULES.filter(rule => settings[rule.field]).length
-  return (
-    <div className={css.row}>
-      <div className={css.text}>
-        <button
-          type="button"
-          className={css.disclosure}
-          aria-expanded={open}
-          aria-controls="auto-review-rules"
-          onClick={() => { setOpen(!open) }}
-        >
-          <span className={css.label} id="auto-review-rules-label">{t('settings.rules.label')}</span>
-          <Tag tone="warning">{t('settings.unstable')}</Tag>
-          {!open && active > 0 && <span className={css.hint}>{t('settings.rules.active', { count: String(active) })}</span>}
-          {open
-            ? <IconChevronUpOutlineRegular className={css.disclosureChevron} aria-hidden />
-            : <IconChevronDownOutlineRegular className={css.disclosureChevron} aria-hidden />}
-        </button>
-        <p className={css.desc}>{t('settings.rules.hint')}</p>
-      </div>
-      {open && (
-        <div className={css.options} id="auto-review-rules" role="group" aria-labelledby="auto-review-rules-label">
-          {RULES.map(rule => (
-            <SwitchRow
-              key={rule.field}
-              field={rule.field}
-              value={settings[rule.field]}
-              label={t(`settings.${rule.locale}.label`)}
-              hint={t(`settings.${rule.locale}.hint`)}
-              nested
-              save={save}
-              disabled={disabled}
-              t={t}
-            />
-          ))}
-        </div>
-      )}
     </div>
   )
 }
@@ -375,7 +303,6 @@ export function ReviewSettings({ useSettings, useCatalog, save, retryCatalog, t 
         value={settings.safeCalls}
         label={t('settings.safe.label')}
         hint={t('settings.safe.hint')}
-        heldOff={settings.denySecretReads ? t('settings.safe.overridden') : undefined}
         save={save}
         disabled={disabled}
         t={t}
@@ -399,7 +326,6 @@ export function ReviewSettings({ useSettings, useCatalog, save, retryCatalog, t 
         disabled={disabled}
         t={t}
       />
-      <RulesRow settings={settings} save={save} disabled={disabled} t={t} />
     </div>
   )
 }
