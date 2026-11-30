@@ -1,10 +1,11 @@
-"""Reject system-pointer input under a visible Dock with its cause and covered area, and deliver window-directed input there."""
+"""Reject system-pointer input and pointer presses under a visible Dock with their cause, covered area and executable alternatives, and deliver window-directed clicks there."""
 import argparse
 import json
 import os
 from pathlib import Path
 import plistlib
 import re
+import signal
 import subprocess
 import tempfile
 import time
@@ -78,6 +79,14 @@ def main():
                 helper.call('mouseMove', covered, 'WINDOW_OBSCURED')
                 helper.call('drag', {**window, 'fromX': x, 'fromY': y, 'toX': x + 40, 'toY': y, 'durationMs': 100,
                                      'steps': 2, 'useSystemInput': True}, 'WINDOW_OBSCURED')
+                os.kill(fixture.pid, signal.SIGUSR1)
+                wait_state(lambda value: value['pointerAtDock'], 'The fixture did not move the pointer under the Dock')
+                for system in (False, True):
+                    error = helper.call('toggleMouse', {**window, 'mouseButton': 'left', 'direction': 'down',
+                                                        **({'useSystemInput': True} if system else {})}, 'WINDOW_OBSCURED')
+                    assert error['message'].startswith('The Dock covers the target point.'), error
+                    assert 'Before pressing, move the pointer outside that area with mouseMove and useSystemInput: true' in error['message'], error
+                    assert 'without useSystemInput' not in error['message'] and 'Choose a target' not in error['message'], error
                 time.sleep(0.2)
                 assert json.loads(state_path.read_text())['presses'] == [], 'Rejected system input reached the window'
 
@@ -88,7 +97,7 @@ def main():
                 pressed = wait_state(lambda value: len(value['presses']) == 2, 'System click outside the Dock was not received')
                 assert all(abs(actual - expected) <= 1 for actual, expected in zip(pressed['presses'][1], (open_x, open_y))), pressed
                 helper.eof()
-                print('PASS: Dock-covered system click, hover and drag rejected with the covered area; window-directed and uncovered system clicks received')
+                print('PASS: Dock-covered system click, hover, drag and both toggleMouse routes rejected with the covered area; window-directed and uncovered system clicks received')
             finally:
                 stop(fixture)
                 fixture.stdout.close()

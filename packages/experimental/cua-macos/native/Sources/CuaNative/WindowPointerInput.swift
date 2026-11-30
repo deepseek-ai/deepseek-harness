@@ -41,10 +41,10 @@ final class WindowPointerInput {
         }
     }
 
-    @MainActor static func checkSystemHit(_ route: WindowRoute, at screen: CGPoint) throws {
+    @MainActor static func checkSystemHit(_ route: WindowRoute, at screen: CGPoint, gesture: PointerObstruction.Gesture) throws {
         let hitWindowID = NativePlatform.mouseWindow(at: screen)
         try requireSystemPointerTarget(route, at: screen, frontPID: NativePlatform.frontPID(), hitWindowID: hitWindowID) {
-            PointerObstruction.observe(hitWindowID: hitWindowID, route: route, at: screen)
+            PointerObstruction.observe(hitWindowID: hitWindowID, route: route, at: screen, gesture: gesture)
         }
     }
 
@@ -69,7 +69,7 @@ final class WindowPointerInput {
         guard let screen = CGEvent(source: nil)?.location else {
             throw NativeFailure(code: "NATIVE_ERROR", message: "Could not read the current pointer position")
         }
-        try await Self.checkSystemHit(route, at: screen)
+        try await Self.checkSystemHit(route, at: screen, gesture: .currentPointer)
         let point = WindowPoint(x: screen.x - route.bounds.x, y: screen.y - route.bounds.y)
         let pair = try mousePair(source: Self.source(), route: route, screen: screen, local: point,
                                  button: selected, clickState: 1, group: Self.clickGroup())
@@ -117,7 +117,7 @@ final class WindowPointerInput {
         defer { releaseModifiers?() }
         if useSystemInput {
             try Self.validateWindow(route)
-            try await Self.checkSystemHit(route, at: screen)
+            try await Self.checkSystemHit(route, at: screen, gesture: .target)
             try Self.requireReleasedButtons()
             releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation)
         }
@@ -131,7 +131,7 @@ final class WindowPointerInput {
         for (index, pair) in pairs.enumerated() {
             if useSystemInput {
                 try Self.validateWindow(route)
-                try await Self.checkSystemHit(route, at: screen)
+                try await Self.checkSystemHit(route, at: screen, gesture: .target)
                 try Self.requireReleasedButtons()
             }
             try await Self.postPair(downInterval: .milliseconds(holdMs ?? (button == "left" ? 1 : 28)),
@@ -227,7 +227,7 @@ final class WindowPointerInput {
         defer { releaseModifiers?() }
         if useSystemInput {
             try Self.validateWindow(route)
-            try await Self.checkSystemHit(route, at: down.location)
+            try await Self.checkSystemHit(route, at: down.location, gesture: .target)
             try Self.requireReleasedButtons()
             try checkCancellation()
             releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation)
@@ -238,7 +238,7 @@ final class WindowPointerInput {
                                 interval: Self.dragStepInterval(durationMs: durationMs, steps: steps),
                                 validate: { type, point in
             if useSystemInput {
-                try await Self.checkSystemHit(route, at: point)
+                try await Self.checkSystemHit(route, at: point, gesture: .target)
                 if type == Self.down(selected) { try Self.requireReleasedButtons() }
             }
             try check()

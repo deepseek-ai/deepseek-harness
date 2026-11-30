@@ -19,8 +19,17 @@ struct PointerObstruction: Equatable {
         let y: ClosedRange<Int>
     }
 
+    /// Where the rejected input would act; the alternatives in the message must be executable for that input.
+    enum Gesture: Equatable {
+        /// click, drag and system mouseMove, which name a target point; window-directed delivery of them does not use the system pointer.
+        case target
+        /// toggleMouse down, which presses at the current pointer position on both routes and accepts no target point.
+        case currentPointer
+    }
+
     let owner: Owner
     let covered: RelativeArea?
+    let gesture: Gesture
 
     /// Bundle identifier of the Dock process, whose interface is drawn in one full-display window.
     static let dockBundleID = "com.apple.dock"
@@ -76,21 +85,30 @@ struct PointerObstruction: Equatable {
     }
 
     /// Hit-test probes use the same AppKit query as pointer admission, so transparent Dock regions are not reported as covered.
-    @MainActor static func observe(hitWindowID: Int, route: WindowRoute, at screen: CGPoint) -> PointerObstruction {
+    @MainActor static func observe(hitWindowID: Int, route: WindowRoute, at screen: CGPoint, gesture: Gesture) -> PointerObstruction {
         let hit = hitWindowID > 0 ? NativePlatform.windows(allLayers: true).first { Int($0.windowID) == hitWindowID } : nil
         let bundleID = hit.flatMap { NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier }
         let owner = owner(hitWindowID: hitWindowID, hit: hit, bundleID: bundleID, selectedPID: route.owner.pid)
-        if case .unknown = owner { return PointerObstruction(owner: owner, covered: nil) }
+        if case .unknown = owner { return PointerObstruction(owner: owner, covered: nil, gesture: gesture) }
         let local = WindowPoint(x: screen.x - route.bounds.x, y: screen.y - route.bounds.y)
         let covered = coveredArea(size: (route.bounds.width, route.bounds.height), at: local) { probe in
             NativePlatform.mouseWindow(at: CGPoint(x: route.bounds.x + probe.x, y: route.bounds.y + probe.y)) == hitWindowID
         }
-        return PointerObstruction(owner: owner, covered: covered)
+        return PointerObstruction(owner: owner, covered: covered, gesture: gesture)
     }
 
     var failure: NativeFailure {
         let area = covered.map { " It covers the window at relative x \($0.x.lowerBound)-\($0.x.upperBound), y \($0.y.lowerBound)-\($0.y.upperBound)." } ?? ""
-        let alternatives = "Choose a target outside that area, use an advertised accessibility action such as app.invoke(id), or repeat the call without useSystemInput; otherwise scroll or move the content out of that area and observe again"
+        let alternatives: String
+        let visiblePoint: String
+        switch gesture {
+        case .target:
+            alternatives = "Choose a target outside that area, use an advertised accessibility action such as app.invoke(id), or repeat the call without useSystemInput; otherwise scroll or move the content out of that area and observe again"
+            visiblePoint = "choose a visible point of the selected window"
+        case .currentPointer:
+            alternatives = "Before pressing, move the pointer outside that area with mouseMove and useSystemInput: true, or use an advertised accessibility action such as app.invoke(id); otherwise scroll or move the content out of that area and observe again"
+            visiblePoint = "move the pointer to a visible point of the selected window with mouseMove and useSystemInput: true"
+        }
         let message: String
         switch owner {
         case .dock:
@@ -103,7 +121,7 @@ struct PointerObstruction: Equatable {
             message = "Window \(windowID) of the selected application covers the target point.\(area) Select window \(windowID) and read its state, or dismiss it, then observe again"
         case let .unknown(windowID):
             let receiver = windowID > 0 ? "Window \(windowID)" : "No window"
-            message = "\(receiver) receives the pointer at the target point instead of the selected window. Take a fresh screenshot and choose a visible point of the selected window"
+            message = "\(receiver) receives the pointer at the target point instead of the selected window. Take a fresh screenshot and \(visiblePoint)"
         }
         return NativeFailure(code: "WINDOW_OBSCURED", message: message)
     }
