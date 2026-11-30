@@ -190,6 +190,34 @@ it('uses a Shell icon for a packaged application without an executable path', ()
   expect(screen.getByText('Notepad').closest('li')?.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,aWNvbg==')
 })
 
+it('separates pending artwork from vanished, failed, and pathless application entries', () => {
+  const f = fixture()
+  const withPath = { id: 'a'.repeat(64) as CuaApplicationId, name: 'Fixture', executablePath: '/fixture/app' }
+  const withoutPath = { id: 'b'.repeat(64) as CuaApplicationId, name: 'Pathless' }
+  render(<PermissionPanel {...f.props} />)
+  const iconState = (name: string) => screen.getByText(name).closest('li')?.querySelector('[data-cua-app-icon]')
+    ?.getAttribute('data-cua-app-icon')
+  f.publish({ ...observe({ ...value, allowedApps: [withPath, withoutPath] }), icons: { value: null, busy: true, error: null } })
+  expect(iconState('Fixture')).toBe('placeholder')
+  expect(iconState('Pathless')).toBe('unavailable')
+  // Artwork resolves per application, so the platform icon query supplies no entry for an installation that vanished.
+  f.publish({ ...f.state.getSnapshot(), icons: { value: {}, busy: false, error: null } })
+  expect(iconState('Fixture')).toBe('unavailable')
+  expect(iconState('Pathless')).toBe('unavailable')
+  // A refresh retains the previous map, so a grant added meanwhile stays pending until the icon query settles.
+  const added = { id: 'c'.repeat(64) as CuaApplicationId, name: 'Added', executablePath: '/fixture/added' }
+  f.publish({ ...observe({ ...value, allowedApps: [withPath, withoutPath, added] }), icons: { value: {}, busy: true, error: null } })
+  expect(iconState('Added')).toBe('placeholder')
+  expect(iconState('Pathless')).toBe('unavailable')
+  f.publish({ ...f.state.getSnapshot(), icons: { value: { '/fixture/app': 'data:image/png;base64,aWNvbg==' }, busy: false, error: null } })
+  expect(iconState('Fixture')).toBe('resolved')
+  expect(iconState('Added')).toBe('unavailable')
+  f.publish({ ...f.state.getSnapshot(), icons: { value: null, busy: true, error: 'icons unavailable' } })
+  expect(iconState('Fixture')).toBe('unavailable')
+  expect(iconState('Pathless')).toBe('unavailable')
+  expect(iconState('Added')).toBe('unavailable')
+})
+
 it.each<CuaSystemPermissionState>([value.system,
   { platform: 'windows', sessionLocked: false, captureAvailable: true, elevated: false, helper: {} },
 ])('shows the same application groups and actions on $platform', (system) => {

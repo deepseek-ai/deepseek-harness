@@ -120,7 +120,7 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                 state.Apps[selected.Handle] = selected;
                 var result = new Dictionary<string, object> { ["appHandle"] = selected.Handle, ["name"] = selected.Name,
                     ["running"] = selected.IsRunning, ["authorization"] = authorization };
-                var icon = await sta.Invoke(_ => ApplicationIcons.Read(selected.Authorization.IconPath), cancellation);
+                var icon = await sta.Invoke(_ => ApplicationIcons.Read(selected.Authorization.IconPath) ?? ApplicationIcons.Generic(), cancellation);
                 if (icon is not null) result["applicationIcon"] = icon;
                 return result;
             }

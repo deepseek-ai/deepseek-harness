@@ -3,6 +3,7 @@ import Foundation
 import AppKit
 import ApplicationServices
 import Darwin
+import UniformTypeIdentifiers
 
 struct ApplicationInfo: Sendable {
     let pid: Int32
@@ -43,6 +44,21 @@ struct ApplicationCatalogSnapshot: Sendable {
     }
     /// A bounded PNG for human recognition, separate from application authorization.
     static func icon(at path: String) -> String? {
+        var url = URL(fileURLWithPath: path)
+        while url.path != "/" && url.pathExtension != "app" { url.deleteLastPathComponent() }
+        let artworkPath = url.pathExtension == "app" ? url.path : path
+        // A vanished bundle or executable must read as unavailable rather than as a generic document.
+        guard FileManager.default.fileExists(atPath: artworkPath) else { return nil }
+        return encode(NSWorkspace.shared.icon(forFile: artworkPath))
+    }
+    /// Artwork for a live selection: the first candidate path that still exists, so a stale earlier path such as a moved bundle
+    /// does not hide a later one, otherwise the generic application icon.
+    static func icon(candidates: [String?]) -> String? {
+        candidates.lazy.compactMap { $0.flatMap(icon(at:)) }.first ?? genericIcon
+    }
+    /// The system's generic application bundle artwork, used when a live process has no readable on-disk bundle or executable.
+    static let genericIcon: String? = encode(NSWorkspace.shared.icon(for: .applicationBundle))
+    private static func encode(_ image: NSImage) -> String? {
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 64,
                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
@@ -50,11 +66,7 @@ struct ApplicationCatalogSnapshot: Sendable {
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         NSGraphicsContext.current = context
-        var url = URL(fileURLWithPath: path)
-        while url.path != "/" && url.pathExtension != "app" { url.deleteLastPathComponent() }
-        let iconPath = url.pathExtension == "app" ? url.path : path
-        NSWorkspace.shared.icon(forFile: iconPath).draw(in: NSRect(x: 0, y: 0, width: 64, height: 64),
-                                                   from: .zero, operation: .copy, fraction: 1)
+        image.draw(in: NSRect(x: 0, y: 0, width: 64, height: 64), from: .zero, operation: .copy, fraction: 1)
         return bitmap.representation(using: .png, properties: [:]).map { "data:image/png;base64," + $0.base64EncodedString() }
     }
     /// Only return to the previous app while the application that took focus still owns it.
