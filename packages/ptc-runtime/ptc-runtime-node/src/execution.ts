@@ -94,10 +94,13 @@ class NodeExecution {
     const owner = this.mode.retainsState ? spec.stateOwner : undefined
     let worker = owner === undefined ? undefined : this.owners.get(owner)
     worker?.assertIdle()
-    if (worker && !worker.closed && (worker.policy.mode !== spec.sandboxPolicy.mode
-      || worker.policy.workspaceRoot !== spec.sandboxPolicy.workspaceRoot
-      || worker.policy.sessionId !== spec.sandboxPolicy.sessionId)) {
-      throw new PtcRuntimeError('persistent PTC: release the retained environment before changing its sandbox policy', 'PTC_RUNTIME_CONFLICT')
+    if (worker && !worker.closed) {
+      if (worker.policy.sessionId !== spec.sandboxPolicy.sessionId) {
+        throw new PtcRuntimeError('persistent PTC: release the retained environment before changing its sandbox policy', 'PTC_RUNTIME_CONFLICT')
+      }
+      if (worker.policy.mode !== spec.sandboxPolicy.mode || worker.policy.workspaceRoot !== spec.sandboxPolicy.workspaceRoot) {
+        await worker.dispose()
+      }
     }
     // Retained processes keep their launch-time directory grants until release.
     if (!worker || worker.closed) {

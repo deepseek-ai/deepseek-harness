@@ -6,6 +6,7 @@
  * @module
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { isDeepStrictEqual } from 'node:util'
 import type { PtcDispatchLog } from './runtime-types.ts'
 import { symbols, type Context } from '@deepseek-ai/cordis'
@@ -31,7 +32,7 @@ import {
 } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
-import type { PtcCalls } from './ptc-calls.ts'
+import { WorkspaceRootChanged, type PtcCalls } from './ptc-calls.ts'
 import { CodeRunFailedError, ToolCallLimitExceededError } from './errors.ts'
 import { substituteProgramImages } from './program-images.ts'
 import type { Config } from './config.ts'
@@ -289,6 +290,7 @@ export function createRunCodeTransport(
   // Retain services for log settlement after the registry context becomes inactive.
   const tools = ctx.tools
   const logger = ctx.logger
+  const dispatchScope = new AsyncLocalStorage<AbortController>()
 
   /** A failed log-content listener preserves the settled content and cannot fail the dispatch. */
   async function shapeDispatchLog(dispatch: PtcDispatchLog): Promise<ContentBlock[]> {
@@ -370,7 +372,9 @@ export function createRunCodeTransport(
         throw new ToolArgsError(['invalid description: expected a non-empty string'])
       }
       const runtime = getRuntime()
-      const run = async (callSignal: AbortSignal): Promise<RunCodeOutput> => {
+      const run = async (
+        callSignal: AbortSignal, standingPolicy: SandboxExecutionPolicy | undefined, toolSignal: AbortSignal,
+      ): Promise<RunCodeOutput> => {
         // The schema omits both fields without runtime confinement; reject them before pairing checks.
         if (runtime.sandboxMode === undefined && (args.sandbox_permissions !== undefined || args.justification !== undefined)) {
           throw new ToolArgsError(['sandbox_permissions and justification are not available for this PTC runtime'])
@@ -382,7 +386,6 @@ export function createRunCodeTransport(
         if (args.timeoutMs !== undefined && (!Number.isFinite(args.timeoutMs) || args.timeoutMs <= 0)) {
           throw new ToolArgsError(['invalid timeoutMs: expected a positive finite number'])
         }
-        const standingPolicy = runtime.sandboxMode === undefined ? undefined : resolveSandboxPolicy(ctx, exec)
         let policy = standingPolicy
         if (args.sandbox_permissions !== undefined && args.justification !== undefined) {
           const confined = standingPolicy as SandboxExecutionPolicy
@@ -400,12 +403,12 @@ export function createRunCodeTransport(
         const cwd = await resolveWorkingDirectory(ctx, { ...exec, signal: callSignal })
         callSignal.throwIfAborted()
 
-        // The run-scoped abort: follows the outer signal in, and fires when the
-        // run settles for ANY reason, so an in-flight sub-dispatch is aborted
-        // (its executor kills on this signal) instead of orphaned, and
-        // queued-unstarted dispatches are abandoned.
         const runController = new AbortController()
-        const onOuterAbort = (): void => { runController.abort(callSignal.reason) }
+        let workspaceSwitch: AbortController | undefined
+        const onOuterAbort = (): void => {
+          if (callSignal.reason instanceof WorkspaceRootChanged) workspaceSwitch = dispatchScope.getStore()
+          runController.abort(callSignal.reason)
+        }
         callSignal.addEventListener('abort', onOuterAbort, { once: true })
 
         let toolCallAttempts = 0
@@ -547,6 +550,13 @@ export function createRunCodeTransport(
           }
           const normalized = jsonNormalizeArgs(rawArgs)
           const subCallId = brandString<ToolCallId>(`${String(exec.callId)}:ptc:${n}`)
+          // The host tool that committed a workspace switch can still report its result.
+          // Caller cancellation, a mode change, reset, or registry disposal can still stop it.
+          const controller = new AbortController()
+          const stopDispatch = (): void => {
+            if (workspaceSwitch !== controller) controller.abort(runController.signal.reason)
+          }
+          runController.signal.addEventListener('abort', stopDispatch, { once: true })
           const input = {
             callId: subCallId,
             rootCallId: exec.rootCallId,
@@ -556,7 +566,7 @@ export function createRunCodeTransport(
             ...exec.agent ? { agent: exec.agent } : {},
             ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
             parent: exec.token,
-            signal: runController.signal,
+            signal: AbortSignal.any([toolSignal, controller.signal]),
           }
           type DispatchOutcome = { isError: true; message: string }
             | { isError: false; value: PtcJsonValue; content: ContentBlock[]; imageRemoved: boolean }
@@ -627,7 +637,7 @@ export function createRunCodeTransport(
                 // scheduler. Only the launched body below overlaps.
                 const prepared = await executor.prepare(input)
                 if (prepared.kind === 'dispatch') {
-                  this.flight = executor.dispatch(prepared.exec).then((dispatchOutcome) => {
+                  this.flight = dispatchScope.run(controller, () => executor.dispatch(prepared.exec)).then((dispatchOutcome) => {
                     parked = { kind: dispatchOutcome.kind, exec: prepared.exec, result: dispatchOutcome.result }
                     this.settled = true
                   })
@@ -651,7 +661,8 @@ export function createRunCodeTransport(
                     logger.warn(`tools: ${name} result images stay in model context: ${errorMessage(error)}`)
                   }
                 }
-                if (!usesProgramImage && !result.isError && images.length > 0 && programValue === undefined) {
+                const unboundImages = !usesProgramImage && !result.isError && images.length > 0 && programValue === undefined
+                if (workspaceSwitch === controller || unboundImages) {
                   exec.deferContext(createUserMessage({
                     content: result.content,
                     source: { kind: 'ptc-mode' },
@@ -678,7 +689,7 @@ export function createRunCodeTransport(
             })
             wakeup()
             void drive()
-          })
+          }).finally(() => { runController.signal.removeEventListener('abort', stopDispatch) })
           // A budget expiry or outer cancel that occurs while this call was in
           // flight already aborted the dispatch; stop the program now rather
           // than hand it a result from a run that is over.
@@ -783,8 +794,9 @@ export function createRunCodeTransport(
                 ? `\nCaptured output:\n${logs.join('')}` : ''
               const sandboxText = result.sandbox === undefined ? ''
                 : `${logsText.endsWith('\n') ? '' : '\n'}File sandbox: ${result.sandbox.mode}${result.sandbox.enforcement === undefined ? '' : `; enforcement: ${result.sandbox.enforcement}`}${result.sandbox.denied ? '; operation denied' : ''}.`
-              const failureText = limitError === undefined || limitError.message === result.error.message
-                ? result.error.message : `${limitError.message}\n${result.error.message}`
+              const detail = callSignal.reason instanceof WorkspaceRootChanged && result.error.kind === 'abort'
+                ? callSignal.reason.message : result.error.message
+              const failureText = limitError === undefined || limitError.message === detail ? detail : `${limitError.message}\n${detail}`
               const truncation = result.outputTruncated ? '\nOutput was truncated.' : ''
               failure = new CodeRunFailedError(`code run failed (${result.error.kind}): ${failureText}${logsText}${sandboxText}${result.sandbox?.denied ? escalationGuidance(runtime.sandboxMode) : ''}${truncation}`)
             }
@@ -808,9 +820,10 @@ export function createRunCodeTransport(
           callSignal.removeEventListener('abort', onOuterAbort)
         }
       }
-      return exec.agent === undefined || (runtime.sandboxMode === undefined && !runtime.retainsState) ? run(exec.signal)
-        : calls.run(exec.agent.session.id, exec.signal,
-          () => runtime.sandboxMode === undefined ? undefined : resolveSandboxPolicy(ctx, exec).mode, run)
+      const policy = (): SandboxExecutionPolicy | undefined => runtime.sandboxMode === undefined
+        ? undefined : resolveSandboxPolicy(ctx, exec)
+      return exec.agent === undefined || (runtime.sandboxMode === undefined && !runtime.retainsState)
+        ? run(exec.signal, policy(), exec.signal) : calls.run(exec.agent.session.id, exec.signal, policy, run)
     },
     projectContent(exec, result) {
       const selected = inspections.get(exec)

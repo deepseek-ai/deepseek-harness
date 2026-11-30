@@ -3283,6 +3283,95 @@ describe('per-program execution controls', () => {
     return { ...state, agent, session, execute }
   }
 
+  it('reports a structured run failure when directory recovery changes the workspace before dispatch', async () => {
+    const { ctx, runtime, session, execute } = await controlledSetup()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    vi.spyOn(ctx.workingDirectory, 'ensure').mockImplementationOnce(async () => {
+      session.append('workspace-root/change', { cwd: '/restored' })
+      return '/restored'
+    })
+    const result = await execute({})
+    expect(result.error).toEqual({
+      message: 'The workspace root changed to "/restored". The current program was stopped.',
+      info: { name: 'CodeRunFailedError', code: 'CODE_RUN_FAILED' },
+    })
+    expect(runtime.lastRequest).toBeUndefined()
+  })
+
+  it('delivers the tool that committed a workspace switch and cancels its concurrent sibling', async () => {
+    const { ctx, runtime, session, execute } = await controlledSetup()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    const switched = Promise.withResolvers<undefined>()
+    let siblingCancelled = false
+    ctx.tools.register(defineTool({
+      name: 'workspace', description: 'Observe or move the workspace.', isConcurrencySafe: () => true,
+      parameters: { move: { type: 'boolean', required: true } },
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+      async execute({ move }, exec) {
+        if (move) {
+          session.append('workspace-root/change', { cwd: '/checkout' })
+          switched.resolve(undefined)
+          exec.signal.throwIfAborted()
+          return 'entered checkout'
+        }
+        await switched.promise
+        siblingCancelled = exec.signal.aborted
+        return 'sibling'
+      },
+    }))
+    runtime.behavior = async ({ bindings }) => {
+      const workspace = bindings[0]!.functions.workspace!
+      await Promise.allSettled([workspace({ move: false }), workspace({ move: true })])
+      return { output: [], error: { kind: 'abort', message: 'execution canceled' } }
+    }
+    const result = await execute({})
+    expect(siblingCancelled).toBe(true)
+    expect(result.error?.message).toContain('The workspace root changed to "/checkout"')
+    expect(result.additionalContexts).toMatchObject([{ content: [{ text: 'entered checkout' }] }])
+  })
+
+  it.each(['reset', 'unload', 'mode change'] as const)('cancels the switching tool on a subsequent %s', async (action) => {
+    const { ctx, runtime, session, agent, execute } = await controlledSetup()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(true)
+    agent.inject = vi.fn()
+    let registry!: PtcToolRegistry
+    const owner = ctx.plugin(Object.assign((inner: Context) => {
+      registry = new PtcToolRegistry(createScope(inner, agent).ctx, { name: RUN_CODE_NAME })
+      registry.mountRoot()
+    }, { inject: ['tools', 'systemPrompt'] }))
+    await owner
+    const switched = Promise.withResolvers<AbortSignal>()
+    const finish = Promise.withResolvers<undefined>()
+    ctx.tools.register(defineTool({
+      name: 'workspace', description: 'Switch workspaces and wait for cleanup.', parameters: {},
+      output: { schema: { type: 'null' }, render: () => [] },
+      async execute(_args, exec) {
+        session.append('workspace-root/change', { cwd: '/checkout' })
+        switched.resolve(exec.signal)
+        await finish.promise
+        return null
+      },
+    }))
+    runtime.behavior = async ({ bindings }) => {
+      await Promise.allSettled([bindings[0]!.functions.workspace!({})])
+      return { output: [], error: { kind: 'abort', message: 'execution canceled' } }
+    }
+    const running = execute({})
+    let stopping: Promise<void> | undefined
+    try {
+      const signal = await switched.promise
+      expect(signal.aborted).toBe(false)
+      if (action === 'reset') stopping = registry.reset(agent)
+      else if (action === 'unload') stopping = owner.dispose()
+      else setSandboxMode(session, 'workspace-write')
+      await vi.waitFor(() => { expect(signal.aborted).toBe(true) })
+    } finally {
+      finish.resolve(undefined)
+      await Promise.all([running, stopping])
+    }
+  })
+
   it('executes an agentless confined program without a Session execution scope', async () => {
     const { ctx, runtime } = await controlledSetup()
     try {

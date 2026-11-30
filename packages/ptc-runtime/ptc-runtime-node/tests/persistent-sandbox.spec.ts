@@ -51,10 +51,15 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
     await expect(readFile(join(root, 'outside.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  it('refuses reuse under another policy until the owner has been released', async () => {
+  it('refuses reuse under another Session until the owner has been released', async () => {
     const { cwd, runtime, owner, run } = await setup('read-only', repl)
     expect((await run('var retained = 42;')).error).toBeUndefined()
-    const spec = runtime.resolve({ program: 'typeof retained', bindings: [], stateOwner: owner, sandboxPolicy: { mode: 'workspace-write', workspaceRoot: cwd } })
+    const spec = runtime.resolve({
+      program: 'typeof retained',
+      bindings: [],
+      stateOwner: owner,
+      sandboxPolicy: { mode: 'workspace-write', workspaceRoot: cwd, sessionId: brandString<SessionId>('other-session') },
+    })
     await expect(runtime.run(spec)).rejects.toThrow('release the retained environment')
     await runtime.release(owner)
     expect((await runtime.run(spec)).value).toBe('undefined')
@@ -145,6 +150,37 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
     expect((await context.run('first', () => run('var retained = await tools.current({}); retained'))).value).toBe('first')
     expect((await context.run('second', () => run('await tools.current({})'))).value).toBe('second')
   })
+})
+
+it('retires the retained worker and starts a fresh environment when mode or workspace root changes', async () => {
+  const { ctx, cwd, runtime, owner } = await setup('workspace-write', retainedScript)
+  const lost: object[] = []
+  ctx.on('ptc-runtime/state-lost', ({ owner: stateOwner }) => { lost.push(stateOwner) })
+  const checkout = join(cwd, 'checkout')
+  await mkdir(checkout)
+  const runAt = (mode: 'read-only' | 'workspace-write', workspaceRoot: string, program: string) => runtime.run(runtime.resolve({
+    program, bindings: [], stateOwner: owner, sandboxPolicy: { mode, workspaceRoot },
+  }))
+
+  expect((await runAt('workspace-write', cwd, 'var counter = 7')).error).toBeUndefined()
+  expect((await runAt('workspace-write', cwd, 'counter')).value).toBe(7)
+  expect(lost).toHaveLength(0)
+
+  const afterMode = await runAt('read-only', cwd, 'typeof counter')
+  expect(afterMode.value).toBe('undefined')
+  expect(lost).toHaveLength(1)
+  expect(lost[0]).toBe(owner)
+
+  expect((await runAt('read-only', cwd, 'var counter = 9')).error).toBeUndefined()
+  const afterRoot = await runAt('workspace-write', checkout, 'typeof counter')
+  expect(afterRoot.value).toBe('undefined')
+  expect(lost).toHaveLength(2)
+  expect(lost[1]).toBe(owner)
+
+  const denied = await runAt('workspace-write', checkout, `await (await import("node:fs/promises")).writeFile(${JSON.stringify(join(cwd, 'old.txt'))}, "old")`)
+  expect(denied.sandbox?.denied).toBe(true)
+  await expect(readFile(join(cwd, 'old.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  expect((await runAt('workspace-write', checkout, 'process.cwd()')).value).toBe(checkout)
 })
 
 // Windows ACL rejects additional roots; its refusal is covered by sandbox-local's runner tests.
