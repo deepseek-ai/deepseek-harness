@@ -153,7 +153,7 @@ patch 还以 `screenshotTarget: { longEdge: 2048, maxBytes: 2097152 }` 挂载该
 
 #### 模型看到什么
 
-接入 harness 的模型通过 `tools/list` 和 `initialize` 看到 `cua_get_api_reference`、该 Agent 的 `cua_run_code` 定义、`cua_reset` 与服务器说明。提供方注册的 `cua` API 参考作为 `cua_get_api_reference` 调用的结果进入其上下文，服务器说明要求每次对话开始时调用它；`cua_run_code` 的结果只携带程序输出与被 inspect 的截图。该 profile 中不存在 DSH 模型请求。
+接入 harness 的模型通过 `tools/list` 和 `initialize` 看到 `cua_get_api_reference`、该 Agent 的 `cua_run_code` 定义、`cua_reset` 与服务器说明。提供方注册的 `cua` API 参考作为 `cua_get_api_reference` 调用的结果进入其上下文，服务器说明要求每次对话开始时调用它；`cua_run_code` 的结果只携带程序输出与被 inspect 的截图。`cua_reset` 成功时通过工具结果向接入的 harness 返回恢复说明。该 profile 中不存在 DSH 模型请求。
 
 #### Token 影响
 

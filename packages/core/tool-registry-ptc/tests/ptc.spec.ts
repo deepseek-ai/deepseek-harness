@@ -60,6 +60,8 @@ class FakeRuntime extends PtcRuntime {
     this.language = config.language ?? 'typescript'
   }
 
+  loseState(owner: object): void { this.reportStateLoss(owner) }
+
   run(request: PtcRunRequest): Promise<PtcRunResult> {
     this.lastRequest = request
     return this.behavior(request)
@@ -121,8 +123,8 @@ async function assembleStep(ctx: Context, agent: Agent = stepAgent(ctx)): Promis
 }
 
 /** Mint an agent scope configured like production that can register scoped tool policy. */
-async function mintAgentScope(ctx: Context, name = 'scoped'): Promise<{ scope: Scope; agent: Agent }> {
-  const agent = { ctx, id: brandString<SessionId>(name), session: Session.create(brandString<SessionId>(name)) } as Agent
+async function mintAgentScope(ctx: Context, name = 'scoped', session = Session.create(brandString<SessionId>(name))): Promise<{ scope: Scope; agent: Agent }> {
+  const agent = { ctx, id: session.id, session } as Agent
   let scope!: Scope
   await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) },
     { inject: ['tools', 'systemPrompt'] }))
@@ -3046,12 +3048,69 @@ describe('host environment reset', () => {
     const result = await setup()
     onTestFinished(async () => { await result.ctx.fiber.dispose() })
     vi.spyOn(result.runtime, 'retainsState', 'get').mockReturnValue(true)
-    const { agent, scope } = await mintAgentScope(result.ctx)
-    const inject = vi.fn<Agent['inject']>()
-    agent.inject = inject
+    await result.ctx.plugin(SessionStore)
+    const { agent, scope } = await mintAgentScope(result.ctx, 'retained', result.ctx.sessions.create(brandString<SessionId>('retained')))
     const executor = result.executor as PtcToolRegistry
-    return { ...result, agent, scope, inject, reset: () => executor.reset(agent) }
+    const step = (enter = true) => result.ctx.waterfall('agent/pre-step', {
+      agent, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
+    }, async () => enter ? { kind: 'enter', messages: [] } : { kind: 'reject' })
+    return { ...result, agent, scope, step, reset: () => executor.reset(agent) }
   }
+
+  it('delivers a loss once for the runtime and Agent that owned the environment', async () => {
+    const { ctx, runtime, agent, step } = await retainedSetup()
+    const other = ctx.isolate('ptcRuntime')
+    await other.plugin(FakeRuntime)
+    expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
+    const otherRuntime = other.ptcRuntime as FakeRuntime
+    otherRuntime.loseState(agent)
+    runtime.loseState({})
+    expect(await step(true)).toEqual({ kind: 'enter', messages: [] })
+    runtime.loseState(agent)
+    expect(await step(false)).toEqual({ kind: 'reject' })
+    const proposal = await step(true)
+    expect(proposal).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
+    if (proposal.kind !== 'enter') throw new Error('Expected a model step')
+    agent.session.append('user/message', proposal.messages[0]!, { surfaceOp: 'append' })
+    expect(await step(true)).toEqual({ kind: 'enter', messages: [] })
+  })
+
+  it('defers a lost environment reminder while another root hides the program', async () => {
+    const { ctx, scope, runtime, agent, executor, step } = await retainedSetup()
+    registerEcho(ctx)
+    expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
+    const remove = scope.ctx.tools.setRoot(new NativeToolRegistry())
+    expect(ctx.tools.getAll(agent).map(tool => tool.name)).toEqual(['echo'])
+    runtime.loseState(agent)
+    expect(await step()).toEqual({ kind: 'enter', messages: [] })
+    remove()
+    scope.ctx.tools.setRoot(executor)
+    expect(await step()).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
+  })
+
+  it.each(['PTC root', 'standalone program'])('delivers the reminder when the %s exposes the program as an SDK binding', async (parent) => {
+    const { ctx, runtime, executor, scope, agent, step } = await retainedSetup()
+    const nested = new PtcToolRegistry(ctx, { name: 'nested_code', runtime })
+    const unmount = scope.ctx.tools.setRoot(nested)
+    const result = await executeCall(ctx, { agent, name: 'nested_code', callId: brandString<ToolCallId>('nested'),
+      signal: testToolSignal, arguments: { code: 'let value = 1', description: 'Save a variable' } })
+    expect(result.isError).toBe(false)
+    runtime.loseState(agent)
+    unmount()
+    const outer = parent === 'PTC root' ? executor : new PtcToolRegistry(ctx, { name: 'wrapper', runtime })
+    if (parent === 'PTC root') scope.ctx.tools.setRoot(outer)
+    else {
+      const native = new NativeToolRegistry()
+      native.include(outer)
+      scope.ctx.tools.setRoot(native)
+    }
+    expect(await step()).toEqual({ kind: 'enter', messages: [] })
+    outer.include(nested)
+    const next = await step()
+    if (next.kind !== 'enter') throw new Error('Expected a model step')
+    expect(next.messages).toHaveLength(1)
+    expect(next.messages[0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `nested_code`'))
+  })
 
   it('keeps reset outside the model schema, prompt, and SDK', async () => {
     const { ctx, systemPrompt, agent, scope } = await retainedSetup()
@@ -3064,19 +3123,15 @@ describe('host environment reset', () => {
     expect(assembly.sections.map(section => section.text).join('\n')).not.toContain('reset_code')
   })
 
-  it('clears the exact Agent owner and queues a model-visible state-loss notice', async () => {
-    const { runtime, agent, reset, inject } = await retainedSetup()
+  it('releases the exact owner without reporting a loss when no environment existed', async () => {
+    const { runtime, agent, reset, step } = await retainedSetup()
     const release = vi.spyOn(runtime, 'release').mockResolvedValue(undefined)
     await reset()
     expect(release).toHaveBeenCalledExactlyOnceWith(agent)
-    expect(inject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      content: [{ type: 'text', text: 'Program environment reset; retained variables cleared. Completed tool effects remain.' }],
-      source: { kind: 'ptc-mode' },
-    }))
+    expect(await step()).toEqual({ kind: 'enter', messages: [] })
     vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(false)
     await expect(reset()).rejects.toThrow('does not retain an environment')
     expect(release).toHaveBeenCalledOnce()
-    expect(inject).toHaveBeenCalledOnce()
   })
 
   it('releases a nonresponsive program independently and waits for started nested-tool cleanup', async () => {
@@ -3110,18 +3165,17 @@ describe('host environment reset', () => {
   })
 
   it('reports failed cleanup, refuses further code, and allows explicit reset retry', async () => {
-    const { ctx, runtime, agent, reset, inject } = await retainedSetup()
+    const { ctx, runtime, agent, reset, step } = await retainedSetup()
     const release = vi.spyOn(runtime, 'release').mockResolvedValue(undefined).mockRejectedValueOnce(new Error('process cleanup failed'))
     const run = vi.spyOn(runtime, 'run')
     await expect(reset()).rejects.toThrow(CodeResetFailedError)
-    expect(inject).not.toHaveBeenCalled()
+    expect(await step()).toEqual({ kind: 'enter', messages: [] })
     const blocked = await runCode(ctx, '1', { agent })
     expect(blocked.isError).toBe(true)
     expect(blocked.error?.info?.code).toBe('CODE_RUN_FAILED')
     expect(blocked.content.find(block => block.type === 'text')?.text).toContain('Ask the host to reset it before running more code')
     expect(run).not.toHaveBeenCalled()
     await reset()
-    expect(inject).toHaveBeenCalledOnce()
     expect(release).toHaveBeenCalledTimes(2)
     expect((await runCode(ctx, '1', { agent })).isError).toBe(false)
   })

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/ptc-state-loss/guide.md
+/:
+  en: 08c51ef3be367a27
+  zh: ef03a4e5d700954f
+/state-loss-notifications-from-persistent-ptc-providers:
+  en: 0f7e7565c065b305
+  zh: f0011ff47c447849
+/state-loss-notifications-from-persistent-ptc-providers/change:
+  en: 2de29a0ce7087581
+  zh: 2aa30594ff54a72f
+/state-loss-notifications-from-persistent-ptc-providers/migration:
+  en: 7575f8a3f0a65943
+  zh: 3f57b8b43701b24f

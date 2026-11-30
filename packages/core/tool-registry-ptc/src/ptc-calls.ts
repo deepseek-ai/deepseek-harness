@@ -87,10 +87,9 @@ export class PtcCalls {
    * A failed release blocks new calls until a later reset succeeds.
    * @param sessionId - Calling Session.
    * @param release - Host operation that terminates and cleans the owned environment.
-   * @param notify - Queue the state-loss notice after cleanup and before admitting new calls.
    * @returns Completion after release and all canceled calls settle; concurrent resets share it.
    */
-  reset(sessionId: SessionId, release: () => Promise<void>, notify?: () => void): Promise<void> {
+  reset(sessionId: SessionId, release: () => Promise<void>): Promise<void> {
     if (this.disposed) return Promise.reject(new Error('PTC tool registry disposed'))
     const previous = this.resets.get(sessionId)
     if (previous !== undefined && !previous.settled) return previous.done
@@ -102,7 +101,6 @@ export class PtcCalls {
     void Promise.allSettled([Promise.resolve().then(release), ...calls.map(call => call.done)]).then((results) => {
       const failure = results.find(result => result.status === 'rejected')
       if (failure !== undefined) throw failure.reason
-      notify?.()
     }).then(() => {
       reset.settled = true
       this.resets.delete(sessionId)

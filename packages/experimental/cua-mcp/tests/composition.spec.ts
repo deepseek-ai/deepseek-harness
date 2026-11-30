@@ -476,6 +476,7 @@ describe('Computer Use MCP composition', () => {
     expect(reset.isError).not.toBe(true)
     expect(texts(reset)).toEqual(['Program environment cleared: variables, imports, and application and window objects from earlier calls '
       + 'are gone. Application access granted earlier still applies; select applications again with cua.getApp.'])
+    expect(agent.inbox.nextStep.some(message => message.source.kind === 'ptc-mode')).toBe(false)
     const next = await run('inspect(JSON.stringify({ visits: globalThis.visits ?? null, hasApp: typeof app !== "undefined", cua: typeof cua }))')
     expect(next.content).toHaveLength(1)
     const state = lastJson(next) as { visits: null; hasApp: boolean; cua: string }

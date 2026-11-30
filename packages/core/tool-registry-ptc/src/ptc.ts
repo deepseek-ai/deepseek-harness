@@ -9,11 +9,12 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { PtcDispatchLog } from './runtime-types.ts'
 import { symbols, type Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { createUserMessage, HarnessError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 
-import type { ContentBlock, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, MessageId, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { PtcImage, PtcInspectableValue } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcJsonValue, PtcOutput } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcBindingFunction, PtcRunResult, PtcRunSandbox, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
@@ -197,6 +198,52 @@ async function resolveWorkingDirectory(ctx: Context, exec: ToolRunContext): Prom
   return directories.ensure(exec.agent, exec.signal)
 }
 
+interface RetainedProgram {
+  readonly runtimes: WeakSet<PtcRuntime>
+  pending: boolean
+  proposed?: MessageId
+}
+
+// A program can be unregistered and replaced while its Agent is still alive.
+const retainedPrograms = Symbol('PTC retained programs')
+type ProgramOwner = Agent & { [retainedPrograms]?: Map<string, RetainedProgram> }
+
+function retainedProgram(agent: ProgramOwner, name: string, initiallyPending: boolean): RetainedProgram {
+  let programs = agent[retainedPrograms]
+  if (programs === undefined) {
+    programs = new Map()
+    agent[retainedPrograms] = programs
+  }
+  const existing = programs.get(name)
+  if (existing !== undefined) return existing
+  const state: RetainedProgram = { runtimes: new WeakSet(), pending: initiallyPending }
+  programs.set(name, state)
+  agent.ctx.on('ptc-runtime/state-lost', ({ runtime, owner }) => {
+    if (owner === agent && state.runtimes.has(runtime)) state.pending = true
+  })
+  agent.ctx.on('session/event', (session, event) => {
+    if (session !== agent.session || event.type !== 'user/message' || event.data.id !== state.proposed) return
+    state.pending = false
+    delete state.proposed
+  })
+  return state
+}
+
+/**
+ * Recovery instructions shared by startup, host reset, and runtime invalidation.
+ * @param agent - Agent whose environment is empty.
+ * @param name - Model-facing program entry.
+ * @returns A model-visible message for the owning Agent.
+ */
+function stateResetMessage(agent: Agent, name: string): ReturnType<typeof createUserMessage> {
+  const text = `This session has a fresh persistent PTC environment for \`${name}\`. Recreate variables and object handles before using them. Check files and completed external actions before repeating work.`
+    + (agent.session.header.isSeeded ? ' The parent session has its own environment.' : '')
+  return createUserMessage({
+    content: [{ type: 'text', text: `<system-reminder>\n${text}\n</system-reminder>` }],
+    source: { kind: 'ptc-mode' },
+  })
+}
+
 /** The program entry a PTC registry exposes and the bindings its programs call. */
 export interface ProgramEntrySpec {
   /** Model-facing entry name. */
@@ -207,6 +254,8 @@ export interface ProgramEntrySpec {
   readonly runtime: () => PtcRuntime
   /** Sandbox mode of the current runtime for model-facing guidance, without failing when none is loaded. */
   readonly sandboxMode: () => PtcRuntime['sandboxMode']
+  /** Whether the Agent can currently call this program directly or through an SDK binding. */
+  readonly visible: (agent: Agent) => boolean
   /** Bindings one program call receives, pinned to the call's model step when it has one. */
   readonly bindings: (exec: ToolRunContext) => readonly ToolDefinition[]
 }
@@ -272,7 +321,16 @@ export function createRunCodeTransport(
     if (image === undefined) throw new Error('Image storage must expose a readable path in the program filesystem')
     return image
   }
-  const stateOwners = new WeakMap<object, WeakSet<PtcRuntime>>()
+  ctx.on('agent/pre-step', async ({ agent }, next) => {
+    const decision = await next()
+    if (decision.kind !== 'enter') return decision
+    const state = (agent as ProgramOwner)[retainedPrograms]?.get(toolName)
+    const pending = state?.pending ?? agent.session.firstLiveSeq > 0
+    if (!pending || !entry.visible(agent) || !getRuntime().retainsState) return decision
+    const message = stateResetMessage(agent, toolName)
+    retainedProgram(agent, toolName, true).proposed = message.id
+    return { ...decision, messages: [...decision.messages, message] }
+  })
   const definition = defineTool({
     name: toolName,
     // Getters below project the current program format; argument validation uses this static spec.
@@ -663,10 +721,10 @@ export function createRunCodeTransport(
         try {
           let result: PtcRunResult
           try {
-            if (exec.agent !== undefined) {
-              const agent = exec.agent
-              let runtimes = stateOwners.get(agent)
-              if (runtimes === undefined) stateOwners.set(agent, runtimes = new WeakSet())
+            const stateOwner = policy?.mode === standingPolicy?.mode ? exec.agent : undefined
+            if (stateOwner !== undefined) {
+              const agent = stateOwner
+              const { runtimes } = retainedProgram(agent, toolName, false)
               // Cordis can wrap service returns repeatedly; cleanup belongs to the original provider.
               let provider: PtcRuntime = runtime
               for (;;) {
@@ -682,7 +740,7 @@ export function createRunCodeTransport(
             const spec = runtime.resolve({
               program: args.code,
               discardCompletion: true,
-              ...exec.agent === undefined || policy?.mode !== standingPolicy?.mode ? {} : { stateOwner: exec.agent },
+              ...stateOwner === undefined ? {} : { stateOwner },
               bindings: [{
                 global: 'tools',
                 functions,

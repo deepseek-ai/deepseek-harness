@@ -1,7 +1,6 @@
 /** PTC registries: one program entry whose programs call the registry's bindings. @module */
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Context } from '@deepseek-ai/cordis'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { RUN_CODE_NAME, projectToolSchema } from '@deepseek-ai/dsh-tools'
@@ -14,6 +13,11 @@ import { PtcCalls } from './ptc-calls.ts'
 import { CodeResetFailedError } from './errors.ts'
 
 const PTC_ONLY_INSTRUCTION = `\`${RUN_CODE_NAME}\` is the only tool you can call directly — a tool call naming any other tool fails. Reach every tool the SDK declares below from inside the program.`
+
+const offersBinding = Symbol('PTC SDK binding lookup')
+interface ProgramTool extends ToolDefinition {
+  [offersBinding]?: (definition: ToolDefinition, agent: Agent) => boolean
+}
 
 /** Entry, runtime, and limits of one PTC registry. */
 export interface PtcToolRegistryOptions {
@@ -41,7 +45,7 @@ export class PtcToolRegistry implements ToolRegistry {
   private readonly stepBindings = new WeakMap<ToolStep, ReadonlyMap<string, ToolDefinition>>()
   private readonly pipeline: ToolExecutionPipeline
   private readonly calls: PtcCalls
-  private readonly entry: ToolDefinition
+  private readonly entry: ProgramTool
 
   /**
    * @param ctx - owning context: policy events, runtime and working-directory lookup, and program cleanup on disposal.
@@ -67,7 +71,10 @@ export class PtcToolRegistry implements ToolRegistry {
       runtime: runtime === undefined ? () => requirePtcRuntime(ctx) : () => runtime,
       sandboxMode: () => (runtime ?? ctx.get('ptcRuntime'))?.sandboxMode,
       bindings: exec => this.bindings(exec.agent, exec.toolStep),
+      visible: agent => ctx.tools.getAll(agent).some((root: ProgramTool) =>
+        root === this.entry || root[offersBinding]?.(this.entry, agent) === true),
     })
+    this.entry[offersBinding] = (definition, agent) => this.bindingEntries.get(definition.name, agent) === definition
   }
 
   /**
@@ -134,23 +141,17 @@ export class PtcToolRegistry implements ToolRegistry {
 
   /**
    * Clear one Agent's retained environment without executing program code.
-   * Cancellation or Agent disposal can discard the queued notice after state is cleared.
    * @param agent - Exact owner supplied to program executions.
-   * @returns After process and nested-call cleanup and a queued model-visible state-loss notice.
+   * @returns After process and nested-call cleanup.
    * @throws Error if no supported runtime is available, without changing admission.
    * @throws CodeResetFailedError if the runtime does not retain state, without changing admission;
-   * or if cleanup or notice admission fails, blocking programs until a reset retry succeeds.
+   * or if cleanup fails, blocking programs until a reset retry succeeds.
    */
   async reset(agent: Agent): Promise<void> {
     const runtime = this.options.runtime ?? requirePtcRuntime(this.ctx)
     if (!runtime.retainsState) throw new CodeResetFailedError('The PTC runtime does not retain an environment')
     try {
-      await this.calls.reset(agent.session.id, () => runtime.release(agent), () => {
-        agent.inject(createUserMessage({
-          content: [{ type: 'text', text: 'Program environment reset; retained variables cleared. Completed tool effects remain.' }],
-          source: { kind: 'ptc-mode' },
-        }))
-      })
+      await this.calls.reset(agent.session.id, () => runtime.release(agent))
     } catch (error) {
       throw new CodeResetFailedError(`Program environment reset failed: ${toolErrorMessage(error)}. State may not be cleared; retry the host reset before running more code.`)
     }
