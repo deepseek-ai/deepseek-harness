@@ -3,7 +3,7 @@ import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { FrameRxId } from '@deepseek-ai/dsh-frame-forwarding/types'
 import type {} from '@deepseek-ai/dsh-typert-protocol'
 
-/** Host-owned capture identity, valid until its tab closes. */
+/** Host-owned capture identity, valid until that capture ends. */
 export type AppCastId = Branded<'AppCastId'>
 /** Display metadata; native handles and producer credentials remain in the Host. */
 export interface AppCastWindow {

@@ -175,9 +175,9 @@ export class CuaAccess extends TypertRemoteService {
  * Install human-facing controls while keeping executor capabilities private to the provider.
  * @param ctx Provider context that owns decisions and operation lifetimes.
  * @param options Native transport and profile persistence.
- * @returns Consent selection, guarded dispatch, selection identity lookup, and task cleanup capabilities.
+ * @returns Consent selection, guarded dispatch, selected-application lookup, and task cleanup capabilities.
  */
-export function installCuaAccess(ctx: Context, options: ControlOptions): Pick<ApplicationAccess, 'select' | 'run' | 'readCached' | 'selectionId' | 'forget' | 'dispose'> {
+export function installCuaAccess(ctx: Context, options: ControlOptions): Pick<ApplicationAccess, 'select' | 'run' | 'readCached' | 'selectedApplication' | 'forget' | 'dispose'> {
   const policy = new ApplicationAccess(ctx, options)
   const lifetime = new AbortController()
   let client: NativeClient | undefined
@@ -205,5 +205,5 @@ export function installCuaAccess(ctx: Context, options: ControlOptions): Pick<Ap
   }, 'cua-access.dispose')
   new CuaAccess(ctx, policy, control, options.permissionParameters, options.systemInputBlocked, options.systemInputEntry)
   return { select: policy.select.bind(policy), run: policy.run.bind(policy), readCached: policy.readCached.bind(policy),
-    selectionId: policy.selectionId.bind(policy), forget: policy.forget.bind(policy), dispose }
+    selectedApplication: policy.selectedApplication.bind(policy), forget: policy.forget.bind(policy), dispose }
 }

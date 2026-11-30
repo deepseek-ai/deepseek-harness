@@ -23,6 +23,8 @@ export interface CuaWindowAccessEvent {
   readonly windowId: string
   /** Application whose consent admitted the operation. */
   readonly appId: CuaApplicationId
+  /** Application name from the authorization that admitted the operation; the name its consent decision shows. */
+  readonly appName: string
   /** Resolves when the native operation ends, whether it succeeded or failed. */
   readonly finished: Promise<void>
 }

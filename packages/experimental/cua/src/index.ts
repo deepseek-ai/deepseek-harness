@@ -322,11 +322,12 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
     }
     /** Announce an admitted operation on an explicit window during an open turn; listener failures are only logged. */
     const announceWindowAccess = (agent: Agent, client: NativeClient, params: CuaOperation['params'], signal: AbortSignal) => {
-      const appId = 'appHandle' in params ? access.selectionId(client, params.appHandle as CuaAppHandle) : undefined
-      if (appId === undefined || signal.aborted || !('windowId' in params) || !params.windowId
+      const application = 'appHandle' in params ? access.selectedApplication(client, params.appHandle as CuaAppHandle) : undefined
+      if (application === undefined || signal.aborted || !('windowId' in params) || !params.windowId
         || ctx.agents.turnBoundaryOf(agent.session).openTurnStartSeq === null) return undefined
       const finished = Promise.withResolvers<void>()
-      const event: CuaWindowAccessEvent = { sessionId: agent.id, windowId: params.windowId, appId, finished: finished.promise }
+      const event: CuaWindowAccessEvent = { sessionId: agent.id, windowId: params.windowId, appId: application.id,
+        appName: application.name, finished: finished.promise }
       const failed = (error: unknown): void => { ctx.logger.warn('cua/window-access listener failed: %s', error) }
       for (const listener of ctx.events.dispatch('emit', ['cua/window-access', event])) {
         try {

@@ -10,7 +10,7 @@
 
 CUA provider 通过 `ctx.cuaAccess` 提供系统权限状态、用户主动申请和应用授权撤销。[权限页面](../../packages/experimental/cua/README.zh.md)投影这些控件；app/window 操作在分派前执行 provider 的授权检查。
 
-Host 插件通过 [`cua/*` 事件](#cua-events)观察 CUA 的窗口操作。`cua/window-access` 携带 `CuaWindowAccessEvent`，其中 `sessionId`、`windowId` 和 `appId` 分别标识会话、提供方签发的窗口和放行该操作的应用；`finished` 在原生操作结束时兑现，无论操作成功还是失败。`cua/app-revoked` 报告本 Host 已保存撤销的每个应用身份。
+Host 插件通过 [`cua/*` 事件](#cua-events)观察 CUA 的窗口操作。`cua/window-access` 携带 `CuaWindowAccessEvent`，其中 `sessionId`、`windowId` 和 `appId` 分别标识会话、提供方签发的窗口和放行该操作的应用；`appName` 是该授权决定显示的应用名；`finished` 在原生操作结束时兑现，无论操作成功还是失败。`cua/app-revoked` 报告本 Host 已保存撤销的每个应用身份。
 
 | 权限类型 | 含义 |
 |---|---|

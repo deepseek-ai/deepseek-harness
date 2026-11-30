@@ -90,9 +90,10 @@ function fixture(maxWindowsPerSession = 3) {
     for (const stdout of processes) stdout.destroy()
   })
   /** Emit one CUA window access; the returned function ends its native operation. */
-  function access(windowId: string, { app = 'app', sessionId = session }: { app?: string; sessionId?: SessionId } = {}) {
+  type AccessOptions = { app?: string; appName?: string; sessionId?: SessionId }
+  function access(windowId: string, { app = 'app', appName = 'Consented App', sessionId = session }: AccessOptions = {}) {
     const operation = Promise.withResolvers<undefined>()
-    ctx.emit('cua/window-access', { sessionId, windowId, appId: application(app), finished: operation.promise })
+    ctx.emit('cua/window-access', { sessionId, windowId, appId: application(app), appName, finished: operation.promise })
     return async (): Promise<void> => {
       operation.resolve(undefined)
       // The Host's completion handler was registered first, so it has run when this await resumes.
@@ -124,12 +125,23 @@ function fixture(maxWindowsPerSession = 3) {
     onCommand: (replace: typeof handler) => { handler = replace } }
 }
 
+test('names a preview after its CUA authorization and falls back to the helper name', async () => {
+  const f = fixture()
+  expect(await f.next()).toEqual([])
+  await f.access('42', { appName: '' })()
+  expect((await f.state('streaming')).window?.appName).toBe('Fixture')
+  await f.access('42', { appName: 'Renamed App' })()
+  const [renamed] = await f.until(states => states[0]?.window?.appName === 'Renamed App')
+  expect(renamed?.window).toEqual({ ...metadata('42'), appName: 'Renamed App' })
+  expect(f.starts()).toHaveLength(1)
+})
+
 test('opens automatically with helper metadata, reuses window streams and evicts the least recently accessed idle window', async () => {
   const f = fixture(2)
   expect(await f.next()).toEqual([])
   const done = f.access('42')
   const first = await f.state('streaming')
-  expect(first.window).toEqual(metadata('42'))
+  expect(first.window).toEqual({ ...metadata('42'), appName: 'Consented App' })
   expect(JSON.stringify(first)).not.toContain('private-')
   expect(f.commands[0]).toEqual({ op: 'start', id: expect.any(String) as string, cast: first.id, tx: 'private-1', windowId: '42',
     frameRate: 30, resizeSettleMs: 120, connectTimeoutMs: 10000 })
@@ -286,7 +298,7 @@ test('helper notifications resize the matching preview, ignore unknown captures 
   f.send({ event: 'ended', cast: 'unknown', reason: 'window-closed' })
   f.send({ event: 'resized', cast: shown.id, width: 1024, height: 768 })
   const [resized] = await f.until(states => states[0]?.window?.width === 1024)
-  expect(resized?.window).toEqual({ ...metadata('42'), width: 1024, height: 768 })
+  expect(resized?.window).toEqual({ ...metadata('42'), appName: 'Consented App', width: 1024, height: 768 })
   f.send({ event: 'ended', cast: shown.id, reason: 'error' })
   expect((await f.state('failed')).reason).toBe('Application capture failed.')
 })

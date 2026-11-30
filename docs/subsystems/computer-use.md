@@ -10,7 +10,7 @@ Both native providers use the [shared CUA library](../../packages/experimental/c
 
 The CUA provider owns `ctx.cuaAccess` for system-permission status, explicit system requests, and application revocation. Its [permission page](../../packages/experimental/cua/README.md) projects these controls; app/window operations enforce the provider's consent policy before dispatch.
 
-Host plugins observe CUA window use through the [`cua/*` events](#cua-events). `cua/window-access` carries a `CuaWindowAccessEvent` whose `sessionId`, `windowId`, and `appId` name the Session, the provider-issued window, and the application whose consent admitted the operation; its `finished` Promise resolves when the native operation ends, whether it succeeded or failed. `cua/app-revoked` reports each application identity whose revocation this Host saved.
+Host plugins observe CUA window use through the [`cua/*` events](#cua-events). `cua/window-access` carries a `CuaWindowAccessEvent` whose `sessionId`, `windowId`, and `appId` name the Session, the provider-issued window, and the application whose consent admitted the operation; `appName` is the application name that consent decision showed; its `finished` Promise resolves when the native operation ends, whether it succeeded or failed. `cua/app-revoked` reports each application identity whose revocation this Host saved.
 
 | Permission type | Meaning |
 |---|---|

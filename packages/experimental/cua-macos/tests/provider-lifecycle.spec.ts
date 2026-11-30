@@ -1754,7 +1754,7 @@ it('announces consented explicit-window operations in an open turn and settles e
   const shown = show()
   expect(await dispatched.promise).toBe(1)
   expect(accesses).toHaveLength(1)
-  expect(accesses[0]).toMatchObject({ sessionId: f.handle.agent.id, windowId: '7', appId: 'a'.repeat(64) })
+  expect(accesses[0]).toMatchObject({ sessionId: f.handle.agent.id, windowId: '7', appId: 'a'.repeat(64), appName: 'Fixture' })
   expect(accesses[0]!.finished).toBeInstanceOf(Promise)
   let settled = false
   void accesses[0]!.finished.then(() => { settled = true })

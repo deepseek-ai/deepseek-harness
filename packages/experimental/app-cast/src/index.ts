@@ -9,7 +9,7 @@ import type {} from '@deepseek-ai/dsh-subprocess'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { Config } from './config.ts'
 import { DesktopCapture } from './desktop-capture.ts'
-import type { AppCastId, AppCastState } from './types.ts'
+import type { AppCastId, AppCastState, AppCastWindow } from './types.ts'
 
 export type * from './types.ts'
 export type { Config } from './config.ts'
@@ -19,6 +19,8 @@ interface Capture {
   readonly viewer: Viewer
   readonly appId: CuaWindowAccessEvent['appId']
   readonly windowId: string
+  /** Name from the CUA authorization of the latest access; empty falls back to the helper's operating-system name. */
+  appName: string
   readonly lifetime: AbortController
   state: AppCastState
   pending: number
@@ -74,7 +76,7 @@ export default class AppCast extends TypertRemoteService {
     capture.viewer.wake?.()
   }
 
-  private visit(viewer: Viewer, { appId, windowId, finished }: CuaWindowAccessEvent): void {
+  private visit(viewer: Viewer, { appId, appName, windowId, finished }: CuaWindowAccessEvent): void {
     const sequence = ++viewer.sequence
     let capture = viewer.windows.find(item => item.appId === appId && item.windowId === windowId)
     let slot = viewer.windows.length
@@ -93,7 +95,7 @@ export default class AppCast extends TypertRemoteService {
         this.retire(evicted)
       }
       const id = brandString<AppCastId>(randomUUID())
-      capture = { id, viewer, appId, windowId, lifetime: new AbortController(), pending: 0,
+      capture = { id, viewer, appId, appName, windowId, lifetime: new AbortController(), pending: 0,
         state: { id, visit: sequence, active: true, status: 'starting' },
         work: Promise.resolve() }
       viewer.windows.splice(slot, 0, capture)
@@ -105,7 +107,9 @@ export default class AppCast extends TypertRemoteService {
     }
     const owned = capture
     owned.pending++
-    this.changed(owned, { ...owned.state, visit: sequence, active: true })
+    owned.appName = appName
+    const window = owned.state.window && this.named(owned, owned.state.window)
+    this.changed(owned, { ...owned.state, visit: sequence, active: true, ...window && { window } })
     void finished.then(() => {
       if (!owned.lifetime.signal.aborted && --owned.pending === 0) this.changed(owned, { ...owned.state, active: false })
     })
@@ -114,13 +118,18 @@ export default class AppCast extends TypertRemoteService {
   private start(capture: Capture): Promise<void> {
     const signal = capture.lifetime.signal
     return this.output.run(capture.id, capture.windowId, signal, {
-      ready: (media, window) => { this.changed(capture, { ...capture.state, status: 'streaming', media, window }) },
+      ready: (media, window) => { this.changed(capture, { ...capture.state, status: 'streaming', media, window: this.named(capture, window) }) },
       resize: (width, height) => {
         if (!signal.aborted && capture.state.window) this.changed(capture, { ...capture.state,
           window: { ...capture.state.window, width, height } })
       },
       ended: () => { this.retire(capture) },
     })
+  }
+
+  /** Prefer the name the CUA consent decision showed, so Session views name the application the same way. */
+  private named(capture: Capture, window: AppCastWindow): AppCastWindow {
+    return capture.appName ? { ...window, appName: capture.appName } : window
   }
 
   private failure(capture: Capture, error: unknown): void {

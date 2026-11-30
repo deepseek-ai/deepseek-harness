@@ -12,7 +12,7 @@ Status: implemented
 
 预览是给电脑前用户看的展示，不是模型的观察。Desktop 与本机 localhost 提供的 Web 客户端属于同一个本地用户，威胁模型相同；CUA 授权保护的是该用户的应用免受模型访问，而不是防范该用户本人。预览帧只经[帧转发](../../../../packages/experimental/frame-forwarding/README.zh.md)送到渲染端，从不进入模型上下文，不被保存，也不能派发输入。因此预览不需要单独授权：它展示的是刚被已获授权的操作访问过的窗口。
 
-CUA 只通告这些操作。轮次进行中，参数同时指定应用句柄和窗口的操作在应用授权放行之后、原生派发之前发出 `cua/window-access`。事件携带会话、窗口标识、应用身份，以及在原生操作结束时 resolve 的 Promise。保存撤销后，CUA 为每个被撤销的应用身份发出一次 `cua/app-revoked`。每个监听器单独调用；监听器失败只记录日志，不影响操作或撤销。CUA 不记录监听器或预览，也不签发任何采集资源。
+CUA 只通告这些操作。轮次进行中，参数同时指定应用句柄和窗口的操作在应用授权放行之后、原生派发之前发出 `cua/window-access`。事件携带会话、窗口标识、应用身份、该授权决定显示的应用名，以及在原生操作结束时 resolve 的 Promise。保存撤销后，CUA 为每个被撤销的应用身份发出一次 `cua/app-revoked`。每个监听器单独调用；监听器失败只记录日志，不影响操作或撤销。CUA 不记录监听器或预览，也不签发任何采集资源。
 
 app-cast 负责预览策略：按应用身份和窗口去重、依据完成 Promise 维护忙碌状态、淘汰和关闭。在 `turn/end`、`agent/disposed`、所采集应用的 `cua/app-revoked`、观看连接结束、用户关闭预览以及源窗口丢失时，它停止对应的采集。它的原生 helper 只接收窗口标识。开始采集时，helper 从操作系统读取窗口所属进程及其启动时间（macOS 通过 ScreenCaptureKit 和 `proc_pidinfo`，Windows 通过 `GetWindowThreadProcessId` 和 `GetProcessTimes`），并把应用名、标题和尺寸返回给 Host。窗口关闭或所属进程变化时停止采集。
 

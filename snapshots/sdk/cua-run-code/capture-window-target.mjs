@@ -8,7 +8,7 @@ export function apply(ctx, config) {
     const finished = []
     agent.ctx.on('cua/window-access', (event) => {
       if (event.sessionId !== agent.id) return
-      selections.push({ appId: event.appId, windowId: event.windowId })
+      selections.push({ appId: event.appId, appName: event.appName, windowId: event.windowId })
       finished.push(event.finished)
     })
     agent.ctx.on('agent/turn-stopping', async () => {

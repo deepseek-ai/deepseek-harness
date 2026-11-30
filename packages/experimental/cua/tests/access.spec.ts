@@ -170,8 +170,8 @@ it('refuses to promise revocation of a saved decision without persistence', asyn
 it('announces a saved revocation before joining affected work and contains listener failures', async () => {
   const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  expect(f.access.selectionId(f.client, handle)).toBe(identity.id)
-  expect(f.access.selectionId(f.client, 'unselected-app' as CuaAppHandle)).toBeUndefined()
+  expect(f.access.selectedApplication(f.client, handle)).toMatchObject({ id: identity.id, name: 'Test application' })
+  expect(f.access.selectedApplication(f.client, 'unselected-app' as CuaAppHandle)).toBeUndefined()
   const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
   onTestFinished(() => { release.resolve(undefined) })
   const pending = f.access.run(f.client, handle, signal, async () => { entered.resolve(undefined); await release.promise })

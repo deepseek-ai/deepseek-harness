@@ -8335,7 +8335,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CuaWindowAccessEvent',
-    declaration: 'export interface CuaWindowAccessEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly windowId: string;\n    readonly appId: CuaApplicationId;\n    readonly finished: Promise<void>;\n}',
+    declaration: 'export interface CuaWindowAccessEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly windowId: string;\n    readonly appId: CuaApplicationId;\n    readonly appName: string;\n    readonly finished: Promise<void>;\n}',
   },
   {
     name: 'CustomServersList',
