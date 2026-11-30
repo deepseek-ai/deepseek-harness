@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, SessionStartSource } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import SessionStore, { pluginRecordOf } from '@deepseek-ai/dsh-session'
+import SessionStore, { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -118,7 +118,7 @@ describe('side conversation Host half', () => {
   it('skips a record naming another source, one an earlier build wrote differently, and a repeated child', async () => {
     const { ctx } = await harness()
     const main = ctx.sessions.create(sid('odd-main'), { meta: { cwd: '/proj' } })
-    const { appendPluginRecord } = await import('@deepseek-ai/dsh-session')
+    const { appendPluginRecord } = await import('@deepseek-ai/dsh-session-store')
     appendPluginRecord(main, FORKED_RECORD, { sourceId: main.id, childId: sid('twice'), childCreatedAt: 1 })
     appendPluginRecord(main, FORKED_RECORD, { sourceId: main.id, childId: sid('twice'), childCreatedAt: 1 })
     appendPluginRecord(main, FORKED_RECORD, { sourceId: sid('elsewhere'), childId: sid('foreign'), childCreatedAt: 1 })

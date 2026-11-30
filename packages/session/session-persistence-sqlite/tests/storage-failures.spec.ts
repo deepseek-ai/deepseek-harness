@@ -649,7 +649,7 @@ it('refuses a missing parent Session row before appending and preserves the comm
 
 it('reports listener failures and joins successful consumer teardown through the owning scope', async () => {
   const { logs } = await raw()
-  const { SessionStore } = await import('@deepseek-ai/dsh-session')
+  const { SessionStore } = await import('@deepseek-ai/dsh-session-store')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)

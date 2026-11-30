@@ -28,7 +28,9 @@ import * as gitTransport from '../src/git-transport.ts'
 import { parse, parseDocument } from 'yaml'
 import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import { formatPluginMention } from '../src/grammar.ts'
 import { isolateGitCommandLineConfig } from './git-environment.ts'
 
@@ -2669,7 +2671,9 @@ it('describes each cited bundle from its full-listing record', async () => {
   expect(all.some(bundle => bundle.readOnlyReason !== undefined)).toBe(true)
   expect(all.some(bundle => bundle.availability === 'missing')).toBe(true)
   const id = SessionId('cited-plugin-records')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
+  const session: SessionInterface = Session.create(
+    id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
+  )
   const agent = { id, ctx, session } as Agent
   for (const bundle of [...all, { name: 'not-listed' }]) {
     const cited = createUserMessage({
@@ -2713,7 +2717,9 @@ it('still enters a cited step when the profile cannot be read, describing the re
   const { ctx, dir, profile } = await fixture('startup')
   writeFileSync(join(dir, 'package.json'), '{')
   const id = SessionId('cited-plugin-unreadable')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
+  const session: SessionInterface = Session.create(
+    id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
+  )
   const agent = { id, ctx, session } as Agent
   const cited = createUserMessage({
     source: { kind: 'user' },
@@ -2732,7 +2738,9 @@ it('still enters a cited step when the profile cannot be read, describing the re
 it('expands a cited installed bundle into model context before the step', async () => {
   const { ctx, dir, profile } = await fixture('startup')
   const id = SessionId('cited-plugin')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
+  const session: SessionInterface = Session.create(
+    id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
+  )
   const agent = { id, ctx, session } as Agent
   const cited = createUserMessage({
     source: { kind: 'user' },

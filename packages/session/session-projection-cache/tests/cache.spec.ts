@@ -16,13 +16,14 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
   SessionLogOffset,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
@@ -158,10 +159,10 @@ async function harness(options: HarnessOptions = {}) {
   return { ctx, root, fiber, cache: ctx.sessionProjectionCache }
 }
 
-const mark = (session: Session, marks: string[]): SessionEvent =>
+const mark = (session: SessionInterface, marks: string[]): SessionEvent =>
   session.append('cache-test/mark', { marks })
 
-const endTurn = (session: Session): SessionEvent =>
+const endTurn = (session: SessionInterface): SessionEvent =>
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 
 /** Resolve after this Session's next durable cache replacement. */
@@ -185,7 +186,7 @@ function releasableSecondaryUnit(ctx: Context) {
 
 /** Create a Session owned by its own fiber; disposing `owner` detaches it. */
 async function ownedSession(ctx: Context, id: SessionId) {
-  let session: Session | undefined
+  let session: SessionInterface | undefined
   const owner = await ctx.plugin(Object.assign((inner: Context) => {
     session = inner.sessions.create(id)
   }, { inject: ['sessions'] }))
@@ -271,7 +272,7 @@ describe('SessionProjectionCache write policy', () => {
     const id = brandString<SessionId>('detach')
     const created = whenWritten(ctx, id)
     // Sessions dispose with their owning fiber: create in a child plugin.
-    let session: Session | undefined
+    let session: SessionInterface | undefined
     const owner = await ctx.plugin(Object.assign((inner: Context) => {
       session = inner.sessions.create(id)
     }, { inject: ['sessions'] }))
