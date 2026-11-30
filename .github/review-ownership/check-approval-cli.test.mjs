@@ -231,6 +231,7 @@ async function runCli(stub, eventPath, overrides = {}, args = []) {
   const env = {
     PATH: process.env.PATH,
     GITHUB_API_URL: stub.url,
+    GITHUB_SERVER_URL: stub.url,
     GITHUB_EVENT_PATH: eventPath,
     GITHUB_RUN_URL: 'https://github.example/actions/runs/1',
     READ_TOKEN,
