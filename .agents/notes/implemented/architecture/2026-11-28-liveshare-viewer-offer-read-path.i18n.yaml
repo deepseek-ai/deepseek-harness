@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-11-28-liveshare-viewer-offer-read-path.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-28-liveshare-viewer-offer-read-path.md
+/agent-note-liveshare-viewer-offer-read-path:
+  en: 9b127425c86eb998
+  zh: f418a770a8a8618e
+/agent-note-liveshare-viewer-offer-read-path/problem:
+  en: 0fe3dad7c944e5d3
+  zh: 285f0c69a015cdc1
+/agent-note-liveshare-viewer-offer-read-path/decision:
+  en: 57e0406ff397f376
+  zh: b593bdb60fb0ad66
+/agent-note-liveshare-viewer-offer-read-path/alternatives-considered:
+  en: ce282c3c466a8af5
+  zh: beb547c43b71c3c7
+/agent-note-liveshare-viewer-offer-read-path/consequences:
+  en: 8f4af3c8811c15b5
+  zh: d845f2037d7895ce
+/agent-note-liveshare-viewer-offer-read-path/testing:
+  en: 6cff22c9f5898cd2
+  zh: 8b1bc527ad80ebcf

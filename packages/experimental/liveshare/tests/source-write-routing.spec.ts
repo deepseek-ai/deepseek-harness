@@ -111,7 +111,7 @@ function service(mode: OwnerShare['sessionMode'], options: {
     sourceConfined,
     forks,
     workspaces: () => [],
-    offeredPlugins: () => [],
+    offeredEndpoints: () => [],
   }
   const read = createViewerReadService({
     connection: owner.connection,
