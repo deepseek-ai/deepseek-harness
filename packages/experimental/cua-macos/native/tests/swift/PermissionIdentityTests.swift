@@ -19,7 +19,6 @@ import Testing
     let identity = try NativePlatform.identity(getpid())
     let path = try #require(NativePlatform.executablePath(identity.pid))
     let observed = try ApplicationAuthorization.describe(identity, name: "Fixture", expectedExecutablePath: nil)
-    #expect(observed["persistable"] == .bool(true))
     #expect(try ApplicationAuthorization.describe(identity, name: "Fixture", expectedExecutablePath: path) == observed)
 }
 
@@ -34,7 +33,6 @@ func liveBundleIdentitySurvivesAnUnavailableExecutablePath(error: Int32) throws 
         readBundle: bundle, readPath: { _ in queries += 1; return .failure(NativePlatform.executablePathFailure(error)) })
     try NativePlatform.verify(identity)
     #expect(after["id"] == before["id"])
-    #expect(after["persistable"] == .bool(true))
     #expect(after.object?["executablePath"] == nil)
     #expect(queries == 1)
 }
@@ -76,7 +74,7 @@ func missingBundleAndPathReportsThePathFailureWithoutRetry(error: Int32) throws 
             return .success("/private/var/folders/xx/X/test.dsh.clone.code_sign_clone/code_sign_clone.a1b2c3/Fixture.app.bundle/Contents/MacOS/Fixture")
         })
     #expect(authorization.object?["executablePath"] == .string(executable))
-    #expect(authorization["persistable"] == .bool(true))
+    #expect(authorization.object?["persistable"] == nil)
     #expect(queries == 0)
 }
 
@@ -165,7 +163,6 @@ func failedProcessInspectionDoesNotReportAnExit(error: Int32) {
         let identity = try NativePlatform.identity(process.processIdentifier)
         let executable = try #require(NativePlatform.executablePath(identity.pid))
         let authorization = try ApplicationAuthorization.describe(identity, name: "Fixture", expectedExecutablePath: executable)
-        #expect(authorization["persistable"] == .bool(true))
         #expect(authorization["id"].string?.count == 64)
         records.append(authorization)
     }

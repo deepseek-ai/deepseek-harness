@@ -7,8 +7,6 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed record ApplicationAuthorization(string Id, string Name, string IconPath, Dictionary<string, string[]> Attributes)
 {
-    public bool Persistable => true;
-
     internal static ApplicationAuthorization Create(string appId, string name, string iconPath,
         IEnumerable<string?>? aumids = null, IEnumerable<string?>? executablePaths = null)
     {

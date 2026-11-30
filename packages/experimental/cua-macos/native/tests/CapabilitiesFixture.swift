@@ -156,6 +156,11 @@ final class CapabilitiesFixture: NSObject, NSApplicationDelegate, NSWindowDelega
         try! JSONSerialization.data(withJSONObject: result).write(to: URL(fileURLWithPath: statePath), options: .atomic)
     }
 }
+if CommandLine.arguments.dropFirst().first == "--executable-path" {
+    guard CommandLine.arguments.count == 3, let pid = Int32(CommandLine.arguments[2]) else { exit(1) }
+    print(NSRunningApplication(processIdentifier: pid)?.executableURL?.path ?? "")
+    exit(0)
+}
 if CommandLine.arguments.dropFirst().first == "--key-state" {
     let codes: [CGKeyCode] = [55, 56]
     let state = Dictionary(uniqueKeysWithValues: codes.map { (String($0), CGEventSource.keyState(.combinedSessionState, key: $0)) })

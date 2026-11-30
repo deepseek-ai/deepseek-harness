@@ -24,7 +24,8 @@ var originalPath = Path.GetFullPath("Editor.exe");
 var movedPath = Path.GetFullPath(Path.Combine("moved", "Editor.exe"));
 var original = ApplicationAuthorization.Create(editorId, "Editor", originalPath);
 var updated = ApplicationAuthorization.Create(editorId, "Updated Editor", movedPath);
-Check(original.Persistable, "Application consent can be saved");
+var authorization = JsonSerializer.SerializeToElement(original, WireJson.Options);
+Check(!authorization.TryGetProperty("persistable", out _), "Serialized application authorization omits persistable");
 Check(original.Id == updated.Id, "Versions and copies declaring the same AUMID share consent");
 Check(original.Id != ApplicationAuthorization.Create("Fixture.Editor!Other", "Other", originalPath).Id,
     "Distinct application identifiers do not share consent even at the same executable path");

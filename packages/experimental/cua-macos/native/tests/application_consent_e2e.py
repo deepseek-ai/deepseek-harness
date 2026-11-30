@@ -101,13 +101,13 @@ def main():
             app, executable, state, info = fixture(name, bundle_id)
             pending = helper.call("getApp", {"selector": str(app)})
             assert pending["running"] is False and not state.exists(), pending
-            assert pending["authorization"]["persistable"] is True, pending
+            assert "persistable" not in pending["authorization"], pending
             launched = helper.call("launchApp", {"appHandle": pending["appHandle"]})
             assert launched["running"] is True, launched
             pid = wait_for_state(state, lambda value: value["pid"] > 0)["pid"]
             running = helper.call("getApp", {"selector": str(pid)})
             assert running["authorization"]["id"] == pending["authorization"]["id"], (pending, running)
-            assert running["authorization"]["persistable"] is True, running
+            assert "persistable" not in running["authorization"], running
             assert Path(running["authorization"]["executablePath"]).samefile(executable), running
             assert Path(pending["authorization"]["executablePath"]).samefile(executable), pending
             identities.append(running["authorization"]["id"])
@@ -144,7 +144,7 @@ def main():
             instance = subprocess.Popen([str(executable), str(state), "--background"],
                                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
             cleanup.callback(stop, instance)
-            wait_for_state(state, lambda value: value["pid"] == instance.pid and value["windowId"] > 0)
+            wait_for_state(state, lambda value: value["pid"] == instance.pid and bool(value["windowId"]))
         helper.call("launchApp", {"appHandle": pending["appHandle"]}, error_code="AMBIGUOUS_APP")
         helper.call("launchApp", {"appHandle": pending["appHandle"]}, error_code="STALE_APP")
 
@@ -157,7 +157,7 @@ def main():
                 wait_for_state(state, lambda value: value["pid"] == process.pid and bool(value["windowId"]))
                 running = helper.call("getApp", {"selector": str(process.pid)})
                 authorization = running["authorization"]
-                assert running.get("bundleId") is None and authorization["persistable"] is True, authorization
+                assert running.get("bundleId") is None, authorization
                 assert Path(authorization["executablePath"]).samefile(binary), authorization
                 standalone_ids.append(authorization["id"])
                 check_window(running, state, process.pid)
@@ -179,15 +179,26 @@ def main():
             ctypes.set_errno(0)
             copied = libsystem.proc_pidpath(pid, buffer, len(buffer))
             path_error = ctypes.get_errno()
-            if bundle_id is None and copied == 0:
+            metadata_path = subprocess.check_output([binary, "--executable-path", str(pid)], text=True, timeout=10).rstrip("\n")
+            expected_path = metadata_path or os.fsdecode(buffer.value)
+            if bundle_id is None and not expected_path:
                 failure = helper.call("getApp", {"selector": str(pid)}, error_code="APP_PATH_UNAVAILABLE")
                 assert "exited" not in failure["message"], failure
             else:
                 running = helper.call("getApp", {"selector": str(pid)})
                 authorization = running["authorization"]
-                assert authorization["id"] == pending["authorization"]["id"] and authorization["persistable"] is True, authorization
-                if copied == 0:
+                if expected_path:
+                    assert Path(authorization["executablePath"]).resolve() == Path(expected_path).resolve(), authorization
+                else:
                     assert "executablePath" not in authorization, authorization
+                if bundle_id is not None:
+                    assert authorization["id"] == pending["authorization"]["id"], authorization
+                else:
+                    # Foundation may spell /private/var differently after the executable is unlinked.
+                    expected_id = hashlib.sha256(("macos:executable-path:" + authorization["executablePath"]).encode()).hexdigest()
+                    assert authorization["id"] == expected_id, authorization
+                    if expected_id != pending["authorization"]["id"]:
+                        assert running["appHandle"] != pending["appHandle"], running
                 if args.desktop:
                     try:
                         helper.call("getState", {"appHandle": running["appHandle"], "maxElements": 2000, "maxDepth": 25})

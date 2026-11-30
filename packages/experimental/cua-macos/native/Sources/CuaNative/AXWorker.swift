@@ -539,7 +539,7 @@ actor AXWorker {
             }
             let identity = try NativePlatform.identity(pid)
             let actual = try ApplicationAuthorization.describe(identity, name: app.name, expectedExecutablePath: app.executablePath)
-            if original["persistable"] == .bool(true), actual["id"] != original["id"] {
+            if actual["id"] != original["id"] {
                 throw NativeFailure(code: "STALE_APP", message: "Launched application does not match the approved application identity")
             }
             guard try acquire(identity, authorization: actual, pendingHandle: plan.handle) == plan.handle else {
