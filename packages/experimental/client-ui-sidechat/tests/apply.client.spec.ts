@@ -28,8 +28,15 @@ it('registers contributions through effects and removes all of them at disposal'
   ctx.provide('resources', { register: (value: ResourceProvider<'sidechat'>) => { provider = value; return unregisterResource } } as never)
   const release = vi.fn()
   const fork = vi.fn(async () => { throw new Error('offline') })
-  const list = { getSnapshot: () => ({ ids: [], byId: {} }), subscribe: () => () => {} }
-  ctx.provide('sessions', { retain: vi.fn(() => ({ release })), fork, list } as never)
+  // One Session held in the main view before the plugin loaded, one only listed, and one held but refusing the read.
+  const byId = {
+    held: { id: 'held', retainedBy: { mainView: 1 } },
+    listed: { id: 'listed', retainedBy: {} },
+    failing: { id: 'failing', retainedBy: { sidechat: 1 } },
+  }
+  const list = { getSnapshot: () => ({ ids: Object.keys(byId), byId }), subscribe: () => () => {} }
+  const refreshProjections = vi.fn((id: string) => id === 'failing' ? Promise.reject(new Error('offline')) : Promise.resolve())
+  ctx.provide('sessions', { retain: vi.fn(() => ({ release })), fork, list, refreshProjections } as never)
   let definition: { title: () => string; canOpen: (address: string) => boolean } | undefined
   const unregisterTabs = vi.fn()
   ctx.provide('sidebarRightTabs', { register: (value: typeof definition) => { definition = value; return unregisterTabs } } as never)
@@ -40,7 +47,10 @@ it('registers contributions through effects and removes all of them at disposal'
   const unregisterCommand = vi.fn()
   ctx.provide('commandUi', { register: (value: CommandContribution) => { command = value; return unregisterCommand } } as never)
   vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
+  const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   apply(ctx)
+  expect(refreshProjections.mock.calls.map(([id]) => id)).toEqual(['held', 'failing'])
+  await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('reading the projections of "failing" failed: Error: offline')) })
 
   expect(definition!.title()).toBe('title')
   expect(definition!.canOpen(sidechatAddress('child' as SessionId))).toBe(true)

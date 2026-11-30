@@ -73,6 +73,14 @@ export function apply(ctx: Context): void {
       }),
     }, SidechatSection)), 'sidechat: Session panel section')
   })
+  // A Session held before this plugin loaded received its projections without `sideConversations`, which the Host
+  // half registers at load; the Host serves it on request, so each held Session is read again once.
+  for (const row of Object.values(ctx.sessions.list.getSnapshot().byId)) {
+    if (!Object.values(row.retainedBy).some(count => count > 0)) continue
+    void ctx.sessions.refreshProjections(row.id).catch((error: unknown) => {
+      ctx.logger.warn(`sidechat: reading the projections of "${row.id}" failed: ${String(error)}`)
+    })
+  }
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: id, locale: NS,
   }, SidechatTitle)), 'sidechat: tab title')
