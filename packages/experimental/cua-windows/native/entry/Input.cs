@@ -422,6 +422,7 @@ internal static class Input
         var screen = WindowState.Point(geometry, x, y);
         var recipient = MouseRecipient(window, screen, context);
         var pressed = HoldWindowModifiers(window, modifiers);
+        var supportDoubleClick = (Win32.GetClassLongPtr(recipient, Win32.GCL_STYLE) & Win32.CS_DBLCLKS) != 0;
         try
         {
             PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, 0, screen, 0, context);
@@ -429,7 +430,7 @@ internal static class Input
             for (var click = 0; click < count; click++)
             {
                 context.Check();
-                PostWindowMouse(window, recipient, count == 2 && click == 1 ? messages.DoubleClick : messages.Down,
+                PostWindowMouse(window, recipient, supportDoubleClick && click % 2 == 1 ? messages.DoubleClick : messages.Down,
                     messages.Mask, screen, hold, context);
                 PostWindowMouse(window, recipient, messages.Up, 0, screen, click + 1 < count ? WindowMessageHoldMs : 0, context);
             }
