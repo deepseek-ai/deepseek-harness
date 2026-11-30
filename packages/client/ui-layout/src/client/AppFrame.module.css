@@ -311,6 +311,12 @@
   padding-top: max(0px, calc(48px - var(--dsh-frame-top-clearance, 0px)));
 }
 
+/* The open drawer keeps `transform: none`. Any other value, even an identity
+   translate, makes the column the containing block for fixed-position
+   descendants, and its overflow clip then cuts sidebar content that is fixed
+   to escape that clip, such as footer-action popovers, at the drawer edge.
+   `none` still interpolates with the collapsed translate, so only during the
+   slide do fixed descendants move and clip with the drawer. */
 .frame[data-sidebar-drawer] .sidebarCol {
   position: absolute;
   grid-area: auto;
@@ -318,7 +324,7 @@
   z-index: 71;
   box-sizing: border-box;
   border-right: none;
-  transform: translateX(0);
+  transform: none;
   visibility: visible;
   transition: transform var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
