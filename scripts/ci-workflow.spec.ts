@@ -2020,6 +2020,153 @@ describe('Weighted approval machine workflow', () => {
   })
 })
 
+describe('Plugin compatibility workflows', () => {
+  const CHECK_ACTION = 'deepseek-harness/deepseek-harness-check/plugin-compat@master'
+
+  it('emits declarations from the pull request commits and analyzes them with the check action, read-only and without secrets', () => {
+    const analysis = loadWorkflow('.github/workflows/plugin-compat.yml')
+    if (!isRecord(analysis.on)) throw new TypeError('plugin-compat workflow must define events')
+    expect(analysis.name).toBe('plugin-compat')
+    expect(analysis['run-name']).toBe('plugin-compat:${{ github.event.pull_request.number }}')
+    expect(Object.keys(analysis.on)).toEqual(['pull_request'])
+    expect(workflowEvent(analysis, 'pull_request').types).toEqual(['opened', 'synchronize', 'reopened', 'edited'])
+    expect(analysis.permissions).toEqual({ contents: 'read' })
+    // A no-op edit (title or body) gets a group of its own, so it never cancels a running analysis.
+    expect(analysis.concurrency).toEqual({
+      'group': "plugin-compat-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && github.event.changes.base.ref.from == null && format('-edit-{0}', github.run_id) || '' }}",
+      'cancel-in-progress': true,
+    })
+    expect(JSON.stringify(analysis)).not.toContain('secrets.')
+    // The read-only token appears once, in the analyze job's fetch step.
+    expect(JSON.stringify(analysis).split('github.token')).toHaveLength(2)
+
+    const types = workflowJob(analysis, 'types')
+    if (!Array.isArray(types.steps)) throw new TypeError('plugin-compat types job must define steps')
+    const typeSteps = types.steps.filter(isRecord)
+    expect(types).toMatchObject({ 'name': 'declarations', 'if': "github.event.action != 'edited' || github.event.changes.base.ref.from != null", 'strategy': { 'fail-fast': false, 'matrix': { side: ['before', 'after'] } } })
+    expect(typeSteps[0]).toMatchObject({ uses: 'actions/checkout@v7.0.1', with: { 'ref': '${{ github.event.pull_request.head.sha }}', 'fetch-depth': 0, 'persist-credentials': false } })
+    expect(typeSteps.find(step => step.name === 'Check out the merge base')).toMatchObject({ if: "matrix.side == 'before'" })
+    expect(typeSteps.find(step => step.name === 'Install (immutable)')?.run).toBe('pnpm install --frozen-lockfile --ignore-scripts')
+    // The typecheck runs on the 8-vCPU Blacksmith runner or the 16-core hosted runner; the self-hosted pool is never selected.
+    for (const [mode, runner] of [['blacksmith', 'blacksmith-8vcpu-ubuntu-2404'], ['selfhosted', 'dsh-ubuntu-24-04-16core'], ['', 'dsh-ubuntu-24-04-16core']] as const) {
+      expect(evaluateRunsOn(types['runs-on'], { vars: { DSH_CI_FAILOVER_LINUX: mode } }), `types runner for "${mode}"`).toBe(runner)
+    }
+    expect(typeSteps.find(step => step.name === 'Emit declarations')?.run).toBe('pnpm run typecheck')
+    expect(typeSteps.slice(-2)).toEqual([
+      { id: 'pack', uses: CHECK_ACTION, with: { command: 'pack', side: '${{ matrix.side }}' } },
+      // Every fixed-name upload overwrites, so a rerun replaces the earlier attempt's artifact.
+      { uses: 'actions/upload-artifact@v7.0.1', with: { 'name': 'plugin-compat-types-${{ matrix.side }}', 'path': '${{ steps.pack.outputs.archive }}', 'retention-days': 3, 'overwrite': true } },
+    ])
+
+    // The analyze job checks out only the default branch's history and manifest, so no pull request code runs beside the analyzer.
+    const job = workflowJob(analysis, 'analyze')
+    if (!Array.isArray(job.steps)) throw new TypeError('plugin-compat job must define steps')
+    const steps = job.steps.filter(isRecord)
+    expect(job).toMatchObject({
+      'needs': 'types',
+      'if': "${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base.ref.from != null) }}",
+      'timeout-minutes': 45,
+    })
+    // Each analysis worker needs more heap than the 8 GB hosted runner's default allows.
+    for (const [mode, runner] of [['blacksmith', 'blacksmith-4vcpu-ubuntu-2404'], ['selfhosted', 'dsh-ubuntu-24-04-16core'], ['', 'dsh-ubuntu-24-04-16core']] as const) {
+      expect(evaluateRunsOn(job['runs-on'], { vars: { DSH_CI_FAILOVER_LINUX: mode } }), `analyze runner for "${mode}"`).toBe(runner)
+    }
+    expect(steps.filter(step => step.uses === 'actions/checkout@v7.0.1').map(step => step.with)).toEqual([{
+      'ref': '${{ github.event.repository.default_branch }}',
+      'fetch-depth': 0,
+      'filter': 'blob:none',
+      'sparse-checkout': 'package.json',
+      'sparse-checkout-cone-mode': false,
+      'persist-credentials': false,
+    }])
+    const fetch = steps.find(step => step.name === 'Fetch the pull request head and base')
+    expect(fetch?.env).toEqual({ GH_TOKEN: '${{ github.token }}', PR: '${{ github.event.pull_request.number }}', BASE_REF: '${{ github.event.pull_request.base.ref }}' })
+    expect(fetch?.run).toContain('-c \'credential.helper=!f() { echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f\'')
+    expect(steps.filter(step => isRecord(step.env) && 'GH_TOKEN' in step.env)).toEqual([fetch])
+    expect(fetch?.run).toContain('"+refs/pull/${PR}/head:refs/remotes/pull/${PR}/head"')
+    expect(steps.slice(-3)).toEqual([
+      { 'uses': 'actions/download-artifact@v8.0.1', 'continue-on-error': true, 'with': { pattern: 'plugin-compat-types-*', path: '${{ runner.temp }}/types' } },
+      { uses: CHECK_ACTION, with: { 'command': 'analyze', 'types-dir': '${{ runner.temp }}/types', 'out-dir': '${{ runner.temp }}/plugin-compat' } },
+      {
+        uses: 'actions/upload-artifact@v7.0.1',
+        if: '${{ !cancelled() }}',
+        with: { 'name': 'plugin-compat', 'path': '${{ runner.temp }}/plugin-compat/', 'if-no-files-found': 'ignore', 'overwrite': true },
+      },
+    ])
+    // The plugins are fetched on every run, and the analyze job restores no cache.
+    expect(JSON.stringify(job)).not.toMatch(/actions\/cache/u)
+  })
+
+  it('publishes with the check action after an analysis run completes, with every other action pinned to a commit', () => {
+    const publisher = loadWorkflow('.github/workflows/plugin-compat-publish.yml')
+    const job = workflowJob(publisher, 'publish')
+    if (!isRecord(publisher.on)) throw new TypeError('plugin-compat-publish workflow must define events')
+    if (!Array.isArray(job.steps)) throw new TypeError('plugin-compat-publish job must define steps')
+    const steps = job.steps.filter(isRecord)
+
+    expect(publisher.name).toBe('plugin-compat-publish')
+    expect(Object.keys(publisher.on)).toEqual(['workflow_run', 'schedule'])
+    expect(workflowEvent(publisher, 'workflow_run')).toEqual({ workflows: ['plugin-compat'], types: ['completed'] })
+    // Each job declares its own permissions; contents: write creates the preview commits and refs.
+    expect(publisher.permissions).toEqual({})
+    expect(job.permissions).toEqual({ contents: 'write', 'pull-requests': 'write', actions: 'read' })
+    expect(publisher.concurrency).toEqual({
+      group: 'plugin-compat-publish-${{ github.event.workflow_run.display_title }}',
+      'cancel-in-progress': false,
+    })
+    // Runs that analyzed nothing (skipped, superseded, awaiting approval) leave the comment alone.
+    expect(job).toMatchObject({
+      'if': "github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' && !contains(fromJSON('[\"skipped\", \"cancelled\", \"action_required\"]'), github.event.workflow_run.conclusion)",
+      'runs-on': 'ubuntu-24.04',
+      'timeout-minutes': 15,
+    })
+    expect(steps[0]).toMatchObject({
+      uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      with: { 'ref': '${{ github.event.repository.default_branch }}', 'sparse-checkout': 'package.json', 'persist-credentials': false },
+    })
+    for (const step of steps) {
+      if (typeof step.uses === 'string' && step.uses !== CHECK_ACTION) expect(step.uses).toMatch(/^[^@]+@[0-9a-f]{40}$/u)
+    }
+    // Render, upload the HTML unzipped, then comment with the upload's URL; no secrets beyond the job token.
+    expect(steps.slice(-3)).toEqual([
+      {
+        name: 'Validate and render the report',
+        id: 'render',
+        uses: CHECK_ACTION,
+        with: { 'command': 'render', 'work-dir': '${{ runner.temp }}/plugin-compat-publish' },
+      },
+      {
+        name: 'Upload the HTML report',
+        id: 'upload',
+        if: "steps.render.outputs.html != ''",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a',
+        with: { path: '${{ steps.render.outputs.html }}', archive: false, overwrite: true },
+      },
+      {
+        name: 'Write the comment',
+        if: "steps.render.outputs.html != ''",
+        uses: CHECK_ACTION,
+        with: { 'command': 'comment', 'work-dir': '${{ runner.temp }}/plugin-compat-publish', 'report-url': '${{ steps.upload.outputs.artifact-url }}' },
+      },
+    ])
+    expect(JSON.stringify(publisher)).not.toContain('secrets.')
+    // The only repository variable is the workflow-level compiler switch every workflow carries; no job reads one.
+    expect(JSON.stringify(publisher.jobs)).not.toContain('vars.')
+
+    // The daily run only deletes expired preview refs, with the contents token alone.
+    const prune = workflowJob(publisher, 'prune-previews')
+    if (!Array.isArray(prune.steps)) throw new TypeError('plugin-compat-publish prune job must define steps')
+    expect(prune.if).toBe("github.event_name == 'schedule'")
+    expect(prune.permissions).toEqual({ contents: 'write' })
+    const pruneSteps = prune.steps.filter(isRecord)
+    for (const step of pruneSteps) {
+      if (typeof step.uses === 'string' && step.uses !== CHECK_ACTION) expect(step.uses).toMatch(/^[^@]+@[0-9a-f]{40}$/u)
+    }
+    expect(pruneSteps.at(-1)).toEqual({ name: 'Delete expired preview refs', uses: CHECK_ACTION, with: { command: 'prune-previews' } })
+  })
+})
+
 describe('Issue lifecycle workflow', () => {
   it('allocates lifecycle runners only for events that can change the board', () => {
     const lifecycle = loadWorkflow('.github/workflows/issue-lifecycle.yml')

@@ -1,0 +1,127 @@
+name: plugin-compat-publish
+
+# Publishes one plugin-compat analysis run to its pull request: the HTML report as an unzipped
+# artifact of this run, which opens in the browser for anyone who can read the repository, its preview
+# image as a commit under refs/plugin-compat/previews/pr<number> (no branch), and the one marked
+# comment that shows the image and links to the report. A daily run deletes preview refs past their
+# retention. SECURITY: the publish job holds a token that can write pull requests and repository
+# contents, so it runs the publisher from deepseek-harness/deepseek-harness-check at master, as the
+# Policy checks do, and treats the analysis run's artifact as data that the publisher validates before
+# any write; the artifact's own HTML is never uploaded, the report and its preview are re-rendered from
+# the validated JSON. The same job parses that artifact (zod, the HTML renderer, and librsvg through
+# sharp for the preview), so an exploitable flaw in that code, or a change to that repository's
+# master, could use the contents: write token, which can create branches and tags and push to
+# unprotected refs. That risk is accepted in exchange for one job; the job itself pushes nothing.
+# Every other action is pinned to a commit.
+
+on:
+  workflow_run:
+    workflows: [plugin-compat]
+    types: [completed]
+  schedule:
+    - cron: '17 3 * * *'
+
+permissions: {}
+
+# One pull request publishes serially (the run title names it); a stale run is detected by the
+# publisher comparing the run head with the pull request head, not by cancellation.
+concurrency:
+  group: plugin-compat-publish-${{ github.event.workflow_run.display_title }}
+  cancel-in-progress: false
+
+env:
+  PRIMARY_NODE_VERSION: '^24.22.3'
+  DSH_TELEMETRY_DISABLED: '1'
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
+jobs:
+  publish:
+    name: plugin compatibility publisher
+    # A run whose jobs were skipped (a title or body edit), that a newer run cancelled, or that waits
+    # for approval analyzed nothing; publishing it would report a failure over a valid report.
+    if: >-
+      github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'pull_request'
+      && !contains(fromJSON('["skipped", "cancelled", "action_required"]'), github.event.workflow_run.conclusion)
+    # contents: write creates the preview commit and its ref through the Git Data API; the job pushes nothing.
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Only the manifest that names the pnpm version; no file of this repository runs in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: package.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      # Downloads the analysis artifact, validates it, and renders the HTML report. A closed or stale
+      # pull request is skipped, and a failed analysis or an invalid artifact is written to the comment
+      # here; both leave `html` empty, so the next two steps do not run.
+      - name: Validate and render the report
+        id: render
+        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
+        with:
+          command: render
+          work-dir: ${{ runner.temp }}/plugin-compat-publish
+
+      # Unzipped, so the artifact link opens the report in the browser. A failed upload leaves
+      # `artifact-url` empty and the next step reports it in the comment; a rerun replaces the report.
+      - name: Upload the HTML report
+        id: upload
+        if: steps.render.outputs.html != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: ${{ steps.render.outputs.html }}
+          archive: false
+          overwrite: true
+
+      - name: Write the comment
+        if: steps.render.outputs.html != ''
+        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
+        with:
+          command: comment
+          work-dir: ${{ runner.temp }}/plugin-compat-publish
+          report-url: ${{ steps.upload.outputs.artifact-url }}
+
+  prune-previews:
+    name: plugin compatibility preview cleanup
+    if: github.event_name == 'schedule'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Only the manifest that names the pnpm version; no file of this repository runs in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: package.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      - name: Delete expired preview refs
+        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
+        with:
+          command: prune-previews
