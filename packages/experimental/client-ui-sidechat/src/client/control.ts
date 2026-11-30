@@ -42,6 +42,8 @@ export class SidechatControl {
   private closed = false
   /** Titles this control assigned, counted as taken before the Host's title frames reach the list. */
   private readonly assigned = new Set<string>()
+  /** Waits for the Host's announcement of a created child, released at disposal. */
+  private readonly waiting = new Set<() => void>()
 
   /** @param ctx - Client Remote, Session and right-Sidebar services. */
   constructor(private readonly ctx: Context) {}
@@ -74,6 +76,7 @@ export class SidechatControl {
   /** Stop publishing results; a fork already issued settles on the Host without further effect here. */
   dispose(): void {
     this.closed = true
+    for (const release of this.waiting) release()
   }
 
   /** Clear the displayed failure. */
@@ -121,12 +124,16 @@ export class SidechatControl {
 
   /**
    * Wait until the Client lists the child, which the tab's `retain` requires. The Host announces the child over its
-   * event stream, which has no order against the fork response, so a child not listed yet is read from the Host:
-   * the first read may join a list request that was already in flight before the fork, the second is sent after it.
+   * event stream, which has no order against the fork response, so the announcement, or a list refresh after it,
+   * may land after the response; disposal releases the wait.
    */
-  private async listed(childId: SessionId): Promise<void> {
-    for (let reads = 0; reads < 2 && !this.closed && this.ctx.sessions.list.getSnapshot().byId[childId] === undefined; reads++) {
-      await this.ctx.sessions.refresh()
-    }
+  private listed(childId: SessionId): Promise<void> {
+    const { list } = this.ctx.sessions
+    if (list.getSnapshot().byId[childId] !== undefined) return Promise.resolve()
+    return new Promise((resolve) => {
+      const release = (): void => { unsubscribe(); this.waiting.delete(release); resolve() }
+      const unsubscribe = list.subscribe(() => { if (list.getSnapshot().byId[childId] !== undefined) release() })
+      this.waiting.add(release)
+    })
   }
 }

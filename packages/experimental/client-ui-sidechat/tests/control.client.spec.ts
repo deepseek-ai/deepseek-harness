@@ -29,18 +29,21 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
     [MAIN]: { id: MAIN, title: 'Release checklist (1)' },
     [TAKEN]: { id: TAKEN, title: '计划（4）' },
   }
-  // The Host's announcement of the child, listed without a title yet, arrives before the fork response or on refresh.
+  // The Host's announcement of a child, listed without a title yet, arrives before or after the fork response.
   const withChild = { ids: [SOURCE, MAIN, TAKEN, CHILD], byId: { ...rows, [CHILD]: { id: CHILD } } }
   const list = createSnapshotStore(listsChild ? withChild : { ids: [SOURCE, MAIN, TAKEN], byId: rows })
-  const refresh = vi.fn(() => { list.set(withChild); return Promise.resolve() })
-  ctx.provide('sessions', { list, refresh })
+  const announce = (id: SessionId = CHILD): void => {
+    const current = list.getSnapshot()
+    list.set({ ids: [...current.ids, id], byId: { ...current.byId, [id]: { id } } })
+  }
+  ctx.provide('sessions', { list })
   ctx.provide('sidebarRight', {
     mounted: createSnapshotStore<SessionId | undefined>(mounted ?? undefined),
     openResourceIn: (main: SessionId, address: string) => { opened.push({ main, address }) },
   })
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  return { control: new SidechatControl(ctx), fork, rename, refresh, opened, error, warn }
+  return { control: new SidechatControl(ctx), fork, rename, announce, opened, error, warn }
 }
 
 describe('SidechatControl.fork', () => {
@@ -65,33 +68,37 @@ describe('SidechatControl.fork', () => {
     expect(h.rename).toHaveBeenCalledExactlyOnceWith({ sessionId: CHILD, title: expected })
   })
 
-  it('reads the list from the Host before opening a child the Host has not announced yet', async () => {
-    const h = harness(MAIN, undefined, undefined, false)
-    h.control.fork(SOURCE)
-    await vi.waitFor(() => { expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }]) })
-    expect(h.refresh).toHaveBeenCalledOnce()
-    // A child already listed opens without a read.
-    const listed = harness()
-    listed.control.fork(SOURCE)
-    await vi.waitFor(() => { expect(listed.opened).toHaveLength(1) })
-    expect(listed.refresh).not.toHaveBeenCalled()
-  })
-
-  it('reads again when the first read joined a list request older than the fork, and opens after two reads regardless', async () => {
+  it('opens the child once the Host announces it, and the next side conversation skips the number this control assigned', async () => {
     const h = harness(MAIN, undefined, 'Release checklist', false)
-    // The first read returns the stale list; the second, sent after the fork, lists the child.
-    h.refresh.mockImplementationOnce(() => Promise.resolve())
     h.control.fork(SOURCE)
+    await vi.waitFor(() => { expect(h.rename).toHaveBeenCalledOnce() })
+    await Promise.resolve()
+    expect(h.opened).toEqual([])
+    // The announcement lands after the fork response; the title frame has not.
+    h.announce()
     await vi.waitFor(() => { expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }]) })
-    expect(h.refresh).toHaveBeenCalledTimes(2)
-    // A second side conversation created before the Host's title frame arrives skips the number this control assigned.
     h.fork.mockResolvedValueOnce(ok({ sessionId: SECOND }))
-    h.refresh.mockImplementation(() => Promise.resolve())
     h.control.fork(SOURCE)
+    await vi.waitFor(() => { expect(h.rename).toHaveBeenCalledTimes(2) })
+    h.announce(SECOND)
     await vi.waitFor(() => { expect(h.opened).toHaveLength(2) })
     expect(h.rename.mock.calls.map(([request]) => request.title)).toEqual(['Release checklist (2)', 'Release checklist (3)'])
-    expect(h.refresh).toHaveBeenCalledTimes(4)
     expect(h.opened[1]).toEqual({ main: MAIN, address: sidechatAddress(SECOND) })
+  })
+
+  it('releases a wait for an announcement at disposal without opening', async () => {
+    const h = harness(MAIN, undefined, undefined, false)
+    h.control.fork(SOURCE)
+    await vi.waitFor(() => { expect(h.fork).toHaveBeenCalledOnce() })
+    await Promise.resolve()
+    // A list change that still lacks the child keeps waiting.
+    h.announce(SECOND)
+    await Promise.resolve()
+    expect(h.opened).toEqual([])
+    h.control.dispose()
+    h.announce()
+    await Promise.resolve()
+    expect(h.opened).toEqual([])
   })
 
   it('skips the rename for an untitled source, forks on every call, and never without a mounted Session', async () => {
