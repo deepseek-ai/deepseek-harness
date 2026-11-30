@@ -3,7 +3,9 @@
  * confirmation of a local command the save starts.
  */
 import { useCallback, useState, type ChangeEvent, type ReactNode } from 'react'
-import { Button, Checkbox, IconPlusOutlineRegular, Input, Modal, RiskConfirmation, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, Checkbox, IconPlusOutlineRegular, IconTrashOutlineRegular, Input, Modal, RiskConfirmation, SegmentedControl,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ProbeState } from './custom-servers-store.ts'
@@ -307,13 +309,24 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
           : null}
       </div>
       <div className={css.footer}>
-        {onDelete === undefined ? null : <Button variant="ghost" onClick={startRemoval}>{t('custom.remove')}</Button>}
+        {onDelete === undefined
+          ? null
+          : (
+            <Button variant="outline" className={css.danger} icon={<IconTrashOutlineRegular size={14} />}
+              onClick={startRemoval}>
+              {t('custom.remove')}
+            </Button>
+          )}
         <div className={css.footerEnd}>
           {probe === undefined ? null : <span className={css.probe}>{probeText(probe, t)}</span>}
           {onProbe === undefined
             ? null
-            : <Button variant="outline" disabled={changed || probe?.status === 'running'} onClick={onProbe}>{t('custom.probe')}</Button>}
-          <Button variant="primary" disabled={saving} onClick={submit}>{t('form.save')}</Button>
+            : (
+              <Button variant="outline" className={css.footerAction} disabled={changed || probe?.status === 'running'} onClick={onProbe}>
+                {t('custom.probe')}
+              </Button>
+            )}
+          <Button variant="primary" className={css.footerAction} disabled={saving} onClick={submit}>{t('form.save')}</Button>
         </div>
       </div>
       <RiskConfirmation open={confirming} title={t('stdio.title')} description={t('stdio.body', { command: draft.command.trim() })}
@@ -326,7 +339,10 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
           <Modal open title={t('custom.removeTitle', { name: initial.name })} closeLabel={t('close')} onClose={dismissRemoval}
             footer={<>
               <Button variant="ghost" onClick={dismissRemoval}>{t('form.cancel')}</Button>
-              <Button variant="primary" data-modal-autofocus onClick={confirmRemoval}>{t('custom.remove')}</Button>
+              <Button variant="primary" className={css.dangerButton} data-modal-autofocus
+                onClick={confirmRemoval}>
+                {t('custom.remove')}
+              </Button>
             </>}>
             <p>{t('custom.removeBody')}</p>
           </Modal>
