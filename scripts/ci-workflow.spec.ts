@@ -1713,6 +1713,42 @@ describe('Python release workflows', () => {
 
 const readTokenExpression = '${{ steps.read-token.outputs.token }}'
 
+function expectApprovalReadSetup(steps: Record<string, unknown>[]) {
+  const checkout = steps.find(step => step.name === 'Check out trusted approval policy')
+  expect(checkout).toMatchObject({
+    uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+    with: {
+      ref: '${{ github.event.repository.default_branch }}',
+      token: readTokenExpression,
+      'persist-credentials': false,
+    },
+  })
+  const readToken = steps.find(step => step.id === 'read-token')
+  expect(readToken).toMatchObject({
+    name: 'Create read token',
+    'continue-on-error': true,
+    uses: 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1',
+  })
+  expect(readToken?.with).toEqual({
+    'client-id': '${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}',
+    'private-key': '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
+    owner: 'deepseek-harness',
+    repositories: 'deepseek-harness',
+    'permission-contents': 'read',
+    'permission-pull-requests': 'read',
+  })
+  const readGuardIndex = steps.findIndex(step => step.name === 'Require read token')
+  expect(readGuardIndex).toBeGreaterThan(steps.indexOf(readToken!))
+  expect(readGuardIndex).toBeLessThan(steps.indexOf(checkout!))
+  expect(steps[readGuardIndex]).toMatchObject({
+    env: { READ_TOKEN: '${{ steps.read-token.outputs.token }}' },
+    shell: 'bash',
+  })
+  expect(String(steps[readGuardIndex]?.run)).toContain('if [ -z "$READ_TOKEN" ]; then')
+  expect(String(steps[readGuardIndex]?.run)).toContain('exit 1')
+  return { checkout, readToken }
+}
+
 // The job token carries no permissions in these workflows. Checkout, setup-python, and every
 // repository read must use the read token minted before checkout; a missing explicit token would
 // let the action fall back to its implicit `github.token` default.
@@ -1814,7 +1850,6 @@ describe('Weighted approval workflow', () => {
     if (!Array.isArray(job.steps)) throw new TypeError('weighted-approval job must define steps')
     if (!Array.isArray(recordJob.steps)) throw new TypeError('weighted-approval review event job must define steps')
     const steps = job.steps.filter(isRecord)
-    const checkout = steps.find(step => step.name === 'Check out trusted approval policy')
     const publish = steps.find(step => step.name === 'Publish weighted approval status')
     const recordSteps = recordJob.steps.filter(isRecord)
     const record = recordSteps.find(step => step.name === 'Record review event')
@@ -1855,37 +1890,7 @@ describe('Weighted approval workflow', () => {
       'runs-on': 'ubuntu-latest',
       'timeout-minutes': 5,
     })
-    expect(checkout).toMatchObject({
-      uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
-      with: {
-        ref: '${{ github.event.repository.default_branch }}',
-        token: readTokenExpression,
-        'persist-credentials': false,
-      },
-    })
-    const readToken = steps.find(step => step.id === 'read-token')
-    expect(readToken).toMatchObject({
-      name: 'Create read token',
-      'continue-on-error': true,
-      uses: 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1',
-    })
-    expect(readToken?.with).toEqual({
-      'client-id': '${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}',
-      'private-key': '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
-      owner: 'deepseek-harness',
-      repositories: 'deepseek-harness',
-      'permission-contents': 'read',
-      'permission-pull-requests': 'read',
-    })
-    const readGuardIndex = steps.findIndex(step => step.name === 'Require read token')
-    expect(readGuardIndex).toBeGreaterThan(steps.indexOf(readToken!))
-    expect(readGuardIndex).toBeLessThan(steps.indexOf(checkout!))
-    expect(steps[readGuardIndex]).toMatchObject({
-      env: { READ_TOKEN: '${{ steps.read-token.outputs.token }}' },
-      shell: 'bash',
-    })
-    expect(String(steps[readGuardIndex]?.run)).toContain('if [ -z "$READ_TOKEN" ]; then')
-    expect(String(steps[readGuardIndex]?.run)).toContain('exit 1')
+    const { checkout, readToken } = expectApprovalReadSetup(steps)
     const legacyWriteToken = steps.find(step => step.id === 'legacy-write-token')
     expect(legacyWriteToken).toMatchObject({
       name: 'Create legacy write token',
@@ -2102,7 +2107,6 @@ describe('Weighted approval machine workflow', () => {
     if (!isRecord(publisher.on)) throw new TypeError('weighted-approval workflow must define events')
     if (!Array.isArray(job.steps)) throw new TypeError('weighted-approval job must define steps')
     const steps = job.steps.filter(isRecord)
-    const checkout = steps.find(step => step.name === 'Check out trusted approval policy')
 
     expect(publisher.name).toBe('weighted-approval-machine')
     expect(Object.keys(publisher.on)).toEqual(['pull_request_target', 'issue_comment', 'workflow_run', 'workflow_dispatch', 'workflow_call'])
@@ -2150,39 +2154,7 @@ describe('Weighted approval machine workflow', () => {
       'runs-on': 'ubuntu-latest',
       'timeout-minutes': 5,
     })
-    expect(checkout).toMatchObject({
-      uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
-      with: {
-        ref: '${{ github.event.repository.default_branch }}',
-        token: readTokenExpression,
-        'persist-credentials': false,
-      },
-    })
-    // The read token is minted before checkout and reused by setup-python and the publisher, so
-    // neither action can fall back to its implicit `github.token` default.
-    const readToken = steps.find(step => step.id === 'read-token')
-    expect(readToken).toMatchObject({
-      name: 'Create read token',
-      'continue-on-error': true,
-      uses: 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1',
-    })
-    expect(readToken?.with).toEqual({
-      'client-id': '${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}',
-      'private-key': '${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}',
-      owner: 'deepseek-harness',
-      repositories: 'deepseek-harness',
-      'permission-contents': 'read',
-      'permission-pull-requests': 'read',
-    })
-    const readGuardIndex = steps.findIndex(step => step.name === 'Require read token')
-    expect(readGuardIndex).toBeGreaterThan(steps.indexOf(readToken!))
-    expect(readGuardIndex).toBeLessThan(steps.indexOf(checkout!))
-    expect(steps[readGuardIndex]).toMatchObject({
-      env: { READ_TOKEN: '${{ steps.read-token.outputs.token }}' },
-      shell: 'bash',
-    })
-    expect(String(steps[readGuardIndex]?.run)).toContain('if [ -z "$READ_TOKEN" ]; then')
-    expect(String(steps[readGuardIndex]?.run)).toContain('exit 1')
+    const { checkout, readToken } = expectApprovalReadSetup(steps)
     // The machine workflow mints one repository-scoped App token for the status comment. It carries
     // pull-requests write only, and a failed mint leaves the final step to retract a stale review.
     const token = steps.find(step => step.id === 'comment-token')
