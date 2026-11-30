@@ -64,11 +64,12 @@ describe('side conversation Host half', () => {
     await settled()
     expect(sides(ctx, main)).toEqual([first.id])
     const record = main.snapshotEvents().map(pluginRecordOf).find(candidate => candidate?.type === FORKED_RECORD)
-    expect(record?.data).toEqual({ childId: first.id, childCreatedAt: first.header.createdAt })
+    expect(record?.data).toEqual({ sourceId: main.id, childId: first.id, childCreatedAt: first.header.createdAt })
 
-    // The main conversation's records sit in an ordinary fork's inherited prefix and are not the fork's own.
+    // An ordinary fork inherits the main conversation's records, which name the main conversation, not the fork.
     const forked = ctx.sessions.fork(main)
     expect(sides(ctx, forked)).toEqual([])
+    expect(forked.snapshotEvents().map(pluginRecordOf).filter(candidate => candidate?.type === FORKED_RECORD)).toHaveLength(1)
     const second = ctx.sessions.create(sid('side-2'), { meta: { cwd: '/proj', origin: 'side', parentSession: main.id } })
     await settled()
     expect(sides(ctx, main)).toEqual([first.id, second.id])
@@ -93,13 +94,14 @@ describe('side conversation Host half', () => {
     expect(warnings).toEqual([expect.stringContaining('recording side conversation "orphan-side" on "gone" failed: Error: session "gone" not found')])
   })
 
-  it('skips a record an earlier build wrote differently and a repeated child', async () => {
+  it('skips a record naming another source, one an earlier build wrote differently, and a repeated child', async () => {
     const { ctx } = await harness()
     const main = ctx.sessions.create(sid('odd-main'), { meta: { cwd: '/proj' } })
     const { appendPluginRecord } = await import('@deepseek-ai/dsh-session')
-    appendPluginRecord(main, FORKED_RECORD, { childId: sid('twice'), childCreatedAt: 1 })
-    appendPluginRecord(main, FORKED_RECORD, { childId: sid('twice'), childCreatedAt: 1 })
-    appendPluginRecord(main, FORKED_RECORD, { childId: '' as SessionId, childCreatedAt: 1 })
+    appendPluginRecord(main, FORKED_RECORD, { sourceId: main.id, childId: sid('twice'), childCreatedAt: 1 })
+    appendPluginRecord(main, FORKED_RECORD, { sourceId: main.id, childId: sid('twice'), childCreatedAt: 1 })
+    appendPluginRecord(main, FORKED_RECORD, { sourceId: sid('elsewhere'), childId: sid('foreign'), childCreatedAt: 1 })
+    appendPluginRecord(main, FORKED_RECORD, { sourceId: main.id, childId: '' as SessionId, childCreatedAt: 1 })
     expect(sides(ctx, main)).toEqual([sid('twice')])
   })
 
@@ -111,9 +113,9 @@ describe('side conversation Host half', () => {
     const row = ctx.sessionProjections.checkpoint(main).sideConversations
     expect(row?.ver).toBe(sideConversationsProjection.stateVersion)
     const restored = sideConversationsProjection.stateSchema.parse(JSON.parse(JSON.stringify(row?.val)))
-    expect(restored).toEqual({ inheritedEventCount: 0, ids: [sid('checkpoint-side')] })
+    expect(restored).toEqual({ self: main.id, ids: [sid('checkpoint-side')] })
     expect(sideConversationsProjection.wire.view(restored)).toEqual([sid('checkpoint-side')])
-    expect(() => sideConversationsProjection.stateSchema.parse({ inheritedEventCount: -1, ids: [] })).toThrow()
-    expect(() => sideConversationsProjection.stateSchema.parse({ inheritedEventCount: 0, ids: [], extra: true })).toThrow()
+    expect(() => sideConversationsProjection.stateSchema.parse({ self: '', ids: [] })).toThrow()
+    expect(() => sideConversationsProjection.stateSchema.parse({ self: main.id, ids: [], extra: true })).toThrow()
   })
 })

@@ -8,8 +8,14 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 /** Record name under which a source Session keeps each side conversation forked from it. */
 export type SidechatForkedRecordType = 'plugin:client-ui-sidechat/forked'
 
-/** One side conversation, recorded on its source when the side conversation is created. */
+/**
+ * One side conversation, recorded on its source when the side conversation is
+ * created. `sourceId` names the Session the record was written to: a fork of
+ * that Session inherits the record with the rest of the log, and the fork's
+ * own list skips every record whose `sourceId` is not the fork itself.
+ */
 export interface SidechatForkedRecord {
+  readonly sourceId: SessionId
   readonly childId: SessionId
   readonly childCreatedAt: number
 }
