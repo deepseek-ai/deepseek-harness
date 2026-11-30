@@ -27,13 +27,16 @@ function renderSection(
   const dismissOverlay = vi.fn()
   const factories: { name: string; input: Record<string, unknown> }[] = []
   const byId = Object.fromEntries(summaries.map(summary => [summary.id, summary]))
-  // The Client publishes the Session's own group; the registration binds it for this Session.
-  const sessionGroup = group ?? summaries.filter(summary => summary.origin === 'side' && summary.parentId === sessionId).map(summary => summary.id)
+  // The Session's projection lists its side conversations; the section reads that list.
+  const sideConversations = group ?? summaries.filter(summary => summary.origin === 'side' && summary.parentId === sessionId).map(summary => summary.id)
+  // A Session whose projection has not arrived has no side conversations; one that arrived without any lists none.
+  const projectionsBySession = sessionId === 'unprojected'
+    ? {}
+    : { [sessionId]: { state: 'ready', error: null, values: sideConversations.length === 0 ? {} : { sideConversations } } }
   const props: Partial<Props> = {
     sessionId: sessionId as never,
     dismissOverlay,
-    useSessions: selector => selector({ byId } as never),
-    useSessionGroup: selector => selector(sessionGroup as never),
+    useSessions: selector => selector({ byId, projectionsBySession } as never),
     useSessionStatus: selector => selector(statuses as never),
     useStore: selector => selector(store.getSnapshot()),
     actions: store.actions,
@@ -51,13 +54,15 @@ function renderSection(
   return { view, open, dismissOverlay, factories, rerender }
 }
 
-it('renders nothing without side conversations of this Session', () => {
+it('renders nothing without side conversations of this Session, or without its projection', () => {
   const { view } = renderSection([
     side('other', 1, { parentId: 'elsewhere' }),
     { id: 'plain', displayTitle: 'Plain', parentId: 'main', running: false, updatedAt: 2 },
     side('agent', 3, { origin: 'subagent' }),
   ])
   expect(view.container.innerHTML).toBe('')
+  cleanup()
+  expect(renderSection([side('first', 1)], new Map(), 'unprojected').view.container.innerHTML).toBe('')
 })
 
 it('lists only the side conversations of this Session, skipping other groups and members without a row', () => {
@@ -106,12 +111,15 @@ it('folds a list that would hold back two rows or more and unfolds it on request
 })
 
 it('re-renders only when its own rows change, not on updates elsewhere in the list', () => {
-  const list = createSnapshotStore<{ byId: Record<string, Summary> }>({ byId: {
-    main: { id: 'main', displayTitle: 'Main', running: false, updatedAt: 0 },
-    other: { id: 'other', displayTitle: 'Other', running: false, updatedAt: 0 },
-    mine: side('mine', 1),
-  } })
-  const group = createSnapshotStore<readonly string[]>(['mine'])
+  const projection = (sideConversations: readonly string[]) => ({ main: { state: 'ready', error: null, values: { sideConversations } } })
+  const list = createSnapshotStore<{ byId: Record<string, Summary>; projectionsBySession: ReturnType<typeof projection> }>({
+    byId: {
+      main: { id: 'main', displayTitle: 'Main', running: false, updatedAt: 0 },
+      other: { id: 'other', displayTitle: 'Other', running: false, updatedAt: 0 },
+      mine: side('mine', 1),
+    },
+    projectionsBySession: projection(['mine']),
+  })
   const statuses = createSnapshotStore(new Map<string, { running: boolean }>())
   const store = createSidechatSectionStore().create()
   let renders = 0
@@ -119,7 +127,6 @@ it('re-renders only when its own rows change, not on updates elsewhere in the li
     sessionId: 'main' as never,
     dismissOverlay: vi.fn(),
     useSessions: bindSnapshotSelector(list) as never,
-    useSessionGroup: bindSnapshotSelector(group) as never,
     useSessionStatus: bindSnapshotSelector(statuses) as never,
     useStore: selector => selector(store.getSnapshot()),
     actions: store.actions,
@@ -132,7 +139,7 @@ it('re-renders only when its own rows change, not on updates elsewhere in the li
 
   // Another row's title, running state, and status: the list publishes new objects, the section stays as rendered.
   act(() => {
-    list.set({ byId: { ...list.getSnapshot().byId, other: { id: 'other', displayTitle: 'Renamed', running: true, updatedAt: 9 } } })
+    list.set({ ...list.getSnapshot(), byId: { ...list.getSnapshot().byId, other: { id: 'other', displayTitle: 'Renamed', running: true, updatedAt: 9 } } })
     statuses.set(new Map([['other', { running: true }]]))
   })
   expect(renders).toBe(1)
@@ -142,8 +149,7 @@ it('re-renders only when its own rows change, not on updates elsewhere in the li
   expect(renders).toBe(2)
   expect(view.getAllByRole('button')[0]!.getAttribute('aria-label')).toBe('Title mine, running, open in the right sidebar')
   act(() => {
-    list.set({ byId: { ...list.getSnapshot().byId, second: side('second', 2) } })
-    group.set(['mine', 'second'])
+    list.set({ byId: { ...list.getSnapshot().byId, second: side('second', 2) }, projectionsBySession: projection(['mine', 'second']) })
   })
   expect(view.getAllByRole('button').map(row => row.textContent)).toEqual(['Title mine', 'Title second'])
 })

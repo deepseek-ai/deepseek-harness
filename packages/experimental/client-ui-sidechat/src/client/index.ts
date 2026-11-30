@@ -9,7 +9,6 @@ import { IconCompareSplitOutlineRegular } from '@deepseek-ai/dsh-client-ui-primi
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import { SidechatControl } from './control.ts'
-import { SideGroups } from './side-groups.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { parseSidechatAddress, SIDECHAT_ADDRESS, sidechatAddress, sidechatResourceProvider } from './resource.ts'
 import { createSidechatSectionStore, SidechatSection, type SidechatSectionInjected } from './section.tsx'
@@ -18,11 +17,11 @@ import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast, type S
 // Type-only re-exports publish the slot, resource and locale augmentations through the `/client` entry.
 export type {} from './locales.ts'
 export type {} from './resource.ts'
-export type {} from './section.tsx'
+export type {} from '../types.ts'
 export type {} from './views.tsx'
 
 /** Services used by the side conversation plugin. */
-export const inject = ['slots', 'locale', 'sessions', 'remote', 'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi']
+export const inject = ['slots', 'locale', 'sessions', 'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi']
 
 /**
  * Register the `/side` command, the child resource, its Sidebar tab and the Session panel section for this plugin's lifetime.
@@ -31,8 +30,7 @@ export const inject = ['slots', 'locale', 'sessions', 'remote', 'resources', 'si
 export function apply(ctx: Context): void {
   const id = '@deepseek-ai/dsh-client-ui-sidechat'
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'sidechat: dictionaries')
-  const groups = new SideGroups(ctx)
-  const control = new SidechatControl(ctx, groups)
+  const control = new SidechatControl(ctx)
   ctx.effect(() => () => { control.dispose() }, 'sidechat: in-flight forks')
   const t = ctx.locale.bind(NS)
   // Always available: an unavailable command lets a typed `/side` reach the model as a message.
@@ -70,8 +68,7 @@ export function apply(ctx: Context): void {
       label: () => t('section.title'),
       locale: NS,
       store: createSidechatSectionStore(),
-      inject: (sessionId): SidechatSectionInjected => ({
-        hooks: { sessionGroup: groups.of(sessionId) },
+      inject: (): SidechatSectionInjected => ({
         open: (childId) => { ctx.sidebarRight.openResource(sidechatAddress(childId), { kind: 'sidechat' }) },
       }),
     }, SidechatSection)), 'sidechat: Session panel section')

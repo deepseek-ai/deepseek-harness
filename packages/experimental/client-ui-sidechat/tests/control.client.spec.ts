@@ -4,7 +4,6 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SidechatControl } from '../src/client/control.ts'
-import type { SideGroups } from '../src/client/side-groups.ts'
 import { sidechatAddress } from '../src/client/resource.ts'
 
 const SOURCE = 'session-source' as SessionId
@@ -44,18 +43,15 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side')
   })
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  const joined: { side: SessionId; source: SessionId }[] = []
-  const groups = { add: (side: SessionId, source: SessionId) => { joined.push({ side, source }) } } as SideGroups
-  return { control: new SidechatControl(ctx, groups), fork, forks, opened, joined, error, warn }
+  return { control: new SidechatControl(ctx), fork, forks, opened, error, warn }
 }
 
 describe('SidechatControl.fork', () => {
-  it('leaves the cut to the Host, asks for a numbered title, joins the source group, and opens the child in the mounted Session', async () => {
-    const { control, forks, opened, joined } = harness()
+  it('leaves the cut to the Host, asks for a numbered title, and opens the child in the mounted Session', async () => {
+    const { control, forks, opened } = harness()
     control.fork(SOURCE)
     await vi.waitFor(() => { expect(opened).toHaveLength(1) })
     expect(forks).toEqual([{ sessionId: SOURCE, atSeq: undefined, origin: 'side', increaseTitle: true }])
-    expect(joined).toEqual([{ side: CHILD, source: SOURCE }])
     expect(opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }])
   })
 

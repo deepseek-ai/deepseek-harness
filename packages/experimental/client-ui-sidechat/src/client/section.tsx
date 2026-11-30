@@ -1,12 +1,13 @@
 /** Session panel section listing the side conversations forked from the Session. */
 import { useMemo } from 'react'
 import { HoverCard, HoverCardGroup, IconCompareSplitOutlineRegular, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { defineStore, shallowEqual, type EngineStoreHandle, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import { defineStore, shallowEqual, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { NS } from './locales.ts'
+import type {} from '../types.ts'
 
 /** Whether the reader unfolded one Session's side conversation list. */
 export interface SidechatSectionState {
@@ -33,12 +34,8 @@ export function createSidechatSectionStore(): EngineStoreHandle<SidechatSectionS
   })
 }
 
-/** Registration-side hook and callback of the section. */
+/** Registration-side callback of the section. */
 export interface SidechatSectionInjected {
-  readonly hooks: {
-    /** The Session's own side conversations from the plugin's groups, bound as `useSessionGroup`. */
-    readonly sessionGroup: ObservableSnapshot<readonly SessionId[]>
-  }
   /** Open the side conversation as a tab in the right Sidebar of the Session on screen, or reveal its open tab. */
   readonly open: (id: SessionId) => void
 }
@@ -71,9 +68,11 @@ function sameMembers(left: readonly SidechatMember[], right: readonly SidechatMe
   })
 }
 
+const NO_SIDES: readonly SessionId[] = []
+
 /**
- * List the Session's side conversations, read from its session group, each with the side glyph and a
- * spinner while it runs.
+ * List the Session's side conversations, read from its `sideConversations` projection, each with the side glyph
+ * and a spinner while it runs.
  * Running ones come first, then the most recently updated; five rows show and then a fold control, once that holds
  * back two rows or more. A row opens its conversation in the right Sidebar and closes the panel's overlay. The section
  * renders nothing while the Session has no side conversation.
@@ -81,11 +80,11 @@ function sameMembers(left: readonly SidechatMember[], right: readonly SidechatMe
  * @returns the section body, or null with nothing to show.
  */
 export function SidechatSection({
-  dismissOverlay, useSessions, useSessionGroup, useSessionStatus, useStore, actions, open, renderFactorySlot, t,
+  sessionId, dismissOverlay, useSessions, useSessionStatus, useStore, actions, open, renderFactorySlot, t,
 }: SidechatSectionProps) {
-  // The group keeps its identity until its members change; the rows and statuses are selected for those members
-  // only, so the list's other rows never re-render this section.
-  const sides = useSessionGroup(group => group)
+  // The projected list keeps its identity until the Session records another side conversation; the rows and
+  // statuses are selected for those members only, so the list's other rows never re-render this section.
+  const sides = useSessions(state => state.projectionsBySession[sessionId]?.values.sideConversations ?? NO_SIDES)
   const members = useSessions(state => sides.flatMap((id): SidechatMember[] => {
     const summary = state.byId[id]
     return summary === undefined ? [] : [{ id, title: summary.displayTitle, running: summary.running, updatedAt: summary.updatedAt }]

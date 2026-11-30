@@ -49,7 +49,7 @@ dsh plugin --profile web add @deepseek-ai/dsh-client-ui-sidechat
 <details>
 <summary>实现内部细节 — 点击展开</summary>
 
-[`src/index.ts`](src/index.ts) 是惰性的 Host 发现入口；插件不添加 Host 服务、Remote 或 Session 事件。[Client 入口](src/client/index.ts)通过 `commandUi` 注册 `/side` 命令、`shell.overlay` 中的根失败通知、`sidechat` 资源提供者、`sidechat` 侧栏 tab 类型及其正文和标题，并在 `uiSession.sessionStatus` 服务存在时注册[会话面板分区](src/client/section.tsx)，它读取注册时绑定的、插件自己的[侧栏分组](src/client/side-groups.ts)里本 Session 的条目，并通过 `sidebarRight.openResource` 打开其中一行。分组从第一次就绪的 Session 列表填充；之后 `/side` 创建的子对话立即加入其来源，Host 通过 `api-session/added` 宣布的侧栏对话随之加入，被移除的 Session 通过 `api-session/removed` 离开。新连接会整体替换列表而不重放这些事件，因此 `connection/reset` 时分组会在重连刷新完成后从列表重新填充一次，Host 离线时被移除的成员也由此回来。于是一个面板只读一个分组而不是整个列表，分组在成员变化之前保持同一引用。[控制器](src/client/control.ts)不传切点、以 `origin: 'side'` 和 `increaseTitle` 调用 `sessions.fork`，Host 因此把来源记录为子对话的 `parentSession`，然后对用户操作时屏幕上的 Session 调用 `sidebarRight.openResourceIn`；若该主 Session 的 store 已释放，打开操作不做任何事，源对话的会话面板仍列出该子对话。[资源提供者](src/client/resource.ts)在 tab 生命周期内带 `conversation` facet 保留子 Session，并对格式错误的地址或获取失败产生失败帧。[tab 正文](src/client/views.tsx)通过 `SessionProvider` 绑定保留的引用，并以 `embedded` 变体、固定 Chat 视图且不显示 Hero 渲染 [`ui-conversation`](../../client/ui-conversation/README.zh.md) 的 `conversation.content` Factory。
+[`src/index.ts`](src/index.ts) 是 Host 一半：它注册 `sideConversations` [投影](src/projection.ts)，并在 Session store 宣布一个侧栏对话时向来源 Session 追加一条 `plugin:client-ui-sidechat/forked` 记录——来源驻留时立即追加，来源为冷会话时先通过 Session Controller 恢复它——因此来源的日志是其侧栏对话唯一的持久记录；记录在宣布返回之后追加，无法恢复的来源会记入日志，其侧栏对话则不被列出。投影折叠这些记录并跳过 fork 继承的前缀，所以对话的普通 fork 不会列出来源的侧栏对话；投影值通过普通的投影通道到达客户端：Session 列表行的 summary 块和控制流的帧。[Client 入口](src/client/index.ts)通过 `commandUi` 注册 `/side` 命令、`shell.overlay` 中的根失败通知、`sidechat` 资源提供者、`sidechat` 侧栏 tab 类型及其正文和标题，并在 `uiSession.sessionStatus` 服务存在时注册[会话面板分区](src/client/section.tsx)，它从 `projectionsBySession` 读取自己 Session 的 `sideConversations` 值，只按值选取这些成员的行与状态，因此其他行不会让它重渲染，并通过 `sidebarRight.openResource` 打开其中一行。[控制器](src/client/control.ts)不传切点、以 `origin: 'side'` 和 `increaseTitle` 调用 `sessions.fork`，Host 因此把来源记录为子对话的 `parentSession`，然后对用户操作时屏幕上的 Session 调用 `sidebarRight.openResourceIn`；若该主 Session 的 store 已释放，打开操作不做任何事，源对话的会话面板仍列出该子对话。[资源提供者](src/client/resource.ts)在 tab 生命周期内带 `conversation` facet 保留子 Session，并对格式错误的地址或获取失败产生失败帧。[tab 正文](src/client/views.tsx)通过 `SessionProvider` 绑定保留的引用，并以 `embedded` 变体、固定 Chat 视图且不显示 Hero 渲染 [`ui-conversation`](../../client/ui-conversation/README.zh.md) 的 `conversation.content` Factory。
 
 </details>
 
@@ -68,7 +68,7 @@ dsh plugin --profile web add @deepseek-ai/dsh-client-ui-sidechat
 <a id="model-experience"></a>
 ## 模型体验
 
-无，此插件不添加面向模型的输入：子对话是普通 fork，其继承前缀已由 Session fork 记录。
+无，此插件不添加面向模型的输入：子对话是普通 fork，其继承前缀已由 Session fork 记录；Host 一半追加到来源的 `plugin:client-ui-sidechat/forked` 记录是可忽略的插件记录，不在模型可见的表面之内。
 
 #### KV Cache 影响
 
@@ -79,7 +79,7 @@ dsh plugin --profile web add @deepseek-ai/dsh-client-ui-sidechat
 <a id="known-limitations-and-deferred-work"></a>
 
 - **窗口本地 tab** — 打开的侧栏 tab 属于当前窗口保存的侧栏布局；连接同一 Host 的另一个窗口不显示子对话。
-- **更早的侧栏对话不被列出** — 在 header 记录来源之前创建的侧栏对话没有 `parentSession`，因此没有会话面板列出它；关闭其 tab 后，没有入口能回到它。
+- **更早的侧栏对话不会列出** — 在本 Host 一半把侧栏对话记录到来源之前创建的侧栏对话，在来源上没有记录，因此没有会话面板会列出它；关闭其 tab 之后没有回到它的入口。
 - **fork 响应丢失** — 如果 Host 创建子对话后响应丢失，子对话仍然保存，但没有打开的 tab 和左侧栏行，通知会报告失败。
 
 <a id="dev-note"></a>

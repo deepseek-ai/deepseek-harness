@@ -1,19 +1,16 @@
-/** Plugin removal releases every contribution, the `/side` command runs the control, and the Host entry stays inert. */
+/** Plugin removal releases every contribution and the `/side` command runs the control. */
 import { Context } from '@deepseek-ai/cordis'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
 import type { CommandContribution } from '@deepseek-ai/dsh-client-ui-commands/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { apply, inject } from '../src/client/index.ts'
-import { apply as hostApply } from '../src/index.ts'
 import { sidechatAddress } from '../src/client/resource.ts'
 import type { SidechatNoticeInjected } from '../src/client/views.tsx'
 import type { SidechatSectionInjected } from '../src/client/section.tsx'
 
 it('registers contributions through effects and removes all of them at disposal', async () => {
-  hostApply()
   expect(inject).toContain('commandUi')
-  expect(inject).toContain('remote')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const records = new Map<string, { inject?: (id: SessionId) => object; label?: () => string }>()
@@ -31,9 +28,8 @@ it('registers contributions through effects and removes all of them at disposal'
   ctx.provide('resources', { register: (value: ResourceProvider<'sidechat'>) => { provider = value; return unregisterResource } } as never)
   const release = vi.fn()
   const fork = vi.fn(async () => { throw new Error('offline') })
-  const list = { getSnapshot: () => ({ ids: [], byId: {}, phase: 'ready' }), subscribe: () => () => {} }
+  const list = { getSnapshot: () => ({ ids: [], byId: {} }), subscribe: () => () => {} }
   ctx.provide('sessions', { retain: vi.fn(() => ({ release })), fork, list } as never)
-  ctx.provide('remote', { $on: () => () => {} } as never)
   let definition: { title: () => string; canOpen: (address: string) => boolean } | undefined
   const unregisterTabs = vi.fn()
   ctx.provide('sidebarRightTabs', { register: (value: typeof definition) => { definition = value; return unregisterTabs } } as never)
@@ -63,7 +59,6 @@ it('registers contributions through effects and removes all of them at disposal'
   expect(notice.hooks.notice.getSnapshot()).toBeNull()
   expect(records.get('conversation.session.panel.section')!.label!()).toBe('section.title')
   const section = records.get('conversation.session.panel.section')!.inject!('main' as SessionId) as SidechatSectionInjected
-  expect(section.hooks.sessionGroup.getSnapshot()).toEqual([])
   section.open('child' as SessionId)
   expect(openResource).toHaveBeenCalledExactlyOnceWith(sidechatAddress('child' as SessionId), { kind: 'sidechat' })
   const abort = new AbortController()
