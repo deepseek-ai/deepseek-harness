@@ -221,7 +221,7 @@ describe('program sub-calls through the real chat machinery', () => {
     const read = subCall(11, parent, 1, 'read', { file_path: 'notes/demo.txt' }, 'demo')
     const b = await bench(snapshotWith([codeResult(10, parent)], [read]))
     const header = mountApp(b.runtime).container.querySelector('[data-program-call] [data-disclosure-row]')!
-    expect(header.textContent).toBe('Read filesList the notes directory')
+    expect(header.textContent).toBe('Read fileList the notes directory')
     expect(header.querySelector('[data-icon="dsw-icon-browse-outline-regular"]')).not.toBeNull()
     expect(header.textContent).not.toContain('×')
 
@@ -239,7 +239,7 @@ describe('program sub-calls through the real chat machinery', () => {
     ]
     const b = await bench(snapshotWith([], subCalls, [runningCode(parent)]))
     const header = mountApp(b.runtime).container.querySelector('[data-program-call][data-state="running"] [data-disclosure-row]')!
-    expect(header.querySelector('[data-shimmer] > :not([inert])')?.textContent).toBe('Read files×2List the notes directory')
+    expect(header.querySelector('[data-shimmer] > :not([inert])')?.textContent).toBe('Read file×2List the notes directory')
     expect(header.querySelector('[data-icon="dsw-icon-browse-outline-regular"]')).not.toBeNull()
 
   })

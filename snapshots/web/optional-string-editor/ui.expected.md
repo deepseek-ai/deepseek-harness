@@ -6,7 +6,7 @@
 - button "Context injection runtime-context"
 - button "Context injection skill-catalog"
 - button "Context injection time-context"
-- button "Edit files Create a file with the optional editor" [expanded]
+- button "Edit file Create a file with the optional editor" [expanded]
 - button "Source code"
 - button "Tool call str_replace_editor · create"
 - paragraph: DONE

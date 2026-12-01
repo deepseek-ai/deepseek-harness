@@ -16,7 +16,7 @@
 - button "Context injection runtime-context"
 - button "Context injection skill-catalog"
 - button "Context injection time-context"
-- button "Use the computer ×6 Select and capture the fixture window" [expanded]
+- button "Computer use ×6 Select and capture the fixture window" [expanded]
 - button "Source code" [expanded]
 - text: typescript
 - button "Wrap lines" [pressed]
@@ -34,7 +34,7 @@
   - img "Image"
 - button "Inspect"
 - button "Context injection cua-held-inputs CUA inputs remain held"
-- button "Use the computer ×7 Reuse the retained application and window" [expanded]
+- button "Computer use ×7 Reuse the retained application and window" [expanded]
 - button "Source code"
 - button "Release key W"
 - button "Read window changes"

@@ -76,7 +76,7 @@ it.skipIf(mode === 'record')('shows standard CUA programs and their recorded sou
   if (await groupControl.getAttribute('aria-expanded') === 'false') await groupControl.click()
   await expect.poll(() => groupControl.getAttribute('aria-expanded')).toBe('true')
   await expect.poll(() => calls.count()).toBe(2)
-  await calls.first().getByRole('button', { name: `Use the computer ×6 ${description}`, exact: true }).click()
+  await calls.first().getByRole('button', { name: `Computer use ×6 ${description}`, exact: true }).click()
   await calls.first().getByRole('button', { name: 'Source code', exact: true }).click()
   const source = calls.first().locator('pre.shiki')
   await source.waitFor()

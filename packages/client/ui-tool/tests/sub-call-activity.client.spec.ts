@@ -22,10 +22,23 @@ describe('sharedSubCallActivity', () => {
     expect(sharedSubCallActivity([settled('subagent'), started('subagent_claude_code')])).toBe('agents')
   })
 
+  it('groups code runs with commands, documents with edits, and automation with background jobs', () => {
+    expect(sharedSubCallActivity([settled('run_code'), settled('bash')])).toBe('commands')
+    expect(sharedSubCallActivity([settled('cua_run_code'), started('terminal_open')])).toBe('commands')
+    expect(sharedSubCallActivity([settled('document_render'), settled('apply_patch')])).toBe('edit')
+    expect(sharedSubCallActivity([settled('schedule_create'), settled('job_list')])).toBe('tasks')
+  })
+
   it('names no activity for different activities, an unlisted tool, or no sub-calls', () => {
     expect(sharedSubCallActivity([settled('read'), settled('bash')])).toBeUndefined()
     expect(sharedSubCallActivity([settled('read'), settled('mcp__notes__lookup')])).toBeUndefined()
     expect(sharedSubCallActivity([settled('toString')])).toBeUndefined()
     expect(sharedSubCallActivity([])).toBeUndefined()
+  })
+
+  it('leaves the MCP, worktree, and workspace-dependency tools without an activity', () => {
+    expect(sharedSubCallActivity([settled('read_mcp_resource')])).toBeUndefined()
+    expect(sharedSubCallActivity([settled('enter_worktree')])).toBeUndefined()
+    expect(sharedSubCallActivity([settled('load_workspace_dependencies')])).toBeUndefined()
   })
 })

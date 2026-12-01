@@ -6,7 +6,7 @@
 - button "Context injection runtime-context"
 - button "Context injection skill-catalog"
 - button "Context injection time-context"
-- button "Coordinate agents Delegate through the official Claude bundle" [expanded]
+- button "Subagent Delegate through the official Claude bundle" [expanded]
 - button "Source code"
 - button "Tool call subagent_claude_code · Read the fixture response"
 - paragraph: Waiting for the child result.

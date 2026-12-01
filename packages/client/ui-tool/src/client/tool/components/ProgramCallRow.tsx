@@ -3,7 +3,7 @@ import { useMemo, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   DisclosureRow, IconApiOutlineRegular, IconBranchOutlineRegular, IconBrowseOutlineRegular, IconChecklistOutlineRegular,
-  IconClockOutlineRegular, IconCodeOutlineRegular, IconCordisPluginOutlineRegular, IconDeliverDocRegular, IconEditOutlineRegular,
+  IconClockOutlineRegular, IconCordisPluginOutlineRegular, IconCursorOutlineRegular, IconDeliverDocRegular, IconEditOutlineRegular,
   IconGlobeOutlineRegular, IconHubOutlineRegular, IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSkillOutlineRegular,
   IconSparkleRegular, IconUsersOutlineRegular, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -20,31 +20,28 @@ const PROGRAM_ICON = <IconHubOutlineRegular size={14} />
 /** The generic tool glyph, for an activity whose tools' own rows show it. */
 const GENERIC_ACTIVITY_ICON = <IconSparkleRegular size={14} />
 
-/** Leading icon per activity: the glyph its tools' own rows show. */
+/**
+ * Leading icon per activity: the glyph its tools' own rows show. The `im_*` rows render the generic
+ * row, so the activity that only groups them keeps the generic tool glyph.
+ */
 const ACTIVITY_ICONS: Record<SubCallActivity, ReactNode> = {
   read: <IconBrowseOutlineRegular size={14} />,
   search: <IconSearchOutlineRegular size={14} />,
   edit: <IconEditOutlineRegular size={14} />,
   commands: <IconApiOutlineRegular size={14} />,
-  code: <IconCodeOutlineRegular size={14} />,
   web: <IconGlobeOutlineRegular size={14} />,
   agents: <IconUsersOutlineRegular size={14} />,
   plan: <IconChecklistOutlineRegular size={14} />,
   questions: <IconQuestionOutlineRegular size={14} />,
-  schedule: <IconClockOutlineRegular size={14} />,
-  jobs: <IconChecklistOutlineRegular size={14} />,
+  tasks: <IconClockOutlineRegular size={14} />,
   sessions: <IconSearchOutlineRegular size={14} />,
-  computer: GENERIC_ACTIVITY_ICON,
-  browser: GENERIC_ACTIVITY_ICON,
-  documents: <IconBrowseOutlineRegular size={14} />,
+  computer: <IconCursorOutlineRegular size={14} />,
+  browser: <IconCursorOutlineRegular size={14} />,
   messages: GENERIC_ACTIVITY_ICON,
   skills: <IconSkillOutlineRegular size={14} />,
   deliverables: <IconDeliverDocRegular size={14} />,
   plugins: <IconCordisPluginOutlineRegular size={14} />,
   workflows: <IconBranchOutlineRegular size={14} />,
-  mcp: GENERIC_ACTIVITY_ICON,
-  worktrees: GENERIC_ACTIVITY_ICON,
-  dependencies: GENERIC_ACTIVITY_ICON,
 }
 
 type ProgramCallRowProps = Pick<ToolRowProps, 't'> & {
