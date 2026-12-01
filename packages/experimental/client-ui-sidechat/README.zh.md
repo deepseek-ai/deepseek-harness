@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-为输入框添加 **/side** 命令。它通过插件自己的 `sidechat.fork` Remote 在最新事件处创建分支，并在当前屏幕上对话的右侧栏中以 tab 打开子对话，包含 Chat 视图、输入框和消息操作。子对话 Session 记录 `origin: 'side'` 及其来源 Session，因此左侧栏不列出它，而来源的会话面板会列出它。安装包自带此插件，作为实验性插件默认关闭。
+为输入框添加 **/side** 命令。它通过插件自己的 `sidechat.fork` Remote 在最新事件处创建分支，并在当前屏幕上对话的右侧栏中以 tab 打开子对话，包含 Chat 视图、输入框和消息操作。子对话 Session 记录 `origin: 'side'` 及其来源 Session，因此左侧栏不列出它，而来源的会话面板会列出它。默认 profile 不安装此插件。
 
 ## 目录
 
@@ -25,7 +25,13 @@ kind: "package-bundle"
 <a id="use-this-package"></a>
 ## 使用此包
 
-打开 **插件 → 更多 → 侧栏对话** 并开启；该页面把它列在 **实验性插件** 下。[补丁](cordis.patch.yml)在 Web 各层之后加入 `ui-sidechat` 行；没有配置项。关闭插件会移除 `/side`；已打开的侧栏 tab 留在保存的布局中并提示无法查看其内容，已创建的 Session 仍然保留。
+将插件加入已初始化的 Web profile：
+
+```sh
+dsh plugin --profile web add @deepseek-ai/dsh-client-ui-sidechat
+```
+
+[补丁](cordis.patch.yml)在 Web 各层之后加入 `ui-sidechat` 行；没有配置项。用 `dsh plugin --profile web remove @deepseek-ai/dsh-client-ui-sidechat` 移除；已创建的 Session 仍可通过普通历史访问。
 
 **/side** 出现在输入框的命令菜单中，并且始终作为命令被消费，因此输入的 `/side` 不会作为消息发给模型。它通过插件的 `sidechat.fork` Remote 分支，该 Remote 在 Host 观察到的最后一个事件处切分：正在运行的回合以其已完成的步骤被继承，并在子对话中由 fork 的合成结果收口，来源中排队的输入在子对话中被取消。Host 拒绝没有已开始回合的对话（例如空会话），插件提示当前会话还没有开始的轮次。子智能体会话会提示不能创建侧栏对话：它的子对话会继承委派的审批策略和 preset，却没有委派关系本身。侧栏对话也会提示同样的拒绝：侧栏对话不嵌套，侧栏对话的来源就是列出它的主对话，Host 同样拒绝这两种来源。每次 `/side` 都创建各自的侧栏对话。侧栏对话作为 tab 在屏幕上对话的右侧栏中打开。**分支到新对话**保持原有行为，并把主区域导航到子对话。
 
