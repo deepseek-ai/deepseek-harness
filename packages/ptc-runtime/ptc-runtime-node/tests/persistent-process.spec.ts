@@ -362,6 +362,75 @@ it('ignores a REPL asynchronous diagnostic after its evaluation has completed', 
   expect(h.seen.filter(message => message.type === 'done')).toHaveLength(2)
 })
 
+it('routes process-level unhandledRejection and uncaughtException to active or next evaluation without crashing', async () => {
+  const listeners = new Map<string, Set<(error: unknown) => void>>()
+  const first = new PassThrough()
+  const second = new PassThrough()
+  const child = Duplex.from({ readable: first, writable: second })
+  const host = Duplex.from({ readable: second, writable: first })
+  child.on('error', () => {})
+  host.on('error', () => {})
+  const state = {
+    env: {}, stdout: { write: () => true }, stderr: { write: () => true }, chdir: () => {},
+    on: (event: 'unhandledRejection' | 'uncaughtException', listener: (error: unknown) => void) => {
+      let set = listeners.get(event)
+      if (!set) { set = new Set(); listeners.set(event, set) }
+      set.add(listener)
+    },
+    off: (event: 'unhandledRejection' | 'uncaughtException', listener: (error: unknown) => void) => { listeners.get(event)?.delete(listener) },
+    emitProcessError: (event: 'unhandledRejection' | 'uncaughtException', error: unknown) => {
+      for (const listener of listeners.get(event) ?? []) listener(error)
+    },
+  }
+  const logs: string[] = []
+  const ready = Promise.withResolvers<true>()
+  const peer = createProcessRpc<ProgramMethods, HostMethods>(host, 4096, {
+    ready: () => { ready.resolve(true) },
+    initialized: async () => {},
+    invoke: async () => ({ value: encodePtcJsonWire(null) }),
+    log: (text) => { logs.push(text) },
+    image: () => {},
+    outputLimit: () => {},
+  }, ['revoke'], () => {})
+  const main = runPersistentMain(child, 4096, state)
+  try {
+    await ready.promise
+    // 1. Idle-time errors are buffered (and capped) and delivered on the next run.
+    state.emitProcessError('unhandledRejection', new Error('idle boom'))
+    state.emitProcessError('uncaughtException', new Error('x'.repeat(5000)))
+    const afterIdle = await peer.run('/', { code: '1 + 1', namespaces: [], maxOutputBytes: 4096, retainsState: true })
+    expect(decodePtcJsonWire(afterIdle.value)).toBe(2)
+    expect(logs.join('')).toContain('[background async error]')
+    expect(logs.join('')).toContain('idle boom')
+    expect(logs.join('')).not.toContain('x'.repeat(5000))
+
+    // 2. Active evaluation receives process-level async failure without ALS.
+    const pending = peer.run('/', { code: 'await new Promise(() => {})', namespaces: [], maxOutputBytes: 4096, retainsState: true })
+    await setImmediate()
+    state.emitProcessError('unhandledRejection', new Error('active process rejection'))
+    expect((await pending).error?.message).toContain('active process rejection')
+
+    // 3. ALS-bound active failure settles, and completed ALS-bound failure is ignored.
+    const alsActive = await peer.run('/', {
+      code: 'setImmediate(() => process.emitProcessError("unhandledRejection", new Error("als active"))); await new Promise(() => {})',
+      namespaces: [], maxOutputBytes: 4096, retainsState: true,
+    })
+    expect(alsActive.error?.message).toContain('als active')
+    await peer.run('/', {
+      code: 'let fire; globalThis.__fire = () => fire(); new Promise(r => { fire = r }).then(() => process.emitProcessError("unhandledRejection", new Error("als completed")))',
+      namespaces: [], maxOutputBytes: 4096, retainsState: true,
+    })
+    await peer.run('/', { code: 'globalThis.__fire(); await new Promise(r => setImmediate(r))', namespaces: [], maxOutputBytes: 4096, retainsState: true })
+  } finally {
+    peer.$close()
+    host.destroy()
+    child.destroy()
+    await main
+    expect(listeners.get('unhandledRejection')?.size ?? 0).toBe(0)
+    expect(listeners.get('uncaughtException')?.size ?? 0).toBe(0)
+  }
+})
+
 
 it('throws for a host-revoked binding and runs user cleanup', async () => {
   const h = await setup()

@@ -27,6 +27,8 @@ export interface ProgramProcess {
   chdir(directory: string): void
   /** Node's warning emitter; the child drops warnings from the runtime's own experimental features. */
   emitWarning?: typeof process.emitWarning
+  on?: ((event: 'unhandledRejection' | 'uncaughtException', listener: (error: unknown) => void) => void) | undefined
+  off?: ((event: 'unhandledRejection' | 'uncaughtException', listener: (error: unknown) => void) => void) | undefined
 }
 
 interface Evaluation {
@@ -61,6 +63,30 @@ export async function runNodeMain(
   const unsettled = new Promise<never>(() => {})
   let evaluator: ProgramEvaluator | undefined
   let current: Evaluation | undefined
+  const pendingAsyncErrors: string[] = []
+  let pendingAsyncBytes = 0
+  const maxPendingAsyncBytes = Math.min(maxMessageBytes, 4096)
+  const recordIdleAsyncError = (error: unknown): void => {
+    const formatted = String(prepareException(error, maxPendingAsyncBytes).error?.message)
+    const line = `[background async error] ${formatted}\n`
+    if (pendingAsyncBytes + line.length > maxPendingAsyncBytes) return
+    pendingAsyncBytes += line.length
+    pendingAsyncErrors.push(line)
+  }
+  const handleAsyncFailure = (error: unknown): void => {
+    const active = context.getStore()
+    if (active !== undefined) {
+      if (active.active) active.finish(prepareException(error, active.maxOutputBytes - 2))
+      return
+    }
+    if (current?.active) {
+      current.finish(prepareException(error, current.maxOutputBytes - 2))
+      return
+    }
+    recordIdleAsyncError(error)
+  }
+  processState.on?.('unhandledRejection', handleAsyncFailure)
+  processState.on?.('uncaughtException', handleAsyncFailure)
   const acceptsCalls = (evaluation: Evaluation): boolean => evaluation.active && !evaluation.revoked
   const host: Pick<HostMethods, 'invoke'> = {
     invoke: async (global, name, args) => {
@@ -136,6 +162,10 @@ export async function runNodeMain(
         },
       }
       current = evaluation
+      if (pendingAsyncErrors.length > 0) {
+        for (const entry of pendingAsyncErrors.splice(0)) logs.push(entry)
+        pendingAsyncBytes = 0
+      }
       const canContinue = (): boolean => {
         if (!evaluation.active) return false
         if (!evaluation.revoked) return true
@@ -231,6 +261,8 @@ export async function runNodeMain(
     await connection.ready(PROGRAM_PROTOCOL_VERSION)
     await closed.promise
   } finally {
+    processState.off?.('unhandledRejection', handleAsyncFailure)
+    processState.off?.('uncaughtException', handleAsyncFailure)
     evaluator?.close()
     connection.$close()
     context.disable()
