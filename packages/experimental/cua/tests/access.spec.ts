@@ -40,11 +40,15 @@ const unusedConnector = () => { throw new Error('Mocked native client does not c
 const nativeConfig = { helperPath: '/fixture', cwd: '/', timeoutMs: 1000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 100,
   maxRequestBytes: 4096, maxResponseBytes: 4096, graceMs: 100, textEventIntervalMs: 1, maxClickHoldMs: 5000 }
 const executablePath = '/Applications/Fixture.app/Contents/MacOS/Fixture'
-const identity = ApplicationAuthorizationResult.parse({ id: 'a'.repeat(64), name: 'Test application', executablePath, persistable: true })
+const identity = ApplicationAuthorizationResult.parse({ id: 'a'.repeat(64), name: 'Test application', executablePath })
 const handle = 'fixture-app' as CuaAppHandle
 const signal = new AbortController().signal
 
-async function setup(choice = 'Allow for this session', options: { writable?: boolean; questions?: boolean; initial?: readonly CuaApplicationGrant[] } = {}) {
+async function setup(choice = 'Allow for this session', options: {
+  writable?: boolean
+  questions?: boolean
+  initial?: readonly CuaApplicationGrant[]
+} = {}) {
   native.instances.length = 0
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
@@ -155,10 +159,9 @@ it('projects task decisions, observes live config removal, and forgets a dispose
 })
 
 it('refuses to promise revocation of a saved decision without persistence', async () => {
-  const { persistable: _persistable, ...grant } = identity
-  const f = await setup('Deny', { initial: [grant], writable: false })
+  const f = await setup('Deny', { initial: [identity], writable: false })
   await expect(f.ctx.cuaAccess.revoke(identity.id)).rejects.toThrow('cannot be saved')
-  expect(f.grants()).toEqual([grant])
+  expect(f.grants()).toEqual([identity])
 })
 
 it('checks native permissions without converting an OS request into a grant', async () => {
@@ -274,12 +277,11 @@ it('keeps revoked helper handles invalid after the application is approved again
 it('projects restored persistent grants without showing the same application as blocked', async () => {
   const f = await setup('Deny')
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
-  const { persistable: _persistable, ...grant } = identity
-  await f.save([grant])
+  await f.save([identity])
   expect((await f.ctx.cuaAccess.applications()).blockedApps).toEqual([])
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, replacement, handle, identity, signal)
-  expect((await f.ctx.cuaAccess.applications()).allowedApps).toEqual([grant])
+  expect((await f.ctx.cuaAccess.applications()).allowedApps).toEqual([identity])
   expect(f.answer).toHaveBeenCalledOnce()
 })
 
@@ -332,8 +334,7 @@ it('does not let a stale revoked task invalidate another task after a saved gran
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
   await f.ctx.cuaAccess.revoke(identity.id)
-  const { persistable: _persistable, ...grant } = identity
-  await f.save([grant])
+  await f.save([identity])
   const owner = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-restored-grant') })
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(owner.agent, replacement, handle, identity, signal)
@@ -384,6 +385,67 @@ it('skips native icon work for an empty application list and propagates icon fai
   await expect(f.ctx.cuaAccess.applicationIcons()).rejects.toThrow('icons unavailable')
   expect((await f.ctx.cuaAccess.applications()).allowedApps).toHaveLength(1)
   expect(await f.ctx.cuaAccess.systemStatus()).toMatchObject({ platform: 'darwin', accessibility: false })
+})
+
+it('loads a saved Shell icon without requiring an executable path', async () => {
+  const f = await setup('Always allow'), iconPath = 'shell:AppsFolder\\Package!App'
+  await f.save([{ id: identity.id, name: identity.name, iconPath }])
+  await f.ctx.cuaAccess.systemStatus()
+  const control = native.instances.at(-1)!
+  control.request.mockResolvedValueOnce({ [iconPath]: 'data:image/png;base64,aWNvbg==' })
+  expect(await f.ctx.cuaAccess.applicationIcons()).toEqual({ [iconPath]: 'data:image/png;base64,aWNvbg==' })
+  expect(control.request).toHaveBeenLastCalledWith('applicationIcons', { paths: [iconPath] }, expect.any(AbortSignal))
+})
+
+it('keeps refused applications visible without an icon target', async () => {
+  const f = await setup('Deny')
+  const application = { ...identity, name: 'Windows application', executablePath: 'C:\\App.exe' }
+  await expect(f.access.select(f.agent, f.client, handle, application, signal)).rejects.toThrow('APP_ACCESS_DENIED')
+  const current = await f.ctx.cuaAccess.applications()
+  expect(current.allowedApps).toEqual([])
+  expect(current.blockedApps).toEqual([{ id: application.id, name: application.name, executablePath: application.executablePath }])
+  expect(native.instances).toHaveLength(1)
+  expect(native.instances[0]!.request).not.toHaveBeenCalled()
+  await f.ctx.cuaAccess.retryApproval(application.id)
+  expect((await f.ctx.cuaAccess.applications()).blockedApps).toEqual([])
+  expect(f.answer).toHaveBeenCalledOnce()
+})
+
+it('publishes new Windows grants and revocations while icons are pending', async () => {
+  const f = await setup('Always allow')
+  const previous = { id: identity.id, name: 'Previous label', executablePath }
+  const current = { ...identity, iconPath: executablePath }
+  await f.save([previous])
+  await f.ctx.cuaAccess.systemStatus()
+  const control = native.instances.at(-1)!
+  const pending = Promise.withResolvers<Record<string, string>>()
+  onTestFinished(() => { pending.resolve({}) })
+  control.request.mockReturnValueOnce(pending.promise)
+  const icons = f.ctx.cuaAccess.applicationIcons()
+  await vi.waitFor(() => { expect(control.request).toHaveBeenCalledWith('applicationIcons', { paths: [executablePath] }, expect.any(AbortSignal)) })
+  await f.access.select(f.agent, f.client, handle, current, signal)
+  expect(await f.ctx.cuaAccess.applications()).toMatchObject({
+    allowedApps: [expect.objectContaining({ id: current.id, name: current.name, iconPath: current.iconPath })],
+  })
+  await f.ctx.cuaAccess.revoke(current.id)
+  expect(await f.ctx.cuaAccess.applications()).toMatchObject({ allowedApps: [] })
+  pending.resolve({ [executablePath]: 'data:image/png;base64,aWNvbg==' })
+  expect(await icons).toEqual({ [executablePath]: 'data:image/png;base64,aWNvbg==' })
+  expect(control.request).toHaveBeenCalledTimes(2)
+  expect(control.request).toHaveBeenLastCalledWith('applicationIcons', { paths: [executablePath] }, expect.any(AbortSignal))
+})
+
+it('keeps a saved Windows app current when only its Shell icon target is available', async () => {
+  const grant = { id: identity.id, name: identity.name, iconPath: 'shell:AppsFolder\\Package!App' }
+  const f = await setup('Always allow', { initial: [grant] })
+  await f.ctx.cuaAccess.systemStatus()
+  const control = native.instances.at(-1)!
+  control.request.mockResolvedValueOnce({ [grant.iconPath]: 'data:image/png;base64,aWNvbg==' })
+  expect(await f.ctx.cuaAccess.applications()).toMatchObject({ allowedApps: [grant] })
+  expect(await f.ctx.cuaAccess.applicationIcons()).toEqual({ [grant.iconPath]: 'data:image/png;base64,aWNvbg==' })
+  expect(control.request).toHaveBeenCalledTimes(2)
+  expect(control.request).toHaveBeenLastCalledWith('applicationIcons', { paths: [grant.iconPath] }, expect.any(AbortSignal))
+  expect(f.answer).not.toHaveBeenCalled()
 })
 
 it('keeps pathless grants manageable without requesting their icons', async () => {
@@ -443,6 +505,12 @@ it('omits session-only grants from the permission page and retains their access 
   expect(state.allowedApps.map(app => app.id)).toEqual([identity.id])
   expect(state.blockedApps).toEqual([])
   await expect(f.access.run(f.client, handle, signal, async () => 'still allowed')).resolves.toBe('still allowed')
+})
+
+it('refuses input-policy changes for a provider without explicit system input', async () => {
+  const f = await setup()
+  expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: null, writable: false })
+  await expect(f.ctx.cuaAccess.setSystemInputBlocked(true)).rejects.toThrow('no editable provider entry')
 })
 
 it.each(['function-body', 'repl', 'script', 'scoped-repl'] as const)('enables retention for effective %s semantics with one profile edit', async (programFormat) => {

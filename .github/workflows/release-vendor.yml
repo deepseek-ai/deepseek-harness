@@ -25,6 +25,8 @@ concurrency:
 env:
   PRIMARY_NODE_VERSION: '^24.22.3'
   DSH_TELEMETRY_DISABLED: '1'
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
   pack:
@@ -91,8 +93,8 @@ jobs:
       - name: Build
         run: ${{ github.event_name == 'pull_request' && 'pnpm exec tsx scripts/compile-referenced-projects.ts host-libraries' || 'pnpm run build:lib:host' }}
 
-      # Concurrency here is rehearsal-only: the credentialed publish workflows
-      # invoke release:pack without the flag and keep the strictly serial path.
+      # Concurrency bounds pnpm's scheduler; the recorded publish order, not the
+      # packing order, drives publication.
       - name: Pack release tarballs
         run: pnpm run release:pack --family vendor --out dist/npm-vendor --concurrency 8
 

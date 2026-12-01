@@ -1,4 +1,4 @@
-<div class="_markdown_404681">
+<div class="_markdown_a633fb">
   <p>
     #text "Einstein wrote "
     <span class="katex">
@@ -90,7 +90,7 @@
               <mi>
                 #text "p"
             <annotation encoding="application/x-tex">
-              #text "\\frac{\\partial \\mathbf{u}}{\\partial t} + (\\mathbf{u} \\cdot \\nabla)\\mathbf{u} = -\\frac{1}{\\rho}\\nabla p"
+              #text "\n\\frac{\\partial \\mathbf{u}}{\\partial t} + (\\mathbf{u} \\cdot \\nabla)\\mathbf{u} = -\\frac{1}{\\rho}\\nabla p\n"
       <span aria-hidden="true" class="katex-html">
         <span class="katex-base">
           <span class="katex-strut" style="height: 2.0574em; vertical-align: -0.686em;">

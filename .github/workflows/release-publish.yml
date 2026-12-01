@@ -26,6 +26,8 @@ permissions:
 env:
   PRIMARY_NODE_VERSION: '^24.22.3'
   DSH_TELEMETRY_DISABLED: '1'
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
   cua-helper-macos:
@@ -36,9 +38,13 @@ jobs:
       preset: production
       cua_macos_run_id: ${{ inputs.cua_macos_run_id }}
 
+  cua-helper-windows:
+    if: startsWith(github.ref, 'refs/tags/dsh-v') || inputs.skip-tag-check
+    uses: ./.github/workflows/cua-helper-package-windows.yml
+
   pack:
     name: Pack npm tarballs
-    needs: cua-helper-macos
+    needs: [cua-helper-macos, cua-helper-windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -89,6 +95,14 @@ jobs:
           github-token: ${{ github.token }}
           path: dist/cua-helper
 
+      - name: Download Windows CUA helper
+        uses: actions/download-artifact@v8.0.1
+        with:
+          artifact-ids: ${{ needs.cua-helper-windows.outputs.artifact-id }}
+          run-id: ${{ needs.cua-helper-windows.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: dist/cua-helper-windows
+
       - name: Build
         run: pnpm run build:official --serial
 
@@ -100,17 +114,29 @@ jobs:
           tar -xzf dist/cua-helper/cua-helper.tgz -C dist/cua-helper/extracted
           pnpm exec tsx scripts/cua-helper/stage.ts --from dist/cua-helper/extracted
 
-      - name: Record macOS CUA source and publication retry instructions
+      - name: Stage Windows CUA helper
+        run: |
+          dest=packages/experimental/cua-windows/native/bin/win-x64
+          test ! -e "$dest"
+          mkdir -p "$dest"
+          unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"
+          test -f "$dest/dsh-cua-windows.exe"
+
+      - name: Record CUA helper builds and publication retry instructions
         env:
           CUA_MACOS_RUN_ID: ${{ needs.cua-helper-macos.outputs.run-id }}
-          CUA_ARTIFACT_ID: ${{ needs.cua-helper-macos.outputs.artifact-id }}
+          CUA_MACOS_ARTIFACT_ID: ${{ needs.cua-helper-macos.outputs.artifact-id }}
+          CUA_WINDOWS_RUN_ID: ${{ needs.cua-helper-windows.outputs.run-id }}
+          CUA_WINDOWS_ARTIFACT_ID: ${{ needs.cua-helper-windows.outputs.artifact-id }}
         run: |
           {
-            printf '采用 macOS CUA helper 构建 run ID `%s`，artifact ID `%s`。\n\n' "$CUA_MACOS_RUN_ID" "$CUA_ARTIFACT_ID"
+            printf '采用 macOS CUA helper 构建 run ID `%s`，artifact ID `%s`。\n\n' "$CUA_MACOS_RUN_ID" "$CUA_MACOS_ARTIFACT_ID"
+            printf '采用 Windows CUA helper 构建 run ID `%s`，artifact ID `%s`。\n\n' "$CUA_WINDOWS_RUN_ID" "$CUA_WINDOWS_ARTIFACT_ID"
             printf '%s\n\n' 'npm 部分发布失败时，只重跑 Publish to npm job，复用原 dsh-npm-tarballs；不要重跑全部 job。'
             printf '需要重新打包时，可留空自动查找，或填写 `cua_macos_run_id=%s` 指定该 helper；源码和构建配置必须匹配。\n' "$CUA_MACOS_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # pnpm's default scheduler width; the recorded publish order drives publication.
       - name: Pack release tarballs
         run: pnpm run release:pack --family dsh --out dist/npm
 

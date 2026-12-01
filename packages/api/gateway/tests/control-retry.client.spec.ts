@@ -6,6 +6,7 @@ import {
   RemoteStream,
   type RemoteStreamCarrierFailure,
 } from '../src/client/index.ts'
+import { RemoteStreamSocketLostError } from '../src/client/stream-client.ts'
 
 const GENERATION = { id: 1, host: { home: '/home/fixture' } }
 
@@ -242,13 +243,111 @@ describe('RemoteStream', () => {
     await expect(pending).resolves.toEqual({ done: true, value: undefined })
   })
 
+  it('waits for a replacement generation after a socket loss while the lost generation is still published', async () => {
+    let current: typeof GENERATION | undefined = GENERATION
+    const listeners = new Set<() => void>()
+    const connection = {
+      generation: {
+        getSnapshot: () => current,
+        subscribe: (listener: () => void) => {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+      },
+    }
+    const opened = vi.fn()
+    const stream = new RemoteStream(connection, {
+      name: 'fixture stream',
+      open: scripted([
+        { values: ['first'], terminal: new RemoteStreamSocketLostError('socket lost', GENERATION) },
+        { values: ['second'], hold: true },
+      ], opened),
+      ended: () => new Error('fixture ended'),
+    })
+    const iterator = stream[Symbol.asyncIterator]()
+    const first = await iterator.next()
+    if (first.done) throw new Error('fixture stream ended before opening')
+    first.value.accept()
+    const second = iterator.next()
+    await vi.waitFor(() => { expect(listeners.size).toBe(1) })
+    expect(opened).toHaveBeenCalledTimes(1)
+    expect(first.value.signal.aborted).toBe(true)
+
+    current = { id: 2, host: GENERATION.host }
+    for (const listener of listeners) listener()
+
+    await expect(second).resolves.toMatchObject({ value: { generation: 2, value: 'second' } })
+    expect(opened).toHaveBeenCalledTimes(2)
+    await stream.dispose()
+  })
+
+  it('reopens at once when the next generation is ready before a socket loss is observed', async () => {
+    const replacement = { id: 2, host: GENERATION.host }
+    const published: { current?: typeof GENERATION } = {}
+    const connection = { generation: { getSnapshot: () => published.current, subscribe: () => () => {} } }
+    const lost = Promise.withResolvers<string>()
+    const stream = new RemoteStream(connection, {
+      name: 'fixture stream',
+      open: scripted([{ values: [lost.promise] }, { values: ['second'], hold: true }]),
+      ended: () => new Error('fixture ended'),
+    })
+    const first = stream[Symbol.asyncIterator]().next()
+    published.current = replacement
+    lost.reject(new RemoteStreamSocketLostError('socket lost', GENERATION))
+
+    await expect(first).resolves.toMatchObject({ value: { generation: 2, value: 'second' } })
+    await stream.dispose()
+  })
+
+  it('keeps one immediate retry for an isolated failure that follows a socket loss', async () => {
+    const replacement = { id: 2, host: GENERATION.host }
+    const connection = { generation: { getSnapshot: () => replacement, subscribe: () => () => {} } }
+    const stream = new RemoteStream(connection, {
+      name: 'fixture stream',
+      open: scripted([
+        { terminal: new RemoteStreamSocketLostError('socket lost', GENERATION) },
+        { terminal: new RemoteStreamCarrierError('isolated failure') },
+        { values: ['third'], hold: true },
+      ]),
+      ended: () => new Error('fixture ended'),
+    })
+
+    await expect(stream[Symbol.asyncIterator]().next()).resolves.toMatchObject({ value: { generation: 3, value: 'third' } })
+    await stream.dispose()
+  })
+
+  it('ends quietly when disposed while waiting for a replacement generation', async () => {
+    const listeners = new Set<() => void>()
+    const connection = {
+      generation: {
+        getSnapshot: () => GENERATION,
+        subscribe: (listener: () => void) => {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+      },
+    }
+    const stream = new RemoteStream(connection, {
+      name: 'fixture stream',
+      open: scripted([{ terminal: new RemoteStreamSocketLostError('socket lost', GENERATION) }]),
+      ended: () => new Error('fixture ended'),
+    })
+    const next = stream[Symbol.asyncIterator]().next()
+    await vi.waitFor(() => { expect(listeners.size).toBe(1) })
+
+    await stream.dispose()
+
+    await expect(next).resolves.toEqual({ done: true, value: undefined })
+  })
+
   it('contains a Host publication during subscription setup', async () => {
-    let reads = 0
+    let published = false
     let disposed = 0
     const connection = {
       generation: {
-        getSnapshot: () => reads++ === 0 ? undefined : GENERATION,
+        getSnapshot: () => published ? GENERATION : undefined,
         subscribe: (listener: () => void) => {
+          published = true
           listener()
           return () => { disposed++ }
         },

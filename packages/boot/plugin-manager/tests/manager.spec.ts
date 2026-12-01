@@ -28,7 +28,9 @@ import * as gitTransport from '../src/git-transport.ts'
 import { parse, parseDocument } from 'yaml'
 import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import { formatPluginMention } from '../src/grammar.ts'
 import { isolateGitCommandLineConfig } from './git-environment.ts'
 
@@ -110,9 +112,12 @@ it.each(['live', 'startup'] as const)('refuses an unsupported bundle before savi
   const before = readFileSync(join(dir, 'package.json'), 'utf8')
   const patchBefore = readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')
   expect((await manager.listBundles()).find(row => row.name === 'extra')).toMatchObject({
-    enabled: false, installed: true, listedByDefault: false, description: 'Platform-limited bundle', error: { code: 'unsupported-platform' },
+    enabled: false, installed: true, listedByDefault: false, description: 'Platform-limited bundle',
+    error: { code: 'unsupported-platform', platforms: [process.platform === 'darwin' ? 'win32' : 'darwin'] },
   })
-  expect(await manager.setBundleEnabled('extra', true)).toMatchObject({ changed: false, application: 'failed', error: { code: 'unsupported-platform' } })
+  expect(await manager.setBundleEnabled('extra', true)).toMatchObject({
+    changed: false, application: 'failed', error: { code: 'unsupported-platform', platforms: [process.platform === 'darwin' ? 'win32' : 'darwin'] },
+  })
   expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
   expect(ctx.get('managedProbe')).toBeUndefined()
   expect(readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')).toBe(patchBefore)
@@ -481,8 +486,9 @@ it('projects each bundle\'s default GUI listing without changing its selection, 
     rows: [{ rowId: 'managed', entryId: 'include:managed' }] })
   expect(invalid?.error).toBeUndefined()
   expect(invalid?.listedByDefault).toBeUndefined()
-  // An unreadable icon keeps its own diagnostic beside the listing one.
+  // An unreadable icon keeps its own diagnostic beside the listing one; metadata is reread after a change.
   writeFileSync(path, JSON.stringify({ ...manifest, icon: 'missing.svg' }))
+  await manager.setBundleEnabled('extra', true)
   expect((await manager.listBundles()).find(row => row.name === 'extra')?.meta?.error)
     .toMatch(/^Plugin metadata for extra: .+; dsh\.bundle\.listedByDefault must be a boolean$/)
 })
@@ -579,6 +585,35 @@ it.each(['native', 'runtime'] as const)('reads a disabled bundle and its indepen
     expect(readChildren()).toEqual([undefined, undefined])
     expectUnlinked()
   }
+})
+
+it('keeps listed display metadata until a change or a new runtime resolution, and rereads diagnostics', async () => {
+  const { ctx, manager, dir, profile } = await fixture('startup')
+  const root = join(dir, 'node_modules', 'extra')
+  mkdirSync(join(root, 'locale'))
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as Record<string, unknown>
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ ...manifest, exports: { './locale/*.json': './locale/*.json' } }))
+  const write = (text: string) => { writeFileSync(join(root, 'locale', 'en.json'), text) }
+  const listed = async () => (await manager.listBundles()).find(row => row.name === 'extra')?.meta
+  const resolution: RuntimeResolution = {
+    profilesDir: join(profile.home, 'profiles'), profileDir: dir,
+    localPackageNames: Object.keys(readProfileManifest('test', dir).dependencies ?? {}), linkedRoots: [], entries: [],
+  }
+  await ctx.plugin(PluginPackages, { resolution })
+  write('{"meta":{"title":"First"}}')
+  expect(await listed()).toEqual({ title: { en: 'First' } })
+  write('{"meta":{"title":"Second"}}')
+  expect(await listed()).toEqual({ title: { en: 'First' } })
+  ctx.pluginPackages.replace({ ...resolution })
+  expect(await listed()).toEqual({ title: { en: 'Second' } })
+  write('{"meta":{"title":"Third"}}')
+  await manager.setBundleEnabled('extra', true)
+  expect(await listed()).toEqual({ title: { en: 'Third' } })
+  write('{')
+  await manager.setBundleEnabled('extra', true)
+  expect((await listed())?.error).toContain('Plugin metadata for extra')
+  write('{"meta":{"title":"Repaired"}}')
+  expect(await listed()).toEqual({ title: { en: 'Repaired' } })
 })
 
 it.each([
@@ -1836,7 +1871,7 @@ it('lists absent Official entries offline without resolving their packages or co
       name: entry.packageName, official: true, availability: 'missing', enabled: false, installed: false, optional: false,
       removable: false, rows: [], overrides: [], meta: entry.meta,
       ...entry.platforms !== undefined && !entry.platforms.includes(process.platform)
-        ? { listedByDefault: false, error: { code: 'unsupported-platform' } } : {},
+        ? { listedByDefault: false, error: { code: 'unsupported-platform', platforms: [...entry.platforms] } } : {},
       installTarget: { spec: `${entry.packageName}@${getDshRuntimeVersion()}`, version: getDshRuntimeVersion() },
     }])
     expect(resolve.mock.calls.some(([name]) => name === entry.packageName)).toBe(false)
@@ -1860,7 +1895,7 @@ it.each([false, true])('applies offline platform admission to an uninstalled Off
   }
   expect((await manager.listBundles()).find(bundle => bundle.name === entry.packageName)).toMatchObject({
     installed: false, availability: 'missing', enabled: selected, listedByDefault: false,
-    error: { code: 'unsupported-platform' },
+    error: { code: 'unsupported-platform', platforms: [process.platform === 'darwin' ? 'linux' : 'darwin'] },
   })
   if (selected) {
     expect(await manager.setBundleEnabled(entry.packageName, false)).toMatchObject({ changed: true, enabled: false })
@@ -2636,7 +2671,9 @@ it('describes each cited bundle from its full-listing record', async () => {
   expect(all.some(bundle => bundle.readOnlyReason !== undefined)).toBe(true)
   expect(all.some(bundle => bundle.availability === 'missing')).toBe(true)
   const id = SessionId('cited-plugin-records')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
+  const session: SessionInterface = Session.create(
+    id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
+  )
   const agent = { id, ctx, session } as Agent
   for (const bundle of [...all, { name: 'not-listed' }]) {
     const cited = createUserMessage({
@@ -2680,7 +2717,9 @@ it('still enters a cited step when the profile cannot be read, describing the re
   const { ctx, dir, profile } = await fixture('startup')
   writeFileSync(join(dir, 'package.json'), '{')
   const id = SessionId('cited-plugin-unreadable')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
+  const session: SessionInterface = Session.create(
+    id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
+  )
   const agent = { id, ctx, session } as Agent
   const cited = createUserMessage({
     source: { kind: 'user' },
@@ -2699,7 +2738,9 @@ it('still enters a cited step when the profile cannot be read, describing the re
 it('expands a cited installed bundle into model context before the step', async () => {
   const { ctx, dir, profile } = await fixture('startup')
   const id = SessionId('cited-plugin')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd })
+  const session: SessionInterface = Session.create(
+    id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
+  )
   const agent = { id, ctx, session } as Agent
   const cited = createUserMessage({
     source: { kind: 'user' },

@@ -1,6 +1,7 @@
 /** Complete-log continuation projection, including recovery and publication. */
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { type SessionId, SessionSeq, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
@@ -17,7 +18,7 @@ function fold(events: readonly SessionEvent[]) {
 }
 const events = (reason: TurnEndReason) => turn(reason).map(entry => entry.event)
 
-it.each(['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'EMPTY_RESPONSE', 'STREAM_CLOSED'])(
+it.each(['RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'EMPTY_RESPONSE', 'STREAM_CLOSED', 'INVALID_TOOL_ARGUMENTS'])(
   'offers a manual new turn after %s independently of automatic retries', (code) => {
     expect(definition.wire.view(fold(events(failed(code))))).toBe(5)
   },

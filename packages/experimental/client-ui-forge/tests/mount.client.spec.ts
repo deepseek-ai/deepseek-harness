@@ -8,10 +8,10 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { makeTranslate, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
-import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SidebarRightTabDefinition, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
+import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   AutoMergeRequest, ChangeRequestActivity, ChangeRequestDescription, ChangeRequestReviewer, ChangeRequestSnapshot, ForgeCommitList,
   ForgeReadiness,
@@ -255,7 +255,9 @@ async function base() {
     localText: vi.fn(async (_sessionId: SessionId, _scope: ForgeLocalScope, _path: string): Read<string> => ({ ok: true, value: 'a\n' })),
     localWrite: vi.fn(async (_sessionId: SessionId, _write: ForgeLocalWrite): Read<ForgeLocalWriteResult> =>
       ({ ok: true, value: { undo: null } })),
-    diffBases: vi.fn(async (_sessionId: SessionId, _query: string, _signal?: AbortSignal): Read<ForgeBaseBranches> =>
+    diffBases: vi.fn(async (
+      _sessionId: SessionId, _head: string | null, _query: string, _signal?: AbortSignal,
+    ): Read<ForgeBaseBranches> =>
       ({ ok: true, value: { automatic: null, remote: [], local: [] } })),
     changeRequestChecks: vi.fn(async (
       _sessionId: SessionId, _url: string, _headSha: string, _signal: AbortSignal,
@@ -263,7 +265,9 @@ async function base() {
     changeRequestDiff: vi.fn(async (
       _sessionId: SessionId, _url: string, _commits: ForgeCommitRange | null, _signal?: AbortSignal,
     ): Read<ForgeChangeRequestDiff> => ({ ok: true, value: CHANGE })),
-    localCommits: vi.fn(async (_sessionId: SessionId, _base: string | null, _signal?: AbortSignal): Read<ForgeLocalCommits> =>
+    localCommits: vi.fn(async (
+      _sessionId: SessionId, _head: string | null, _base: string | null, _signal?: AbortSignal,
+    ): Read<ForgeLocalCommits> =>
       ({ ok: true, value: COMMITS })),
     changeRequestCommits: vi.fn(async (_sessionId: SessionId, _url: string, _signal?: AbortSignal): Read<ForgeCommitList | null> =>
       ({ ok: true, value: COMMITS })),
@@ -359,6 +363,7 @@ async function base() {
   ctx.provide('workspaces', workspaces as never)
   const uiWorkspace = { connectWorkspace: vi.fn(async (id: string) => await Promise.resolve(`blank-${id}` as SessionId)), openSession: vi.fn() }
   ctx.provide('uiWorkspace', uiWorkspace as never)
+  ctx.provide('uiResponsive', {} as never)
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({
     name: 'root',
@@ -489,6 +494,7 @@ describe('mountForgePanel registration', () => {
   it('declares the browser services it needs', () => {
     expect(inject).toEqual([
       'remote', 'slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'sessions', 'configForms', 'remoteAccess', 'workspaces', 'uiWorkspace',
+      'uiResponsive',
     ])
   })
 
@@ -1292,8 +1298,9 @@ describe('mountForgePanel changes view', () => {
     const signal = new AbortController().signal
     expect(await view.localDiff({ kind: 'staged' }, signal)).toEqual({ ok: true, value: LOCAL })
     expect(await view.localText({ kind: 'staged' }, 'src/a.ts')).toEqual({ ok: true, value: 'a\n' })
-    expect(await view.diffBases('rel', signal)).toEqual({ ok: true, value: { automatic: null, remote: [], local: [] } })
-    expect(f.forgePanel.diffBases).toHaveBeenCalledWith(S1, 'rel', signal)
+    const shown = 'refs/heads/topic'
+    expect(await view.diffBases(shown, 'rel', signal)).toEqual({ ok: true, value: { automatic: null, remote: [], local: [] } })
+    expect(f.forgePanel.diffBases).toHaveBeenCalledWith(S1, shown, 'rel', signal)
     expect(await view.changeRequestDiff('https://github.com/octo/demo/pull/7', null, signal)).toEqual({ ok: true, value: CHANGE })
     expect(await view.changeRequestText('https://github.com/octo/demo/pull/7', 'a'.repeat(40), 'src/a.ts')).toEqual({ ok: true, value: 'b\n' })
     expect(f.forgePanel.localDiff).toHaveBeenCalledWith(S1, { kind: 'staged' }, signal)
@@ -1302,8 +1309,8 @@ describe('mountForgePanel changes view', () => {
     expect(f.forgePanel.localWrite).toHaveBeenCalledWith(S1, { kind: 'unstage', paths: ['src/a.ts'] })
     expect(f.forgePanel.changeRequestDiff).toHaveBeenCalledWith(S1, 'https://github.com/octo/demo/pull/7', null, signal)
     expect(f.forgePanel.changeRequestText).toHaveBeenCalledWith(S1, 'https://github.com/octo/demo/pull/7', 'a'.repeat(40), 'src/a.ts')
-    expect(await view.localCommits('refs/heads/topic', signal)).toEqual({ ok: true, value: COMMITS })
-    expect(f.forgePanel.localCommits).toHaveBeenCalledWith(S1, 'refs/heads/topic', signal)
+    expect(await view.localCommits(shown, 'refs/heads/topic', signal)).toEqual({ ok: true, value: COMMITS })
+    expect(f.forgePanel.localCommits).toHaveBeenCalledWith(S1, shown, 'refs/heads/topic', signal)
     expect(await view.changeRequestCommits('https://github.com/octo/demo/pull/7', signal)).toEqual({ ok: true, value: COMMITS })
     expect(f.forgePanel.changeRequestCommits).toHaveBeenCalledWith(S1, 'https://github.com/octo/demo/pull/7', signal)
     expect(await view.changeRequestReview('https://github.com/octo/demo/pull/7', 'a'.repeat(40), true, signal))
@@ -1590,6 +1597,59 @@ describe('archive notices', () => {
       else completed.reject(new Error('late connection loss'))
       await completed.promise.catch(() => {})
       expect(failed).not.toHaveBeenCalled()
+    } finally { await f.ctx.fiber.dispose() }
+  })
+
+  it('reports only cleanup failures, per Session, after a Workspace archive', async () => {
+    const f = await fixture()
+    try {
+      const failed = vi.fn()
+      const settled = vi.fn()
+      f.ctx.on('workspace/archive-followup-failed', failed)
+      f.ctx.on('workspace/archive-followup-settled', settled)
+      const S3 = brandString<SessionId>('s3')
+      const S4 = brandString<SessionId>('s4')
+      const S5 = brandString<SessionId>('s5')
+      const later = Promise.withResolvers<RemoteResult<WorktreeCleanup | null>>()
+      f.forgePanel.worktreeCleanup.mockImplementation(async (id, revision) => {
+        if (id === S1) return { ok: true, value: { revision: 1, status: 'failed' } }
+        if (id === S2) return revision === null ? { ok: true, value: { revision: 2, status: 'scheduled' } } : await later.promise
+        if (id === S3) return revision === null ? { ok: true, value: { revision: 3, status: 'scheduled' } } : { ok: true, value: { revision: 3, status: 'retained' } }
+        if (id === S4) return { ok: true, value: null }
+        return id === S5 ? { ok: true, value: { revision: 5, status: 'removed' } } : REFUSED.failed
+      })
+      f.ctx.emit('workspace/sessions-archived', [S1, S2, S3, S4, S5, brandString<SessionId>('refused')])
+      await vi.waitFor(() => { expect(failed).toHaveBeenCalledWith(S1, en['toast.archiveCleanupFailed']) })
+      later.resolve({ ok: true, value: { revision: 2, status: 'failed' } })
+      await vi.waitFor(() => { expect(failed).toHaveBeenCalledWith(S2, en['toast.archiveCleanupFailed']) })
+      await vi.waitFor(() => { expect(f.forgePanel.worktreeCleanup).toHaveBeenCalledWith(S3, 3) })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      // The count notice announced no cleanup, so a retained worktree restores nothing.
+      expect(settled).not.toHaveBeenCalled()
+      expect(failed).toHaveBeenCalledTimes(2)
+      expect(f.notice()).toBeNull()
+    } finally { await f.ctx.fiber.dispose() }
+  })
+
+  it.each(['result', 'rejection'] as const)('contains a Workspace archive state %s failure and ignores it after unload', async (mode) => {
+    const f = await fixture()
+    try {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const failed = vi.fn()
+      f.ctx.on('workspace/archive-followup-failed', failed)
+      f.forgePanel.worktreeCleanup.mockRejectedValueOnce(new Error('connection lost'))
+      f.ctx.emit('workspace/sessions-archived', [S1])
+      await vi.waitFor(() => { expect(warning).toHaveBeenCalledWith('archive worktree cleanup state unavailable:', expect.any(Error)) })
+      const state = Promise.withResolvers<RemoteResult<WorktreeCleanup | null>>()
+      f.forgePanel.worktreeCleanup.mockImplementationOnce(async () => await state.promise)
+      f.ctx.emit('workspace/sessions-archived', [S1])
+      await f.dispose()
+      if (mode === 'result') state.resolve({ ok: true, value: { revision: 1, status: 'failed' } })
+      else state.reject(new Error('late connection loss'))
+      await state.promise.catch(() => {})
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(failed).not.toHaveBeenCalled()
+      expect(warning).toHaveBeenCalledTimes(1)
     } finally { await f.ctx.fiber.dispose() }
   })
 
@@ -1884,9 +1944,9 @@ describe('mountForgePanel review page changes view', () => {
     const refusal = 'forge-panel: the review page shows no local changes'
     await expect(f.view.localDiff({ kind: 'staged' }, signal)).rejects.toThrow(refusal)
     await expect(f.view.localWrite({ kind: 'unstage', paths: ['a.ts'] })).rejects.toThrow(refusal)
-    await expect(f.view.diffBases('', signal)).rejects.toThrow(refusal)
+    await expect(f.view.diffBases(null, '', signal)).rejects.toThrow(refusal)
     await expect(f.view.localText({ kind: 'staged' }, 'a.ts')).rejects.toThrow(refusal)
-    await expect(f.view.localCommits(null, signal)).rejects.toThrow(refusal)
+    await expect(f.view.localCommits(null, null, signal)).rejects.toThrow(refusal)
     const lens: ForgeLensRequest = { source: { kind: 'change', url, commits: null }, version: 'v1', lens: 'exports' }
     expect(() => f.view.changesLens(lens, signal)).toThrow('forge-panel: the review page runs no lenses')
     f.view.createChangeRequest()

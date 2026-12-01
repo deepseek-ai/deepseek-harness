@@ -7,12 +7,12 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
-import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-experimental-client-ui-forge/remote'
 import type { ForgeReviewThread } from '@deepseek-ai/dsh-experimental-forge/types'
@@ -60,8 +60,14 @@ import { WorktreeSettings } from './WorktreeSettings.tsx'
 import { WorktreeSettingsForm, type WorktreeSettings as WorktreeSettingsFields } from './worktree-settings-form.ts'
 import { WorktreeToggle, type WorktreeToggleInjected } from './WorktreeToggle.tsx'
 
-/** Services required before the Remote contribution mounts. */
-export const inject = ['remote', 'slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'sessions', 'configForms', 'remoteAccess', 'workspaces', 'uiWorkspace']
+/**
+ * Services required before the Remote contribution mounts, including the `uiResponsive` owner of the `useMediaQuery`
+ * prop that the change requests section and the review page read.
+ */
+export const inject = [
+  'remote', 'slots', 'locale', 'sidebarRightTabs', 'sidebarRight', 'sessions', 'configForms', 'remoteAccess', 'workspaces', 'uiWorkspace',
+  'uiResponsive',
+]
 
 /** The Forge bundle, whose page on the Plugins page lists the rows below. */
 export const FORGE_BUNDLE = '@deepseek-ai/dsh-experimental-forge-bundle'
@@ -114,6 +120,19 @@ function registerUi(ctx: Context): void {
   const notices = createNoticeSource()
   const lifetime = new AbortController()
   ctx.effect(() => () => { lifetime.abort() })
+  /**
+   * Wait for a scheduled cleanup to finish and report a failure; `retained` restores the plain
+   * single-Session notice only when that notice announced the cleanup.
+   */
+  const followCleanup = (sessionId: SessionId, revision: number, announced: boolean): void => {
+    void ctx.remote.forgePanel.worktreeCleanup(sessionId, revision).then((completed) => {
+      if (lifetime.signal.aborted || !completed.ok || completed.value === null) return
+      if (completed.value.status === 'failed') ctx.emit('workspace/archive-followup-failed', sessionId, t('toast.archiveCleanupFailed'))
+      else if (announced && completed.value.status === 'retained') ctx.emit('workspace/archive-followup-settled', sessionId)
+    }).catch((error: unknown) => {
+      if (!lifetime.signal.aborted) console.warn('archive worktree cleanup result unavailable:', error)
+    })
+  }
   ctx.on('workspace/archive-notice', async (sessionId, next) => {
     const fallback = await next()
     const result = await ctx.remote.forgePanel.worktreeCleanup(sessionId, null)
@@ -121,14 +140,21 @@ function registerUi(ctx: Context): void {
     const { revision, status } = result.value
     if (status === 'failed') return { text: t('toast.archiveCleanupFailed'), tone: 'warning' }
     if (status !== 'scheduled') return fallback
-    void ctx.remote.forgePanel.worktreeCleanup(sessionId, revision).then((completed) => {
-      if (lifetime.signal.aborted || !completed.ok || completed.value === null) return
-      if (completed.value.status === 'failed') ctx.emit('workspace/archive-followup-failed', sessionId, t('toast.archiveCleanupFailed'))
-      else if (completed.value.status === 'retained') ctx.emit('workspace/archive-followup-settled', sessionId)
-    }).catch((error: unknown) => {
-      if (!lifetime.signal.aborted) console.warn('archive worktree cleanup result unavailable:', error)
-    })
+    followCleanup(sessionId, revision, true)
     return { text: t('toast.archiveCleanupScheduled'), tone: 'success' }
+  })
+  // A Workspace archive announces only its count, so cleanup reports just failures, per Session.
+  ctx.on('workspace/sessions-archived', (sessionIds) => {
+    for (const sessionId of sessionIds) {
+      ctx.remote.forgePanel.worktreeCleanup(sessionId, null).then((result) => {
+        if (lifetime.signal.aborted || !result.ok || result.value === null) return
+        const { revision, status } = result.value
+        if (status === 'failed') ctx.emit('workspace/archive-followup-failed', sessionId, t('toast.archiveCleanupFailed'))
+        else if (status === 'scheduled') followCleanup(sessionId, revision, false)
+      }).catch((error: unknown) => {
+        if (!lifetime.signal.aborted) console.warn('archive worktree cleanup state unavailable:', error)
+      })
+    }
   })
   /**
    * Follow a Session's panel only after its own history connection opened: the Host resolves the `follow` argument
@@ -392,9 +418,9 @@ function registerUi(ctx: Context): void {
       reconnect: store.panel.reconnect,
       localDiff: (scope, signal) => ctx.remote.forgePanel.localDiff(sessionId, scope, signal),
       localWrite: write => ctx.remote.forgePanel.localWrite(sessionId, write),
-      diffBases: (query, signal) => ctx.remote.forgePanel.diffBases(sessionId, query, signal),
+      diffBases: (head, query, signal) => ctx.remote.forgePanel.diffBases(sessionId, head, query, signal),
       localText: (scope, path) => ctx.remote.forgePanel.localText(sessionId, scope, path),
-      localCommits: (base, signal) => ctx.remote.forgePanel.localCommits(sessionId, base, signal),
+      localCommits: (head, base, signal) => ctx.remote.forgePanel.localCommits(sessionId, head, base, signal),
       changeRequestDiff: (url, commits, signal) => ctx.remote.forgePanel.changeRequestDiff(sessionId, url, commits, signal),
       changeRequestCommits: (url, signal) => ctx.remote.forgePanel.changeRequestCommits(sessionId, url, signal),
       viewedFiles: store.viewed,

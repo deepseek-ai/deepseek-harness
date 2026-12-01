@@ -25,13 +25,13 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当你要组合一个执行模型程序的部署、直接消费 `ctx.ptcRuntime`，或构建运行程序的后端时，选择本包。`dsh-tool-executor-ptc` 用它执行工具程序，`dsh-workflow-ptc` 用它编排工作流。每个消费方负责返回给模型的内容。
+当你要组合一个执行模型程序的部署、直接消费 `ctx.ptcRuntime`，或构建运行程序的后端时，选择本包。`dsh-tool-registry-ptc` 用它执行工具程序，`dsh-workflow-ptc` 用它编排工作流。每个消费方负责返回给模型的内容。
 
 ### 运行一个程序
 
 传入程序和绑定命名空间，依次调用 `resolve(request)` 和 `run(spec)`。解析阶段验证 cwd、超时与沙盒选项，并应用提供方默认值。`programFormat: PtcProgramFormat` 选择支持顶层 `await`、`return` 的异步函数体，或支持顶层声明、`await` 和末尾表达式的 REPL/Script 语句。Node Script 提供方转换顶层 await 并等待完成值；其[声明限制](../ptc-runtime-node/README.zh.md#known-limitations-and-deferred-work)适用于转换后的程序。无损 JSON 完成值进入 `result.value`，文本和图片按发出顺序进入 `result.output`，失败进入 `result.error`。
 
-设置 `discardCompletion: true` 可跳过成功完成值的 JSON 验证与序列化，并从结果中省略该值；捕获日志与失败信息仍会返回。TypeScript 工具执行器通过此选项提供显式程序输出，workflow 消费方则继续保留完成值。
+设置 `discardCompletion: true` 可跳过成功完成值的 JSON 验证与序列化，并从结果中省略该值；捕获日志与失败信息仍会返回。PTC 工具注册表通过此选项提供显式程序输出，workflow 消费方则继续保留完成值。
 
 宿主绑定可以返回 `new PtcImage(path, attachment)`，向 Node 程序提供已存储的图片。显式展示会将 `{ type: 'image', attachment }` 条目追加到 `result.output`，与 `{ type: 'text', text }` 条目按发出顺序排列。文本条目保留实际输出的换行，相邻文本直接拼接，不额外插入分隔符。
 
@@ -51,7 +51,7 @@ const result = await ctx.ptcRuntime.run(spec)
 
 后端以 `language` 与 `isolation` 提供诊断描述符；两者都不授予权限或证明约束。[`dsh-ptc-runtime-node`](../ptc-runtime-node/README.zh.md) 在全新的受管 Node 进程中按已解析沙箱策略执行可擦除 TypeScript。`sandboxMode` 声明提供方的部署文件策略模式；不支持该能力时则缺省。
 
-使用可选的[Node 内存保留模式](../ptc-runtime-node/README.zh.md#persistent-repl)时，跨调用传入同一个 `stateOwner` 对象，并在所有者结束时等待 `release(owner)`。不同对象不会共享环境；省略所有者时使用临时环境。无状态提供方忽略所有权。同一保留环境的调用不能重叠。
+使用可选的[Node 内存保留模式](../ptc-runtime-node/README.zh.md#persistent-repl)时，跨调用传入同一个 `stateOwner` 对象，并在所有者结束时等待 `release(owner)`。不同对象不会共享环境；省略所有者时使用临时环境。无状态提供方忽略所有权。同一保留环境的调用不能重叠。所有者先前可用的环境永久失效时，提供方调用一次 `this.reportStateLoss(owner)`。消费者收到 `ptc-runtime/state-lost` 事件，参数为提供方实例和该环境的所有者对象。
 
 `registerEnvironmentInitializer(program)` 注册一段源码，在每个新环境安装本次绑定后、执行用户代码前运行一次。必须在首次接纳运行前注册，且只允许注册一个初始化程序。初始化与首次运行共享日志、截止时间、取消和输出预算，其完成值会被丢弃。失败会阻止用户代码执行并丢弃环境，但不回滚外部效果。调用方负责管理返回的异步注销函数；它会取消已接纳的运行，等待这些运行结束，并释放环境。清理失败会阻止新的执行，直到重试注销成功。即使所有环境都已释放，首次接纳运行后仍不能注册。不支持的提供方和模式会拒绝注册；支持的语法见 [Node 提供方](../ptc-runtime-node/README.zh.md#persistent-repl)。
 
@@ -75,7 +75,7 @@ binding-global 与 error-class 名称必须匹配 `[A-Za-z_$][A-Za-z0-9_$]*`，�
 
 ### 设计理念
 
-本包是 PTC 执行能力 seam 的 Service Definition 角色（[能力 seam](../../../.agents/notes/implemented/architecture/2026-06-13-capability-seams.zh.md)）：一个注册为 `ctx.ptcRuntime` 的抽象 `PtcRuntime extends Service`，加上提供方与消费方共享的词汇。提供方继承 `PtcRuntime`、实现 `resolve` 和 `run` 并注册服务。`dsh-tool-executor-ptc` 负责工具绑定，`dsh-workflow-ptc` 负责工作流钩子与子 agent。按约定，运行时不了解工具与会话：它接收程序、具名异步绑定和已解析执行选项，然后返回捕获输出、执行结果与适用的沙箱事实。
+本包是 PTC 执行能力 seam 的 Service Definition 角色（[能力 seam](../../../.agents/notes/implemented/architecture/2026-06-13-capability-seams.zh.md)）：一个注册为 `ctx.ptcRuntime` 的抽象 `PtcRuntime extends Service`，加上提供方与消费方共享的词汇。提供方继承 `PtcRuntime`、实现 `resolve` 和 `run` 并注册服务。`dsh-tool-registry-ptc` 负责工具绑定，`dsh-workflow-ptc` 负责工作流钩子与子 agent。按约定，运行时不了解工具与会话：它接收程序、具名异步绑定和已解析执行选项，然后返回捕获输出、执行结果与适用的沙箱事实。
 
 ### 服务 API
 
@@ -121,7 +121,7 @@ binding-global 与 error-class 名称必须匹配 `[A-Za-z_$][A-Za-z0-9_$]*`，�
 <a id="model-experience"></a>
 ## 模型体验
 
-通过 `dsh-tool-executor-ptc` 与工作流适配器间接提供；它们通过各自的工具结果呈现程序结果。
+通过 `dsh-tool-registry-ptc` 与工作流适配器间接提供；它们通过各自的工具结果呈现程序结果。
 
 #### KV Cache 影响
 

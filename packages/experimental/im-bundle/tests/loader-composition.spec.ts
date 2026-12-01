@@ -9,7 +9,7 @@
  */
 
 import { readFileSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -23,9 +23,11 @@ import * as Markdown from '@deepseek-ai/cordis-plugin-im-markdown'
 import { FakeAdapter, createTextMode } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import LarkBot from '@deepseek-ai/cordis-plugin-im-adapter-lark'
 import { Config as QQConfig } from '@deepseek-ai/cordis-plugin-im-adapter-qq'
+import TelegramBot from '@deepseek-ai/cordis-plugin-im-adapter-telegram'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
+import LocalCredentialProvider from '@deepseek-ai/dsh-credentials-local'
 import ImService, { type ImMessageEvent } from '@deepseek-ai/dsh-im'
 import { ImChatKey, ImMessageKey, ImSourceId, type ImChat } from '@deepseek-ai/dsh-im/src/api.ts'
 import { Config as ImConfig } from '@deepseek-ai/dsh-im/src/config.ts'
@@ -34,14 +36,17 @@ import { imSessionsDomain } from '@deepseek-ai/dsh-im/src/sessions.ts'
 import { ImStore } from '@deepseek-ai/dsh-im/src/store.ts'
 import { Config as CommandsConfig } from '@deepseek-ai/dsh-im-session-commands'
 import * as SessionCommands from '@deepseek-ai/dsh-im-session-commands'
+import * as TelegramStore from '@deepseek-ai/dsh-im-telegram-store'
 import LlmRuntime, { LlmAdapter, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import Storage from '@deepseek-ai/dsh-storage'
+import * as Domains from '@deepseek-ai/dsh-storage-domain'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
+import * as JsonStorage from '@deepseek-ai/dsh-storage-json'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 
@@ -100,7 +105,11 @@ function source(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(source)
   if (value !== null && typeof value === 'object') {
     const record = value as Record<string, unknown>
-    if (typeof record['__jsExpr'] === 'string') return (value as JsExpr).__jsExpr
+    if (typeof record['__jsExpr'] === 'string') {
+      const expr = (value as JsExpr).__jsExpr
+      // Numeric `!!js Number(...)` expressions validate against a numeric schema with a sample natural number.
+      return expr.startsWith('Number(') ? 123456 : expr
+    }
     return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, source(entry)]))
   }
   return value
@@ -118,26 +127,30 @@ const SCHEMAS: Record<string, Schema> = {
   'im-feishu': LarkBot.Config,
   // `QQBot` declares no static `Config`; the schema is exported from its config module.
   'im-qq': QQConfig,
+  'im-telegram': TelegramBot.Config,
 }
 
 describe('IM bundle rows', () => {
-  it('declares the IM plane: core, markdown, both adapters, host, commands', () => {
+  it('declares the IM plane: core, markdown, the adapters, host, commands', () => {
     expect(rows().map(row => [row.id, row.name])).toEqual([
       ['im-http', '@deepseek-ai/cordis-plugin-http'],
       ['im-core', '@deepseek-ai/cordis-plugin-im-core'],
       ['im-markdown', '@deepseek-ai/cordis-plugin-im-markdown'],
       ['im-feishu', '@deepseek-ai/cordis-plugin-im-adapter-lark'],
       ['im-qq', '@deepseek-ai/cordis-plugin-im-adapter-qq'],
+      ['im-telegram-store', '@deepseek-ai/dsh-im-telegram-store'],
+      ['im-telegram', '@deepseek-ai/cordis-plugin-im-adapter-telegram'],
       ['im', '@deepseek-ai/dsh-im'],
       ['im-session-commands', '@deepseek-ai/dsh-im-session-commands'],
     ])
   })
 
-  it('inserts Host rows only and gates both platform adapters on the IM host', () => {
+  it('inserts Host rows only and gates all platform adapters on the IM host', () => {
     expect((patches() as PatchList[]).every(patch => patch.id === undefined && patch.insert !== undefined)).toBe(true)
     expect(rows().filter(row => row.inject !== undefined).map(row => [row.id, row.inject])).toEqual([
       ['im-feishu', ['im']],
       ['im-qq', ['im']],
+      ['im-telegram', ['im']],
     ])
   })
 
@@ -157,6 +170,20 @@ describe('IM bundle rows', () => {
     })
   })
 
+  it('ships the Telegram bot and its session store switched off', () => {
+    expect(rows().find(row => row.id === 'im-telegram-store')).toEqual({ id: 'im-telegram-store', name: '@deepseek-ai/dsh-im-telegram-store', disabled: true })
+    expect(rows().find(row => row.id === 'im-telegram')).toMatchObject({
+      disabled: true,
+      inject: ['im'],
+      isolate: { http: 'im' },
+      config: {
+        apiId: { __jsExpr: 'Number(process.env.DSH_TELEGRAM_API_ID)' },
+        apiHash: { __jsExpr: 'process.env.DSH_TELEGRAM_API_HASH' },
+        account: { type: 'bot', token: { __jsExpr: 'process.env.DSH_TELEGRAM_BOT_TOKEN' } },
+      },
+    })
+  })
+
   it('admits nothing and dispatches nothing until an operator adds sources and the default dispatch', () => {
     expect(rows().find(row => row.id === 'im')?.config).toEqual({ sources: [] })
   })
@@ -169,6 +196,7 @@ describe('IM bundle rows', () => {
       ['im-core', { http: 'im' }],
       ['im-feishu', { http: 'im' }],
       ['im-qq', { http: 'im' }],
+      ['im-telegram', { http: 'im' }],
       ['im', { http: 'im' }],
     ])
   })
@@ -183,6 +211,7 @@ describe('IM bundle rows', () => {
     expect(rendered.map(row => row.id)).toEqual([
       'im-feishu',
       'im-qq',
+      'im-telegram',
       'im',
       'im-session-commands',
     ])
@@ -246,6 +275,8 @@ async function boot(): Promise<Booted> {
       child.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'cli_fake' })
     })],
     ['@deepseek-ai/cordis-plugin-im-adapter-qq', fake('im-qq')],
+    ['@deepseek-ai/dsh-im-telegram-store', fake('im-telegram-store')],
+    ['@deepseek-ai/cordis-plugin-im-adapter-telegram', fake('im-telegram')],
     ['@deepseek-ai/dsh-im', fake('im', [], (child) => { child.provide('im', im) })],
     ['@deepseek-ai/dsh-im-session-commands', fake('im-session-commands', ['im'])],
   ])
@@ -290,8 +321,8 @@ describe('IM bundle Loader composition', () => {
       'im-http',
       'im-session-commands',
     ])
-    // The only disabled row is the QQ adapter.
-    expect(inactive(booted.ctx).sort()).toEqual(['im-qq'])
+    // The disabled rows are the QQ adapter and the Telegram bot with its store.
+    expect(inactive(booted.ctx).sort()).toEqual(['im-qq', 'im-telegram', 'im-telegram-store'])
     // `im-http` stays inside the isolated `im` realm so the root context has no `http` service and another plugin can
     // mount its own `http` without colliding.
     expect(booted.ctx.get('http')).toBeUndefined()
@@ -329,7 +360,7 @@ describe('IM bundle Loader composition', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolExecutor)
+    await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
     await ctx.plugin(AgentLoop, { agents: [] })
@@ -488,6 +519,142 @@ describe('IM bundle Loader composition', () => {
     const toolNames = (model.requests[0]?.tools ?? []).map(tool => tool.name)
     expect(toolNames).toContain('im_send')
     expect(toolNames).toContain('im_read_file')
+  })
+
+  it('boots the real Telegram store and adapter rows through Loader, evaluates !!js credentials, and persists grant and cursors across teardown', async () => {
+    const prevApiId = process.env.DSH_TELEGRAM_API_ID
+    const prevApiHash = process.env.DSH_TELEGRAM_API_HASH
+    const prevBotToken = process.env.DSH_TELEGRAM_BOT_TOKEN
+    process.env.DSH_TELEGRAM_API_ID = '123456'
+    process.env.DSH_TELEGRAM_API_HASH = 'loader-api-hash'
+    process.env.DSH_TELEGRAM_BOT_TOKEN = '9073250651:loader-secret'
+
+    try {
+      root = await mkdtemp(join(tmpdir(), 'dsh-im-bundle-tg-'))
+      const configPath = join(root, 'cordis.yml')
+      await writeFile(configPath, '[]\n')
+
+      const ctx = new Context()
+      context = ctx
+      ctx.baseUrl = pathToFileURL(root).href + '/'
+      ctx.provide('profileContext', { dir: root })
+      await ctx.plugin(Loader)
+      ctx.loader.builtins.include = Include
+      await ctx.plugin(Storage)
+      await ctx.plugin(JsonStorage, { root: join(root, 'storages') })
+      await ctx.plugin(Domains, { backend: 'json' })
+      await ctx.plugin(LocalCredentialProvider, { path: join(root, '.credentials.yaml'), watch: false })
+
+      const events: string[] = []
+      const stubEmitter = () => ({ add() {}, remove() {} })
+      class LoaderTelegramBot extends TelegramBot {
+        override async connect(): Promise<void> {
+          events.push('im-telegram:connect')
+          return super.connect()
+        }
+
+        protected override createClient(): never {
+          const storage = this.storage
+          return {
+            onNewMessage: stubEmitter(),
+            onMessageGroup: stubEmitter(),
+            onCallbackQuery: stubEmitter(),
+            onConnectionState: stubEmitter(),
+            onError: stubEmitter(),
+            start: async () => {
+              storage.authKeys.set(2, new Uint8Array([1, 2, 3]))
+              const pts = new Uint8Array(4)
+              new DataView(pts.buffer).setInt32(0, 42, true)
+              storage.kv.set('updates_pts', pts)
+              await storage.flush()
+              return { id: 9073250651, username: 'loader_tg_bot', displayName: 'Loader Bot', isBot: true }
+            },
+            destroy: async () => {
+              // Simulate a final cursor update during teardown right before `storage.flush()` runs.
+              await new Promise(resolve => setTimeout(resolve, 15))
+              const pts = new Uint8Array(4)
+              new DataView(pts.buffer).setInt32(0, 99, true)
+              storage.kv.set('updates_pts', pts)
+            },
+          } as never
+        }
+      }
+
+      const modules = new Map<string, unknown>([
+        ['@deepseek-ai/cordis-plugin-http', Http],
+        ['@deepseek-ai/cordis-plugin-im-core', Satori],
+        ['@deepseek-ai/cordis-plugin-im-markdown', Markdown],
+        ['@deepseek-ai/cordis-plugin-im-adapter-lark', { name: 'im-feishu', apply: () => {} }],
+        ['@deepseek-ai/cordis-plugin-im-adapter-qq', { name: 'im-qq', apply: () => {} }],
+        ['@deepseek-ai/dsh-im-telegram-store', TelegramStore],
+        ['@deepseek-ai/cordis-plugin-im-adapter-telegram', LoaderTelegramBot],
+        ['@deepseek-ai/dsh-im', {
+          name: 'im',
+          apply: (child: Context) => {
+            events.push('im:provide')
+            child.provide('im', { sessions: {} })
+          },
+        }],
+        ['@deepseek-ai/dsh-im-session-commands', { name: 'im-session-commands', inject: ['im'], apply: () => {} }],
+      ])
+      Object.defineProperty(ctx.loader, 'internal', {
+        configurable: true,
+        value: {
+          version: 'v2',
+          async import(specifier: string) {
+            if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)
+            return modules.get(specifier)
+          },
+        },
+      })
+
+      const enableTelegram: PatchOptions[] = [
+        ...patches(),
+        { id: 'im-feishu', disabled: true },
+        { id: 'im-telegram-store', disabled: false },
+        { id: 'im-telegram', disabled: false },
+      ]
+      await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href, patches: enableTelegram } })
+      await ctx.loader.await()
+
+      expect(ctx.get('telegram-store')).toBeDefined()
+      expect(ctx.get('http')).toBeUndefined()
+      const bot = ctx.satori.bots.find(candidate => candidate instanceof TelegramBot)
+      expect(bot).toBeDefined()
+      expect(bot!.config.apiId).toBe(123456)
+      expect(bot!.config.apiHash).toBe('loader-api-hash')
+      expect(bot!.config.account).toEqual({ type: 'bot', token: '9073250651:loader-secret' })
+      expect(events.indexOf('im:provide')).toBeLessThan(events.indexOf('im-telegram:connect'))
+
+      await vi.waitFor(() => {
+        expect(bot!.status).toBe(1)
+      })
+
+      // Dispose the whole context: Telegram disconnect flushes `updates_pts = 99` before `im_telegram` closes.
+      await ctx.fiber.dispose()
+      context = undefined
+
+      const credentials = await readFile(join(root, '.credentials.yaml'), 'utf8')
+      expect(credentials).toContain('im-telegram-store/bot-9073250651')
+      expect(credentials).toContain('AQID')
+
+      const storageFiles: string[] = []
+      for (const entry of await readdir(join(root, 'storages'), { withFileTypes: true, recursive: true })) {
+        if (entry.isFile() && entry.name.endsWith('.json')) {
+          storageFiles.push(await readFile(join(entry.parentPath, entry.name), 'utf8'))
+        }
+      }
+      const joined = storageFiles.join('\n')
+      expect(joined).toContain('"updates_pts": 99')
+      expect(joined).not.toContain('AQID')
+    } finally {
+      if (prevApiId === undefined) delete process.env.DSH_TELEGRAM_API_ID
+      else process.env.DSH_TELEGRAM_API_ID = prevApiId
+      if (prevApiHash === undefined) delete process.env.DSH_TELEGRAM_API_HASH
+      else process.env.DSH_TELEGRAM_API_HASH = prevApiHash
+      if (prevBotToken === undefined) delete process.env.DSH_TELEGRAM_BOT_TOKEN
+      else process.env.DSH_TELEGRAM_BOT_TOKEN = prevBotToken
+    }
   })
 })
 

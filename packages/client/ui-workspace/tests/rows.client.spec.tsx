@@ -7,8 +7,8 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { allowAllAccess, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
-import { HoverCardGroup, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
+import { HoverCardGroup, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type { RowDragProps } from '../src/client/rows/Rows.tsx'
 import {
@@ -626,7 +626,7 @@ describe('workspace browser rows', () => {
     expect(openMenu).toHaveBeenLastCalledWith(target, { x: 36, y: 48 }, expect.any(String))
     const opener = openMenu.mock.lastCall?.[2] as string
     expect(renderFactorySlot).toHaveBeenLastCalledWith('contextMenu.button', {
-      target, label: '工作区“Project”的操作', className: rowCss.iconButton, opener,
+      target, label: '工作区“Project”的操作', size: 'row', opener,
     })
     expect(onToggle).not.toHaveBeenCalled()
     // A menu for the same Workspace opened by another element leaves the row unchanged.
@@ -936,7 +936,7 @@ describe('workspace browser rows', () => {
     fireEvent.contextMenu(screen.getByRole('treeitem'), { clientX: 31, clientY: 47 })
     expect(openMenu).toHaveBeenLastCalledWith(target, { x: 31, y: 47 }, expect.any(String))
     expect(renderFactorySlot).toHaveBeenLastCalledWith('contextMenu.button', {
-      target, label: '会话“One”的操作', className: rowCss.iconButton, opener: openMenu.mock.lastCall?.[2] as string,
+      target, label: '会话“One”的操作', size: 'row', opener: openMenu.mock.lastCall?.[2] as string,
     })
     expect(onOpen).not.toHaveBeenCalled()
     cleanup()
@@ -1322,7 +1322,7 @@ describe('workspace browser rows', () => {
     render(<SessionNodeItem node={node} currentId={undefined} now={0} onOpen={onOpen}
       onRenameRequest={onRenameRequest} t={t} />)
     const title = screen.getByText('Named')
-    // macOS delivers only the second press of a window-activating pair.
+    // A shell that withholds the activating press delivers only the second one.
     fireEvent.mouseDown(title, { detail: 2 })
     fireEvent.click(title, { detail: 2 })
     fireEvent.doubleClick(title)

@@ -40,12 +40,16 @@ export interface BundleTitleMeta {
 /** One bundle row that mounts a component package. */
 export interface BundleTitleRow {
   readonly moduleName?: string
+  /** The Loader entry carrying this row; present only while the bundle contributes the row to this composition. */
+  readonly entryId?: string
 }
 
 /** The subset of a plugin-manager bundle this module reads. */
 export interface BundleTitleBundle {
   readonly name?: string
   readonly meta?: BundleTitleMeta
+  /** Whether the profile selects this bundle; the plugin manager also lists bundles it does not select. */
+  readonly enabled?: boolean
   readonly rows?: readonly BundleTitleRow[]
 }
 
@@ -70,12 +74,17 @@ function normalizeTitle(title: unknown): BundleTitles | undefined {
 }
 
 /**
- * Index every bundle's row module names to the bundle title that introduces them.
+ * Index every bundle's row module names to the bundle that introduces them in this composition.
+ *
+ * The plugin manager lists every bundle it can read, selected or not, and one component can appear in several.
+ * The bundle whose row is live in this composition is preferred, then a bundle the profile selects, then any
+ * other; between bundles of one rank a core bundle is preferred, so a component of the core composition is never
+ * attributed to a feature bundle, and otherwise the first listed bundle keeps the component.
  * @param bundles - Bundle catalog reported by the plugin manager.
- * @returns Component package name to the feature bundle that introduces it.
+ * @returns Component package name to the bundle that introduces it.
  */
 export function bundleTitleMap(bundles: readonly BundleTitleBundle[]): ReadonlyMap<string, BundleTitleEntry> {
-  const mapped = new Map<string, BundleTitleEntry>()
+  const mapped = new Map<string, { readonly entry: BundleTitleEntry; readonly rank: number }>()
   for (const bundle of bundles) {
     const name = bundle.name
     if (name === undefined || name === '') continue
@@ -88,23 +97,22 @@ export function bundleTitleMap(bundles: readonly BundleTitleBundle[]): ReadonlyM
       ...(titles === undefined ? {} : { titles }),
     }
     for (const row of bundle.rows ?? []) {
-      if (row.moduleName !== undefined && row.moduleName !== '') mapped.set(row.moduleName, entry)
+      if (row.moduleName === undefined || row.moduleName === '') continue
+      const rank = (row.entryId === undefined ? 0 : 4) + (bundle.enabled === true ? 2 : 0) + (core ? 1 : 0)
+      const held = mapped.get(row.moduleName)
+      if (held === undefined || rank > held.rank) mapped.set(row.moduleName, { entry, rank })
     }
   }
-  return mapped
+  return new Map([...mapped].map(([moduleName, held]) => [moduleName, held.entry]))
 }
 
 /**
  * Read the bundle titles of the current profile.
  * @param manager - The plugin manager mounted by this Host.
- * @returns Component package name to bundle entry map, empty when the catalog cannot be read.
+ * @returns Component package name to bundle entry map.
+ * @throws whatever the plugin manager throws when it cannot list its bundles; the caller decides what an
+ *   unknown bundle catalog offers.
  */
 export async function bundleTitlesOf(manager: BundleTitleSource): Promise<ReadonlyMap<string, BundleTitleEntry>> {
-  try {
-    return bundleTitleMap(await manager.listBundles())
-  } catch {
-    // The share dialog still works with component-package titles; a missing bundle catalog is not
-    // a reason to fail the share itself.
-    return new Map()
-  }
+  return bundleTitleMap(await manager.listBundles())
 }

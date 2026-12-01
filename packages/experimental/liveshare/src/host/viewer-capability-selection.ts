@@ -8,7 +8,7 @@
  */
 
 import type { RemoteAccessEndpoint } from '@deepseek-ai/dsh-api-remote-access/types'
-import type { ShareablePluginCatalog, ViewerPluginPolicy } from './viewer-capability-types.ts'
+import type { ShareableEndpointOffer, ViewerPluginPolicy } from './viewer-capability-types.ts'
 import { isRecord } from './wire-json.ts'
 
 /** Why one submission was refused. */
@@ -42,13 +42,13 @@ function endpointNames(value: unknown): readonly string[] | undefined {
 }
 
 /**
- * Accept one submission against the endpoints the platform catalog offers.
- * @param offered - Catalog grouped by plugin.
+ * Accept one submission against the endpoints the platform offers.
+ * @param offered - Offered endpoints grouped by plugin.
  * @param input - Submitted `viewerPlugins` value, of any type.
  * @returns The policies to store, or the refusal that replaces them.
  */
 export function readViewerPluginPolicies(
-  offered: readonly ShareablePluginCatalog[],
+  offered: readonly ShareableEndpointOffer[],
   input: unknown,
 ): ViewerPluginPolicySelection {
   if (!Array.isArray(input)) return { ok: false, refusal: { code: 'invalid-capabilities' } }

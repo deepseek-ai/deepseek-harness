@@ -94,7 +94,7 @@ export type CuaDragOptions = Pick<CuaParameters<'drag'>, 'mouseButton' | 'modifi
 export type CuaPasteOptions = Pick<CuaParameters<'paste'>, 'format'>
 /** System keyboard or mouse delivery for one supported input operation. */
 export interface CuaSystemInputOptions {
-  /** True requests system input, including keyboard modifiers, after approval; omitted or false uses the provider default. */
+  /** Level 1: use system input only when the task requires it. Omit for the provider default. */
   useSystemInput?: boolean
 }
 /** Adjacent literal context disambiguates repeated text; cursor modes collapse the matched range. */
@@ -108,6 +108,7 @@ export type CuaScrollOptions = Pick<CuaParameters<'scroll'>, 'x' | 'y' | 'deltaL
 export interface CuaSurface {
   /**
    * Show an application window at app scope, or the selected window at window scope.
+   * Level 3: prefer background restoration when a minimized window must be visible.
    * @returns Dispatch evidence, the selected window when available, and sampled foreground change; read fresh state before input.
    */
   show(): Promise<CuaShowResult>
@@ -142,7 +143,7 @@ export interface CuaSurface {
    */
   performAction(elementId: CuaElementId, action: string, argument?: JsonValue): Promise<CuaActionResult>
   /**
-   * Invoke the element's default action.
+   * Perform the element's default accessibility action without requesting foreground focus or moving the pointer.
    * If the element's type does not support a default action, the result's dispatched field is false.
    * @param elementId - Element id from the application's current snapshot.
    * @returns Whether the provider successfully executed the requested operation.
@@ -268,7 +269,7 @@ export interface CuaApp extends CuaSurface {
    */
   launch(): Promise<CuaActionResult>
   /**
-   * Activate this application explicitly, potentially changing the user's focused app and Space.
+   * Level 2: activate this application only when the operation requires foreground focus. This may change the user's focused app and Space.
    * @returns Dispatch evidence; read fresh state before further interaction.
    */
   activate(): Promise<CuaActionResult>
@@ -311,7 +312,7 @@ export interface CuaApi {
   getState(): Promise<{ apps: CuaAppInfo[]; browsers: [] }>
   /**
    * Select an app, obtain consent, and launch it only where the provider supports launch, without reading the accessibility tree.
-   * Selection never activates it.
+   * Each selection reads current provider capabilities. Selection never activates the application.
    * @param selector - Provider-issued id or identity, or a supported exact name, bundle ID or absolute path; ambiguous selectors reject.
    * @returns An application handle tied to this process lifetime; call getAccessibilityTree explicitly before element operations.
    */

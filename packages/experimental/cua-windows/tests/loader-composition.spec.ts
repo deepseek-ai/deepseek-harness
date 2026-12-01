@@ -7,6 +7,8 @@ import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CuaOperation } from '@deepseek-ai/dsh-cua/api'
+import UserQuestions from '@deepseek-ai/dsh-user-questions'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import type { NativeClient } from '@deepseek-ai/dsh-cua/native-client'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -26,14 +28,21 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async original => ({
   },
 }))
 
-it.skipIf(process.platform !== 'win32')('loads the Windows provider, rejects invalid input, and forwards application searches', async () => {
+// The provider uses the normal Windows setup path; the mock NativeClient never opens a desktop connection.
+vi.mock('../src/windows-host.ts', async original => ({
+  ...await original<typeof import('../src/windows-host.ts')>(), windowsHost: () => 'windows',
+}))
+
+async function setup(allow: boolean) {
+  native.request.mockReset()
   const directory = await mkdtemp(join(tmpdir(), 'dsh-cua-windows-loader-'))
   const ctx = new Context()
   onTestFinished(async () => {
     try { await ctx.fiber.dispose() } finally { await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) }
   })
   const configPath = join(directory, 'provider.yml')
-  await writeFile(configPath, await readFile(new URL('./fixtures/provider.yml', import.meta.url)))
+  const profile = await readFile(new URL('./fixtures/provider.yml', import.meta.url), 'utf8')
+  await writeFile(configPath, allow ? profile + '    blockSystemInput: false\n' : profile)
   await mountAgentLoopTestDependencies(ctx)
   await mountAgentLoopTestHarness(ctx)
   await ctx.plugin(ComputerUseRegistry)
@@ -47,30 +56,75 @@ it.skipIf(process.platform !== 'win32')('loads the Windows provider, rejects inv
   if (!entry?.fiber) throw new Error('Loader did not activate the Windows provider')
   await entry.fiber.await()
   const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-windows-loader') })
+  let sequence = 0
+  const call = async (request: CuaOperation) => {
+    const batch = await ctx.tools.execute({ agent, signal: new AbortController().signal,
+      calls: [{ type: 'tool-call', id: brandString<ToolCallId>(`windows-input-${++sequence}`), name: 'cua', arguments: JSON.stringify(request) }] })
+    return batch.results[0]!.result
+  }
+  return { ctx, agent, fiber: entry.fiber, call }
+}
+
+it.each([false, true])('shows and dispatches explicit Windows system input only when allowed=%s', async (allow) => {
+  const { ctx, agent, call } = await setup(allow)
   expect(ctx.tools.get('cua', agent)).toBeDefined()
   const prompt = await ctx.systemPrompt.assemble({ scope: agent })
   const promptText = prompt.sections.find(section => section.name === 'computer-use:dsh-cua')?.text
   if (promptText === undefined) throw new Error('Windows CUA prompt section is missing')
   expect(promptText).toContain('Windows:')
-  expect(promptText).not.toContain('useSystemInput')
+  expect(promptText.includes('You can request system input.')).toBe(allow)
+  expect(promptText.includes('You cannot request system input.')).toBe(!allow)
+  expect(promptText.includes('useSystemInput')).toBe(allow)
+  expect(promptText.includes('SendInput')).toBe(allow)
+  expect(promptText).toContain('PostMessage')
   expect(promptText).toContain('a system reminder lists any remaining keys and mouse buttons')
   const toggleMouse = promptText.split('\n').find(line => line.startsWith('- toggleMouse('))
-  expect(toggleMouse).toContain("toggleMouse(mouseButton: 'left' | 'right' | 'middle', direction: 'down' | 'up') -> ActionResult")
+  expect(toggleMouse?.includes('options?: { useSystemInput?: boolean }')).toBe(allow)
   expect(toggleMouse).toContain("Send 'up' to release a held button immediately.")
   expect(toggleMouse).toContain('press or release the specified mouse button at the current pointer position without moving it.')
   expect(toggleMouse).not.toContain('Not implemented')
-  expect(`${promptText}\n`).toBe(await readFile(new URL('./fixtures/provider-prompt.expected.md', import.meta.url), 'utf8'))
-  expect(JSON.stringify(ctx.tools.get('cua', agent)!.parameters)).not.toContain('useSystemInput')
+  if (!allow) expect(`${promptText}\n`).toBe(await readFile(new URL('./fixtures/provider-prompt.expected.md', import.meta.url), 'utf8'))
+  expect(JSON.stringify(ctx.tools.get('cua', agent)!.parameters).includes('useSystemInput')).toBe(allow)
+  native.request.mockResolvedValueOnce({ sessionLocked: false })
+  expect((await call({ method: 'getCapabilities', params: {} })).value).toMatchObject({ platform: 'windows', systemInput: allow })
+  expect(ctx.cuaAccess.systemInputConfiguration().blocked).toBe(!allow)
+
+  await ctx.plugin(UserQuestions)
+  const ask = vi.spyOn(ctx.userQuestions, 'ask').mockImplementation(async ({ questions }) => ({
+    answers: [{ id: questions[0]!.id, selected: ['Allow for this session'] }],
+  }))
+  native.request.mockResolvedValueOnce({ appHandle: 'app', name: 'Editor', running: true,
+    authorization: { id: 'a'.repeat(64), name: 'Editor' } })
+  expect((await call({ method: 'getApp', params: { selector: 'Editor' } })).isError).toBe(false)
+  ask.mockClear()
+  native.request.mockClear().mockResolvedValue({ dispatched: true })
+  const key = { appHandle: 'app', windowId: '7', key: 'Tab', modifiers: [] }
+  expect((await call({ method: 'pressKey', params: key })).isError).toBe(false)
+  expect(native.request).toHaveBeenCalledExactlyOnceWith('pressKey', key, expect.any(AbortSignal), expect.any(String))
+  expect(ask).not.toHaveBeenCalled()
+  native.request.mockClear()
+  if (allow) {
+    const params = { ...key, useSystemInput: true }
+    expect((await call({ method: 'pressKey', params })).isError).toBe(false)
+    expect(ask.mock.calls.map(([request]) => request.questions[0]?.id)).toEqual(['cua-system-input'])
+    expect(native.request).toHaveBeenCalledExactlyOnceWith('pressKey', params, expect.any(AbortSignal), expect.any(String))
+  } else {
+    for (const useSystemInput of [false, true]) {
+      const blocked = await call({ method: 'pressKey', params: { ...key, useSystemInput } })
+      expect(blocked.isError).toBe(true)
+      expect(JSON.stringify(blocked.content)).toContain('useSystemInput')
+    }
+    expect(ask).not.toHaveBeenCalled()
+    expect(native.request).not.toHaveBeenCalled()
+  }
+})
+
+it('rejects invalid input and forwards application searches with the Windows provider', async () => {
+  const { ctx, agent, fiber } = await setup(false)
   const batch = await ctx.tools.execute({ agent, signal: new AbortController().signal, calls: [{
     type: 'tool-call', id: brandString<ToolCallId>('invalid-window'), name: 'cua',
     arguments: JSON.stringify({ method: 'screenshot', params: { appHandle: 'app', windowId: 7 } }),
-  }, {
-    type: 'tool-call', id: brandString<ToolCallId>('unsupported-pointer'), name: 'cua',
-    arguments: JSON.stringify({ method: 'drag', params: { appHandle: 'app', windowId: '7', fromX: 1, fromY: 1,
-      toX: 2, toY: 2, useSystemInput: true } }),
   }] })
-  expect(batch.results[1]?.result.isError).toBe(true)
-  expect(JSON.stringify(batch.results[1]?.result.content)).toContain('useSystemInput')
   expect(batch.results[0]?.result.isError).toBe(true)
   expect(JSON.stringify(batch.results[0]?.result.content)).toContain('string')
   const apps = [
@@ -106,6 +160,6 @@ it.skipIf(process.platform !== 'win32')('loads the Windows provider, rejects inv
   expect(deniedLaunch.results[0]!.result.isError).toBe(true)
   expect(JSON.stringify(deniedLaunch.results[0]!.result.content)).toContain('APP_ACCESS_REQUIRED')
   expect(native.request).toHaveBeenCalledTimes(requestsBeforeLaunch)
-  await entry.fiber.dispose()
+  await fiber.dispose()
   expect(ctx.tools.get('cua', agent)).toBeUndefined()
 })

@@ -44,7 +44,7 @@ changes:
 <a id="verification"></a>
 ## 验证
 
-pnpm exec vitest run packages/session/session-format-v3-to-v4/tests/codec.spec.ts packages/session/session-persistence-sqlite/tests/codec.spec.ts packages/session/session-persistence-jsonl/tests/jsonl.spec.ts packages/core/session/tests/session.spec.ts packages/api/session-controller/tests/session-fork.host.spec.ts：全部测试通过，包括 `side` 经过 V4 编解码器、格式目录、JSONL 头部行与 SQLite 编解码器的往返。
+pnpm exec vitest run packages/session/session-format-v3-to-v4/tests/codec.spec.ts packages/session/session-persistence-sqlite/tests/codec.spec.ts packages/session/session-persistence-jsonl/tests/jsonl.spec.ts packages/core/session-store/tests/session.spec.ts packages/api/session-controller/tests/session-fork.host.spec.ts：全部测试通过，包括 `side` 经过 V4 编解码器、格式目录、JSONL 头部行与 SQLite 编解码器的往返。
 
 已发布的 SQLite 读取方：`git show dsh-v0.2.3-alpha.2:packages/session/session-persistence-sqlite/src/codec.ts` 在 `.strict()` 头部 schema 中声明 `origin: z.literal('subagent').optional()`，同一 tag 的 `src/sqlite.ts` 把解码失败包装为 `SessionPersistenceCorruptionError`，其列表路径会省略该会话。
 

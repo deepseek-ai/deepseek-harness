@@ -1,0 +1,185 @@
+name: plugin-compat
+# The run title carries the pull request number: the publisher (plugin-compat-publish.yml) reads it
+# from workflow_run.display_title, which GitHub always fills, while workflow_run.pull_requests can be
+# empty or list several pull requests.
+run-name: plugin-compat:${{ github.event.pull_request.number }}
+
+# Community plugin compatibility, advisory. The analyzer, its sample, and its documentation live in
+# deepseek-harness/deepseek-harness-check (packages/plugin-compat); every step that runs analyzer code
+# calls that repository's plugin-compat action at master. The `types` jobs run the pull request's own
+# `pnpm run typecheck` on the merge base and on the head and pack the emitted declarations; the
+# `analyze` job never runs pull request code. The sample plugins' sources are read, never executed.
+# Every job has a read-only token and no secrets; the artifacts are untrusted input to the analyzer
+# and the publisher, which validate them before use.
+
+# A draft pull request runs no job; marking it ready for review analyzes its head.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+# Within one pull request the newest head wins. An edit that keeps the target branch runs no job,
+# so it gets a group of its own and cancels nothing.
+concurrency:
+  group: plugin-compat-${{ github.event.pull_request.number }}${{ github.event.action == 'edited' && github.event.changes.base.ref.from == null && format('-edit-{0}', github.run_id) || '' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PRIMARY_NODE_VERSION: '^24.22.3'
+  DSH_TELEMETRY_DISABLED: '1'
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
+jobs:
+  types:
+    # GitHub appends the matrix values, `declarations (before)`; a skipped job shows the name as written,
+    # so it holds no matrix expression.
+    name: declarations
+    # `edited` fires for title and body edits too; only a target-branch change re-analyzes.
+    if: >-
+      !github.event.pull_request.draft
+      && (github.event.action != 'edited' || github.event.changes.base.ref.from != null)
+    # The repository typecheck needs the lint job's machine: on the 2-vCPU hosted runner it ran 10 to 18
+    # minutes and the runner was shut down mid-typecheck in about a third of runs.
+    runs-on: >-
+      ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
+          || 'dsh-ubuntu-24-04-16core' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out the merge base
+        if: matrix.side == 'before'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git checkout --detach "$(git merge-base "$BASE_SHA" HEAD)"
+
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      - name: Configure pnpm store path
+        id: pnpm-store
+        run: |
+          store_root="$HOME/.local/share/pnpm/store"
+          echo "PNPM_CONFIG_STORE_DIR=$store_root" >> "$GITHUB_ENV"
+          store_path=$(PNPM_CONFIG_STORE_DIR="$store_root" pnpm store path --silent)
+          echo "path=$store_path" >> "$GITHUB_OUTPUT"
+
+      # Read-only, like the preview lane.
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
+
+      # Lifecycle scripts are not needed for declarations.
+      - name: Install (immutable)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Emit declarations
+        run: pnpm run typecheck
+
+      # Records the commit and archives the TypeScript configs and sources, the package manifests, and
+      # the emitted declarations, which is what the analyzer reads.
+      - id: pack
+        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
+        with:
+          command: pack
+          side: ${{ matrix.side }}
+
+      # A rerun replaces the earlier attempt's archive of the same name.
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: plugin-compat-types-${{ matrix.side }}
+          path: ${{ steps.pack.outputs.archive }}
+          retention-days: 3
+          overwrite: true
+
+  analyze:
+    name: community plugin compatibility
+    needs: types
+    # Runs after a failed `types` job too, so the publisher can report the failure, but not in a
+    # cancelled run, which a newer head superseded, and not after a skipped `types` job (a draft or a
+    # title or body edit).
+    if: ${{ !cancelled() && needs.types.result != 'skipped' }}
+    # A worker thread gets V8's default heap limit, a quarter of the machine's memory up to 4 GiB: on the
+    # 8 GB hosted runner that is about 2 GiB, and analyzing BotHarness/DeepSeekBot alone needs about 2.5 GiB.
+    runs-on: >-
+      ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404'
+          || 'dsh-ubuntu-24-04-16core' }}
+    timeout-minutes: 45
+    steps:
+      # The checkout is only the Git history the analysis resolves the merge base in, plus the manifest
+      # that names the pnpm version; no file of this repository runs in this job.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: package.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # The checkout keeps no credentials, and a private repository needs them to fetch. The read-only
+      # token reaches only this command, through a credential helper that reads it from the environment,
+      # so it is neither written to .git/config nor visible to the later steps.
+      - name: Fetch the pull request head and base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          git -c credential.helper= \
+            -c 'credential.helper=!f() { echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f' \
+            fetch --no-tags origin \
+            "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}" \
+            "+refs/pull/${PR}/head:refs/remotes/pull/${PR}/head"
+
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      # A missing archive (its `types` job failed) leaves its directory empty; the analysis then fails
+      # naming the unprepared checkout.
+      - uses: actions/download-artifact@v8.0.1
+        continue-on-error: true
+        with:
+          pattern: plugin-compat-types-*
+          path: ${{ runner.temp }}/types
+
+      # Fetches the sample's plugins and analyzes merge-base → head.
+      - uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
+        with:
+          command: analyze
+          types-dir: ${{ runner.temp }}/types
+          out-dir: ${{ runner.temp }}/plugin-compat
+
+      # Uploaded even after a failure: context.json is written before the analysis starts, and a
+      # partial report is still evidence. The publisher validates every file before using it.
+      - uses: actions/upload-artifact@v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: plugin-compat
+          path: ${{ runner.temp }}/plugin-compat/
+          if-no-files-found: ignore
+          overwrite: true

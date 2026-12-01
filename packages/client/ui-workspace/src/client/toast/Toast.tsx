@@ -1,6 +1,6 @@
 /** One presentation Factory and the adapters for keyed Workspace notices. */
-import { IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { IconWarningOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ArchiveToastEntryProps, ToastEntryProps, WorkspaceToastProps } from '../contract/toast.ts'
 
 /**
@@ -24,7 +24,7 @@ export function ArchiveToastEntry(props: ArchiveToastEntryProps) {
   const fields = display(props, t, dismissToast)
   return renderFactorySlot('workspace.toast.content', {
     ...fields,
-    actions: [...fields.actions ?? [], ...archivedVisible ? [] : [filterAction(t, dismissToast)]],
+    actions: [...fields.actions ?? [], ...archivedVisible ? [] : [filterAction(props, t, dismissToast)]],
     seq,
     onDone: dismissToast,
   })

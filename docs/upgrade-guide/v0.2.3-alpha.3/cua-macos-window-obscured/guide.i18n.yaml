@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/cua-macos-window-obscured/guide.md
+/:
+  en: bc5cd5a64717e2b1
+  zh: 5a6cfd04f4689057
+/macos-computer-use-reports-obscured-pointer-targets:
+  en: 8331817cc0a82013
+  zh: 38450a4d1fa38e3c
+/macos-computer-use-reports-obscured-pointer-targets/change:
+  en: 9b480c9eeddbf97a
+  zh: b24ff6a3aa90bde3
+/macos-computer-use-reports-obscured-pointer-targets/migration:
+  en: dbfd9948c872210c
+  zh: 09bdd1f7e6f5ec9f

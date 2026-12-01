@@ -48,6 +48,7 @@
     "Sources/CuaNative/Main.swift",
     "Sources/CuaNative/NativeProtocol.generated.swift",
     "Sources/CuaNative/PermissionGuide.swift",
+    "Sources/CuaNative/PointerObstruction.swift",
     "Sources/CuaNative/Protocol.swift",
     "Sources/CuaNative/RecentActivity.swift",
     "Sources/CuaNative/RequestAdmission.swift",

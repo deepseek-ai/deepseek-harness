@@ -82,6 +82,17 @@ Source: [`packages/computer-use/computer-use/src/index.ts`](../../packages/compu
 Browser controls for provider-owned native permission and application decisions.
 
 ```ts cordis-catalog
+/** Read the provider policy independently of native permissions.
+ * @returns The applied setting and whether the active profile can edit it. Null means unsupported.
+ */
+@Remote systemInputConfiguration(): { blocked: boolean | null; writable: boolean }
+
+/** Save the input policy and reload the provider with its corresponding tool schema.
+ * @param blocked Whether to prohibit explicit system input.
+ * @returns Completion after profile persistence and provider reconciliation.
+ */
+@Remote async setSystemInputBlocked(blocked: boolean): Promise<void>
+
 /** Read PTC execution state separately from native permission checks.
  * @returns Whether the shared runtime retains memory and has an editable profile entry.
  */
@@ -93,8 +104,8 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote async enablePersistentPtc(): Promise<void>
 
 /**
- * Read fresh stored application decisions without issuing a native request.
- * @returns Saved grants, refused applications and durable-storage availability.
+ * Read current saved decisions without waiting for native discovery, system checks, or icons.
+ * @returns Current grants, refusals, and durable-storage availability.
  */
 @Remote applications(): Promise<CuaApplicationState>
 
@@ -106,7 +117,7 @@ Browser controls for provider-owned native permission and application decisions.
 
 /**
  * Load presentation icons separately from application decisions.
- * @returns Optional native PNG icons keyed by executable path; applications without paths are skipped.
+ * @returns Optional native PNG icons keyed by saved icon target or executable path; applications without either are skipped.
  */
 @Remote async applicationIcons(): Promise<Record<string, string>>
 

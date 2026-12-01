@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-01-workspace-startup-io.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-12-01-workspace-startup-io.md
+/agent-note-workspace-registry-startup-filesystem-work:
+  en: 2b2a1770e0a2c5a6
+  zh: 8e2219ab9f1d67bb
+/agent-note-workspace-registry-startup-filesystem-work/problem:
+  en: 0ab2cd4492378034
+  zh: 62eab2ca67bb1d3c
+/agent-note-workspace-registry-startup-filesystem-work/decision:
+  en: a15c7c13f167e5ac
+  zh: ff261e3705c47ff0
+/agent-note-workspace-registry-startup-filesystem-work/decision/one-traversal-for-the-first-listing:
+  en: 4620fbb1b8aeef0d
+  zh: 93f4279b1d0f0991
+/agent-note-workspace-registry-startup-filesystem-work/decision/one-resolution-per-distinct-cwd-per-index-pass:
+  en: ab6020659c1c0ac4
+  zh: 1b55b284f9ecd942
+/agent-note-workspace-registry-startup-filesystem-work/decision/gate:
+  en: c9300b13e34ff85a
+  zh: acbbe12e4b7ca34d
+/agent-note-workspace-registry-startup-filesystem-work/alternatives-considered:
+  en: 790e92e053a29d81
+  zh: abe04f3e593db566
+/agent-note-workspace-registry-startup-filesystem-work/consequences:
+  en: 27941c44563ce45c
+  zh: 4277b0f10b159058

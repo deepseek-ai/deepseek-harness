@@ -92,7 +92,7 @@ describe('Messages request extensions', () => {
       if (chunk.type === 'finish') expect(chunk.reason.kind).toBe('stop')
     }
     expect(request).toMatchObject({
-      sessionId: 'session-parity', purpose: 'compaction',
+      hostname: 'messages.example.test', sessionId: 'session-parity', purpose: 'compaction',
       body: { thinking: { type: 'enabled' }, messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }] },
     })
     expect(request?.body).not.toHaveProperty('dsh_messages_test')

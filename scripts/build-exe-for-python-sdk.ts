@@ -79,6 +79,17 @@ const PUBLISHED_PAYLOAD_IGNORES = [
   '**/node_modules/@deepseek-ai/dsh/docs/**',
 ]
 
+/**
+ * Builds of `@google/genai` that Node never loads: its `node` export condition selects `dist/node`, and
+ * these files hold the same code for browsers and for runtimes without that condition. Leaving them out
+ * keeps the Linux wheel below the 100 MB PyPI single-file limit.
+ */
+const UNLOADED_BUNDLE_IGNORES = [
+  '**/node_modules/@google/genai/dist/web/**',
+  '**/node_modules/@google/genai/dist/index.cjs',
+  '**/node_modules/@google/genai/dist/index.mjs',
+]
+
 const PLATFORMS = ['linux', 'macos', 'win'] as const
 const ARCHES = ['x64', 'arm64'] as const
 type Platform = (typeof PLATFORMS)[number]
@@ -354,6 +365,7 @@ class SingleExeBuild {
     const patch = { bin: ENTRY_BIN, pkg: { assets: ASSET_GLOBS, ignore: [
       ...OFFICE_ASSET_IGNORES,
       ...PUBLISHED_PAYLOAD_IGNORES,
+      ...UNLOADED_BUNDLE_IGNORES,
       `${sourceModules}/**`, `${sourceModules}/.pnpm/**`,
       ...['packages', 'apps', 'vendor', 'native', 'scripts'].map(directory => `${join(root, directory).replaceAll('\\', '/')}/**`),
       `${root.replaceAll('\\', '/')}/tsconfig*.json`,

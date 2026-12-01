@@ -10,8 +10,8 @@ import clsx from 'clsx'
 import {
   Button, IconCheckOutlineRegular, IconChevronLeftOutlineRegular, IconCopyOutlineRegular, IconEllipsisOutlineRegular,
   IconPanelLeftOutlineRegular, MarkdownText, Menu, Tooltip, type MenuEntry,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   ChangeRequestActivity, ChangeRequestDescription, ChangeRequestSnapshot, ForgeDescription, ForgeFailure,
 } from '@deepseek-ai/dsh-experimental-forge/types'
@@ -74,6 +74,8 @@ export interface ReviewDetailProps extends ReviewSummaryFace {
   readonly tab: ReviewTab
   /** Show a tab. */
   readonly onTab: (tab: ReviewTab) => void
+  /** Show the changes tab with one commit chosen, named as the activity names it. */
+  readonly onOpenCommit: (sha: string) => void
   /** Whether the list column hides. */
   readonly listHidden: boolean
   /** Hide or show the list column. */
@@ -94,6 +96,8 @@ export interface ReviewDetailProps extends ReviewSummaryFace {
   readonly renderChat: (frame: ForgeReviewChangeRequest) => ReactNode
   /** Quotes added to the conversation while the chat tab was not shown. */
   readonly unseenQuotes: number
+  /** Whether the page's primary pointer is coarse, which keeps the reviewer search from focusing its field. */
+  readonly coarsePointer: boolean
   /** Forge panel copy. */
   readonly t: Translate
 }
@@ -240,16 +244,20 @@ function LinkActions({ url, forge, actions, onRefresh, t }: {
 }
 
 /** The summary tab: the description and the activity beside the card rows. */
-function Summary({ frame, snapshot, description, readActivity, addComment, onOpenChanges, now, locale, actions, t }: {
+function Summary({
+  frame, snapshot, description, readActivity, addComment, onOpenChanges, onOpenCommit, now, locale, actions, coarsePointer, t,
+}: {
   readonly frame: ForgeReviewChangeRequest
   readonly snapshot: ChangeRequestSnapshot
   readonly description: ReturnType<typeof useDescription>
   readonly readActivity: ReviewDetailProps['readActivity']
   readonly addComment: ReviewDetailProps['addComment']
   readonly onOpenChanges: () => void
+  readonly onOpenCommit: ReviewDetailProps['onOpenCommit']
   readonly now: number
   readonly locale: string
   readonly actions: ChangeRequestActions
+  readonly coarsePointer: boolean
   readonly t: Translate
 }): ReactNode {
   const labels = useMemo(() => ({
@@ -283,11 +291,12 @@ function Summary({ frame, snapshot, description, readActivity, addComment, onOpe
         </section>
         {/* A submitted review or a new comment changes the activity, and each moves one of the two values. */}
         <ReviewActivity url={frame.url} revision={`${snapshot.updatedAt}\n${frame.reviewRevision}`} forge={frame.forge?.label ?? null}
-          read={readActivity} comment={addComment} onOpenChanges={onOpenChanges} openLink={actions.openLink} now={now} markdown={labels}
-          t={t} />
+          read={readActivity} comment={addComment} onOpenChanges={onOpenChanges} onOpenCommit={onOpenCommit} openLink={actions.openLink}
+          now={now} markdown={labels} t={t} />
       </div>
       <aside className={css.facts} aria-label={t('reviewPage.status')}>
-        <ReviewStatus frame={frame} snapshot={snapshot} name={name} now={now} actions={actions} locale={locale} t={t} />
+        <ReviewStatus frame={frame} snapshot={snapshot} name={name} now={now} actions={actions} locale={locale}
+          coarsePointer={coarsePointer} t={t} />
       </aside>
     </div>
   )
@@ -295,12 +304,12 @@ function Summary({ frame, snapshot, description, readActivity, addComment, onOpe
 
 /**
  * Render the detail of one change request.
- * @param props - the change request stream, the tab, actions, and copy.
+ * @param props - the change request stream, the tab, actions, the pointer accuracy, and copy.
  * @returns the detail.
  */
 export function ReviewDetail({
-  url, read, tab, onTab, listHidden, onToggleList, onBack, now, locale, actions, readDescription, readActivity, addComment, onAddHost,
-  renderChanges, renderChat, unseenQuotes, t,
+  url, read, tab, onTab, onOpenCommit, listHidden, onToggleList, onBack, now, locale, actions, readDescription, readActivity, addComment,
+  onAddHost, renderChanges, renderChat, unseenQuotes, coarsePointer, t,
 }: ReviewDetailProps): ReactNode {
   const frame = read.frame
   const snapshot = frame?.snapshot ?? null
@@ -448,7 +457,8 @@ export function ReviewDetail({
         aria-labelledby={`forge-review-tab-${tab}`}>
         {tab === 'summary' && (
           <Summary frame={frame} snapshot={snapshot} description={description} readActivity={readActivity} addComment={addComment}
-            onOpenChanges={() => { onTab('changes') }} now={now} locale={locale} actions={actions} t={t} />
+            onOpenChanges={() => { onTab('changes') }} onOpenCommit={onOpenCommit} now={now} locale={locale} actions={actions}
+            coarsePointer={coarsePointer} t={t} />
         )}
         <div className={css.changes} hidden={tab !== 'changes'}>{renderChanges(frame)}</div>
         {tab === 'chat' && renderChat(frame)}

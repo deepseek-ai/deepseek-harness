@@ -5,7 +5,8 @@
  * Stages, in order: `pnpm run build:artifacts` (skipped by `--skip-build`), three
  * long-lived watchers, then `dsh web` (skipped by `--no-serve`). The watchers
  * exist because the compile shell links built lib products rather than
- * sources: `tsc -b tsconfig.client.json --watch` emits `lib/types` (the tsdown
+ * sources: the [selected compiler](./typescript-compiler.ts) watching
+ * `tsconfig.client.json` emits `lib/types` (the tsdown
  * lib entries are that emit, not `src`), tsdown watch bundles `lib/index.js`
  * and `lib/client.js`, and `vite build --watch` rewrites `apps/web/dist`, which
  * `dsh web` serves. A missing watcher does not fail — it silently shows the
@@ -31,8 +32,10 @@
  * `dsh web` started elsewhere. `--poll` switches the source watchers to polling
  * (default 500ms): network mounts (weka) deliver no inotify events, so native
  * watching sees the initial build only and never a source change. Polling has
- * to reach tsc too — a native-watching tsc never re-emits `lib/types`, which
- * strands the other two stages on stale input.
+ * to reach the compiler too — a natively watching compiler never re-emits
+ * `lib/types`, which strands the other two stages on stale input. It reaches a
+ * compiler that has polling watch options; the native compilers have none and
+ * keep watching natively.
  *
  * Shutdown: Ctrl+C reaches every stage through the terminal's process group, so
  * the script only waits for them and escalates survivors; SIGTERM is addressed
@@ -57,6 +60,8 @@ import {
   repositoryClientBuildEnvironment,
 } from './client-build-environment.ts'
 import { pnpmInvocation } from './pnpm-invocation.ts'
+import { IMPLEMENTATIONS, compilerDisplayCommand, implementationArgs, resolveCommandCompiler } from './typescript-compiler.ts'
+import type { TypeScriptCompiler } from './typescript-compiler.ts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 
@@ -138,6 +143,16 @@ export function renderIsolationOverlay(isolate: readonly DevWebIsolation[]): str
     lines.push(`- id: ${JSON.stringify(entryId)}`, `  __unstable_enable_client_isolation: ${mode}`)
   }
   return `${lines.join('\n')}\n`
+}
+
+/**
+ * List the compiler arguments of the type stage.
+ * @param compiler - Implementation the stage starts.
+ * @param poll - Whether `--poll` selected polling watchers.
+ * @returns The watch-mode arguments, followed under `--poll` by the polling watch arguments of that implementation.
+ */
+export function typeStageArguments(compiler: TypeScriptCompiler, poll: boolean): string[] {
+  return ['-b', CLIENT_TYPE_PROGRAM, '--watch', '--preserveWatchOutput', ...poll ? IMPLEMENTATIONS[compiler].pollingWatchArguments : []]
 }
 
 /**
@@ -399,6 +414,9 @@ if (isMain) {
     console.error('dev-web: usage: pnpm run dev:web [--skip-build] [--no-serve] [--poll[=ms]] [--isolate <entry-id>[:mode]]... [dsh web arguments]')
     process.exit(1)
   }
+  // Resolved once: the type stage starts this compiler, and the build stage inherits its name.
+  const compiler = resolveCommandCompiler()
+  const typeProgram = compilerDisplayCommand(compiler, `-b ${CLIENT_TYPE_PROGRAM}`)
 
   // Shutdown is requested once, by a terminal signal or by a stage exiting on
   // its own; `signal` stays unset for SIGINT because the terminal's process
@@ -450,17 +468,13 @@ if (isMain) {
     process.exit(1)
   }
 
-  // tsc has no polling interval flag, so `--poll` selects its fixed-interval
-  // watchers rather than an interval. Dropping that translation leaves tsc
-  // natively watching on a network mount where inotify never fires: it stops
+  // No compiler has a polling interval flag, so `--poll` selects the fixed-interval
+  // watchers of an implementation that has them rather than an interval. A compiler
+  // that watches natively on a network mount where inotify never fires stops
   // re-emitting lib/types, and the two later stages then rebuild forever from
   // stale input without printing anything.
-  spawnStage(supervisor, `tsc -b ${CLIENT_TYPE_PROGRAM} --watch`, 'tsc', [
-    '-b', CLIENT_TYPE_PROGRAM, '--watch', '--preserveWatchOutput',
-    ...options.pollInterval !== undefined
-      ? ['--watchFile', 'fixedPollingInterval', '--watchDirectory', 'fixedPollingInterval']
-      : [],
-  ], true)
+  const typeArguments = typeStageArguments(compiler, options.pollInterval !== undefined)
+  spawnStage(supervisor, `${typeProgram} --watch`, process.execPath, implementationArgs(compiler, typeArguments), false)
 
   // tsdown's initial builds are awaited before the dist watcher starts so vite's
   // first build reads current lib bundles rather than whatever the last full
@@ -469,10 +483,8 @@ if (isMain) {
   const bundles = await watchClientPlugins(repoRoot, [...pluginDirs, ...libraryDirs], options.pollInterval)
   if (!shutdownRequested()) {
     // Through the shell's own `watch` script rather than vite's API: vite is not a
-    // repository-root dependency, and more importantly the vite root is its
-    // working directory — `resolve.dedupe` resolves react from that root, so
-    // running vite from anywhere but apps/web silently switches which react copy
-    // the bundle gets.
+    // repository-root dependency, and the vite root is its working directory,
+    // from which it resolves `public/` and `dist/`.
     spawnStage(supervisor, 'vite build --watch', 'pnpm', ['--filter', SHELL_PACKAGE, 'run', 'watch'], false)
     // The same launch vector as the root `dsh` script, so the served Host runs
     // from source exactly as `pnpm dsh web` would.
@@ -487,6 +499,7 @@ if (isMain) {
         console.log(`dev-web: client isolation ${options.isolate.map(({ entryId, mode }) => `${entryId}=${mode}`).join(', ')} through ${overlay}`)
       }
       spawnStage(supervisor, 'dsh web', process.execPath, [
+        '--heapsnapshot-near-heap-limit=1', '--report-on-fatalerror',
         '--import', 'tsx/esm', 'apps/cli/src/bin.ts', 'web', ...options.appArgs, ...isolationArgs,
       ], false)
     }
@@ -494,7 +507,7 @@ if (isMain) {
       `dev-web: watching ${String(pluginDirs.length)} dsh.client plugin packages`
       + ` and ${String(libraryDirs.length)} statically linked library packages`
       + (options.pollInterval !== undefined ? ` (polling ${String(options.pollInterval)}ms)` : '')
-      + `, plus tsc -b ${CLIENT_TYPE_PROGRAM} and the ${SHELL_PACKAGE} dist build`
+      + `, plus ${typeProgram} and the ${SHELL_PACKAGE} dist build`
       + (options.serve ? ', serving through dsh web' : '')
       + ':\n  '
       + [...pluginDirs, ...libraryDirs].join('\n  '),

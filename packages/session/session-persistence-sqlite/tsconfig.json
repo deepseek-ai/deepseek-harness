@@ -27,6 +27,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
       "path": "../session-persistence"
     },
     {
@@ -40,6 +43,9 @@
     },
     {
       "path": "../../../native/system/packages/entry"
+    },
+    {
+      "path": "../../util/values"
     }
   ]
 }

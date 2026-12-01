@@ -7,7 +7,8 @@ import type { FsTargetKey } from '@deepseek-ai/dsh-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
-import { Session, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ShareAccessStateFrame, TunnelRegistrationToken, TunnelRequestToken, TunnelWorkerEvent } from '@deepseek-ai/dsh-experimental-liveshare-protocol'
@@ -22,7 +23,7 @@ import { apply } from '../src/host/share-host.ts'
 import { executeOneTool } from './tool-call.ts'
 import type { TunnelWorkerInput } from '../src/host/tunnel-worker.ts'
 import type { ForkEnforcementFs } from '../src/host/fork-enforcement.ts'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 
 const worker = vi.hoisted(() => ({ listener: undefined as ((event: TunnelWorkerEvent) => void) | undefined,
   sent: [] as TunnelWorkerInput[] }))
@@ -59,7 +60,7 @@ async function fixture(mode: 'view' | 'write') {
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolExecutor)
+  await ctx.plugin(NativeToolRegistry)
   const session = Session.create(brandString<SessionId>('source'), [], { version: SESSION_FORMAT_VERSION,
     id: brandString<SessionId>('source'), cwd: directory, createdAt: 0, isSeeded: false })
   const unsupported = (): never => { throw new Error('this fixture does not drive the Inbox') }

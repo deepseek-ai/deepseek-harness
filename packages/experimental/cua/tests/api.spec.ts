@@ -97,6 +97,25 @@ describe('application discovery', () => {
     expect(await f.api.listApps()).toEqual([{ id: 'Utility', identity: 'Utility', displayName: 'Utility', isRunning: false }])
   })
 
+  it('reacquires the same app with the current system-input policy in a retained CUA API', async () => {
+    const f = fixture()
+    for (const systemInput of [false, true, false]) {
+      f.setCapabilities({ ...capabilities, systemInput })
+      const app = await f.api.getApp('Editor')
+      f.dispatch.mockClear()
+      const press = app.pressKey('Tab', [], { useSystemInput: true })
+      if (systemInput) {
+        await expect(press).resolves.toEqual(delivered)
+        expect(f.dispatch).toHaveBeenCalledExactlyOnceWith({
+          method: 'pressKey', params: { appHandle: 'app-17', key: 'Tab', modifiers: [], useSystemInput: true },
+        })
+      } else {
+        await expect(press).rejects.toThrow('useSystemInput: not accepted')
+        expect(f.dispatch).not.toHaveBeenCalled()
+      }
+    }
+  })
+
   it('returns app handles and window records for the selected application', async () => {
     const f = fixture()
     expect(await f.api.getCapabilities()).toEqual(capabilities)
@@ -108,7 +127,7 @@ describe('application discovery', () => {
     const window = await app.getWindow('23')
     expect(await window.getScreenshot()).toEqual(IMAGE)
     expect(f.dispatch.mock.calls.map(([operation]) => operation.method)).toEqual([
-      'getCapabilities', 'listApps', 'getApp', 'screenshot',
+      'getCapabilities', 'listApps', 'getCapabilities', 'getApp', 'screenshot',
     ])
     expect(await app.getWindows()).toEqual([windowInfo('23')])
   })
@@ -508,6 +527,7 @@ describe('application and window observations', () => {
     const f = fixture()
     const app = await f.api.getApp('Editor')
     await app.getAccessibilityTree()
+    f.dispatch.mockResolvedValueOnce(capabilities)
     f.dispatch.mockResolvedValueOnce({ appHandle: 'app-18', name: 'Utility', running: true })
     f.dispatch.mockResolvedValueOnce(state({ appHandle: 'app-18', snapshotId: 'other', windows: [] }))
     const other = await f.api.getApp('Utility')

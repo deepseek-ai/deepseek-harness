@@ -1,9 +1,12 @@
 // Private desktop fixture: commands inspect or arrange only the windows owned by this process.
 using System.Globalization;
 using System.Runtime.InteropServices;
+using DeepSeek.Cua.Windows;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.WindowsAPICodePack.Shell.PropertySystem;
+using MS.WindowsAPICodePack.Internal;
 
 internal sealed class FixtureForm : Form
 {
@@ -53,6 +56,19 @@ internal sealed class FixtureForm : Form
     }
 
     internal void PointAtButton() => Cursor.Position = button.PointToScreen(new Point(button.Width / 2, button.Height / 2));
+
+    internal void SetIdentity()
+    {
+        var id = typeof(IPropertyStore).GUID;
+        Marshal.ThrowExceptionForHR(Win32.SHGetPropertyStoreForWindow(Handle, ref id, out var store));
+        try
+        {
+            var key = SystemProperties.System.AppUserModel.ID;
+            using var value = new PropVariant("DSH.Fixture." + (long)Handle);
+            Marshal.ThrowExceptionForHR((int)store!.SetValue(ref key, value));
+        }
+        finally { Marshal.FinalReleaseComObject(store!); }
+    }
 
     internal void PointOutside()
     {
@@ -142,6 +158,7 @@ internal static class Program
                             case "sibling": sibling.Show(); sibling.Activate(); sibling.Editor.Focus(); Write(sibling.Inspect()); break;
                             case "change-text": form.Editor.Text = "CUA notification sample"; Write(form.Inspect()); break;
                             case "inspect": Write(form.Inspect()); break;
+                            case "identity": form.SetIdentity(); Write(form.Inspect()); break;
                             case "inspect-sibling": Write(sibling.Inspect()); break;
                             case "focus": form.Activate(); form.Editor.Focus(); Write(form.Inspect()); break;
                             case "pointer": form.PointAtButton(); Write(form.Inspect()); break;

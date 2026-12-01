@@ -9,7 +9,8 @@ import {
 } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ReasoningEffortId, type UserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, type SessionId, SessionLogOffset, SessionSeq, type EpochHeader } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionLogOffset, SessionSeq, type EpochHeader } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { AgentModel, modelSelectionProjectionDefinition } from '../src/model-selection.ts'
 
@@ -225,6 +226,19 @@ describe('installModelSelection()', () => {
     await expect(preStep(h.agent, selected)).resolves.toMatchObject({ messages: [INPUT] })
     await expect(preStep(h.agent, { provider: 'beta', model: 'b2' })).resolves.toMatchObject({
       messages: [INPUT, expectedNotice('b1', 'b2')],
+    })
+  })
+
+  it('places the notice after the input and before a context snapshot', async () => {
+    const h = await harness()
+    h.header(INITIAL)
+    installModelSelection(h.ctx)
+    const context = createUserMessage({
+      content: [{ type: 'text', text: '<system-reminder>now</system-reminder>' }],
+      source: { kind: 'time-context', form: 'snapshot', sections: [{ name: 'time-context', text: 'now' }] },
+    })
+    await expect(preStep(h.agent, { provider: 'beta', model: 'b1' }, { messages: [INPUT, context] })).resolves.toMatchObject({
+      messages: [INPUT, expectedNotice('alpha/a0', 'beta/b1'), context],
     })
   })
 

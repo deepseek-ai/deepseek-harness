@@ -7,7 +7,8 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { AgentRegistry } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
 import * as persistence from '@deepseek-ai/dsh-session-persistence-sqlite'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -102,7 +103,7 @@ it('waits for parent durability and retains the selected cut while the parent co
     try { expect((await reader.read()).events).toEqual(child.snapshotEvents()) } finally { await reader.close() }
     const db = new DatabaseSync(join(root, '.segments/sessions.sqlite'))
     try {
-      expect(db.prepare('SELECT base_seq FROM segments WHERE segment_uuid = (SELECT tail_segment_uuid FROM traces WHERE trace_uuid = ?)').get(child.id))
+      expect(db.prepare('SELECT base_seq FROM segments WHERE segment_id = (SELECT head_segment_id FROM sessions WHERE session_id = ?)').get(child.id))
         .toEqual({ base_seq: selected.length })
     } finally { db.close() }
   } finally {
@@ -174,7 +175,7 @@ it('keeps cold read repairs in the child segment when the parent continues befor
   try { expect((await reader.read()).events).toEqual(child?.snapshotEvents()) } finally { await reader.close() }
   const db = new DatabaseSync(join(root, '.segments/sessions.sqlite'))
   try {
-    expect(db.prepare('SELECT base_seq FROM segments WHERE segment_uuid = (SELECT tail_segment_uuid FROM traces WHERE trace_uuid = ?)').get(result.value.sessionId))
+    expect(db.prepare('SELECT base_seq FROM segments WHERE segment_id = (SELECT head_segment_id FROM sessions WHERE session_id = ?)').get(result.value.sessionId))
       .toEqual({ base_seq: 1 })
   } finally { db.close() }
 })

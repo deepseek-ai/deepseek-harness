@@ -10,15 +10,18 @@ import { buildLibraryArtifacts, runPnpmCommand } from './compile-referenced-proj
 import { parseBenchPhase } from './bench-phase.ts'
 import type { BenchPhase } from './bench-phase.ts'
 import { runBenchPhase } from './run-bench-suite.ts'
+import { resolveCommandCompiler } from './typescript-compiler.ts'
+import type { TypeScriptCompiler } from './typescript-compiler.ts'
 
 /**
  * Build native support, libraries, benchmark workers, and Web assets that benchmark files consume.
  * @param root - Repository root containing all build configurations.
+ * @param compiler - Compiler the caller resolved for the library build.
  * @throws If any build fails.
  */
-export function buildCiBenchArtifacts(root: string): void {
+export function buildCiBenchArtifacts(root: string, compiler: TypeScriptCompiler): void {
   runPnpmCommand(root, ['run', 'build:native-system'])
-  buildLibraryArtifacts(root, false, 'benchmark-emit')
+  buildLibraryArtifacts(root, compiler, false, 'benchmark-emit')
   buildBenchWorkers(root)
   runPnpmCommand(root, ['run', 'build:web'])
 }
@@ -48,16 +51,17 @@ export function runCiBenchPhase(root: string, phase: BenchPhase): void {
 /**
  * Build benchmark artifacts, then run the existing benchmark suite.
  * @param root - Repository root containing all build configurations.
+ * @param compiler - Compiler the caller resolved for the library build.
  * @throws If any build or the benchmark suite fails.
  */
-export function runCiBench(root: string): void {
-  buildCiBenchArtifacts(root)
+export function runCiBench(root: string, compiler: TypeScriptCompiler): void {
+  buildCiBenchArtifacts(root, compiler)
   runPnpmCommand(root, ['run', 'test:bench:built'])
 }
 
 if (import.meta.main) {
   const { values } = parseArgs({ options: { phase: { type: 'string' } }, allowPositionals: false })
   const root = resolve(import.meta.dirname, '..')
-  if (values.phase === undefined) runCiBench(root)
+  if (values.phase === undefined) runCiBench(root, resolveCommandCompiler())
   else runCiBenchPhase(root, parseBenchPhase(values.phase))
 }

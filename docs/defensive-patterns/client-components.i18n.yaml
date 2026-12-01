@@ -31,7 +31,7 @@
   zh: cbd0c0cf0c0db57c
 /client-component-rules/uselayouteffect-is-not-a-default:
   en: f53f17846a8a89b2
-  zh: 94d205c4d85f1de9
+  zh: d483601afb9d6124
 /client-component-rules/effects-never-push-render-derived-data-to-a-parent:
   en: 580441bd6cce9ee9
   zh: a5f093d8e7dec2ee
@@ -45,5 +45,5 @@
   en: 1d6f9bdc2b267fef
   zh: cf4d579ca877c422
 /client-component-rules/each-shared-layer-keeps-its-own-isolation-level:
-  en: 3faec81a6a7c9fdd
-  zh: aa512c089b5f9afc
+  en: 1a8bd92473124674
+  zh: bac7f9fbed22d767

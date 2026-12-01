@@ -10,10 +10,10 @@
     root: !!js dshHomePath('sessions')
     compression: none
 
-- id: tool-executor-native
+- id: tool-registry-native
   disabled: false
 
-- id: tool-executor-ptc
+- id: tool-registry-ptc
   disabled: true
 
 - id: system-prompt
@@ -34,6 +34,7 @@
       name: '@deepseek-ai/dsh-cua-macos'
       config:
         agentPreset: false
+        blockSystemInput: false
         helperPath: !!js process.cwd() + '/native-helper.mjs'
         allowedApps: [{"id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "Fixture", "executablePath": "/fixture/app"}]
 

@@ -18,7 +18,7 @@ import {
   type ReasoningEffortId, createUserMessage, freezeMessage,
 } from '@deepseek-ai/dsh-llm'
 import type { MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
-import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
+import { buildForkSeed } from '@deepseek-ai/dsh-session'
 import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-session-query'
@@ -223,7 +223,8 @@ export class SessionCommandController {
   /**
    * Create a new ordinary Session from an exact event prefix. An explicit
    * `atSeq` is the inclusive cut; an omitted value selects the latest
-   * completed-turn prefix. An open cut receives synthetic fork closers.
+   * completed-turn prefix. An open cut receives synthetic fork closers. A
+   * `side` child records the source Session as its `parentSession`.
    * @param request - source Session, optional exact event boundary, and optional child origin.
    * @returns the new Session identity.
    */
@@ -268,6 +269,10 @@ export class SessionCommandController {
     if (request.origin === 'side' && source.header.origin === 'subagent') {
       throw new RemoteError('gateway/bad-request', 'a subagent Session cannot be the source of a side conversation', {})
     }
+    // Side conversations do not nest: every side conversation's source is the main conversation that lists it.
+    if (request.origin === 'side' && source.header.origin === 'side') {
+      throw new RemoteError('gateway/bad-request', 'a side conversation cannot be the source of another side conversation', {})
+    }
     const boundary = atSeq ?? latestCompletedPrefixBoundary(source.events)
     if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
       throw new RemoteError(
@@ -302,7 +307,8 @@ export class SessionCommandController {
         meta: {
           ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
           isSeeded: true,
-          ...(request.origin === undefined ? {} : { origin: request.origin }),
+          // A side conversation records its source so the source can list its side conversations.
+          ...(request.origin === 'side' ? { origin: request.origin, parentSession: request.sessionId } : {}),
           ...(composition.agentPreset === undefined
             ? {}
             : { agentPreset: composition.agentPreset }),
@@ -591,7 +597,8 @@ export class SessionCommandController {
   private async forkWorkspace(source: SessionHeader): Promise<Workspace | undefined> {
     const workspaces = this.ctx.workspaceRegistry.list()
     const direct = workspaces.find(workspace => workspace.sessionIds.includes(source.id))
-    if (direct !== undefined || source.origin !== 'subagent') return direct
+    // A subagent or side child that is not attached itself belongs with its creator's Workspace.
+    if (direct !== undefined || source.parentSession === undefined) return direct
     const lineage = await this.ctx.sessionQuery.traceSession(source.id)
     for (const ancestor of lineage.ancestors) {
       const workspace = workspaces.find(candidate => candidate.sessionIds.includes(ancestor.header.id))

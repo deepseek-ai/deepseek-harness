@@ -6,7 +6,7 @@ import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { stubConfigForm, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import type { HostObservable, SlotRendererHost } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable, SlotRendererHost } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { apply as themeApply, inject as themeInject, ThemeRuntime } from '@deepseek-ai/dsh-client-ui-theme/client'
 import { apply, inject, LayoutController } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -68,7 +68,7 @@ async function bench() {
   let host: SlotRendererHost | undefined
   slots.install({ renderRoot: (value) => { host = value; return null } })
   const rendererHost = (): SlotRendererHost => {
-    slots.renderSlot('root', {})
+    void slots.renderSlot('root', {})
     if (host === undefined) throw new Error('the root renderer did not receive its host')
     return host
   }
@@ -198,6 +198,25 @@ describe('ui-layout client apply', () => {
     query.matches = true
     query.dispatchEvent(new Event('change'))
     expect(listener).toHaveBeenCalledOnce()
+  })
+
+  it('injects whether a plugin occupies the sidebar slot', async () => {
+    const { ctx, slots } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const entry = slots.entries('root')[0]
+    if (entry?.inject === undefined) throw new Error('the root entry must inject its sidebar occupancy')
+    const source = (entry.inject() as { hooks: { sidebarOccupied: HostObservable<boolean> } }).hooks.sidebarOccupied
+    expect(source.getSnapshot()).toBe(false)
+    const listener = vi.fn()
+    const unsubscribe = source.subscribe(listener)
+    try {
+      const unregister = slots.register({ name: 'sidebar' }, () => null)
+      expect(source.getSnapshot()).toBe(true)
+      await vi.waitFor(() => { expect(listener).toHaveBeenCalled() })
+      unregister()
+      expect(source.getSnapshot()).toBe(false)
+    } finally { unsubscribe() }
   })
 
   it('provides ordinary layout when the client tree starts without browser media queries', async () => {

@@ -41,6 +41,25 @@ function clickReferrer(clock: Clock, input: Partial<QQReferrer> = {}): QQReferre
   return { event_id: 'INTERACTION_CREATE:abc', receivedAt: clock.now, chatType: 'group', chatId: GROUP, ...input }
 }
 
+describe('PassiveManager.explain', () => {
+  it('names the case an active send is in', () => {
+    const { manager, clock } = createManager()
+    expect(manager.explain(undefined)).toBe('this reply answers no inbound event')
+    // An open window whose budget is spent says so, and closing the window changes the sentence, not the fact.
+    const referrer = groupReferrer(clock)
+    for (let index = 0; index < 5; index++) manager.claim(referrer)
+    expect(manager.explain(referrer)).toBe('the five-minute / five-reply budget of the event being answered is spent')
+    clock.now += 5 * 60 * 1000
+    expect(manager.explain(referrer)).toBe('the five-minute / five-reply window of the event being answered is spent')
+    // C2C keeps its own window, and a referrer carrying no passive id answers no event either.
+    const direct = groupReferrer(clock, { chatType: 'direct', chatId: DIRECT })
+    clock.now += 61 * 60 * 1000
+    expect(manager.explain(direct)).toBe('the 60-minute / four-reply window of the event being answered is spent')
+    expect(manager.explain({ receivedAt: clock.now, chatType: 'group', chatId: GROUP }))
+      .toBe('this reply answers no inbound event')
+  })
+})
+
 describe('PassiveManager windows', () => {
   it('grants the 5 replies of a group message', () => {
     const { manager, clock } = createManager()

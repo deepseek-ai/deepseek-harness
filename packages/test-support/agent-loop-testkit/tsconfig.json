@@ -27,6 +27,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
       "path": "../../core/system-prompt"
     },
     {
@@ -42,10 +45,10 @@
       "path": "../../fs/fs-local"
     },
     {
-      "path": "../../core/tool-executor-native"
+      "path": "../../core/tool-registry-native"
     },
     {
-      "path": "../../core/tool-executor-ptc"
+      "path": "../../core/tool-registry-ptc"
     }
   ]
 }

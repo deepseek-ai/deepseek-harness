@@ -1,4 +1,4 @@
-<div class="_markdown_404681">
+<div class="_markdown_a633fb">
   <p>
     #text "Trusted commands stay off: "
     <span class="katex">
@@ -19,10 +19,8 @@
               #text "\\href"
     #text "."
   <p>
-    #text "Unbalanced errors render the error arm: "
-    <span class="katex-error" style="color: rgb(204, 0, 0);" title="ParseError: KaTeX parse error: Unexpected end of input in a macro argument, expected '}' at end of input: \\frac{">
-      #text "\\frac{"
-  <div class="_tableScroll_404681 _tableFill_404681">
+    #text "A formula that does not parse stays text: $\\frac{$"
+  <div class="_tableScroll_a633fb _tableFill_a633fb">
     <table>
       <thead>
         <tr>
@@ -123,3 +121,7 @@
               <span class="vlist-r">
                 <span class="vlist" style="height: 0.0839em;">
                   <span>
+  <p>
+    #text "A fence that does not parse renders the error arm:"
+  <span class="katex-error" style="color: rgb(204, 0, 0);" title="ParseError: KaTeX parse error: Unexpected end of input in a macro argument, expected '}' at end of input: \\frac{\n">
+    #text "\\frac{\n"

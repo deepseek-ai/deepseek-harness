@@ -5,10 +5,11 @@
 
 import { z } from 'zod'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
-import { pluginRecordOf, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionEventMap } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
-import type {} from '@deepseek-ai/dsh-tool-executor-ptc/types'
+import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { commandIn, commandOf, pushedBranches, sameChangeRequestUrl } from './commands.ts'
 import type { CommandRules, PushedRef } from './commands.ts'

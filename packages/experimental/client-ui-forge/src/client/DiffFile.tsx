@@ -14,8 +14,8 @@ import {
   IconEllipsisOutlineRegular, IconPlusOutlineRegular,
   Tag, Tooltip,
   languageForPath, Menu, MenuItemButton, useCodeHighlighter, type CodeHighlighter, type HighlightSpan,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { restorable } from '../restore.ts'
 import type { ForgeDiffFile } from '../types.ts'
 import {
@@ -144,20 +144,45 @@ export interface DiffFileProps {
   readonly t: Translate
 }
 
+/** The line counts {@link Counts} draws for one file. */
+type CountedFile = Pick<ForgeDiffFile, 'additions' | 'deletions' | 'binary'>
+
+const addedCount = (file: CountedFile): string => `+${file.additions.toLocaleString('en-US')}`
+const deletedCount = (file: CountedFile): string => `−${file.deletions.toLocaleString('en-US')}`
+
+/** The width {@link Counts} reads from the nearest ancestor that sets it, in `ch` of the counts' monospace font. */
+export type CountsColumn = CSSProperties & { '--forge-deleted-width': string }
+
 /**
- * Render added and deleted line counts, or the binary label for binary content.
+ * Size the deleted count of a list of files to the list's widest `−N`. The counts end at a row's trailing edge, so
+ * with one width for the deleted count every row under the element that takes the style also ends its added count on
+ * one edge.
+ * @param files - every file the list can show.
+ * @returns the style for the list's container.
+ */
+export function countsColumn(files: readonly CountedFile[]): CountsColumn {
+  let deleted = 0
+  for (const file of files) {
+    if (!file.binary) deleted = Math.max(deleted, deletedCount(file).length)
+  }
+  return { '--forge-deleted-width': `${deleted}ch` }
+}
+
+/**
+ * Render added and deleted line counts, or the binary label for binary content. Under a container styled with
+ * {@link countsColumn}, the deleted count fills that width from the trailing edge.
  * @param props - the counts and copy.
  * @returns the counts.
  */
 export function Counts({ file, t }: {
-  readonly file: Pick<ForgeDiffFile, 'additions' | 'deletions' | 'binary'>
+  readonly file: CountedFile
   readonly t: Translate
 }): ReactNode {
   if (file.binary) return <span>{t('diff.binaryLabel')}</span>
   return (
     <span className={css.counts}>
-      <span className={css.added}>{`+${file.additions.toLocaleString('en-US')}`}</span>
-      <span className={css.deleted}>{`−${file.deletions.toLocaleString('en-US')}`}</span>
+      <span className={css.added}>{addedCount(file)}</span>
+      <span className={css.deleted}>{deletedCount(file)}</span>
     </span>
   )
 }

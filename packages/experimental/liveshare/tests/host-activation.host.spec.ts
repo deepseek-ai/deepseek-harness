@@ -7,7 +7,10 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
-import { describe, expect, it } from 'vitest'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Config } from '../src/host/share-host.ts'
 import * as ShareHost from '../src/host/share-host.ts'
 
@@ -28,8 +31,28 @@ function connection(paths: string[]) {
 /** A host loads without any Relay address: the owner saves one in the Share dialog. */
 const config: Config = {}
 
+/**
+ * Give the case its own DSH home, which is where an empty configuration keeps the owner state.
+ *
+ * The developer's own home may belong to a running owner, whose state this host would read and whose
+ * claim it would contend for.
+ * @returns The owner state directory inside that home.
+ */
+function privateOwnerStateDir(): string {
+  const home = mkdtempSync(join(tmpdir(), 'liveshare-activation-'))
+  vi.stubEnv('DSH_HOME', home)
+  vi.stubEnv('LIVESHARE_OWNER_STATE_FILE', '')
+  vi.stubEnv('LIVESHARE_OWNER_CREDENTIAL_FILE', '')
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+    rmSync(home, { recursive: true, force: true })
+  })
+  return join(home, 'liveshare')
+}
+
 describe('liveshare host activation', () => {
   it('registers its owner routes when the declared dependencies are present', async () => {
+    const stateDir = privateOwnerStateDir()
     const paths: string[] = []
     const ctx = new Context()
     // The application provides what the bundle declares.
@@ -47,10 +70,13 @@ describe('liveshare host activation', () => {
       '/api/liveshare.ownerLoginStatus',
       '/api/liveshare.ownerLoginCancel',
     ])
+    // The host claimed the owner state in the case's own home.
+    expect(existsSync(join(stateDir, 'owner-host.json'))).toBe(true)
     await ctx.fiber.dispose()
   })
 
   it('still activates where no agent registry exists, without limiting anyone by default', async () => {
+    privateOwnerStateDir()
     const paths: string[] = []
     const ctx = new Context()
     ctx.provide('connection', connection(paths))

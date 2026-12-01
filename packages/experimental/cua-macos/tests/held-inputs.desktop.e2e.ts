@@ -96,7 +96,7 @@ it.skipIf(process.platform !== 'darwin' || helperPath === undefined).each(['comp
       await ctx.plugin(ComputerUse)
       await ctx.plugin(UserQuestions)
       ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
-      await ctx.plugin(Provider, { helperPath, requireSystemInputApproval: false })
+      await ctx.plugin(Provider, { helperPath, blockSystemInput: false, requireSystemInputApproval: false })
       const permissions = await ctx.cuaAccess.systemStatus()
       if (permissions.platform !== 'darwin') throw new Error('Expected macOS permission metadata')
       const sourcePid = permissions.helper.pid

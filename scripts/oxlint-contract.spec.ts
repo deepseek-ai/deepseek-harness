@@ -107,6 +107,23 @@ async function writeContractConfig(suffix: string): Promise<string> {
   return path
 }
 
+/** Lints one probe file under `directory` with the repository rules, then removes the probe and its config. */
+async function lintProbe(directory: string, extension: string, source: string) {
+  const suffix = randomUUID()
+  const configPath = await writeContractConfig(suffix)
+  const path = join(repositoryRoot, directory, `oxlint-contract-${suffix}${extension}`)
+  try {
+    await writeFile(path, source)
+    const result = runOxlint(['--config', relative(repositoryRoot, configPath), '--format', 'unix', relative(repositoryRoot, path)])
+    return { result, output: normalizedOutput(result) }
+  } finally {
+    await Promise.all([
+      rm(path, { force: true }),
+      rm(configPath, { force: true }),
+    ])
+  }
+}
+
 describe('Oxlint executable contract', () => {
   it('discovers the owning TypeScript project for every file class', async () => {
     const suffix = randomUUID()
@@ -171,10 +188,7 @@ probePromise()
   }, 90_000)
 
   it('runs JavaScript compatibility and nursery rules', async () => {
-    const suffix = randomUUID()
-    const configPath = await writeContractConfig(suffix)
-    const path = join(repositoryRoot, 'scripts', `oxlint-contract-${suffix}.ts`)
-    const source = `export function firstProbe(): number {
+    const { result, output } = await lintProbe('scripts', '.ts', `export function firstProbe(): number {
   const first = 1
   const second = 2
   return first + second
@@ -191,30 +205,25 @@ export function hasValue(value: string): boolean {
 }
 
 export const longProbe = 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1
-`
+`)
 
-    try {
-      await writeFile(path, source)
-      const result = runOxlint([
-        '--config',
-        relative(repositoryRoot, configPath),
-        '--format',
-        'unix',
-        relative(repositoryRoot, path),
-      ])
-      const output = normalizedOutput(result)
+    expect(result.error).toBeUndefined()
+    expect(result.status, output).toBe(1)
+    expect(output).toContain('@stylistic(max-len)')
+    expect(output).toContain('sonarjs(no-identical-functions)')
+    expect(output).toContain('typescript(no-unnecessary-condition)')
+  }, 90_000)
 
-      expect(result.error).toBeUndefined()
-      expect(result.status, output).toBe(1)
-      expect(output).toContain('@stylistic(max-len)')
-      expect(output).toContain('sonarjs(no-identical-functions)')
-      expect(output).toContain('typescript(no-unnecessary-condition)')
-    } finally {
-      await Promise.all([
-        rm(path, { force: true }),
-        rm(configPath, { force: true }),
-      ])
-    }
+  it('runs React rules on Client sources', async () => {
+    const { result, output } = await lintProbe('packages/client/ui-primitives/src', '.tsx',
+      `export function KeylessList({ items }: { readonly items: readonly string[] }) {
+  return <ul>{items.map(item => <li>{item}</li>)}</ul>
+}
+`)
+
+    expect(result.error).toBeUndefined()
+    expect(result.status, output).toBe(1)
+    expect(output).toContain('react(jsx-key)')
   }, 90_000)
 
   it('keeps the complete stylistic contract in Oxlint', async () => {
@@ -291,30 +300,11 @@ export const longProbe = 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 +
   })
 
   it('reports an unused suppression', async () => {
-    const suffix = randomUUID()
-    const configPath = await writeContractConfig(suffix)
-    const path = join(repositoryRoot, 'scripts', `oxlint-contract-${suffix}.ts`)
+    const { result, output } = await lintProbe('scripts', '.ts', '// oxlint-disable-next-line no-console\nexport const value = 1\n')
 
-    try {
-      await writeFile(path, '// oxlint-disable-next-line no-console\nexport const value = 1\n')
-      const result = runOxlint([
-        '--config',
-        relative(repositoryRoot, configPath),
-        '--format',
-        'unix',
-        relative(repositoryRoot, path),
-      ])
-      const output = normalizedOutput(result)
-
-      expect(result.error).toBeUndefined()
-      expect(result.status, output).toBe(0)
-      expect(output).toContain('Unused oxlint-disable directive')
-    } finally {
-      await Promise.all([
-        rm(path, { force: true }),
-        rm(configPath, { force: true }),
-      ])
-    }
+    expect(result.error).toBeUndefined()
+    expect(result.status, output).toBe(0)
+    expect(output).toContain('Unused oxlint-disable directive')
   }, 90_000)
 
   it('allows Session history reads only in tests or with existing-call waivers', async () => {

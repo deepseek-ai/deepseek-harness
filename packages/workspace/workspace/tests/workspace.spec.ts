@@ -4,12 +4,14 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
+import { scheduler } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import Storage from '@deepseek-ai/dsh-storage'
 import type { StorageBackend } from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import type { DomainChanged } from '@deepseek-ai/dsh-storage-domain'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import type { SessionPersistenceRevision } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
@@ -17,10 +19,11 @@ import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-
 import WorkspaceRegistry, {
   type WorkspaceId,
   type workspaceDomainState,
+  WorkspaceActiveSessionsError,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
 } from '../src/index.ts'
-import type { WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
+import type { Config, WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath } from '../src/paths.ts'
 import * as workspacePaths from '../src/paths.ts'
 
@@ -40,6 +43,7 @@ interface HarnessOptions {
   liveSessions?: SessionHeader[]
   sessionStore?: boolean
   backend?: StorageBackend
+  config?: Config
 }
 
 /** Boot the real storage/domain/registry composition over controllable header-only peers. */
@@ -71,7 +75,7 @@ async function harness(options: HarnessOptions = {}) {
 
   const changes: DomainChanged[] = []
   ctx.on('domain/changed', (change) => { changes.push(change) })
-  const fiber = await ctx.plugin(WorkspaceRegistry)
+  const fiber = await ctx.plugin(WorkspaceRegistry, options.config)
   const initChanges = [...changes]
   changes.length = 0
   return {
@@ -849,6 +853,51 @@ describe('header-validated membership projection', () => {
     expect(result.registry.get(id)!.sessionIds).toEqual(['kept'])
   })
 
+  it('validates indexConcurrency as a positive integer that defaults to 4', () => {
+    expect(WorkspaceRegistry.Config({}).indexConcurrency).toBe(4)
+    expect(WorkspaceRegistry.Config({ indexConcurrency: 1 }).indexConcurrency).toBe(1)
+    expect(() => WorkspaceRegistry.Config({ indexConcurrency: 0 })).toThrow()
+    expect(() => WorkspaceRegistry.Config({ indexConcurrency: 1.5 })).toThrow()
+  })
+
+  it('resolves each distinct cwd once per index pass within indexConcurrency', async () => {
+    const dirs = [await makeDir('distinct-a'), await makeDir('distinct-b'), await makeDir('distinct-c')]
+    const missing = join(base, 'distinct-missing')
+    const sessions = [...dirs, missing].flatMap((dir, index) => [
+      header(`distinct-${index}-older`, dir, index * 10),
+      header(`distinct-${index}-newer`, dir, index * 10 + 1),
+    ])
+    const normalize = workspacePaths.realpathNormalize
+    const resolutions: string[] = []
+    let inFlight = 0
+    let maxInFlight = 0
+    const spy = vi.spyOn(workspacePaths, 'realpathNormalize').mockImplementation(async (path) => {
+      resolutions.push(path)
+      inFlight += 1
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      try {
+        await scheduler.wait(5)
+        return await normalize(path)
+      } finally {
+        inFlight -= 1
+      }
+    })
+    onTestFinished(() => { spy.mockRestore() })
+
+    const result = await harness({ sessions, config: { indexConcurrency: 2 } })
+    onTestFinished(() => result.ctx.fiber.dispose())
+    expect([...resolutions].sort()).toEqual([...dirs, missing].sort())
+    expect(maxInFlight).toBe(2)
+    expect(result.registry.list().map(workspace => [workspace.path, workspace.sessionIds])).toEqual(
+      dirs.map((dir, index) => [dir, [`distinct-${index}-newer`, `distinct-${index}-older`]]).reverse(),
+    )
+
+    // A later pass observes the filesystem again instead of reusing the startup resolutions.
+    resolutions.length = 0
+    await expect(result.registry.pinSession(brandString<SessionId>('distinct-unknown'))).rejects.toThrow(/no such session/)
+    expect([...resolutions].sort()).toEqual([...dirs, missing].sort())
+  })
+
   it.each(['EACCES', 'ELOOP', 'ENOTDIR'])('does not preserve candidates after a %s path failure', async (code) => {
     const dir = await makeDir(`path-error-${code}`)
     const id = brandString<WorkspaceId>(`path-error-${code}`)
@@ -1219,6 +1268,78 @@ describe('registry-global session archive', () => {
     )
     const upgraded = await harness({ pool: legacy })
     expect(upgraded.registry.archivedSessionIds).toEqual([])
+  })
+})
+
+describe('archiving one Workspace\'s sessions', () => {
+  it('archives every unarchived member in one write, drops their pins, and keeps the Workspace and accounting', async () => {
+    const dir = await makeDir('archive-all-home')
+    const other = await makeDir('archive-all-other')
+    const result = await harness({
+      sessions: [header('one', dir, 100), header('two', dir, 200), header('done', dir, 300), header('elsewhere', other, 400)],
+    })
+    const workspace = result.registry.list().find(entry => entry.path.endsWith('archive-all-home'))!
+    await result.registry.archiveSession(brandString<SessionId>('done'))
+    await result.registry.pinSession(brandString<SessionId>('one'))
+    await result.registry.pinSession(brandString<SessionId>('elsewhere'))
+    const archivedFollowUps: SessionId[] = []
+    result.ctx.on('workspace/session-archived', ({ sessionId }) => { archivedFollowUps.push(sessionId) })
+    const writesBefore = result.changes.filter(change => change.table === '').length
+
+    const archived = await result.registry.archiveAllSessions(workspace.id)
+    expect(archived).toEqual(workspace.sessionIds.filter(id => id !== 'done'))
+    expect(new Set(archived)).toEqual(new Set(['one', 'two']))
+    expect(result.registry.archivedSessionIds).toEqual(['done', ...archived!])
+    expect(storedState(result.pool).archivedSessionIds).toEqual(['done', ...archived!])
+    expect(result.registry.pinnedSessionIds).toEqual(['elsewhere'])
+    expect(result.changes.filter(change => change.table === '').length).toBe(writesBefore + 1)
+    expect([...archivedFollowUps].sort()).toEqual([...archived!].sort())
+    expect(result.registry.get(workspace.id)?.sessionIds).toEqual(workspace.sessionIds)
+
+    // Nothing remains to archive: no write, an empty result.
+    await expect(result.registry.archiveAllSessions(workspace.id)).resolves.toEqual([])
+    expect(result.changes.filter(change => change.table === '').length).toBe(writesBefore + 1)
+    // Deleting the Workspace keeps the archive set.
+    await result.registry.delete(workspace.id)
+    expect(result.registry.archivedSessionIds).toEqual(['done', ...archived!])
+  })
+
+  it('refuses without writing while any member is active, naming every active member', async () => {
+    const dir = await makeDir('archive-all-active')
+    const result = await harness({ sessions: [header('busy', dir, 100), header('quiet', dir, 200), header('job', dir, 300)] })
+    const workspace = result.registry.list()[0]!
+    const asked: SessionId[] = []
+    result.ctx.on('workspace/session-activity', async ({ sessionId }, next) => {
+      asked.push(sessionId)
+      const rest = await next()
+      if (sessionId === 'busy') return [{ kind: 'probe' }, ...rest]
+      if (sessionId === 'job') return [{ kind: 'probe-items', items: [{ id: 'j1' }] }, ...rest]
+      return rest
+    })
+
+    const refusal = result.registry.archiveAllSessions(workspace.id)
+    await expect(refusal).rejects.toBeInstanceOf(WorkspaceActiveSessionsError)
+    await expect(refusal).rejects.toMatchObject({
+      workspaceId: workspace.id,
+      sessions: workspace.sessionIds.filter(id => id !== 'quiet').map(sessionId => ({
+        sessionId,
+        activity: sessionId === 'busy' ? [{ kind: 'probe' }] : [{ kind: 'probe-items', items: [{ id: 'j1' }] }],
+      })),
+    })
+    expect(new Set(asked)).toEqual(new Set(['busy', 'quiet', 'job']))
+    expect(result.registry.archivedSessionIds).toEqual([])
+    expect(result.changes.filter(change => change.table === '')).toEqual([])
+  })
+
+  it('returns undefined for an unknown Workspace and logs a failing follow-up without undoing archival', async () => {
+    const dir = await makeDir('archive-all-followup')
+    const result = await harness({ sessions: [header('only', dir, 100)] })
+    await expect(result.registry.archiveAllSessions(brandString<WorkspaceId>('missing'))).resolves.toBeUndefined()
+    result.ctx.on('workspace/session-archived', () => { throw new Error('follow-up exploded') })
+    const warn = vi.spyOn(result.ctx.logger, 'warn').mockImplementation(() => {})
+    await expect(result.registry.archiveAllSessions(result.registry.list()[0]!.id)).resolves.toEqual(['only'])
+    expect(result.registry.archivedSessionIds).toEqual(['only'])
+    expect(warn).toHaveBeenCalled()
   })
 })
 

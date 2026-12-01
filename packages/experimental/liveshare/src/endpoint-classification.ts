@@ -147,6 +147,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'directoryPicker/list': 'owner-only', // owner filesystem picker
   'directoryPicker/pick': 'owner-only', // owner filesystem picker
   'workspace/archiveSession': 'owner-only', // owner archives a Session
+  'workspace/archiveAllSessions': 'owner-only', // owner archives a Workspace's Sessions
   'workspace/create': 'owner-only', // owner creates a Workspace
   'workspace/delete': 'owner-only', // owner deletes a Workspace
   'workspace/initializeDefault': 'owner-only', // owner initializes the default Workspace
@@ -187,6 +188,10 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'connectorAccounts/cancel': 'owner-only', // owner connector accounts on the Plugins page
   'connectorAccounts/start': 'owner-only', // owner connector accounts on the Plugins page
   'connectorAccounts/watch': 'owner-only', // owner connector accounts on the Plugins page
+  'connectors/removeServer': 'owner-only', // owner custom MCP servers in the Connectors tab
+  'connectors/saveServer': 'owner-only', // owner custom MCP servers in the Connectors tab
+  'connectors/setServerEnabled': 'owner-only', // owner custom MCP servers in the Connectors tab
+  'connectors/watchServers': 'owner-only', // owner custom MCP servers in the Connectors tab
   'officeKit/generation': 'owner-only', // owner document export
   'officeKit/render': 'owner-only', // owner document export
   'speech/configure': 'owner-only', // owner voice input
@@ -207,6 +212,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'cuaAccess/requestPermission': 'owner-only', // owner computer-use permissions
   'cuaAccess/retryApproval': 'owner-only', // owner computer-use permissions
   'cuaAccess/revoke': 'owner-only', // owner computer-use permissions
+  'cuaAccess/setSystemInputBlocked': 'owner-only', // owner computer-use permissions
+  'cuaAccess/systemInputConfiguration': 'owner-only', // owner computer-use permissions
   'cuaAccess/systemStatus': 'owner-only', // owner computer-use permissions
   'dynamicCordisRunner/getClientCode': 'owner-only', // owner dynamic plugin runner
   'dynamicCordisRunner/inventory': 'owner-only', // owner dynamic plugin runner

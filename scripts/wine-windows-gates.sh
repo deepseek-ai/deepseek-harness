@@ -22,6 +22,11 @@ repo_root="$(git rev-parse --show-toplevel)"
 # The scratch tree has no Git metadata or Windows Git executable.
 DSH_CLIENT_COMMIT_HASH="$(git -C "$repo_root" rev-parse HEAD)"
 export DSH_CLIENT_COMMIT_HASH
+# This gate always compiles with TypeScript 6, whatever compiler the
+# environment selects. The aggregate checks below start that compiler by path;
+# Wine passes this variable to the Windows processes, so the package
+# compilations of scripts/compile-referenced-projects.ts start it too.
+export DSH_TYPESCRIPT_COMPILER=typescript6
 # PRIMARY_NODE_VERSION is a setup-node range such as ^24.22.3; keep only its major.
 primary_node_version="${PRIMARY_NODE_VERSION:-24}"
 primary_node_version="${primary_node_version#^}"

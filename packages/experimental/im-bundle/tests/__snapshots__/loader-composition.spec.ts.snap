@@ -53,6 +53,29 @@ exports[`IM bundle rows > renders every configurable row through its own schema 
   },
   {
     "config": {
+      "account": {
+        "token": "process.env.DSH_TELEGRAM_BOT_TOKEN",
+        "type": "bot",
+      },
+      "apiHash": "process.env.DSH_TELEGRAM_API_HASH",
+      "apiId": 123456,
+      "callbackAnswerMs": 1500,
+      "linkPreview": false,
+      "messageGroupingMs": 500,
+      "receiveOutgoing": false,
+      "richMessages": "auto",
+      "stream": {
+        "canStop": false,
+        "draft": true,
+        "draftIntervalMs": 300,
+        "editIntervalMs": 1000,
+      },
+      "testMode": false,
+    },
+    "id": "im-telegram",
+  },
+  {
+    "config": {
       "compositionWarnMs": 30000,
       "maxInputBytes": 262144,
       "maxRecords": 10000,

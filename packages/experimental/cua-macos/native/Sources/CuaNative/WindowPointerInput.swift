@@ -41,15 +41,24 @@ final class WindowPointerInput {
         }
     }
 
-    @MainActor static func checkSystemHit(_ route: WindowRoute, at screen: CGPoint) throws {
-        try requireSystemPointerTarget(route, frontPID: NativePlatform.frontPID(), hitWindowID: NativePlatform.mouseWindow(at: screen))
+    @MainActor static func checkSystemHit(_ route: WindowRoute, at screen: CGPoint, gesture: PointerObstruction.Gesture) throws {
+        let hitWindowID = NativePlatform.mouseWindow(at: screen)
+        try requireSystemPointerTarget(route, at: screen, frontPID: NativePlatform.frontPID(), hitWindowID: hitWindowID) {
+            PointerObstruction.observe(hitWindowID: hitWindowID, route: route, at: screen, gesture: gesture)
+        }
     }
 
     /// Input-transparent windows do not obscure a target; AppKit owns mouse hit testing.
-    static func requireSystemPointerTarget(_ route: WindowRoute, frontPID: Int32?, hitWindowID: Int) throws {
-        guard frontPID == route.owner.pid, hitWindowID == Int(route.windowID) else {
+    /// A foreground mismatch or a point outside the window is FOREGROUND_REQUIRED; another receiver inside it is WINDOW_OBSCURED.
+    static func requireSystemPointerTarget(_ route: WindowRoute, at screen: CGPoint, frontPID: Int32?, hitWindowID: Int,
+                                           obstruction: () -> PointerObstruction) throws {
+        if frontPID == route.owner.pid, hitWindowID == Int(route.windowID) { return }
+        let bounds = route.bounds
+        let inside = screen.x >= bounds.x && screen.x < bounds.x + bounds.width && screen.y >= bounds.y && screen.y < bounds.y + bounds.height
+        guard frontPID == route.owner.pid, inside else {
             throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Pointer input requires foreground PID \(route.owner.pid) and mouse-hit window \(route.windowID); observed foreground PID \(frontPID.map(String.init) ?? "unknown") and mouse-hit window \(hitWindowID). Call app.activate() or use performAction with an advertised AXRaise, then observe again")
         }
+        throw obstruction().failure
     }
 
     /// Save the exact window release before posting the down event.
@@ -60,7 +69,7 @@ final class WindowPointerInput {
         guard let screen = CGEvent(source: nil)?.location else {
             throw NativeFailure(code: "NATIVE_ERROR", message: "Could not read the current pointer position")
         }
-        try await Self.checkSystemHit(route, at: screen)
+        try await Self.checkSystemHit(route, at: screen, gesture: .currentPointer)
         let point = WindowPoint(x: screen.x - route.bounds.x, y: screen.y - route.bounds.y)
         let pair = try mousePair(source: Self.source(), route: route, screen: screen, local: point,
                                  button: selected, clickState: 1, group: Self.clickGroup())
@@ -108,7 +117,7 @@ final class WindowPointerInput {
         defer { releaseModifiers?() }
         if useSystemInput {
             try Self.validateWindow(route)
-            try await Self.checkSystemHit(route, at: screen)
+            try await Self.checkSystemHit(route, at: screen, gesture: .target)
             try Self.requireReleasedButtons()
             releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation)
         }
@@ -122,7 +131,7 @@ final class WindowPointerInput {
         for (index, pair) in pairs.enumerated() {
             if useSystemInput {
                 try Self.validateWindow(route)
-                try await Self.checkSystemHit(route, at: screen)
+                try await Self.checkSystemHit(route, at: screen, gesture: .target)
                 try Self.requireReleasedButtons()
             }
             try await Self.postPair(downInterval: .milliseconds(holdMs ?? (button == "left" ? 1 : 28)),
@@ -218,7 +227,7 @@ final class WindowPointerInput {
         defer { releaseModifiers?() }
         if useSystemInput {
             try Self.validateWindow(route)
-            try await Self.checkSystemHit(route, at: down.location)
+            try await Self.checkSystemHit(route, at: down.location, gesture: .target)
             try Self.requireReleasedButtons()
             try checkCancellation()
             releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation)
@@ -229,7 +238,7 @@ final class WindowPointerInput {
                                 interval: Self.dragStepInterval(durationMs: durationMs, steps: steps),
                                 validate: { type, point in
             if useSystemInput {
-                try await Self.checkSystemHit(route, at: point)
+                try await Self.checkSystemHit(route, at: point, gesture: .target)
                 if type == Self.down(selected) { try Self.requireReleasedButtons() }
             }
             try check()
@@ -237,10 +246,10 @@ final class WindowPointerInput {
         try checkCancellation()
     }
 
-    static func requireReleasedButtons(isPressed: (CGMouseButton) -> Bool = {
+    static func requireReleasedButtons(except owned: [CGMouseButton] = [], isPressed: (CGMouseButton) -> Bool = {
         CGEventSource.buttonState(.combinedSessionState, button: $0)
     }) throws {
-        if [CGMouseButton.left, .right, .center].contains(where: isPressed) {
+        if [CGMouseButton.left, .right, .center].contains(where: { !owned.contains($0) && isPressed($0) }) {
             throw NativeFailure(code: "INPUT_BUSY", message: "Wait for the held mouse button to be released before requesting system mouse input")
         }
     }

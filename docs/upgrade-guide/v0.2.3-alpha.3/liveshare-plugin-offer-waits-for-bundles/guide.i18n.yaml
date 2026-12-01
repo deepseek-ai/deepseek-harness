@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/liveshare-plugin-offer-waits-for-bundles/guide.md
+/:
+  en: f5cc44e9a8f9dd04
+  zh: 01236ad5b335763a
+/liveshare-plugin-methods-wait-for-the-plugin-manager-s-bundle-list:
+  en: 67a6f47296fb60a3
+  zh: 796da2f13a47e1b5
+/liveshare-plugin-methods-wait-for-the-plugin-manager-s-bundle-list/change:
+  en: 15edc0fc491271a0
+  zh: 92029f8146cbbd5e
+/liveshare-plugin-methods-wait-for-the-plugin-manager-s-bundle-list/migration:
+  en: 83ea99370b69c539
+  zh: 2a32f0281b8232ee

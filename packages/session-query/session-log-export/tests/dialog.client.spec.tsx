@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks } from '@deepseek-ai/dsh-client-test-runtime'
+import { bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SessionLogDownloadController } from '../src/client/controller.ts'
 import { SessionLogDownloadDialog } from '../src/client/Dialog.tsx'
@@ -15,7 +15,8 @@ const unused = (): never => { throw new Error('Root export dialog does not consu
 const standard: GlobalStandardProps = {
   useSessions: unused, useSessionStatus: unused, useSessionRetainInfo: unused,
   useSessionAccess: () => true, useRemoteAccess: () => true, useWorkspaceAccess: () => true,
-  usePanelInfo: unused, useContextMenu: contextMenuHook(), ...responsiveHooks(), useResource: unused, useWorkspaces: unused,
+  usePanelInfo: unused, useContextMenu: contextMenuHook(), ...responsiveHooks(), ...themeHooks(),
+  useResource: unused, useWorkspaces: unused,
 }
 
 function bench(

@@ -113,7 +113,8 @@ it('validates local tarball contents before reporting success', async () => {
   }
   const result = await pack(root)
   expect(result.code).not.toBe(0)
-  expect(result.output).toContain('@deepseek-ai/dsh packed no documentation')
+  expect(result.output).toContain('no build staged it into')
+  expect(result.output).toContain('run pnpm run build:official (or pnpm run build), then pack again')
 }, testTimeout)
 
 it('rejects an invalid local pack concurrency before replacing packages', async () => {

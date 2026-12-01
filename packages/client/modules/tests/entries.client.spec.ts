@@ -8,7 +8,7 @@ import type { SyncedConfigRef } from '@deepseek-ai/dsh-client-config/types'
 import type { ClientBundleRegistration, ClientModuleLoaderTarget, WebBootRelease, WebBootEntry, WebBootGraph } from '../src/client/index.ts'
 
 type Factory = ClientBundleRegistration['factory']
-type FixtureModule = Factory | Pick<ClientBundleRegistration, 'factory' | 'meta'>
+type FixtureModule = Factory | Pick<ClientBundleRegistration, 'factory' | 'meta' | 'provides'>
 const stylesheet = (path: string, css: string): NonNullable<ClientBundleRegistration['meta']> => () => ({ stylesheets: { [path]: { text: () => css } } })
 
 const contexts: Context[] = []
@@ -395,6 +395,18 @@ it('reports reconciliation before startup and missing service activation without
   expect(b.modules.entries.state.getSnapshot().failures).toEqual([])
 })
 
+it('publishes a plain Error by its message and keeps the class name of a specific error', async () => {
+  const b = await bench(graph(), {
+    plain: () => ({ apply() { throw new Error('apply unavailable') } }),
+    typed: () => ({ apply() { throw new TypeError('value is not a function') } }),
+  })
+  await b.modules.entries.sync(graph(row('plain'), row('typed')))
+  expect(b.modules.entries.state.getSnapshot().failures).toEqual([
+    { id: 'plain', message: 'apply unavailable' },
+    { id: 'typed', message: 'TypeError: value is not a function' },
+  ])
+})
+
 it('retries a materialization failure without publishing a partial module record', async () => {
   let broken = true
   const meta = vi.fn(stylesheet('a.css', '.a {}'))
@@ -531,6 +543,44 @@ it('retains a module that only a running replaced runtime requests when the grap
   expect(library.isolation.style).toBe(true)
   await b.modules.entries.sync(graph())
   expect([...b.modules.activeRecords()]).not.toContain(library)
+})
+
+it('keeps a providing package that leaves the graph while a remaining entry requested a module it provides', async () => {
+  const lib = { marker: 'lib' }
+  const b = await bench(graph(row('provider', 'r0', { immediately: true }), row('consumer'), row('idle')), {
+    provider: { factory: () => ({ apply() {} }), provides: { lib: () => lib } },
+    consumer: require => ({ apply() {}, lib: require('lib') }),
+    idle: () => ({ apply() {} }),
+  })
+  await b.modules.entries.sync(graph(row('consumer'), row('idle')))
+  // The consumer's record requested the provided id, so the provider stays loaded without its row.
+  expect(b.modules.loadCache.get('lib')).toMatchObject({ ownerId: 'provider', exports: lib })
+  expect(b.modules.loadCache.has('provider')).toBe(true)
+  expect(await b.modules.import('lib')).toBe(lib)
+  // Once no remaining entry requested it, the package and the module it provides leave together.
+  await b.modules.entries.sync(graph(row('idle')))
+  expect([...b.modules.loadCache.keys()]).toEqual(['bootstrap', 'idle'])
+  await expect(b.modules.import('lib')).rejects.toThrow('cannot resolve "lib"')
+})
+
+it('provides again from a rebuilt package: a later request gets the rebuilt module and an earlier requester keeps its own', async () => {
+  let build = 0
+  const consumer: Factory = require => ({ apply() {}, lib: require('lib') })
+  const b = await bench(graph(row('provider', 'r0', { immediately: true }), row('early')), {
+    provider: { factory: () => ({ apply() {} }), provides: { lib: () => ({ build: ++build }) } },
+    early: consumer,
+    late: consumer,
+  })
+  const early = b.modules.loadCache.get('early')!.exports as { lib: unknown }
+  const previous = b.modules.loadCache.get('lib')!
+  expect(early.lib).toEqual({ build: 1 })
+  await b.modules.entries.reload('provider', 'r1')
+  // The previous record left with the replaced runtime; no bundle that holds its exports was materialized again.
+  expect([...b.modules.activeRecords()]).not.toContain(previous)
+  expect(b.modules.loadCache.has('lib')).toBe(false)
+  await b.modules.entries.sync(graph(row('provider', 'r1', { immediately: true }), row('early'), row('late')))
+  expect((b.modules.loadCache.get('late')!.exports as { lib: unknown }).lib).toEqual({ build: 2 })
+  expect((b.modules.loadCache.get('early')!.exports as { lib: unknown }).lib).toBe(previous.exports)
 })
 
 it('replaces an entry whose previous import left no module record', async () => {
@@ -758,7 +808,7 @@ it.each(['graph', 'rebuilt'])('preserves bootstrap and dependent fibers when a %
   for (let retry = 0; retry < 2; retry++) {
     await b.modules.entries.retry()
     expect(b.modules.entries.state.getSnapshot().failures).toEqual([
-      { id: 'bootstrap', message: 'Error: client-modules: replacing bootstrap module bootstrap requires a page reload' },
+      { id: 'bootstrap', message: 'client-modules: replacing bootstrap module bootstrap requires a page reload' },
     ])
   }
   expect([...b.ctx.loader.entries()].map(entry => entry.fiber)).toEqual(fibers)

@@ -24,6 +24,8 @@ concurrency:
 env:
   PRIMARY_NODE_VERSION: '^24.22.3'
   DSH_TELEMETRY_DISABLED: '1'
+  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
   dependencies:
@@ -155,11 +157,13 @@ jobs:
       - name: Verify release version
         run: pnpm run release:verify --family dsh
 
+      # Both lanes stage the @deepseek-ai/dsh documentation tree the tarball publishes;
+      # release:pack refuses to run without it.
       - name: Build
-        run: ${{ github.event_name == 'pull_request' && 'pnpm run build:artifacts --profile official' || 'pnpm run build:official' }}
+        run: ${{ github.event_name == 'pull_request' && 'pnpm run build:artifacts --profile official --stage-dsh-docs' || 'pnpm run build:official' }}
 
-      # Concurrency here is rehearsal-only: the credentialed publish workflows
-      # invoke release:pack without the flag and keep the strictly serial path.
+      # Concurrency bounds pnpm's scheduler; the recorded publish order, not the
+      # packing order, drives publication.
       - name: Pack release tarballs
         run: pnpm run release:pack --family dsh --out dist/npm --concurrency 8
 

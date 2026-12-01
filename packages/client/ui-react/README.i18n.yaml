@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-react/README.md
+/:
+  en: 01a66d7a7f8a08b0
+  zh: 6c2c573ef54105b0
+/deepseek-ai-dsh-client-ui-react:
+  en: ef602b9f76fc3206
+  zh: baaf9e76928b599e
+/deepseek-ai-dsh-client-ui-react/summary:
+  en: 6c14d2174a05cec0
+  zh: 053317f0ffad60a6
+/deepseek-ai-dsh-client-ui-react/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 43ad67236ccda19a
+/deepseek-ai-dsh-client-ui-react/use-this-package:
+  en: 9233adcbd436ed0f
+  zh: 992bb29a968d9fd0
+/deepseek-ai-dsh-client-ui-react/use-this-package/when-to-choose-it:
+  en: bf39e0f1297f86b9
+  zh: 9542a8497fec1567
+/deepseek-ai-dsh-client-ui-react/use-this-package/minimal-configuration:
+  en: 64196a2f2c2be2eb
+  zh: fb3f58db0d3a2975
+/deepseek-ai-dsh-client-ui-react/use-this-package/provided-modules:
+  en: 49fac2fd0bc1db1b
+  zh: effaed713f0166a0
+/deepseek-ai-dsh-client-ui-react/use-this-package/dependencies-of-a-plugin-package:
+  en: c72ce885436e9b05
+  zh: 48dc3f0a03b96409
+/deepseek-ai-dsh-client-ui-react/use-this-package/providing-is-restricted-to-this-row-s-tier:
+  en: b09be2690b49bf5e
+  zh: 6988f108a93d75c9
+/deepseek-ai-dsh-client-ui-react/understand-the-implementation:
+  en: 0481bd24f5539235
+  zh: 6034de3a3812f59e
+/deepseek-ai-dsh-client-ui-react/further-exploration:
+  en: 710512b55fee79f6
+  zh: ffdc30f1135fc7ca
+/deepseek-ai-dsh-client-ui-react/model-experience:
+  en: a6820ca41f5ab06a
+  zh: 6eff09e55ffa7bdd
+/deepseek-ai-dsh-client-ui-react/model-experience/kv-cache-effect:
+  en: 07edafd31a032dcc
+  zh: 617803c558367430
+/deepseek-ai-dsh-client-ui-react/known-limitations-and-deferred-work:
+  en: c93c56198c61f211
+  zh: e4cd5d1619eebb5e
+/deepseek-ai-dsh-client-ui-react/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

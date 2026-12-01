@@ -7,7 +7,7 @@ using global::Windows.Graphics.DirectX;
 using global::Windows.Graphics.DirectX.Direct3D11;
 using global::Windows.Graphics.Imaging;
 using global::Windows.Storage.Streams;
-using WinRT;
+using System.Runtime.InteropServices.WindowsRuntime;
 
 namespace DeepSeek.Cua.Windows;
 
@@ -76,6 +76,9 @@ internal sealed class WindowCapture
         while (timer.Elapsed.TotalMilliseconds < context.Config.ScreenshotTimeoutMs)
         {
             context.Check();
+            // WGC requires the window to be rendering
+            if (Win32.IsIconic(hwnd))
+                throw new NativeFailure("WINDOW_MINIMIZED", "Cannot capture a minimized window");
             using var frame = pool.TryGetNextFrame();
             if (frame is not null)
             {
@@ -108,18 +111,18 @@ internal sealed class WindowCapture
         IGraphicsCaptureItemInterop? factory = null;
         try
         {
-            className = MarshalString.FromManaged("Windows.Graphics.Capture.GraphicsCaptureItem");
+            className = WindowsRuntimeMarshal.StringToHString("Windows.Graphics.Capture.GraphicsCaptureItem");
             var interopIid = typeof(IGraphicsCaptureItemInterop).GUID;
             Marshal.ThrowExceptionForHR(RoGetActivationFactory(className, in interopIid, out factory));
             var itemIid = new Guid("79C3F95B-31F7-4EC2-A464-632EF5D30760");
             Marshal.ThrowExceptionForHR(factory.CreateForWindow(hwnd, in itemIid, out itemPointer));
-            return MarshalInspectable<GraphicsCaptureItem>.FromAbi(itemPointer);
+            return (GraphicsCaptureItem)Marshal.GetObjectForIUnknown(itemPointer);
         }
         finally
         {
             if (itemPointer != 0) Marshal.Release(itemPointer);
             if (factory is not null) Marshal.ReleaseComObject(factory);
-            if (className != 0) MarshalString.DisposeAbi(className);
+            if (className != 0) WindowsRuntimeMarshal.FreeHString(className);
             // S_OK and S_FALSE require a matching call on this thread; RPC_E_CHANGED_MODE does not.
             if (initHr >= 0) RoUninitialize();
         }
@@ -137,9 +140,9 @@ internal sealed class WindowCapture
                 0, D3D_DRIVER_TYPE_HARDWARE, 0, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
                 0, 0, D3D11_SDK_VERSION, out d3dDevice, out _, out immediateContext));
             var dxgiDeviceIid = new Guid("54EC77FA-1377-44E6-8C32-88FD5F44C84C");
-            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(d3dDevice, in dxgiDeviceIid, out dxgiDevice));
+            Marshal.ThrowExceptionForHR(Marshal.QueryInterface(d3dDevice, ref dxgiDeviceIid, out dxgiDevice));
             Marshal.ThrowExceptionForHR(CreateDirect3D11DeviceFromDXGIDevice(dxgiDevice, out winrtDevice));
-            return MarshalInterface<IDirect3DDevice>.FromAbi(winrtDevice);
+            return (IDirect3DDevice)Marshal.GetObjectForIUnknown(winrtDevice);
         }
         finally
         {

@@ -7,10 +7,16 @@ declare module '@deepseek-ai/dsh-deepseek-llm-api-extensions/types' {
     test_alpha: { readonly value: string }
     test_beta: readonly number[]
   }
+
+  interface DeepSeekLlmApiHeaderMap {
+    'x-deepseek-harness-test-alpha': string
+    'x-deepseek-harness-test-beta': 'beta'
+    'x-deepseek-harness-test-gamma': string
+  }
 }
 
 const contexts: Context[] = []
-const SIGNAL = new AbortController().signal
+const endpoint = { hostname: 'api.deepseek.com', signal: new AbortController().signal }
 
 afterEach(async () => {
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
@@ -42,7 +48,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
       }),
     })
 
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL, sessionId: 's' })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint, sessionId: 's' })
     mutable.value = 'changed'
     expect(prepared.fields).toEqual({ test_alpha: { value: 'original' }, test_beta: [1] })
     expect(Object.isFrozen(prepared.fields)).toBe(true)
@@ -64,7 +70,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
     }
     ctx.deepseekLlmApiExtensions.register('test_alpha', { prepare: () => result })
 
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint })
     await prepared.accept()
     expect(result.accepted).toBe(1)
   })
@@ -83,7 +89,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
     ctx.deepseekLlmApiExtensions.register('test_alpha', {
       prepare: () => ({ value: { value: 'replacement' } }),
     })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: SIGNAL }))
+    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint }))
       .resolves.toMatchObject({ fields: { test_alpha: { value: 'replacement' } } })
   })
 
@@ -102,7 +108,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
         accept: () => { later(); throw new Error('beta failed') },
       }),
     })
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint })
     await expect(prepared.accept()).rejects.toMatchObject({
       errors: [expect.objectContaining({ message: 'alpha failed' }), expect.objectContaining({ message: 'beta failed' })],
     })
@@ -116,7 +122,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
       prepare: () => ({ value: { value: 'x' }, accept: () => { throw failure } }),
     })
     ctx.deepseekLlmApiExtensions.register('test_beta', { prepare: () => undefined })
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint })
     expect(prepared.fields).toEqual({ test_alpha: { value: 'x' } })
     await expect(prepared.accept()).rejects.toBe(failure)
   })
@@ -133,7 +139,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
     ctx.deepseekLlmApiExtensions.register('test_alpha', { prepare: () => { throw failure } })
     ctx.deepseekLlmApiExtensions.register('test_beta', { prepare: () => ({ value: [1], accept }) })
     for (let request = 0; request < 2; request++) {
-      const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: SIGNAL })
+      const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint })
       expect(prepared.fields).toEqual({ test_beta: [1] })
       await prepared.accept()
     }
@@ -157,7 +163,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
 
     const pending = ctx.deepseekLlmApiExtensions.prepare({
       body: {},
-      signal: controller.signal,
+      ...endpoint, signal: controller.signal,
     })
     await started.promise
     controller.abort(new Error('cancelled during extension preparation'))
@@ -176,7 +182,66 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
         return undefined
       },
     })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: controller.signal })).rejects.toBe(controller.signal.reason)
+    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint, signal: controller.signal }))
+      .rejects.toBe(controller.signal.reason)
     expect(warnings).toEqual([])
+  })
+})
+
+describe('DeepSeekLlmApiExtensionRegistry headers', () => {
+  it('computes registered headers per request and releases ownership with the registering fiber', async () => {
+    const ctx = await harness()
+    const owner = ctx.extend()
+    const dispose = owner.deepseekLlmApiExtensions.registerHeader('x-deepseek-harness-test-alpha', { value: request => request.sessionId })
+    ctx.deepseekLlmApiExtensions.registerHeader('x-deepseek-harness-test-beta', {
+      value: request => request.purpose === 'compaction' ? 'beta' : undefined,
+    })
+    expect(() => ctx.deepseekLlmApiExtensions.registerHeader('x-deepseek-harness-test-alpha', { value: () => 'two' }))
+      .toThrow(/already registered/)
+
+    const headers = ctx.deepseekLlmApiExtensions.headers({ sessionId: 'session 1', purpose: 'compaction' })
+    expect(headers).toEqual({ 'x-deepseek-harness-test-alpha': 'session 1', 'x-deepseek-harness-test-beta': 'beta' })
+    expect(Object.isFrozen(headers)).toBe(true)
+    expect(ctx.deepseekLlmApiExtensions.headers({})).toEqual({})
+
+    await dispose()
+    ctx.deepseekLlmApiExtensions.registerHeader('x-deepseek-harness-test-alpha', { value: () => 'replacement' })
+    expect(ctx.deepseekLlmApiExtensions.headers({ sessionId: 'session 1' })).toEqual({ 'x-deepseek-harness-test-alpha': 'replacement' })
+  })
+
+  it.each([
+    'x-dsh-session-type', 'x-dsh-auth-token', 'x-deepseek-harness-', 'X-Deepseek-Harness-Test',
+    'x-deepseek-harness-test-', 'x-deepseek-harness-test--alpha', 'x-deepseek-harness-test_alpha',
+  ])('rejects the malformed header name %j', async (name) => {
+    const ctx = await harness()
+    expect(() => ctx.deepseekLlmApiExtensions.registerHeader(name as 'x-deepseek-harness-test-alpha', { value: () => 'x' }))
+      .toThrow(/must be a lowercase x-deepseek-harness- name/)
+  })
+
+  it.each([
+    'x-deepseek-harness-user-id', 'x-deepseek-harness-session-id', 'x-deepseek-harness-compact',
+  ])('reserves the built-in header %s at registration', async (name) => {
+    const ctx = await harness()
+    expect(() => ctx.deepseekLlmApiExtensions.registerHeader(name as 'x-deepseek-harness-test-alpha', { value: () => 'x' }))
+      .toThrow(/reserved by the adapter/)
+  })
+
+  it('omits a failing header or a value HTTP cannot carry verbatim, warning once per header', async () => {
+    const ctx = await harness()
+    const warnings: unknown[][] = []
+    ctx.logger.exporter({ levels: { default: LoggerLevel.WARN }, export: (message) => { if (message.type === 'warn') warnings.push(message.args) } })
+    const failure = new Error('header failed')
+    ctx.deepseekLlmApiExtensions.registerHeader('x-deepseek-harness-test-alpha', { value: () => { throw failure } })
+    ctx.deepseekLlmApiExtensions.registerHeader('x-deepseek-harness-test-beta', { value: () => 'beta' })
+    ctx.deepseekLlmApiExtensions.registerHeader('x-deepseek-harness-test-gamma', { value: request => request.sessionId })
+    for (const sessionId of ['', ' leading', 'trailing\t', 'a\r\nb', 'nul\u0000', '父', 'é']) {
+      expect(ctx.deepseekLlmApiExtensions.headers({ sessionId })).toEqual({ 'x-deepseek-harness-test-beta': 'beta' })
+    }
+    expect(ctx.deepseekLlmApiExtensions.headers({ sessionId: 'inner space\tand tab' }))
+      .toEqual({ 'x-deepseek-harness-test-beta': 'beta', 'x-deepseek-harness-test-gamma': 'inner space\tand tab' })
+    expect(warnings).toEqual([
+      ['deepseek-llm-api-extensions: omitting header "x-deepseek-harness-test-alpha" from this request because its provider failed: %o', failure],
+      ['deepseek-llm-api-extensions: omitting header "x-deepseek-harness-test-gamma" from this request because its value cannot be sent verbatim as an HTTP field value'],
+    ])
   })
 })

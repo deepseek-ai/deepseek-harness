@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "React 运行时",
+    "description": "为浏览器插件提供 React、React DOM 和列表虚拟化。"
+  }
+}

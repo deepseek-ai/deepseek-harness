@@ -2861,12 +2861,12 @@ describe('Client Typert API', () => {
 })
 
 describe('Remote stream client carrier lifecycle', () => {
-  it('keeps answering streams pending while event cleanup delays Connection recovery', async () => {
+  it('reopens answering streams only after the replacement generation is ready', async () => {
     await withFakeWebSocket('https://harness.example/', async () => {
       const ctx = new Context()
       installConnection(ctx, { interactions: 'answer', location: { hostname: 'harness.example' } })
       const connection = ctx.get('connection') as ConnectionHandle
-      const mux = new RemoteStreamMuxClient(undefined, true)
+      const mux = new RemoteStreamMuxClient(undefined, true, () => connection.generation.getSnapshot())
       const cleanup = Promise.withResolvers<undefined>()
       const carrierFailed = vi.fn()
       let openings = 0
@@ -2910,11 +2910,11 @@ describe('Remote stream client carrier lifecycle', () => {
         const continued = iterator.next()
         void continued.catch(() => undefined)
         firstSocket.drop()
-        await vi.waitFor(() => { expect(openings).toBe(2) })
-        // Settle the second open's promise reactions while event cleanup is still held.
+        await vi.waitFor(() => { expect(carrierFailed).toHaveBeenCalledTimes(1) })
+        // Settle the retry's promise reactions while event cleanup still holds the lost generation.
         await new Promise<void>((resolve) => { setImmediate(resolve) })
         expect(connection.generation.getSnapshot()).toBeDefined()
-        expect(carrierFailed).toHaveBeenCalledTimes(1)
+        expect(openings).toBe(1)
         expect(FakeWebSocket.sockets).toHaveLength(1)
         const cancelled = new AbortController()
         const awaiting = mux.open('fixture/abandoned', {}, cancelled.signal)[Symbol.asyncIterator]().next()
@@ -2925,15 +2925,19 @@ describe('Remote stream client carrier lifecycle', () => {
         cleanup.resolve(undefined)
         await vi.waitFor(() => { expect(FakeWebSocket.sockets).toHaveLength(2) })
         const replacement = FakeWebSocket.sockets[1]!
-        await vi.waitFor(() => { expect(replacement.sent).toHaveLength(2) })
-        const replacementEvents = replacement.sent.map(parseRemoteStreamClientMessage)
-        for (const frame of replacementEvents) {
-          if (frame.type !== 'open') throw new Error('fixture expected replacement open')
-          replacement.receive({
-            type: 'item', streamId: frame.streamId,
-            value: frame.endpoint === '$events' ? 'ready' : 'replacement',
-          })
+        await vi.waitFor(() => { expect(replacement.sent).toHaveLength(1) })
+        const replacementEvents = parseRemoteStreamClientMessage(replacement.sent[0]!)
+        if (replacementEvents.type !== 'open' || replacementEvents.endpoint !== '$events') {
+          throw new Error('fixture expected the replacement to open events first')
         }
+        await new Promise<void>((resolve) => { setImmediate(resolve) })
+        expect(replacement.sent).toHaveLength(1)
+        replacement.receive({ type: 'item', streamId: replacementEvents.streamId, value: 'ready' })
+        await vi.waitFor(() => { expect(replacement.sent).toHaveLength(2) })
+        const replacementFollow = parseRemoteStreamClientMessage(replacement.sent[1]!)
+        if (replacementFollow.type !== 'open') throw new Error('fixture expected replacement follow open')
+        expect(openings).toBe(2)
+        replacement.receive({ type: 'item', streamId: replacementFollow.streamId, value: 'replacement' })
         await expect(continued).resolves.toMatchObject({ value: { generation: 2, value: 'replacement' } })
       } finally {
         cleanup.resolve(undefined)

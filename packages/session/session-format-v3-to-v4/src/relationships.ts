@@ -48,6 +48,14 @@ interface Compaction {
   summarized: boolean
 }
 
+interface ScheduledRetry {
+  readonly retryId: string
+  readonly retry: number
+  readonly turn: SessionFormatJsonValue | undefined
+  readonly step: SessionFormatJsonValue | undefined
+  started: boolean
+}
+
 /** One native artifact's lifecycle state; no state survives between reads. */
 class Relationships {
   turn: number | null = null
@@ -60,8 +68,11 @@ class Relationships {
   compaction: Compaction | undefined
   readonly tools = new Map<string, ToolState>()
   readonly dispatches = new Map<string, { data: SessionFormatJsonObject; settled: boolean }>()
-  readonly retries: SessionFormatJsonObject[] = []
-  readonly startedRetries = new Set<string>()
+  /** Latest scheduled attempt by provider, then policyKey; Map keys compare these JSON values as `===` does. */
+  readonly retryChains = new Map<SessionFormatJsonValue | undefined, Map<SessionFormatJsonValue | undefined, ScheduledRetry>>()
+  /** Scheduled attempts by `[retryId, retry]`. */
+  readonly scheduledRetries = new Map<string, ScheduledRetry>()
+  readonly retryIds = new Set<string>()
   readonly commands = new Set<string>()
   readonly orphanCompactions = new Set<number>()
 
@@ -202,25 +213,36 @@ class Relationships {
   retry(event: SessionFormatEvent, data: SessionFormatJsonObject): void {
     const id = text(data['retryId'], 'retryId')
     const attempt = sessionFormatCount(data['retry'], 'retry')
+    const key = JSON.stringify([id, attempt])
     if (event.type === 'llm/retry-started') {
-      const scheduled = this.retries.find(item => item['retryId'] === id && item['retry'] === attempt)
+      const scheduled = this.scheduledRetries.get(key)
       if (scheduled === undefined) throw new SessionFormatError('llm/retry-started pairs no prior scheduled attempt')
-      if (scheduled['turn'] !== data['turn'] || scheduled['step'] !== data['step']) throw new SessionFormatError('llm/retry-started changes scheduled coordinates')
-      const key = JSON.stringify([id, attempt])
-      if (this.startedRetries.has(key)) throw new SessionFormatError('llm/retry-started repeats one scheduled attempt')
-      this.startedRetries.add(key)
+      if (scheduled.turn !== data['turn'] || scheduled.step !== data['step']) throw new SessionFormatError('llm/retry-started changes scheduled coordinates')
+      if (scheduled.started) throw new SessionFormatError('llm/retry-started repeats one scheduled attempt')
+      scheduled.started = true
       return
     }
     if (this.turn === null || data['turn'] !== this.turn || data['step'] !== (this.step ?? this.nextStep - 1)) {
       throw new SessionFormatError('llm/retry does not match the current turn and step')
     }
     if (data['provider'] !== this.provider) throw new SessionFormatError('llm/retry provider does not match the open request/header')
-    const prior = this.retries.findLast(item => ['turn', 'step', 'provider', 'policyKey'].every(key => item[key] === data[key]))
-    if (attempt !== (prior === undefined ? 1 : sessionFormatCount(prior['retry'], 'prior retry') + 1)) throw new SessionFormatError('llm/retry skips its policy attempt sequence')
-    if (prior === undefined ? this.retries.some(item => item['retryId'] === id) : prior['retryId'] !== id) {
+    let chains = this.retryChains.get(data['provider'])
+    if (chains === undefined) {
+      chains = new Map()
+      this.retryChains.set(data['provider'], chains)
+    }
+    // Retry coordinates never move backward, so a chain whose latest attempt has other coordinates cannot continue.
+    const latest = chains.get(data['policyKey'])
+    const prior = latest !== undefined && latest.turn === data['turn'] && latest.step === data['step'] ? latest : undefined
+    if (attempt !== (prior === undefined ? 1 : prior.retry + 1)) throw new SessionFormatError('llm/retry skips its policy attempt sequence')
+    if (prior === undefined ? this.retryIds.has(id) : prior.retryId !== id) {
       throw new SessionFormatError('llm/retry must keep one retryId per policy chain')
     }
-    this.retries.push(data)
+    // The checks above admit each retryId into one chain with increasing attempts, so `key` is new.
+    const scheduled = { retryId: id, retry: attempt, turn: data['turn'], step: data['step'], started: false }
+    chains.set(data['policyKey'], scheduled)
+    this.scheduledRetries.set(key, scheduled)
+    this.retryIds.add(id)
   }
 
   compact(event: SessionFormatEvent, data: SessionFormatJsonObject): void {

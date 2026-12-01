@@ -145,6 +145,8 @@
 .diff {
   display: inline-flex;
   gap: 8px;
+  /* The case-sensitive forms of the UI font centre `+` and `−` on the digits; its default forms sit lower. */
+  font-feature-settings: 'case';
   font-variant-numeric: tabular-nums;
 }
 

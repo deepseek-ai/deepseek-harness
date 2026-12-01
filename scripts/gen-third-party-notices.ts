@@ -70,6 +70,8 @@ const LIBREOFFICE_PACKAGES = new Set([
   '@deepseek-ai/libreoffice-kit-darwin-x64',
   '@deepseek-ai/libreoffice-kit-win32-arm64',
   '@deepseek-ai/libreoffice-kit-win32-x64',
+  '@deepseek-ai/libreoffice-kit-linux-arm64-glibc',
+  '@deepseek-ai/libreoffice-kit-linux-x64-glibc',
 ])
 
 /**
@@ -137,6 +139,13 @@ export interface Manifest {
   optionalDependencies?: Record<string, string>
   peerDependencies?: Record<string, string>
 }
+
+/**
+ * Dependency specifiers that name source in this repository instead of a registry package: a workspace member,
+ * or a directory that pnpm links in place. Third-party source kept in the repository is disclosed from the
+ * vendored manifest tables.
+ */
+const REPOSITORY_SOURCE_SPECIFIER = /^(?:workspace|link):/
 
 /** One disclosed external npm dependency. */
 interface ExternalDep {
@@ -417,7 +426,9 @@ function collectNpmDeps(manifests: Map<string, Manifest>, names: Set<string>, br
 }
 
 /**
- * Tier every external dependency the workspace declares, including named Host embeddings.
+ * Tier every external dependency the workspace declares, including named Host embeddings. A dependency that
+ * names a workspace member, or that a `workspace:` or `link:` specifier resolves inside this repository, is
+ * not external.
  * @param manifests - workspace manifests keyed by repository-relative path.
  * @param names - every workspace package name, which never counts as external.
  * @param browser - Direct third-party packages resolved by the browser builds.
@@ -439,7 +450,7 @@ export function tierExternalDeps(
     }
     for (const kind of ALL_KINDS) {
       for (const [dep, range] of Object.entries(manifest[kind] ?? {})) {
-        if (names.has(dep) || range.startsWith('workspace:')) continue
+        if (names.has(dep) || REPOSITORY_SOURCE_SPECIFIER.test(range)) continue
         const runtime = browser.has(dep) || hostBundled.includes(dep)
           || !devOnly && (RUNTIME_KINDS as readonly string[]).includes(kind)
         tiers.set(dep, (tiers.get(dep) ?? false) || runtime)
@@ -455,25 +466,43 @@ export function tierExternalDeps(
 /** A vendored package row parsed out of a vendored-tree manifest table (`vendor/README.md`, `vendor/im/README.md`). */
 export interface VendoredRow {
   npmName: string
-  /** The name this package carries upstream; MIT attribution names the fork's origin, not our scope. */
-  upstreamName: string
-  upstream: string
+  /**
+   * The name this package carries upstream; MIT attribution names the fork's origin, not our scope. Absent for a
+   * package authored in this repository.
+   */
+  upstreamName?: string
+  /** The upstream project of a forked package; absent when the package was written here. */
+  upstream?: string
 }
+
+/** A forked package: `| `dir/` | `npm` | `upstream` | version | https://… | `commit` |`. */
+const FORKED_ROW = new RegExp(String.raw`^\| \x60\S+\/\x60 \| \x60([^\x60]+)\x60 \| \x60([^\x60]+)\x60 \| \S+ \| `
+  + String.raw`(https:\/\/\S+?)(?: \([^)]*\))? \| \x60[0-9a-f]+\x60 \|$`)
+
+/** A package authored in this repository: `| `dir/` | `npm` | — | version | none: … | — |`. */
+const AUTHORED_ROW = /^\| `\S+\/` \| `([^`]+)` \| — \| \S+ \| none:[^|]*\| — \|$/u
 
 /**
  * Parse the vendored-package manifest table out of a vendored-tree README.
+ *
+ * Two row shapes count: a fork names its upstream project and the commit it came from, while a package written
+ * in this repository names neither (`—`) and states that in its source column.
+ *
  * @param text - the complete README contents.
  * @returns one row per manifest-table entry, in table order.
  */
 export function parseVendoredRows(text: string): VendoredRow[] {
   const rows: VendoredRow[] = []
   for (const line of text.split('\n')) {
-    const match = new RegExp(String.raw`^\| \x60\S+\/\x60 \| \x60([^\x60]+)\x60 \| \x60([^\x60]+)\x60 \| \S+ \| `
-      + String.raw`(https:\/\/\S+?)(?: \([^)]*\))? \| \x60[0-9a-f]+\x60 \|$`).exec(line)
-    if (match === null) continue
-    const [, npmName, upstreamName, upstream] = match
-    if (npmName === undefined || upstreamName === undefined || upstream === undefined) continue
-    rows.push({ npmName, upstreamName, upstream })
+    const forked = FORKED_ROW.exec(line)
+    if (forked !== null) {
+      const [, npmName, upstreamName, upstream] = forked
+      if (npmName === undefined || upstreamName === undefined || upstream === undefined) continue
+      rows.push({ npmName, upstreamName, upstream })
+      continue
+    }
+    const authored = AUTHORED_ROW.exec(line)?.[1]
+    if (authored !== undefined) rows.push({ npmName: authored })
   }
   return rows
 }
@@ -815,7 +844,7 @@ The Cordis framework and its foundation libraries are source-vendored into this 
 
 | Package | Upstream name | Source | License |
 | --- | --- | --- | --- |
-${vendored.map(row => `| \`${row.npmName}\` | \`${row.upstreamName}\` | [${row.sourceDirectory}](${row.sourceDirectory}/) | MIT |`).join('\n')}
+${vendored.map(row => `| \`${row.npmName}\` | ${row.upstreamName === undefined ? '—' : `\`${row.upstreamName}\``} | [${row.sourceDirectory}](${row.sourceDirectory}/) | MIT |`).join('\n')}
 
 ## Runtime npm dependencies
 

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "React ランタイム",
+    "description": "ブラウザープラグインに React、React DOM、リストの仮想化を提供します。"
+  }
+}

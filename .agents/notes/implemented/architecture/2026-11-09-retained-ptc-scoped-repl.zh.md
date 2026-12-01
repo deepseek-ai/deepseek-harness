@@ -385,7 +385,7 @@ REPL 用 Node 的 `domain` 接住程序启动的异步工作里抛出的错误�
 - 程序能让转换文字这一步抛错（`stack` 访问器、`toString`、自定义 inspect）。监听器里抛错会让 Node 结束进程，所以这一步包在 `try`/`catch` 里，出错时报 `program threw an unrenderable value`，和同步失败时 `prepareException` 的兜底文字相同。`reportError` 放在 `try` 外面，它是子进程自己的代码，出错应该照常暴露。
 - 回调里 `throw` 冻结或不可扩展的对象时，Node 的 domain 在调用监听器之前给它加属性就失败了，进程结束，和 node:repl 相同。
 - 子进程处理 `reportError` 的方式不变：当时有执行在运行，就让那次执行以这个错误失败；否则丢弃。错误按创建回调时所属的执行归属（AsyncLocalStorage）。
-- 不在整个进程上注册 `uncaughtException` 或 `unhandledRejection`，子进程自身代码的错误仍然暴露。
+- 子进程循环（`src/process.ts`）会在整个进程上注册 `unhandledRejection` 与 `uncaughtException` 处理器，使 `programDomain` 之外的异步失败（如 Script 模式回调或无归属的进程错误）结算活跃执行或在空闲期缓冲并在下次调用报告，而不再让子进程退出；`programDomain` 仍在活跃执行期间接管 `scoped-repl` 的程序回调，并在结束后丢弃。
 - 程序调用工具时，子进程为这次调用创建的异步回调（例如 RPC 回调）也在程序的 domain 里：子进程自身代码在这些回调里的异步错误会被当成程序的 `Uncaught …` 报告，子进程继续运行、不退出。现有 REPL 求值器也是这样。
 
 已验证的情况：
@@ -426,7 +426,7 @@ REPL 用 Node 的 `domain` 接住程序启动的异步工作里抛出的错误�
 | `ptc-runtime-node` 的 `configuration.ts`（CUA 用它合并配置） | `resolvePersistentExecution` 返回 `executionMode`、`scriptPersistence`、`replScoped` 三个字段，一起合并：`script` 保持持久化的 VM Script，`replScoped: false`；`scoped-repl` 为 `replScoped: true`；函数体和 REPL 语句为 `persistent-in-memory` 加常量 `SCOPED_REPL_BY_DEFAULT`（目前为 true），覆盖 profile 里残留的值。这个常量同时决定 `config.ts` 里省略时的默认值，改它只改一行；`config.ts` 从 `configuration.ts` 导入这个函数，而 `configuration.ts` 本身也是包的发布入口；`configuration.ts` 只导入 `Config` 类型，所以打包不会生成共用的 chunk |
 | 文档、快照和测试 | 包 README 的配置项、行为说明和"已知限制"、config catalog、快照场景 `ptc-scoped-repl`；构建产物的 e2e 含 `replScoped: true` 用例 |
 
-tool-executor-ptc 没有改动：格式不是 `function-body` 时，它自动使用"打印输出"那套说明。模型说明把上面的行为写成编写程序的规则，而不是逐条列出边界情况：输出用 `inspect(...)`，这句和其他模式共用；不支持顶层 `return`；每次调用在自己的顶层作用域里执行一段程序，它的顶层声明和继承来的名字以拷贝而不是引用的方式传给之后的程序，因此对象仍然共享；同一段程序里，对一个名字要么使用拷贝来的值，要么重新声明，不要两者都做；给拷贝来的名字赋值（包括前面的 `const`）只改这段程序的拷贝；不要在块里声明 `var`，因为块里的 `var` 会改变之后的程序拷贝到的值；之前的函数和仍在运行的代码保留它们捕获的值，需要共享的可变状态放进对象；程序在对已有名字的声明完成前失败时，之后的程序保留旧值；只能用 `import()`，没有 `require` 和 `module`，import 的相对路径按这个环境第一段程序的目录解析，`process.cwd()` 和读写文件的相对路径跟随每段程序的目录。保留状态的共用句子要求在程序结束前等待工具调用和子进程，因为保留状态的几种格式都不支持顶层 `return`。测试整段逐字比对模型说明。
+tool-registry-ptc 没有改动：格式不是 `function-body` 时，它自动使用"打印输出"那套说明。模型说明把上面的行为写成编写程序的规则，而不是逐条列出边界情况：输出用 `inspect(...)`，这句和其他模式共用；不支持顶层 `return`；每次调用在自己的顶层作用域里执行一段程序，它的顶层声明和继承来的名字以拷贝而不是引用的方式传给之后的程序，因此对象仍然共享；同一段程序里，对一个名字要么使用拷贝来的值，要么重新声明，不要两者都做；给拷贝来的名字赋值（包括前面的 `const`）只改这段程序的拷贝；不要在块里声明 `var`，因为块里的 `var` 会改变之后的程序拷贝到的值；之前的函数和仍在运行的代码保留它们捕获的值，需要共享的可变状态放进对象；程序在对已有名字的声明完成前失败时，之后的程序保留旧值；只能用 `import()`，没有 `require` 和 `module`，import 的相对路径按这个环境第一段程序的目录解析，`process.cwd()` 和读写文件的相对路径跟随每段程序的目录。保留状态的共用句子要求在程序结束前等待工具调用和子进程，因为保留状态的几种格式都不支持顶层 `return`。测试整段逐字比对模型说明。
 
 ## 考虑过的替代方案
 
@@ -468,7 +468,7 @@ tool-executor-ptc 没有改动：格式不是 `function-body` 时，它自动使
 
 **严格的调用里跳过严格模式保留字的拷贝。** 能避免宽松调用里声明的 `package` 这类名字让之后严格的调用编译失败；但这是模型混用两种模式造成的，不处理，交给以后的重置工具。
 
-**在整个进程上监听未捕获的错误。** 会把子进程自身代码的错误一起吞掉；REPL 用 domain，只接程序启动的异步工作。
+**在整个进程上监听未捕获的错误。** 会把子进程自身代码的错误一起吞掉；REPL 用 domain，只接程序启动的异步工作。该决策已被[进程级 PTC 异步错误处理](2026-12-01-ptc-process-wide-async-error-handling.zh.md)取代。
 
 **不收集块里的 `var`。** 块里的 `var` 会和拷贝语句撞名，整段程序报 `already declared`，这个名字也带不到之后的调用；收集它只需约 15 行语句遍历，不分析引用，所以采用收集。
 

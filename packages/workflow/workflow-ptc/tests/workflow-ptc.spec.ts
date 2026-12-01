@@ -973,7 +973,7 @@ const proc = globalThis.constructor.constructor('return process')()
 proc.nextTick(() => { throw new Error('workflow process failed') })
 await new Promise(() => {})`))
       expect(result.stopReason).toBe('error')
-      expect(result.error).toContain('worker-exit')
+      expect(result.error).toContain('workflow process failed')
     })
   })
 

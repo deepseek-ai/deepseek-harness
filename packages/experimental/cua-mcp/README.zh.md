@@ -78,7 +78,7 @@ claude mcp add-json dsh_cua '{"type":"stdio","command":"/absolute/path/to/dsh","
 
 在 macOS 上，profile 首次启动时准备已签名的 Computer Use helper，并需要为其授予辅助功能与屏幕录制权限；[macOS 提供方](../cua-macos/README.zh.md)负责这部分设置。本 profile 没有权限页面，因此要在「系统设置 → 隐私与安全性」中添加 helper 应用来授予这两项权限：源码检出在 macOS 提供方包的 `native/.build/prepared/<arch>/<build>/` 目录下准备 `DSH Computer Use Dev.app`，其中 `current.json` 记录当前选中的构建；已安装的包附带 `DSH Computer Use.app`。两项权限都授予之前，`await cua.getCapabilities()` 会报告缺失的标志，应用操作会失败；桌面处于锁定状态时这些操作以 `SESSION_LOCKED` 失败。
 
-在原生 Windows 上，profile 挂载 [Windows 提供方](../cua-windows/README.zh.md)，helper 的准备由它负责：源码检出用 PATH 上的 .NET 10 SDK 构建 helper；npm 安装不附带 helper。此时要在 profile 的 `cordis.patch.yml` 中用 `cua-mcp-provider-windows` 行的 `helperPath` 指明 helper：即 `dsh-cua-windows.exe` 的绝对路径，x64 取自解压后的独立 ZIP，ARM64 取自对应架构的构建。patch 会替换该行的整个 config，因此要重述组合包的字段：
+在原生 Windows 上，profile 挂载 [Windows 提供方](../cua-windows/README.zh.md)，helper 的准备由它负责：源码检出用 PATH 上的 .NET 10 SDK 构建 helper；npm 安装包自带 win-x64 helper。在 Windows ARM64 上，在 profile 的 `cordis.patch.yml` 中将 `cua-mcp-provider-windows` 行的 `helperPath` 设为 ARM64 构建的 `dsh-cua-windows.exe` 绝对路径。patch 会替换该行的整个 config，因此要重述组合包的字段：
 
 ```yaml
 - id: cua-mcp-provider-windows
@@ -90,7 +90,7 @@ claude mcp add-json dsh_cua '{"type":"stdio","command":"/absolute/path/to/dsh","
     helperPath: 'C:\absolute\path\to\dsh-cua-windows.exe'
 ```
 
-该提供方不启动应用，也不提供 `Always allow` 授权：程序选中应用之前要先打开它，在 `elicit` 模式下每个连接都会重新询问授权。profile 不在 WSL 下挂载它。
+在 `elicit` 模式下，为 Windows 应用选择 `Always allow` 后，同一 profile 的后续连接可以沿用授权。选择 `Allow for this session` 只允许当前连接访问该应用。
 
 在其他 Host 上 profile 没有提供方也能启动：列表有 `cua_get_api_reference` 与 `cua_reset`，二者都返回指出缺少提供方的错误，调用 `cua_run_code` 以 `unknown tool` 失败。提供方行无法激活时（例如 Windows 行缺少 helper）列表相同，启动器会在 stderr 上指出失败原因。
 
@@ -98,7 +98,7 @@ claude mcp add-json dsh_cua '{"type":"stdio","command":"/absolute/path/to/dsh","
 
 `cua_get_api_reference` 返回 `cua` API 参考：提供方为连接的 Agent 注册的指引，包含每个方法的签名与操作规则，也就是 DSH 模型在系统提示中收到的那段文本。它不带参数，不运行程序，也不触碰桌面和程序环境，因此程序运行期间同样可以应答。服务器说明要求模型在每次对话开始时调用它；它的描述要求在参考已不在模型上下文中、或程序因未知的 `cua` 方法失败时再调用一次。
 
-`cua_run_code` 就是该 Agent 的 DSH 注册项以 MCP 工具的形式提供：每次 `tools/list` 都从工具注册表读取它的名称、描述和参数 schema，因此提供方的定义是唯一来源，`description` 按该定义必填，`timeoutMs` 限制单个程序。投影省略注册项中的沙箱提权字段 `sandbox_permissions` 与 `justification`，指定它们的调用在执行前被拒绝；其余参数原样交给 DSH 工具执行器，由它校验参数并回答未知名称，因此非法调用返回 DSH 的错误结果。程序作为 TypeScript REPL 语句在提供方保留的 Node 环境中对全局 `cua` 对象运行。结果携带程序传给 `inspect(...)` 的内容：文本成为文本块，每张被 inspect 的截图成为内联图片，且图片正是程序观察到的那一版，因此文本中的像素坐标与图片一致；没有 inspect 任何值的程序返回一条完成提示。执行规则在工具描述里。程序在工作区中启动，同一连接的程序按到达顺序逐个运行；取消调用会取消其程序。失败的调用返回 DSH 的失败信息并设置 `isError`，不带 DSH 的 `Error:` 前缀。
+`cua_run_code` 就是该 Agent 的 DSH 注册项以 MCP 工具的形式提供：每次 `tools/list` 都从工具注册表读取它的名称、描述和参数 schema，因此提供方的定义是唯一来源，`description` 按该定义必填，`timeoutMs` 限制单个程序。投影省略注册项中的沙箱提权字段 `sandbox_permissions` 与 `justification`，指定它们的调用在执行前被拒绝；其余参数经 `ctx.tools.execute()` 原样交给 DSH 工具执行，由它校验参数并回答未知名称，因此非法调用返回 DSH 的错误结果。程序作为 TypeScript REPL 语句在提供方保留的 Node 环境中对全局 `cua` 对象运行。结果携带程序传给 `inspect(...)` 的内容：文本成为文本块，每张被 inspect 的截图成为内联图片，且图片正是程序观察到的那一版，因此文本中的像素坐标与图片一致；没有 inspect 任何值的程序返回一条完成提示。执行规则在工具描述里。程序在工作区中启动，同一连接的程序按到达顺序逐个运行；取消调用会取消其程序。失败的调用返回 DSH 的失败信息并设置 `isError`，不带 DSH 的 `Error:` 前缀。
 
 `cua_reset` 只丢弃程序环境。程序进程结束，因此其中的变量、导入以及应用和窗口对象都不复存在；仍在运行的 `cua_run_code` 程序被取消，reset 在该程序返回之后才返回。连接的 Agent 连同其本机连接和授权决定都保留：本会话已放行的应用不会再次询问，已拒绝的应用保持拒绝，已保存的授权和 helper 的系统权限不受影响。下一个程序在新进程中启动，拥有新的 `cua` 对象，并通过 `cua.getApp` 重新选择应用；reset 期间到达的程序在它之后运行。进程清理失败的 reset 返回错误，此后程序会失败，直到后续的 `cua_reset` 成功。在环境不可用之后，或不希望保留的状态带入下一个任务时使用它。
 
@@ -126,7 +126,7 @@ patch 还以 `screenshotTarget: { longEdge: 2048, maxBytes: 2097152 }` 挂载该
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-[patch](cordis.patch.yml) 在空根上组成整个 profile：带 JSONL 持久化与投影的会话、附件、保存应用授权的存储、程序进程所依赖的子进程、沙箱、审批与文件系统 seam、带原生执行器的工具、系统提示、用户提问、不挂适配器的 llm hub、带 agent-loop 工厂的 Agent 注册表、带空默认 preset 的 preset 注册表、`computer-use` 注册表、每种 Host 一行的原生提供方（Darwin 上是 macOS，原生 Windows 上是 Windows），以及本前端。只列出本组合包的 profile manifest 选中这套组合；启动器不经模板直接从安装中加载它。前端用 `parseCmdline` 解析调用，把 stdin EOF 绑定到启动器的有界关闭，并在启动器提交就绪后创建工作区、把官方 MCP 服务器连接到 stdio 传输。`cua-mcp` 不是启动必需条目：行无法激活时启动器在 stderr 上报告，而不是停止 profile。
+[patch](cordis.patch.yml) 在空根上组成整个 profile：带 JSONL 持久化与投影的会话、附件、保存应用授权的存储、程序进程所依赖的子进程、沙箱、审批与文件系统 seam、带原生根注册表的工具、系统提示、用户提问、不挂适配器的 llm hub、带 agent-loop 工厂的 Agent 注册表、带空默认 preset 的 preset 注册表、`computer-use` 注册表、每种 Host 一行的原生提供方（Darwin 上是 macOS，原生 Windows 上是 Windows），以及本前端。只列出本组合包的 profile manifest 选中这套组合；启动器不经模板直接从安装中加载它。前端用 `parseCmdline` 解析调用，把 stdin EOF 绑定到启动器的有界关闭，并在启动器提交就绪后创建工作区、把官方 MCP 服务器连接到 stdio 传输。`cua-mcp` 不是启动必需条目：行无法激活时启动器在 stderr 上报告，而不是停止 profile。
 
 [`server.ts`](src/server.ts) 通过协议服务器的低层 `tools/list` 与 `tools/call` handler 提供三个工具：列表把该 Agent 的 `cua_run_code` 注册项按协议的工具类型校验后投影出来，排在该文件定义的两个工具之间。服务器在创建连接的 Agent 前解析默认 preset，记录并挂载同一个 ID，再把工作区记录为 Agent 的工作目录，沙箱策略据此解析其程序的 `workspace-write` 根。`cua_get_api_reference` 通过 `ctx.systemPrompt.assemble` 读取提供方为该 Agent 注册的提示段，不保存任何状态。`cua_run_code` 调用在 `ctx.agents.withInitiator` 内带着 Agent 和请求 signal、不经模型步骤地通过 `ctx.tools.execute` 运行，因此 Session 日志只有嵌套的 `tool/ptc-dispatch` 事件而没有根 `tool/call`；[`projection.ts`](src/projection.ts) 渲染结果及其延后的截图上下文，并通过 `ctx.cuaPrograms.screenshotRequestTarget` 读取每张图片。`cua_reset` 用 `agent.cancel` 取消该 Agent 正在运行的程序，调用 `ctx.cuaPrograms.release`，由提供方的程序运行时释放该 state owner 的环境，并在 Agent 空闲后返回；同一时刻只进行一次释放，程序调用会等待它，因为前一个进程尚在退出时运行时会拒绝程序。[`consent.ts`](src/consent.ts) 是该 Agent 的 `user-questions/request` 应答者。`cua_run_code` 调用作为该 Agent 的维护活动运行，因此 Agent 在调用进行中被销毁时会取消该调用，等它及其嵌套调用结算之后才释放本机连接并关闭 Session。
 
@@ -153,7 +153,7 @@ patch 还以 `screenshotTarget: { longEdge: 2048, maxBytes: 2097152 }` 挂载该
 
 #### 模型看到什么
 
-接入 harness 的模型通过 `tools/list` 和 `initialize` 看到 `cua_get_api_reference`、该 Agent 的 `cua_run_code` 定义、`cua_reset` 与服务器说明。提供方注册的 `cua` API 参考作为 `cua_get_api_reference` 调用的结果进入其上下文，服务器说明要求每次对话开始时调用它；`cua_run_code` 的结果只携带程序输出与被 inspect 的截图。该 profile 中不存在 DSH 模型请求。
+接入 harness 的模型通过 `tools/list` 和 `initialize` 看到 `cua_get_api_reference`、该 Agent 的 `cua_run_code` 定义、`cua_reset` 与服务器说明。提供方注册的 `cua` API 参考作为 `cua_get_api_reference` 调用的结果进入其上下文，服务器说明要求每次对话开始时调用它；`cua_run_code` 的结果只携带程序输出与被 inspect 的截图。`cua_reset` 成功时通过工具结果向接入的 harness 返回恢复说明。该 profile 中不存在 DSH 模型请求。
 
 #### Token 影响
 
@@ -169,7 +169,6 @@ patch 还以 `screenshotTarget: { longEdge: 2048, maxBytes: 2097152 }` 挂载该
 
 - 成功结束的程序跨调用保持键盘键和鼠标按钮，并通过 system reminder 报告。程序失败、执行中的 cua_run_code 请求收到取消、重置和断连会释放所属输入。如果一次调用发送 down 后返回，客户端随后在模型思考期间暂停，服务端收不到取消：该输入可能持续按住，直到显式 up 或后续清理。
 - macOS 与原生 Windows Host 有提供方。其他 Host（包括 WSL）列出 `cua_get_api_reference` 与 `cua_reset`，二者都指出缺少提供方；调用 `cua_run_code` 以 `unknown tool` 失败。
-- 在 Windows 上，[提供方的限制](../cua-windows/README.zh.md#known-limitations-and-deferred-work)经 MCP 同样适用：它不启动应用，不提供 `Always allow` 授权，npm 安装需要配置 `helperPath`。
 - Elicitation 使用 2025 版 MCP 请求模型；协商到 2026-07-28 修订版的客户端在授权请求时收到错误，应改用 `DSH_CUA_CONSENT=allow`。
 - 不暴露程序沙箱提权和原始 `cua` 工具；`DSH_PERMISSION_MODE` 选择程序进程启动时的文件沙箱，工作区是它的 `workspace-write` 根。
 - `cua` API 参考只有在模型调用 `cua_get_api_reference` 时才到达模型。服务器观察不到既有连接上的新对话，也观察不到上下文压缩，因此由服务器说明和工具描述提出这一要求；不放行该工具的客户端，其模型只有执行规则可用。

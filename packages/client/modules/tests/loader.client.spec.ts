@@ -31,7 +31,7 @@ afterEach(() => {
   for (const el of document.querySelectorAll('style, script')) el.remove()
 })
 
-type FixtureRow = Omit<BootModuleRow, 'isolation'>
+type FixtureRow = Omit<BootModuleRow, 'isolation'> & { immediately?: boolean }
 
 const row = (id: string, fields: Partial<FixtureRow> = {}): FixtureRow =>
   ({
@@ -83,8 +83,12 @@ function bench(
     chunks?: Record<string, Factory | null>
     /** Remaining transport rejections per URL (the `<script>` error event). */
     transportFailures?: Record<string, number>
+    /** Values the transport rejects with per URL, in order, before it loads the URL. */
+    transportRejections?: Record<string, unknown[]>
     /** URLs whose script loads but registers only the listed ids (a runtime throw after those registrations). */
     registerOnly?: Record<string, string[]>
+    /** The `provides` field of a package's entry registration, by package id. */
+    provides?: Record<string, NonNullable<ClientBundleRegistration['provides']>>
     resolveAsset?: (reference: string) => string
   } = {},
 ): Bench {
@@ -98,6 +102,8 @@ function bench(
     if (opts.gated?.includes(url) === true) {
       await new Promise<void>((resolve) => { gates.set(url, resolve) })
     }
+    const rejections = opts.transportRejections?.[url]
+    if (rejections !== undefined && rejections.length > 0) throw rejections.shift()
     if ((transportFailures[url] ?? 0) > 0) {
       transportFailures[url] = (transportFailures[url] as number) - 1
       throw new Error(`client-modules: bundle script ${url} failed to load`)
@@ -126,7 +132,12 @@ function bench(
       if (only !== undefined && !only.includes(id)) continue
       const factory = bundles[id]
       const meta = opts.metadata?.[id]
-      if (factory != null) win.__ModuleLoader__?.load({ id, factory, ...(meta === undefined ? {} : { meta }) })
+      const provides = opts.provides?.[id]
+      if (factory != null) {
+        win.__ModuleLoader__?.load({
+          id, factory, ...(meta === undefined ? {} : { meta }), ...(provides === undefined ? {} : { provides }),
+        })
+      }
     }
   }
   const bootstrapEntries = entries.filter(entry => entry.initialUrl === BOOTSTRAP_URL).map(entry => entry.id)
@@ -512,11 +523,21 @@ describe('bundle arrival recovery', () => {
     })
     const failure: unknown = await b.loader.import('a', '', {}).then(() => undefined, (error: unknown) => error)
     if (!(failure instanceof Error)) throw new Error('import resolved')
-    expect(failure.message).toContain('could not load "a"')
-    const batchAttempts = failure.message.split(`${APPLICATION_URL}: client-modules: bundle script`).length - 1
-    expect(batchAttempts).toBe(2)
-    expect(failure.message).toContain(`${single('a')}: client-modules: bundle script`)
+    // The batch URL failed twice with one reason, which is written once with its count.
+    expect(failure.message).toBe(
+      `client-modules: could not load "a": bundle script ${APPLICATION_URL} failed to load (2 attempts); `
+      + `bundle script ${single('a')} failed to load`,
+    )
     expect(b.fetched).toEqual([APPLICATION_URL, APPLICATION_URL, single('a')])
+  })
+
+  it('leads an attempt with its URL when the rejection does not name it', async () => {
+    const b = bench([row('a')], { a: () => ({ a: 1 }) }, {
+      transportRejections: { [APPLICATION_URL]: [new Error('socket closed'), 'offline'], [single('a')]: [new Error('socket closed')] },
+    })
+    await expect(b.loader.import('a', '', {})).rejects.toThrow(
+      `client-modules: could not load "a": ${APPLICATION_URL}: socket closed; ${APPLICATION_URL}: offline; ${single('a')}: socket closed`,
+    )
   })
 
   it('a one-resource URL that fails stays retryable on the next import instead of being remembered as a failed batch', async () => {
@@ -614,6 +635,24 @@ describe('require resolution', () => {
     expect(b.loader.loadCache.get('react')?.exports).toBe(react)
   })
 
+  // Compatibility commitment: a bundle built outside this repository may require a dynamic Client package by its root.
+  it('returns one exports object for require(<package>) and require(<package>/client) of a dynamic row', async () => {
+    const id = '@deepseek-ai/dsh-client-ui-slots'
+    const packageExports = { resolveSlotLabel: () => undefined }
+    let built = 0
+    const b = bench([row(id), row('consumer')], {
+      [id]: () => { built += 1; return packageExports },
+      consumer: req => ({ root: req(id), client: req(`${id}/client`) }),
+    })
+    await b.loader.prefetch(id)
+    const exports = await b.loader.import('consumer', '', {}) as { root: unknown; client: unknown }
+    expect(exports.root).toBe(packageExports)
+    expect(exports.client).toBe(exports.root)
+    expect(await b.loader.import(`${id}/client`, '', {})).toBe(packageExports)
+    expect(built).toBe(1)
+    expect([...b.loader.loadCache.keys()].filter(key => key.startsWith(id))).toEqual([id])
+  })
+
   it('require answers an already-materialized module from the cache', async () => {
     let built = 0
     const b = bench([row('a'), row('c')], {
@@ -638,6 +677,158 @@ describe('require resolution', () => {
     })
     await b.loader.prefetch('b')
     await expect(b.loader.import('a', '', {})).rejects.toThrow('require cycle through "a"')
+  })
+})
+
+describe('provided modules', () => {
+  const MAY_PROVIDE = 'only the entry registration of a package whose boot graph row is immediately may'
+
+  it('answers a provided id from the providing package, materialized once on the first request', async () => {
+    const react = { marker: 'react' }
+    const produce = vi.fn<Factory>(require => require('./client.react.js') as Record<string, unknown>)
+    const b = bench([row('provider', { immediately: true }), row('consumer'), row('other')], {
+      provider: () => ({}),
+      consumer: require => ({ react: require('react') }),
+      other: require => ({ react: require('react') }),
+    }, { provides: { provider: { react: produce } } })
+    // The stage-one prefetch executes the script: the id is provided before any Loader entry imports a consumer.
+    await b.loader.prefetch('provider')
+    b.target.load({ id: 'provider', chunk: 'client.react.js', factory: () => react })
+    expect(produce).not.toHaveBeenCalled()
+    expect(b.loader.loadCache.has('react')).toBe(false)
+    expect(await b.loader.import('consumer', '', {})).toEqual({ react })
+    expect(((await b.loader.import('other', '', {})) as { react: unknown }).react).toBe(react)
+    expect(await b.loader.import('react', '', {})).toBe(react)
+    expect(produce).toHaveBeenCalledTimes(1)
+    // The module belongs to the providing package, whose `require` resolved the package-local chunk.
+    const record = b.loader.loadCache.get('react')
+    expect(record).toMatchObject({ id: 'react', ownerId: 'provider', exports: react })
+    expect(record).not.toHaveProperty('meta')
+    expect([...record!.edges]).toEqual(['./client.react.js'])
+  })
+
+  it('misses the module table for the same request when no package provides the id', async () => {
+    const b = bench([row('provider', { immediately: true }), row('consumer')], {
+      provider: () => ({}),
+      consumer: require => ({ react: require('react') }),
+    })
+    await b.loader.prefetch('provider')
+    await expect(b.loader.import('consumer', '', {})).rejects.toThrow('require("react") missed the module table')
+    await expect(b.loader.import('react', '', {})).rejects.toThrow('cannot resolve "react"')
+  })
+
+  it('imports a provided id that no bundle has required yet', async () => {
+    const lib = { marker: 'lib' }
+    const b = bench([row('provider', { immediately: true })], { provider: () => ({}) }, { provides: { provider: { lib: () => lib } } })
+    await b.loader.prefetch('provider')
+    expect(await b.loader.import('lib', '', {})).toBe(lib)
+  })
+
+  it('resolves a provided id by its exact text, with and without a /client ending', async () => {
+    const dom = { marker: 'react-dom' }
+    const domClient = { marker: 'react-dom/client' }
+    const b = bench([row('provider', { immediately: true }), row('consumer'), row('guess')], {
+      provider: () => ({}),
+      consumer: require => ({ domClient: require('react-dom/client'), dom: require('react-dom') }),
+      // `<package>/client` names a package's entry; a provided id is one module and has no such form.
+      guess: require => ({ lib: require('lib/client') }),
+    }, { provides: { provider: { 'react-dom': () => dom, 'react-dom/client': () => domClient, 'lib': () => ({}) } } })
+    await b.loader.prefetch('provider')
+    const exports = await b.loader.import('consumer', '', {}) as { dom: unknown; domClient: unknown }
+    expect(exports.domClient).toBe(domClient)
+    expect(exports.dom).toBe(dom)
+    // The materialized `react-dom` record does not answer the longer id either.
+    expect(await b.loader.import('react-dom/client', '', {})).toBe(domClient)
+    await expect(b.loader.import('guess', '', {})).rejects.toThrow('require("lib/client") missed the module table')
+    expect(await b.loader.import('lib', '', {})).toEqual({})
+    await expect(b.loader.import('lib/client', '', {})).rejects.toThrow('cannot resolve "lib/client"')
+  })
+
+  it('accepts provides only on the entry registration of an immediately row, and registers nothing otherwise', async () => {
+    const provides = { lib: (): Record<string, unknown> => ({}) }
+    const b = bench([row('provider', { immediately: true }), row('plain'), row('later', { immediately: false })], {
+      provider: () => ({}), plain: () => ({ marker: 'plain' }),
+    })
+    expect(() => { b.target.load({ id: 'plain', factory: () => ({}), provides }) })
+      .toThrow(`client-modules: "plain" cannot provide module ids: ${MAY_PROVIDE}`)
+    expect(() => { b.target.load({ id: 'later', factory: () => ({}), provides }) })
+      .toThrow(`client-modules: "later" cannot provide module ids: ${MAY_PROVIDE}`)
+    expect(() => { b.target.load({ id: 'stranger', factory: () => ({}), provides }) })
+      .toThrow(`client-modules: "stranger" cannot provide module ids: ${MAY_PROVIDE}`)
+    expect(() => { b.target.load({ id: 'provider', chunk: 'client.part.js', factory: () => ({}), provides }) })
+      .toThrow(`client-modules: chunk client.part.js of "provider" cannot provide module ids: ${MAY_PROVIDE}`)
+    await expect(b.loader.import('lib', '', {})).rejects.toThrow('cannot resolve "lib"')
+    // The rejected registrations left no factory behind: the row still loads its own script.
+    expect(await b.loader.import('plain', '', {})).toEqual({ marker: 'plain' })
+    expect(b.fetched).toEqual([APPLICATION_URL])
+    await expect(b.loader.import('stranger', '', {})).rejects.toThrow('cannot resolve "stranger"')
+    // The same field on the entry registration of the immediately row is accepted.
+    b.loader.invalidate('provider')
+    expect(() => { b.target.load({ id: 'provider', factory: () => ({}), provides }) }).not.toThrow()
+    expect(await b.loader.import('lib', '', {})).toEqual({})
+  })
+
+  it('rejects the provides of a module that the page shell seeds', () => {
+    expect(() => bench([row('a')], {}, { seed: [{ id: 'platform', factory: () => ({}), provides: { lib: () => ({}) } }] }))
+      .toThrow(`client-modules: "platform" cannot provide module ids: ${MAY_PROVIDE}`)
+  })
+
+  it('rejects a provided id that already names a module, a boot graph row, or another package\'s provided id', async () => {
+    const taken = 'that id already names a registered module or a boot graph row'
+    const b = bench([row('first', { immediately: true }), row('second', { immediately: true }), row('unloaded')], {
+      first: () => ({}),
+    }, { seed: [{ id: 'zod', factory: () => ({}) }], provides: { first: { react: () => ({ marker: 'first' }) } } })
+    await b.loader.prefetch('first')
+    b.target.load({ id: 'page-local', factory: () => ({}) })
+    const second = (id: string): void => { b.target.load({ id: 'second', factory: () => ({}), provides: { free: () => ({}), [id]: () => ({}) } }) }
+    // The shell seed and an earlier script registered these; the bootstrap module is materialized without a factory.
+    expect(() => { second('zod') }).toThrow(`client-modules: "second" cannot provide "zod": ${taken}`)
+    expect(() => { second('page-local') }).toThrow(`client-modules: "second" cannot provide "page-local": ${taken}`)
+    expect(() => { second(MODULES_ID) }).toThrow(`client-modules: "second" cannot provide "${MODULES_ID}": ${taken}`)
+    // A row whose script has not run, and the providing package itself.
+    expect(() => { second('unloaded') }).toThrow(`client-modules: "second" cannot provide "unloaded": ${taken}`)
+    expect(() => { second('second') }).toThrow(`client-modules: "second" cannot provide "second": ${taken}`)
+    expect(() => { second('react') }).toThrow('client-modules: "second" cannot provide "react": "first" already provides it')
+    // No rejected registration provided the id it listed first.
+    await expect(b.loader.import('free', '', {})).rejects.toThrow('cannot resolve "free"')
+    expect(await b.loader.import('react', '', {})).toEqual({ marker: 'first' })
+  })
+
+  it('rejects a registration under an id that a package provides', async () => {
+    const b = bench([row('provider', { immediately: true })], { provider: () => ({}) }, { provides: { provider: { react: () => ({}) } } })
+    await b.loader.prefetch('provider')
+    expect(() => { b.target.load({ id: 'react', factory: () => ({}) }) })
+      .toThrow('client-modules: cannot register "react": "provider" already provides that id')
+  })
+
+  it('drops the provided ids and their records with the providing package, and provides them again when its script runs again', async () => {
+    let generation = 0
+    const produce = vi.fn<Factory>(() => ({ generation: ++generation }))
+    const b = bench([row('provider', { immediately: true }), row('bystander'), row('consumer')], {
+      provider: () => ({}),
+      bystander: () => ({}),
+      consumer: require => ({ react: require('react') }),
+    }, { provides: { provider: { react: produce } } })
+    const changed = vi.fn()
+    await b.loader.prefetch('provider')
+    const first = await b.loader.import('react', '', {})
+    expect(first).toEqual({ generation: 1 })
+    await b.loader.import('bystander', '', {})
+    b.loader.subscribeModules(changed)
+    // Another package's invalidation leaves the provided module in place.
+    b.loader.invalidate('bystander')
+    expect(await b.loader.import('react', '', {})).toBe(first)
+    changed.mockClear()
+
+    b.loader.invalidate('provider')
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect([...b.loader.activeRecords()].map(record => record.id)).toEqual([MODULES_ID])
+    await expect(b.loader.import('react', '', {})).rejects.toThrow('cannot resolve "react"')
+    await expect(b.loader.import('consumer', '', {})).rejects.toThrow('require("react") missed the module table')
+
+    await b.loader.prefetch('provider')
+    expect(await b.loader.import('consumer', '', {})).toEqual({ react: { generation: 2 } })
+    expect(produce).toHaveBeenCalledTimes(2)
   })
 })
 

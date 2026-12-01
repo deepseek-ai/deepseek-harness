@@ -4,9 +4,9 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { useRef, type ReactNode } from 'react'
-import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SlotTestRuntime, bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks } from '@deepseek-ai/dsh-client-test-runtime'
-import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots'
+import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { EnvironmentSection } from '../src/client/EnvironmentSection.tsx'
 import { PanelDetails } from '../src/client/PanelDetails.tsx'
@@ -179,7 +179,8 @@ describe('SessionPanel', () => {
     expect(next.createProbeRef).not.toHaveBeenCalled()
     expect(attached).toHaveBeenCalledTimes(1)
     view.unmount()
-    expect(attached.mock.calls.at(-1)).toEqual([null])
+    // React 19's development build detaches a callback ref with extra undefined arguments after null.
+    expect(attached.mock.calls.at(-1)?.[0]).toBeNull()
   })
 
   it('renders again only when its dock probe flips', () => {

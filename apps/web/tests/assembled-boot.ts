@@ -18,10 +18,14 @@ import type { ClientModuleLoaderTarget, WebBootEntry, WebBootGraph } from '@deep
 import type { RemoteMock } from '@deepseek-ai/dsh-remote-mock'
 import { AppWebEntry } from '@deepseek-ai/dsh-client-web'
 import {
+  mountReactTestProvider, REACT_TEST_PROVIDER_ID,
+} from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
+import {
   createAssembledRemote, type AssembledRemote, type AssembledRemoteOptions,
 } from './assembled-remote.ts'
 
-// Dynamic plugins use built bundles; this in-process shell shares source platform namespaces.
+// Dynamic plugins use built bundles; this in-process shell seeds the modules the product shell seeds, and the page
+// mounts the test React provider row in place of the product `ui-react` row (see mountAssembledApp).
 vi.mock('@deepseek-ai/dsh-client-web/src/seed.ts', () => import('./source-static-modules.client.ts'))
 
 interface AssembledPlugin extends WebBootEntry {
@@ -168,6 +172,8 @@ function bundleTable(graph: WebBootGraph, plugins: readonly AssembledPlugin[]): 
   ]))
   for (const batch of graph.batches) {
     bundles.set(batch.url, batch.entries.map((id) => {
+      // The test React provider row has no bundle: its registration is already queued when the batch runs.
+      if (id === REACT_TEST_PROVIDER_ID) return ''
       const plugin = plugins.find(candidate => candidate.id === id)
       if (plugin === undefined) throw new Error(`assembled boot: batch names unknown plugin ${id}`)
       const code = bundles.get(plugin.url)
@@ -300,13 +306,17 @@ export function mountAssembledApp(options: AssembledBootOptions = {}): Assembled
   root.id = 'root'
   document.body.appendChild(root)
   const graph = bootGraph(plugins)
-  const bundles = bundleTable(graph, plugins)
   win.__DSH_BOOT__ = graph
   const [facadeRow] = bootInjections(win.__DSH_BOOT__)
   if (facadeRow?.kind !== 'script') throw new Error('missing injected ModuleLoader facade row')
   ;(0, eval)(facadeRow.text)
+  const moduleLoader = win.__ModuleLoader__
+  if (moduleLoader === undefined) throw new Error('missing injected ModuleLoader facade')
+  const application = mountReactTestProvider(graph, moduleLoader)
+  win.__DSH_BOOT__ = application
+  const bundles = bundleTable(application, plugins)
   // Mirror the blocking Host-injected bootstrap batch before the Vite entry calls create().
-  const bootstrapUrl = graph.batches.find(batch => batch.phase === 'bootstrap')?.url
+  const bootstrapUrl = application.batches.find(batch => batch.phase === 'bootstrap')?.url
   const bootstrap = bootstrapUrl === undefined ? undefined : bundles.get(bootstrapUrl)
   if (bootstrap === undefined) throw new Error('missing parser-preloaded fixture batch')
   ;(0, eval)(bootstrap)

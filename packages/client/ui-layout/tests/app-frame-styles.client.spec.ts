@@ -1,4 +1,4 @@
-/** macOS sidebar column material in windowed and fullscreen states. */
+/** macOS sidebar column material in windowed and fullscreen states, and the open drawer's transform. */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -56,5 +56,9 @@ describe('AppFrame.module.css', () => {
 
   it('switches the fill immediately when reduced motion is requested', () => {
     expect(atRule('@media (prefers-reduced-motion: reduce)').replace(/\s+/g, ' ')).toContain(`${column} { transition: none; }`)
+  })
+
+  it('leaves the open drawer untransformed so fixed descendants escape its clip', () => {
+    expect(rule('.frame[data-sidebar-drawer] .sidebarCol', 'transform:')).toContain('transform: none;')
   })
 })

@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-11-28-typescript-7-native-compiler.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-11-28-typescript-7-native-compiler.md
+/agent-note-select-the-typescript-compiler-through-one-entry-typescript-6-by-default:
+  en: d5ec59bc840d0c47
+  zh: b91f6e51193e090f
+/agent-note-select-the-typescript-compiler-through-one-entry-typescript-6-by-default/problem:
+  en: f760b808d3bef7a9
+  zh: 53271c7a54a5ae2e
+/agent-note-select-the-typescript-compiler-through-one-entry-typescript-6-by-default/decision:
+  en: ce8689b81b0200a1
+  zh: 756c79718ef1d5fa
+/agent-note-select-the-typescript-compiler-through-one-entry-typescript-6-by-default/alternatives-considered:
+  en: c7bdf4ad743dc193
+  zh: 316f798466eed66d
+/agent-note-select-the-typescript-compiler-through-one-entry-typescript-6-by-default/consequences:
+  en: 79450a8b802eaeee
+  zh: 580e5fbaaafcad7d

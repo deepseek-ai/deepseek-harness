@@ -555,6 +555,7 @@
               ]
             },
             "useSystemInput": {
+              "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
               "type": "boolean"
             }
           },
@@ -607,6 +608,7 @@
                   "description": "Opaque string defined by the platform provider, valid for at least the lifetime of one snapshot."
                 },
                 "useSystemInput": {
+                  "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
                   "type": "boolean"
                 }
               },
@@ -641,6 +643,7 @@
                   "minimum": 0
                 },
                 "useSystemInput": {
+                  "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
                   "type": "boolean"
                 }
               },
@@ -737,6 +740,7 @@
                   "maximum": 9007199254740991
                 },
                 "useSystemInput": {
+                  "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
                   "type": "boolean"
                 }
               },
@@ -813,6 +817,7 @@
                   "maximum": 9007199254740991
                 },
                 "useSystemInput": {
+                  "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
                   "type": "boolean"
                 }
               },
@@ -1109,6 +1114,10 @@
               "type": "string",
               "minLength": 1
             },
+            "useSystemInput": {
+              "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
+              "type": "boolean"
+            },
             "windowId": {
               "type": "string",
               "minLength": 1
@@ -1122,9 +1131,6 @@
               "items": {
                 "type": "string"
               }
-            },
-            "useSystemInput": {
-              "type": "boolean"
             }
           },
           "required": [
@@ -1158,6 +1164,10 @@
               "type": "string",
               "minLength": 1
             },
+            "useSystemInput": {
+              "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
+              "type": "boolean"
+            },
             "windowId": {
               "type": "string",
               "minLength": 1
@@ -1172,9 +1182,6 @@
                 "down",
                 "up"
               ]
-            },
-            "useSystemInput": {
-              "type": "boolean"
             }
           },
           "required": [
@@ -1319,6 +1326,10 @@
               "type": "number",
               "minimum": 0
             },
+            "useSystemInput": {
+              "description": "True sends system keyboard or mouse input and presses any requested keyboard modifiers. Omitted or false uses the provider default.",
+              "type": "boolean"
+            },
             "durationMs": {
               "type": "integer",
               "minimum": 1,
@@ -1328,9 +1339,6 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 240
-            },
-            "useSystemInput": {
-              "type": "boolean"
             }
           },
           "required": [

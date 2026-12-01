@@ -56,7 +56,7 @@ changes:
 <a id="verification"></a>
 ## 验证
 
-[规范信封测试](../../packages/core/session/tests/canonical-envelopes.spec.ts)覆盖来源元数据校验。[JSONL 准入测试](../../packages/session/session-persistence-jsonl/tests/system-rebuild-admission.spec.ts)验证普通及压缩原生读写、已发布 V4 的关系校验、中断的清理前缀，以及拒绝开放步骤之外的系统替换。这些专项测试已在本地通过。
+[规范信封测试](../../packages/core/session-store/tests/canonical-envelopes.spec.ts)覆盖来源元数据校验。[JSONL 准入测试](../../packages/session/session-persistence-jsonl/tests/system-rebuild-admission.spec.ts)验证普通及压缩原生读写、已发布 V4 的关系校验、中断的清理前缀，以及拒绝开放步骤之外的系统替换。这些专项测试已在本地通过。
 
 <a id="dev-note"></a>
 ## 开发备注
