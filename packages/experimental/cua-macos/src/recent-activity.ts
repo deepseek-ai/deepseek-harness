@@ -15,6 +15,7 @@ declare module '@deepseek-ai/dsh-llm' {
 interface Watches {
   client: CuaWindowRead['client']
   pending: boolean
+  parents: Map<string, string>
   apps: Map<CuaWindowRead['appHandle'], { access: CuaWindowRead['access']; windows: Map<string, string> }>
 }
 
@@ -26,11 +27,41 @@ const Rows = z.array(z.object({
 
 const Desktop = z.object({
   ageSeconds: z.number().int().nonnegative().optional(),
-  dispatchedAfterWait: z.record(z.string(), z.number().int().positive()),
+  dispatchedAfterWait: z.array(z.object({ id: z.string(), method: z.enum(['activate', 'show']) })),
 }).strict()
 
 function elapsed(seconds: number): string {
   return seconds === 0 ? 'less than a second' : `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`
+}
+
+/** PTC ordinals count every submitted binding, including calls to tools other than CUA. */
+function delayedLines(calls: z.infer<typeof Desktop>['dispatchedAfterWait'], parents: ReadonlyMap<string, string>): string[] {
+  const programs = new Map<string, { ordinal: number; method: string }[]>()
+  const lines: string[] = []
+  for (const { id, method } of calls) {
+    const parent = parents.get(id)
+    const prefix = `${parent}:ptc:`
+    const suffix = id.slice(prefix.length)
+    if (parent === undefined || !id.startsWith(prefix) || !/^[1-9][0-9]*$/.test(suffix) || !Number.isSafeInteger(Number(suffix))) {
+      lines.push(`Dispatched after waiting for user input to pause: ${method} (call ${JSON.stringify(id)}).`)
+      continue
+    }
+    const group = programs.get(parent) ?? []
+    group.push({ ordinal: Number(suffix), method })
+    programs.set(parent, group)
+  }
+  for (const [parent, group] of programs) {
+    let actions: string[]
+    if (group.length <= 3) {
+      actions = group.sort((a, b) => a.ordinal - b.ordinal).map(call => `#${call.ordinal} ${call.method}`)
+    } else {
+      const counts = new Map<string, number>()
+      for (const { method } of group) counts.set(method, (counts.get(method) ?? 0) + 1)
+      actions = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([method, count]) => `${method} (${count})`)
+    }
+    lines.push(`Program ${JSON.stringify(parent)} dispatched after waiting for user input to pause: ${actions.join(', ')}.`)
+  }
+  return lines
 }
 
 /**
@@ -41,6 +72,12 @@ function elapsed(seconds: number): string {
 export function watchActivity(ctx: Context): Required<Pick<CuaBackend, 'nativeCall' | 'windowRead'>> {
   const watches = new WeakMap<CuaWindowRead['agent']['session'], Watches>()
   ctx.on('session/event', (session, event) => {
+    if (event.type === 'tool/ptc-dispatch' && event.data.name === 'cua' && !event.data.isError) {
+      const args = event.data.arguments
+      if (args && typeof args === 'object' && 'method' in args && (args.method === 'activate' || args.method === 'show')) {
+        watches.get(session)?.parents.set(event.data.subCallId, event.data.parentCallId)
+      }
+    }
     if (event.type !== 'turn/end') return
     const watch = watches.get(session)
     watches.delete(session)
@@ -70,13 +107,13 @@ export function watchActivity(ctx: Context): Required<Pick<CuaBackend, 'nativeCa
         ctx.logger.warn('Could not check recent window activity: %s', error)
       }
     }
-    if (watch.pending && !signal.aborted) {
+    if (watch.pending) {
       try {
         const desktop = Desktop.parse(await watch.client.request('takeDesktopActivity', {}, signal))
         watch.pending = false
         if (desktop.ageSeconds !== undefined) lines.push(`User input was last detected on this Mac ${elapsed(desktop.ageSeconds)} ago.`)
-        const delayed = Object.entries(desktop.dispatchedAfterWait).sort(([a], [b]) => a.localeCompare(b))
-        if (delayed.length) lines.push(`Dispatched after waiting for user input to pause: ${delayed.map(([method, count]) => `${method} (${count})`).join(', ')}.`)
+        lines.push(...delayedLines(desktop.dispatchedAfterWait, watch.parents))
+        watch.parents.clear()
       } catch (error) {
         if (signal.aborted) return decision
         ctx.logger.warn('Could not check desktop input activity: %s', error)
@@ -92,7 +129,7 @@ export function watchActivity(ctx: Context): Required<Pick<CuaBackend, 'nativeCa
   function forConnection(agent: CuaWindowRead['agent'], client: CuaWindowRead['client']): Watches {
     let watch = watches.get(agent.session)
     if (!watch || watch.client !== client) {
-      watch = { client, pending: false, apps: new Map() }
+      watch = { client, pending: false, parents: new Map(), apps: new Map() }
       watches.set(agent.session, watch)
     }
     return watch

@@ -1099,6 +1099,8 @@ export interface Config extends CuaConfig {
   userActiveThresholdMs: number
   /** Delay before the single foreground-action retry, in milliseconds. */
   userActiveBackoffMs: number
+  /** Milliseconds between takeover checks while system input is in flight or remains held. */
+  systemInputPollMs: number
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
   /**

@@ -10,6 +10,6 @@
   },
   {
     "source": "after-wait",
-    "method": "pressKey"
+    "method": "activate"
   }
 ]

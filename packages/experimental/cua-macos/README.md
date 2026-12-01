@@ -72,6 +72,7 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `recentActivityWindowMs` | `60000` | Lookback in milliseconds. Set `recentActivityWindowMs: "off"` to disable activity tracking and notices for this connection. |
 | `userActiveThresholdMs` | `300` | Defer foreground actions when user input is younger than this many milliseconds. |
 | `userActiveBackoffMs` | `2000` | Milliseconds to wait before checking again. The request deadline still applies. |
+| `systemInputPollMs` | `50` | Interval between checks for user input during system gestures and while a system key or mouse button remains held. |
 | `connectTimeoutMs` | `5000` | Deadline for connecting to or starting the shared helper. |
 | `permissionPollIntervalMs` | `1000` | Interval in milliseconds between permission and position checks while the native guide is open. |
 | `screenshotTimeoutMs` | `5000` | Screenshot deadline including queue time, capped by `timeoutMs`. |
@@ -87,7 +88,9 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 
 After a CUA call, the next scheduled model step can receive a system reminder about recent user input anywhere on this Mac. After a window accessibility read or screenshot, the helper also reports other Agents that acted on that window. Each input is reported once within the configured lookback. The helper queries the time since any keyboard, mouse or tablet input with one Quartz call, without reading the event contents.
 
-Before system input, activation or showing a window, the helper checks for keyboard or mouse activity in the last `userActiveThresholdMs` milliseconds. If busy, it waits `userActiveBackoffMs` milliseconds and checks again. Continued activity fails the named action with `USER_ACTIVE`. An uncaught failure stops the remaining sequential program statements. If the action is dispatched after waiting, the next model step receives a reminder with the method and dispatch count. Input releases proceed immediately. Setting history to `"off"` still protects foreground actions.
+Level 1 system input (`useSystemInput: true`) fails immediately on recent user input. During a gesture or while a system input remains held, one new user input interrupts delivery and releases the connection’s held system inputs. The tool error identifies the interruption; the gesture may already have started. Levels 2 and 3 (`activate` and `show`) wait `userActiveBackoffMs` once if user input is younger than `userActiveThresholdMs`, then dispatch or return `USER_ACTIVE`. Explicit releases and cleanup bypass the wait. These protections apply when activity history is off.
+
+For each program, the next model step lists the submission ordinal and method for up to three window actions dispatched after waiting. For four or more it gives counts by method. Ordinals include every submitted tool binding in that program. Refusals and interrupted gestures are reported through tool errors.
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cua-macos) lists all fields. Native tool calls use `{method, params}`; the complete method-specific schema is exposed to the model. `getApp` returns the `appHandle` used by every app-targeted operation, and `app.getWindow(windowId)` returns the object that owns screenshots and pointer input.
 

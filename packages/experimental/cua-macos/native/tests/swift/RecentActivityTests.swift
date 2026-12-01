@@ -119,7 +119,7 @@ private let second: UInt64 = 1_000_000_000
     var waits = 0, dispatched = 0
     let desktop = DesktopInputActivity(thresholdMs: 125, backoffMs: 750, sample: { .init(occurredAt: 0, observedThrough: clock.age) }, backoff: { duration in #expect(duration == .milliseconds(750)); waits += 1 })
     func run(guarded: Bool) async throws {
-        _ = try await desktop.perform("activate", guarded: guarded) { check in
+        _ = try await desktop.perform("activate", id: "a", protection: guarded ? .window : .background) { check in
             try check()
             dispatched += 1
             return .null
@@ -135,7 +135,7 @@ private let second: UInt64 = 1_000_000_000
         #expect(failure.message.contains("activate was not performed"))
     }
     #expect(waits == 1 && dispatched == 1)
-    #expect(desktop.take(lookbackMs: 60000) == .object(["dispatchedAfterWait": .object([:])]))
+    #expect(desktop.take(lookbackMs: 60000) == .object(["dispatchedAfterWait": .array([])]))
     clock.age = 0.125
     try await run(guarded: true)
     #expect(waits == 1 && dispatched == 2)
@@ -147,12 +147,12 @@ private let second: UInt64 = 1_000_000_000
     var dispatched = 0
     let desktop = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { active ? .init(occurredAt: 0, observedThrough: 0) : nil },
                                        backoff: { _ in active = false })
-    _ = try await desktop.perform("show", guarded: true) { check in try check(); dispatched += 1; return .null }
+    _ = try await desktop.perform("show", id: "s", protection: .window) { check in try check(); dispatched += 1; return .null }
     #expect(!active && dispatched == 1)
     let cancelled = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { .init(occurredAt: 0, observedThrough: 0) },
                                          backoff: { _ in throw CancellationError() })
     await #expect(throws: CancellationError.self) {
-        _ = try await cancelled.perform("show", guarded: true) { check in try check(); dispatched += 1; return .null }
+        _ = try await cancelled.perform("show", id: "s", protection: .window) { check in try check(); dispatched += 1; return .null }
     }
     #expect(dispatched == 1)
 }
@@ -163,42 +163,76 @@ private let second: UInt64 = 1_000_000_000
     let desktop = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: {
         input.active ? .init(occurredAt: 10, observedThrough: 10) : nil
     }, backoff: { _ in input.active = false })
+    var id = 0
     func run(_ method: String, _ result: JSONValue, busy: Bool = true) async throws {
         input.active = busy
-        _ = try await desktop.perform(method, guarded: true) { check in try check(); return result }
+        id += 1
+        _ = try await desktop.perform(method, id: String(id), protection: .window) { check in try check(); return result }
     }
     let dispatched: JSONValue = .object(["dispatched": .bool(true)])
-    try await run("click", dispatched, busy: false)
+    try await run("show", dispatched, busy: false)
     try await run("show", .object(["dispatched": .bool(false)]))
     try await run("activate", .object(["dispatched": .bool(true), "foreground": .object(["activationRequested": .bool(false)])]))
-    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .object([:]))
+    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .array([]))
     try await run("activate", .object(["dispatched": .bool(true), "foreground": .object(["activationRequested": .bool(true)])]))
-    try await run("click", dispatched)
-    try await run("click", dispatched)
-    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .object(["activate": .number(1), "click": .number(2)]))
-    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .object([:]))
+    try await run("show", dispatched)
+    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .array([
+        .object(["id": .string("4"), "method": .string("activate")]), .object(["id": .string("5"), "method": .string("show")]),
+    ]))
+    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .array([]))
     try await run("show", dispatched)
     desktop.clear()
-    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .object([:]))
+    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .array([]))
 }
 
 @Test @MainActor func foregroundActivityCheckCoversInputRoutesAndExemptsReleases() throws {
-    func guarded(_ method: String, _ params: [String: JSONValue] = [:]) throws -> Bool {
+    func route(_ method: String, _ params: [String: JSONValue] = [:]) throws -> DesktopInputActivity.Protection {
         let data = try JSONEncoder().encode(JSONValue.object(["id": .string("test"), "method": .string(method), "params": .object(params)]))
-        return try DesktopInputActivity.guards(method, params: RequestParameters(NativeRequest(data: data)))
+        return try DesktopInputActivity.protection(method, params: RequestParameters(NativeRequest(data: data)))
     }
-    #expect(try guarded("activate"))
-    #expect(try guarded("show"))
+    #expect(try route("activate") == .window)
+    #expect(try route("show") == .window)
     for method in ["pressKey", "mouseMove", "click", "drag", "sendKeyEvent", "toggleMouse"] {
-        #expect(try guarded(method, ["useSystemInput": .bool(true)]))
-        #expect(try !guarded(method))
-        #expect(try !guarded(method, ["useSystemInput": .bool(false)]))
+        #expect(try route(method, ["useSystemInput": .bool(true)]) == .system)
+        #expect(try route(method) == .background)
+        #expect(try route(method, ["useSystemInput": .bool(false)]) == .background)
     }
     for method in ["sendKeyEvent", "toggleMouse"] {
-        #expect(try guarded(method, ["direction": .string("down"), "useSystemInput": .bool(true)]))
-        #expect(try !guarded(method, ["direction": .string("up"), "useSystemInput": .bool(true)]))
+        #expect(try route(method, ["direction": .string("down"), "useSystemInput": .bool(true)]) == .system)
+        #expect(try route(method, ["direction": .string("up"), "useSystemInput": .bool(true)]) == .background)
     }
-    for method in ["getState", "screenshot", "releaseHeldInputs"] { #expect(try !guarded(method)) }
+    for method in ["getState", "screenshot", "releaseHeldInputs"] { #expect(try route(method) == .background) }
+}
+
+@Test @MainActor func oneUserInputStopsSystemDeliveryWithoutBackoffOrAnActivityReminder() async throws {
+    let desktop = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { .init(occurredAt: 1, observedThrough: 1.2) },
+                                      backoff: { _ in Issue.record("System input waited after detecting the user") })
+    do {
+        _ = try await desktop.perform("click", id: "p:ptc:2", protection: .system) { check in
+            try check()
+            Issue.record("Busy system input dispatched")
+            return .null
+        }
+        Issue.record("Expected a USER_ACTIVE failure")
+    } catch let error as NativeFailure {
+        #expect(error.code == "USER_ACTIVE" && error.message.contains("click was not performed"))
+    }
+    #expect(desktop.take(lookbackMs: 60000) == .object(["dispatchedAfterWait": .array([])]))
+}
+
+@Test func aSingleUserEventDuringSystemInputRemainsAnInterruptionAfterTheQuietThreshold() throws {
+    let latch = CancellationLatch()
+    let old = SystemInputWatch(method: "drag", since: 10, sample: { .init(occurredAt: 10, observedThrough: 12) })
+    latch.watch(old)
+    try latch.check()
+    let new = SystemInputWatch(method: "drag", since: 10, sample: { .init(occurredAt: 10.1, observedThrough: 12) })
+    latch.watch(new)
+    do { try latch.check(); Issue.record("Drag continued after user input") }
+    catch let interruption as SystemInputWatch.Interruption {
+        #expect(interruption.failure.code == "USER_ACTIVE" && interruption.failure.message.contains("drag"))
+    }
+    latch.watch(nil)
+    try latch.check()
 }
 
 @Test @MainActor func desktopHistoryRespectsLookbackAndReportsInputOnlyAfterTheLastObservation() {
@@ -238,7 +272,7 @@ private let second: UInt64 = 1_000_000_000
     shared.post(key)
     shared.post(pointer)
     now += 0.01
-    _ = try await observer.perform("show", guarded: true) { check in try check(); return .null }
+    _ = try await observer.perform("show", id: "s", protection: .window) { check in try check(); return .null }
     #expect(observer.take(lookbackMs: 60000)["ageSeconds"] == .null)
 
     let keyTime = now
@@ -256,6 +290,6 @@ private let second: UInt64 = 1_000_000_000
     #expect(shared.latest()?.occurredAt == now)
     let second = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: shared.latest, backoff: { _ in })
     await #expect(throws: NativeFailure.self) {
-        _ = try await second.perform("activate", guarded: true) { check in try check(); return .null }
+        _ = try await second.perform("activate", id: "a", protection: .window) { check in try check(); return .null }
     }
 }

@@ -39,6 +39,8 @@ export interface Config extends CuaConfig {
   userActiveThresholdMs: number
   /** Delay before the single foreground-action retry, in milliseconds. */
   userActiveBackoffMs: number
+  /** Milliseconds between takeover checks while system input is in flight or remains held. */
+  systemInputPollMs: number
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
   /**
@@ -53,6 +55,7 @@ export const Config = Schema.object({
   ...CuaConfigFields,
   recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(60_000),
   userActiveThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(300),
+  systemInputPollMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(50),
   userActiveBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(2000),
   maxElements: CuaConfigFields.maxElements.max(AX_TRAVERSAL_MAX.maxElements).default(5000),
   maxDepth: CuaConfigFields.maxDepth.max(AX_TRAVERSAL_MAX.maxDepth).default(50),
