@@ -571,6 +571,31 @@
       "projection": "public-api"
     },
     {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "CheckSessionLogResult",
+      "source": "packages/core/session/src/validation.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "ReadonlySessionData",
+      "source": "packages/core/session-data/src/data.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "SessionData",
+      "source": "packages/core/session-data/src/data.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "SessionDataCreateOptions",
+      "source": "packages/core/session-data/src/data.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "SessionStateDefinition",
+      "source": "packages/core/session-data/src/data.ts"
+    },
+    {
       "doc": "docs/subsystems/persistence.md",
       "symbol": "SessionHandleReadResult",
       "source": "packages/session/session-persistence/src/handle.ts"

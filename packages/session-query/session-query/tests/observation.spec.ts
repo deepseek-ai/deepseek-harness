@@ -1,9 +1,12 @@
+import { z } from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
-import SessionStore from '@deepseek-ai/dsh-session-store'
+import { SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSION, checkSessionLog, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import type { ReadonlySessionData, SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionPersistence, {
   SessionPersistenceCorruptionError,
   SessionPersistenceNotFoundError,
@@ -19,8 +22,20 @@ import type {
   SessionPersistenceStatOptions,
 } from '@deepseek-ai/dsh-session-persistence'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionObservationReader } from '../src/observation.ts'
+
+declare module '@deepseek-ai/dsh-session-projection/types' {
+  interface SessionProjectionMap {
+    testColdEarlyMessages: number
+    testColdLateMessages: number
+    testObservedEvents: number
+  }
+}
+
+/** Counts user-message events from the transition state. */
+type MessageCountTransition = (state: number, event: SessionEvent) => number
 
 function header(id: string): SessionHeader {
   return { version: SESSION_FORMAT_VERSION, id: brandString<SessionId>(id), createdAt: 1, isSeeded: false, cwd: '/workspace' }
@@ -131,9 +146,12 @@ function stubPersistence(
   return { stat, open } as never
 }
 
+/** A context with the Session store, the projection registry, and the persisted SessionData service that requires it. */
 async function readerContext(): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.plugin(PersistedSessionDataService)
   return ctx
 }
 
@@ -154,7 +172,6 @@ describe('SessionObservationReader live path', () => {
 
   it('computes live projections and wraps projection failures as corrupt-session errors', async () => {
     const ctx = await readerContext()
-    await ctx.plugin(SessionProjectionRegistry)
     const session = ctx.sessions.create(brandString<SessionId>('live-projections'))
     const reader = new SessionObservationReader(ctx)
 
@@ -237,8 +254,8 @@ describe('SessionObservationReader cold path', () => {
     expect(observed.events[0]).toBe(restoredSource?.[0])
     expect(Object.isFrozen(restoredSource?.[0]?.data)).toBe(false)
     expect(observed.cursor).toBe(2)
-    // No projection registry is mounted, so the observation carries none.
-    expect(observed.projections).toBeUndefined()
+    // No client-visible projection is registered, so the cut at the in-memory closer carries no values.
+    expect(observed.projections).toEqual({ asOfSeq: 2, values: {} })
     // Balancing is in-memory only: nothing was written back to the store.
     expect(store.get(meta.id)?.events).toHaveLength(2)
     await ctx.fiber.dispose()
@@ -578,25 +595,6 @@ describe('SessionObservationReader cold path', () => {
     await ctx.fiber.dispose()
   })
 
-  it('retries the live path when the store rejects preparation for a live owner', async () => {
-    const ctx = await readerContext()
-    const meta = header('prepare-collision')
-    const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'stale')], revision: 'r1' }]])
-    const counters = { stat: 0, open: 0, read: 0 }
-    ctx.provide('sessionPersistence', stubPersistence(store, counters))
-    vi.spyOn(ctx.sessions, 'prepare').mockImplementationOnce(() => {
-      // A racing owner claims the id between the reader's live check and its
-      // preparation; the nested create uses the store's real prepare.
-      ctx.sessions.create(meta.id, { meta: { createdAt: meta.createdAt, ...meta.cwd === undefined ? {} : { cwd: meta.cwd } } })
-      throw new Error(`session "${meta.id}" already exists`)
-    })
-
-    using observed = await new SessionObservationReader(ctx).read(meta.id, { projectionMode: 'none' })
-
-    expect(observed.source).toBe('live')
-    await ctx.fiber.dispose()
-  })
-
   it('maps a stored log the restore validation refuses to a corrupt-session failure', async () => {
     const ctx = await readerContext()
     const meta = header('bad-restore')
@@ -747,38 +745,98 @@ describe('SessionObservationReader cold path', () => {
 describe('SessionObservationReader cold projections', () => {
   it('hydrates prepared projections through the registry when no projection cache is mounted', async () => {
     const ctx = await readerContext()
-    await ctx.plugin(SessionProjectionRegistry)
     const meta = header('cold-registry')
     const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'projected')], revision: 'r1' }]])
     ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
+    const hydrate = vi.spyOn(ctx.sessionProjections, 'hydrate')
 
     using observed = await new SessionObservationReader(ctx).read(meta.id)
 
     expect(observed.source).toBe('prepared')
     expect(observed.projections).toBeDefined()
+    expect(hydrate).toHaveBeenCalledExactlyOnceWith(observed.data, {}, observed.events, SessionLogOffset(0))
     await ctx.fiber.dispose()
   })
 
   it('hydrates prepared projections through a mounted projection cache', async () => {
     const ctx = await readerContext()
-    await ctx.plugin(SessionProjectionRegistry)
     const meta = header('cold-cache')
     const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'cached')], revision: 'r1' }]])
     ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
-    const snapshot = { asOfSeq: 0, values: {} }
+    const snapshot = { asOfSeq: SessionSeq(0), values: {} }
     const hydratePrepared = vi.fn().mockReturnValue(snapshot)
     ctx.provide('sessionProjectionCache', { hydratePrepared } as never)
 
     using observed = await new SessionObservationReader(ctx).read(meta.id)
 
     expect(observed.projections).toBe(snapshot)
-    expect(hydratePrepared).toHaveBeenCalledOnce()
+    expect(hydratePrepared).toHaveBeenCalledExactlyOnceWith(observed.data, observed.events)
+    await ctx.fiber.dispose()
+  })
+
+  it('computes no cold projections without a projection registry', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const meta = header('cold-unregistered')
+    const events = [messageEvent(0, 'plain')]
+    const store = new Map([[meta.id, { header: meta, events, revision: 'r1' }]])
+    ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
+    // The persisted provider requires the registry, so this composition opens data through another provider.
+    const data = new ArraySessionData(checkSessionLog(meta.id, meta, events, undefined, 'snapshot')).readonlyView()
+    ctx.provide('sessionData', { open: () => Promise.resolve(data) } as never)
+
+    using observed = await new SessionObservationReader(ctx).read(meta.id)
+
+    expect(observed.source).toBe('prepared')
+    expect(observed.projections).toBeUndefined()
+    await ctx.fiber.dispose()
+  })
+
+  it('folds a projection registered after a cold observation from the complete log on the next cold observation', async () => {
+    const ctx = await readerContext()
+    const meta = header('cold-late-key')
+    const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'first'), messageEvent(1, 'second')], revision: 'r1' }]])
+    const counters = { stat: 0, open: 0, read: 0 }
+    ctx.provide('sessionPersistence', stubPersistence(store, counters))
+    const countMessages = (): MessageCountTransition => (state, event) => event.type === 'user/message' ? (state ?? 0) + 1 : state ?? 0
+    const messageCount = <K extends 'testColdEarlyMessages' | 'testColdLateMessages'>(key: K, apply: MessageCountTransition) => ({
+      key, stateVersion: 1, stateSchema: z.number(), init: () => 0, apply, wire: { viewSchema: z.number(), view: (state: number) => state },
+    })
+    await ctx.sessionProjections.register(messageCount('testColdEarlyMessages', countMessages()))
+    // The cache holds a row only for the key registered before the first observation; its value marks a start from the row.
+    const rows = { testColdEarlyMessages: { ver: 1, seq: SessionSeq(1), val: 40 } }
+    const hydratePrepared = vi.fn((data: ReadonlySessionData, events: readonly SessionEvent[]) =>
+      ctx.sessionProjections.hydrate(data, rows, events, SessionLogOffset(0)))
+    ctx.provide('sessionProjectionCache', { hydratePrepared } as never)
+    const reader = new SessionObservationReader(ctx)
+    {
+      using first = await reader.read(meta.id)
+      expect(first.source).toBe('prepared')
+      expect(first.projections).toEqual({ asOfSeq: 1, values: { testColdEarlyMessages: 40 } })
+    }
+
+    const lateApply = vi.fn(countMessages())
+    await ctx.sessionProjections.register(messageCount('testColdLateMessages', lateApply))
+    using second = await reader.read(meta.id)
+
+    // The stored log is not read again: the cached cold entry serves the second observation.
+    expect(counters.read).toBe(1)
+    expect(hydratePrepared).toHaveBeenCalledTimes(2)
+    expect(second.projections).toEqual({ asOfSeq: 1, values: { testColdEarlyMessages: 40, testColdLateMessages: 2 } })
+    expect(lateApply.mock.calls.map(([state, event]) => [state, event.seq])).toEqual([[0, 0], [1, 1]])
+    expect(ctx.sessionProjections.snapshotData(second.data, ['testColdLateMessages']).values).toEqual({ testColdLateMessages: 2 })
+    const lateDefinition: SessionStateDefinition<'testColdLateMessages', number> = {
+      key: 'testColdLateMessages',
+      init: () => 0,
+      apply: (state, event) => event.type === 'user/message' ? state + 1 : state,
+    }
+    expect(second.data.evaluateState(lateDefinition)).toBe(2)
+    expect(lateApply).toHaveBeenCalledTimes(2)
     await ctx.fiber.dispose()
   })
 
   it('wraps a prepared projection failure as a corrupt-session failure', async () => {
     const ctx = await readerContext()
-    await ctx.plugin(SessionProjectionRegistry)
     const meta = header('cold-projection-failure')
     const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'broken')], revision: 'r1' }]])
     ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
@@ -790,6 +848,115 @@ describe('SessionObservationReader cold projections', () => {
       code: 'SESSION_QUERY_CORRUPT_SESSION',
       message: expect.stringContaining('failed to project') as string,
     })
+    await ctx.fiber.dispose()
+  })
+})
+
+describe('SessionObservationReader Session data', () => {
+  it('reads cold data state without preparing or attaching a Session', async () => {
+    const ctx = await readerContext()
+    try {
+      const countMessages: MessageCountTransition = (state, event) => event.type === 'user/message' ? state + 1 : state
+      const count: SessionStateDefinition<'testObservedMessages', number> = { key: 'testObservedMessages', init: () => 0, apply: countMessages }
+      const meta = header('observe-cold')
+      const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'first')], revision: 'r1' }]])
+      const counters = { stat: 0, open: 0, read: 0 }
+      ctx.provide('sessionPersistence', stubPersistence(store, counters))
+      const prepare = vi.spyOn(ctx.sessions, 'prepareFromData')
+      const reader = new SessionObservationReader(ctx, 1)
+      {
+        using observed = await reader.read(meta.id)
+        expect({ id: observed.header.id, count: observed.data.evaluateState(count) }).toEqual({ id: meta.id, count: 1 })
+      }
+      expect(ctx.sessions.get(meta.id)).toBeUndefined()
+      store.set(meta.id, { header: meta, events: [messageEvent(0, 'first'), messageEvent(1, 'second')], revision: 'r2' })
+      {
+        using observed = await reader.read(meta.id)
+        expect(observed.data.evaluateState(count)).toBe(2)
+      }
+      expect(prepare).not.toHaveBeenCalled()
+      expect(ctx.sessions.get(meta.id)).toBeUndefined()
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('serves registered units over cold data and evaluates other definitions in memory on the same data', async () => {
+    const ctx = await readerContext()
+    const countEvents: MessageCountTransition = state => state + 1
+    await ctx.sessionProjections.register({
+      key: 'testObservedEvents', stateVersion: 1, stateSchema: z.number(), init: () => 100, apply: countEvents,
+      wire: { viewSchema: z.number(), view: (state: number) => state },
+    })
+    // The synchronous store builds array data, which evaluates state definitions over its own log.
+    const live = ctx.sessions.create(brandString<SessionId>('data-live'), { meta: { cwd: '/workspace' } })
+    live.append('turn/start', { turn: 1 })
+    const reader = new SessionObservationReader(ctx)
+    using liveObservation = await reader.read(live.id, { projectionMode: 'none' })
+    expect(liveObservation.data.seq).toBe(1)
+    live.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const countOwn: SessionStateDefinition<'observedEvents', number> = { key: 'observedEvents', init: () => 0, apply: (state, event) => countEvents(state, event) }
+    expect(liveObservation.data.evaluateState(countOwn)).toBe(2)
+    expect(liveObservation.cursor).toBe(0)
+
+    const meta = header('data-cold')
+    const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'cold')], revision: 'r1' }]])
+    ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
+    using cold = await reader.read(meta.id, { projectionMode: 'none' })
+    expect(cold.data.seq).toBe(1)
+    expect(ctx.sessionProjections.snapshotData(cold.data, ['testObservedEvents']).values).toEqual({ testObservedEvents: 101 })
+    const ownEvents: SessionStateDefinition<'observedOwnEvents', number> = {
+      key: 'observedOwnEvents',
+      init: () => 0,
+      apply: (state, event) => countEvents(state, event),
+    }
+    expect(cold.data.evaluateState(ownEvents)).toBe(1)
+    await ctx.fiber.dispose()
+  })
+
+  it('reports a missing SessionData provider as a persistence failure', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const meta = header('data-unmounted')
+    const store = new Map([[meta.id, { header: meta, events: [], revision: 'r1' }]])
+    ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
+    await expect(new SessionObservationReader(ctx).read(meta.id)).rejects.toMatchObject({
+      code: 'SESSION_QUERY_PERSISTENCE_FAILED',
+      message: `failed to observe session "${meta.id}": no SessionData provider is mounted`,
+    })
+    await ctx.fiber.dispose()
+  })
+
+  it('maps raw storage absence from a SessionData provider and counts every event as stored without a reported count', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const meta = header('data-raw')
+    const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'raw')], revision: 'r1' }]])
+    ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
+    const missing = new SessionPersistenceNotFoundError(meta.id)
+    const data = new ArraySessionData(checkSessionLog(meta.id, meta, [messageEvent(0, 'raw')], undefined, 'snapshot')).readonlyView()
+    const open = vi.fn()
+      .mockRejectedValueOnce(missing)
+      .mockResolvedValueOnce(data)
+    ctx.provide('sessionData', { open } as never)
+    const reader = new SessionObservationReader(ctx)
+    await expect(reader.read(meta.id)).rejects.toMatchObject({ code: 'SESSION_QUERY_SESSION_NOT_FOUND', cause: missing })
+    using observed = await reader.read(meta.id, { projectionMode: 'none' })
+    expect(observed.persistedEventCount).toBe(1)
+    await ctx.fiber.dispose()
+  })
+
+  it('prefers a live owner that attaches while a corrupt stored log is rejected', async () => {
+    const ctx = await readerContext()
+    const meta = header('data-corrupt-attach')
+    const store = new Map([[meta.id, {
+      header: meta,
+      events: [{ ...messageEvent(0, 'gap'), seq: SessionSeq(5) }],
+      revision: 'r1',
+    }]])
+    ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }, {
+      onRead: () => { ctx.sessions.create(meta.id, { meta: { createdAt: meta.createdAt, cwd: '/workspace' } }) },
+    }))
+    using observed = await new SessionObservationReader(ctx).read(meta.id, { projectionMode: 'none' })
+    expect(observed.source).toBe('live')
     await ctx.fiber.dispose()
   })
 })

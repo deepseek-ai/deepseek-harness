@@ -1,7 +1,8 @@
 /** Test-only direct Remote face over the Session Controller's internal controllers. */
 import type { SessionControllerInternals } from '../src/index.ts'
 
-import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, SessionLogOffset, checkSessionLog } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ModelSelection as AgentModelSelection } from '@deepseek-ai/dsh-agent'
@@ -10,7 +11,8 @@ import type {
   AttachmentAdmissionPart,
   ImageAttachmentLimits,
 } from '@deepseek-ai/dsh-attachment'
-import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent, SessionHeader, SessionHeaderMeta, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import type { SessionProjectionsValue } from '../src/types.ts'
 import {
   SessionPersistenceNotFoundError,
@@ -25,6 +27,7 @@ import {
   type SessionPersistenceStatOptions,
 } from '@deepseek-ai/dsh-session-persistence'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
 import { vi } from 'vitest'
 import {
@@ -220,6 +223,33 @@ export function testSessionPersistence(
   return adapted
 }
 
+/**
+ * Detached Session data members for a hand-built Observation over an unseeded header.
+ * @param header - header the Observation reports.
+ * @returns `data`, whose state reads fold in memory.
+ */
+export function observationData(header: SessionHeader): Pick<SessionObservation, 'data'> {
+  const data = new ArraySessionData(checkSessionLog(header.id, header, undefined, undefined, 'snapshot')).readonlyView()
+  return { data }
+}
+
+/**
+ * Create a live Session over data of the mounted `sessionData` service, as the agent loop does.
+ * A Session of the synchronous store holds array data without that service and cannot fork.
+ * @param ctx - test context with `sessions` and `sessionData`; its fiber owns the Session.
+ * @param id - identity of the new Session.
+ * @param meta - header fields.
+ * @returns the entered and announced Session.
+ */
+export async function createServiceBackedSession(ctx: Context, id: SessionId, meta?: SessionHeaderMeta): Promise<Session> {
+  const session = ctx.sessions.prepareFromData(await ctx.sessionData.create(buildSessionHeader(id, meta)), { mode: 'create' })
+  ctx.effect(function* () {
+    yield ctx.sessions.enter(session)
+    ctx.sessions.announce(session)
+  }, 'test-remote.createServiceBackedSession()')
+  return session
+}
+
 /** Concrete point-read query used by Session Controller tests that do not exercise search. */
 class TestSessionQuery extends SessionQueryEngine {
   initialize(): Promise<void> {
@@ -236,12 +266,13 @@ class TestSessionQuery extends SessionQueryEngine {
 }
 
 /**
- * Install the required projection and point-query services for direct controller tests.
+ * Install the required projection, Session data, and point-query services for direct controller tests.
  * @param ctx - test context that receives missing services.
  * @returns when the installed query service has registered its projections.
  */
 export async function installSessionReadTestServices(ctx: Context): Promise<void> {
   if (ctx.get('sessionProjections') === undefined) new SessionProjectionRegistry(ctx)
+  if (ctx.get('sessionData') === undefined) new PersistedSessionDataService(ctx)
   if (ctx.get('sessionQuery') === undefined) await new TestSessionQuery(ctx).initialize()
 }
 

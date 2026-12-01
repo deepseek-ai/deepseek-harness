@@ -46,6 +46,7 @@ async function composed(withTitles = true): Promise<Context> {
       return Promise.resolve({ agent, dispose: () => Promise.resolve() })
     },
     resume: () => Promise.reject(new Error('resume must not run: every source is attached')),
+    createFromData: () => Promise.reject(new Error('unexpected createFromData')),
   })
   return ctx
 }

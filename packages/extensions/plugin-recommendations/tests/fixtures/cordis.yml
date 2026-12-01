@@ -1,6 +1,8 @@
 - insert:
     - id: session
       name: cordis:sessions
+    - id: session-data
+      name: cordis:sessionData
     - id: projection
       name: cordis:projections
     - id: llm

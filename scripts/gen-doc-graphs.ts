@@ -549,8 +549,20 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Durable session persistence seam',
     mode: 'seam',
     implementations: ['session-persistence-jsonl'],
-    consumers: ['agent-loop', 'tool-bash', 'hooks-claude-code', 'hooks-codex', 'session-query', 'session-query-sqlite', 'message-feedback'],
+    consumers: [
+      'agent-loop', 'session-data-persisted', 'tool-bash', 'hooks-claude-code', 'hooks-codex', 'session-query', 'session-query-sqlite',
+      'message-feedback',
+    ],
     note: 'The JSONL backend persists the SessionEvent vocabulary as one artifact per Session.',
+  },
+  {
+    key: 'sessionData',
+    pkg: 'session-data',
+    title: 'Session data seam',
+    mode: 'seam',
+    implementations: ['session-data-persisted'],
+    consumers: ['agent-loop', 'session-query'],
+    note: 'Creates, opens for writing or reading, and forks the event data that Sessions and cold observations are built on.',
   },
   {
     key: 'configEditor',

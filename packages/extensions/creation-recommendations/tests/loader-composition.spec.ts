@@ -10,6 +10,7 @@ import Hmr from '@deepseek-ai/dsh-hmr'
 import PluginManager from '@deepseek-ai/dsh-plugin-manager'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import Sessions from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Agents from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
@@ -85,6 +86,7 @@ it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and insta
   await ctx.plugin(Timer)
   await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
   await ctx.hmr.runExclusive(async () => {})
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(AgentLoop, { agents: [] })
   const block = JSON.stringify({ action: 'create_personalized_page', title: 'Counter',
     brief: 'Keep a counter in the right sidebar.', details: { slot: 'sidebar-right' } })

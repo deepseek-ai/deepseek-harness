@@ -204,7 +204,7 @@ describe('SessionStore.fork', () => {
     const { ctx, sessions } = await setup()
     const source = ctx.sessions.create(brandString<SessionId>('corrupt-parent'))
     appendClosedTurn(source, 1)
-    const mutableLog = (source as unknown as { log: SessionEvent[] }).log
+    const mutableLog = Reflect.get(Reflect.get(source, 'data') as object, 'events') as SessionEvent[]
     mutableLog[2] = { ...mutableLog[2]!, seq: SessionSeq(99) }
 
     expect(() => sessions.fork(source, SessionSeq(2), brandString<SessionId>('corrupt-child')))

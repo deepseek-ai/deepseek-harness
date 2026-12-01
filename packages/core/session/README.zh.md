@@ -115,11 +115,11 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 | `assertSourceEventReferences(event, shadowedSeqs)` | `sourceEventSeqs` 只引用更早的事件，并包含 `shadowedSeqs` 中的每个节点 |
 | `adoptSessionEvent(event)` | `validateSessionEventData` 与 `validateSurfaceMetadata` 检查的内容，以及消息事件的消息；它就地深度冻结该消息，并返回同一个对象 |
 | `snapshotSessionEvent(event)` | 在事件的 `structuredClone` 副本上执行与 `adoptSessionEvent` 相同的检查 |
-| `checkSessionLog(id, header, seed, inheritedEventCount, mode, events, surface)` | 单个头部、其 seed 事件与继承切点，surface 校验器由调用方提供 |
+| `checkSessionLog(id, header, seed, inheritedEventCount, mode)` | 单个头部、其 seed 事件与继承切点；返回数组 Session 数据接管所有权的 `CheckSessionLogResult` |
 
 追加、seed/restore 与事件 adoption/snapshot 会拒绝任何 `header.system` 及恰好为空的可选请求头字段（`tools: []`、`adapterDefaults: {}`），而不规范化输入。工具结果的 `data.error` 仅在一等消息的 `isError === true` 时允许存在；失败标识仍是可选的。Adoption 校验事件局部元数据，但不校验所引用的历史或替换端点是否属于 surface。
 
-`checkSessionLog` 把它所驱动的 surface 校验器作为参数接收。Session 存储的 [`validateSessionLog`](../session-store/README.zh.md#validate-a-log) 提供该校验器，因此需要校验完整日志的调用方使用 `validateSessionLog`。
+`checkSessionLog` 只校验事件信封、序号与继承切点。surface 重放是独立步骤：Session 构造时把已接受的事件经 surface 校验器重放，Session 存储的 [`validateSessionLog`](../session-store/README.zh.md#validate-a-log) 则不构造 Session 就对完整日志运行这两项检查。
 
 `buildSessionHeader(id, meta?)` 根据调用方提供的 `SessionHeaderMeta` 字段构建 `SessionStore.prepare()` 使用的当前格式头部；`createdAt` 缺省为当前时间，`isSeeded` 缺省为 false。结果既不校验也不冻结。`needsInheritedSeedMarker(header, events, inheritedEventCount)` 报告带 seed 的日志在切点处是否缺少 `session/end-seed { inherited: true }`，这正是 Session 构造为借入 seed 追加该标记的条件；更早的祖先标记不算。
 
@@ -185,7 +185,7 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 | [`src/types.ts`](src/types.ts) | `SessionEventMap`、`SessionEvent`、`UserMessage`、`SessionHeader`、`TurnEndReasonMap`；`/types` 入口 |
 | [`src/session.ts`](src/session.ts)、[`src/store.ts`](src/store.ts) | `interface Session` 与 `interface SessionStore` |
 | [`src/surface.ts`](src/surface.ts) | 类型守卫、`deriveEventMessage`、事件数据与 surface 元数据校验函数、surface 类型 |
-| [`src/validation.ts`](src/validation.ts) | Session 构造与 `validateSessionLog` 共用的 Session 日志校验；头部构建 |
+| [`src/validation.ts`](src/validation.ts) | Session 构造与 `validateSessionLog` 共用的头部、事件信封、序号与继承切点校验；头部构建 |
 | [`src/fork.ts`](src/fork.ts)、[`src/fork-error.ts`](src/fork-error.ts) | `buildForkSeed`；`SessionForkError` 及其错误代码 |
 | [`src/repair.ts`](src/repair.ts) | 失败步骤、中断日志与 fork 种子共享的工具结果恢复 |
 | [`src/seq-ranges.ts`](src/seq-ranges.ts) | `sourceEventSeqs` 列表的区间形式 |

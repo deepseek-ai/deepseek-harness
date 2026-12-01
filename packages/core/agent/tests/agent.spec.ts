@@ -1,8 +1,11 @@
 import { unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { describe, expect, expectTypeOf, it, onTestFinished } from 'vitest'
+import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context, Service, symbols } from '@deepseek-ai/cordis'
-import { type SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { Session } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
@@ -12,10 +15,16 @@ import type {
   AgentCancelCause,
   AgentFactory,
   AgentStatus,
+  CreateAgentFromDataOptions,
   CreateAgentOptions,
   ResumeAgentOptions,
 } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+
+function detachedData(rawId: string): SessionData {
+  const id = brandString<SessionId>(rawId)
+  return new ArraySessionData(checkSessionLog(id, buildSessionHeader(id), undefined, undefined, 'snapshot'))
+}
 
 function stubAgent(rawId: string, overrides: Partial<Agent> = {}): Agent {
   const id = brandString<SessionId>(rawId)
@@ -307,7 +316,8 @@ describe('AgentRegistry factory seam', () => {
     const calls: {
       create: Array<{ ownerCtx: Context; options: CreateAgentOptions }>
       resume: Array<{ ownerCtx: Context; options: ResumeAgentOptions }>
-    } = { create: [], resume: [] }
+      fromData: Array<{ ownerCtx: Context; data: SessionData; options: CreateAgentFromDataOptions }>
+    } = { create: [], resume: [], fromData: [] }
     const factory: AgentFactory = {
       async createAgent(ownerCtx, options) {
         calls.create.push({ ownerCtx, options })
@@ -316,6 +326,10 @@ describe('AgentRegistry factory seam', () => {
       async resume(ownerCtx, options) {
         calls.resume.push({ ownerCtx, options })
         return { agent: stubAgent(options.resumeSessionId), dispose: () => Promise.resolve() }
+      },
+      async createFromData(ownerCtx, data, options) {
+        calls.fromData.push({ ownerCtx, data, options })
+        return { agent: stubAgent(data.header.id), dispose: () => Promise.resolve() }
       },
     }
     return { factory, calls }
@@ -328,15 +342,31 @@ describe('AgentRegistry factory seam', () => {
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('s') })).rejects.toThrow(/no agent factory/)
     const { factory, calls } = stubFactory()
     ctx.agents.setFactory(factory)
+    const data = detachedData('data-s')
 
     let callerFiber: Context['fiber'] | undefined
     await ctx.plugin(Object.assign(async (inner: Context) => {
       callerFiber = inner.fiber
       await inner.agents.create({ sessionId: brandString<SessionId>('create-s') })
       await inner.agents.resume({ resumeSessionId: brandString<SessionId>('resume-s') })
+      await inner.agents.createFromData(data, { mode: 'restore' })
     }, { inject: ['agents'] }))
     expect(calls.create[0]?.ownerCtx.fiber).toBe(callerFiber)
     expect(calls.resume[0]?.ownerCtx.fiber).toBe(callerFiber)
+    expect(calls.fromData).toHaveLength(1)
+    expect(calls.fromData[0]?.ownerCtx.fiber).toBe(callerFiber)
+    expect(calls.fromData[0]?.data).toBe(data)
+    expect(calls.fromData[0]?.options).toEqual({ mode: 'restore' })
+  })
+
+  it('closes handed-over data when no factory is registered', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    const data = detachedData('orphan-s')
+    const close = vi.spyOn(data, 'close').mockRejectedValue(new Error('close failed'))
+    await expect(ctx.agents.createFromData(data, { mode: 'create' })).rejects.toThrow(/no agent factory/)
+    expect(close).toHaveBeenCalledOnce()
   })
 
   it('rejects a second factory and clears the slot with its owner (HMR)', async () => {
@@ -376,13 +406,18 @@ describe('AgentRegistry factory seam', () => {
         this.calls().push('resume')
         return { agent: stubAgent(options.resumeSessionId), dispose: () => Promise.resolve() }
       }
+      async createFromData(_ownerCtx: Context, data: SessionData) {
+        this.calls().push('createFromData')
+        return { agent: stubAgent(data.header.id), dispose: () => Promise.resolve() }
+      }
     }
     await ctx.plugin(TracedFactory)
     const traced = (ctx as Context & { tracedFactory: TracedFactory }).tracedFactory
     ctx.agents.setFactory(traced)
     await ctx.agents.create({ sessionId: brandString<SessionId>('create-s') })
     await ctx.agents.resume({ resumeSessionId: brandString<SessionId>('resume-s') })
+    await ctx.agents.createFromData(detachedData('data-s'), { mode: 'create' })
     const raw = (traced as unknown as { [symbols.original]?: TracedFactory })[symbols.original]
-    expect(states.get(raw!)).toEqual(['create', 'resume'])
+    expect(states.get(raw!)).toEqual(['create', 'resume', 'createFromData'])
   })
 })
