@@ -458,13 +458,6 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns Session commands, cold reads, durable-event following, live control state, model catalogs, workspace opening, and Agent activation policy.',
   },
   {
-    key: 'sessionFileReferences',
-    pkg: 'api-session-controller',
-    title: 'Session-addressed file-reference Remote adapter',
-    mode: 'core',
-    note: 'Delegates file-reference discovery through the Session Controller\'s established Agent lookup policy.',
-  },
-  {
     key: 'sessionSkillCatalog',
     pkg: 'api-session-controller',
     title: 'Session-addressed skill Remote adapter',
@@ -705,8 +698,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'File reference discovery',
     mode: 'seam',
     implementations: ['file-reference-local'],
-    consumers: ['api-session-controller'],
-    note: 'The interface returns path-only completion candidates within an Agent cwd; providers own namespace access and ranking without reading file contents.',
+    consumers: [],
+    note: 'The interface returns path-only completion candidates within an Agent cwd and owns the `fileReferences` Remote namespace, so providers own namespace access and ranking without reading file contents or adding a transport adapter.',
   },
   {
     key: 'sessionReferenceResolver',

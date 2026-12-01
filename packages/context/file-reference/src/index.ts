@@ -4,8 +4,9 @@
  * @module @deepseek-ai/dsh-file-reference
  */
 
-import { Service, type Context } from '@deepseek-ai/cordis'
+import { type Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 
 import type { FileReferenceCandidate } from './types.ts'
 
@@ -21,8 +22,11 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** Host capability for cancellable file-reference discovery. */
-export abstract class FileReferenceService extends Service {
+/**
+ * Host capability for cancellable file-reference discovery. The seam owns the
+ * `fileReferences` Remote namespace, so every provider exports it.
+ */
+export abstract class FileReferenceService extends TypertRemoteService {
   constructor(ctx: Context) {
     super(ctx, 'fileReferences')
   }
@@ -39,6 +43,22 @@ export abstract class FileReferenceService extends Service {
     query: string,
     signal: AbortSignal,
   ): Promise<FileReferenceCandidate[]>
+
+  /**
+   * Remote face of {@link FileReferenceService.list}, exported as `fileReferences/list`.
+   * @param agent - target agent resolved from the Session identity on the wire.
+   * @param query - path text following `@` or `@"`.
+   * @param signal - caller cancellation.
+   * @returns deterministic path-only candidates from the active provider.
+   */
+  @Remote('list')
+  remoteList(
+    agent: Agent,
+    query: string,
+    signal: AbortSignal,
+  ): Promise<FileReferenceCandidate[]> {
+    return this.list(agent, query, signal)
+  }
 }
 
 export default FileReferenceService

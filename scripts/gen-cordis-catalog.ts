@@ -131,7 +131,6 @@ export const SERVICE_PAGE: Record<string, string> = {
   deepseekChatImport: 'persistence.md',
   sessionQuery: 'session-query.md',
   sidechat: 'session.md',
-  sessionFileReferences: 'session-reference.md',
   sessionReferenceResolver: 'session-reference.md',
   sessionProjectionCache: 'session-projection.md',
   sessionProjections: 'session-projection.md',

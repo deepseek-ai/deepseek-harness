@@ -215,9 +215,6 @@
     "1a300ac31a51719910b1f4d8943ca15754e8eda958089110c7b9b5dbf8ce8e1f": 1,
     "971ec45a1146ab52f2fb13f75b782d5d35c0fb2ddba1fb9ccab14cc54f7291d5": 1
   },
-  "packages/api/session-controller/tests/file-references.host.spec.ts": {
-    "a3b1b590c6dcb4c15820d4e0addeba7b87fd54944c8ab874ba027cf3bc49fde5": 1
-  },
   "packages/api/session-controller/tests/inbox-projection.client.spec.ts": {
     "a5cc084c7b08798fed2de12497312800c3d9bbb8911d859364876cfbf4adf8e7": 1
   },
@@ -721,9 +718,6 @@
   },
   "packages/context/file-reference-local/tests/service.spec.ts": {
     "61caffd9649919d30152e7f8b7835d1b6f6c97e20bcdae05b442cf2d2c250afb": 1
-  },
-  "packages/context/file-reference/tests/service.spec.ts": {
-    "a3b1b590c6dcb4c15820d4e0addeba7b87fd54944c8ab874ba027cf3bc49fde5": 1
   },
   "packages/context/session-reference/tests/loader-composition.spec.ts": {
     "545ff4f9385ec584dff2478c132b135e854ddd70c63e2a298bf2c9bf15393fbb": 1
