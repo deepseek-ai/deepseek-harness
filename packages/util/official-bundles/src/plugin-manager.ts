@@ -59,6 +59,7 @@ export const MORE_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-timeline',
   '@deepseek-ai/dsh-experimental-terminal-bundle',
   '@deepseek-ai/dsh-experimental-cot-translation-bundle',
+  '@deepseek-ai/dsh-client-ui-sidechat',
   '@deepseek-ai/dsh-experimental-session-search',
   '@deepseek-ai/dsh-experimental-session-titles-bundle',
   '@deepseek-ai/dsh-experimental-badge-skill-bundle',
@@ -89,4 +90,5 @@ export const EXPERIMENTAL_BUNDLES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-experimental-liveshare',
   '@deepseek-ai/dsh-client-ui-connectors',
   '@deepseek-ai/dsh-office-frame-forwarding-bundle',
+  '@deepseek-ai/dsh-client-ui-sidechat',
 ])

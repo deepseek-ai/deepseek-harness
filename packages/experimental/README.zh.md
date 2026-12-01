@@ -97,6 +97,7 @@ kind: "package-group"
 | [`inspector-profile`](inspector-profile/README.zh.md) | 用于 Session 日志与 Chat 节点检查的可选 Web 组合包 | — |
 | [`im`](im/README.zh.md) | IM 消息接纳、托管会话、共享默认会话与 `im_*` 工具 | `ctx.im` |
 | [`im-session-commands`](im-session-commands/README.zh.md) | IM 聊天斜杠命令 | — |
+| [`im-telegram-store`](im-telegram-store/README.zh.md) | Telegram IM 会话持久化 | — |
 | [`im-bundle`](im-bundle/README.zh.md) | 需显式安装的飞书/Lark IM 自动化层 | — |
 | [`tool-worktree`](tool-worktree/README.zh.md) | 创建并进入工作树的可选 bundle 与模型工具 | `ctx.tools` |
 | [`webworker-packer`](webworker-packer/README.zh.md) | 构建浏览器 worker 预览所消费的 gzip 压缩虚拟文件系统（VFS）镜像 | 库与 CLI（命令行界面），不使用 ctx key |

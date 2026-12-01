@@ -1,12 +1,10 @@
 import { Context } from '@deepseek-ai/cordis'
-import Sessions, {
-  appendPluginRecord,
-  pluginRecordOf,
-  Session,
+import {
   SessionId,
   SessionLogOffset,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
+import Sessions, { appendPluginRecord, pluginRecordOf, Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it } from 'vitest'

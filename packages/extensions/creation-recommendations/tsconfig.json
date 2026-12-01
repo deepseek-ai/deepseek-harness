@@ -12,6 +12,7 @@
     { "path": "../../test-support/tool-testkit" },
     { "path": "../../core/agent" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-store" },
     { "path": "../../session/session-projection" },
     { "path": "../../boot/plugin-manager" },
     { "path": "../../api/remote-access/tsconfig.host.json" },

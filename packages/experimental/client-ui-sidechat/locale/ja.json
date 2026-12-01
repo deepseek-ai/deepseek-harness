@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "サイド会話",
-    "description": "会話を現在の位置から分岐し、右サイドバーで続けます。"
+    "description": "入力欄に /side と入力すると、会話を現在の位置から分岐し、右サイドバーで続けます。",
+    "detail": "docs/DETAIL.md"
   }
 }

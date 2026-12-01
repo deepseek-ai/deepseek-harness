@@ -65,6 +65,30 @@
         appId: !!js process.env.DSH_QQ_APP_ID
         secret: !!js process.env.DSH_QQ_APP_SECRET
 
+    # A Telegram bot over MTProto (BotFather token plus an application's
+    # api_id / api_hash from my.telegram.org). Switched off: enable both rows
+    # together with a `telegram:` admission source. The store keeps the
+    # account's authorization keys as a credential record and its update
+    # cursors in `storages/im_telegram.json`, so a restart reuses the session
+    # instead of logging in again (Telegram answers frequent logins with a
+    # flood wait of up to half an hour).
+    - id: im-telegram-store
+      name: '@deepseek-ai/dsh-im-telegram-store'
+      disabled: true
+    - id: im-telegram
+      name: '@deepseek-ai/cordis-plugin-im-adapter-telegram'
+      disabled: true
+      inject:
+        - im
+      isolate:
+        http: im
+      config:
+        apiId: !!js Number(process.env.DSH_TELEGRAM_API_ID)
+        apiHash: !!js process.env.DSH_TELEGRAM_API_HASH
+        account:
+          type: bot
+          token: !!js process.env.DSH_TELEGRAM_BOT_TOKEN
+
     # Durable intake, the `im/message` waterfall, hosted sessions and outbound
     # publication; the IM tools (`im_read`, `im_send`, …) are mounted globally.
     # An operator patch sets `sources` and `defaultDispatch`: every admitted

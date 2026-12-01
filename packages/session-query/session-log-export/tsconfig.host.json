@@ -17,6 +17,7 @@
     { "path": "../../attachment/attachment" },
     { "path": "../../util/brand" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-store" },
     { "path": "../../interaction/commands" },
     { "path": "../../session/session-format" },
     { "path": "../../session/session-persistence" },

@@ -14,12 +14,13 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { MessageSource } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
   SessionLogOffset,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -48,7 +49,7 @@ afterEach(async () => {
 
 interface StubAgent {
   readonly agent: Agent
-  readonly session: Session
+  readonly session: SessionInterface
   readonly inbox: Inbox
   setStatus(status: AgentStatus): void
 }
@@ -60,7 +61,7 @@ await isolatedInboxCtx.plugin(SessionProjectionRegistry)
 await isolatedInboxCtx.plugin(AgentRegistry)
 
 /** Build one registry-compatible live agent whose injections enter its test Inbox. */
-function stubAgent(rawId: string, supplied?: Session, suppliedCtx?: Context): StubAgent {
+function stubAgent(rawId: string, supplied?: SessionInterface, suppliedCtx?: Context): StubAgent {
   const agentCtx = suppliedCtx ?? isolatedInboxCtx
   const session = supplied ?? (suppliedCtx === undefined
     ? agentCtx.sessions.create(brandString<SessionId>(rawId))

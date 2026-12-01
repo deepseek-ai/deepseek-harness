@@ -224,6 +224,7 @@ Factory: conversation.content [ConversationContent]
 │     │     └─ conversation.chat.node [ChatNodeSeat dispatch]
 │     │        ├─ key=user [UserMessageNodeView]
 │     │        │  ├─ conversation.chat.user.before [chain]
+│     │        │  ├─ conversation.chat.user-actions [list]
 │     │        │  └─ calls Factory: conversation.chat.user.content
 │     │        ├─ key=steering [UserMessageNodeView]
 │     │        │  └─ calls Factory: conversation.chat.user.content

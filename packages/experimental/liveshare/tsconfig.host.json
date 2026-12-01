@@ -13,6 +13,7 @@
     { "path": "../../util/brand" },
     { "path": "../../util/values" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-store" },
     { "path": "../../core/agent" },
     { "path": "../../core/agent-default-model" },
     { "path": "../../core/scope" },

@@ -10,7 +10,9 @@ import UserQuestionService, {
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createToolResultMessage, createUserMessage, type ToolCallId, type ToolSchema, type UserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId, SESSION_FORMAT_VERSION, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
+import { type SessionId, SESSION_FORMAT_VERSION, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
 interface QuestionAnswerer {
@@ -41,7 +43,7 @@ function stubAgent(id: string, delegationDepth = 0, origin?: 'subagent'): Agent 
     session: Session.create(agentId, undefined, {
       version: SESSION_FORMAT_VERSION, id: agentId, createdAt: 0, isSeeded: false,
       delegationDepth, ...origin === undefined ? {} : { origin },
-    }),
+    }) as SessionInterface,
   } as Agent
 }
 

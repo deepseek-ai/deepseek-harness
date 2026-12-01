@@ -38,7 +38,7 @@
       name: '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 
     - id: session
-      name: '@deepseek-ai/dsh-session'
+      name: '@deepseek-ai/dsh-session-store'
 
     - id: session-log-deepseek
       name: '@deepseek-ai/dsh-session-log-deepseek'

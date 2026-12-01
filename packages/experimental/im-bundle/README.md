@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add experimental IM automation to an existing profile such as `web`. This bundle inserts Host rows for the Satori IM core, the Feishu/Lark and QQ adapters, the IM host (`@deepseek-ai/dsh-im`), and slash commands. Operators configure admitted chats, sender allowlists, write permissions, and the model route of the shared session through a profile patch. A Feishu application and durable local storage are required; the QQ adapter is included but disabled by default. The installation does not ship this bundle; install it explicitly.
+Add experimental IM automation to an existing profile such as `web`. This bundle inserts Host rows for the Satori IM core, the Feishu/Lark, QQ and Telegram adapters, the IM host (`@deepseek-ai/dsh-im`), and slash commands. Operators configure admitted chats, sender allowlists, write permissions, and the model route of the shared session through a profile patch. A Feishu application and durable local storage are required; the QQ and Telegram adapters are included but disabled by default. The installation does not ship this bundle; install it explicitly.
 
 ## Table of Contents
 
@@ -65,6 +65,8 @@ The Feishu adapter row (`im-feishu`) configures connection settings and tenant c
 
 The QQ adapter row (`im-qq`) is disabled by default. To use QQ, set `DSH_QQ_APP_ID` and `DSH_QQ_APP_SECRET`, enable the `im-qq` row (`disabled: false`), and add a matching `qq:<appId>` source in `im`.
 
+The Telegram rows (`im-telegram-store`, `im-telegram`) are disabled by default. To use a Telegram bot, set `DSH_TELEGRAM_API_ID` and `DSH_TELEGRAM_API_HASH` (registered at `my.telegram.org`) together with `DSH_TELEGRAM_BOT_TOKEN` (from BotFather), enable both rows, and add a `telegram:<bot id>` source in `im` (chat ids are Telegram's marked ids: `5192080494` a user, `-5308013400` a basic group, `-100…` a supergroup). The store keeps the account's authorization keys as the credential record `im-telegram-store/bot-<id>` and its update cursors, peer cache and long-callback table in `storages/im_telegram.json`, so a restart reuses the session; logging in on every start is answered by Telegram with a flood wait of up to half an hour. A plain reply goes out as an ordinary message, content with headings, lists or tables as a rich message, and a stream into a private chat previews as a draft before the final message is sent; groups stream by editing one message (`stream.editIntervalMs`, default 1 s). A user account (`account: { type: user, session }`, an exported mtcute session string) uses the same rows without inline buttons or drafts.
+
 Put these rows in the profile's own `cordis.patch.yml`, or pass the file with `--patch`. Keep `$DSH_HOME` on persistent storage across restarts so Session logs and the `im_*` storage domains recover together. The profile's sandbox and approval policies apply to the shared session; an approval request waits for the profile's own approval surface.
 
 Each message delivered to the shared session carries an `<im-chat key="…" />` header naming its chat, and the session answers in that chat with `im_reply` or `im_send`. The session publishes nothing else: no turn renderer is mounted, so a user sees an answer only when the agent calls `im_send`, `im_reply`, or `im_send_file`. `delivery: steer` (the default) delivers messages that arrive during a running turn into that turn's next step, `followup` queues a new turn, and `inject` adds context without waking an idle session. Users in the chat can send `/stop` to cancel the running turn, `/clear` or `/new` to reset the shared session from its home chat, `/status` to inspect session state, `/help` to list commands, and `/compact` to compact the session history (all handled by [`session-commands`](../im-session-commands/README.md)).
@@ -79,7 +81,7 @@ When the `im` row activates, it holds both persisted delivery recovery and new m
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The [bundle patch](cordis.patch.yml) inserts HTTP (`im-http`), Satori core (`im-core`), the plugin that renders the `<markdown>` element every answer is written as (`im-markdown`), the Feishu adapter (`im-feishu`), the QQ adapter (`im-qq`, disabled), the IM host (`im`), and slash commands (`im-session-commands`). `im-http` and the IM rows isolate `http` under `isolate: { http: im }` so the bundle's transport does not collide with another `http` service on the profile. Both adapter rows declare `inject: [im]` so neither opens a platform connection or acknowledges events before `ctx.im` is active. It declares no application entry and overrides no row of the profile. Because `dsh-im` registers the `im_*` tools globally, the shared session's preset needs no plugin rows of its own.
+The [bundle patch](cordis.patch.yml) inserts HTTP (`im-http`), Satori core (`im-core`), the plugin that renders the `<markdown>` element every answer is written as (`im-markdown`), the Feishu adapter (`im-feishu`), the QQ adapter (`im-qq`, disabled), the Telegram session store and adapter (`im-telegram-store`, `im-telegram`, disabled), the IM host (`im`), and slash commands (`im-session-commands`). `im-http` and the IM rows isolate `http` under `isolate: { http: im }` so the bundle's transport does not collide with another `http` service on the profile. All three adapter rows declare `inject: [im]` so none opens a platform connection or acknowledges events before `ctx.im` is active. It declares no application entry and overrides no row of the profile. Because `dsh-im` registers the `im_*` tools globally, the shared session's preset needs no plugin rows of its own.
 
 </details>
 
@@ -113,6 +115,7 @@ The following constraints apply to this bundle:
 - **Manual setup** — the bundle has no Plugins page entry or configuration form: credentials come from environment variables and sources from a profile patch.
 - **WebSocket long connections only** — the bundle does not include an incoming webhook server or automatic history backfill.
 - **QQ adapter ships disabled** — enabling `im-qq` requires QQ bot credentials, gateway intent permissions, and a single active gateway session per QQ application.
+- **Telegram adapter ships disabled** — enabling `im-telegram` requires an application `apiId` / `apiHash` (`DSH_TELEGRAM_API_ID` / `DSH_TELEGRAM_API_HASH`), a bot token (or a user session string), and the `im-telegram-store` row; a bot in a group with BotFather privacy mode on receives only commands, mentions and replies to it.
 - **Single-process ownership** — each `$DSH_HOME` and its IM storage domains must be used by one process at a time.
 
 <a id="dev-note"></a>
