@@ -123,6 +123,7 @@ function createApplicationState(socket, record, application, captureBroker, conn
   const activityFile = new URL('./fixture-activity.json', import.meta.url)
   const activity = existsSync(activityFile) ? JSON.parse(readFileSync(activityFile, 'utf8')) : undefined
   const pendingActivity = new Set(activity ?? [])
+  const delayedDispatches = new Map()
   const snapshots = new Map()
   const heldInputs = new Map()
   const observedWindows = new Set()
@@ -311,12 +312,15 @@ function createApplicationState(socket, record, application, captureBroker, conn
   return (requestId, method, params) => {
     if (method === 'clearWindowActivity') {
       pendingActivity.clear()
+      delayedDispatches.clear()
       return null
     }
     if (method === 'takeDesktopActivity') {
       const row = [...pendingActivity].find(row => row.source === 'desktop' && observedWindows.size)
       if (row) pendingActivity.delete(row)
-      return { skipped: [], ...row && { ageSeconds: row.ageSeconds } }
+      const dispatchedAfterWait = Object.fromEntries(delayedDispatches)
+      delayedDispatches.clear()
+      return { dispatchedAfterWait, ...row && { ageSeconds: row.ageSeconds } }
     }
     if (method === 'takeWindowActivity') {
       const rows = [...pendingActivity].filter(row => observedWindows.has(row.windowId) && row.windowId in params.observations)
@@ -324,6 +328,13 @@ function createApplicationState(socket, record, application, captureBroker, conn
       return rows
     }
     const result = call(requestId, method, params)
+    if (params.useSystemInput && result?.dispatched) {
+      const delayed = [...pendingActivity].find(row => row.source === 'after-wait' && row.method === method)
+      if (delayed) {
+        delayedDispatches.set(method, (delayedDispatches.get(method) ?? 0) + 1)
+        pendingActivity.delete(delayed)
+      }
+    }
     return result && params.windowId && (method === 'getState' || method === 'screenshot')
       ? { ...result, activityObservedAt: '1' } : result
   }

@@ -7,7 +7,7 @@ import { NativeError } from '@deepseek-ai/dsh-cua/native-client'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    /** Recent computer use activity or a skipped foreground action. */
+    /** Recent computer use activity or foreground actions dispatched after waiting. */
     'cua-activity': { kind: 'cua-activity'; form: 'notice'; summary: string }
   }
 }
@@ -26,7 +26,7 @@ const Rows = z.array(z.object({
 
 const Desktop = z.object({
   ageSeconds: z.number().int().nonnegative().optional(),
-  skipped: z.array(z.string()),
+  dispatchedAfterWait: z.record(z.string(), z.number().int().positive()),
 }).strict()
 
 function elapsed(seconds: number): string {
@@ -75,7 +75,8 @@ export function watchActivity(ctx: Context): Required<Pick<CuaBackend, 'nativeCa
         const desktop = Desktop.parse(await watch.client.request('takeDesktopActivity', {}, signal))
         watch.pending = false
         if (desktop.ageSeconds !== undefined) lines.push(`User input was last detected on this Mac ${elapsed(desktop.ageSeconds)} ago.`)
-        if (desktop.skipped.length) lines.push(`The user is actively using this Mac. These actions were not performed: ${desktop.skipped.join(', ')}.`)
+        const delayed = Object.entries(desktop.dispatchedAfterWait).sort(([a], [b]) => a.localeCompare(b))
+        if (delayed.length) lines.push(`Dispatched after waiting for user input to pause: ${delayed.map(([method, count]) => `${method} (${count})`).join(', ')}.`)
       } catch (error) {
         if (signal.aborted) return decision
         ctx.logger.warn('Could not check desktop input activity: %s', error)

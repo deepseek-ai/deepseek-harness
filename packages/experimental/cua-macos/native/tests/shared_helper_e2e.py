@@ -246,7 +246,7 @@ def main():
                 assert any(event["source"] == "agent" and event["windowId"] == window for event in events), events
 
                 assert not has_listener(), "Observing a window installed a session event tap"
-                assert off.call("takeDesktopActivity", {}) == {"skipped": []}
+                assert off.call("takeDesktopActivity", {}) == {"dispatchedAfterWait": {}}
 
                 def capture(pair):
                     client, handle = pair

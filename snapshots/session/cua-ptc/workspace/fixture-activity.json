@@ -7,5 +7,9 @@
   {
     "source": "desktop",
     "ageSeconds": 4
+  },
+  {
+    "source": "after-wait",
+    "method": "pressKey"
   }
 ]

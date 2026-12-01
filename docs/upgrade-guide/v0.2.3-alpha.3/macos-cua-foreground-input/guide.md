@@ -13,6 +13,6 @@ System input, `activate` and `show` can return `USER_ACTIVE` before dispatch whe
 
 ## Migration
 
-1. In programs that depend on a foreground action, stop the dependent steps on `USER_ACTIVE`. The action has not run. Wait for the user or continue with background work.
+1. In programs that depend on a foreground action, stop the dependent steps on `USER_ACTIVE`. The tool error names the action that was not dispatched. Earlier actions in the program may have completed. Wait for the user or continue with background work. A reminder at the next model step reports actions dispatched after waiting.
 2. Read fresh window state before using earlier observations after an activity reminder. Only an Agent activity reminder identifies a particular window.
 3. To adjust when the helper waits and how long it waits, set `userActiveThresholdMs` and `userActiveBackoffMs` in the macOS provider configuration. If you pin `helperPath`, update the helper together with the provider.

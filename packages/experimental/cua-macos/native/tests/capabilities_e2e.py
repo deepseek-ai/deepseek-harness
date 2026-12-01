@@ -402,13 +402,13 @@ def check_system_input(helper, owner, state_file, executable):
     call("mouseMove", {**window, **point, "useSystemInput": True})
     call("click", {**window, **point, "useSystemInput": True})
     state = wait_for_state(state_file, lambda value: any(event["type"] == 2 for event in value["events"]))
-    assert call("takeDesktopActivity", {}) == {"skipped": []}, "Synthetic pointer input counted as user activity"
+    assert call("takeDesktopActivity", {}) == {"dispatchedAfterWait": {}}, "Synthetic pointer input counted as user activity"
     count = len(state["events"])
     call("pressKey", {**owner, "key": "d", "modifiers": ["shift"], "useSystemInput": True})
     events = wait_for_state(state_file, lambda value: any(event["type"] == 11 for event in value["events"][count:]))["events"][count:]
     assert [(event["type"], event.get("keyCode")) for event in events] == [(10, 2), (11, 2)], events
     assert all(event["shift"] for event in events) and not any(keys().values()), events
-    assert call("takeDesktopActivity", {}) == {"skipped": []}, "Synthetic shortcut counted as user activity"
+    assert call("takeDesktopActivity", {}) == {"dispatchedAfterWait": {}}, "Synthetic shortcut counted as user activity"
     held = {**owner, "key": "w", "useSystemInput": True}
     for cleanup in (False, True):
         count = len(json.loads(state_file.read_text())["events"])

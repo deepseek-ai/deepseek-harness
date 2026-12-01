@@ -60,7 +60,7 @@ final class SystemInputEvents: @unchecked Sendable {
     private let delay: Duration
     private let backoff: (Duration) async throws -> Void
     private var reportedThrough = -Double.infinity
-    private var skipped = Set<String>()
+    private var dispatchedAfterWait: [String: Int] = [:]
 
     init(thresholdMs: Int, backoffMs: Int, sample: @escaping @MainActor () -> SystemInputEvents.Sample?,
          backoff: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
@@ -79,25 +79,32 @@ final class SystemInputEvents: @unchecked Sendable {
     /// Each check runs after acquiring the desktop slot. A busy result releases it before sleeping.
     func perform(_ method: String, guarded: Bool,
                  submit: (_ check: @escaping @MainActor () throws -> Void) async throws -> JSONValue) async throws -> JSONValue {
-        struct Busy: Error {}
+        struct Busy: Error { let observedThrough: Double }
         let check: @MainActor () throws -> Void = {
-            if guarded, let input = self.sample(), input.age < self.threshold { throw Busy() }
+            if guarded, let input = self.sample(), input.age < self.threshold { throw Busy(observedThrough: input.observedThrough) }
         }
-        do { return try await submit(check) } catch is Busy {
-            // Release the desktop slot before waiting for the next check.
-        }
+        let initial: Busy
+        do { return try await submit(check) } catch let busy as Busy { initial = busy }
         try await backoff(delay)
         try Task.checkCancellation()
-        do { return try await submit(check) } catch is Busy {
-            skipped.insert(method)
-            throw NativeFailure(code: "USER_ACTIVE", message: "The user is actively using this Mac. The requested action was not performed.")
+        do {
+            let result = try await submit(check)
+            let dispatched = method == "activate" ? result["foreground"]["activationRequested"] : result["dispatched"]
+            if dispatched == .bool(true) {
+                dispatchedAfterWait[method, default: 0] += 1
+                reportedThrough = max(reportedThrough, initial.observedThrough)
+            }
+            return result
+        } catch let busy as Busy {
+            reportedThrough = max(reportedThrough, busy.observedThrough)
+            throw NativeFailure(code: "USER_ACTIVE", message: "The user is actively using this Mac. \(method) was not performed.")
         }
     }
 
-    /// Return each physical input once per connection, together with refusals since the last model step.
+    /// Report newly observed input and count dispatched retries since the last model step.
     func take(lookbackMs: Int?) -> JSONValue {
-        var fields: [String: JSONValue] = ["skipped": .array(skipped.sorted().map(JSONValue.string))]
-        skipped.removeAll()
+        var fields: [String: JSONValue] = ["dispatchedAfterWait": .object(dispatchedAfterWait.mapValues { .number(Double($0)) })]
+        dispatchedAfterWait.removeAll()
         if let lookbackMs, let input = sample(), input.age <= Double(lookbackMs) / 1000,
            input.occurredAt > reportedThrough {
             fields["ageSeconds"] = .number(input.age.rounded(.down))
@@ -106,7 +113,7 @@ final class SystemInputEvents: @unchecked Sendable {
         return .object(fields)
     }
 
-    func clear() { skipped.removeAll() }
+    func clear() { dispatchedAfterWait.removeAll() }
 }
 
 extension CGEventSource {

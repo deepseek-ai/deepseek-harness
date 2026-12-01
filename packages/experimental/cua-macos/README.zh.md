@@ -87,7 +87,7 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 
 CUA 调用结束后，Agent 可在下一次模型请求中收到整台 Mac 最近一次用户输入的系统提醒。读取窗口辅助功能树或截图后，helper 还会报告其他 Agent 对该窗口的操作。每次输入在配置的回看时长内只提醒一次。helper 每次只调用一次 Quartz，查询距最近一次键盘、鼠标或数位板输入的时间，不读取事件内容。
 
-执行系统输入、激活应用或显示窗口前，helper 检查最近 `userActiveThresholdMs` 毫秒有无键鼠活动。如果有，等待 `userActiveBackoffMs` 毫秒再检查。用户仍在操作时跳过该动作，返回 `USER_ACTIVE` 并发送系统提醒。松开按键或鼠标按钮立即执行。历史提醒设为 `"off"` 时仍会避让用户。
+执行系统输入、激活应用或显示窗口前，helper 检查最近 `userActiveThresholdMs` 毫秒有无键鼠活动。如果有，等待 `userActiveBackoffMs` 毫秒再检查。用户仍在操作时，工具返回 `USER_ACTIVE` 并指明跳过的动作。程序未捕获此错误时，后续顺序语句停止执行。等待后成功派发的动作在下一次模型调用前通过系统提醒报告，按方法列出次数。松开按键或鼠标按钮立即执行。历史提醒设为 `"off"` 时仍会避让用户。
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-cua-macos)列出全部字段。原生工具调用使用 `{method, params}`，模型可以看到每个方法的完整参数定义。`getApp` 返回每个面向应用的操作所需的 `appHandle`，`app.getWindow(windowId)` 返回负责截图和指针输入的对象。
 

@@ -113,7 +113,7 @@ private let second: UInt64 = 1_000_000_000
     #expect(take(next) == [.object(["windowId": .string("10"), "source": .string("agent"), "ageSeconds": .number(0)])])
 }
 
-@Test @MainActor func desktopGuardRechecksOnceBeforeDispatchAndReportsSkippedActionsEvenWhenHistoryIsOff() async throws {
+@Test @MainActor func desktopGuardReportsRefusalOnlyThroughTheToolError() async throws {
     @MainActor final class Clock { var age = 0.1 }
     let clock = Clock()
     var waits = 0, dispatched = 0
@@ -127,13 +127,18 @@ private let second: UInt64 = 1_000_000_000
     }
     try await run(guarded: false)
     #expect(waits == 0 && dispatched == 1)
-    await #expect(throws: NativeFailure.self) { try await run(guarded: true) }
+    do {
+        try await run(guarded: true)
+        Issue.record("A busy action was dispatched")
+    } catch let failure as NativeFailure {
+        #expect(failure.code == "USER_ACTIVE")
+        #expect(failure.message.contains("activate was not performed"))
+    }
     #expect(waits == 1 && dispatched == 1)
-    #expect(desktop.take(lookbackMs: nil) == .object(["skipped": .array([.string("activate")])]))
+    #expect(desktop.take(lookbackMs: 60000) == .object(["dispatchedAfterWait": .object([:])]))
     clock.age = 0.125
     try await run(guarded: true)
     #expect(waits == 1 && dispatched == 2)
-    #expect(desktop.take(lookbackMs: 60000)["ageSeconds"] == .number(0))
     #expect(desktop.take(lookbackMs: 60000)["ageSeconds"] == .null)
 }
 
@@ -150,6 +155,31 @@ private let second: UInt64 = 1_000_000_000
         _ = try await cancelled.perform("show", guarded: true) { check in try check(); dispatched += 1; return .null }
     }
     #expect(dispatched == 1)
+}
+
+@Test @MainActor func delayedReminderCountsOnlyDispatchedActionsAndDrainsAtTheNextStep() async throws {
+    @MainActor final class Input { var active = true }
+    let input = Input()
+    let desktop = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: {
+        input.active ? .init(occurredAt: 10, observedThrough: 10) : nil
+    }, backoff: { _ in input.active = false })
+    func run(_ method: String, _ result: JSONValue, busy: Bool = true) async throws {
+        input.active = busy
+        _ = try await desktop.perform(method, guarded: true) { check in try check(); return result }
+    }
+    let dispatched: JSONValue = .object(["dispatched": .bool(true)])
+    try await run("click", dispatched, busy: false)
+    try await run("show", .object(["dispatched": .bool(false)]))
+    try await run("activate", .object(["dispatched": .bool(true), "foreground": .object(["activationRequested": .bool(false)])]))
+    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .object([:]))
+    try await run("activate", .object(["dispatched": .bool(true), "foreground": .object(["activationRequested": .bool(true)])]))
+    try await run("click", dispatched)
+    try await run("click", dispatched)
+    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .object(["activate": .number(1), "click": .number(2)]))
+    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .object([:]))
+    try await run("show", dispatched)
+    desktop.clear()
+    #expect(desktop.take(lookbackMs: nil)["dispatchedAfterWait"] == .object([:]))
 }
 
 @Test @MainActor func foregroundActivityCheckCoversInputRoutesAndExemptsReleases() throws {

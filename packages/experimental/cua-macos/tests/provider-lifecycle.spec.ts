@@ -264,7 +264,7 @@ it('delivers window activity at the next accepted step and clears it at turn end
   await read('7', '99')
   native.request.mockResolvedValueOnce([
     { windowId: '7', source: 'agent', ageSeconds: 1 },
-  ]).mockResolvedValueOnce({ ageSeconds: 0, skipped: [] })
+  ]).mockResolvedValueOnce({ ageSeconds: 0, dispatchedAfterWait: {} })
   expect(await step()).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
     text: '<system-reminder>\nActivity from another agent was last detected on window 7, 1 second ago.\nUser input was last detected on this Mac less than a second ago.\nYour actions may have been influenced.\n</system-reminder>',
   }] }] })
@@ -287,22 +287,45 @@ it('delivers window activity at the next accepted step and clears it at turn end
   expect(native.request).not.toHaveBeenCalled()
 })
 
-it('reports a skipped desktop action without a preceding window read', async () => {
+it('reports dispatched retries once without a preceding window read', async () => {
   const f = await setup()
   await selectApplication(f)
-  native.request.mockRejectedValueOnce(new NativeError('USER_ACTIVE', 'The requested action was not performed.'))
-  expect((await f.execute('activate', { appHandle: 'app-one' })).isError).toBe(true)
   const controller = new AbortController()
   native.request.mockImplementationOnce(() => { controller.abort(); return Promise.reject(new Error('cancelled query')) })
-
   const step = (signal = new AbortController().signal) => f.ctx.waterfall('agent/pre-step', {
     agent: f.handle.agent, messages: [], turn: 1, step: 2,
     modelSelection: { provider: 'test', model: 'test' }, signal,
   }, async () => ({ kind: 'enter' as const, messages: [] }))
   expect(await step(controller.signal)).toMatchObject({ messages: [] })
-  native.request.mockResolvedValueOnce({ skipped: ['activate'] })
-  expect(JSON.stringify(await step())).toContain('The user is actively using this Mac. These actions were not performed: activate.')
+  native.request.mockResolvedValueOnce({ dispatchedAfterWait: { click: 2, activate: 1 } })
+  expect(JSON.stringify(await step())).toContain('Dispatched after waiting for user input to pause: activate (1), click (2).')
   expect(await step()).toMatchObject({ messages: [] })
+})
+
+it.each([false, true])('keeps a busy activation in the PTC tool result (caught: %s)', async (caught) => {
+  const f = await setup(undefined, PTC_MODES[0])
+  await selectApplication(f)
+  const message = 'The user is actively using this Mac. activate was not performed.'
+  const sent: string[] = []
+  native.request.mockImplementation(async (method) => {
+    if (method === 'takeDesktopActivity') return { dispatchedAfterWait: {} }
+    sent.push(method)
+    if (method === 'activate') throw new NativeError('USER_ACTIVE', message)
+    return { dispatched: true }
+  })
+  const show = "await tools.cua({ method: 'show', params: { appHandle: 'app-one' } });"
+  const activate = "await tools.cua({ method: 'activate', params: { appHandle: 'app-one' } });"
+  const handleRefusal = `try { ${activate} } catch (e) { if (!e.message.includes('activate was not performed')) throw e }`
+  const program = show + (caught ? handleRefusal : activate) + show
+  const result = await executeProgram(f, 'run_code', program, 'Show a window, activate it and show it again')
+  expect(result.isError).toBe(!caught)
+  if (result.isError) expect(result.error.message).toContain(message)
+  expect(sent).toEqual(caught ? ['show', 'activate', 'show'] : ['show', 'activate'])
+  const step = await f.ctx.waterfall('agent/pre-step', {
+    agent: f.handle.agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' },
+    signal: new AbortController().signal,
+  }, async () => ({ kind: 'enter' as const, messages: [] }))
+  expect(step).toMatchObject({ messages: [] })
 })
 
 it('accepts directional input on the Agent connection outside a turn', async () => {
