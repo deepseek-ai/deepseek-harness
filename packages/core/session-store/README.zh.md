@@ -101,7 +101,7 @@ export function sameLength(live: SessionInterface, id: SessionId): boolean {
 
 ### 校验日志
 
-`validateSessionLog(header, events?, inheritedEventCount?, eventState?, projections?)` 执行构造 Session 时的全部检查，顺序和报错相同，但不构造 Session。不传 `eventState` 时它与 `Session.create()` 一致：先复制借入的事件和头部再校验；传 `detached` 或 `shared-frozen` 时它与 `Session.fromRestore()` 一致：就地校验并深度冻结头部，不复制事件。Session 标识取自 `header.id`，也不在内存中追加继承标记。`dsh-session` 的 `checkSessionLog` 执行头部、事件信封、序号与继承切点检查；surface 重放在其后运行，发生在构造 Session 时或 `validateSessionLog` 内部，因此多点非法的日志报告的首个错误可能与逐事件交错的检查不同。
+`validateSessionLog(header, events?, inheritedEventCount?, eventState?, projections?)` 以与该构造过程相同的两阶段顺序和相同的报错，执行构造 Session 时的全部检查，但不构造 Session。不传 `eventState` 时它与 `Session.create()` 一致：先复制借入的事件和头部再校验；传 `detached` 或 `shared-frozen` 时它与 `Session.fromRestore()` 一致：就地校验并深度冻结头部，不复制事件。Session 标识取自 `header.id`，也不在内存中追加继承标记。`dsh-session` 的 `checkSessionLog` 执行头部、事件信封、序号与继承切点检查；surface 重放在其后运行，发生在构造 Session 时或 `validateSessionLog` 内部，因此多点非法的日志报告的首个错误可能与逐事件交错的检查不同。
 
 <a id="append-and-derive"></a>
 
