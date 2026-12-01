@@ -54,9 +54,8 @@ function caselessRoot(root: string): boolean {
 export function relativePathUnder(root: string, path: string): string | undefined {
   const prefix = `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/`
   const head = path.slice(0, prefix.length)
-  return (caselessRoot(prefix) ? head.toLowerCase() === prefix.toLowerCase() : head === prefix)
-    ? path.slice(prefix.length)
-    : undefined
+  const under = caselessRoot(prefix) ? head.toLowerCase() === prefix.toLowerCase() : head === prefix
+  return under ? path.slice(prefix.length) : undefined
 }
 
 /**

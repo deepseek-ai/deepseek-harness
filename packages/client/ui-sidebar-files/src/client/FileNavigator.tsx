@@ -20,12 +20,13 @@ import {
   StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { fileAddressFor, relativeDirectoryUnder } from '@deepseek-ai/dsh-util-workspace-path'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FilesInjected } from './face.ts'
 import type { SidebarFilesKey } from './locales.ts'
 import { SearchSettings } from './SearchSettings.tsx'
 import { defaultSearchPreferences, type ExclusionRule, type WorkspaceSearchPreferences } from './search-rules.ts'
 import {
-  DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeFileOf, type createFilesStore,
+  DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeFileOf, type FilesTreeState, type createFilesStore,
 } from './store.ts'
 import type { FilesSearchResult, FilesSearchState } from './store.ts'
 import { failureLine, parentOf, searchDirectories, treeRootOf, workspaceDirectories, workspaceEntries } from './workspace-tree.ts'
@@ -246,6 +247,28 @@ function SearchSettingsPanel({ rules, trigger, setDraft, respectGitignore, cwd, 
  * @param props - the tab it is drawn for, the pane's store records, the tree's face, and copy.
  * @returns the navigator, or nothing while hidden or without a workspace.
  */
+/**
+ * The path a navigator marks: the page's directory, which is the pane's, or the
+ * file the tab shows.
+ * @param tree - the pane's tree, when it lists this Session's directory.
+ * @param page - whether this is the `files` page's own navigator.
+ * @param address - the tab's content address.
+ * @param revealPath - the directory the page was last opened at.
+ * @param sessionId - the Session the tree lists.
+ * @returns the `/`-separated path to mark, or `undefined` for none.
+ */
+function markedPathOf(
+  tree: FilesTreeState | undefined,
+  page: boolean,
+  address: string,
+  revealPath: string | undefined,
+  sessionId: SessionId,
+): string | undefined {
+  if (tree === undefined) return undefined
+  if (page) return relativeDirectoryUnder(tree.root, revealPath)
+  return relativeFileOf(address, sessionId, tree.root)
+}
+
 export function FileNavigator({
   useTabInfo, page, onOpen, sessionId, useSessions, useStore, actions, useRowWidth, useCanOpen, useSearchPreferences,
   attach, placeBeside, hold, toggle, scrolled, bodyDrawn, currentDrawn, navigatorDrawn,
@@ -306,9 +329,7 @@ export function FileNavigator({
   // last opened at, so a link to a folder lands on that folder's row. The
   // page's mark is the pane's, so a preview beside it never inherits it.
   const revealPath = useStore(store => store.byPane[paneId]?.revealPath)
-  const relativePath = tree === undefined
-    ? undefined
-    : page ? relativeDirectoryUnder(tree.root, revealPath) : relativeFileOf(tab.contentId, sessionId, tree.root)
+  const relativePath = markedPathOf(tree, page, tab.contentId, revealPath, sessionId)
   // A page's mark is a directory, so its last segment may name one; a file tab
   // marks the file it shows, and only a regular file is that.
   const last = page ? 'any' : 'file'

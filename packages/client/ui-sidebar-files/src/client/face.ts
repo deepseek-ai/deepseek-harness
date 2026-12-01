@@ -618,9 +618,8 @@ export function filesFace(
         : relativeDirectoryUnder(tree.root, pane.revealingDirectory)
       // Only a directory walk lets its last segment name a directory; a tab's own
       // file marks the file it shows, exactly as the baseline did.
-      const location = path === undefined
-        ? undefined
-        : locateFile(tree, path, pane.revealingDirectory === undefined ? 'file' : 'any')
+      const last = pane.revealingDirectory === undefined ? 'file' : 'any'
+      const location = path === undefined ? undefined : locateFile(tree, path, last)
       const next = location?.ancestors.find(ancestor => !tree.expanded.includes(ancestor.path))
       if (next !== undefined) {
         expand(paneId, next.parent, next.path, tree.expanded, false)
