@@ -21854,6 +21854,12 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      p-limit:
+        specifier: 7.3.3
+        version: 7.3.3
       zod:
         specifier: 4.6.6
         version: 4.6.6
