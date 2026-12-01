@@ -15,7 +15,6 @@
     "src/catalog.ts",
     "src/commands.ts",
     "src/control.ts",
-    "src/file-references.ts",
     "src/history.ts",
     "src/history/controller.ts",
     "src/history/listener.ts",
@@ -56,9 +55,6 @@
     },
     {
       "path": "../../core/session-store"
-    },
-    {
-      "path": "../../context/file-reference"
     },
     {
       "path": "../../attachment/attachment"
