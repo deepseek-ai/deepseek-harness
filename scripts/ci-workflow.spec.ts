@@ -2064,7 +2064,7 @@ describe('Plugin compatibility workflows', () => {
     const steps = job.steps.filter(isRecord)
     expect(job).toMatchObject({
       'needs': 'types',
-      'if': "${{ !cancelled() && !github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from != null) }}",
+      'if': "${{ !cancelled() && needs.types.result != 'skipped' }}",
       'timeout-minutes': 45,
     })
     // Each analysis worker needs more heap than the 8 GB hosted runner's default allows.
