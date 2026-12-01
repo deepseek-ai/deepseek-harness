@@ -2,8 +2,8 @@
  * Surface layer on top of the session event log: an ordered view of events
  * that produce LLM messages. The append-only log remains the source of truth.
  *
- * Browser-safe: web clients consume this subpath export, so it must stay free
- * of `node:` imports (they break the vite bundle).
+ * Browser-safe: `types.ts` re-exports this module and web clients import that
+ * entry, so it must stay free of `node:` imports (they break the vite bundle).
  *
  * @module @deepseek-ai/dsh-session/surface
  */
@@ -110,7 +110,7 @@ export function isReplacementSurfaceEvent(
  * produces none — a non-surface event (attempt, boundary, log-only record) or an
  * empty-content system, developer, or assistant message. A caller
  * reconstructing model input supplies the same prefix's `projectedMessages`
- * from {@link foldSurface}; without that map this function reads original
+ * from `foldSurface`; without that map this function reads original
  * event content. Session instance methods apply the live projection. Messages
  * are immutable and unchanged content retains its durable identity.
  * @param event - the event to project.

@@ -1,6 +1,6 @@
 /**
  * Ownership of one unpublished Session before registry publication.
- * @module @deepseek-ai/dsh-session/preparation
+ * @module @deepseek-ai/dsh-session-store/preparation
  */
 
 import type { Session } from '@deepseek-ai/dsh-session'
