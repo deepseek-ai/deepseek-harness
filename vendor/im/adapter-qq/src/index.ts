@@ -17,6 +17,7 @@ export * from './prepare.ts'
 export * from './send.ts'
 export * from './ws.ts'
 export * from './decode.ts'
+export * from './forward.ts'
 export * from './stream.ts'
 
 export default QQBot
