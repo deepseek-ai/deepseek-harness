@@ -6,12 +6,12 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed record NativeConfig(int MaxRequestBytes, int MaxResponseBytes, int AxTimeoutMs,
     double TextEventIntervalMs, int ScreenshotTimeoutMs, int TimeoutMs, int GraceMs, int PollIntervalMs, int LaunchWaitMs,
-    int MaxClickHoldMs, int MaxDiffNotifications)
+    int MaxClickHoldMs, int MaxDiffNotifications, int RecentActivityWindowMs = 60_000)
 {
     internal static NativeConfig Parse(JsonElement value)
     {
         string[] required = ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "pollIntervalMs", "launchWaitMs", "maxClickHoldMs"];
-        if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Any(item => item.Name != "maxDiffNotifications" && !required.Contains(item.Name))
+        if (value.ValueKind != JsonValueKind.Object || value.EnumerateObject().Any(item => item.Name is not ("recentActivityWindowMs" or "maxDiffNotifications") && !required.Contains(item.Name))
             || required.Any(field => !value.TryGetProperty(field, out _))) throw new NativeFailure("INVALID_CONFIG", "Expected explicit native resource limits");
         int Positive(string field)
         {
@@ -24,6 +24,8 @@ internal sealed record NativeConfig(int MaxRequestBytes, int MaxResponseBytes, i
         if (!double.IsFinite(interval) || interval < 0 || interval > 1000) throw new NativeFailure("INVALID_CONFIG", "Invalid text event interval");
         return new(Positive("maxRequestBytes"), Positive("maxResponseBytes"), Positive("axTimeoutMs"), interval,
             Positive("screenshotTimeoutMs"), Positive("timeoutMs"), Positive("graceMs"), Positive("pollIntervalMs"),
-            Positive("launchWaitMs"), Positive("maxClickHoldMs"), value.TryGetProperty("maxDiffNotifications", out _) ? Positive("maxDiffNotifications") : 50);
+            Positive("launchWaitMs"), Positive("maxClickHoldMs"), value.TryGetProperty("maxDiffNotifications", out _) ? Positive("maxDiffNotifications") : 50,
+            !value.TryGetProperty("recentActivityWindowMs", out var history) ? 60_000
+                : history.ValueKind == JsonValueKind.String && history.GetString() == "off" ? 0 : Positive("recentActivityWindowMs"));
     }
 }

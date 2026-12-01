@@ -32,6 +32,7 @@ import type {} from '@deepseek-ai/dsh-ptc-runtime'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
+export { watchCuaActivity } from './recent-activity.ts'
 export { CuaAccess } from './access.ts'
 export type { CuaStartupCapabilities } from './types.ts'
 export type { CuaPrograms } from './tool-registration.ts'
@@ -205,6 +206,8 @@ export interface CuaBackend {
   acceptsPidSelector?: boolean
   /** Opt in to connection-scoped getHeldInputs and releaseHeldInputs; omission preserves the provider's existing protocol. */
   heldInputState?: boolean
+  /** Receives the outcome of an authorized CUA operation for the next scheduled model step. */
+  operationSettled?: (agent: Agent, client: NativeClient, error?: unknown) => void
   /** Registers a window read. The returned receipt handler sees the native reply only after Host decoding succeeds. */
   windowRead?: (read: CuaWindowRead) => (reply: JsonValue) => void
   /**
@@ -473,7 +476,14 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           if (route?.prepare) owner.coordinates.parameters(request)
           const dispatch = async (signal: AbortSignal) => {
             const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
-            const result = await callNative(request, scoped, route?.useSystemInput)
+            let result
+            try {
+              result = await callNative(request, scoped, route?.useSystemInput)
+            } catch (error) {
+              if (!signal.aborted) backend.operationSettled?.(agent, nativeClient, error)
+              throw error
+            }
+            backend.operationSettled?.(agent, nativeClient)
             signal.throwIfAborted()
             return result
           }

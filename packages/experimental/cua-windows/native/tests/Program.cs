@@ -58,6 +58,15 @@ foreach (var invalid in new[] { "0", "-1", "1.5", "2147483648", "null", "\"2\"" 
     Refuses(() => ReadConfig(), "INVALID_CONFIG");
 }
 
+handshakeConfig.Remove("maxDiffNotifications");
+Check(ReadConfig().RecentActivityWindowMs == 60_000, "Existing hello frames retain a sixty-second history");
+handshakeConfig["recentActivityWindowMs"] = "off";
+Check(ReadConfig().RecentActivityWindowMs == 0, "Off suppresses history for this reader");
+handshakeConfig["recentActivityWindowMs"] = 1;
+Check(ReadConfig().RecentActivityWindowMs == 1, "Per-connection history reaches native admission");
+handshakeConfig["recentActivityWindowMs"] = 0;
+Refuses(() => ReadConfig(), "INVALID_CONFIG");
+await ActivityChecks.Run(Check);
 NotificationChecks.Run(Check);
 await NotificationCleanupChecks.Run(Check);
 AccessibilityTraversalChecks.Run(Check);

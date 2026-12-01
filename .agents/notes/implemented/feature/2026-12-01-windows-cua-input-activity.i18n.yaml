@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-01-windows-cua-input-activity.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-01-windows-cua-input-activity.md
+/agent-note-distinguish-windows-desktop-input-from-cua-window-activity:
+  en: ae192af987ad016e
+  zh: b840d640b77c0ea9
+/agent-note-distinguish-windows-desktop-input-from-cua-window-activity/problem:
+  en: d27728ab5c7be425
+  zh: 11ddb4ea95ec2d87
+/agent-note-distinguish-windows-desktop-input-from-cua-window-activity/decision:
+  en: 3e600f61adb779ce
+  zh: 6bf093206c7f1591
+/agent-note-distinguish-windows-desktop-input-from-cua-window-activity/alternatives-considered:
+  en: d9be05a71e779882
+  zh: d7abea0e8a479206
+/agent-note-distinguish-windows-desktop-input-from-cua-window-activity/consequences:
+  en: 6079373a7edf458c
+  zh: 62c19b5da9da8446

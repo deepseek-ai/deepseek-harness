@@ -10,7 +10,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import type { CuaOperation } from '@deepseek-ai/dsh-cua/api'
 import UserQuestions from '@deepseek-ai/dsh-user-questions'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
-import type { NativeClient } from '@deepseek-ai/dsh-cua/native-client'
+import { NativeError, type NativeClient } from '@deepseek-ai/dsh-cua/native-client'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SubprocessLocal from '@deepseek-ai/dsh-subprocess-local'
@@ -24,6 +24,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async original => ({
   NativeClient: class {
     disposed = false
     request = native.request
+    requestCleanup = vi.fn().mockResolvedValue({})
     async dispose() { this.disposed = true }
   },
 }))
@@ -33,7 +34,7 @@ vi.mock('../src/windows-host.ts', async original => ({
   ...await original<typeof import('../src/windows-host.ts')>(), windowsHost: () => 'windows',
 }))
 
-async function setup(allow: boolean) {
+async function setup(allow: boolean, history: number | 'off' = 60_000) {
   native.request.mockReset()
   const directory = await mkdtemp(join(tmpdir(), 'dsh-cua-windows-loader-'))
   const ctx = new Context()
@@ -42,7 +43,7 @@ async function setup(allow: boolean) {
   })
   const configPath = join(directory, 'provider.yml')
   const profile = await readFile(new URL('./fixtures/provider.yml', import.meta.url), 'utf8')
-  await writeFile(configPath, allow ? profile + '    blockSystemInput: false\n' : profile)
+  await writeFile(configPath, profile + `    recentActivityWindowMs: ${history}\n` + (allow ? '    blockSystemInput: false\n' : ''))
   await mountAgentLoopTestDependencies(ctx)
   await mountAgentLoopTestHarness(ctx)
   await ctx.plugin(ComputerUseRegistry)
@@ -162,4 +163,35 @@ it('rejects invalid input and forwards application searches with the Windows pro
   expect(native.request).toHaveBeenCalledTimes(requestsBeforeLaunch)
   await fiber.dispose()
   expect(ctx.tools.get('cua', agent)).toBeUndefined()
+})
+
+it.each([60_000, 'off'] as const)('delivers desktop input and definite refusals at the next accepted step (history %s)', async (history) => {
+  const { ctx, agent, call } = await setup(false, history)
+  const step = () => ctx.waterfall('agent/pre-step', {
+    agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal: new AbortController().signal,
+  }, async () => ({ kind: 'enter' as const, messages: [] }))
+  native.request.mockResolvedValueOnce({ sessionLocked: false })
+  expect((await call({ method: 'getCapabilities', params: {} })).isError).toBe(false)
+  if (history !== 'off') native.request.mockResolvedValueOnce({ ageSeconds: 4 })
+  const notice = await step()
+  if (history === 'off') expect(notice).toMatchObject({ messages: [] })
+  else expect(notice).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{
+    type: 'text', text: '<system-reminder>\nInput was detected on this Windows PC 4 seconds ago.\n</system-reminder>',
+  }] }] })
+  expect(await step()).toMatchObject({ messages: [] })
+
+  await ctx.plugin(UserQuestions)
+  ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
+  native.request.mockResolvedValueOnce({ appHandle: 'app', name: 'Editor', running: true,
+    authorization: { id: 'a'.repeat(64), name: 'Editor' } })
+  expect((await call({ method: 'getApp', params: { selector: 'Editor' } })).isError).toBe(false)
+  native.request.mockRejectedValueOnce(new NativeError('USER_ACTIVE', 'The user is operating this PC. This action was not executed.'))
+  expect(await call({ method: 'activate', params: { appHandle: 'app' } })).toMatchObject({
+    isError: true, error: { info: { name: 'NativeError', code: 'USER_ACTIVE' } },
+  })
+  if (history !== 'off') native.request.mockResolvedValueOnce({})
+  expect(await step()).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{
+    type: 'text', text: '<system-reminder>\nThe user is operating this PC. The requested action was not executed.\n</system-reminder>',
+  }] }] })
+  expect(await step()).toMatchObject({ messages: [] })
 })

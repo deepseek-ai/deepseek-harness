@@ -3,7 +3,7 @@ import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import { CuaConfig, installCua, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
+import { CuaConfig, installCua, watchCuaActivity, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
 import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
 import { prepareNativeExecutable, nativeHostArchitecture } from './native-build.ts'
 import { WindowsNativeRuntime } from './native-runtime.ts'
@@ -31,6 +31,8 @@ export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'ag
 
 /** Windows native waiting policy, alongside shared CUA resource limits. */
 export interface Config extends CuaConfig {
+  /** Maximum age of a historical activity notice in milliseconds. 'off' retains pre-dispatch input protection. */
+  recentActivityWindowMs: number | 'off'
   /** Windows PowerShell executable used to query WSL interoperation and the Windows architecture. */
   windowsPowerShellPath: string
   /** Milliseconds between application-readiness and clipboard-release observations. */
@@ -49,6 +51,7 @@ export const Config = Schema.object({
   // Currently unused on Windows: paste does not wait for clipboard consumption.
   pasteReadTimeoutMs: CuaConfigFields.pasteReadTimeoutMs.default(60_000),
   graceMs: CuaConfigFields.graceMs.default(60_000),
+  recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(60_000),
   windowsPowerShellPath: Schema.string().min(1).default('powershell.exe'),
   pollIntervalMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(25),
   maxDiffNotifications: Schema.number().step(1).min(1).max(2 ** 31 - 1),
@@ -91,7 +94,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   controller.signal.throwIfAborted()
   const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, config.timeoutMs, host === 'wsl' ? 'stdio' : 'pipe')
   installCua(ctx, config, {
-    helperPath, createChannel: (_owner, native) => runtime.connect({ ...native, maxDiffNotifications: config.maxDiffNotifications }),
+    ...watchCuaActivity(ctx, config.recentActivityWindowMs === 'off' ? 'off' : 'windows'),
+    helperPath, createChannel: (_owner, native) => runtime.connect({
+      ...native, recentActivityWindowMs: config.recentActivityWindowMs, maxDiffNotifications: config.maxDiffNotifications,
+    }),
     getGuidance: (_kind, systemInput) => windowsGuidance(systemInput), capabilities: CAPABILITIES,
     disposeNative: () => runtime.dispose(), heldInputState: true,
     permissionParameters: (_method, permission) => ({ permission }),

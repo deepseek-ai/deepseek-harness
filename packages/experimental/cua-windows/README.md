@@ -70,6 +70,10 @@ These attributes group permissions, not authenticated publishers. An application
 <a id="interaction-rules"></a>
 ## Interaction rules
 
+Before sending system input, launching or activating an application, or showing a window, Windows checks the last 300 ms of desktop input. This includes typing, pasting and scrolling. Recent input causes one full 2-second wait. If the desktop is idle on recheck, the helper validates the target again and executes once. Continued input returns `USER_ACTIVE` before the action has taken effect. Releasing held input, reading the interface and posting ordinary window messages can proceed during the wait.
+
+After a CUA operation, the next scheduled model step can report recent input on the PC, even without a screenshot. After an authorized window read it can also identify the window and age of another Agent’s dispatch. Each observation is delivered once. Set `recentActivityWindowMs` to a positive integer to change the default 60000 ms lookback, or to `"off"` to suppress historical notices. A skipped action still fails and produces a system reminder.
+
 1. Check `cua.getCapabilities()` before choosing an operation. Accessibility and keyboard input are window-scoped on Windows; screenshots and pointer actions also require a Window object.
 2. Read an accessibility tree before using element IDs. Absolute pointer coordinates use pixels in the latest returned screenshot, relative to that window. `relative: true` uses integer thousandths from 0 to 999 after an appropriate AX observation or screenshot. Capture again after a resize.
 3. `pressKey`, `click`, and `drag` accept `ctrl` (or `control`), `alt`, and `shift`. Only `click` and `drag` accept `win`. With `useSystemInput: true`, keyboard and pointer input require the intended foreground window; explain any necessary focus change, explicitly activate the application or ask the user to focus the target, and observe again. Omitted or false posts window messages without changing foreground. Do not assume that selecting an App or Window changes focus.

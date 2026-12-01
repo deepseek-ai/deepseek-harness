@@ -221,25 +221,27 @@ internal static class Windows
         throw new NativeFailure("AMBIGUOUS_WINDOW", "Select a window explicitly from getWindows");
     }
 
-    internal static object Show(AppState app, nint? id, RequestContext context)
-    {
-        var target = id is { } selected
+    internal static WindowState ShowTarget(AppState app, nint? id, RequestContext context) =>
+        id is { } selected
             ? Resolve(app, selected, context)
             : (Default(app, Refresh(app, context)) ?? throw new NativeFailure("WINDOW_NOT_FOUND", "The application has no window to show"));
+    internal static object Show(AppState app, WindowState target, RequestContext context)
+    {
         var before = Win32.GetForegroundWindow();
         target.Geometry(app, context);
         target.RequireControl();
+        context.BeginDesktopEffect();
         if (!Win32.ShowWindowAsync(target.Handle, 4)) throw new NativeFailure("UNSUPPORTED", "Windows refused background restoration; explicitly activate the application if needed");
         var after = Win32.GetForegroundWindow();
         return new { dispatched = true, windowId = target.Id.ToString(CultureInfo.InvariantCulture),
             foregroundChanged = before == 0 || after == 0 ? (bool?)null : before != after };
     }
 
-    internal static void Activate(AppState app, WindowState? target, RequestContext context)
+    internal static void Activate(AppState app, WindowState target, RequestContext context)
     {
-        target ??= Default(app, Refresh(app, context)) ?? throw new NativeFailure("WINDOW_NOT_FOUND", "The application has no window to activate");
         target.Geometry(app, context);
         target.RequireControl();
+        context.BeginDesktopEffect();
         if (Win32.IsIconic(target.Handle)) Win32.ShowWindowAsync(target.Handle, 9);
         if (Win32.GetForegroundWindow() != target.Handle && !Win32.SetForegroundWindow(target.Handle))
             throw new NativeFailure("FOREGROUND_DENIED", "Windows refused foreground access; ask the user to focus the target window");

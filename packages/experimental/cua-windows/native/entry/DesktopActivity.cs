@@ -1,0 +1,94 @@
+// Raw Input for the interactive desktop. Only the latest unmarked input time survives a message.
+using System.Runtime.InteropServices;
+using DeepSeek.Cua.Protocol;
+using Forms = System.Windows.Forms;
+
+namespace DeepSeek.Cua.Windows;
+
+internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
+{
+    // RAWMOUSE and RAWKEYBOARD carry 32-bit extra information on both Windows architectures.
+    internal const uint AgentInputTag = 0x44534843;
+    private const uint InputSink = 0x100;
+    private const uint RemoveDevice = 1;
+    private const int WmInput = 0x00FF;
+    private const uint RidInput = 0x10000003;
+    private readonly uint headerSize = (uint)Marshal.SizeOf<Header>();
+    private long lastInput;
+    private bool unreadable;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Device { internal ushort Page, Usage; internal uint Flags; internal nint Target; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Header { internal uint Type, Size; internal nint Device, Parameter; }
+    // Only the source tag is inspected. RAWMOUSE and RAWKEYBOARD place it at different offsets.
+    [StructLayout(LayoutKind.Explicit, Size = 24)]
+    private struct Payload
+    {
+        [FieldOffset(20)] internal uint MouseExtra;
+        [FieldOffset(12)] internal uint KeyboardExtra;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Packet { internal Header Header; internal Payload Data; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { internal uint Size, Tick; }
+
+    [DllImport("user32.dll")] private static extern bool RegisterRawInputDevices(Device[] devices, uint count, uint size);
+    [DllImport("user32.dll")] private static extern uint GetRawInputData(nint input, uint command, out Packet packet, ref uint size, uint headerSize);
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput input);
+    [DllImport("user32.dll")] private static extern uint GetMessageTime();
+    [DllImport("kernel32.dll")] internal static extern long GetTickCount64();
+
+    internal DesktopActivity()
+    {
+        CreateHandle(new Forms.CreateParams { Parent = -3 });
+        try
+        {
+            Register(InputSink, Handle);
+            var initial = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+            if (!GetLastInputInfo(ref initial)) throw new NativeFailure("INPUT_UNAVAILABLE", "Windows could not read the last desktop input time");
+            lastInput = Expand(initial.Tick);
+        }
+        catch { DestroyHandle(); throw; }
+    }
+
+    private static void Register(uint flags, nint target)
+    {
+        Device[] devices = [new() { Page = 1, Usage = 2, Flags = flags, Target = target },
+            new() { Page = 1, Usage = 6, Flags = flags, Target = target }];
+        if (!RegisterRawInputDevices(devices, (uint)devices.Length, (uint)Marshal.SizeOf<Device>()))
+            throw new NativeFailure("INPUT_UNAVAILABLE", "Windows could not register or release desktop input observation");
+    }
+
+    private static long Expand(uint tick)
+    {
+        var now = GetTickCount64();
+        return now - unchecked((uint)now - tick);
+    }
+
+    protected override void WndProc(ref Forms.Message message)
+    {
+        if (message.Msg == WmInput)
+        {
+            var size = (uint)Marshal.SizeOf<Packet>();
+            if (GetRawInputData(message.LParam, RidInput, out var packet, ref size, headerSize) == uint.MaxValue)
+                Volatile.Write(ref unreadable, true);
+            else if (packet.Header.Type switch { 0 => packet.Header.Device != 0 || packet.Data.MouseExtra != AgentInputTag,
+                1 => packet.Header.Device != 0 || packet.Data.KeyboardExtra != AgentInputTag, _ => false })
+                Interlocked.Exchange(ref lastInput, Expand(GetMessageTime()));
+        }
+        base.WndProc(ref message);
+    }
+
+    internal long LastInput()
+    {
+        if (Volatile.Read(ref unreadable)) throw new NativeFailure("INPUT_UNAVAILABLE", "Windows could not classify desktop input; restart Computer Use");
+        return Interlocked.Read(ref lastInput);
+    }
+
+    public void Dispose()
+    {
+        try { Register(RemoveDevice, 0); }
+        finally { DestroyHandle(); }
+    }
+}

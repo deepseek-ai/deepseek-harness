@@ -21,9 +21,9 @@ internal static class Input
         _ => throw new NativeFailure("INVALID_ARGUMENT", "Unknown key modifier"),
     };
     private static Win32.Input Keyboard(ushort key, ushort scan = 0, uint flags = 0) => new()
-    { Type = 1, Data = new() { Keyboard = new() { Key = key, Scan = scan, Flags = flags } } };
+    { Type = 1, Data = new() { Keyboard = new() { Key = key, Scan = scan, Flags = flags, Extra = DesktopActivity.AgentInputTag } } };
     private static Win32.Input Mouse(uint flags, int x = 0, int y = 0, uint data = 0) => new()
-    { Type = 0, Data = new() { Mouse = new() { X = x, Y = y, Data = data, Flags = flags } } };
+    { Type = 0, Data = new() { Mouse = new() { X = x, Y = y, Data = data, Flags = flags, Extra = DesktopActivity.AgentInputTag } } };
 
     internal static void Send(params Win32.Input[] events) => SendSequence(events);
 
@@ -205,6 +205,7 @@ internal static class Input
         if (key.Modifiers.Length != 0)
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
         var flags = key.Extended ? 1u : 0;
+        context.BeginDesktopEffect();
         return context.HeldInputs.Down(connection, new(app.Handle, window.Id),
             key.Key, name, Keyboard(key.Key, flags: flags), Keyboard(key.Key, flags: flags | 2), context.Cancellation);
     }
@@ -214,6 +215,7 @@ internal static class Input
         Windows.RequireForeground(app, window, context);
         var held = KeyChord.ModifiersForPress(key, modifiers);
         var resolved = ResolveKey(key, KeyboardLayout(Win32.GetForegroundWindow()));
+        context.BeginDesktopEffect();
         WithModifiers(held.Concat(resolved.Modifiers), context, () =>
         {
             Windows.RequireForeground(app, window, context);
@@ -238,6 +240,7 @@ internal static class Input
             }
             else
             {
+                context.BeginDesktopEffect();
                 SendSequence([Keyboard(0, character, 4), Keyboard(0, character, 6)],
                     accepted => { if (accepted == 1) Release(Keyboard(0, character, 6)); });
             }
@@ -527,6 +530,7 @@ internal static class Input
         var point = WindowState.Point(window.RequireObservation(app, context), x, y);
         Hit(app, window, point, context);
         if (!Win32.GetCursorPos(out var before)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+        context.BeginDesktopEffect();
         Send(Move(point));
         return new { dispatched = true, hoverRoute = "system-pointer", systemPointerMoved = before.X != point.X || before.Y != point.Y };
     }
@@ -536,6 +540,7 @@ internal static class Input
         var flags = Button(button);
         if (!Win32.GetCursorPos(out var point)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
         Hit(app, window, point, context);
+        context.BeginDesktopEffect();
         return context.HeldInputs.Down(connection, new(app.Handle, window.Id),
             flags.Control, button, Mouse(flags.Down), Mouse(flags.Up), context.Cancellation);
     }
@@ -548,6 +553,7 @@ internal static class Input
         var flags = Button(button);
         context.HeldInputs.RequireAvailable(flags.Control);
         Hit(app, window, point, context);
+        context.BeginDesktopEffect();
         WithModifiers(modifiers, context, () =>
         {
             point = WindowState.Point(window.RequireObservation(app, context), x, y);
@@ -568,6 +574,7 @@ internal static class Input
         Hit(app, window, point, context);
         var attempted = new List<ushort>();
         var buttonAttempted = false;
+        context.BeginDesktopEffect();
         try
         {
             foreach (var key in keys)
@@ -609,6 +616,7 @@ internal static class Input
         var events = new List<Win32.Input> { Move(point) };
         if (deltaY != 0) events.Add(Mouse(0x0800, data: unchecked((uint)(int)Math.Round(deltaY * 120d / lines))));
         if (deltaX != 0) events.Add(Mouse(0x1000, data: unchecked((uint)(int)Math.Round(-deltaX * 120d / columns))));
+        context.BeginDesktopEffect();
         Send(events.ToArray());
     }
 
@@ -624,6 +632,7 @@ internal static class Input
         var keys = modifiers.Select(KeyChord.NormalizeModifier).Select(Modifier).Distinct().ToArray();
         var attempted = new List<ushort>();
         var buttonAttempted = false;
+        context.BeginDesktopEffect();
         try
         {
             foreach (var key in keys)

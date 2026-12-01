@@ -24,7 +24,10 @@ internal static class NativeServer
         await using var sta = new StaDispatcher();
         await sta.Invoke(() => { }, lifetime.Token);
         await mta.Invoke(() => true, lifetime.Token);
-        await using var executor = new DesktopExecutor(mta, sta);
+        // Observation owns a message pump independent of blocking clipboard and UIA work.
+        await using var inputThread = new StaDispatcher();
+        var observation = await inputThread.Invoke(_ => new DesktopActivity(), lifetime.Token);
+        await using var executor = new DesktopExecutor(mta, sta, observation, inputThread);
         var clients = new ConcurrentDictionary<Task, byte>();
         NamedPipeServerStream? listener = null;
         var membership = new object();
