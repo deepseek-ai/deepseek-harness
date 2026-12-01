@@ -8,11 +8,10 @@ import { createProgramEvaluator } from '../src/evaluators/index.ts'
 import { mountConfiguredRuntime, mountRuntime } from './setup.ts'
 
 const MODES = [
-  { label: 'per-call', config: { executionMode: 'per-call' as const }, returns: true, vmIsolated: false, blocksCodeGen: false },
-  { label: 'repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: false }, returns: false, vmIsolated: true, blocksCodeGen: false },
-  { label: 'scoped-repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: true }, returns: false, vmIsolated: true, blocksCodeGen: true },
-  { label: 'vm-script (fresh)', config: { executionMode: 'vm-script' as const, scriptPersistence: false }, returns: false, vmIsolated: true, blocksCodeGen: true },
-  { label: 'vm-script (persistent)', config: { executionMode: 'vm-script' as const, scriptPersistence: true }, returns: false, vmIsolated: true, blocksCodeGen: true },
+  { label: 'repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: false }, blocksCodeGen: false },
+  { label: 'scoped-repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: true }, blocksCodeGen: true },
+  { label: 'vm-script (fresh)', config: { executionMode: 'vm-script' as const, scriptPersistence: false }, blocksCodeGen: true },
+  { label: 'vm-script (persistent)', config: { executionMode: 'vm-script' as const, scriptPersistence: true }, blocksCodeGen: true },
 ] as const
 
 describe('disableNodeApi', () => {
@@ -27,6 +26,11 @@ describe('disableNodeApi', () => {
     expect(result.value).toEqual(['object', 'function', 'b'])
   })
 
+  it('rejects disableNodeApi with executionMode: per-call at load', async () => {
+    await expect(mountRuntime(new Context(), { executionMode: 'per-call', disableNodeApi: true }))
+      .rejects.toThrow('ptc-runtime-node: disableNodeApi is not supported with executionMode: per-call')
+  })
+
   it.each(MODES)('updates executionInstructions in $label when disableNodeApi is true', async ({ config }) => {
     const { runtime } = await mountRuntime(new Context(), { ...config, disableNodeApi: true })
     expect(runtime.executionInstructions).not.toContain('Direct filesystem access')
@@ -35,16 +39,16 @@ describe('disableNodeApi', () => {
     expect(runtime.executionInstructions).toContain('Module loading (import, require, and module)')
   })
 
-  it.each(MODES)('hides Node globals and preserves JS built-ins and bindings in $label', async ({ config, returns, vmIsolated }) => {
+  it.each(MODES)('exposes only ECMAScript built-ins, timers, and bindings in $label', async ({ config }) => {
     const { runtime } = await mountRuntime(new Context(), { ...config, disableNodeApi: true })
-    const prefix = returns ? 'return ' : ''
     const result = await runtime.run(runtime.resolve({
-      program: `${prefix}(await (async () => {
+      program: `(await (async () => {
         const echoed = await tools.echo({ text: 'ok' });
         await new Promise(resolve => setTimeout(resolve, 1));
         inspect('seen', echoed);
         return {
           process: typeof process,
+          globalProcess: typeof globalThis.process,
           buffer: typeof Buffer,
           require: typeof require,
           module: typeof module,
@@ -52,7 +56,9 @@ describe('disableNodeApi', () => {
           global: typeof global,
           fs: typeof fs,
           childProcess: typeof child_process,
-          ...${vmIsolated} ? { fetch: typeof fetch, url: typeof URL, textEncoder: typeof TextEncoder } : {},
+          fetch: typeof fetch,
+          url: typeof URL,
+          textEncoder: typeof TextEncoder,
           promise: typeof Promise,
           setTimeout: typeof setTimeout,
           json: JSON.stringify([1, 2]),
@@ -67,6 +73,7 @@ describe('disableNodeApi', () => {
     expect(result.error).toBeUndefined()
     expect(result.value).toEqual({
       process: 'undefined',
+      globalProcess: 'undefined',
       buffer: 'undefined',
       require: 'undefined',
       module: 'undefined',
@@ -74,7 +81,9 @@ describe('disableNodeApi', () => {
       global: 'undefined',
       fs: 'undefined',
       childProcess: 'undefined',
-      ...vmIsolated ? { fetch: 'undefined', url: 'undefined', textEncoder: 'undefined' } : {},
+      fetch: 'undefined',
+      url: 'undefined',
+      textEncoder: 'undefined',
       promise: 'function',
       setTimeout: 'function',
       json: '[1,2]',
@@ -109,29 +118,29 @@ describe('disableNodeApi', () => {
     expect(result.error?.message).toContain('Code generation from strings disallowed for this context')
   })
 
-  it.each(['function-body', 'repl'] as const)('blocks redirected imports in %s evaluator while allowing runner modules', async (format) => {
+  it('blocks redirected imports in repl evaluator while allowing runner modules', async () => {
     const redirected = await new Promise<{ ok: boolean; error?: unknown }>((resolve) => {
       const evaluator = createProgramEvaluator(
-        format,
+        'repl',
         (message) => { resolve({ ok: false, error: message }) },
         () => ({ type: 'redirect', specifier: 'node:fs' }),
         true,
       )
       onTestFinished(() => { evaluator.close() })
-      evaluator.evaluate(`${format === 'function-body' ? 'return ' : ''}await import('virtual:fs')`, resolve)
+      evaluator.evaluate("await import('virtual:fs')", resolve)
     })
     expect(redirected.ok).toBe(false)
     expect(String(redirected.error)).toContain('Module loading (import) is disabled when disableNodeApi is enabled (node:fs)')
 
     const provided = await new Promise<{ ok: boolean; value?: unknown }>((resolve) => {
       const evaluator = createProgramEvaluator(
-        format,
+        'repl',
         () => {},
         () => ({ type: 'module', exports: { answer: 42 } }),
         true,
       )
       onTestFinished(() => { evaluator.close() })
-      evaluator.evaluate(`${format === 'function-body' ? 'return ' : ''}(await import('runner:answer')).answer`, resolve)
+      evaluator.evaluate("(await import('runner:answer')).answer", resolve)
     })
     expect(provided).toEqual({ ok: true, value: 42 })
   })

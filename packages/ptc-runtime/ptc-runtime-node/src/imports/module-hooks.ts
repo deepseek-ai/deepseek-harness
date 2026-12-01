@@ -40,10 +40,7 @@ export class ModuleHooksImportLoader {
       resolve: (specifier, context, nextResolve) => {
         const filename = this.programs.get(context.parentURL)
           ?? (this.scope.getStore() ? this.replPrograms.get(context.parentURL) : undefined)
-        if (filename === undefined) {
-          if (this.disableNodeApi && this.scope.getStore()) throw disabledImportError(specifier)
-          return nextResolve(specifier, context)
-        }
+        if (filename === undefined) return nextResolve(specifier, context)
         let result
         try {
           result = handler({ specifier, referrer: filename, attributes: context.importAttributes })
@@ -107,16 +104,6 @@ export class ModuleHooksImportLoader {
     // Node REPL captures cwd/repl as its import parent, independently of its diagnostic filename.
     this.replPrograms.set(pathToFileURL(join(dirname(filename), 'repl')).href, filename)
     this.scope.run(true, evaluate)
-  }
-
-  /**
-   * Run an evaluation callback inside the active import scope so transitive imports are attributed to this loader.
-   * @param evaluate - Callback starting program evaluation.
-   * @returns Value returned by `evaluate`.
-   */
-  runScope<T>(evaluate: () => T): T {
-    if (this.closed) throw new Error('PTC evaluator is closed')
-    return this.scope.run(true, evaluate)
   }
 
   /** Deregister hooks and remove the export bridge; Node retains loaded ESM namespaces until process exit. */
