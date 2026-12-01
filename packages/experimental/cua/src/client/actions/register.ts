@@ -10,7 +10,7 @@ import { CuaActionRow, type CuaActionRowFace, type CuaHostView } from './ActionR
 import { de, en, es, fr, ja, NS, pt, ru, zh, type CuaActionLocaleKey } from './locales.ts'
 import { readNativePlatforms } from '../native-provider.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
     /** Action labels of `cua` calls in the conversation. */
     cuaActions: CuaActionLocaleKey
