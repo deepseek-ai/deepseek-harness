@@ -35,7 +35,7 @@ describe.each(['arm64', 'x64'])('macOS %s packaging', (arch) => {
     expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
     expect(workflow.jobs.package!.env.PACKAGE_VERSION_MODE).toBe("${{ inputs.version_mode == 'follow-dsh' && 'product' || inputs.version_mode == 'build-number' && 'auto' || inputs.version_mode }}")
     expect(workflow.on.workflow_dispatch).toMatchObject({ inputs: {
-      update_channel: { default: 'stable', options: ['stable', 'nightly'] },
+      update_channel: { default: 'stable', options: ['stable', 'develop', 'nightly'] },
       version_mode: { default: 'default', options: ['default', 'follow-dsh', 'build-number', 'manual'] },
     } })
     expect(workflow.jobs.package).not.toHaveProperty('name')

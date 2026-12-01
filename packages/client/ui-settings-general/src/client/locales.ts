@@ -188,7 +188,7 @@ export const ja = {
   'desktop.channel.result.apply': '設定の保存中に問題が発生しました',
   'desktop.update.configuration.read': '更新を停止中：設定ファイルを読み取れません',
   'desktop.update.configuration.format': '更新を停止中：設定ファイルの形式が不正です',
-  'desktop.update.configuration.channel': '更新を停止中：channel は stable、develop、nightly のいずれか にしてください',
+  'desktop.update.configuration.channel': '更新を停止中：channel は stable、develop、nightly のいずれかにしてください',
   'desktop.update.configuration.cleanup': '更新を停止中：以前の更新を削除できません。アプリを再起動してください',
   'trigger': '設定',
   'shortcut.open': '設定を開く',
