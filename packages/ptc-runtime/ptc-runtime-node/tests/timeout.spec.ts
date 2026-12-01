@@ -359,3 +359,33 @@ it('aborts the binding signal before revoke settles when timeout expires with an
     })
   } finally { await h.runtime.release(h.request.stateOwner); vi.useRealTimers() }
 })
+
+it('aborts an orphaned binding signal when the evaluation completes normally', async () => {
+  const h = await retainedChild()
+  try {
+    const entered = Promise.withResolvers<undefined>()
+    const bindingAborted = Promise.withResolvers<string>()
+    const pending = h.start({
+      ...h.request,
+      bindings: [{
+        global: 'tools',
+        functions: {
+          orphaned: async (_args, signal) => {
+            signal?.addEventListener('abort', () => {
+              bindingAborted.resolve(String(signal.reason))
+            }, { once: true })
+            entered.resolve(undefined)
+            await bindingAborted.promise
+            return null
+          },
+        },
+      }],
+    })
+    await h.booted.promise
+    h.emit({ t: 'q', i: 'orphaned', m: 'invoke', a: ['tools', 'orphaned', encodePtcJsonWire(null)] })
+    await entered.promise
+    h.complete({})
+    expect((await pending).error).toBeUndefined()
+    expect(await bindingAborted.promise).toBe('evaluation settled')
+  } finally { await h.runtime.release(h.request.stateOwner) }
+})

@@ -168,7 +168,7 @@ export class ProgramWorker {
         evaluation.settled = true
         clearTimeout(timer)
         spec.signal?.removeEventListener('abort', onAbort)
-        if (error !== undefined) evaluation.controller.abort(error.message)
+        evaluation.controller.abort(error?.message ?? 'evaluation settled')
         const initializationIncomplete = this.pendingInitialization !== undefined
         if (initializationIncomplete && error?.kind === 'exception') error = { ...error, message: this.message(error.message) }
         const cleanup = async (): Promise<PtcRunResult> => {

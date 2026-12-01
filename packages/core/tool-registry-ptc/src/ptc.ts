@@ -730,7 +730,6 @@ export function createRunCodeTransport(
           const execute = runBinding(schema)
           return (rawArgs: unknown, signal?: AbortSignal): Promise<PtcJsonValue> => {
             if (signal === undefined) return execute(rawArgs)
-            if (signal.aborted) runController.abort(signal.reason)
             const onAbort = (): void => { runController.abort(signal.reason) }
             signal.addEventListener('abort', onAbort, { once: true })
             return execute(rawArgs).finally(() => { signal.removeEventListener('abort', onAbort) })
