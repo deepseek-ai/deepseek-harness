@@ -183,16 +183,16 @@ export interface Session {
   /**
    * The {@link EpochHeader} in force after the log's last header event — the
    * header the NEXT request will be compared against — or undefined before
-   * the first `request/header` snapshot. The live, incrementally-maintained
-   * form of `foldRequestHeader(session.snapshotEvents())`: each header event is folded
-   * once, when first seen, so a per-step read costs O(new events).
-   * @returns the folded header, or undefined when no header event exists yet.
+   * the first `request/header` snapshot. The Session implementation maintains
+   * it incrementally: each header event is folded once, when first seen, so a
+   * per-step read costs O(new events).
+   * @returns the canonical folded header, or undefined when no header event exists yet.
    */
   requestHeader(): EpochHeader | undefined
 
   /**
    * Return the latest resolved route metadata, or `undefined` before the first
-   * `request/context` event. Each event is folded once.
+   * `request/context` event. The Session implementation folds each event once.
    * @returns the latest immutable route metadata.
    */
   requestContext(): RequestContext | undefined

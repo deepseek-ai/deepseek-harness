@@ -13,6 +13,31 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/**
+ * One state derived from a Session log: a key naming the state, the state of
+ * the empty log, and a pure transition over committed events. Data evaluates a
+ * definition with {@link ReadonlySessionData.evaluateState}, which keeps one
+ * incremental fold per definition object.
+ */
+export interface SessionStateDefinition<K extends string, S> {
+  /** Name of the state. */
+  readonly key: K
+  /**
+   * State for the empty log and the Session's immutable metadata.
+   * @param header - immutable metadata of the Session.
+   * @param inheritedEventCount - exact fork-inherited prefix length.
+   * @returns the initial state.
+   */
+  readonly init: (header: SessionHeader, inheritedEventCount: SessionLogOffset) => S
+  /**
+   * Pure transition from the state covering all prior events and one committed event to the next state.
+   * @param state - the state covering all prior events.
+   * @param event - the next committed event.
+   * @returns the next state; the same reference when the event does not change it.
+   */
+  readonly apply: (state: S, event: SessionEvent) => S
+}
+
 /** Read-only access to one Session's header, inherited cut, and events. */
 export interface ReadonlySessionData {
   /** Validated, deeply frozen header. */
@@ -43,6 +68,20 @@ export interface ReadonlySessionData {
    * @returns a frozen array; the full-log array is reused until the next append.
    */
   snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[]
+  /**
+   * Evaluate one state definition over the committed events at the current log
+   * end. The first call for a definition object starts from
+   * `definition.init(header, inheritedEventCount)` and applies every committed
+   * event in order; later calls with the same object apply only the events
+   * appended since. Each data object keeps its own folds, a read-only view
+   * shares the folds of the data that created it, and the definition object
+   * itself identifies the fold, so no registration is required. This is the
+   * interim main read of Session state; registered definitions read by key
+   * will sit beside it.
+   * @param definition - the state's key, initial state, and transition.
+   * @returns the state at the log end; do not mutate it.
+   */
+  evaluateState<S>(definition: SessionStateDefinition<string, S>): S
 }
 
 /** Writable Session data: the event log plus the write handle it owns. */

@@ -47,14 +47,14 @@ import type { Session as SessionInterface, SessionStore as SessionStoreInterface
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import type { ReadonlySessionData, SessionData } from '@deepseek-ai/dsh-session-data'
 import { SurfaceManager } from './surface.ts'
-import { foldRequestHeader } from './request-header.ts'
+import { requestContextStateDefinition, requestHeaderStateDefinition } from './request-header.ts'
 import { ToolHistoryProjection } from './tool-history.ts'
 import { replaySurfaceEvents } from './validation.ts'
 
 export { SessionPreparation } from './preparation.ts'
 export type { SessionPreparationOptions } from './preparation.ts'
 export { foldSurface } from './surface.ts'
-export { canonicalHeader, foldRequestHeader, headerEquals } from './request-header.ts'
+export { canonicalHeader, headerEquals, requestContextStateDefinition, requestHeaderStateDefinition } from './request-header.ts'
 export { validateSessionLog } from './validation.ts'
 
 type SessionCallback = (...args: unknown[]) => unknown
@@ -561,35 +561,40 @@ export class Session implements SessionInterface {
     }
   }
 
-  /** Cached fold of the request-header events — see {@link requestHeader}. */
-  private headerFold: EpochHeader | undefined
-  /** Log position (events consumed) the header fold has reached. */
-  private headerFoldSeq = 0
+  /** Header {@link requestHeader} froze last; the same object is not frozen again. */
+  private frozenHeader: EpochHeader | undefined
 
+  /**
+   * The {@link EpochHeader} in force after the log's last header event — the
+   * header the NEXT request will be compared against — or undefined before
+   * the first `request/header` snapshot. Read by evaluating
+   * `requestHeaderStateDefinition` over this Session's data, so each header
+   * event is folded once.
+   * @returns the immutable header, or undefined when no header event exists yet.
+   */
   requestHeader(): EpochHeader | undefined {
-    if (this.headerFoldSeq < this.log.length) {
-      // Frozen on update: the fold is session state exposed by reference — a
-      // consumer mutating it in place (instead of building a replacement)
-      // would desync every later comparison against the log, so mutation
-      // throws instead.
-      this.headerFold = deepFreeze(foldRequestHeader(this.log.slice(this.headerFoldSeq), this.headerFold))
-      this.headerFoldSeq = this.log.length
-    }
-    return this.headerFold
+    const header = this.data.evaluateState(requestHeaderStateDefinition) ?? undefined
+    // Frozen before it is returned: the header is session state exposed by
+    // reference — a consumer mutating it in place (instead of building a
+    // replacement) would desync every later comparison against the log, so
+    // mutation throws instead.
+    if (header !== undefined && header !== this.frozenHeader) this.frozenHeader = deepFreeze(header)
+    return header
   }
 
-  /** Cached fold of `request/context` events. */
-  private contextFold: RequestContext | undefined
-  private contextFoldSeq = 0
+  /** Route metadata {@link requestContext} froze last; the same object is not frozen again. */
+  private frozenContext: RequestContext | undefined
 
+  /**
+   * Return the latest resolved route metadata, or `undefined` before the first
+   * `request/context` event. Read by evaluating `requestContextStateDefinition`
+   * over this Session's data, so each event is folded once.
+   * @returns the latest immutable route metadata.
+   */
   requestContext(): RequestContext | undefined {
-    if (this.contextFoldSeq < this.log.length) {
-      for (const event of this.log.slice(this.contextFoldSeq)) {
-        if (event.type === 'request/context') this.contextFold = deepFreeze({ ...event.data })
-      }
-      this.contextFoldSeq = this.log.length
-    }
-    return this.contextFold
+    const context = this.data.evaluateState(requestContextStateDefinition) ?? undefined
+    if (context !== undefined && context !== this.frozenContext) this.frozenContext = deepFreeze(context)
+    return context
   }
 
   /** Cached historical tool definitions and updates for request projection. */

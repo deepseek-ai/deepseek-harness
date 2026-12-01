@@ -8,7 +8,7 @@ import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import { needsInheritedSeedMarker, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { CheckSessionLogResult, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import { SESSION_DATA_READONLY } from './data.ts'
-import type { ReadonlySessionData, SessionData } from './data.ts'
+import type { ReadonlySessionData, SessionData, SessionStateDefinition } from './data.ts'
 
 /**
  * Array-backed Session data holding all array behavior. The `writable` flag
@@ -23,6 +23,8 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
   /** Cached immutable full snapshot, reused until the next append. */
   protected eventsSnapshot: readonly SessionEvent[] | undefined
   private view: ReadonlySessionData | undefined
+  /** Incremental state evaluations by definition object: the state and how many events it reflects. */
+  private readonly folds = new WeakMap<object, { state: unknown; seq: number }>()
 
   /**
    * @param log - log from `checkSessionLog`; the data takes ownership of `log.events`.
@@ -66,6 +68,15 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
   readonlyView(): ReadonlySessionData {
     if (!this.writable) return this
     return this.view ??= new ReadonlySessionDataView(this)
+  }
+
+  evaluateState<S>(definition: SessionStateDefinition<string, S>): S {
+    const fold = this.folds.get(definition) ?? { state: definition.init(this.header, this.inheritedEventCount), seq: 0 }
+    // The fold only ever holds results of this definition.
+    let state = fold.state as S
+    for (let seq = fold.seq; seq < this.events.length; seq++) state = definition.apply(state, this.events[seq] as SessionEvent)
+    this.folds.set(definition, { state, seq: this.events.length })
+    return state
   }
 
   /** Whether this instance accepts `append`; writable subclasses override it to return true. */
@@ -123,6 +134,10 @@ class ReadonlySessionDataView implements ReadonlySessionData {
 
   snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[] {
     return this.source.snapshotEvents(fromSeq, toSeqExclusive)
+  }
+
+  evaluateState<S>(definition: SessionStateDefinition<string, S>): S {
+    return this.source.evaluateState(definition)
   }
 }
 

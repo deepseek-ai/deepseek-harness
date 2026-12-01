@@ -12,5 +12,7 @@
 import './augment.ts'
 
 export { SESSION_DATA_CORRUPT, SESSION_DATA_READONLY, SessionDataService } from './data.ts'
-export type { ReadonlySessionData, SessionData, SessionDataCreateOptions, SessionDataReadOptions, SessionDataWriteOptions } from './data.ts'
+export type {
+  ReadonlySessionData, SessionData, SessionDataCreateOptions, SessionDataReadOptions, SessionDataWriteOptions, SessionStateDefinition,
+} from './data.ts'
 export { appendInheritedSeedMarker, ArraySessionData, ReadonlyArraySessionData } from './data-array.ts'
