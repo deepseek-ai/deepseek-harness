@@ -24,6 +24,7 @@ import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 export { createInboxStub, unsupportedInbox } from './inbox.ts'
 export { unsupportedModel } from './model.ts'
 export { provideWorkingDirectoryFixture } from './working-directory-fixture.ts'
+export { MemorySessionDataService } from './session-data.ts'
 
 interface DriverInbox extends Inbox {
   claim(target: InboxTarget, turn: number): UserMessage[]

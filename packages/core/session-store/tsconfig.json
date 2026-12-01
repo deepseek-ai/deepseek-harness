@@ -31,6 +31,9 @@
     },
     {
       "path": "../session"
+    },
+    {
+      "path": "../session-data"
     }
   ]
 }
