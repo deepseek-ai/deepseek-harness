@@ -66,7 +66,7 @@ handshakeConfig["recentActivityWindowMs"] = 1;
 Check(ReadConfig().RecentActivityWindowMs == 1, "Per-connection history reaches native admission");
 handshakeConfig["recentActivityWindowMs"] = 0;
 Refuses(() => ReadConfig(), "INVALID_CONFIG");
-await ActivityChecks.Run(Check);
+ActivityChecks.Run(Check);
 NotificationChecks.Run(Check);
 await NotificationCleanupChecks.Run(Check);
 AccessibilityTraversalChecks.Run(Check);

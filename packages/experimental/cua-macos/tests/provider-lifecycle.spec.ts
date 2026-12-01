@@ -1370,7 +1370,7 @@ it.each([true, false])('shares the system input decision for a system button wit
   if (allow) {
     expect(results.every(result => !result.isError)).toBe(true)
     expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
-      .toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
+      .toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', true]])
     f.handle.agent.cancel({ kind: 'user' })
     await f.handle.agent.whenIdle()
     expect(native.cleanup).toHaveBeenCalledWith('releaseHeldInputs', {})

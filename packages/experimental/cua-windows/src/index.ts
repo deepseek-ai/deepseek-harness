@@ -99,7 +99,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       ...native, recentActivityWindowMs: config.recentActivityWindowMs, maxDiffNotifications: config.maxDiffNotifications,
     }),
     getGuidance: (_kind, systemInput) => windowsGuidance(systemInput), capabilities: CAPABILITIES,
-    disposeNative: () => runtime.dispose(), heldInputState: true,
+    disposeNative: () => runtime.dispose(), heldInputState: true, userActiveBackoffMs: 2000,
     permissionParameters: (_method, permission) => ({ permission }),
   })
 }

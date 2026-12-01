@@ -1,39 +1,17 @@
-// The desktop slot remains available to reads and releases during a busy operation's single wait.
+// A definite refusal is possible only before this request's first desktop side effect.
 using DeepSeek.Cua.Protocol;
 
 namespace DeepSeek.Cua.Windows;
 
-internal static class InputAdmission
+internal sealed class InputAdmission(Func<long> inputAge)
 {
-    private sealed class BusyBeforeDispatch : Exception { }
+    private bool started;
 
-    internal static async Task<T> Run<T>(SemaphoreSlim queue, Func<long> inputAge,
-        Func<int, CancellationToken, Task> delay, CancellationToken cancellation, Func<Action, Task<T>> operation)
+    internal void Begin()
     {
-        for (var waited = false; ; waited = true)
-        {
-            await queue.WaitAsync(cancellation);
-            try
-            {
-                void CheckInput()
-                {
-                    cancellation.ThrowIfCancellationRequested();
-                    if (inputAge() >= 300) return;
-                    if (waited) throw new NativeFailure("USER_ACTIVE", "The user is operating this PC. This action was not executed.");
-                    throw new BusyBeforeDispatch();
-                }
-                if (waited) CheckInput();
-                var started = false;
-                return await operation(() =>
-                {
-                    if (started) return;
-                    CheckInput();
-                    started = true;
-                });
-            }
-            catch (BusyBeforeDispatch) { /* No desktop effect has started. Resolve the target again after the wait. */ }
-            finally { queue.Release(); }
-            await delay(2000, cancellation);
-        }
+        if (started) return;
+        if (inputAge() < 300)
+            throw new NativeFailure("USER_ACTIVE", "The user is operating this PC. This action was not executed.");
+        started = true;
     }
 }

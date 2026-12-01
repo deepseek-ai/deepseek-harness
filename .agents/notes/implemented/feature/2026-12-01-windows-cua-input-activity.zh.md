@@ -14,7 +14,7 @@ Windows 共享 helper 知道哪个连接派发了动作，也知道接收动作�
 
 helper 在独立线程上创建只接收消息的窗口，注册当前会话的键盘和鼠标 Raw Input。它给自己发送的按键、指针事件和释放事件加上 32 位标记。接收方只检查设备句柄、事件类型和来源标记，只保留最近一次输入的时间。事件带有设备句柄时，即使标记恰好相同，也按用户输入处理。辅助输入软件同样可以触发让路。[Raw Input 注册](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)，[RAWINPUTHEADER 的设备字段](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputheader)
 
-动作第一次改变桌面前，若检测到近期输入，就释放派发队列，等待一次。等待可以取消。再次取得队列后重新解析目标，用户仍在操作就返回带错误码的失败。此时尚未写剪贴板、切换前台或发送输入。其他连接在等待期间可以读取界面或松开按键。[时限与提醒配置](../../../../packages/experimental/cua-windows/README.zh.md#interaction-rules)
+动作第一次改变桌面前，helper 若检测到近期输入，就拒绝派发并释放队列。Host 在应用锁和剪贴板锁外等待一次，之后重查授权，再由 helper 重新解析目标。等待可以取消。用户仍在操作就返回带错误码的失败。此时尚未写剪贴板、切换前台或发送输入。其他连接在等待期间可以读取界面或松开按键。[时限与提醒配置](../../../../packages/experimental/cua-windows/README.zh.md#interaction-rules)
 
 ## 考虑过的替代方案
 

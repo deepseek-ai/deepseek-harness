@@ -58,8 +58,8 @@ async function setup(allow: boolean, history: number | 'off' = 60_000) {
   await entry.fiber.await()
   const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-windows-loader') })
   let sequence = 0
-  const call = async (request: CuaOperation) => {
-    const batch = await ctx.tools.execute({ agent, signal: new AbortController().signal,
+  const call = async (request: CuaOperation, signal = new AbortController().signal) => {
+    const batch = await ctx.tools.execute({ agent, signal,
       calls: [{ type: 'tool-call', id: brandString<ToolCallId>(`windows-input-${++sequence}`), name: 'cua', arguments: JSON.stringify(request) }] })
     return batch.results[0]!.result
   }
@@ -185,7 +185,8 @@ it.each([60_000, 'off'] as const)('delivers desktop input and definite refusals 
   native.request.mockResolvedValueOnce({ appHandle: 'app', name: 'Editor', running: true,
     authorization: { id: 'a'.repeat(64), name: 'Editor' } })
   expect((await call({ method: 'getApp', params: { selector: 'Editor' } })).isError).toBe(false)
-  native.request.mockRejectedValueOnce(new NativeError('USER_ACTIVE', 'The user is operating this PC. This action was not executed.'))
+  const busy = new NativeError('USER_ACTIVE', 'The user is operating this PC. This action was not executed.')
+  native.request.mockRejectedValueOnce(busy).mockRejectedValueOnce(busy)
   expect(await call({ method: 'activate', params: { appHandle: 'app' } })).toMatchObject({
     isError: true, error: { info: { name: 'NativeError', code: 'USER_ACTIVE' } },
   })
@@ -194,4 +195,32 @@ it.each([60_000, 'off'] as const)('delivers desktop input and definite refusals 
     type: 'text', text: '<system-reminder>\nThe user is operating this PC. The requested action was not executed.\n</system-reminder>',
   }] }] })
   expect(await step()).toMatchObject({ messages: [] })
+})
+
+it('retries an idle target once and stops a cancelled wait before reissuing it', async () => {
+  const { ctx, call } = await setup(true, 'off')
+  await ctx.plugin(UserQuestions)
+  ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
+  native.request.mockResolvedValueOnce({ appHandle: 'editor', name: 'Editor', running: true,
+    authorization: { id: 'a'.repeat(64), name: 'Editor' } })
+  expect((await call({ method: 'getApp', params: { selector: 'Editor' } })).isError).toBe(false)
+  const show = { method: 'show', params: { appHandle: 'editor', windowId: '7' } } as const
+  const busy = new NativeError('USER_ACTIVE', 'Desktop input is recent')
+  native.request.mockClear().mockRejectedValueOnce(busy).mockResolvedValueOnce({ dispatched: true, windowId: '7' })
+  expect(await call(show)).toMatchObject({ isError: false, value: { dispatched: true } })
+  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['show', 'show'])
+
+  const attempted = Promise.withResolvers<boolean>()
+  native.request.mockClear().mockImplementationOnce(async () => { attempted.resolve(true); throw busy })
+  const stop = new AbortController()
+  const cancelled = call(show, stop.signal)
+  await attempted.promise
+  stop.abort()
+  expect((await cancelled).isError).toBe(true)
+  expect(native.request).toHaveBeenCalledTimes(1)
+
+  native.request.mockClear().mockResolvedValueOnce({ dispatched: true })
+  const release = { appHandle: 'editor', windowId: '7', mouseButton: 'left', direction: 'up', useSystemInput: true } as const
+  expect((await call({ method: 'toggleMouse', params: release })).isError).toBe(false)
+  expect(native.request).toHaveBeenCalledExactlyOnceWith('toggleMouse', release, expect.any(AbortSignal), expect.any(String))
 })

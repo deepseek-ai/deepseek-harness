@@ -41,7 +41,7 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
 
     internal DesktopActivity()
     {
-        CreateHandle(new Forms.CreateParams { Parent = -3 });
+        CreateHandle(new Forms.CreateParams { Parent = (nint)(-3) });
         try
         {
             Register(InputSink, Handle);

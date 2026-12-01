@@ -5,53 +5,21 @@ namespace DeepSeek.Cua.Windows;
 
 internal static class ActivityChecks
 {
-    internal static async Task Run(Action<bool, string> check)
+    internal static void Run(Action<bool, string> check)
     {
-        using var slot = new SemaphoreSlim(1);
-        foreach (var (samples, attempts, waits, effects) in new[]
+        foreach (var age in new long[] { 0, 299, 300, 301 })
         {
-            (new long[] { 300 }, 1, 0, 1),
-            (new long[] { 299, 300, 300 }, 2, 1, 1),
-            (new long[] { 0, 299 }, 1, 1, 0),
-            (new long[] { 1, 301, 2 }, 2, 1, 0),
-        })
-        {
-            var ages = new Queue<long>(samples);
-            var resolved = 0; var delayed = 0; var sent = 0;
+            var samples = 0;
+            var admission = new InputAdmission(() => { samples++; return age; });
             try
             {
-                await InputAdmission.Run(slot, ages.Dequeue, (ms, _) =>
-                {
-                    check(ms == 2000 && slot.CurrentCount == 1, "Wait once outside the shared slot");
-                    delayed++;
-                    return Task.CompletedTask;
-                }, CancellationToken.None, begin =>
-                {
-                    resolved++;
-                    begin();
-                    sent++;
-                    begin(); // A second side effect cannot turn a dispatched action into a refusal.
-                    return Task.FromResult(true);
-                });
+                admission.Begin();
+                check(age >= 300, "Recent input must refuse before the first desktop effect");
+                admission.Begin();
             }
-            catch (NativeFailure e) when (e.Code == "USER_ACTIVE" && effects == 0) { }
-            check(resolved == attempts && delayed == waits && sent == effects && ages.Count == 0, "Admission checks the exact time limits and dispatch count");
+            catch (NativeFailure e) when (e.Code == "USER_ACTIVE") { check(age < 300, "300 ms of idle time admits the action"); }
+            check(samples == 1, "No second arbitration after a successful first effect");
         }
-        using var stop = new CancellationTokenSource();
-        var selected = 0;
-        try
-        {
-            await InputAdmission.Run(slot, () => 0, (_, token) =>
-            {
-                stop.Cancel();
-                return Task.FromCanceled(token);
-            }, stop.Token, begin => { selected++; begin(); return Task.FromResult(true); });
-            throw new Exception("Cancelled wait admitted input");
-        }
-        catch (OperationCanceledException) { check(selected == 1 && slot.CurrentCount == 1, "Cancellation releases the slot before revalidation"); }
-        await InputAdmission.Run(slot, () => throw new Exception("Read or release consulted user activity"),
-            Task.Delay, CancellationToken.None, _ => Task.FromResult(true));
-
         var activity = new WindowActivity();
         var reader = Guid.NewGuid();
         var actor = Guid.NewGuid();

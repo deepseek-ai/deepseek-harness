@@ -2,6 +2,7 @@
 import { join } from 'node:path'
 import { Buffer } from 'node:buffer'
 import { tmpdir } from 'node:os'
+import { setTimeout as delay } from 'node:timers/promises'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
@@ -206,6 +207,8 @@ export interface CuaBackend {
   acceptsPidSelector?: boolean
   /** Opt in to connection-scoped getHeldInputs and releaseHeldInputs; omission preserves the provider's existing protocol. */
   heldInputState?: boolean
+  /** Wait once outside application consent and clipboard locks after a native USER_ACTIVE refusal with no side effects. */
+  userActiveBackoffMs?: number
   /** Receives the outcome of an authorized CUA operation for the next scheduled model step. */
   operationSettled?: (agent: Agent, client: NativeClient, error?: unknown) => void
   /** Registers a window read. The returned receipt handler sees the native reply only after Host decoding succeeds. */
@@ -323,6 +326,14 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       for (const result of [...results, ...releases]) if (result.status === 'rejected') errors.push(result.reason)
       if (errors.length > 0) ctx.logger.error(new AggregateError(errors, 'dsh-cua helper cleanup failed'))
     }
+    async function runAuthorized<T>(client: NativeClient, handle: CuaAppHandle, signal: AbortSignal,
+      dispatch: (signal: AbortSignal) => Promise<T>, prepare?: (signal: AbortSignal) => Promise<void>): Promise<T> {
+      try { return await access.run(client, handle, signal, dispatch, prepare) } catch (error) {
+        if (backend.userActiveBackoffMs === undefined || !(error instanceof NativeError) || error.code !== 'USER_ACTIVE') throw error
+      }
+      await delay(backend.userActiveBackoffMs, undefined, { signal })
+      return access.run(client, handle, signal, dispatch)
+    }
     const callNative = async (request: CuaOperation, execution: Readonly<CuaExecution>, useSystemInput?: boolean) => {
       const { method, params: parsedParams } = request
       const params = execution.coordinates.parameters(request)
@@ -400,7 +411,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         signal.throwIfAborted()
         const selected = prepared.running
           ? prepared
-          : AppResult.parse(await access.run(client, prepared.appHandle, signal,
+          : AppResult.parse(await runAuthorized(client, prepared.appHandle, signal,
             signal => client.request('launchApp', { appHandle: prepared.appHandle }, signal, execution.callId)))
         if (selected.appHandle !== prepared.appHandle) throw new NativeError('NATIVE_PROTOCOL', 'Launched application has another handle')
         return selected
@@ -471,25 +482,27 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             owner.coordinates = new CuaCoordinates()
           }
           const nativeClient = client
+          const requested = 'useSystemInput' in request.params && request.params.useSystemInput === true
           const route = heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
-            ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true)
+            ? { useSystemInput: requested } : systemInputControl?.resolve(agent, requested)
           if (route?.prepare) owner.coordinates.parameters(request)
-          const dispatch = async (signal: AbortSignal) => {
+          let attempted = false
+          const dispatch = (signal: AbortSignal) => {
+            attempted = true
             const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
-            let result
-            try {
-              result = await callNative(request, scoped, route?.useSystemInput)
-            } catch (error) {
-              if (!signal.aborted) backend.operationSettled?.(agent, nativeClient, error)
-              throw error
-            }
-            backend.operationSettled?.(agent, nativeClient)
-            signal.throwIfAborted()
-            return result
+            return callNative(request, scoped, route?.useSystemInput)
           }
-          return 'appHandle' in request.params
-            ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
-            : dispatch(signal)
+          try {
+            const result = 'appHandle' in request.params
+              ? await runAuthorized(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
+              : await dispatch(signal)
+            signal.throwIfAborted()
+            backend.operationSettled?.(agent, nativeClient)
+            return result
+          } catch (error) {
+            if (attempted && !signal.aborted) backend.operationSettled?.(agent, nativeClient, error)
+            throw error
+          }
         })()
         pending.set(operation, agent)
         try {

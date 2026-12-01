@@ -82,7 +82,8 @@ export function watchCuaActivity(ctx: Context, desktop?: 'windows' | 'off'): Pic
         const result = await watch.access.readCached(watch.client, handle, signal, authorized =>
           watch.client.request('takeWindowActivity', { appHandle: handle, observations }, authorized))
         const rows = Rows.parse(result)
-        if (rows.some(row => !windows.has(row.windowId))) throw new NativeError('NATIVE_PROTOCOL', 'Unrequested window activity')
+        if (rows.some(row => !windows.has(row.windowId) || desktop === 'windows' && row.source !== 'agent'))
+          throw new NativeError('NATIVE_PROTOCOL', 'Unexpected window activity')
         for (const { windowId, ageSeconds, source } of rows) {
           const actor = source === 'agent' ? 'another agent' : 'a user or an automated program'
           lines.push(`Activity from ${actor} was last detected on window ${windowId}, ${elapsed(ageSeconds)} ago.`)

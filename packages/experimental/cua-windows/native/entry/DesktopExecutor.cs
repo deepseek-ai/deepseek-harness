@@ -58,7 +58,8 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
     internal async Task<object> Execute(NativeRequest request, ClientState state, NativeConfig config, CancellationToken cancellation,
         Action<NativeFailure> reportFailure)
     {
-        var context = new RequestContext(config, cancellation, mta, sta, reportFailure, inputs);
+        var context = new RequestContext(config, cancellation, mta, sta, reportFailure, inputs,
+            new InputAdmission(() => DesktopActivity.GetTickCount64() - desktop.LastInput()));
         string? Observe(AppState app, WindowState window) => config.RecentActivityWindowMs == 0 ? null
             : activity.Observe(state.Connection, app.Handle, window.Id, window.ProcessId);
         void Record(WindowState? window)
@@ -88,10 +89,9 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
             finally { queue.Release(); }
             return await capture.Capture(app, window, context, receipt);
         }
-        return await InputAdmission.Run<object>(queue, () => DesktopActivity.GetTickCount64() - desktop.LastInput(),
-            Task.Delay, cancellation, async begin =>
+        await queue.WaitAsync(cancellation);
+        try
         {
-            context.BeginDesktopEffect = begin;
             context.Check();
             var parameters = request.Params;
             if (request.Method == "clearWindowActivity") { activity.Clear(state.Connection); return new { }; }
@@ -408,7 +408,8 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
                 }
                 default: throw new NativeFailure("UNSUPPORTED", "Unknown native CUA operation");
             }
-        });
+        }
+        finally { queue.Release(); }
     }
 
     internal async Task ReleaseConnection(ClientState state, int graceMs)

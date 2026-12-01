@@ -245,7 +245,7 @@
           "type": "tool-call",
           "id": "cua-ptc-user-active",
           "name": "run_code",
-          "arguments": "{\"code\":\"const app = await tools.cua({ method: 'getApp', params: { selector: 'test.fixture' } });\\nawait tools.cua({ method: 'pressKey', params: { appHandle: app.appHandle, windowId: '7', key: 'F23', useSystemInput: true } });\\nawait tools.cua({ method: 'typeText', params: { appHandle: app.appHandle, windowId: '7', text: 'unexpected follow-up' } });\",\"description\":\"Stop the input sequence when the desktop remains busy\"}"
+          "arguments": "{\"code\":\"const app = await tools.cua({ method: 'getApp', params: { selector: 'test.fixture' } });\\ntry {\\n  await tools.cua({ method: 'pressKey', params: { appHandle: app.appHandle, windowId: '7', key: 'F23', useSystemInput: true } });\\n  await tools.cua({ method: 'typeText', params: { appHandle: app.appHandle, windowId: '7', text: 'unexpected follow-up' } });\\n} catch (error) { inspect({ name: error.name, code: error.code, message: error.message }); }\",\"description\":\"Stop the input sequence when the desktop remains busy\"}"
         }
       },
       {
