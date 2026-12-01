@@ -80,6 +80,7 @@ export default defineConfig([
     entry: {
       'session-corpus.worker': 'session-corpus/session-corpus.worker.ts',
       'projection-list.worker': 'session-corpus/projection-list.worker.ts',
+      'workspace-startup.worker': 'session-corpus/workspace-startup.worker.ts',
     },
     outDir: '.dsh-build/session-corpus',
     clean: true,
