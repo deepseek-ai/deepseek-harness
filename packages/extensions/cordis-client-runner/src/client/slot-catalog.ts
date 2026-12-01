@@ -704,6 +704,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ownerPropsReferences: [
       'MessageImageLoader',
       'OpenFileOptions',
+      'Session',
       'TurnProcessOwnerProps',
     ],
     standardProps: [
@@ -1065,6 +1066,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       '/** Owner values used to elect a composer takeover. */\nexport interface ComposerChainProps {\n  /** Current Session identity used by temporary business-owned entries. */\n  sessionId: SessionId | undefined\n  /** Current Session lifecycle state, absent without a selected Session. */\n  session: SessionSnapshot | undefined\n  /** Effective business-owned interaction awaiting the user in this Session. */\n  pendingInteraction: SessionPendingInteraction | undefined\n}',
     ],
     ownerPropsReferences: [
+      'Session',
       'SessionId',
       'SessionPendingInteraction',
       'SessionSnapshot',
@@ -1278,7 +1280,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ownerProps: [
       '/** The leading seat exposes global navigation independently of a Session. */\nexport interface ConversationHeaderLeadingOwnerProps {\n  /** Marker field: the occupant receives no owner-specific values. */\n  children?: never\n}',
     ],
-    ownerPropsReferences: [],
+    ownerPropsReferences: [
+      'Session',
+    ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -2188,6 +2192,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       '/** Owner data for the built-in editor\'s placeholder selectors. */\nexport interface InputPlaceholderOwnerProps {\n  /** Session displayed by this editor. */\n  readonly sessionId: SessionId\n}',
     ],
     ownerPropsReferences: [
+      'Session',
       'SessionId',
     ],
     standardProps: [
@@ -2524,7 +2529,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ownerProps: [
       '/** Header actions derive their state from standard Session props. */\nexport interface ConversationHeaderActionOwnerProps {\n  /** Marker field: entries receive no owner-specific values. */\n  children?: never\n}',
     ],
-    ownerPropsReferences: [],
+    ownerPropsReferences: [
+      'Session',
+    ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -2573,7 +2580,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ownerProps: [
       '/** The header corner\'s occupant derives its state from standard Session props. */\nexport interface ConversationHeaderCornerOwnerProps {\n  /** Marker field: the occupant receives no owner-specific values. */\n  children?: never\n}',
     ],
-    ownerPropsReferences: [],
+    ownerPropsReferences: [
+      'Session',
+    ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -2622,6 +2631,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       '/** Plain breadcrumb data handed to the optional lineage renderer. */\nexport interface ConversationHeaderLineageOwnerProps {\n  /** Session represented by this breadcrumb title. */\n  lineageSessionId: SessionId\n  /** Display title available to a combined title/control renderer. */\n  displayTitle: string\n  /** Navigate to an ancestor title when present. */\n  openTitle?: () => void\n}',
     ],
     ownerPropsReferences: [
+      'Session',
       'SessionId',
     ],
     standardProps: [
@@ -2690,7 +2700,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ownerProps: [
       '/** Header actions derive their state from standard Session props. */\nexport interface ConversationHeaderActionOwnerProps {\n  /** Marker field: entries receive no owner-specific values. */\n  children?: never\n}',
     ],
-    ownerPropsReferences: [],
+    ownerPropsReferences: [
+      'Session',
+    ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -2761,6 +2773,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     ownerPropsReferences: [
       'ConversationViewActionEntry',
+      'Session',
     ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
@@ -3207,6 +3220,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ownerPropsReferences: [
       'ConversationFocus',
       'ConversationViewRequest',
+      'Session',
     ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
@@ -3276,9 +3290,26 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ownerProps: [
       '/** Native file action selected by an explicit user gesture. */\nexport type PresentedAction = \'open\' | \'reveal\'',
       '/**\n * Settled result of one native file gesture, for the contributed control to\n * announce: the Host acknowledged an application open or a file-manager\n * reveal, the gesture failed, or the request was deliberately dropped because\n * the same file was already opening or this controller was disposed. Only an\n * acknowledged operation may be announced as a success.\n */\nexport type PresentedOpenOutcome =\n  | { readonly kind: \'opened\' }\n  | { readonly kind: \'revealed\' }\n  | { readonly kind: \'failed\'; readonly failure: PresentedOpenFailure }\n  | { readonly kind: \'skipped\' }',
+      '/**\n * An event-sourced session: an append-only log of {@link SessionEvent}s with\n * its storage header, and the request state and message history derived from\n * that log. `ctx.sessions` creates live instances. The Session Store package\n * declares the implementing class, whose static factories create detached instances.\n * @typert object\n */\nexport interface Session {\n  /** The ordered surface over this session\'s event log. */\n  readonly surface: SessionSurface\n\n  /**\n   * Detached, deep-frozen creation metadata (format version, cwd, lineage,\n   * and whether fork history exists). Supplied by the store via `ctx.sessions.create()`. When a\n   * `Session` is created without a store-owned header, a minimal header is\n   * synthesized (stamped with the current {@link SESSION_FORMAT_VERSION}) so\n   * `session.header` is always present. Kept out of the event log — it is a\n   * storage concern, not replayable conversation state.\n   */\n  readonly header: SessionHeader\n\n  /** Number of leading events inherited from this Session\'s fork parent. */\n  readonly inheritedEventCount: SessionLogOffset\n\n  /** The session identity, derived from its durable header\'s single copy. */\n  readonly id: Sess /* …truncated — full shape in source */',
     ],
     ownerPropsReferences: [
+      'Agent',
+      'EpochHeader',
+      'Message',
       'PresentedOpenFailure',
+      'RequestContext',
+      'SessionEvent',
+      'SessionEventInput',
+      'SessionEventMap',
+      'SessionEventType',
+      'SessionHeader',
+      'SessionId',
+      'SessionLogOffset',
+      'SessionSeq',
+      'SessionSurface',
+      'SurfaceEventType',
+      'SurfaceIntent',
+      'ToolHistory',
     ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
@@ -3723,6 +3754,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       '/** Owner props of `forge.review.conversation`. */\nexport interface ForgeReviewConversationProps {\n  /** Headline of the blank conversation, naming the change request. */\n  readonly headline: string\n  /** Shows the blank Session of a Workspace the reader picked in the conversation as the page\'s conversation. */\n  readonly onWorkspaceSelected: WorkspaceSelectedHandler\n}',
     ],
     ownerPropsReferences: [
+      'Session',
       'Workspace',
       'WorkspaceSelectedHandler',
     ],
@@ -3883,7 +3915,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ownerProps: [
       '/** Add-plugin menu actions, independent of any selected bundle or Session. */\nexport interface PluginAddActionsProps {\n  /** Close the add-plugin menu before starting the contributed action. */\n  readonly onDismiss: () => void\n}',
     ],
-    ownerPropsReferences: [],
+    ownerPropsReferences: [
+      'Session',
+    ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
       'useResource: UseResource',
@@ -5789,6 +5823,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     ownerPropsReferences: [
       'QuotaNoticeCode',
+      'Session',
     ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
@@ -6430,6 +6465,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     ownerPropsReferences: [
       'DocumentTextPage',
+      'Session',
     ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
@@ -6595,6 +6631,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     ownerPropsReferences: [
       'DocumentTextPage',
+      'Session',
     ],
     standardProps: [
       'useRemoteAccess: (action: RemoteEndpoint) => boolean',
@@ -7198,6 +7235,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       '/**\n * Owner share of the two Session-row schedule seats. Both receive only the\n * row\'s Session identity: the occupant reads that Session\'s own scheduled\n * tasks, and reading them activates nothing.\n */\nexport interface SessionRowScheduleOwnerProps {\n  /** Session this row shows; the occupant addresses its own data by this id. */\n  readonly sessionId: SessionId\n}',
     ],
     ownerPropsReferences: [
+      'Session',
       'SessionId',
     ],
     standardProps: [
@@ -7259,6 +7297,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       '/**\n * Owner share of the two Session-row schedule seats. Both receive only the\n * row\'s Session identity: the occupant reads that Session\'s own scheduled\n * tasks, and reading them activates nothing.\n */\nexport interface SessionRowScheduleOwnerProps {\n  /** Session this row shows; the occupant addresses its own data by this id. */\n  readonly sessionId: SessionId\n}',
     ],
     ownerPropsReferences: [
+      'Session',
       'SessionId',
     ],
     standardProps: [
@@ -7320,6 +7359,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       '/** Owner share of the trailing icon list; rendering does not bind the Session. */\nexport interface SessionRowTrailingOwnerProps {\n  /** Session this row shows. */\n  readonly sessionId: SessionId\n}',
     ],
     ownerPropsReferences: [
+      'Session',
       'SessionId',
     ],
     standardProps: [
@@ -7535,6 +7575,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       '/** Owner share of one Session row action occurrence: the row the action belongs to. */\nexport interface SessionRowOwnerProps {\n  /** Session the row shows. */\n  sessionId: SessionId\n  /** Row display title: persisted title, or empty when the Session has none. */\n  displayTitle: string\n}',
     ],
     ownerPropsReferences: [
+      'Session',
       'SessionId',
     ],
     standardProps: [
@@ -7593,6 +7634,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       '/** Owner share of one Session row action occurrence: the row the action belongs to. */\nexport interface SessionRowOwnerProps {\n  /** Session the row shows. */\n  sessionId: SessionId\n  /** Row display title: persisted title, or empty when the Session has none. */\n  displayTitle: string\n}',
     ],
     ownerPropsReferences: [
+      'Session',
       'SessionId',
     ],
     standardProps: [
@@ -7744,6 +7786,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'MessageImageLoader',
       'OpenFileOptions',
       'PreparingToolCall',
+      'Session',
       'StartedToolCall',
       'ToolResultNode',
       'UseDisclosure',
