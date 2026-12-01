@@ -46,14 +46,14 @@ export function errorMessage(error: unknown): string {
   }
 }
 
-/** JSON text for a structured thrown value, or its default coercion when JSON cannot represent it. */
+/** JSON text for a structured thrown value; primitives keep their default coercion and objects without JSON text get a fixed label. */
 function renderValue(value: unknown): string {
   if (typeof value !== 'object' || value === null) return String(value)
   let json: unknown
   try {
     json = JSON.stringify(value)
   } catch (_unrepresentable) {
-    // Cyclic, BigInt, and hostile values have no JSON text; the default coercion covers them.
+    // Cyclic, BigInt, and hostile values have no JSON text; the label below covers them.
   }
-  return typeof json === 'string' ? json : String(value)
+  return typeof json === 'string' ? json : '<unrepresentable thrown value>'
 }

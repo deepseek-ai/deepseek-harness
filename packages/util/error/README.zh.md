@@ -45,7 +45,7 @@ export function skipReason(error: unknown): string {
 }
 ```
 
-`Error` 取其 `message`，其他带字符串 `message` 的对象取该 message，其余值在 `JSON.stringify` 可表示时渲染为 JSON。该辅助函数始终是完备的：捕获强制转换或属性读取的值渲染为 `<unprintable thrown value>`。判断为取消的工具仍使用自己的中止消息，因为 signal reason 仍然携带取消身份。
+`Error` 取其 `message`，其他带字符串 `message` 的对象取该 message，其余值在 `JSON.stringify` 可表示时渲染为 JSON。该辅助函数始终是完备的：捕获强制转换或属性读取的值渲染为 `<unprintable thrown value>`，没有 JSON 文本的对象渲染为 `<unrepresentable thrown value>`，而不是 `[object Object]`。判断为取消的工具仍使用自己的中止消息，因为 signal reason 仍然携带取消身份。
 
 -----
 

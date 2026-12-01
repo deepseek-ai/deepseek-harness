@@ -44,14 +44,14 @@ describe('errorMessage', () => {
     expect(errorMessage({ message: 42 })).toBe('{"message":42}')
   })
 
-  it('falls back to the default coercion when JSON has no text for the value', () => {
-    expect(errorMessage({ toJSON() { return undefined } })).toBe('[object Object]')
+  it('names an object that has no JSON text instead of printing [object Object]', () => {
+    expect(errorMessage({ toJSON() { return undefined } })).toBe('<unrepresentable thrown value>')
   })
 
-  it('falls back to the default coercion when JSON cannot represent the value', () => {
+  it('names an object JSON cannot represent and keeps primitive coercion', () => {
     const cyclic: Record<string, unknown> = {}
     cyclic.self = cyclic
-    expect(errorMessage(cyclic)).toBe('[object Object]')
+    expect(errorMessage(cyclic)).toBe('<unrepresentable thrown value>')
     expect(errorMessage(1n)).toBe('1')
   })
 

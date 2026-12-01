@@ -45,7 +45,7 @@ export function skipReason(error: unknown): string {
 }
 ```
 
-An `Error` contributes its `message`, another object with a string `message` contributes that message, and every other value renders as JSON when `JSON.stringify` can represent it. The helper stays total: a value that traps coercion or property reads renders as `<unprintable thrown value>`. A tool that classifies cancellation keeps its own abort message, because the signal reason still carries the cancellation identity.
+An `Error` contributes its `message`, another object with a string `message` contributes that message, and every other value renders as JSON when `JSON.stringify` can represent it. The helper stays total: a value that traps coercion or property reads renders as `<unprintable thrown value>`, and an object with no JSON text renders as `<unrepresentable thrown value>` instead of `[object Object]`. A tool that classifies cancellation keeps its own abort message, because the signal reason still carries the cancellation identity.
 
 -----
 
