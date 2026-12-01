@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { z } from 'zod'
+import { parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import {
   LOADER_SMOKE_TEST_TIMEOUT_MS, resolveExampleLaunch, resolveExampleMode, runLoaderSmoke,
   type ExampleMode, type LoaderSmokeOptions,
@@ -66,6 +67,10 @@ function smokeOptions(
     inspect: async (cwd) => {
       const report: unknown = JSON.parse(await readFile(join(cwd, 'result.json'), 'utf8'))
       console.log(JSON.stringify({ kind, phase, disposition, report }))
+      const entries = entriesSchema.parse(parseEntryYaml(await readFile(join(cwd, 'cordis.yml'), 'utf8')))
+      const controllerRow = entries.find(entry => entry.id === 'controller')
+      expect(controllerRow).toMatchObject({ name: '@deepseek-ai/dsh-api-session-controller' })
+      expect(controllerRow?.disabled, 'the restored provider row must stay enabled on disk').not.toBe(true)
       const taskRecord = {
         kind: 'at', title: 'Inspect build', prompt: 'Inspect the reported build.',
         scheduledAt: '2099-01-01T00:00:00.000Z',
