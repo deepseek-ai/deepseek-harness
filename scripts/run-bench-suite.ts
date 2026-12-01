@@ -12,6 +12,9 @@ export const SERIAL_BENCH_FILES = [
   'benchmarks/long-session-browser/long-session.bench.ts',
   'benchmarks/rightbar-drag-browser/rightbar-drag.bench.ts',
   'benchmarks/user-text/user-text.bench.client.ts',
+  // Decode minima budget 10 ms and 30 ms; a sibling's sustained CPU load
+  // slows every sample, which a minimum cannot absorb.
+  'benchmarks/historical-image/historical-image.bench.client.ts',
   'benchmarks/conversation-fold/conversation-fold.bench.client.ts',
   'benchmarks/active-stream-reconnect/reconnect.bench.client.ts',
   // Fresh-child reopen case: its endpoints budget 63 ms and 120 ms, and a

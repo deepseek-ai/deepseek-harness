@@ -101,4 +101,11 @@ export default defineConfig([
     clean: true,
     tsconfig: 'tsconfig.client.json',
   },
+  {
+    ...shared,
+    entry: { 'historical-image.worker': 'historical-image/historical-image.worker.client.ts' },
+    outDir: '.dsh-build/historical-image',
+    clean: true,
+    tsconfig: 'tsconfig.client.json',
+  },
 ])
