@@ -1,5 +1,5 @@
 /** Display the Host's effective admission interval before selecting per-run conversations. */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Button, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { HostTaskActions } from './TaskDetail.tsx'
@@ -22,10 +22,11 @@ export function NewSessionLimit({ load, t }: PropsLocale<'schedule.manager'> & {
     })
     return () => { active = false }
   }, [load, attempt])
+  const retry = useCallback((): void => { setAttempt(value => value + 1) }, [])
   if (interval === 'loading') return <div className={css.saveNotice} role="status" aria-label={t('host.limitsLoading')}><StateDot state="ongoing" /></div>
   if (interval === 'error') return <div className={css.notice}>
     <p role="alert">{t('host.limitsError')}</p>
-    <Button size="sm" onClick={() => { setAttempt(value => value + 1) }}>{t('list.retry')}</Button>
+    <Button size="sm" onClick={retry}>{t('list.retry')}</Button>
   </div>
   const unit = interval % 3_600 === 0 ? 'hour' : interval % 60 === 0 ? 'minute' : 'second'
   const value = interval / (unit === 'hour' ? 3_600 : unit === 'minute' ? 60 : 1)

@@ -12,7 +12,7 @@
  * Picking stages; the choice reaches a session when one becomes current.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -139,6 +139,12 @@ export function AgentPresetSeat({
     return () => { window.clearTimeout(done) }
   }, [state.introduce, ready, label, introduced])
 
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+  const selectPreset = useCallback((id: string): void => {
+    setOpen(false)
+    void select(id)
+  }, [select])
+
   // A refused initial composition still needs its Toast when there is no chip to show.
   if (!main) return null
 
@@ -166,7 +172,7 @@ export function AgentPresetSeat({
     <>
       {ready && <Menu
         open={open && options.length > 0}
-        onClose={() => { setOpen(false) }}
+        onClose={closeMenu}
         items={options.map((option) => {
           const text = presetDisplayText(option, t)
           return {
@@ -182,10 +188,7 @@ export function AgentPresetSeat({
           }
         })}
         selectedId={state.current}
-        onSelect={(id) => {
-          setOpen(false)
-          void select(id)
-        }}
+        onSelect={selectPreset}
         align="start"
         portal
         className={css.menuAnchor}

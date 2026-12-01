@@ -1,5 +1,5 @@
 /** Turn changes use a compact single-file card or a header with a folded file list. */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { FileTypeIcon, HoverCard, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, SessionStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -115,8 +115,9 @@ function ChangedFilePreview({ sessionId, seq, index, display, useChangesDiff, lo
   useEffect(() => {
     if (state === undefined) void loadChangesDiff(sessionId, seq, index)
   }, [state, sessionId, seq, index, loadChangesDiff])
+  const retry = useCallback((): void => { void loadChangesDiff(sessionId, seq, index) }, [loadChangesDiff, sessionId, seq, index])
   return <div className={`${diffCss.root} ${css.preview}`} data-changes-hover-preview>
     <div className={diffCss.header}><span className={css.previewPath} data-changes-preview-path>{display}</span></div>
-    <FileDiff state={state} split={false} wrap={false} t={t} retry={() => { void loadChangesDiff(sessionId, seq, index) }} />
+    <FileDiff state={state} split={false} wrap={false} t={t} retry={retry} />
   </div>
 }

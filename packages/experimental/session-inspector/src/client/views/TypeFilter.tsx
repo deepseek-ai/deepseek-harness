@@ -1,6 +1,6 @@
 /** Anchored type-filter editor with asynchronous suggestions and explicit confirmation. */
 
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
 import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { GlobalStandardProps, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import css from './inspector.module.css'
@@ -77,6 +77,13 @@ export function TypeFilter({ value, suggest, apply, t, Portal }: InspectorTypeFi
   useEffect(() => {
     if (selected >= 0) panel.current?.querySelectorAll<HTMLElement>('[role="option"]')[selected]?.scrollIntoView({ block: 'nearest' })
   }, [selected])
+  const dismissOnEscape = useCallback((event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true) }
+  }, [close])
+  const dismissOnBlur = useCallback((event: FocusEvent<HTMLDivElement>): void => {
+    if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)
+      && !anchor.current?.contains(event.relatedTarget)) close(false)
+  }, [close])
   return <>
     <button ref={anchor} style={{ anchorName }} type="button" className={css.typeFilterButton} aria-label={t('filter.title')}
       title={value === '' ? t('filter.title') : `${t('filter.title')}: *${value}*`}
@@ -91,13 +98,8 @@ export function TypeFilter({ value, suggest, apply, t, Portal }: InspectorTypeFi
     </button>
     {open && <Portal><MenuSurface compact ref={panel} className={css.typeFilterPanel} role="dialog" aria-label={t('filter.title')}
       style={{ positionAnchor: anchorName }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true) }
-      }}
-      onBlur={(event) => {
-        if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget)
-          && !anchor.current?.contains(event.relatedTarget)) close(false)
-      }}>
+      onKeyDown={dismissOnEscape}
+      onBlur={dismissOnBlur}>
       <div>
         <input ref={input} className={css.typeFilterInput} value={draft} role="combobox" aria-label={t('filter.input')}
           aria-autocomplete="list" aria-expanded aria-controls={listId}

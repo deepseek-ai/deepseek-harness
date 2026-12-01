@@ -276,6 +276,14 @@ export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t
   renderFactorySlot: PropsRenderFactories['renderFactorySlot']
   t: ChatViewSlotProps['t']
 } & Pick<ChatNodeOwnerProps, 'loadImage'>): ReactNode {
+  const renderActions = useCallback((text: string) => (
+    <MessageIconActions
+      text={text}
+      clock="start"
+      className={css.actions}
+      t={t}
+    />
+  ), [t])
   return (
     <UserStyleBubble
       node={UNDECORATED_ROW}
@@ -284,14 +292,7 @@ export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t
       renderFactorySlot={renderFactorySlot}
       loadImage={loadImage}
       pending
-      actions={text => (
-        <MessageIconActions
-          text={text}
-          clock="start"
-          className={css.actions}
-          t={t}
-        />
-      )}
+      actions={renderActions}
     />
   )
 }
@@ -329,6 +330,15 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
       : { type: 'file', file: attachment.value }),
     [submission.attachments],
   )
+  const renderActions = useCallback((text: string) => (
+    <MessageIconActions
+      text={text}
+      time={submission.time}
+      clock="start"
+      className={css.actions}
+      t={t}
+    />
+  ), [submission.time, t])
   return (
     <UserStyleBubble
       node={UNDECORATED_ROW}
@@ -339,15 +349,7 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
       loadImage={loadImage}
       pending={submission.placement === 'steering'}
       echo
-      actions={text => (
-        <MessageIconActions
-          text={text}
-          time={submission.time}
-          clock="start"
-          className={css.actions}
-          t={t}
-        />
-      )}
+      actions={renderActions}
     />
   )
 }
@@ -372,6 +374,16 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
   const userActions = node.kind === 'user' && data.messageId !== undefined
     ? renderSlot('conversation.chat.user-actions', { messageId: data.messageId })
     : null
+  const renderActions = useCallback((text: string) => (
+    <MessageIconActions
+      text={text}
+      time={data.time}
+      clock="start"
+      className={css.actions}
+      extraActions={userActions}
+      t={t}
+    />
+  ), [data.time, t, userActions])
   return (
     <UserStyleBubble
       node={node}
@@ -383,16 +395,7 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
       batchStart={node.kind === 'steering' && node.data.batchStart === true}
       {...data.referenceLabels === undefined ? {} : { referenceLabels: data.referenceLabels }}
       {...data.skillNames === undefined ? {} : { skillNames: data.skillNames }}
-      actions={text => (
-        <MessageIconActions
-          text={text}
-          time={data.time}
-          clock="start"
-          className={css.actions}
-          extraActions={userActions}
-          t={t}
-        />
-      )}
+      actions={renderActions}
     />
   )
 })
@@ -463,12 +466,13 @@ export const TurnMaxTokensNodeView = memo(function TurnMaxTokensNodeView({ t }: 
 /** Explicit unknown-surface keyed Chat renderer. */
 export const UnknownNodeView = memo(function UnknownNodeView({ node, t }: ChatNodeViewProps<'unknown'>) {
   const data = node.data
+  const truncatedLabel = useCallback((total: number) => t('json.truncated', { total }), [t])
   return (
     <div className={css.contextRow}>
       <JsonBlock
         label={t('message.unknownSurface', { type: data.type })}
         payload={data.data}
-        truncatedLabel={total => t('json.truncated', { total })}
+        truncatedLabel={truncatedLabel}
       />
     </div>
   )

@@ -1,5 +1,5 @@
 /** Approval controls and persistent outcome notices, independent of Cordis contexts. */
-import { useId, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { Button, IconWarningOutlineMedium, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -33,6 +33,7 @@ export function PairingRequests({ useResource, useApproval, decide, t }: Pick<Re
   const [retry, setRetry] = useState(0)
   const requests = useResource<'device-pairing'>(`dsh-resource://device-pairing/requests?retry=${String(retry)}`)
   const busy = useApproval(value => value.busy)
+  const retryRequests = useCallback(() => { setRetry(value => value + 1) }, [])
   const pendingRequests = requests.status === 'live' ? requests.value?.requests : undefined
   const hasRequests = pendingRequests !== undefined && pendingRequests.length > 0
   return <section className={`${card.card} ${css.section}`} aria-labelledby={title}>
@@ -47,7 +48,7 @@ export function PairingRequests({ useResource, useApproval, decide, t }: Pick<Re
     {requests.status === 'loading' && <div className={css.empty} role="status" aria-label={t('pairing.loading')}><StateDot state="ongoing" /></div>}
     {(requests.status === 'failed' || requests.status === 'none') && <div className={css.notice}>
       <p className={css.error} role="alert">{t('pairing.readFailed')}</p>
-      <Button variant="outline" size="sm" onClick={() => { setRetry(value => value + 1) }}>{t('pairing.retry')}</Button>
+      <Button variant="outline" size="sm" onClick={retryRequests}>{t('pairing.retry')}</Button>
     </div>}
     {pendingRequests?.map(request => <div className={css.request} key={request.id}>
       <div className={css.details}>

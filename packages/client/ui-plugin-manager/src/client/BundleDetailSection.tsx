@@ -1,5 +1,5 @@
 /** A bundle's long description on its page: the Markdown document the Host reads for it. */
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { DetailDocument, detailDocumentState, useDetailDocumentLabels, type MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { bundleDetailKey, type BundleDetailFailure, type BundleDetailsState } from './detail-store.ts'
@@ -52,5 +52,7 @@ export function BundleDetailSection(props: BundleDetailSectionProps): ReactNode 
   const shown = detailDocumentState(state?.status === 'error'
     ? { status: 'error', message: t(FAILURE_KEYS[state.failure]) }
     : state === undefined || state.status === 'loading' ? state : { status: 'ready', markdown: detail?.status === 'found' ? detail.markdown : undefined })
-  return <DetailDocument state={shown} labels={labels} images={images} onRetry={() => { retry(name, version, language, fromNpm) }} />
+  const retryDetail = useCallback((): void => { retry(name, version, language, fromNpm) },
+    [fromNpm, language, name, retry, version])
+  return <DetailDocument state={shown} labels={labels} images={images} onRetry={retryDetail} />
 }

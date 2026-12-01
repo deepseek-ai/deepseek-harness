@@ -1,5 +1,5 @@
 /** Activation guidance after the Host inspects recognition readiness. */
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { VoiceSetupDialog } from './VoiceSetupDialog.tsx'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -26,6 +26,7 @@ export function VoiceSetupPrompt({ useSpeechReadiness, useAccountSignIn, signIn,
   useEffect(() => {
     if (phase !== undefined && phase !== 'checking' && prompt === null) onDismiss()
   }, [phase, prompt, onDismiss])
+  const signInNow = useCallback(() => { onDismiss(); signIn() }, [onDismiss, signIn])
   return <VoiceSetupDialog open={prompt !== null} kind={prompt ?? 'install'} onDismiss={onDismiss} onOpenDetails={onOpenDetails}
-    onSignIn={signInPresent ? () => { onDismiss(); signIn() } : undefined} t={t} />
+    onSignIn={signInPresent ? signInNow : undefined} t={t} />
 }

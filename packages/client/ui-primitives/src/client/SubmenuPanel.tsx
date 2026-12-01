@@ -1,5 +1,6 @@
 /** Portaled child menu presentation; interaction state belongs to useMenuSubmenu. */
-import type { CSSProperties, ReactNode } from 'react'
+import { useCallback } from 'react'
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { menuHoverAllowed, type useMenuSubmenu } from './useMenuSubmenu.ts'
@@ -29,14 +30,26 @@ export function SubmenuPanel({ entry, submenu, compact, dense, contextual, backL
   afterSelection: () => void
 }) {
   const columns = menuIconColumns(entry.submenu, contextual)
+  const onPanelPointerLeave = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (menuHoverAllowed(event)) submenu.leave()
+  }, [submenu])
+  const onPanelContextMenu = useCallback((event: ReactMouseEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    onClose()
+  }, [onClose])
+  const onPanelClick = useCallback((event: ReactMouseEvent<HTMLDivElement>): void => {
+    event.stopPropagation()
+    afterSelection()
+  }, [afterSelection])
   return createPortal(<MenuSurface ref={submenu.panelRef} compact={compact}
     className={clsx(css.submenu, css.scrollable, dense && css.denseList, compact && css.compactList)}
     style={anchors(submenu, submenu.hidden)}
     data-submenu-layout={submenu.measured ? submenu.page ? 'page' : 'side' : undefined}
     data-contextual={contextual ? '' : undefined} role="menu" onPointerEnter={submenu.cancelClose}
-    onPointerLeave={(event) => { if (menuHoverAllowed(event)) submenu.leave() }}
-    onContextMenu={contextual ? (event) => { event.preventDefault(); event.stopPropagation(); onClose() } : undefined}
-    onClick={(event) => { event.stopPropagation(); afterSelection() }}>
+    onPointerLeave={onPanelPointerLeave}
+    onContextMenu={contextual ? onPanelContextMenu : undefined}
+    onClick={onPanelClick}>
     {submenu.page && <>
       <MenuRow data-menu-back="" icon={<IconChevronLeftOutlineRegular className={css.check} />}
         onClick={submenu.returnToParent}>{backLabel}</MenuRow>

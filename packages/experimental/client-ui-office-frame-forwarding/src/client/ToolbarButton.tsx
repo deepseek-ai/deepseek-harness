@@ -1,5 +1,5 @@
 /** Compact command buttons of the native Office view. */
-import type { ReactNode } from 'react'
+import { useCallback, type MouseEvent, type ReactNode } from 'react'
 import {
   Button, IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, IconPauseOutlineRegular,
   IconPlayOutlineRegular, IconRefreshOutlineRegular, Tooltip,
@@ -29,6 +29,7 @@ export function ToolbarButton({ action, label, disabled, active, onClick }: {
   onClick: () => void
 }): ReactNode {
   const Icon = icons[action], text = labeled.has(action)
+  const keepFocus = useCallback((event: MouseEvent<HTMLButtonElement>): void => { event.preventDefault() }, [])
   return (
     <Tooltip label={label} side="bottom" portal>
       <span className={css.toolAnchor}>
@@ -40,9 +41,7 @@ export function ToolbarButton({ action, label, disabled, active, onClick }: {
           disabled={disabled}
           aria-label={label}
           aria-pressed={active}
-          onMouseDown={(event) => {
-            event.preventDefault()
-          }}
+          onMouseDown={keepFocus}
           onClick={onClick}
         >
           {text ? label : null}

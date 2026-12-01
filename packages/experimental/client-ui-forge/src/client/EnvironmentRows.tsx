@@ -1,6 +1,6 @@
 /** Environment section rows: the Session's checkout, its branch changes, and a lost panel stream. */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Button, IconBranchOutlineRegular, IconEllipsisOutlineRegular, IconFilesDiffOutlineRegular, IconWarningTriangleOutlineRegular,
   MarqueeText, Menu, StateDot, Tooltip, useHoverMarquee,
@@ -202,6 +202,16 @@ export function LocalChangesRow({
     && openChangeRequestOf(snapshot.state) === undefined)
   const inCheckout = usePanel(snapshot => snapshot.state?.checkout.state === 'ready')
   const [open, setOpen] = useState(false)
+  const view = useCallback((): void => {
+    viewLocalChanges()
+    dismissOverlay()
+  }, [dismissOverlay, viewLocalChanges])
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((id: string): void => {
+    setOpen(false)
+    if (id === 'create') createChangeRequest()
+    else view()
+  }, [createChangeRequest, view])
   if (!inCheckout) return null
   let additions = 0
   let deletions = 0
@@ -210,10 +220,6 @@ export function LocalChangesRow({
     deletions += file.deletions
   }
   const count = local?.files.length ?? 0
-  const view = (): void => {
-    viewLocalChanges()
-    dismissOverlay()
-  }
   return (
     <div className={css.envRow} data-session-panel-row="" data-forge-local="">
       <button
@@ -237,7 +243,7 @@ export function LocalChangesRow({
       <span data-row-part="menu">
         <Menu
           open={open}
-          onClose={() => { setOpen(false) }}
+          onClose={close}
           portal
           align="end"
           anchor={(
@@ -255,11 +261,7 @@ export function LocalChangesRow({
             { id: 'view', label: t('change.viewChanges') },
             ...creatable ? [{ id: 'create', label: t('changes.local.create') }] : [],
           ]}
-          onSelect={(id) => {
-            setOpen(false)
-            if (id === 'create') createChangeRequest()
-            else view()
-          }}
+          onSelect={select}
         />
       </span>
     </div>

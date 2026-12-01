@@ -2,6 +2,7 @@
  * The read-aloud control in an assistant message's action row: a speaker while idle, four pulsing bars from the click
  * until sound, and a moving waveform while the reply is read. A second click stops the reading.
  */
+import { useCallback } from 'react'
 import type { MessageId } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -38,6 +39,7 @@ export function ReadAloudAction({ sessionId, messageId, toggle, useReader, useRe
   const allowed = useAccess('readAloud/synthesize')
   const ready = useReadAloudStatus(status => status.state === 'ready')
   const phase = useReader(({ reading }) => reading?.sessionId === sessionId && reading.messageId === messageId ? reading.phase : undefined)
+  const onToggle = useCallback((): void => { toggle(messageId) }, [toggle, messageId])
   if (!allowed || (!ready && phase === undefined)) return null
-  return <ReadControl phase={phase} idleLabel={t('read')} busyLabel={t('stop')} onToggle={() => { toggle(messageId) }} />
+  return <ReadControl phase={phase} idleLabel={t('read')} busyLabel={t('stop')} onToggle={onToggle} />
 }

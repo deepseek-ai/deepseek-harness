@@ -1,12 +1,12 @@
 /** Statistics view entry: scrolling table, paging state, and footer controls. */
 
 import {
-  useEffect, useLayoutEffect, useRef, useState,
+  useCallback, useEffect, useLayoutEffect, useRef, useState,
   type ReactElement, type UIEvent,
 } from 'react'
 import { SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { LoadOlderResult } from './stats-contract.ts'
-import { aggregateTotals, turnContext } from './stats-aggregate.ts'
+import { aggregateTotals, turnContext, type ContextMode } from './stats-aggregate.ts'
 import { isNumber } from './stats-usage.ts'
 import { totalsFromProjections } from './stats-totals.ts'
 import type { StatsPreferences } from './stats-preferences-contract.ts'
@@ -192,21 +192,25 @@ export function StatsView(props: StatsViewProps): ReactElement {
       return { ...current, openTurns: { ...current.openTurns, [turnNumber]: !open } }
     })
   }
-  const toggleAllTurns = (): void => {
+  const toggleAllTurns = useCallback((): void => {
     const mode: ViewState['mode'] = allOpen ? 'none' : 'all'
     adopted.current = { ...adopted.current, mode }
     setPreferences({ mode })
     setView(current => ({ ...current, openTurns: {}, mode }))
-  }
+  }, [allOpen, setPreferences])
   /**
    * Apply one footer choice to this view and remember it for every other view.
    * @param patch - the preferences this control changed.
    */
-  const choose = (patch: Partial<StatsPreferences>): void => {
+  const choose = useCallback((patch: Partial<StatsPreferences>): void => {
     adopted.current = { ...adopted.current, ...patch }
     setPreferences(patch)
     setView(current => ({ ...current, ...patch }))
-  }
+  }, [setPreferences])
+  const onShowTotals = useCallback((next: boolean): void => { choose({ showTotals: next }) }, [choose])
+  const onShowEvents = useCallback((next: boolean): void => { choose({ showEvents: next }) }, [choose])
+  const onShowContextDelta = useCallback((next: boolean): void => { choose({ showContextDelta: next }) }, [choose])
+  const onContextMode = useCallback((next: ContextMode): void => { choose({ contextMode: next }) }, [choose])
   const toggleStepDetail = (turnNumber: number, stepNumber: number): void => {
     setView((current) => {
       const state = current.stepViews[turnNumber] ?? EMPTY_STEP_VIEW
@@ -418,19 +422,19 @@ export function StatsView(props: StatsViewProps): ReactElement {
           <span className={css.controlLabel}>{t('table.showTotals')}</span>
           <Switch
             checked={view.showTotals}
-            onChange={(next) => { choose({ showTotals: next }) }}
+            onChange={onShowTotals}
             label={t('table.showTotals')}
           />
           <span className={css.controlLabel}>{t('event.show')}</span>
           <Switch
             checked={view.showEvents}
-            onChange={(next) => { choose({ showEvents: next }) }}
+            onChange={onShowEvents}
             label={t('event.show')}
           />
           <span className={css.controlLabel}>{t('context.delta.show')}</span>
           <Switch
             checked={view.showContextDelta}
-            onChange={(next) => { choose({ showContextDelta: next }) }}
+            onChange={onShowContextDelta}
             label={t('context.delta.show')}
             title={t('context.delta.title')}
           />
@@ -442,7 +446,7 @@ export function StatsView(props: StatsViewProps): ReactElement {
               { value: 'latest', label: t('contextMode.latest'), title: t('contextMode.latest.title') },
               { value: 'cumulative', label: t('contextMode.cumulative'), title: t('contextMode.cumulative.title') },
             ]}
-            onChange={(next) => { choose({ contextMode: next }) }}
+            onChange={onContextMode}
             label={t('contextMode.label')}
             className={css.contextMode}
           />

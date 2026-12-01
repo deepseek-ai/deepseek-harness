@@ -1,5 +1,5 @@
 /** Subagent catalog tree shared by the Session panel section and the breadcrumb switcher. */
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import type {
   SessionListState, SessionProjectionMap, SessionProjectionSnapshot, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -546,7 +546,7 @@ export function CatalogTree({
     if (focusFirst) treeItems(treeRef.current as HTMLDivElement)[0]?.focus()
   }, [focusFirst])
 
-  const closeBranch = (root: SessionId): void => {
+  const closeBranch = useCallback((root: SessionId): void => {
     const closing = new Set<SessionId>()
     const visit = (parentSessionId: SessionId): void => {
       if (closing.has(parentSessionId) || !expanded.has(parentSessionId)) return
@@ -555,16 +555,16 @@ export function CatalogTree({
     }
     visit(root)
     setExpanded(current => new Set([...current].filter(id => !closing.has(id))))
-  }
+  }, [catalogs, expanded])
 
-  const toggleBranch = (childSessionId: SessionId): void => {
+  const toggleBranch = useCallback((childSessionId: SessionId): void => {
     if (expanded.has(childSessionId)) {
       closeBranch(childSessionId)
       return
     }
     setExpanded(current => new Set(current).add(childSessionId))
     prepareLevel(childSessionId)
-  }
+  }, [closeBranch, expanded, prepareLevel])
 
   const navigate = (event: KeyboardEvent<HTMLDivElement>): void => {
     const items = treeItems(event.currentTarget)
