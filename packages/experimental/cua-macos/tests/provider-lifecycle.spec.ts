@@ -284,6 +284,22 @@ it('delivers window activity at the next accepted step and clears it at turn end
   expect(native.request).not.toHaveBeenCalled()
 })
 
+it('omits native activity queries and notices when macOS history is off', async () => {
+  const f = await setup(undefined, undefined, { recentActivityWindowMs: 'off' })
+  await selectApplication(f)
+  native.request.mockResolvedValueOnce({ appHandle: 'app-one', windowId: '7', activityObservedAt: '100',
+    snapshotId: 's', tree: '', windows: [], truncated: false })
+  expect((await f.execute('getState', { appHandle: 'app-one', windowId: '7' })).isError).toBe(false)
+  native.request.mockClear()
+  expect(await f.ctx.waterfall('agent/pre-step', {
+    agent: f.handle.agent, messages: [], turn: 1, step: 2,
+    modelSelection: { provider: 'test', model: 'test' }, signal: new AbortController().signal,
+  }, async () => ({ kind: 'enter' as const, messages: [] }))).toMatchObject({ messages: [] })
+  expect(native.request).not.toHaveBeenCalled()
+  f.handle.agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  expect(native.cleanup).not.toHaveBeenCalledWith('clearWindowActivity', {})
+})
+
 it('accepts directional input on the Agent connection outside a turn', async () => {
   const f = await setup()
   await selectApplication(f)

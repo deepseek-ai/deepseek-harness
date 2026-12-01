@@ -144,6 +144,8 @@ internal static class Program
         Application.EnableVisualStyles();
         using var form = new FixtureForm("DSH CUA owned test window");
         using var sibling = new FixtureForm("DSH CUA sibling test window");
+        using var externalInput = new System.Windows.Forms.Timer { Interval = 25 };
+        externalInput.Tick += (_, _) => SendMouse(0x0004);
         form.Shown += (_, _) =>
         {
             Write(new { pid = Environment.ProcessId, state = form.Inspect() });
@@ -166,6 +168,8 @@ internal static class Program
                             case "cover": form.Cover(sibling); Write(new { form = form.Inspect(), sibling = sibling.Inspect() }); break;
                             case "uncover": form.Uncover(sibling); Write(form.Inspect()); break;
                             case "left-up": SendMouse(0x0004); Write(form.Inspect()); break;
+                            case "start-input": externalInput.Start(); SendMouse(0x0004); Write(form.Inspect()); break;
+                            case "stop-input": externalInput.Stop(); Write(form.Inspect()); break;
                             case "release-input": SendMouse(0x0004, 0x0010, 0x0040); Write(form.Inspect()); break;
                             case "minimize": form.WindowState = FormWindowState.Minimized; Write(form.Inspect()); break;
                             case "hide": form.Hide(); Write(form.Inspect()); break;

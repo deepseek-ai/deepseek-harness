@@ -15,6 +15,7 @@ const fixturePath = process.env.DSH_CUA_DESKTOP_TEST_FIXTURE
 const Counts = z.object({ left: z.number().int(), right: z.number().int(), middle: z.number().int() })
 const FixtureState = z.object({
   window: z.string(), foreground: z.string(),
+  text: z.string(),
   cursor: z.object({ x: z.number().int(), y: z.number().int() }),
   inputEvents: z.array(z.string()),
   under: z.string(), buttons: z.string(), clicks: z.number().int(), downs: Counts, ups: Counts,
@@ -218,7 +219,9 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     onTestFinished(() => ctx.fiber.dispose())
     await fixture.read(Initial)
     const focused = await fixture.command('focus', FixtureState)
-    expect(focused.foreground).toBe(focused.window)
+    // An interactive runner may need to select the fixture before Windows grants it foreground access.
+    await expect.poll(async () => (await fixture.command('focus', FixtureState)).foreground,
+      { timeout: 30_000 }).toBe(focused.window)
     const { cursor } = await fixture.command('pointer', FixtureState)
     await ctx.plugin(LocalSubprocessRuntime)
     const runtime = new WindowsNativeRuntime(ctx, 25, 1000, 'pipe')
@@ -245,7 +248,27 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await client.request('pressKey', chord, signal)
     await client.request('mouseMove', point, signal)
     await client.request('click', point, signal)
+    await fixture.command('focus', FixtureState)
     await client.request('typeText', { ...target, text: '界' }, signal)
+    await expect.poll(async () => (await fixture.command('inspect', FixtureState)).text).toBe('界')
+    expect(await history()).toEqual({})
+
+    const peer = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
+      (_owner, config) => runtime.connect(config))
+    onTestFinished(() => peer.dispose())
+    const peerApp = App.parse(await peer.request('getApp', { selector: fixturePath! }, signal))
+    const receipt = z.object({ activityObservedAt: z.string() }).parse(state).activityObservedAt
+    const changes = () => client.request('takeWindowActivity', {
+      appHandle: app.appHandle, observations: { [target.windowId]: receipt },
+    }, signal)
+    expect(await changes()).toEqual([])
+    await peer.request('getState', { appHandle: peerApp.appHandle, windowId: target.windowId, maxElements: 20, maxDepth: 8 }, signal)
+    await peer.request('click', { ...point, appHandle: peerApp.appHandle, useSystemInput: false }, signal)
+    const peers = z.array(z.object({ windowId: z.string(), ageSeconds: z.number().int().nonnegative(),
+      source: z.literal('agent') })).parse(await changes())
+    expect(peers).toMatchObject([{ windowId: target.windowId, source: 'agent' }])
+    expect(await changes()).toEqual([])
+    await client.request('pressKey', chord, signal)
     expect(await history()).toEqual({})
 
     const button = { ...target, mouseButton: 'left', useSystemInput: true }
@@ -255,4 +278,37 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await expect.poll(history).toHaveProperty('ageSeconds')
     expect(await client.request('toggleMouse', { ...button, direction: 'up' }, signal)).toMatchObject({ dispatched: true })
     expect(await history()).toEqual({})
+
+    const clipboard = z.object({ digest: z.string() })
+    const beforeClipboard = await fixture.command('clipboard-digest', clipboard)
+    const before = await fixture.command('start-input', FixtureState)
+    try {
+      await expect.poll(history).toHaveProperty('ageSeconds')
+      const protectedActions = [
+        ['pressKey', chord], ['click', point],
+        ['typeText', { ...target, text: 'must not be typed' }],
+        ['paste', { ...target, text: 'must not be pasted', maxClipboardBytes: 4096,
+          pasteReadTimeoutMs: 1000, maxElements: 20, maxDepth: 8 }],
+        ['scroll', { ...target, x: point.x, y: point.y, deltaLinesX: 0, deltaLinesY: 1 }],
+        ['activate', { appHandle: app.appHandle }], ['show', target],
+      ] as const
+      for (const [method, params] of protectedActions) {
+        await expect(client.request(method, params, signal), method).rejects.toMatchObject({ code: 'USER_ACTIVE' })
+      }
+      expect(await fixture.command('clipboard-digest', clipboard)).toEqual(beforeClipboard)
+      expect(await fixture.command('inspect', FixtureState)).toMatchObject({
+        text: before.text, clicks: before.clicks, downs: before.downs, foreground: before.foreground,
+      })
+      await client.request('getState', { ...target, maxElements: 20, maxDepth: 8 }, signal)
+      expect(await client.request('pressKey', { ...target, key: 'F12', useSystemInput: false }, signal))
+        .toMatchObject({ dispatched: true })
+
+      const quiet = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
+        (_owner, config) => runtime.connect({ ...config, recentActivityWindowMs: 'off' }))
+      onTestFinished(() => quiet.dispose())
+      const quietApp = App.parse(await quiet.request('getApp', { selector: fixturePath! }, signal))
+      expect(await quiet.request('takeDesktopActivity', {}, signal)).toEqual({})
+      await expect(quiet.request('pressKey', { ...chord, appHandle: quietApp.appHandle }, signal))
+        .rejects.toMatchObject({ code: 'USER_ACTIVE' })
+    } finally { await fixture.command('stop-input', FixtureState) }
   }, 60_000)

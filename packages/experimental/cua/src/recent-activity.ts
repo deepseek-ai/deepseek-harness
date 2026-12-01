@@ -2,8 +2,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { CuaBackend, CuaWindowRead } from './index.ts'
+import type { CuaWindowRead } from './index.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { NativeError } from './native-client.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -29,6 +30,11 @@ const Rows = z.array(z.object({
 
 const Desktop = z.object({ ageSeconds: z.number().int().nonnegative().optional() }).strict()
 
+interface ActivityObserver {
+  operationSettled(agent: Agent, client: Watches['client'], error?: unknown): void
+  windowRead?: (read: CuaWindowRead) => (reply: JsonValue) => void
+}
+
 function elapsed(seconds: number): string {
   return seconds === 0 ? 'less than a second' : `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`
 }
@@ -39,7 +45,7 @@ function elapsed(seconds: number): string {
  * @param desktop Windows desktop activity history, including the opt-out that retains skip notices.
  * @returns Provider callbacks for authorized reads and, on Windows, completed operations.
  */
-export function watchCuaActivity(ctx: Context, desktop?: 'windows' | 'off'): Pick<CuaBackend, 'operationSettled' | 'windowRead'> {
+export function watchCuaActivity(ctx: Context, desktop?: 'windows' | 'off'): ActivityObserver {
   const watches = new WeakMap<CuaWindowRead['agent']['session'], Watches>()
   function forClient(agent: Agent, client: Watches['client']): Watches {
     let watch = watches.get(agent.session)
@@ -104,7 +110,7 @@ export function watchCuaActivity(ctx: Context, desktop?: 'windows' | 'off'): Pic
     })] }
   }, { prepend: true })
 
-  const windowRead: NonNullable<CuaBackend['windowRead']> = ({ agent, client, access, appHandle, windowId }) => {
+  const windowRead: NonNullable<ActivityObserver['windowRead']> = ({ agent, client, access, appHandle, windowId }) => {
     const watch = forClient(agent, client)
     watch.access = access
     return (reply) => {

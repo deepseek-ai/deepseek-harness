@@ -33,7 +33,7 @@ import type {} from '@deepseek-ai/dsh-ptc-runtime'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-export { watchCuaActivity } from './recent-activity.ts'
+import { watchCuaActivity } from './recent-activity.ts'
 export { CuaAccess } from './access.ts'
 export type { CuaStartupCapabilities } from './types.ts'
 export type { CuaPrograms } from './tool-registration.ts'
@@ -209,10 +209,8 @@ export interface CuaBackend {
   heldInputState?: boolean
   /** Wait once outside application consent and clipboard locks after a native USER_ACTIVE refusal with no side effects. */
   userActiveBackoffMs?: number
-  /** Receives the outcome of an authorized CUA operation for the next scheduled model step. */
-  operationSettled?: (agent: Agent, client: NativeClient, error?: unknown) => void
-  /** Registers a window read. The returned receipt handler sees the native reply only after Host decoding succeeds. */
-  windowRead?: (read: CuaWindowRead) => (reply: JsonValue) => void
+  /** Native activity source; off retains Windows refusal notices, while omission installs no activity observer. */
+  recentActivity?: 'macos' | 'windows' | 'off'
   /**
    * Build native permission parameters for the selected action and Client language.
    * @param method Native permission action.
@@ -269,6 +267,8 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
 
 function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend, native: NativeClientConfig,
   access: ReturnType<typeof installCuaAccess>, systemInput: boolean): () => void | Promise<void> {
+  const activity = backend.recentActivity === undefined ? undefined
+    : watchCuaActivity(ctx, backend.recentActivity === 'macos' ? undefined : backend.recentActivity)
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
   const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
   const requestSchema = systemInput ? SystemInputRequest : Request
@@ -359,7 +359,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
               : params
       const requestNative = () => client.request(method, nativeParams, signal, execution.callId)
       const confirmRead = (request.method === 'getState' || request.method === 'screenshot') && request.params.windowId
-        ? backend.windowRead?.({ agent, client, access, appHandle: request.params.appHandle as CuaAppHandle,
+        ? activity?.windowRead?.({ agent, client, access, appHandle: request.params.appHandle as CuaAppHandle,
           windowId: request.params.windowId })
         : undefined
       if (method === 'screenshot') {
@@ -497,10 +497,10 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
               ? await runAuthorized(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
               : await dispatch(signal)
             signal.throwIfAborted()
-            backend.operationSettled?.(agent, nativeClient)
+            activity?.operationSettled(agent, nativeClient)
             return result
           } catch (error) {
-            if (attempt.started && !signal.aborted) backend.operationSettled?.(agent, nativeClient, error)
+            if (attempt.started && !signal.aborted) activity?.operationSettled(agent, nativeClient, error)
             throw error
           }
         })()

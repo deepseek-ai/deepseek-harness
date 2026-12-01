@@ -3,7 +3,7 @@ import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import { CuaConfig, installCua, watchCuaActivity, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
+import { CuaConfig, installCua, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
 import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
 import { prepareNativeExecutable, nativeHostArchitecture } from './native-build.ts'
 import { WindowsNativeRuntime } from './native-runtime.ts'
@@ -94,7 +94,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   controller.signal.throwIfAborted()
   const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, config.timeoutMs, host === 'wsl' ? 'stdio' : 'pipe')
   installCua(ctx, config, {
-    ...watchCuaActivity(ctx, config.recentActivityWindowMs === 'off' ? 'off' : 'windows'),
+    recentActivity: config.recentActivityWindowMs === 'off' ? 'off' : 'windows',
     helperPath, createChannel: (_owner, native) => runtime.connect({
       ...native, recentActivityWindowMs: config.recentActivityWindowMs, maxDiffNotifications: config.maxDiffNotifications,
     }),
