@@ -11,6 +11,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { ApplicationApproval, selectApplicationApproval } from './ApplicationApproval.tsx'
 import { PermissionController } from './controller.ts'
+import { readNativePlatforms } from './native-provider.ts'
 import { PermissionPanel, PermissionSetup, PermissionToast } from './PermissionPanel.tsx'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type CuaPermissionLocaleKey } from './locales.ts'
 
@@ -35,9 +36,9 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
   const ui = ctx.inject(['remote.cuaAccess', 'remote.pluginInventory', 'slots', 'locale'], (ctx) => {
     ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }))
     const controller = new PermissionController(ctx.remote.cuaAccess, () => ctx.locale.getSnapshot().active, async () => {
-      const result = await ctx.remote.pluginInventory.list()
+      const result = await readNativePlatforms(ctx.remote.pluginInventory)
       if (!result.ok) return result
-      return { ok: true, value: result.value.entries.some(entry => entry.enabled && entry.moduleName === '@deepseek-ai/dsh-cua-windows') }
+      return { ok: true, value: result.value.includes('windows') }
     })
     const face = controller.face()
     ctx.slots.inject('conversation.composer', () => ctx.slots.register({

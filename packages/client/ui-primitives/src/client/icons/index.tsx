@@ -669,6 +669,30 @@ export const IconAppsAddOutlineRegular = appsAddIcon('regular')
 /** Three entry tiles and an add mark with 1.3px strokes. */
 export const IconAppsAddOutlineMedium = appsAddIcon('medium')
 
+/** Desktop pointer arrowhead with one-pixel strokes, for pointer actions. */
+export const IconCursorOutlineRegular = productIcon('cursor-outline', 'regular')
+
+/** Desktop pointer arrowhead with 1.3px strokes, for pointer actions. */
+export const IconCursorOutlineMedium = productIcon('cursor-outline', 'medium')
+
+/** Keyboard with a key row and a space bar in one-pixel strokes, for typed input. */
+export const IconKeyboardOutlineRegular = productIcon('keyboard-outline', 'regular')
+
+/** Keyboard with a key row and a space bar in 1.3px strokes, for typed input. */
+export const IconKeyboardOutlineMedium = productIcon('keyboard-outline', 'medium')
+
+/** Viewfinder corners around a lens with one-pixel strokes, for screen captures. */
+export const IconScreenshotOutlineRegular = productIcon('screenshot-outline', 'regular')
+
+/** Viewfinder corners around a lens with 1.3px strokes, for screen captures. */
+export const IconScreenshotOutlineMedium = productIcon('screenshot-outline', 'medium')
+
+/** Application window with a title bar in one-pixel strokes. */
+export const IconWindowOutlineRegular = productIcon('window-outline', 'regular')
+
+/** Application window with a title bar in 1.3px strokes. */
+export const IconWindowOutlineMedium = productIcon('window-outline', 'medium')
+
 /** Regular floppy-disk save action. */
 export const IconSaveOutlineRegular = productIcon('save-outline', 'regular')
 

@@ -60,6 +60,9 @@
     },
     {
       "path": "../../client/ui-conversation/tsconfig.client.json"
+    },
+    {
+      "path": "../../client/ui-tool"
     }
   ]
 }
