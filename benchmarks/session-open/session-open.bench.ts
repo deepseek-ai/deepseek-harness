@@ -30,9 +30,12 @@ import {
   writeSyntheticReleasedV0Session,
   type SyntheticV0SessionWrite,
 } from './synthetic-released-v0-session.ts'
+import { writeSyntheticRetrySession, type SyntheticRetrySessionWrite } from './synthetic-retry-session.ts'
 
 /** 200 turns × (500 text + 125 reasoning deltas): 127,400 released-v0 events. */
 const SHAPE = { turns: 200, textDeltas: 500 } as const
+/** 20 turns × 500 failed attempts: 10,000 each of `llm/retry` and `llm/retry-started`. */
+const RETRY_SHAPE = { turns: 20, retriesPerTurn: 500 } as const
 /** Fresh processes per normal-heap scenario; the median enforces each timing budget. */
 const ATTEMPTS = 5
 /** A stuck child is reaped well before the outer test and hook deadlines. */
@@ -71,6 +74,9 @@ const REOPEN_FIRST_HISTORY_BUDGET_MS = ciTimeBudget(EXPECTED_MS.reopenFirstHisto
 /** Reviewed hosted limit: floor(450 × 1.25); calibration records the original reference. */
 const FIRST_OPEN_AGENT_RESUME_BUDGET_MS = 562
 const REOPEN_AGENT_RESUME_BUDGET_MS = ciTimeBudget(EXPECTED_MS.reopenAgentResume)
+/** Standard two-CPU CI retry-heavy first-history median is 185.9 ms; 200 ms is the rounded expectation. */
+const EXPECTED_RETRY_FIRST_HISTORY_CI_MS = 200
+const RETRY_REOPEN_FIRST_HISTORY_BUDGET_MS = Math.ceil(EXPECTED_RETRY_FIRST_HISTORY_CI_MS * PERFORMANCE_BUDGET_HEADROOM)
 /** Historical-reference retained heap before variance headroom. */
 const EXPECTED_AGENT_RETAINED_HEAP_MB = 26.1
 const AGENT_RETAINED_HEAP_BUDGET_MB = Math.ceil(
@@ -397,6 +403,34 @@ describe('Session opening benchmark prerequisites', () => {
       }
     }
   })
+
+  it('reopens the generated retry workload as current history', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'dsh-session-retry-bench-fixture-'))
+    const ctx = new Context()
+    try {
+      const facts = await writeSyntheticRetrySession(root, { turns: 2, retriesPerTurn: 3 })
+      expect({ events: facts.events, retryEvents: facts.retryEvents, frames: facts.frames }).toEqual({ events: 33, retryEvents: 12, frames: 17 })
+      await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
+      const read = await ctx.sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
+      const { events, eventState } = await read.read()
+      await read.close()
+      expect(events.filter(event => event.type === 'llm/retry-started')).toHaveLength(6)
+      const session = Session.fromRestore(read.header.id, events, read.header, read.inheritedEventCount, eventState)
+      expect(session.deriveMessages().map(({ role, content }) => ({ role, content }))).toEqual([
+        { role: 'system', content: [{ type: 'text', text: 'Synthetic system prompt.' }] },
+        ...[1, 2].flatMap(turn => [
+          { role: 'user', content: [{ type: 'text', text: `Synthetic prompt ${String(turn)}.` }] },
+          { role: 'assistant', content: [{ type: 'text', text: `Synthetic reply ${String(turn)} after its retries.` }] },
+        ]),
+      ])
+    } finally {
+      try {
+        await ctx.fiber.dispose()
+      } finally {
+        await rm(root, { recursive: true, force: true })
+      }
+    }
+  })
 })
 
 describe('opening a large Session for first open and post-upgrade reopen', () => {
@@ -493,4 +527,42 @@ describe('opening a large Session for first open and post-upgrade reopen', () =>
       })
     })
   }
+})
+
+describe('opening a retry-heavy Session in a new process', () => {
+  let scratch = ''
+  let facts: SyntheticRetrySessionWrite | undefined
+
+  beforeAll(async () => {
+    scratch = await mkdtemp(join(tmpdir(), 'dsh-session-retry-bench-'))
+    facts = await writeSyntheticRetrySession(join(scratch, 'source'), RETRY_SHAPE)
+  })
+  afterAll(async () => { await rm(scratch, { recursive: true, force: true }) })
+
+  it(`produces first Host history within ${String(RETRY_REOPEN_FIRST_HISTORY_BUDGET_MS)} ms`, async () => {
+    if (facts === undefined) throw new Error('retry-heavy Session source is not prepared')
+    const reports: SessionOpenWorkerReport[] = []
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+      const root = join(scratch, `first-history-${String(attempt)}`)
+      await mkdir(join(root, SYNTHETIC_SESSION_DIRECTORY), { recursive: true })
+      await copyFile(facts.path, join(root, SYNTHETIC_SESSION_DIRECTORY, SYNTHETIC_CURRENT_FILENAME))
+      reports.push(requireReport(await runWorker(root, 'first-history'), 'first-history'))
+    }
+    const result = summarize(reports)
+    const { events, retryEvents, frames, logicalBytes, compressedBytes } = facts
+    console.log(JSON.stringify({
+      benchmark: 'session-open/retry-heavy-reopen/first-history',
+      sourceGeneration: SYNTHETIC_CURRENT_GENERATION,
+      events, retryEvents, frames, logicalBytes, compressedBytes,
+      result,
+      budgetMs: RETRY_REOPEN_FIRST_HISTORY_BUDGET_MS,
+    }))
+    recordTimings({
+      id: 'session-open/retry-heavy-reopen/first-history',
+      measures: `Host delivery of the first history snapshot. One ${events.toLocaleString('en-US')}-event current-generation Session with ${retryEvents.toLocaleString('en-US')} retry events.`,
+      affects: 'Opening a Session that retried a failing model request for a long time.',
+    }, { totalMs: { ms: result.totalMs.median, cpuMs: result.cpuUserMs.median + result.cpuSystemMs.median } },
+    { totalMs: RETRY_REOPEN_FIRST_HISTORY_BUDGET_MS })
+    expect(result.totalMs.median).toBeLessThanOrEqual(RETRY_REOPEN_FIRST_HISTORY_BUDGET_MS)
+  })
 })
