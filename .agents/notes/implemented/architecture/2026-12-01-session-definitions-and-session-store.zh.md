@@ -66,6 +66,7 @@ id 为 `session` 的组合行指定 `@deepseek-ai/dsh-session-store`。
 
 [放置规则](#placement-rules)下的段落决定了仅凭规则顺序无法决定的两个导出：`pluginRecordOf` 依规则 5 与 `appendPluginRecord` 放在一起；`validateSessionLog` 是规则 3 的例外。
 
+<a id="where-each-export-lives"></a>
 ## 每个导出的位置
 
 定义包保留以下运行时导出。
@@ -245,7 +246,7 @@ Vitest 运行 22 个 `.spec.ts` 文件。两个 `.type-test.ts` 文件不包含�
 
 | 入口 | 导出内容 | 导入方 |
 |---|---|---|
-| `@deepseek-ai/dsh-session` | `/types` 导出的全部内容、两个接口、声明合并，以及上文第一张表中的其他所有运行时导出 | Host 代码 |
+| `@deepseek-ai/dsh-session` | `/types` 导出的全部内容；两个接口以及 `src/index.ts` 的其他类型导出；声明合并；以及[每个导出的位置](#where-each-export-lives)下第一张表中的其他所有运行时导出 | Host 代码 |
 | `@deepseek-ai/dsh-session/types` | `types.ts` 声明的全部内容，以及 `surface.ts` 导出的全部内容：类型守卫、`validateSessionEventData`、`validateSurfaceMetadata`、`assertSourceEventReferences`、`deriveEventMessage`，以及消息序列的公共类型 | Client 代码，以及只需要这些内容的任何包 |
 
 根入口携带 `declare module '@deepseek-ai/cordis'`，其中声明 Host 侧的 `Context.sessions` 类型。Client 在 [session-controller](../../../../packages/api/session-controller/src/client/index.ts) 中用自己的类型声明 `Context.sessions`，而同一属性的两个不同类型的声明不能进入同一次编译。因此 Client 代码导入 `/types`，从不导入根入口。
@@ -432,7 +433,7 @@ Session Store 导入定义包的以下运行时导出，以及它需要的所有
 
 - `pnpm run typecheck` 先编译定义包，再编译 Session Store。若定义包从 Session Store 导入任何类型或值，两个项目引用就会形成循环，导致该构建失败。
 - 针对被移动代码的测试随代码一起移动。改动的只有它们的导入，以及必须引用接口的类型注解；断言、预期消息、测试名称和测试数据都没有改动。两个包的 687 个测试按名称与拆分前的 687 个测试一一对应，并且全部通过。
-- 一次差分运行用同一组 582,692 个生成用例分别驱动拆分前和拆分后的代码，每个用例都经过 14 个入口点：`foldSurface`、`SurfaceManager`、`validateSurfaceMetadata`、`validateSessionLog`，以及分离 Session 的创建、恢复和追加。这些用例枚举了包含 2 到 5 个事件的每一种日志，覆盖每一种替换范围和 `sourceEventSeqs` 的每一种形式，另加 60,000 个使用随机数种子生成的随机日志。两份输出逐字节相同。`assertSourceEventReferences` 的每条错误消息及其接受路径都在其中出现。
+- 一次差分运行用同一组 582,692 个生成用例分别驱动拆分前和拆分后的代码，每个用例都经过 14 个入口点：`foldSurface`、`SurfaceManager`、`validateSurfaceMetadata`、`validateSessionEventData`、`validateSessionLog`，以及分离 Session 的创建、恢复和追加。这些用例枚举了包含 2 到 5 个事件的每一种日志，覆盖每一种替换范围和 `sourceEventSeqs` 的每一种形式，另加 60,000 个使用随机数种子生成的随机日志。两份输出逐字节相同。`assertSourceEventReferences` 的每条错误消息及其接受路径都在其中出现。
 - 在折叠的来源引用调用处故意植入的三个缺陷，各自使其中 3,997 到 12,652 个结果发生变化，因此该比对能检测到这个调用处的改动。
 - `checkSessionLog`、`acceptSeedEvents` 和 `replaySurfaceEvent` 编译后的 JavaScript 在参数类型改动前后逐字节相同。
 

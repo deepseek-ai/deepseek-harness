@@ -244,7 +244,7 @@ The definition package has two entries.
 
 | Entry | Exports | Who imports it |
 |---|---|---|
-| `@deepseek-ai/dsh-session` | Everything `/types` exports, the two interfaces, the declaration merges, and every other run-time export in the first table above | Host code |
+| `@deepseek-ai/dsh-session` | Everything `/types` exports; the two interfaces and the other type exports of `src/index.ts`; the declaration merges; and every other run-time export in the first table under [Where each export lives](#where-each-export-lives) | Host code |
 | `@deepseek-ai/dsh-session/types` | Everything `types.ts` declares, and everything `surface.ts` exports: the type guards, `validateSessionEventData`, `validateSurfaceMetadata`, `assertSourceEventReferences`, `deriveEventMessage`, and the public types of the message sequence | Client code, and any package that needs only these |
 
 The root entry carries `declare module '@deepseek-ai/cordis'` with the Host type of `Context.sessions`. The Client declares `Context.sessions` with its own type in [session-controller](../../../../packages/api/session-controller/src/client/index.ts), and two declarations of one property with different types cannot enter one compilation. Client code therefore imports `/types` and never the root.
@@ -428,7 +428,7 @@ The pull request is merged with a merge commit. `git log --follow` on a file in 
 
 - `pnpm run typecheck` compiles the definition package before the Session Store. A type or value import from the Session Store into the definition package would make the two project references circular and fail that build.
 - The tests that exercised the moved code moved with it. Their imports and the type annotations that must name the interface changed; no assertion, expected message, test name, or test data did. The 687 tests of the two packages are the same 687 tests by name as before the split, and all pass.
-- A differential run drove the code from before the split and the code after it with the same 582,692 generated cases through 14 entry points each: `foldSurface`, `SurfaceManager`, `validateSurfaceMetadata`, `validateSessionLog`, and detached Sessions created, restored, and appended to. The cases enumerate every log of two to five events with every replacement range and every form of `sourceEventSeqs`, and add 60,000 seeded random logs. The two outputs are byte-identical. Every error message of `assertSourceEventReferences` and its accepting path occur in them.
+- A differential run drove the code from before the split and the code after it with the same 582,692 generated cases through 14 entry points each: `foldSurface`, `SurfaceManager`, `validateSurfaceMetadata`, `validateSessionEventData`, `validateSessionLog`, and detached Sessions created, restored, and appended to. The cases enumerate every log of two to five events with every replacement range and every form of `sourceEventSeqs`, and add 60,000 seeded random logs. The two outputs are byte-identical. Every error message of `assertSourceEventReferences` and its accepting path occur in them.
 - Three deliberate defects in the fold's source-reference call each changed between 3,997 and 12,652 of those outcomes, so the comparison detects a change at that call.
 - The compiled JavaScript of `checkSessionLog`, `acceptSeedEvents`, and `replaySurfaceEvent` is byte-identical before and after the parameter type changed.
 
