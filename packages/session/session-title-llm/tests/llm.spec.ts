@@ -7,7 +7,8 @@ import type {
   LlmResolvedModelInfo,
   StreamChunk,
 } from '@deepseek-ai/dsh-llm'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionTitleProviderId } from '@deepseek-ai/dsh-session-title/types'
 import type { SessionTitleProviderRequest } from '@deepseek-ai/dsh-session-title'

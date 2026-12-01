@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
-import SessionStore, { Session, type SessionId, SessionSeq, SessionLogOffset, foldSurface, deriveEventMessage } from '../src/index.ts'
-import type { SessionEvent, SessionMessageProjection } from '../src/index.ts'
-import { MESSAGE_PROJECTION_EVENT_TYPES } from '../src/known-event-types.ts'
+import SessionStore, { Session, foldSurface } from '../src/index.ts'
+import { type SessionId, SessionSeq, SessionLogOffset, deriveEventMessage } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionMessageProjection } from '@deepseek-ai/dsh-session'
+import { MESSAGE_PROJECTION_EVENT_TYPES } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import { SurfaceManager } from '../src/surface.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -29,7 +31,7 @@ afterEach(async () => {
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
 })
 
-function input(session: Session) {
+function input(session: SessionInterface) {
   return session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'original' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
 }
 

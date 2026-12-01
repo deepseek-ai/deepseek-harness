@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { Session, type SessionId, SessionLogOffset, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionLogOffset, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import { sessionFormatCatalog } from '@deepseek-ai/dsh-session-format-catalog'
 import type { SessionFormatEvent } from '@deepseek-ai/dsh-session-format'
 import { brandString } from '@deepseek-ai/dsh-brand'

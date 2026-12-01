@@ -2,7 +2,7 @@
 
 import type { ToolHistory, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
-import type { SessionEvent, SessionSeq } from './types.ts'
+import type { SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
 
 /** Folds committed headers and developer messages independently of model capability. */
 export class ToolHistoryProjection {

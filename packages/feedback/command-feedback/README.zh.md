@@ -61,7 +61,7 @@ kind: "package-reference"
 
 ```yaml
 - id: session
-  name: '@deepseek-ai/dsh-session'
+  name: '@deepseek-ai/dsh-session-store'
 - id: commands
   name: '@deepseek-ai/dsh-commands'
 - id: command-feedback

@@ -4,10 +4,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createDeveloperMessage, createSystemMessage, createUserMessage, type ToolCallId, createMessage, createToolResultMessage, type MessageId, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, {
+import {
   adoptSessionEvent,
   SESSION_FORMAT_VERSION,
-  Session,
   SessionEvent,
   type SessionId,
   SessionLogOffset,
@@ -15,6 +14,8 @@ import SessionStore, {
   snapshotSessionEvent,
 } from '@deepseek-ai/dsh-session'
 import type { CreateSessionOptions, SessionEventType, SessionHeader, SessionSurface } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -1263,8 +1264,8 @@ describe('SessionStore', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
 
-    const created: Session[] = []
-    const events: [Session, SessionEvent][] = []
+    const created: SessionInterface[] = []
+    const events: [SessionInterface, SessionEvent][] = []
     ctx.on('session/created', session => void created.push(session))
     ctx.on('session/event', (session, event) => void events.push([session, event]))
 
@@ -1316,7 +1317,7 @@ describe('SessionStore', () => {
   it('prepare() + enter() + announce() register a session and emit session/created', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    const created: Session[] = []
+    const created: SessionInterface[] = []
     ctx.on('session/created', session => void created.push(session))
 
     const session = ctx.sessions.prepare(brandString<SessionId>('lifecycle'))
@@ -1513,7 +1514,7 @@ describe('SessionStore', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
 
-    let session!: Session
+    let session!: SessionInterface
     const fiber = await ctx.plugin(Object.assign((inner: Context) => {
       session = inner.sessions.create(brandString<SessionId>('scoped'))
     }, { inject: ['sessions'] }))
@@ -1535,7 +1536,7 @@ describe('SessionStore', () => {
     await ctx.plugin(SessionStore)
 
     let threw = false
-    const disposed: Session[] = []
+    const disposed: SessionInterface[] = []
     ctx.on('session/disposed', (session) => { disposed.push(session) })
     ctx.on('session/created', () => {
       if (!threw) { threw = true; throw new Error('boom created listener') }
@@ -1797,7 +1798,7 @@ describe('SessionStore', () => {
     await ctx.plugin(SessionStore)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
-    const heard: Session[] = []
+    const heard: SessionInterface[] = []
     ctx.on('internal/dispatch', (_mode, name) => {
       if (name === 'session/disposed') throw new Error('disposed dispatch instrumentation')
     })
@@ -1818,7 +1819,7 @@ describe('SessionStore', () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
     const replacement = Session.create(brandString<SessionId>('replacement-disposed'))
-    const heard: Session[] = []
+    const heard: SessionInterface[] = []
     ctx.on('internal/dispatch', (_mode, name, args) => {
       if (name === 'session/disposed') args[0] = replacement
     })
