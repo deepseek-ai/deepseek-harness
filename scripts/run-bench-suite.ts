@@ -24,6 +24,9 @@ export const SERIAL_BENCH_FILES = [
   // Request-history budgets 297 ms against a 212 ms healthy median; a sibling
   // pushed it to 342 ms.
   'benchmarks/agent-continuation/agent-continuation.bench.ts',
+  // Budgets the first conversation's latency over later ones in one process; a
+  // sibling's CPU load lands on single conversations and moves that difference.
+  'benchmarks/first-request/first-request.bench.ts',
 ] as const
 
 const CONFIG = ['--config', 'vitest.bench.config.ts'] as const

@@ -327,12 +327,17 @@ function scale(index, target) {
   return record.ms * ((1 - io) * base.cpuScore / target.cpuScore * coreFactor + io * target.ioLatencyUs / base.ioLatencyUs);
 }
 function esc(text) { const node = document.createElement('span'); node.textContent = text; return node.innerHTML.replaceAll('"', '&quot;'); }
-/** Draws one horizontal bar per row on a logarithmic axis with labelled vertical ticks. */
+/** Draws one horizontal bar per row with labelled vertical ticks, on a logarithmic axis when every value is positive and a zero-anchored linear one otherwise. */
 function bars(svg, rows, ticks, format) {
   const left = 380, width = 500, rowH = 22, top = 24;
   const values = rows.map(r => r.value).concat(ticks.filter(t => t.marked).map(t => t.value));
-  const min = Math.min(...values) / 2, max = Math.max(...values) * 2;
-  const x = value => left + width * Math.log(value / min) / Math.log(max / min);
+  // A latency difference is signed: a faster first request yields a negative value, which a logarithmic axis cannot place.
+  const linear = values.some(value => value <= 0);
+  const min = linear ? Math.min(0, ...values) : Math.min(...values) / 2;
+  const max = linear ? Math.max(...values) : Math.max(...values) * 2;
+  const x = value => linear
+    ? left + (max === min ? 0 : width * (value - min) / (max - min))
+    : left + width * Math.log(value / min) / Math.log(max / min);
   let html = '';
   for (const t of ticks) {
     if (t.value < min || t.value > max) continue;
@@ -340,9 +345,11 @@ function bars(svg, rows, ticks, format) {
   }
   rows.forEach((r, i) => {
     const y = top + i * rowH;
+    // A linear axis starts every bar at zero, so a negative value extends left of it.
+    const start = linear ? x(0) : left, end = x(r.value);
     html += '<text x="' + (left - 8) + '" y="' + (y + 15) + '" text-anchor="end">' + esc(r.label) + '</text>';
-    html += '<rect x="' + left + '" y="' + (y + 3) + '" width="' + Math.max(1, x(r.value) - left) + '" height="' + (rowH - 6) + '" fill="' + colors[r.band] + '"' + (r.current ? ' stroke="#1f2328" stroke-width="2"' : '') + '><title>' + esc(r.title) + '</title></rect>';
-    html += '<text x="' + (x(r.value) + 6) + '" y="' + (y + 15) + '">' + format(r.value) + '</text>';
+    html += '<rect x="' + Math.min(start, end) + '" y="' + (y + 3) + '" width="' + Math.max(1, Math.abs(end - start)) + '" height="' + (rowH - 6) + '" fill="' + colors[r.band] + '"' + (r.current ? ' stroke="#1f2328" stroke-width="2"' : '') + '><title>' + esc(r.title) + '</title></rect>';
+    html += '<text x="' + (Math.max(start, end) + 6) + '" y="' + (y + 15) + '">' + format(r.value) + '</text>';
   });
   svg.setAttribute('height', String(top + rows.length * rowH + 8));
   svg.innerHTML = html;
