@@ -5,7 +5,8 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, buildSessionHeader, SessionForkError, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionHeader, SessionHeaderMeta, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -36,6 +37,17 @@ export interface SessionStateDefinition<K extends string, S> {
    * @returns the next state; the same reference when the event does not change it.
    */
   readonly apply: (state: S, event: SessionEvent) => S
+}
+
+/** Child header fields a fork caller may set; the fork marks the child as seeded and stamps its creation time. */
+export type SessionForkMeta = Pick<SessionHeaderMeta, 'cwd' | 'parentSession' | 'origin' | 'delegationDepth' | 'agentPreset'>
+
+/** Inputs of {@link ReadonlySessionData.fork}. */
+export interface SessionForkOptions {
+  /** Inclusive fork point: the child inherits events `[0..at]`. */
+  readonly at: SessionSeq
+  /** Child header fields. */
+  readonly meta?: SessionForkMeta
 }
 
 /** Read-only access to one Session's header, inherited cut, and events. */
@@ -82,6 +94,20 @@ export interface ReadonlySessionData {
    * @returns the state at the log end; do not mutate it.
    */
   evaluateState<S>(definition: SessionStateDefinition<string, S>): S
+  /**
+   * Create writable child data whose log inherits events `[0..at]`, marks the
+   * inherited cut, and closes a turn left open at `at` with forked results.
+   * Service-backed data creates the child through the `sessionData` service of
+   * its context with this Session as the parent source, so storage receives the
+   * complete child log at creation; the shared parent prefix ends at `at + 1`,
+   * or at {@link ReadonlySessionData.persistedEventCount} when that is smaller.
+   * @param childId - identity of the new child Session.
+   * @param options - fork point and child header fields.
+   * @returns writable child data owned by the caller until handed to `agents.createFromData`.
+   * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not an event of this data.
+   * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} when no `sessionData` service backs the data.
+   */
+  fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData>
 }
 
 /** Writable Session data: the event log plus the write handle it owns. */
@@ -108,6 +134,13 @@ export const SESSION_DATA_CORRUPT = 'SESSION_DATA_CORRUPT'
 /** `HarnessError` code with which read-only Session data rejects `append`. */
 export const SESSION_DATA_READONLY = 'SESSION_DATA_READONLY'
 
+/**
+ * `HarnessError` code session data rejects a fork with when no `sessionData`
+ * service backs it: the core array data, or service-backed data whose context
+ * lacks the service.
+ */
+export const SESSION_DATA_SERVICE_UNAVAILABLE = 'SESSION_DATA_SERVICE_UNAVAILABLE'
+
 /** Options for {@link SessionDataService.create}. */
 export interface SessionDataCreateOptions {
   /** Initial replay or fork events, contiguous from seq 0. */
@@ -123,6 +156,55 @@ export interface SessionDataCreateOptions {
   }
   /** Cancellation forwarded to storage. */
   readonly signal?: AbortSignal
+}
+
+/** Header and creation options of a fork child, as {@link SessionDataService.create} receives them. */
+export interface BuildForkCreationResult {
+  /** Seeded child header. */
+  readonly header: SessionHeader
+  /** Child log, inherited cut, and parent source. */
+  readonly options: SessionDataCreateOptions
+}
+
+/**
+ * Compute the child of {@link ReadonlySessionData.fork} from the source data:
+ * validate the fork point, build the seeded child header and the child log
+ * (`buildForkSeed`), and the parent source whose shared prefix ends at
+ * `at + 1`, or at `source.persistedEventCount` when that is smaller.
+ * @param source - fork source data.
+ * @param childId - identity of the new child Session.
+ * @param options - fork point and child header fields.
+ * @returns what the `sessionData` service creates the child from.
+ * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not an event of `source`.
+ */
+export function buildForkCreation(
+  source: ReadonlySessionData,
+  childId: SessionId,
+  options: SessionForkOptions,
+): BuildForkCreationResult {
+  const { at, meta } = options
+  const events = source.snapshotEvents()
+  if (at >= events.length) {
+    throw new SessionForkError(
+      `fork boundary ${at} does not exist in session "${source.header.id}" (last seq: ${events.at(-1)?.seq ?? 'none'})`,
+      'INVALID_BOUNDARY',
+    )
+  }
+  if (events[at]?.seq !== at) {
+    throw new SessionForkError(
+      `fork boundary ${at} does not match a contiguous event seq in session "${source.header.id}"`,
+      'INVALID_BOUNDARY',
+    )
+  }
+  const endSeq = SessionLogOffset(Math.min(at + 1, source.persistedEventCount ?? at + 1))
+  return {
+    header: buildSessionHeader(childId, { ...meta, isSeeded: true }),
+    options: {
+      seed: buildForkSeed(events, at),
+      inheritedEventCount: SessionLogOffset(at + 1),
+      parentSource: { sessionId: source.header.id, endSeq },
+    },
+  }
 }
 
 /** Options for opening stored Session data for writing. */

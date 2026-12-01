@@ -5,10 +5,11 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
-import type { CheckSessionLogResult } from '@deepseek-ai/dsh-session'
-import { ReadonlyArraySessionData } from '@deepseek-ai/dsh-session-data'
-import type { SessionData } from '@deepseek-ai/dsh-session-data'
+import type { CheckSessionLogResult, SessionId } from '@deepseek-ai/dsh-session'
+import { buildForkCreation, ReadonlyArraySessionData, SESSION_DATA_SERVICE_UNAVAILABLE } from '@deepseek-ai/dsh-session-data'
+import type { SessionData, SessionForkOptions } from '@deepseek-ai/dsh-session-data'
 import type { SessionHandle } from '@deepseek-ai/dsh-session-persistence'
 
 /**
@@ -19,7 +20,7 @@ import type { SessionHandle } from '@deepseek-ai/dsh-session-persistence'
  * writable instances: this class is read-only and its `append` throws
  * `HarnessError` with code `SESSION_DATA_READONLY`; the writable
  * {@link PersistedSessionData} only overrides the flag. Capabilities that need
- * services resolved from the context (projection reads, fork) attach here.
+ * services resolved from the context (fork) attach here.
  * Opened for reading, it is a snapshot taken at open with `persistedEventCount`.
  */
 export class ReadonlyPersistedSessionData extends ReadonlyArraySessionData {
@@ -69,6 +70,22 @@ export class ReadonlyPersistedSessionData extends ReadonlyArraySessionData {
     const handle = this.handle
     if (handle === undefined) return Promise.resolve()
     return this.closing ??= this.serial(() => handle.close())
+  }
+
+  /**
+   * Create the fork child through the `sessionData` service of this context's domain.
+   * @throws `HarnessError` with code `SESSION_DATA_SERVICE_UNAVAILABLE` when the domain has no `sessionData` service.
+   */
+  override async fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {
+    const { header, options: creation } = buildForkCreation(this, childId, options)
+    const service = this.ctx.get('sessionData')
+    if (service === undefined) {
+      throw new HarnessError(
+        `session "${this.header.id}" data cannot reach service "sessionData" in its context`,
+        SESSION_DATA_SERVICE_UNAVAILABLE,
+      )
+    }
+    return await service.create(header, creation)
   }
 
   /** Run `operation` after every earlier flush or close settles; a failure does not block later ones. */

@@ -6,9 +6,9 @@
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import { needsInheritedSeedMarker, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { CheckSessionLogResult, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
-import { SESSION_DATA_READONLY } from './data.ts'
-import type { ReadonlySessionData, SessionData, SessionStateDefinition } from './data.ts'
+import type { CheckSessionLogResult, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_DATA_READONLY, SESSION_DATA_SERVICE_UNAVAILABLE } from './data.ts'
+import type { ReadonlySessionData, SessionData, SessionForkOptions, SessionStateDefinition } from './data.ts'
 
 /**
  * Array-backed Session data holding all array behavior. The `writable` flag
@@ -79,6 +79,13 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
     return state
   }
 
+  fork(_childId: SessionId, _options: SessionForkOptions): Promise<SessionData> {
+    return Promise.reject(new HarnessError(
+      `session "${this.header.id}" data is not backed by a session data service; forking is unavailable`,
+      SESSION_DATA_SERVICE_UNAVAILABLE,
+    ))
+  }
+
   /** Whether this instance accepts `append`; writable subclasses override it to return true. */
   protected get writable(): boolean {
     return false
@@ -138,6 +145,10 @@ class ReadonlySessionDataView implements ReadonlySessionData {
 
   evaluateState<S>(definition: SessionStateDefinition<string, S>): S {
     return this.source.evaluateState(definition)
+  }
+
+  fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {
+    return this.source.fork(childId, options)
   }
 }
 
