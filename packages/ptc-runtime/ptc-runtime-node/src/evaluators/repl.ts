@@ -3,7 +3,7 @@ import { start } from 'node:repl'
 import { resolve } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
 import { ModuleHooksImportLoader } from '../imports/module-hooks.ts'
-import { effectiveImportHandler, stripReplNodeGlobals } from '../node-api-policy.ts'
+import { stripReplNodeGlobals } from '../node-api-policy.ts'
 import type { ProgramEvaluator, ProgramEvaluatorOptions } from './types.ts'
 
 /**
@@ -12,8 +12,9 @@ import type { ProgramEvaluator, ProgramEvaluatorOptions } from './types.ts'
  * @returns Retained globals, asynchronous evaluation and REPL cleanup.
  */
 export function createReplEvaluator(options: ProgramEvaluatorOptions): ProgramEvaluator {
-  const handler = effectiveImportHandler(options)
-  const imports = handler === undefined ? undefined : new ModuleHooksImportLoader(handler, options.disableNodeApi === true)
+  const imports = options.importHandler || options.disableNodeApi
+    ? new ModuleHooksImportLoader(options.importHandler, options.disableNodeApi)
+    : undefined
   const input = new PassThrough()
   const output = new Writable({ write(chunk: Buffer, _encoding, callback) {
     const message = chunk.toString().trim()

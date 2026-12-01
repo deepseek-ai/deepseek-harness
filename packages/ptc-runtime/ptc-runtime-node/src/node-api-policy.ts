@@ -1,19 +1,8 @@
 /** Sealed global and module-loading policy when Node APIs are disabled in PTC evaluators. */
 import { createContext, Script } from 'node:vm'
-import type { ProgramEvaluatorOptions, ProgramImportHandler } from './evaluators/types.ts'
 
 const SAFE_TIMER_GLOBALS = ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] as const
 const SAFE_TIMER_SET = new Set<PropertyKey>(SAFE_TIMER_GLOBALS)
-const DEFAULT_IMPORT_HANDLER: ProgramImportHandler = () => ({ type: 'default' })
-
-/**
- * Return the configured import handler, or a pass-through handler when `disableNodeApi` requires import interception.
- * @param options - Evaluator options.
- * @returns Handler to pass to an import loader, or undefined when native loading is allowed.
- */
-export function effectiveImportHandler(options: Pick<ProgramEvaluatorOptions, 'importHandler' | 'disableNodeApi'>): ProgramImportHandler | undefined {
-  return options.importHandler ?? (options.disableNodeApi ? DEFAULT_IMPORT_HANDLER : undefined)
-}
 
 /**
  * Error thrown when a program attempts to load a module while `disableNodeApi` is enabled.

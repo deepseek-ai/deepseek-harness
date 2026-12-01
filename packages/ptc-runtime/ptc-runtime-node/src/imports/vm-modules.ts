@@ -46,11 +46,11 @@ export class VmModuleImportLoader {
 
   /**
    * Own module instances for one evaluator's runner-local handler.
-   * @param handler - Runner-local import decisions.
    * @param context - Script context receiving the imported modules.
-   * @param disableNodeApi - When true, reject Node built-in module and data URL imports.
+   * @param handler - Runner-local import decisions.
+   * @param disableNodeApi - When true, reject all imports not satisfied by `handler` as a module.
    */
-  constructor(handler: ProgramImportHandler, context: vm.Context, disableNodeApi = false) {
+  constructor(context: vm.Context, handler: ProgramImportHandler = () => ({ type: 'default' }), disableNodeApi = false) {
     this.handler = handler
     this.context = context
     this.disableNodeApi = disableNodeApi

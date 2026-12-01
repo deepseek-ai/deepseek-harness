@@ -32,9 +32,9 @@ export class ModuleHooksImportLoader {
   /**
    * Install synchronous hooks for this evaluator's programs only.
    * @param handler - Runner-local decisions; returning a Promise rejects the import.
-   * @param disableNodeApi - When true, reject Node built-in module and data URL imports.
+   * @param disableNodeApi - When true, reject all imports not satisfied by `handler` as a module.
    */
-  constructor(handler: ProgramImportHandler, disableNodeApi = false) {
+  constructor(handler: ProgramImportHandler = () => ({ type: 'default' }), disableNodeApi = false) {
     this.disableNodeApi = disableNodeApi
     this.hooks = module.registerHooks({
       resolve: (specifier, context, nextResolve) => {
