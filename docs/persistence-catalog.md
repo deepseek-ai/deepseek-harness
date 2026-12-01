@@ -211,17 +211,18 @@ Source: [`packages/core/agent/src/types.ts:110`](../packages/core/agent/src/type
 
 ```ts persistence-catalog
 /**
- * The session's agent preset was chosen after creation, while the session
- * was still blank. Log-only: it records the composition later turns ran
- * under, so a resumed or forked session rebuilds the same one instead of
- * the header's creation-time value. Subagent restoration reads this saved
- * selection independently of its creator (`dsh-subagent` README,
- * "Restoring child composition").
+ * The session's agent preset was recorded after creation: chosen before a
+ * turn started under the previously recorded preset, or recorded when a
+ * Session without one started a turn. Log-only: it records the composition
+ * later turns ran under, so a resumed or forked session rebuilds the same
+ * one instead of the header's creation-time value. Subagent restoration
+ * reads this saved selection independently of its creator (`dsh-subagent`
+ * README, "Restoring child composition").
  */
 'agent-preset/selected': { agentPreset: string }
 ```
 
-Source: [`packages/preset/agent-preset-registry/src/session.ts:30`](../packages/preset/agent-preset-registry/src/session.ts)
+Source: [`packages/preset/agent-preset-registry/src/session.ts:36`](../packages/preset/agent-preset-registry/src/session.ts)
 
 ### `approval/*`
 
@@ -6133,7 +6134,7 @@ Sources: [`packages/plan/plan-mode/src/index.ts:59`](../packages/plan/plan-mode/
 
 SHA-256: `6e52dd55a1d48954ed5464ec46fe34d9eb65f709baabc9561e7a279910b0c406`
 
-Sources: [`packages/preset/agent-preset-registry/src/session.ts:30`](../packages/preset/agent-preset-registry/src/session.ts)
+Sources: [`packages/preset/agent-preset-registry/src/session.ts:36`](../packages/preset/agent-preset-registry/src/session.ts)
 
 | Property | Presence | Type |
 |---|---|---|

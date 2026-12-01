@@ -641,6 +641,12 @@ composeFrom(ctx: Context, parent: Context): string | undefined
  */
 composedPreset(ctx: Context): string | undefined
 
+/** Read the preset a Session's live Agent is composed under, which its log may not record yet.
+ * @param agent Target Agent.
+ * @returns Its preset id, or null when no preset composes it.
+ */
+@Remote('composed') remoteComposedPreset(agent: Agent): Promise<string | null>
+
 /** Read a service supplied inside an Agent's isolated preset group.
  * @param agent Agent whose composition is queried.
  * @param name Cordis service name.
@@ -648,19 +654,22 @@ composedPreset(ctx: Context): string | undefined
  */
 serviceFor<K extends string & keyof Context>(agent: { ctx: Context }, name: K): Context[K] | undefined
 
-/** Rebind a blank Agent; the caller owns the blank-session check.
+/** Rebind an Agent whose preset can still change; the caller owns that check.
  * @param ctx Agent context.
  * @param id Requested preset.
  * @returns The bound identity.
  */
 async recompose(ctx: Context, id: string): Promise<AgentPreset>
 
-/** Select a preset before a session starts its first turn. A Session whose
- * log records the preset and whose Agent runs its current revision keeps its
- * composition; nothing is logged or announced.
+/** Select a preset while no turn is running and none has started under the
+ * Session's recorded preset. A Session that records no preset stays
+ * selectable whatever turns its log holds. A Session whose log records the
+ * preset and whose Agent runs its current revision keeps its composition;
+ * nothing is logged or announced.
  * @param agent Target Agent.
  * @param agentPreset Requested identity.
  * @returns Committed preset identity.
+ * @throws RemoteError `agent-preset/locked` once the Session's preset is fixed.
  */
 @Remote('select') async select(agent: Agent, agentPreset: string): Promise<string>
 

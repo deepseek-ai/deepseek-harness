@@ -1,0 +1,65 @@
+/* Agent-preset chip in the composer tool row, beside the access-mode chip.
+   Geometry and ink mirror that chip so the two read as one row. */
+.seat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 4px 0 12px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.seat[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+@media (hover: hover) {
+  .seat:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.seat:focus-visible {
+  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+.seat:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.seatIcon,
+.chevron {
+  flex: none;
+}
+
+.seatLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  color: var(--dsw-alias-label-caption);
+}
+
+/* Narrow composer: the name collapses at the access-mode chip's cut, and the
+   glyph stays. The container is the composer row (InputBar .row), queried
+   anonymously because CSS modules hash container names per module. */
+@container (max-width: 460px) {
+  .seatLabel {
+    display: none;
+  }
+}

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
- * The two conversation-adjacent surfaces: the new-session chip naming the
- * next session's preset, and the session header's read-only label. The split
- * is the host's rule — a session's history is produced under its preset's
- * tools, so the choice is only ever offered before one starts.
+ * The conversation-adjacent surfaces: the new-session chip naming the next
+ * session's preset, the composer chip of a started Session whose preset can
+ * still change, and the session header's read-only label. The split is the
+ * host's rule — a session's history is produced under its preset's tools, so
+ * the choice is only offered before a turn starts under the recorded preset.
  */
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -12,6 +13,8 @@ import { bindSnapshotSelector, responsiveHooks, type ResponsiveHookOptions } fro
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionRetainInfo } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { AgentPresetComposerSeat } from '../src/client/AgentPresetComposerSeat.tsx'
+import type { AgentPresetComposerSeatProps } from '../src/client/AgentPresetComposerSeat.tsx'
 import { AgentPresetLabel } from '../src/client/AgentPresetLabel.tsx'
 import type { AgentPresetLabelProps } from '../src/client/AgentPresetLabel.tsx'
 import { AgentPresetSeat } from '../src/client/AgentPresetSeat.tsx'
@@ -82,8 +85,40 @@ function renderSeat(
   return { ...actions, developerTools, store }
 }
 
+/** One Session summary as the composer chip and the header label read it. */
+interface SummaryView {
+  blank: boolean
+  projectionValues?: { agentPreset?: string | null; agentPresetSelectable?: boolean }
+}
+
+/** A started Session whose log records no preset, in the main view. */
+const IMPORTED: SummaryView = { blank: false, projectionValues: { agentPreset: null, agentPresetSelectable: true } }
+
+function renderComposerSeat(
+  summary: SummaryView | undefined,
+  state: Partial<AgentPresetSeatState> = {},
+  mainView = 1,
+) {
+  const store = createSnapshotStore<AgentPresetSeatState>({ ...SEAT_READY, ...state })
+  const sessions = createSnapshotStore({ byId: summary === undefined ? {} : { s1: summary } })
+  const actions = {
+    load: vi.fn(() => Promise.resolve()), select: vi.fn(() => Promise.resolve(undefined)), introduced: vi.fn(), dismissRefusal: vi.fn(),
+  }
+  const retainInfo: SessionRetainInfo = { referenceCount: mainView, retainedBy: mainView === 0 ? {} : { mainView } }
+  const view = render(<AgentPresetComposerSeat {...({
+    ...actions,
+    sessionId: brandString<SessionId>('s1'),
+    useSessions: bindSnapshotSelector(sessions),
+    useDeveloperTools: bindSnapshotSelector(createSnapshotStore(true)),
+    useAgentPresetSeat: bindSnapshotSelector(store),
+    useSessionRetainInfo: <Selected,>(selector: (value: SessionRetainInfo | undefined) => Selected) => selector(retainInfo),
+    t: translate,
+  } as unknown as AgentPresetComposerSeatProps)} />)
+  return { ...actions, sessions, store, view }
+}
+
 function renderLabel(
-  summary: { blank: boolean; projectionValues?: { agentPreset?: string | null } } | undefined,
+  summary: SummaryView | undefined,
   roster: Partial<AgentPresetSettingsState> = {},
 ) {
   // The chip and the label read the same roster, metadata included.
@@ -380,7 +415,85 @@ describe('the chip introduce cue', () => {
   })
 })
 
+describe('the composer chip', () => {
+  it('names the preset a started Session continues under and selects the picked one', async () => {
+    const actions = renderComposerSeat(IMPORTED)
+
+    await waitFor(() => { expect(actions.load).toHaveBeenCalledTimes(1) })
+    const trigger = screen.getByRole('button', { name: 'Agent preset: Standard mode' })
+    expect(trigger.getAttribute('title')).toBe(en.composerSeatHint)
+    expect(trigger.textContent).toBe(en.presetStandardName)
+    fireEvent.click(trigger)
+    fireEvent.click(screen.getByRole('menuitem', { name: /^mine/ }))
+
+    expect(actions.select).toHaveBeenCalledWith('mine')
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it.each([
+    { name: 'a blank Session, which the new-session chip serves', summary: { blank: true, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true } } },
+    { name: 'a Session whose preset is fixed', summary: { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false } } },
+    { name: 'a Session whose summary reports no answer', summary: { blank: false } },
+    { name: 'a Session the list has not caught up to', summary: undefined },
+  ])('renders nothing and reads no roster for $name', async ({ summary }) => {
+    const actions = renderComposerSeat(summary)
+
+    expect(actions.view.container.firstChild).toBeNull()
+    await act(async () => { await Promise.resolve() })
+    expect(actions.load).not.toHaveBeenCalled()
+  })
+
+  it('renders only in the main view', () => {
+    const actions = renderComposerSeat(IMPORTED, {}, 0)
+
+    expect(actions.view.container.firstChild).toBeNull()
+    expect(actions.load).not.toHaveBeenCalled()
+  })
+
+  it('leaves once a turn starts under the recorded preset', () => {
+    const actions = renderComposerSeat(IMPORTED)
+    expect(screen.getByRole('button')).toBeTruthy()
+
+    act(() => {
+      actions.sessions.set({ byId: { s1: { blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false } } } })
+    })
+
+    expect(actions.view.container.firstChild).toBeNull()
+  })
+
+  it('renders nothing while the Host has not said which preset composes the Agent', () => {
+    const actions = renderComposerSeat(IMPORTED, { current: '' })
+
+    expect(actions.view.container.firstChild).toBeNull()
+  })
+
+  it('shows a refused selection on the trigger and disables it while one is in flight', () => {
+    renderComposerSeat(IMPORTED, { error: 'selection refused', busy: true })
+
+    const trigger = screen.getByRole<HTMLButtonElement>('button')
+    expect(trigger.getAttribute('title')).toBe('selection refused')
+    expect(trigger.disabled).toBe(true)
+  })
+})
+
 describe('the session-header label', () => {
+  it('stays out while the composer chip names a started Session\'s preset', async () => {
+    const pending = renderLabel({ blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true } })
+
+    expect(pending.view.container.firstChild).toBeNull()
+    await act(async () => { await Promise.resolve() })
+    expect(pending.load).not.toHaveBeenCalled()
+    cleanup()
+
+    // A blank Session has no composer chip, and a fixed preset has only the label.
+    renderLabel({ blank: true, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true } })
+    expect(screen.getByTitle(en.presetStandardDescription).textContent).toBe(en.presetStandardName)
+    cleanup()
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false } })
+    expect(screen.getByTitle(en.presetStandardDescription).textContent).toBe(en.presetStandardName)
+  })
+
+
   it('names the preset the session runs, and never offers a switch', async () => {
     const { load } = renderLabel({
       blank: false,
