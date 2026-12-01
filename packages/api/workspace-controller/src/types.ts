@@ -44,6 +44,18 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
       readonly sessionId: SessionId
       readonly activity: readonly SessionActivity[]
     }
+    /**
+     * At least one of the Workspace's unarchived Sessions still has running
+     * work, so archiving its Sessions was refused without a write; `sessions`
+     * names every active Session and what must stop first.
+     */
+    'workspace/sessions-active': {
+      readonly workspaceId: WorkspaceId
+      readonly sessions: readonly {
+        readonly sessionId: SessionId
+        readonly activity: readonly SessionActivity[]
+      }[]
+    }
     /** The Session or its anchor is not in the Workspace's manual order. */
     'workspace/move-invalid': {
       readonly workspaceId: WorkspaceId
@@ -132,6 +144,17 @@ export interface WorkspaceUnarchiveSessionRequest {
 /** Complete archived Session set after a mutation. */
 export interface WorkspaceArchiveValue {
   readonly archivedSessionIds: readonly SessionId[]
+}
+
+/** Workspace whose unarchived Sessions are requested for archival. */
+export interface WorkspaceArchiveAllSessionsRequest {
+  readonly workspaceId: WorkspaceId
+}
+
+/** Archive result for one Workspace's Sessions. */
+export interface WorkspaceArchiveAllSessionsValue extends WorkspaceArchiveValue {
+  /** Sessions this call archived, in Workspace order; empty when every member was already archived. */
+  readonly newlyArchivedSessionIds: readonly SessionId[]
 }
 
 /** Session requested for pinning ahead of unpinned Sessions on grouping surfaces. */

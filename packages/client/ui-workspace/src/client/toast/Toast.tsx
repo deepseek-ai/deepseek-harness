@@ -24,7 +24,7 @@ export function ArchiveToastEntry(props: ArchiveToastEntryProps) {
   const fields = display(props, t, dismissToast)
   return renderFactorySlot('workspace.toast.content', {
     ...fields,
-    actions: [...fields.actions ?? [], ...archivedVisible ? [] : [filterAction(t, dismissToast)]],
+    actions: [...fields.actions ?? [], ...archivedVisible ? [] : [filterAction(props, t, dismissToast)]],
     seq,
     onDone: dismissToast,
   })

@@ -1600,6 +1600,59 @@ describe('archive notices', () => {
     } finally { await f.ctx.fiber.dispose() }
   })
 
+  it('reports only cleanup failures, per Session, after a Workspace archive', async () => {
+    const f = await fixture()
+    try {
+      const failed = vi.fn()
+      const settled = vi.fn()
+      f.ctx.on('workspace/archive-followup-failed', failed)
+      f.ctx.on('workspace/archive-followup-settled', settled)
+      const S3 = brandString<SessionId>('s3')
+      const S4 = brandString<SessionId>('s4')
+      const S5 = brandString<SessionId>('s5')
+      const later = Promise.withResolvers<RemoteResult<WorktreeCleanup | null>>()
+      f.forgePanel.worktreeCleanup.mockImplementation(async (id, revision) => {
+        if (id === S1) return { ok: true, value: { revision: 1, status: 'failed' } }
+        if (id === S2) return revision === null ? { ok: true, value: { revision: 2, status: 'scheduled' } } : await later.promise
+        if (id === S3) return revision === null ? { ok: true, value: { revision: 3, status: 'scheduled' } } : { ok: true, value: { revision: 3, status: 'retained' } }
+        if (id === S4) return { ok: true, value: null }
+        return id === S5 ? { ok: true, value: { revision: 5, status: 'removed' } } : REFUSED.failed
+      })
+      f.ctx.emit('workspace/sessions-archived', [S1, S2, S3, S4, S5, brandString<SessionId>('refused')])
+      await vi.waitFor(() => { expect(failed).toHaveBeenCalledWith(S1, en['toast.archiveCleanupFailed']) })
+      later.resolve({ ok: true, value: { revision: 2, status: 'failed' } })
+      await vi.waitFor(() => { expect(failed).toHaveBeenCalledWith(S2, en['toast.archiveCleanupFailed']) })
+      await vi.waitFor(() => { expect(f.forgePanel.worktreeCleanup).toHaveBeenCalledWith(S3, 3) })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      // The count notice announced no cleanup, so a retained worktree restores nothing.
+      expect(settled).not.toHaveBeenCalled()
+      expect(failed).toHaveBeenCalledTimes(2)
+      expect(f.notice()).toBeNull()
+    } finally { await f.ctx.fiber.dispose() }
+  })
+
+  it.each(['result', 'rejection'] as const)('contains a Workspace archive state %s failure and ignores it after unload', async (mode) => {
+    const f = await fixture()
+    try {
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const failed = vi.fn()
+      f.ctx.on('workspace/archive-followup-failed', failed)
+      f.forgePanel.worktreeCleanup.mockRejectedValueOnce(new Error('connection lost'))
+      f.ctx.emit('workspace/sessions-archived', [S1])
+      await vi.waitFor(() => { expect(warning).toHaveBeenCalledWith('archive worktree cleanup state unavailable:', expect.any(Error)) })
+      const state = Promise.withResolvers<RemoteResult<WorktreeCleanup | null>>()
+      f.forgePanel.worktreeCleanup.mockImplementationOnce(async () => await state.promise)
+      f.ctx.emit('workspace/sessions-archived', [S1])
+      await f.dispose()
+      if (mode === 'result') state.resolve({ ok: true, value: { revision: 1, status: 'failed' } })
+      else state.reject(new Error('late connection loss'))
+      await state.promise.catch(() => {})
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(failed).not.toHaveBeenCalled()
+      expect(warning).toHaveBeenCalledTimes(1)
+    } finally { await f.ctx.fiber.dispose() }
+  })
+
 })
 
 describe('mountForgePanel review page', () => {
