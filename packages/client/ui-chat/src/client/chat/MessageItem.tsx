@@ -213,8 +213,8 @@ function UserStyleBubble({
 }: {
   content: readonly unknown[]
   renderFactorySlot: PropsRenderFactories['renderFactorySlot']
-  /** Optional IconActions (or similar) below the bubble; receives the joined text and the attachment count. */
-  actions?: (text: string, attachmentCount: number) => ReactNode
+  /** Optional IconActions (or similar) below the bubble; receives the joined text. */
+  actions?: (text: string) => ReactNode
   /** Row whose durable source the message-source seat elects above this bubble. */
   node: DecoratedRow
   /** Seat renderer; rows that do not own the seat pass {@link NO_MESSAGE_SOURCE}. */
@@ -260,7 +260,7 @@ function UserStyleBubble({
         facts,
         interactive,
       })}
-      {actions?.(prepared.text, prepared.attachments.length)}
+      {actions?.(prepared.text)}
     </div>
   )
 }
@@ -368,11 +368,12 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
   renderSlot: PropsRenderSlots<'conversation.chat.user-actions'>['renderSlot']
 }) {
   const data = node.data
-  // Only a user message inside a Turn offers actions that continue from before it; a prompt sits in the Turn's first
-  // step when it follows the step's start, so both placements name the Turn.
+  // Only a user message inside a Turn can be retracted; a prompt sits in the Turn's first step when it follows
+  // the step's start, so both placements name the Turn.
   const turnStartSeq = node.kind === 'user' && (node.location.kind === 'turn' || node.location.kind === 'step')
     ? node.location.turn.start?.seq
     : undefined
+  const userActions = turnStartSeq === undefined ? null : renderSlot('conversation.chat.user-actions', { turnStartSeq })
   return (
     <UserStyleBubble
       node={node}
@@ -384,17 +385,13 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
       batchStart={node.kind === 'steering' && node.data.batchStart === true}
       {...data.referenceLabels === undefined ? {} : { referenceLabels: data.referenceLabels }}
       {...data.skillNames === undefined ? {} : { skillNames: data.skillNames }}
-      actions={(text, attachmentCount) => (
+      actions={text => (
         <MessageIconActions
           text={text}
           time={data.time}
           clock="start"
           className={css.actions}
-          extraActions={turnStartSeq === undefined
-            ? null
-            : renderSlot('conversation.chat.user-actions', {
-              ...data.messageId === undefined ? {} : { messageId: data.messageId }, text, attachmentCount, turnStartSeq,
-            })}
+          extraActions={userActions}
           t={t}
         />
       )}

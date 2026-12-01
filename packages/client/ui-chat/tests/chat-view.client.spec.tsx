@@ -500,7 +500,7 @@ function makeHarness(
   // The stub names the one owner type the view supplies; the generic seat type accepts it.
   const renderUserActions = ((key: string, owner: UserActionOwnerProps) => {
     if (key !== 'conversation.chat.user-actions') throw new Error(`Undeclared user action slot: ${key}`)
-    userActionOwners.push({ text: owner.text, attachmentCount: owner.attachmentCount, turnStartSeq: owner.turnStartSeq })
+    userActionOwners.push({ turnStartSeq: owner.turnStartSeq })
     return <span data-user-action-probe={owner.turnStartSeq} />
   }) as PropsRenderSlots<'conversation.chat.user-actions'>['renderSlot']
   const renderUserChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain'] = (key, owner, opts) => {
@@ -3902,7 +3902,7 @@ describe('ChatView', () => {
     expect(view.queryByRole('tooltip', { hidden: true })).toBeNull()
   })
 
-  it('offers user-message actions to the Turn-opening user message in either Turn placement, with its text and Turn start', () => {
+  it('offers user-message actions to the Turn-opening user message in either Turn placement, with its Turn start', () => {
     const base = chatSnapshotFixture({
       nodes: [user(1, 'question'), assistant(2, 'answer')],
       turnTimings: new Map([[1, { startTime: 0 }]]),
@@ -3914,7 +3914,7 @@ describe('ChatView', () => {
     const prompt: ChatNode<'user'> = {
       key: 'fixture:user:1', id: '1', target: 'chat', kind: 'user',
       anchorSeq: 1, visibility: 'visible', location: { kind: 'step', turn, step: step as never },
-      data: { ...user(1, 'question'), content: [{ type: 'text', text: 'question' }, { type: 'file', attachment: { id: 'f1', name: 'a.txt' } }] as never },
+      data: user(1, 'question'),
     }
     const mid: ChatNode<'steering'> = {
       key: 'fixture:steering:3', id: '3', target: 'chat', kind: 'steering',
@@ -3927,7 +3927,7 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     // The prompt that opened the Turn offers the actions; the steering message inside it does not.
     expect(view.container.querySelectorAll('[data-user-action-probe]')).toHaveLength(1)
-    expect(h.userActionOwners).toEqual([{ text: 'question', attachmentCount: 1, turnStartSeq: turn.start!.seq }])
+    expect(h.userActionOwners).toEqual([{ turnStartSeq: turn.start!.seq }])
     view.unmount()
     h.userActionOwners.length = 0
     const inTurn = new ChatSnapshotBuilder().replace({
@@ -3935,7 +3935,7 @@ describe('ChatView', () => {
     })
     const again = makeHarness({}, {}, inTurn)
     render(<again.ChatView {...again.props} />)
-    expect(again.userActionOwners).toEqual([{ text: 'question', attachmentCount: 1, turnStartSeq: turn.start!.seq }])
+    expect(again.userActionOwners).toEqual([{ turnStartSeq: turn.start!.seq }])
   })
 
   it('keeps final content actions but disables branch when Tool and interrupted Think follow it', () => {
