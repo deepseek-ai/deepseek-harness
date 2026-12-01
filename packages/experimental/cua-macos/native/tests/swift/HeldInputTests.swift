@@ -197,14 +197,14 @@ private final class UserInputClock: @unchecked Sendable {
 @Test @MainActor func aSingleUserInputDuringAHeldClickInterruptsTheWaitAndBalancesTheButton() async throws {
     let input = UserInputClock()
     let latch = CancellationLatch()
-    var down = 0, up = 0, reports = 0
+    var down = 0, up = 0, reports = 0, cancellations = 0
     let session = SystemInputSession(connection: UUID(), held: HeldInputs(), latch: latch, pollMs: 1,
                                     sample: input.read, report: { _ in reports += 1 })
     defer { session.stop() }
     var task: Task<JSONValue, any Error>?
     task = Task {
         try await session.run(method: "click", protection: .system, releasing: false, submittedAt: 10,
-                              check: {}, cancel: { _ in task?.cancel() }) {
+                              check: {}, cancel: { _ in cancellations += 1; task?.cancel() }) {
             try await WindowPointerInput.postPair(downInterval: .seconds(2), checkCancellation: latch.check,
                                                  down: { down += 1; input.move() }, up: { up += 1 })
             Issue.record("Interrupted click ran to completion")
@@ -215,7 +215,7 @@ private final class UserInputClock: @unchecked Sendable {
     catch let failure as NativeFailure {
         #expect(failure.code == "USER_ACTIVE" && failure.message.contains("interrupted click"))
     }
-    #expect(down == 1 && up == 1 && reports == 1)
+    #expect(down == 1 && up == 1 && reports == 1 && cancellations == 1)
     #expect(!session.checkForTakeover())
 }
 
