@@ -45,6 +45,7 @@ describe('disableNodeApi', () => {
       program: `(await (async () => {
         const echoed = await tools.echo({ text: 'ok' });
         await new Promise(resolve => setTimeout(resolve, 1));
+        console.log('console-ok');
         inspect('seen', echoed);
         return {
           process: typeof process,
@@ -89,7 +90,10 @@ describe('disableNodeApi', () => {
       json: '[1,2]',
       echoed: { text: 'ok' },
     })
-    expect(result.output).toEqual([{ type: 'text', text: "seen { text: 'ok' }\n" }])
+    expect(result.output).toEqual([
+      { type: 'text', text: 'console-ok\n' },
+      { type: 'text', text: "seen { text: 'ok' }\n" },
+    ])
   })
 
   it.each(MODES)('blocks module imports (Node built-ins, data URLs, and local files) in $label', async ({ config }) => {
