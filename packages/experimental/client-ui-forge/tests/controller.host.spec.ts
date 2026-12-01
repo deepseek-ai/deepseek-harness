@@ -897,6 +897,41 @@ describe('forgePanel change request diffs', () => {
     await expect(opened.ctx.forgePanel.changeRequestCommits(opened.session, pullUrl(9), signal)).rejects.toMatchObject({ code: 'forgePanel/not-bound' })
   })
 
+  it('reads a change request up to a commit from the merge base of its base commit, whether or not it lists the commit', async () => {
+    const { repo } = await project()
+    const opened = await open(repo)
+    const sha = (n: number): string => String(n).repeat(40)
+    const [BASE, FORK, GONE] = [sha(4), sha(5), sha(6)]
+    opened.provider.overrides.set(7, { baseSha: BASE })
+    const mergeBase = vi.fn<(ref: unknown, base: string, head: string, signal: AbortSignal) => Promise<string | ForgeFailure>>(
+      async () => FORK)
+    Object.assign(opened.provider, { mergeBase })
+    // No commit list holds the commit: its branch was rewritten after the commit was reviewed.
+    opened.provider.comparisons.set(`${FORK}..${GONE}`, PATCH)
+    opened.provider.texts.set(`${GONE}:.gitattributes`, 'src/** linguist-generated\n')
+    shellTurn(opened.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
+    shellTurn(opened.session, 2, [{ callId: 'other', command: 'gh pr create --fill', output: `${pullUrl(8)}\n` }])
+    await reader(opened).until(state => polled(state, pullUrl(7)) && polled(state, pullUrl(8)))
+    const read = (upTo: string, number = 7) => opened.ctx.forgePanel.changeRequestDiff(opened.session, pullUrl(number), { upTo }, signal)
+
+    await expect(read(GONE)).resolves.toEqual({
+      headSha: GONE, localAhead: null, fileUrls: { 'src/a.ts': `${pullUrl(7)}/files/${GONE}/src/a.ts` },
+      files: [expect.objectContaining({ path: 'src/a.ts', layer: 'test' })],
+    })
+    expect(mergeBase).toHaveBeenCalledWith(expect.objectContaining({ number: 7 }), BASE, GONE, expect.any(AbortSignal))
+    expect(opened.provider.diffs).toEqual([])
+    // The review page reads the same changes without a Session.
+    await expect(opened.ctx.forgePanel.reviewDiff(pullUrl(7), { upTo: GONE }, signal)).resolves.toMatchObject({ headSha: GONE })
+    await expect(read('4f0ed34')).rejects.toMatchObject({ code: 'forgePanel/commits-missing' })
+    await expect(read(sha(9))).rejects.toMatchObject({ code: 'forgePanel/diff-failed', message: `no comparison ${FORK}..${sha(9)}` })
+    mergeBase.mockResolvedValueOnce({ code: 'unsupported', message: 'no merge bases' })
+    await expect(read(GONE)).rejects.toMatchObject({ code: 'forgePanel/diff-failed', message: 'no merge bases' })
+    // A status without a base commit has nothing to compare the commit with.
+    await expect(read(GONE, 8)).rejects.toMatchObject({
+      code: 'forgePanel/diff-failed', message: 'The code host provider reports no base commit to compare from',
+    })
+  })
+
   it('never labels a diff read after a push with the head of the earlier status', async () => {
     const { repo } = await project()
     const opened = await open(repo)

@@ -109,6 +109,11 @@ if (args[0] === 'api' && args[4] === 'POST' && ['repos/octo/demo/pulls/7/comment
 }
 const BASE = 'e'.repeat(40)
 const heads = () => ({ 7: 'a'.repeat(40), 9: state.head ?? 'b'.repeat(40) })
+// Every branch of the fixture forks at the base commit itself.
+if (args[0] === 'api' && args.includes('.merge_base_commit.sha')) {
+  process.stdout.write(BASE + '\\n')
+  process.exit(0)
+}
 if (args[0] === 'api' && args.includes('Accept: application/vnd.github.diff')) {
   const [, range] = args.at(-1).split('/compare/')
   const chosen = existsSync(join(here, 'compare.json')) ? JSON.parse(readFileSync(join(here, 'compare.json'), 'utf8'))[range] : undefined
@@ -2542,7 +2547,8 @@ it.skipIf(MODE === 'record')('reviews a change request by layer, hides test file
     .toEqual(['all', '1'.repeat(40), '2'.repeat(40), HEAD7])
   await menu.locator(`[data-forge-commit="${'2'.repeat(40)}"]`).click()
   await expect.poll(() => shownPaths(view), { timeout: 20_000 }).toEqual(['locale/zh.json', 'src/panel.spec.ts'])
-  expect(await view.getByRole('button', { name: '提交评审', exact: true }).isDisabled()).toBe(true)
+  // A review addresses the head whatever commits show, so it stays available beside chosen ones.
+  expect(await view.getByRole('button', { name: '提交评审', exact: true }).isDisabled()).toBe(false)
   await view.getByRole('button', { name: '查看的提交：2222222', exact: true }).click()
   await page.locator(`[data-forge-commit="${HEAD7}"]`).click({ modifiers: ['Shift'] })
   await view.getByRole('button', { name: `查看的提交：2222222…${HEAD7.slice(0, 7)}`, exact: true }).waitFor()
@@ -2689,6 +2695,38 @@ it.skipIf(MODE === 'record')('overlays the review threads of a change request an
   await expect.poll(() => list.locator('[data-forge-thread-item]').count()).toBe(5)
   await compareOrRefreshGolden(join(EXPECTED, 'review-thread-list.expected.md'),
     await captureStableAria(page, '[data-forge-thread-list]', scaffold.workspaceCwd), MODE)
+
+  // An outdated thread opens from the list in the changes up to the commit it was written on, which the change request no
+  // longer lists: the host compares the base with that commit by name, and the thread sits on the line it was written on.
+  const written = 'f'.repeat(40)
+  await writeFile(join(root, 'compare.json'), JSON.stringify({ [`${'e'.repeat(40)}...${written}`]: [
+    'diff --git a/src/panel.ts b/src/panel.ts', '--- a/src/panel.ts', '+++ b/src/panel.ts', '@@ -7,3 +7,4 @@',
+    ' export const n7 = 7', ' export const n8 = 8', '+export const moved = \'here\'', ' export const n9 = 9', '',
+  ].join('\n') }))
+  const commits = view.getByRole('button', { name: /^查看的提交：/ })
+  await list.locator('[data-forge-thread-item="outdated"]').click()
+  await expect.poll(() => commits.getAttribute('data-forge-commits')).toBe(`..${written}`)
+  const outdated = panel.locator('[data-forge-thread="outdated"]')
+  // These changes only add lines, so the file draws one column and the card follows its row directly.
+  await expect.poll(() => outdated.evaluate(card => card.previousElementSibling?.querySelector('[data-new-line]')?.textContent))
+    .toBe('export const moved = \'here\'')
+  expect(await outdated.innerText()).toContain('R9 · 在 fffffff 上')
+  expect(await panel.locator('[data-forge-outdated-threads]').count()).toBe(0)
+  // The list stayed through the read, and a review can still be submitted beside these changes.
+  expect(await list.locator('[data-forge-thread-item]').count()).toBe(5)
+  expect(await list.locator('[data-forge-thread-item="on-line"]').innerText()).toContain('不在所选提交中')
+  expect(await view.getByRole('button', { name: /^提交评审/ }).isEnabled()).toBe(true)
+  expect((await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n').filter(call => call.includes(written)).map(call => (JSON.parse(call) as string[]).at(-1)))
+    .toEqual(expect.arrayContaining([`repos/octo/demo/compare/${'e'.repeat(40)}...${written}?page=2&per_page=1`, `repos/octo/demo/compare/${'e'.repeat(40)}...${written}`]))
+  // The picker names the commit and leads back to every commit.
+  expect(await commits.innerText()).toBe('fffffff')
+  await commits.click()
+  expect(await page.getByRole('menuitem').allInnerTexts()).toEqual(expect.arrayContaining([expect.stringContaining('讨论所在的提交')]))
+  await page.getByRole('menuitem', { name: /^全部提交/ }).click()
+  await expect.poll(() => commits.getAttribute('data-forge-commits')).toBe('')
+  await onLine.getByText('two', { exact: true }).waitFor()
+  await panel.locator('[data-forge-outdated-threads]').waitFor()
+
   // A view narrower than 760px, which shows no file tree, gives the list the files' whole width and closes it before
   // opening a thread; at 700px the list floated over half of the files while the limit was 480px.
   await view.evaluate((element) => { element.style.width = '700px'; element.style.flex = 'none' })

@@ -517,6 +517,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ForgeLensFrame: 'forge.md',
   ForgeExtensionState: 'forge.md',
   ForgeCommitRange: 'forge.md',
+  ForgeChangeCommits: 'forge.md',
   ForgeFileLayer: 'forge.md',
   ForgeChangeRequestStatesFrame: 'forge.md',
   ForgeReviewFrame: 'forge.md',

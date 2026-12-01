@@ -35,6 +35,21 @@ describe('placeThread', () => {
     expect(placeThread(reviewThread({ subject: 'file', current: null, original: null }), { head: HEAD, end: OLD, commits: { from: OLD, to: OLD } }))
       .toEqual({ kind: 'file' })
   })
+
+  it('places the threads written on a commit, of either side, in the changes up to that commit', () => {
+    const upToOld = { head: HEAD, end: OLD, commits: { upTo: OLD } }
+    const outdated = reviewThread({ current: null, original: { commit: OLD, startLine: 2, endLine: 4 } })
+    expect(placeThread(outdated, upToOld)).toEqual({ kind: 'line', side: 'R', startLine: 2, endLine: 4 })
+    // The old side of these changes is the change request's base, which old-side lines number; one commit alone starts at its parent.
+    const oldSide = reviewThread({ side: 'L', current: null, original: { commit: OLD, startLine: 7, endLine: 7 } })
+    expect(placeThread(oldSide, upToOld)).toEqual({ kind: 'line', side: 'L', startLine: 7, endLine: 7 })
+    expect(placeThread(oldSide, { head: HEAD, end: OLD, commits: { from: OLD, to: OLD } })).toEqual({ kind: 'outdated' })
+    // Threads of other commits keep their places: outdated ones in the section, those with a position at the head elsewhere.
+    expect(placeThread(reviewThread({ current: null, original: { commit: MIDDLE, startLine: 1, endLine: 1 } }), upToOld)).toEqual({ kind: 'outdated' })
+    expect(placeThread(reviewThread({ side: 'L', current: { commit: HEAD, startLine: 1, endLine: 1 }, original: { commit: MIDDLE, startLine: 1, endLine: 1 } }), upToOld))
+      .toEqual({ kind: 'elsewhere' })
+    expect(placeThread(current, { head: HEAD, end: HEAD, commits: { upTo: HEAD } })).toEqual({ kind: 'line', side: 'R', startLine: 3, endLine: 5 })
+  })
 })
 
 it('names a side and its lines', () => {

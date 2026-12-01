@@ -6,17 +6,17 @@
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ForgeAnchor, ForgeReviewThread } from '@deepseek-ai/dsh-experimental-forge/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import type { ForgeCommitRange, ForgeDiffFile, ForgeDiffHunk } from '../types.ts'
+import type { ForgeChangeCommits, ForgeDiffFile, ForgeDiffHunk } from '../types.ts'
 import { hunkRows } from './diff-rows.ts'
 
 /** The changes a view shows, which decides where a thread can sit. */
 export interface ThreadView {
   /** Head commit the threads were read at. */
   readonly head: string
-  /** Commit the shown changes end at: the head, or the last chosen commit. */
+  /** Commit the shown changes end at: the head, the last chosen commit, or the commit the changes go up to. */
   readonly end: string
-  /** Chosen consecutive commits, or null for the whole change request. */
-  readonly commits: ForgeCommitRange | null
+  /** Chosen consecutive commits, the commit the changes go up to, or null for the whole change request. */
+  readonly commits: ForgeChangeCommits | null
 }
 
 /**
@@ -38,8 +38,10 @@ export const THREAD_FILTERS: readonly ThreadFilter[] = ['unresolved', 'resolved'
 /**
  * Place a thread in a view. The whole change request shows a thread at its position on the head. Chosen commits show
  * only a new-side thread whose lines number the file at the last chosen commit: its position on the head when the
- * commits end at the head, else the lines it was written on at that commit. The old side of chosen commits starts
- * at the parent of the first commit, which no thread position numbers.
+ * commits end at the head, else the lines it was written on at that commit. The old side of consecutive commits starts
+ * at the parent of the first commit, which no thread position numbers. Changes up to a commit start at the change
+ * request's base, which the old-side lines of a thread written on that commit number, so they show its old-side
+ * threads too.
  * @param thread - the thread.
  * @param view - the shown changes.
  * @returns where the thread shows.
@@ -48,7 +50,9 @@ export function placeThread(thread: ForgeReviewThread, view: ThreadView): Thread
   if (thread.subject === 'file') return { kind: 'file' }
   if (view.commits === null) return thread.current === null ? { kind: 'outdated' } : onLines(thread.side, thread.current)
   if (thread.side === 'R' && thread.current !== null && view.end === view.head) return onLines('R', thread.current)
-  if (thread.side === 'R' && thread.original !== null && thread.original.commit === view.end) return onLines('R', thread.original)
+  if ((thread.side === 'R' || 'upTo' in view.commits) && thread.original !== null && thread.original.commit === view.end) {
+    return onLines(thread.side, thread.original)
+  }
   return thread.current === null ? { kind: 'outdated' } : { kind: 'elsewhere' }
 }
 

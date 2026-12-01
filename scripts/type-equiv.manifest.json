@@ -2881,6 +2881,16 @@
     },
     {
       "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeCommitsUpTo",
+      "source": "packages/experimental/client-ui-forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeChangeCommits",
+      "source": "packages/experimental/client-ui-forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeLocalScope",
       "source": "packages/experimental/client-ui-forge/src/types.ts"
     },

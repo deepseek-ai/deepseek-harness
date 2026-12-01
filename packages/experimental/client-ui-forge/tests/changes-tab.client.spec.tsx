@@ -2525,8 +2525,11 @@ describe('ChangesTab viewed files', () => {
 describe('ChangesTab commits', () => {
   const one = { from: '2'.repeat(40), to: '2'.repeat(40) }
 
-  it('reads the chosen commits of a change request and submits no review from them', async () => {
-    const m = mount({ source: { kind: 'change', url: URL7 } })
+  it('reads the chosen commits of a change request and submits a review beside them at the head of the latest status', async () => {
+    const m = mount({ source: { kind: 'change', url: URL7 }, setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok(commits === null ? CHANGE : { ...CHANGE, headSha: one.to }))
+      faces.changeRequestReview.mockResolvedValue(ok(reviewData({ pendingReview: PENDING_REVIEW })))
+    } })
     await settle()
     expect(m.faces.changeRequestCommits).toHaveBeenCalledWith(URL7, expect.any(AbortSignal))
     fireEvent.click(m.view.getByRole('button', { name: 'Commits shown: All commits' }))
@@ -2535,7 +2538,75 @@ describe('ChangesTab commits', () => {
     expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual(one)
     expect(m.faces.changeRequestDiff).toHaveBeenLastCalledWith(URL7, one, expect.any(AbortSignal))
     await settle()
+    // The shown changes end at the chosen commit; the review still addresses the change request's head.
+    fireEvent.click(m.view.getByRole('button', { name: 'Submit review (1)' }))
+    fireEvent.click(within(m.view.getByRole('dialog', { name: 'Submit review' })).getByRole('button', { name: 'Submit review' }))
+    await settle()
+    expect(m.faces.changeRequestReviewWrite).toHaveBeenLastCalledWith(URL7,
+      { kind: 'submit-pending', headSha: HEAD, review: 'review-1', event: 'comment', body: '' })
+  })
+
+  it('offers no review beside chosen commits while the change request has no settled status', async () => {
+    const m = mount({ source: { kind: 'change', url: URL7 }, state: ready({ changeRequests: [entry(7, snapshot(7))] }) })
+    await settle()
+    m.store.actions.committed(TAB, one)
+    await settle()
+    expect((m.view.getByRole('button', { name: en['review.submit'] }) as HTMLButtonElement).disabled).toBe(false)
+    act(() => { m.panel.set({ state: ready({ changeRequests: [entry(7, null)] }), disconnected: false }) })
+    await settle()
     expect((m.view.getByRole('button', { name: en['review.submit'] }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('names changes up to a commit by that commit, with a row of its own in the menu that leads back to all commits', async () => {
+    const written = 'f'.repeat(40)
+    const m = mount({ source: { kind: 'change', url: URL7 }, setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok(commits === null ? CHANGE : { ...CHANGE, headSha: written }))
+    } })
+    await settle()
+    m.store.actions.committed(TAB, { upTo: written })
+    await settle()
+    expect(m.faces.changeRequestDiff).toHaveBeenLastCalledWith(URL7, { upTo: written }, expect.any(AbortSignal))
+    const trigger = m.view.getByRole('button', { name: 'Commits shown: fffffff' })
+    expect(trigger.getAttribute('data-forge-commits')).toBe(`..${written}`)
+    fireEvent.click(trigger)
+    await settle()
+    const items = within(document.body).getAllByRole('menuitem')
+    // The commit is not one of the listed three, none of which is marked.
+    expect(items.map(item => item.textContent?.slice(0, 7))).toEqual(['All com', 'fffffff', '1111111', '2222222', '3333333'])
+    expect(items[1]?.textContent).toContain(en['commits.threadCommit'])
+    expect(items.map(item => item.querySelector('[data-forge-commit-up-to]') !== null)).toEqual([false, true, false, false, false])
+    // Its own row only closes the menu.
+    fireEvent.click(items[1]!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ upTo: written })
+    fireEvent.click(trigger)
+    await settle()
+    // A plain click on a listed commit shows that commit alone, whatever was shown before.
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: /^2222222/ }))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual(one)
+    m.store.actions.committed(TAB, { upTo: written })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: 'Commits shown: fffffff' }))
+    await settle()
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: /^All commits/ }))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+  })
+
+  it('keeps the commit picker for changes up to a commit when the provider lists no commits', async () => {
+    const written = 'f'.repeat(40)
+    const m = mount({ source: { kind: 'change', url: URL7 }, setup: (faces) => {
+      faces.changeRequestCommits.mockResolvedValue(ok(null))
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok(commits === null ? CHANGE : { ...CHANGE, headSha: written }))
+    } })
+    await settle()
+    expect(m.view.queryByRole('button', { name: /^Commits shown/ })).toBeNull()
+    m.store.actions.committed(TAB, { upTo: written })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: 'Commits shown: fffffff' }))
+    await settle()
+    const items = within(document.body).getAllByRole('menuitem')
+    expect(items.map(item => item.textContent)).toEqual([en['commits.all'], `fffffff${en['commits.threadCommit']}`])
+    fireEvent.click(items[0]!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
   })
 
   it('lists the commits of the branch scope only, and offers every commit when chosen ones are gone or not one run', async () => {
@@ -2756,7 +2827,7 @@ describe('ChangesTab review threads', () => {
     const two = '2'.repeat(40)
     const threads = [line('at-head', 'src/app.ts', 'R', 4), line('written-on-two', 'src/app.ts', 'R', 3, { current: null, original: { commit: two, startLine: 3, endLine: 3 } })]
     const m = mount({ source, setup: (faces) => {
-      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok({ ...CHANGE, headSha: commits?.to ?? HEAD }))
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok({ ...CHANGE, headSha: commits === null ? HEAD : two }))
       faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
     } })
     await settle()
@@ -2773,11 +2844,79 @@ describe('ChangesTab review threads', () => {
     expect(following(m, 'at-head')).toBe('const y = 4')
   })
 
+  it('opens an outdated thread from the thread list in the changes up to the commit it was written on, on either side', async () => {
+    const threads = [
+      line('at-head', 'src/app.ts', 'R', 4),
+      line('written-on-old', 'src/app.ts', 'R', 0, { current: null, original: { commit: OLD, startLine: 3, endLine: 3 } }),
+      line('old-side', 'src/app.ts', 'L', 0, { current: null, original: { commit: OLD, startLine: 11, endLine: 11 } }),
+    ]
+    const m = mount({ source, state: ready({ changeRequests: [entry(7, snapshot(7, { baseSha: 'c'.repeat(40) }))] }), setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => ok({ ...CHANGE, headSha: commits === null ? HEAD : OLD }))
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
+    } })
+    await settle()
+    const outdated = (id: string): boolean => card(m, id)?.closest('[data-forge-outdated-threads]') !== null
+    expect([outdated('written-on-old'), outdated('old-side')]).toEqual([true, true])
+    // The count in the file header steps to the outdated section without leaving the shown commits.
+    const next = within(m.section('src/app.ts')).getByRole('button', { name: /has 3 unresolved threads/ })
+    fireEvent.click(next)
+    fireEvent.click(next)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+
+    fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 3 in total' }))
+    const list = m.view.getByRole('complementary')
+    fireEvent.click(list.querySelector('[data-forge-thread-item="written-on-old"]')!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ upTo: OLD })
+    expect(m.faces.changeRequestDiff).toHaveBeenLastCalledWith(URL7, { upTo: OLD }, expect.any(AbortSignal))
+    // The list stays while the changes up to the commit load, placed as before.
+    expect([list.isConnected, list.querySelector('[data-forge-thread-item="written-on-old"]')?.textContent]).toEqual([true,
+      `${en['thread.originally'].replace('{range}', 'R3')} · ${en['thread.onCommit'].replace('{commit}', OLD.slice(0, 7))}Comment written-on-old${en['thread.outdatedTag']}`])
+    scrolled.mockClear()
+    await settle()
+    expect(list.isConnected).toBe(true)
+    // Both threads of that commit sit on the lines they were written on; the thread at the head is not in these changes.
+    expect([outdated('written-on-old'), following(m, 'written-on-old')]).toEqual([false, 'const a3 = 3'])
+    expect([outdated('old-side'), following(m, 'old-side', 'L')]).toEqual([false, 'const w = 12'])
+    expect(scrolled.mock.contexts).toContain(card(m, 'written-on-old'))
+    expect(card(m, 'at-head')).toBeNull()
+    expect(list.querySelector('[data-forge-thread-item="at-head"]')?.textContent).toContain(en['thread.elsewhereTag'])
+    expect(m.view.getByRole('button', { name: `Commits shown: ${OLD.slice(0, 7)}` })).toBeDefined()
+    expect((m.view.getByRole('button', { name: en['review.submit'] }) as HTMLButtonElement).disabled).toBe(false)
+    // A thread already on its line opens where it is; one with a position at the head leads back to all commits.
+    fireEvent.click(list.querySelector('[data-forge-thread-item="old-side"]')!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ upTo: OLD })
+    fireEvent.click(list.querySelector('[data-forge-thread-item="at-head"]')!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+  })
+
+  it('leaves an outdated thread in its section when the status names no base commit or the thread no commit', async () => {
+    const threads = [line('written-on-old', 'src/app.ts', 'R', 0, { current: null, original: { commit: OLD, startLine: 3, endLine: 3 } })]
+    const withoutBase = mount({ source, setup: (faces) => {
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
+    } })
+    await settle()
+    fireEvent.click(withoutBase.view.getByRole('button', { name: 'Review threads, 1 in total' }))
+    scrolled.mockClear()
+    fireEvent.click(withoutBase.view.getByRole('complementary').querySelector('[data-forge-thread-item="written-on-old"]')!)
+    expect(withoutBase.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    expect(scrolled.mock.contexts).toContain(card(withoutBase, 'written-on-old'))
+    withoutBase.view.unmount()
+
+    const unplaced = [line('no-commit', 'src/app.ts', 'R', 0, { current: null, original: null })]
+    const m = mount({ source, state: ready({ changeRequests: [entry(7, snapshot(7, { baseSha: 'c'.repeat(40) }))] }), setup: (faces) => {
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads: unplaced }))
+    } })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 1 in total' }))
+    fireEvent.click(m.view.getByRole('complementary').querySelector('[data-forge-thread-item="no-commit"]')!)
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+  })
+
   it('chooses all commits for a thread on a file the chosen commits do not change, rather than opening it on the host', async () => {
     const two = '2'.repeat(40)
     const m = mount({ source, setup: (faces) => {
       faces.changeRequestDiff.mockImplementation(async (_url, commits) =>
-        ok(commits === null ? CHANGE : { ...CHANGE, headSha: commits.to, files: [APP] }))
+        ok(commits === null ? CHANGE : { ...CHANGE, headSha: two, files: [APP] }))
       faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads: [line('notes', 'docs/notes.txt', 'R', 2)] }))
     } })
     await settle()
