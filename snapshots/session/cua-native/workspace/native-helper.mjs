@@ -313,6 +313,11 @@ function createApplicationState(socket, record, application, captureBroker, conn
       pendingActivity.clear()
       return null
     }
+    if (method === 'takeDesktopActivity') {
+      const row = [...pendingActivity].find(row => row.source === 'desktop' && observedWindows.size)
+      if (row) pendingActivity.delete(row)
+      return { skipped: [], ...row && { ageSeconds: row.ageSeconds } }
+    }
     if (method === 'takeWindowActivity') {
       const rows = [...pendingActivity].filter(row => observedWindows.has(row.windowId) && row.windowId in params.observations)
       for (const row of rows) pendingActivity.delete(row)

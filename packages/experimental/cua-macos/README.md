@@ -83,9 +83,9 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `dragDurationMs` / `dragSteps` | `400` / `20` | Duration and movement segments for a drag. |
 | `textEventIntervalMs` | `0.25` | Delay after each Unicode down/up event, from 0 to 999 ms. Keystroke timing is independent. |
 
-After a window accessibility read or screenshot, the plugin warns the Agent when other input may have changed the window. Before the next scheduled model step, it checks for activity since the start of the last successfully delivered read, within the configured lookback. Each window can produce one notice until the Agent uses it again. Watches end with the turn or connection.
+After a CUA call, the next scheduled model step can receive a system reminder about recent user input anywhere on this Mac. After a window accessibility read or screenshot, the helper also reports other Agents that acted on that window. Each input is reported once within the configured lookback. The helper queries HID activity on demand without recording key codes or pointer positions.
 
-The external input listener subscribes only to mouse button presses and scrolling. For a watched window, the helper keeps the latest timestamp per source (another Agent or external input) in memory. The activity notice sent to the model and recorded in the Session contains only the window ID, source and elapsed time. The listener does not record keystrokes, typed text, pointer coordinates or scroll distances.
+Before system input, activation or showing a window, the helper checks for keyboard or mouse activity in the last 0.3 seconds. If busy, it waits two seconds and checks again. Continued activity skips the action with `USER_ACTIVE` and a system reminder. Input releases proceed immediately. Setting history to `"off"` still protects foreground actions.
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cua-macos) lists all fields. Native tool calls use `{method, params}`; the complete method-specific schema is exposed to the model. `getApp` returns the `appHandle` used by every app-targeted operation, and `app.getWindow(windowId)` returns the object that owns screenshots and pointer input.
 
@@ -271,7 +271,7 @@ Explicit downs from sendKeyEvent and toggleMouse remain held across programs and
 
 click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, and toggleMouse are primitive operations. For complex action combinations, decompose convenience operations into sequences of primitive operations supported by the current platform.
 
-Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
+Recent activity notices report other agents on observed windows and user input anywhere on this Mac. Recheck the window if your next action depends on its state.
 ```
 
 #### Token effect

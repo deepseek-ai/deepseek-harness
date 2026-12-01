@@ -1,4 +1,4 @@
-/** Window-specific input notices for an already scheduled model step. */
+/** Desktop input and same-window Agent notices for an already scheduled model step. */
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -7,29 +7,39 @@ import { NativeError } from '@deepseek-ai/dsh-cua/native-client'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    /** Activity detected since the Agent last observed a window. */
+    /** Recent computer use activity or a skipped foreground action. */
     'cua-activity': { kind: 'cua-activity'; form: 'notice'; summary: string }
   }
 }
 
 interface Watches {
   client: CuaWindowRead['client']
-  access: CuaWindowRead['access']
+  pending: boolean
+  access?: CuaWindowRead['access']
   apps: Map<CuaWindowRead['appHandle'], Map<string, string>>
 }
 
 const Rows = z.array(z.object({
   windowId: z.string().regex(/^[1-9][0-9]{0,9}$/),
-  source: z.enum(['agent', 'external-input']),
+  source: z.literal('agent'),
   ageSeconds: z.number().int().nonnegative(),
 }).strict())
+
+const Desktop = z.object({
+  ageSeconds: z.number().int().nonnegative().optional(),
+  skipped: z.array(z.string()),
+}).strict()
+
+function elapsed(seconds: number): string {
+  return seconds === 0 ? 'less than a second' : `${seconds} ${seconds === 1 ? 'second' : 'seconds'}`
+}
 
 /**
  * Collect recent input on a naturally scheduled model step during the observing turn.
  * @param ctx - macOS provider owning the listeners.
- * @returns Callback for successful window reads on an authorized connection.
+ * @returns Observers for native operations and delivered window reads.
  */
-export function watchWindowActivity(ctx: Context): NonNullable<CuaBackend['windowRead']> {
+export function watchActivity(ctx: Context): Required<Pick<CuaBackend, 'nativeCall' | 'windowRead'>> {
   const watches = new WeakMap<CuaWindowRead['agent']['session'], Watches>()
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'turn/end') return
@@ -47,20 +57,30 @@ export function watchWindowActivity(ctx: Context): NonNullable<CuaBackend['windo
     if (decision.kind === 'reject' || !watch || watch.client.disposed) return decision
     const lines: string[] = []
     for (const [handle, windows] of watch.apps) {
+      if (!watch.access) continue
       const observations = Object.fromEntries(windows)
       try {
         const result = await watch.access.readCached(watch.client, handle, signal, authorized =>
           watch.client.request('takeWindowActivity', { appHandle: handle, observations }, authorized))
         const rows = Rows.parse(result)
         if (rows.some(row => !windows.has(row.windowId))) throw new NativeError('NATIVE_PROTOCOL', 'Unrequested window activity')
-        for (const { windowId, ageSeconds, source } of rows) {
-          const actor = source === 'agent' ? 'another agent' : 'a user or an automated program'
-          const elapsed = ageSeconds === 0 ? 'less than a second' : `${ageSeconds} ${ageSeconds === 1 ? 'second' : 'seconds'}`
-          lines.push(`Activity from ${actor} was last detected on window ${windowId}, ${elapsed} ago.`)
+        for (const { windowId, ageSeconds } of rows) {
+          lines.push(`Activity from another agent was last detected on window ${windowId}, ${elapsed(ageSeconds)} ago.`)
         }
       } catch (error) {
         if (signal.aborted) return decision
         ctx.logger.warn('Could not check recent window activity: %s', error)
+      }
+    }
+    if (watch.pending && !signal.aborted) {
+      try {
+        const desktop = Desktop.parse(await watch.client.request('takeDesktopActivity', {}, signal))
+        watch.pending = false
+        if (desktop.ageSeconds !== undefined) lines.push(`User input was last detected on this Mac ${elapsed(desktop.ageSeconds)} ago.`)
+        if (desktop.skipped.length) lines.push(`The user is actively using this Mac. These actions were not performed: ${desktop.skipped.join(', ')}.`)
+      } catch (error) {
+        if (signal.aborted) return decision
+        ctx.logger.warn('Could not check desktop input activity: %s', error)
       }
     }
     if (!lines.length || signal.aborted || watches.get(agent.session) !== watch) return decision
@@ -70,21 +90,29 @@ export function watchWindowActivity(ctx: Context): NonNullable<CuaBackend['windo
     })] }
   }, { prepend: true })
 
-  return ({ agent, client, access, appHandle, windowId }) => {
+  function forConnection(agent: CuaWindowRead['agent'], client: CuaWindowRead['client']): Watches {
     let watch = watches.get(agent.session)
     if (!watch || watch.client !== client) {
-      watch = { client, access, apps: new Map() }
+      watch = { client, pending: false, apps: new Map() }
       watches.set(agent.session, watch)
     }
-    return (reply) => {
-      const receipt = z.object({ activityObservedAt: z.string().regex(/^[0-9]{1,20}$/) }).safeParse(reply)
-      if (!receipt.success) return
-      const windows = watch.apps.get(appHandle)
-      const since = receipt.data.activityObservedAt
-      if (windows) {
-        const previous = windows.get(windowId)
-        if (!previous || BigInt(since) > BigInt(previous)) windows.set(windowId, since)
-      } else watch.apps.set(appHandle, new Map([[windowId, since]]))
-    }
+    return watch
+  }
+  return {
+    nativeCall(agent, client) { forConnection(agent, client).pending = true },
+    windowRead({ agent, client, access, appHandle, windowId }) {
+      const watch = forConnection(agent, client)
+      watch.access = access
+      return (reply) => {
+        const receipt = z.object({ activityObservedAt: z.string().regex(/^[0-9]{1,20}$/) }).safeParse(reply)
+        if (!receipt.success) return
+        const windows = watch.apps.get(appHandle)
+        const since = receipt.data.activityObservedAt
+        if (windows) {
+          const previous = windows.get(windowId)
+          if (!previous || BigInt(since) > BigInt(previous)) windows.set(windowId, since)
+        } else watch.apps.set(appHandle, new Map([[windowId, since]]))
+      }
+    },
   }
 }

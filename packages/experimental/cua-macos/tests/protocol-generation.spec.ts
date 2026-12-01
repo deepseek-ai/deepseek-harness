@@ -90,6 +90,7 @@ describe('native protocol generation', () => {
     { method: 'getHeldInputs', params: {} },
     { method: 'releaseHeldInputs', params: {} },
     { method: 'takeWindowActivity', params: { appHandle: 'app', observations: { '7': '123' } } },
+    { method: 'takeDesktopActivity', params: {} },
     { method: 'clearWindowActivity', params: {} },
     { method: 'applicationIcons', params: { paths: ['/Applications/Fixture.app'] } },
     { method: 'permissionStatus', params: {} },

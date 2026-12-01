@@ -83,9 +83,9 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 | `dragDurationMs` / `dragSteps` | `400` / `20` | 拖动时长和移动分段数。 |
 | `textEventIntervalMs` | `0.25` | 每个 Unicode 按下或抬起事件后的间隔，范围为 0 至 1000 毫秒。击键节奏独立。 |
 
-模型读取窗口辅助功能树或截图后，其他输入可能已改变窗口。插件在下一次模型请求前提醒 Agent。检查范围从最近一次成功读取开始采样时算起，且限于配置的回看时长。每个窗口最多提醒一次，直到 Agent 再次使用该窗口。本轮结束或连接断开时停止关注。
+CUA 调用结束后，Agent 可在下一次模型请求中收到整台 Mac 最近一次用户输入的系统提醒。读取窗口辅助功能树或截图后，helper 还会报告其他 Agent 对该窗口的操作。每次输入在配置的回看时长内只提醒一次。helper 按需查询键鼠活动时间，不记录键码或指针坐标。
 
-外部输入监听器只订阅鼠标按下和滚动事件。对于关注的窗口，helper 在内存中分别保留其他 Agent 和外部输入最近一次活动的时间。发给模型并写入 Session 日志的活动提醒只包含窗口 ID、来源和距今时间。监听器不记录按键、输入文本、鼠标坐标或滚动距离。
+执行系统输入、激活应用或显示窗口前，helper 检查最近 0.3 秒有无键鼠活动。如果有，等待 2 秒再检查。用户仍在操作时跳过该动作，返回 `USER_ACTIVE` 并发送系统提醒。松开按键或鼠标按钮立即执行。历史提醒设为 `"off"` 时仍会避让用户。
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-cua-macos)列出全部字段。原生工具调用使用 `{method, params}`，模型可以看到每个方法的完整参数定义。`getApp` 返回每个面向应用的操作所需的 `appHandle`，`app.getWindow(windowId)` 返回负责截图和指针输入的对象。
 
@@ -271,7 +271,7 @@ Explicit downs from sendKeyEvent and toggleMouse remain held across programs and
 
 click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, and toggleMouse are primitive operations. For complex action combinations, decompose convenience operations into sequences of primitive operations supported by the current platform.
 
-Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
+Recent activity notices report other agents on observed windows and user input anywhere on this Mac. Recheck the window if your next action depends on its state.
 ```
 
 #### Token 影响

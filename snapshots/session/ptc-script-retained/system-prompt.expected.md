@@ -105,7 +105,7 @@ Available at app or window level depending on the platform.
 
 click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, and toggleMouse are primitive operations. For complex action combinations, decompose convenience operations into sequences of primitive operations supported by the current platform.
 
-Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
+Recent activity notices report other agents on observed windows and user input anywhere on this Mac. Recheck the window if your next action depends on its state.
 
 Accessibility tree defaults: maxElements=2000, maxDepth=25.
 

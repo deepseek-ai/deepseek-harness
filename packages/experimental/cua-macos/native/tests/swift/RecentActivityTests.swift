@@ -8,7 +8,7 @@ private let process = ProcessIdentity(pid: 42, startedSeconds: 1, startedMicrose
 private let target = ActivityTarget(process: process, windowID: 10)
 private let second: UInt64 = 1_000_000_000
 
-@Test @MainActor func reportsLatestTimePerSourceOnceBetweenWindowUses() throws {
+@Test @MainActor func reportsOtherAgentsLatestActionOnceBetweenWindowUses() throws {
     var time = second
     let history = RecentActivity(now: { time })
     let a = UUID(), b = UUID()
@@ -25,14 +25,11 @@ private let second: UInt64 = 1_000_000_000
     time += second
     history.record(target, owner: b)
     history.record(target, owner: b, at: time - second)
-    time += second
-    history.record(target, owner: nil)
-    time += second
+    time += 2 * second
     #expect(history.take(owner: a, handle: "other", observations: ["10": observed]).isEmpty)
     #expect(history.take(owner: a, handle: "app", observations: ["11": observed]).isEmpty)
     #expect(take() == [
         .object(["source": .string("agent"), "windowId": .string("10"), "ageSeconds": .number(2)]),
-        .object(["source": .string("external-input"), "windowId": .string("10"), "ageSeconds": .number(1)]),
     ])
     #expect(!history.hasInterests)
     history.record(target, owner: b)
@@ -62,13 +59,13 @@ private let second: UInt64 = 1_000_000_000
     time += 1
     observe()
     #expect(observed > pending)
-    history.record(target, owner: nil, at: time - 1)
+    history.record(target, owner: other, at: time - 1)
     #expect(take().isEmpty)
     history.record(ActivityTarget(process: ProcessIdentity(pid: 42, startedSeconds: 2, startedMicroseconds: 0), windowID: 10), owner: other)
     history.record(ActivityTarget(process: process, windowID: 11), owner: other)
     #expect(take().isEmpty)
     time += 1
-    history.record(target, owner: nil)
+    history.record(target, owner: other)
     time += second + 1
     #expect(take().isEmpty)
     history.record(target, owner: other)
@@ -76,7 +73,6 @@ private let second: UInt64 = 1_000_000_000
     #expect(take().count == 1)
     observe()
     history.clear(owner)
-    #expect(!history.isTracked(process))
     history.record(target, owner: other)
     #expect(take().isEmpty)
     observe()
@@ -85,56 +81,15 @@ private let second: UInt64 = 1_000_000_000
     #expect(take().isEmpty)
 }
 
-@Test @MainActor func externalInputNeedsAWindowAndANonHelperSource() throws {
-    let owner = UUID()
-    var time = second
-    let history = RecentActivity(now: { time }, uptime: { time })
-    let target = ActivityTarget(process: try NativePlatform.identity(getpid()), windowID: 10)
-    history.connect(owner, lookbackMs: 60_000)
-    let observed = history.observe(target, handle: "app", owner: owner)
-    let monitor = ExternalInputMonitor(activity: history, ownerOfWindow: { $0 == 10 ? getpid() : nil })
-    let event = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: .zero, mouseButton: .left))
-    event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(getpid()))
-    time += second
-    event.timestamp = time
-    event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 10)
-    event.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(getpid()))
-    monitor.receive(.leftMouseDown, event: event)
-    event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
-    monitor.receive(.keyDown, event: event)
-    event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 0)
-    monitor.receive(.scrollWheel, event: event)
-    #expect(history.take(owner: owner, handle: "app", observations: ["10": observed]).isEmpty)
-    event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 10)
-    monitor.receive(.leftMouseDown, event: event)
-    #expect(history.take(owner: owner, handle: "app", observations: ["10": observed]) == [
-        .object(["source": .string("external-input"), "windowId": .string("10"), "ageSeconds": .number(0)]),
-    ])
-}
-
-@Test @MainActor func elapsedTimeIncludesSleepAfterExternalInput() {
-    var awake = second
-    var continuous = 5 * second
-    let history = RecentActivity(now: { continuous }, uptime: { awake })
-    let owner = UUID()
-    history.connect(owner, lookbackMs: 60_000)
-    let observed = history.observe(target, handle: "app", owner: owner)
-    awake += second
-    continuous += second
-    history.recordExternal(target, eventUptime: awake)
-    continuous += 3_600 * second
-    #expect(history.take(owner: owner, handle: "app", observations: ["10": observed]).isEmpty)
-}
-
 @Test @MainActor func capturesInputDuringWindowReadsAndRollsBackFailedInterests() async throws {
     var time = second
     let history = RecentActivity(now: { time })
-    let owner = UUID()
+    let owner = UUID(), other = UUID()
     history.connect(owner, lookbackMs: 60_000)
     func read() async throws -> UInt64 {
         let result = try await history.withObservation(target, handle: "app", owner: owner) {
             time += second
-            history.record(target, owner: nil)
+            history.record(target, owner: other)
             time += second
             return .object([:])
         }
@@ -144,7 +99,7 @@ private let second: UInt64 = 1_000_000_000
     func fail() async throws {
         _ = try await history.withObservation(target, handle: "app", owner: owner) {
             time += second
-            history.record(target, owner: nil)
+            history.record(target, owner: other)
             throw CancellationError()
         }
     }
@@ -154,11 +109,49 @@ private let second: UInt64 = 1_000_000_000
     await #expect(throws: CancellationError.self) { try await fail() }
     #expect(!history.hasInterests)
     let first = try await read()
-    #expect(take(first) == [.object(["windowId": .string("10"), "source": .string("external-input"), "ageSeconds": .number(1)])])
+    #expect(take(first) == [.object(["windowId": .string("10"), "source": .string("agent"), "ageSeconds": .number(1)])])
     await #expect(throws: CancellationError.self) { try await fail() }
     #expect(!history.hasInterests)
     time += second
     let next = try await read()
     await #expect(throws: CancellationError.self) { try await fail() }
-    #expect(take(next) == [.object(["windowId": .string("10"), "source": .string("external-input"), "ageSeconds": .number(0)])])
+    #expect(take(next) == [.object(["windowId": .string("10"), "source": .string("agent"), "ageSeconds": .number(0)])])
+}
+
+@Test @MainActor func desktopGuardRechecksOnceBeforeDispatchAndReportsSkippedActionsEvenWhenHistoryIsOff() async throws {
+    var age = 0.1
+    var waits = 0, dispatched = 0
+    let desktop = DesktopInputActivity(sample: { .init(type: .keyDown, count: 5, age: age) }, backoff: { waits += 1 })
+    func run(guarded: Bool) async throws {
+        _ = try await desktop.perform("activate", guarded: guarded) { check in
+            try check()
+            dispatched += 1
+            return .null
+        }
+    }
+    try await run(guarded: false)
+    #expect(waits == 0 && dispatched == 1)
+    await #expect(throws: NativeFailure.self) { try await run(guarded: true) }
+    #expect(waits == 1 && dispatched == 1)
+    #expect(desktop.take(lookbackMs: nil) == .object(["skipped": .array([.string("activate")])]))
+    age = 0.3
+    try await run(guarded: true)
+    #expect(waits == 1 && dispatched == 2)
+    #expect(desktop.take(lookbackMs: 60000)["ageSeconds"] == .number(0))
+    #expect(desktop.take(lookbackMs: 60000)["ageSeconds"] == .null)
+}
+
+@Test @MainActor func desktopGuardAllowsIdleRetryAndPropagatesCancellation() async throws {
+    var active = true
+    var dispatched = 0
+    let desktop = DesktopInputActivity(sample: { active ? .init(type: .mouseMoved, count: 1, age: 0) : nil },
+                                       backoff: { active = false })
+    _ = try await desktop.perform("show", guarded: true) { check in try check(); dispatched += 1; return .null }
+    #expect(!active && dispatched == 1)
+    let cancelled = DesktopInputActivity(sample: { .init(type: .scrollWheel, count: 1, age: 0) },
+                                         backoff: { throw CancellationError() })
+    await #expect(throws: CancellationError.self) {
+        _ = try await cancelled.perform("show", guarded: true) { check in try check(); dispatched += 1; return .null }
+    }
+    #expect(dispatched == 1)
 }

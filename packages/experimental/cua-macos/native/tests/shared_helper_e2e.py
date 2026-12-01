@@ -5,7 +5,7 @@ Accessibility/Screen Recording grants are required unless --without-desktop is s
 """
 import argparse
 import concurrent.futures
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack
 import fcntl
 import hashlib
 import json
@@ -93,22 +93,6 @@ def wait_released(path, pid, timeout=10):
             pass
         time.sleep(0.02)
     raise AssertionError(f"Owned shared helper {pid} or its version lock did not exit")
-
-
-@contextmanager
-def external_input(sender, pid, *target):
-    process = subprocess.Popen([str(sender), str(pid), *map(str, target)], stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, text=True)
-    try:
-        assert line(process).strip() == "POSTED", "External input sender failed"
-        yield
-        process.stdin.write("observed\n")
-        process.stdin.flush()
-        assert process.wait(timeout=5) == 0
-    finally:
-        stop(process)
-        process.stdin.close()
-        process.stdout.close()
 
 
 def main():
@@ -256,40 +240,13 @@ def main():
                 assert not take(b, app_b, own_observation["activityObservedAt"])
                 assert not take(off, off_app, "0")
 
-                # Exercise rearming even when the system does not allow external event injection.
+                # Another Agent can invalidate a refreshed observation.
                 b.call("invoke", {"appHandle": app_b, "snapshotId": own_observation["snapshotId"], "elementId": button["elementId"]})
                 events = take(a, app_a, after["activityObservedAt"])
                 assert any(event["source"] == "agent" and event["windowId"] == window for event in events), events
 
-                if has_listener():
-                    can_post = subprocess.check_output([str(sender), "--can-post"], text=True, timeout=5).strip() == "yes"
-                    if not can_post:
-                        print("SKIP external input delivery: sender lacks macOS event-posting access")
-                    else:
-                        b.call("activate", {"appHandle": app_b})
-                        focused = b.call("getState", {"appHandle": app_b, "windowId": window, "maxElements": 300, "maxDepth": 20, "details": True})
-                        button = next(element for element in focused["elements"]
-                                      if element["role"] == "AXButton" and element["title"] == "Increment primary")
-                        x, y, width, height = button["bounds"]
-                        after = a.call("getState", {"appHandle": app_a, "windowId": window, "maxElements": 300, "maxDepth": 20})
-                        deadline = time.monotonic() + 5
-                        while json.loads(state.read_text())["count"] != before + 3:
-                            assert time.monotonic() < deadline, "Fixture did not receive the second enabled input"
-                            time.sleep(0.025)
-                        before_count = before + 3
-                        with external_input(sender, fixture.pid, x + width / 2, y + height / 2, window):
-                            deadline = time.monotonic() + 5
-                            reported = False
-                            while True:
-                                reported |= any(event["source"] == "external-input" and event["windowId"] == window
-                                                for event in take(a, app_a, after["activityObservedAt"]))
-                                if reported and json.loads(state.read_text())["count"] == before_count + 1:
-                                    break
-                                assert time.monotonic() < deadline, ("External click was not received and reported", reported)
-                                time.sleep(0.025)
-                        print("PASS: external window input notice")
-                else:
-                    print("SKIP external input delivery: window event listener unavailable")
+                assert not has_listener(), "Observing a window installed a session event tap"
+                assert off.call("takeDesktopActivity", {}) == {"skipped": []}
 
                 def capture(pair):
                     client, handle = pair

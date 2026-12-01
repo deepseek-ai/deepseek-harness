@@ -30,7 +30,7 @@ struct AXReadDelivery {
     private let permissions: SystemPermissions
     private let connectionID: UUID
     private let activity: RecentActivity
-    private let inputMonitor: ExternalInputMonitor
+    private let desktopInput = DesktopInputActivity()
     private let clipboard = ClipboardPaste()
     private let input: JSONLInput
     private let writer: JSONLWriter
@@ -51,7 +51,7 @@ struct AXReadDelivery {
 
     init(configuration: HelperConfiguration, capture: WindowCapture, channel: SharedSocket,
          cancellation: CancellationLatch, scheduler: RequestScheduler, writer: JSONLWriter, permissions: SystemPermissions, connectionID: UUID,
-         activity: RecentActivity, inputMonitor: ExternalInputMonitor,
+         activity: RecentActivity,
          onClose: @escaping @MainActor @Sendable () -> Void,
          onFatal: @escaping @Sendable (NativeFailure, Double) -> Void) {
         self.configuration = configuration
@@ -59,7 +59,6 @@ struct AXReadDelivery {
         self.permissions = permissions
         self.connectionID = connectionID
         self.activity = activity
-        self.inputMonitor = inputMonitor
         if let lookback = configuration.recentActivityWindowMs { activity.connect(connectionID, lookbackMs: lookback) }
         self.cancellation = cancellation
         self.channel = channel
@@ -134,7 +133,9 @@ struct AXReadDelivery {
                 requestID = .string(request.id)
                 if request.method == "screenshot" { try self.capture.requireAvailable() }
                 let result: JSONValue
-                if request.method == "takeWindowActivity" || request.method == "clearWindowActivity" {
+                if request.method == "takeDesktopActivity" {
+                    result = desktopInput.take(lookbackMs: configuration.recentActivityWindowMs)
+                } else if request.method == "takeWindowActivity" || request.method == "clearWindowActivity" {
                     // This query reads in-memory history and must not wait for another client's desktop operation.
                     let params = try RequestParameters(request)
                     if request.method == "takeWindowActivity" {
@@ -146,13 +147,17 @@ struct AXReadDelivery {
                         result = .array(activity.take(owner: connectionID, handle: try params.string("appHandle"), observations: observations))
                     } else {
                         activity.clear(connectionID)
+                        desktopInput.clear()
                         result = .null
                     }
-                    if !activity.hasInterests { inputMonitor.stop() }
                 } else {
-                    result = try await self.scheduler.perform(cancellation: self.cancellation) {
-                        control.startOperation()
-                        return try await self.execute(request, deadline: requestDeadline, trace: trace)
+                    let guarded = DesktopInputActivity.guards(request.method, params: try RequestParameters(request))
+                    result = try await desktopInput.perform(request.method, guarded: guarded) { check in
+                        try await self.scheduler.perform(cancellation: self.cancellation) {
+                            try check()
+                            control.startOperation()
+                            return try await self.execute(request, deadline: requestDeadline, trace: trace)
+                        }
                     }
                 }
                 if let failure = control.failure { throw failure }
@@ -225,8 +230,6 @@ struct AXReadDelivery {
         let target = configuration.recentActivityWindowMs != nil && params.contains("appHandle")
             ? await worker.activityTarget(params) : nil
         if let target, request.method == "getState" || request.method == "screenshot" {
-            inputMonitor.start()
-            defer { if !activity.hasInterests { inputMonitor.stop() } }
             return try await activity.withObservation(target, handle: params.string("appHandle"), owner: connectionID) {
                 try await self.dispatch(request, params: params, deadline: deadline, trace: trace)
             }
@@ -234,7 +237,6 @@ struct AXReadDelivery {
         let result = try await dispatch(request, params: params, deadline: deadline, trace: trace)
         if let target, result["dispatched"] == .bool(true) {
             activity.record(target, owner: connectionID)
-            if activity.hasInterests { inputMonitor.start() }
         }
         return result
     }

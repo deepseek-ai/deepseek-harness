@@ -260,12 +260,11 @@ it('delivers window activity at the next accepted step and clears it at turn end
   await read('7', '99')
   native.request.mockResolvedValueOnce([
     { windowId: '7', source: 'agent', ageSeconds: 1 },
-    { windowId: '7', source: 'external-input', ageSeconds: 0 },
-  ])
+  ]).mockResolvedValueOnce({ ageSeconds: 0, skipped: [] })
   expect(await step()).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
-    text: '<system-reminder>\nActivity from another agent was last detected on window 7, 1 second ago.\nActivity from a user or an automated program was last detected on window 7, less than a second ago.\nYour actions may have been influenced.\n</system-reminder>',
+    text: '<system-reminder>\nActivity from another agent was last detected on window 7, 1 second ago.\nUser input was last detected on this Mac less than a second ago.\nYour actions may have been influenced.\n</system-reminder>',
   }] }] })
-  expect(native.request).toHaveBeenLastCalledWith('takeWindowActivity', { appHandle: 'app-one', observations: { '7': '101' } }, expect.any(AbortSignal))
+  expect(native.request).toHaveBeenCalledWith('takeWindowActivity', { appHandle: 'app-one', observations: { '7': '101' } }, expect.any(AbortSignal))
   expect(await step()).toMatchObject({ messages: [] })
   native.request.mockRejectedValueOnce(new NativeError('NATIVE_BUSY', 'Another request is in flight'))
   expect(await step()).toMatchObject({ messages: [] })
@@ -282,6 +281,20 @@ it('delivers window activity at the next accepted step and clears it at turn end
   native.request.mockClear()
   expect(await step()).toMatchObject({ messages: [] })
   expect(native.request).not.toHaveBeenCalled()
+})
+
+it('reports a skipped desktop action without a preceding window read', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  native.request.mockRejectedValueOnce(new NativeError('USER_ACTIVE', 'The requested action was not performed.'))
+  expect((await f.execute('activate', { appHandle: 'app-one' })).isError).toBe(true)
+  native.request.mockResolvedValueOnce({ skipped: ['activate'] })
+  const step = () => f.ctx.waterfall('agent/pre-step', {
+    agent: f.handle.agent, messages: [], turn: 1, step: 2,
+    modelSelection: { provider: 'test', model: 'test' }, signal: new AbortController().signal,
+  }, async () => ({ kind: 'enter' as const, messages: [] }))
+  expect(JSON.stringify(await step())).toContain('The user is actively using this Mac. These actions were not performed: activate.')
+  expect(await step()).toMatchObject({ messages: [] })
 })
 
 it('accepts directional input on the Agent connection outside a turn', async () => {
