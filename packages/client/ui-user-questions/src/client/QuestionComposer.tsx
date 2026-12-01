@@ -206,11 +206,10 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
     return questions.map((item) => {
       const answer = recorded.get(item.id)
       const custom = answer?.custom ?? ''
-      let selected: string[] = []
-      if (answer !== undefined) selected = answer.selected.map(value => recordedOptionLabel(item, value))
-      else if (review === undefined) selected = recommendedOptions(item)
       return {
-        selected,
+        selected: answer !== undefined
+          ? answer.selected.map(value => recordedOptionLabel(item, value))
+          : review === undefined ? recommendedOptions(item) : [],
         custom,
         // A recorded answer with no selection and no custom text was skipped.
         skipped: answer !== undefined && answer.selected.length === 0 && custom === '',
