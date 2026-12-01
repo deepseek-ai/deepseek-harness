@@ -3,26 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/client-ui-rewind/README.md
 /:
-  en: b15bb293c10c5ab1
-  zh: 1e2e278cf782f45a
+  en: 6dd36cd15b207964
+  zh: 68e4dc64484a9cd7
 /deepseek-ai-dsh-client-ui-rewind:
   en: 2351e3e068ac8423
   zh: 725b4a7463e42ed4
 /deepseek-ai-dsh-client-ui-rewind/summary:
-  en: 0963a9c1ad720191
-  zh: 60bd369c46c03aa4
+  en: 2a6e1539dd3e9f40
+  zh: de54ff2f15733bb6
 /deepseek-ai-dsh-client-ui-rewind/table-of-contents:
   en: d152484eb41ac6b4
   zh: 5d3dac343897acf0
 /deepseek-ai-dsh-client-ui-rewind/use-this-package:
-  en: 1c760c36f1e72cb0
-  zh: fbef575219cf98a6
+  en: 6a34e4b5f3ac53af
+  zh: 3a3475dca37dff4f
 /deepseek-ai-dsh-client-ui-rewind/understand-the-implementation:
-  en: 52868ded3832eb9e
-  zh: a22e3fc5e87abda5
+  en: 2a282798eb2ad568
+  zh: b00829bedadc703e
 /deepseek-ai-dsh-client-ui-rewind/further-exploration:
-  en: 8af44569bea4045c
-  zh: 59851115f1761425
+  en: a4896f026599921d
+  zh: a6b8108a4095d495
 /deepseek-ai-dsh-client-ui-rewind/model-experience:
   en: d7b337ed1837274c
   zh: 4ccd2b2ef38bcbdd
@@ -30,8 +30,8 @@
   en: 258d6659c6cb3789
   zh: 960a85533c3697ca
 /deepseek-ai-dsh-client-ui-rewind/known-limitations-and-deferred-work:
-  en: 98c7f58fa498d8b7
-  zh: a0f86240bcfc72df
+  en: 29aad269c59403d7
+  zh: c5d52310dabe0055
 /deepseek-ai-dsh-client-ui-rewind/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 4c879960b94cc733
