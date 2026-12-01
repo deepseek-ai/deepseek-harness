@@ -1121,6 +1121,7 @@ it('serves permission queries while a switch change drains the previous tool con
   const f = await permissionProfile()
   expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: false })
   const closing = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
+  onTestFinished(() => { release.resolve(undefined) })
   native.dispose.mockImplementationOnce(() => { closing.resolve(undefined); return release.promise })
   const saved = f.ctx.settings.update('ui-cua', { blockSystemInput: false })
   try {
