@@ -32,13 +32,6 @@ declare module '@deepseek-ai/cordis' {
 
 
 const KEY = credentialKey('deepseek-account-platform', 'default')
-/**
- * FIXME(chat-history-export): temporary. Only the test environment serves `/api/v0/chat_history`, so a sign-in the
- * test Platform issued sends the export requests to the test Harness host, which `harnessOrigin` does not name in
- * that environment. Once production serves the API, delete this pair and send every export request to
- * `harnessOrigin`.
- */
-const TEST_CHAT_HISTORY = { platform: 'https://platform-test.deepseek.com', harness: 'https://harness-test.deepseek.com' }
 const DEVICE = credentialKey('deepseek-account-platform', 'device')
 const grant = z.object({ version: z.literal(1), token: z.string().min(1), issuer: z.url() })
 const device = z.object({ id: z.uuid() })
@@ -368,9 +361,8 @@ export class DeepSeekAccount extends TypertRemoteService {
     const headers = this.detailHeaders(client)
     const stored = await this.readCurrentGrant(lifetime)
     if (stored === null) return null
-    const origin = this.origin === TEST_CHAT_HISTORY.platform ? TEST_CHAT_HISTORY.harness : this.harnessOrigin
     try {
-      const value = await request(origin, stored.token,
+      const value = await request(this.harnessOrigin, stored.token,
         AbortSignal.any([lifetime.signal, signal, AbortSignal.timeout(this.requestTimeout)]), headers)
       return this.detailsLifetime === lifetime ? value : null
     } catch (error) {

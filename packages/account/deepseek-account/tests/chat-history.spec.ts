@@ -232,19 +232,3 @@ it('rejects a loopback HTTP link unless loopback HTTP is enabled', async () => {
   await expect(f.account.getChatHistoryExport(client, never)).rejects.toThrow('account: protocol')
   expect(request.mock.calls.map(([url]) => url)).toEqual(['https://harness.example.test/api/v0/chat_history/download'])
 })
-
-// FIXME(chat-history-export): delete with TEST_CHAT_HISTORY once production serves the export API.
-it('sends the export requests of a test-Platform sign-in to the test Harness host', async () => {
-  const origin = 'https://platform-test.deepseek.com'
-  const f = await mount({ platformOrigin: origin, harnessOrigin: 'https://harness.example.test' })
-  await f.grant('test-account-token', origin)
-  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(Response.json({
-    code: 0, msg: '', data: { biz_code: 0, biz_msg: '', biz_data: { status: 'INIT' } },
-  })))
-  expect(await f.account.requestChatHistoryExport(client, never)).toBe('created')
-  expect(await f.account.getChatHistoryExport(client, never)).toEqual({ status: 'queued' })
-  expect(request.mock.calls.map(([url, init]) => [url, new Headers(init?.headers).get('x-dsh-auth-token')])).toEqual([
-    ['https://harness-test.deepseek.com/api/v0/chat_history/export', 'test-account-token'],
-    ['https://harness-test.deepseek.com/api/v0/chat_history/download', 'test-account-token'],
-  ])
-})

@@ -89,8 +89,6 @@ interface Config {
 
 这两个请求放在 `dsh-deepseek-account` 中，是仅供 Host 使用的方法 `requestChatHistoryExport()` 和 `getChatHistoryExport()`，写法与已经使用 `harnessOrigin` 的通知请求相同。账号服务因此保管 token、发送客户端身份请求头、删除被拒绝的授权，本包只拿到解释后的结果。代价是导出的路径、业务码和任务状态成为账号包的知识。备选做法是本包经 `ctx.deepseekAuth` 自己请求 Harness API；它需要账号服务对 `harnessOrigin` 放出 token，而现在只对 `inferenceOrigin` 放出，留到以后重构账号请求时再做。
 
-生产环境还没有提供导出 API。在此之前，账号服务通过一个 `FIXME` 常量，把测试 Platform 签发的登录所发起的导出请求发往测试 Harness 域名，其他登录的请求发往 `harnessOrigin`；生产环境的 token 不会发往测试域名。
-
 浏览器读取 `limits().account` 得知 Host 是否有账号服务，并读取账号设置插件的可选服务 `accountUi`、`accountSignIn` 和 `remote.account`，分别取得登录状态、登录操作和账号卡片上的名称。Host 服务或账号界面不存在时，对话框只保留上传一种来源。浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框，因此对话框出现时来源已经确定，渲染通用设置不会向 Host 发请求。
 
 ### 读取导出产物
