@@ -28,7 +28,7 @@ On macOS or Windows, open **Plugins → More** and switch on **Computer use** in
 
 On macOS, the bundle ships with DSH and updates with it, so enabling it downloads nothing. Published packages contain the signed and notarized helper; users need no compiler. Source Web and development Desktop prepare an ad-hoc helper when enabled. Grant Accessibility and Screen Recording to `DSH Computer Use.app`.
 
-Native preparation and access requirements belong to the [macOS provider](../cua-macos/README.md) and [Windows provider](../cua-windows/README.md). For source Web, run these commands from the repository root:
+For macOS setup and permissions, see the [macOS provider](../cua-macos/README.md). To use your own Windows helper, see how to [build it and set `helperPath`](../cua-windows/README.md#setup). Start Web from the repository root:
 
 ```sh
 pnpm run build
