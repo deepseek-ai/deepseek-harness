@@ -408,6 +408,7 @@ export function createRunCodeTransport(
         const runController = new AbortController()
         let workspaceSwitch: AbortController | undefined
         const onOuterAbort = (): void => {
+          // session/event is published synchronously inside the dispatch body, so this store holds the tool that committed the switch.
           if (callSignal.reason instanceof WorkspaceRootChanged) workspaceSwitch = dispatchScope.getStore()
           runController.abort(callSignal.reason)
         }

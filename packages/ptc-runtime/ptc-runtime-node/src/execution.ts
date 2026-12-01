@@ -96,7 +96,7 @@ class NodeExecution {
     worker?.assertIdle()
     if (worker && !worker.closed) {
       if (worker.policy.sessionId !== spec.sandboxPolicy.sessionId) {
-        throw new PtcRuntimeError('persistent PTC: release the retained environment before changing its sandbox policy', 'PTC_RUNTIME_CONFLICT')
+        throw new PtcRuntimeError('persistent PTC: release the retained environment before reusing it from another Session', 'PTC_RUNTIME_CONFLICT')
       }
       if (worker.policy.mode !== spec.sandboxPolicy.mode || worker.policy.workspaceRoot !== spec.sandboxPolicy.workspaceRoot) {
         await worker.dispose()
