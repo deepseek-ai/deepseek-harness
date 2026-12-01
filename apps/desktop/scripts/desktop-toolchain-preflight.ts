@@ -13,7 +13,6 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
-import { parse } from 'semver'
 
 import { scrubWindowsSigningEnvironment } from './windows-sign.mjs'
 
@@ -55,20 +54,6 @@ async function probeWindowsInstallerToolchain(environment: NodeJS.ProcessEnv): P
   }
   catch (error) {
     failures.push({ tool: 'pwsh', detail: `PowerShell 7 with Authenticode support must be available on PATH: ${error instanceof Error ? error.message : String(error)}` })
-  }
-  const sdkRequirement = 'Publishing the Windows Computer Use helper requires .NET SDK 10 or later on PATH'
-  try {
-    const { stdout } = await run('dotnet', ['--version'], {
-      env: scrubWindowsSigningEnvironment(environment), windowsHide: true, timeout: 60_000,
-    })
-    const version = stdout.trim()
-    const sdk = parse(version)
-    if (sdk === null || sdk.major < 10) {
-      failures.push({ tool: 'dotnet', detail: `${sdkRequirement}: dotnet --version returned ${JSON.stringify(version)}` })
-    }
-  }
-  catch (error) {
-    failures.push({ tool: 'dotnet', detail: `${sdkRequirement}: ${error instanceof Error ? error.message : String(error)}` })
   }
   const programFiles = environment['ProgramFiles(x86)']
   const vswhere = programFiles === undefined

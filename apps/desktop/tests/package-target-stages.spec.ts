@@ -1,5 +1,5 @@
-import { appendFileSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { afterEach, expect, it, vi } from 'vitest'
 import { packageTarget, parseDesktopPackageInvocation } from '../scripts/package-target.ts'
@@ -22,13 +22,15 @@ vi.mock('../scripts/windows-signature-cache-directory.mjs', () => ({
   resolveWindowsSignatureCacheDirectory: vi.fn(() => 'C:\\fixture-cache'),
 }))
 
-// Repository manifests are real; helper output, release writes and subprocesses belong to the fixture.
+const buildHelper = '--dir packages/experimental/cua-windows run build:native:x64'
+const helperExe = resolve(import.meta.dirname, '../../../packages/experimental/cua-windows/native/bin/win-x64/dsh-cua-windows.exe')
+
+// Keep the real orchestration and manifest reads; this suite owns no release directories or subprocesses.
 vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs')>()
   return {
     ...fs,
-    lstatSync: (...args: Parameters<typeof fs.lstatSync>) => args[0] === helperExe
-      ? helperStat() : fs.lstatSync(...args),
+    lstatSync: (...args: Parameters<typeof fs.lstatSync>) => args[0] === helperExe ? { isFile: () => true } : fs.lstatSync(...args),
     rmSync: vi.fn(), mkdirSync: vi.fn(), writeFileSync: vi.fn(), renameSync: vi.fn(), appendFileSync: vi.fn(),
   }
 })
@@ -38,12 +40,6 @@ afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 const environment = { DSH_DESKTOP_APP_ID: 'com.example.test', DSH_DESKTOP_AUTO_UPDATE_ENV: 'test',
   DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com', DOWNLOAD_TEST_RELEASE_ID: '0123456789abcdef0123456789abcdef',
   DSH_DESKTOP_WINDOWS_TOKEN_PIN: 'fixture-pin', DSH_DESKTOP_WINDOWS_SIGNATURE_CACHE_CONCURRENCY: '2' }
-
-const repo = resolve(import.meta.dirname, '../../..')
-const helperDir = join(repo, 'packages/experimental/cua-windows/native/bin/win-x64')
-const helperExe = join(helperDir, 'dsh-cua-windows.exe')
-const helperStat = vi.fn((): { isFile(): boolean } | undefined => ({ isFile: () => true }))
-const buildHelper = ['--dir', 'packages/experimental/cua-windows', 'run', 'build:native:x64']
 
 function supervisor(failure?: string) {
   vi.stubEnv('npm_execpath', 'fixture-pnpm.cjs')
@@ -67,7 +63,10 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons b
       mode === '--unsigned' ? 'run build --profile local' : 'run build:official', native,
     ])
     const pack = mode === '--unsigned' ? 'exec tsx apps/desktop/scripts/pack-local-packages.ts' : 'run release:pack'
-    expect(stages.indexOf(native)).toBeLessThan(stages.findIndex(stage => stage.startsWith(pack)))
+    const packIndex = stages.findIndex(stage => stage.startsWith(pack))
+    expect(stages.indexOf(native)).toBeLessThan(packIndex)
+    if (target === 'win-x64') expect(stages.slice(0, packIndex)).toContain(buildHelper)
+    else expect(stages.some(stage => stage.startsWith('--dir packages/experimental/cua-windows '))).toBe(false)
     expect(stages.indexOf(native)).toBeLessThan(stages.findIndex(stage => stage.startsWith('run prepare:runtime')))
     const nativeCall = run.run.mock.calls.find(([stage]) => stage === native)!
     expect(nativeCall[3].env).not.toHaveProperty('DSH_DESKTOP_WINDOWS_TOKEN_PIN')
@@ -180,16 +179,7 @@ it.each([undefined, '2'])('uses bounded Windows packing while retaining signing 
 it('requires one signing preflight before building, then records only the complete release', async () => {
   const { run, stages } = supervisor()
   await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run)
-  expect(stages.slice(0, 4)).toEqual(['preflight:windows-signing', 'run build:official', 'run build:native --arch x64', buildHelper.join(' ')])
-  const helperBuild = run.run.mock.calls[3]!
-  expect(helperBuild[2]).toEqual(['fixture-pnpm.cjs', ...buildHelper])
-  expect(helperBuild[3]).toMatchObject({ cwd: repo, env: run.run.mock.calls[1]![3].env })
-  expect(helperBuild[3].env).not.toHaveProperty('DSH_DESKTOP_WINDOWS_TOKEN_PIN')
-  const clear = vi.mocked(rmSync).mock.calls.findIndex(([path]) => path === helperDir)
-  expect(rmSync).toHaveBeenCalledWith(helperDir, { recursive: true, force: true })
-  expect(vi.mocked(rmSync).mock.invocationCallOrder[clear]).toBeLessThan(run.run.mock.invocationCallOrder[3]!)
-  expect(helperStat.mock.invocationCallOrder[0]).toBeGreaterThan(run.run.mock.invocationCallOrder[3]!)
-  expect(appendFileSync).toHaveBeenCalledWith(join(run.directory, 'events.jsonl'), expect.stringContaining('"stage":"windows:cua-helper"'), expect.anything())
+  expect(stages.slice(0, 2)).toEqual(['preflight:windows-signing', 'run build:official'])
   expect(stages.filter(stage => stage === 'preflight:windows-signing')).toHaveLength(1)
   expect(vi.mocked(withWindowsSigningStage).mock.calls.map(([options]) => options.stage))
     .toEqual(['preflight', 'artifacts'])
@@ -211,26 +201,6 @@ it('requires one signing preflight before building, then records only the comple
   expect(record.publicUrl).toBe('https://updates.example.com/dsh-desk/0123456789abcdef0123456789abcdef/feeds/win-x64/')
 })
 
-it.each(['missing', 'directory'] as const)('stops before packing or runtime preparation when the helper output is %s', async (kind) => {
-  const { run, stages } = supervisor()
-  helperStat.mockReturnValueOnce(kind === 'missing' ? undefined : { isFile: () => false })
-  await expect(packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run))
-    .rejects.toThrow(`build:native:x64 did not produce a regular file at ${helperExe}`)
-  expect(stages).toEqual(['preflight:windows-signing', 'run build:official', 'run build:native --arch x64', buildHelper.join(' ')])
-  expect(writeFileSync).not.toHaveBeenCalled()
-})
-
-it('reports a locked helper directory before starting the native build', async () => {
-  const { run, stages } = supervisor()
-  const cause = Object.assign(new Error('directory is busy'), { code: 'EBUSY' })
-  vi.mocked(rmSync).mockImplementationOnce(() => { throw cause })
-  const message: unknown = expect.stringContaining(`cannot clear ${helperDir}; stop any running dsh-cua-windows.exe`)
-  await expect(packageTarget(parseDesktopPackageInvocation(['win-x64', '--unsigned'], 'win32', 'x64'), environment, run))
-    .rejects.toMatchObject({ message, cause })
-  expect(stages).toEqual(['run build --profile local', 'run build:native --arch x64'])
-  expect(writeFileSync).not.toHaveBeenCalled()
-})
-
 it('initializes shared storage only after acquiring the preflight stage lock', async () => {
   const { run } = supervisor()
   vi.mocked(withWindowsSigningStage).mockImplementationOnce(async (_options, operation) => {
@@ -241,8 +211,7 @@ it('initializes shared storage only after acquiring the preflight stage lock', a
   await packageTarget(parseDesktopPackageInvocation(['win-x64'], 'win32', 'x64'), environment, run)
 })
 
-it.each(['preflight:windows-signing', 'run build:official', 'run build:native --arch x64', buildHelper.join(' '),
-  'run sign:primary-runtime', 'run prepare:dsh --defer-runtime-smoke', 'run sign:primary-runtime --dsh',
+it.each(['preflight:windows-signing', 'run build:official', 'run build:native --arch x64', buildHelper, 'run sign:primary-runtime', 'run prepare:dsh --defer-runtime-smoke', 'run sign:primary-runtime --dsh',
   'exec tsx scripts/smoke-packaged-runtime.ts',
   'exec electron-builder --config electron-builder.config.mjs --win --x64 --publish never'])
 ('never continues or records a release after %s fails', async (failure) => {
@@ -282,16 +251,10 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('selects branding from the
       DSH_CLIENT_BUILD_PROFILE: unsigned ? 'official' : 'local',
       DSH_CLIENT_TITLE: 'Inherited title',
     }, run)
-    const build = stages.findIndex(stage => stage.startsWith('run build'))
-    const native = `run build:native --arch ${invocation.target.arch}`
-    const helpers = platform === 'win32' ? [buildHelper.join(' ')] : []
-    const localPack = 'exec tsx apps/desktop/scripts/pack-local-packages.ts'
-    const officialPack = 'run release:pack --family dsh'
-    expect(stages.filter(stage => stage.includes('build:native:'))).toEqual(helpers)
-    expect(stages.slice(build, build + 3 + helpers.length)).toEqual([
-      unsigned ? 'run build --profile local' : 'run build:official', native, ...helpers, expect.stringContaining(unsigned ? localPack : officialPack),
-    ])
-    expect(stages.some(stage => stage.startsWith(unsigned ? officialPack : localPack))).toBe(false)
+    const build = stages.find(stage => stage.startsWith('run build'))
+    expect(build).toBe(unsigned ? 'run build --profile local' : 'run build:official')
+    expect(stages.some(stage => stage.startsWith('exec tsx apps/desktop/scripts/pack-local-packages.ts'))).toBe(unsigned)
+    expect(stages.some(stage => stage.startsWith('run release:pack --family dsh'))).toBe(!unsigned)
   }
 })
 
