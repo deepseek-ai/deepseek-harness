@@ -48,13 +48,12 @@ export function errorMessage(error: unknown): string {
 
 /** JSON text for a structured thrown value, or its default coercion when JSON cannot represent it. */
 function renderValue(value: unknown): string {
-  if (typeof value === 'object' && value !== null) {
-    try {
-      const json: unknown = JSON.stringify(value)
-      if (typeof json === 'string') return json
-    } catch {
-      // Cyclic, BigInt, and hostile values fall through to the default coercion.
-    }
+  if (typeof value !== 'object' || value === null) return String(value)
+  let json: unknown
+  try {
+    json = JSON.stringify(value)
+  } catch (_unrepresentable) {
+    // Cyclic, BigInt, and hostile values have no JSON text; the default coercion covers them.
   }
-  return String(value)
+  return typeof json === 'string' ? json : String(value)
 }

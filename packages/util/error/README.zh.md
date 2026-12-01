@@ -40,7 +40,9 @@ throw new ArchiveError('archive entry is missing', 'ARCHIVE_ENTRY_NOT_FOUND')
 ```ts
 import { errorMessage } from '@deepseek-ai/dsh-error'
 
-ctx.logger.warn(`provider skipped: ${errorMessage(error)}`)
+export function skipReason(error: unknown): string {
+  return `provider skipped: ${errorMessage(error)}`
+}
 ```
 
 `Error` 取其 `message`，其他带字符串 `message` 的对象取该 message，其余值在 `JSON.stringify` 可表示时渲染为 JSON。该辅助函数始终是完备的：捕获强制转换或属性读取的值渲染为 `<unprintable thrown value>`。判断为取消的工具仍使用自己的中止消息，因为 signal reason 仍然携带取消身份。

@@ -40,7 +40,9 @@ Render a caught value with `errorMessage` instead of `String(value)` or a local 
 ```ts
 import { errorMessage } from '@deepseek-ai/dsh-error'
 
-ctx.logger.warn(`provider skipped: ${errorMessage(error)}`)
+export function skipReason(error: unknown): string {
+  return `provider skipped: ${errorMessage(error)}`
+}
 ```
 
 An `Error` contributes its `message`, another object with a string `message` contributes that message, and every other value renders as JSON when `JSON.stringify` can represent it. The helper stays total: a value that traps coercion or property reads renders as `<unprintable thrown value>`. A tool that classifies cancellation keeps its own abort message, because the signal reason still carries the cancellation identity.
