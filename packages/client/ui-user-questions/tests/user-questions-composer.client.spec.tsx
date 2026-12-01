@@ -257,7 +257,7 @@ describe('QuestionComposer', () => {
 
     fireEvent.keyDown(screen.getByRole('checkbox', { name: 'Lint' }), { key: 'Enter' })
     expect(answer).toHaveBeenCalledWith(answerBatch([
-      { id: 'checks', selected: ['Unit (Recommended)', 'Types（推荐）'] },
+      { id: 'checks', selected: ['Unit', 'Types'] },
     ]))
   })
 
@@ -295,6 +295,19 @@ describe('QuestionComposer', () => {
     fireEvent.click(screen.getByLabelText('下一题'))
     expect(screen.getByRole('radio', { name: 'C' }).getAttribute('aria-checked')).toBe('false')
     expect(screen.getByRole('radio', { name: 'D' }).getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('keeps the suffix when another option already uses the bare label', () => {
+    const { carrier, answer } = wait([{
+      id: 'channel', question: 'Which channel?', multiSelect: true,
+      options: [{ label: 'Beta (Recommended)' }, { label: 'Beta' }, { label: 'Stable（推荐）' }],
+    }])
+    render(<QuestionComposer matched={carrier} {...kit} />)
+    fireEvent.click(screen.getAllByRole('checkbox', { name: 'Beta' })[1] as HTMLElement)
+    fireEvent.click(screen.getByRole('button', { name: '提交' }))
+    expect(answer).toHaveBeenCalledWith(answerBatch([
+      { id: 'channel', selected: ['Beta (Recommended)', 'Stable', 'Beta'] },
+    ]))
   })
 
   it('treats Enter on an unselected option as submit, without selecting it', () => {
@@ -351,7 +364,7 @@ describe('QuestionComposer', () => {
 
     // The domain face encoded the whole batch into one carrier envelope.
     expect(answer).toHaveBeenCalledWith(answerBatch([
-      { id: 'profile', selected: ['工程落地型 (Recommended)'] },
+      { id: 'profile', selected: ['工程落地型'] },
       { id: 'detail', selected: [], custom: '要能独立排查线上问题' },
       { id: 'signals', selected: ['系统设计', '代码质量', '产品判断'], custom: '沟通能力' },
     ]))
@@ -604,7 +617,7 @@ describe('QuestionComposer', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '系统设计' }))
     fireEvent.click(screen.getByRole('button', { name: '提交' }))
     expect(second.answer).toHaveBeenNthCalledWith(1, answerBatch([
-      { id: 'profile', selected: ['工程落地型 (Recommended)'] },
+      { id: 'profile', selected: ['工程落地型'] },
       { id: 'detail', selected: [], custom: 'x' },
       { id: 'signals', selected: ['系统设计'] },
     ]))
@@ -706,7 +719,7 @@ describe('PendingQuestion domain face', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '系统设计' }))
     fireEvent.click(screen.getByRole('button', { name: '提交' }))
     expect(answer).toHaveBeenCalledWith(answerBatch([
-      { id: 'profile', selected: ['工程落地型 (Recommended)'] },
+      { id: 'profile', selected: ['工程落地型'] },
       { id: 'detail', custom: '要能独立排查线上问题', selected: [] },
       { id: 'signals', selected: ['系统设计'] },
     ]))
@@ -1048,6 +1061,13 @@ describe('review card', () => {
     expect(screen.getByText(zh['review.skipped'])).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: '系统设计' }).getAttribute('aria-checked')).toBe('false')
     expect(screen.queryByPlaceholderText('输入你的答案')).toBeNull()
+  })
+
+  it('checks the recommended option a record names without its suffix', () => {
+    const { carrier } = reviewCard([{ id: 'profile', selected: ['工程落地型'] }])
+    render(<QuestionComposer matched={carrier} {...kit} />)
+    expect(screen.getByRole('radio', { name: '工程落地型' }).getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByRole('radio', { name: '研究潜力型' }).getAttribute('aria-checked')).toBe('false')
   })
 
   it('shows recorded multi-select answers without restoring recommended defaults', () => {
