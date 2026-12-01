@@ -31,11 +31,11 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
     [StructLayout(LayoutKind.Sequential)]
     private struct Packet { internal Header Header; internal Payload Data; }
     [StructLayout(LayoutKind.Sequential)]
-    private struct LastInput { internal uint Size, Tick; }
+    private struct LastInputInfo { internal uint Size, Tick; }
 
     [DllImport("user32.dll")] private static extern bool RegisterRawInputDevices(Device[] devices, uint count, uint size);
     [DllImport("user32.dll")] private static extern uint GetRawInputData(nint input, uint command, out Packet packet, ref uint size, uint headerSize);
-    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput input);
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInputInfo input);
     [DllImport("user32.dll")] private static extern uint GetMessageTime();
     [DllImport("kernel32.dll")] internal static extern long GetTickCount64();
 
@@ -45,7 +45,7 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
         try
         {
             Register(InputSink, Handle);
-            var initial = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+            var initial = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
             if (!GetLastInputInfo(ref initial)) throw new NativeFailure("INPUT_UNAVAILABLE", "Windows could not read the last desktop input time");
             lastInput = Expand(initial.Tick);
         }

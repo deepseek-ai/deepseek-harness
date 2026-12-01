@@ -236,6 +236,39 @@
       {
         "type": "block-start",
         "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "cua-ptc-user-active",
+          "name": "run_code",
+          "arguments": "{\"code\":\"const app = await tools.cua({ method: 'getApp', params: { selector: 'test.fixture' } });\\nawait tools.cua({ method: 'pressKey', params: { appHandle: app.appHandle, windowId: '7', key: 'F23', useSystemInput: true } });\\nawait tools.cua({ method: 'typeText', params: { appHandle: app.appHandle, windowId: '7', text: 'unexpected follow-up' } });\",\"description\":\"Stop the input sequence when the desktop remains busy\"}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 3,
+          "outputTokens": 3
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
         "blockType": "text"
       },
       {

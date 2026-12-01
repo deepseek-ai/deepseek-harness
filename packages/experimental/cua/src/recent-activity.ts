@@ -64,7 +64,8 @@ export function watchCuaActivity(ctx: Context, desktop?: 'windows' | 'off'): Pic
     const watch = watches.get(agent.session)
     if (decision.kind === 'reject' || !watch) return decision
     const lines: string[] = []
-    if (watch.skipped) lines.push('The user is operating this PC. The requested action was not executed.')
+    const skipped = watch.skipped
+    if (skipped) lines.push('The user is operating this PC. The requested action was not executed.')
     if (watch.checkDesktop && !watch.client.disposed) {
       try {
         const { ageSeconds } = Desktop.parse(await watch.client.request('takeDesktopActivity', {}, signal))
@@ -95,9 +96,10 @@ export function watchCuaActivity(ctx: Context, desktop?: 'windows' | 'off'): Pic
     watch.checkDesktop = false
     watch.skipped = false
     if (!lines.length) return decision
+    const suffix = desktop === undefined && !skipped ? ['Your actions may have been influenced.'] : []
     return { ...decision, messages: [...decision.messages, createUserMessage({
       source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
-      content: [{ type: 'text', text: ['<system-reminder>', ...lines, ...desktop === undefined ? ['Your actions may have been influenced.'] : [], '</system-reminder>'].join('\n') }],
+      content: [{ type: 'text', text: ['<system-reminder>', ...lines, ...suffix, '</system-reminder>'].join('\n') }],
     })] }
   }, { prepend: true })
 
@@ -115,12 +117,11 @@ export function watchCuaActivity(ctx: Context, desktop?: 'windows' | 'off'): Pic
       } else watch.apps.set(appHandle, new Map([[windowId, since]]))
     }
   }
-  if (desktop === undefined) return { windowRead }
   return {
     ...(desktop === 'off' ? {} : { windowRead }),
     operationSettled(agent, client, error) {
       const skipped = error instanceof NativeError && error.code === 'USER_ACTIVE'
-      if (desktop === 'off' && !skipped) return
+      if (desktop !== 'windows' && !skipped) return
       const watch = forClient(agent, client)
       watch.skipped ||= skipped
       watch.checkDesktop = desktop === 'windows'
