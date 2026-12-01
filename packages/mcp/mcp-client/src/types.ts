@@ -104,12 +104,6 @@ export interface McpProbeFailure {
   stage: McpProbeStage
   /** Diagnostic text of the failure. */
   message: string
-  /**
-   * Why the server requires authorization, when the failure shows it: the OAuth reason for an
-   * entry with `oauth`, and `rejected` when the server answered HTTP 401 to an entry without it.
-   * Absent for every other failure, including an HTTP 403 to an entry without `oauth`.
-   */
-  authorizationRequired?: McpAuthorizationReason
   /** Wall-clock duration until the failure in milliseconds. */
   durationMs: number
 }
