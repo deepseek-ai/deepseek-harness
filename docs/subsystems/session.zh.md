@@ -1138,6 +1138,31 @@ type SessionLogUploadExclusion = (request: SessionLogUploadRequest) => boolean
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxrewind--rewindcontroller"></a>
+
+### `ctx.rewind` — `RewindController`
+
+A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message's Turn, then archives the source with its running work stopped. The child is a seeded Session in the source's Workspace with `origin: 'rewind'` and the source as `parentSession`, which names the lineage a reader follows back through archived sources, and the Chat draws no inherited-history divider in the child, as the inherited history is the conversation's own; the caller titles the child and opens it. The archived source keeps the retracted message and everything after it. An archive that fails is logged and leaves the source listed; the child is returned either way. A request for a source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once.
+
+```ts cordis-catalog
+/**
+ * Continue the conversation from before one sent message in a new Session that takes this one's place. The
+ * child inherits the completed prefix before the message's Turn and cancels the pending input it inherits,
+ * so the retracted message runs in neither Session again; once the child is published, the source's running
+ * work is stopped through `workspace/session-stop`, as an archive stops it, and a listener's failure is
+ * logged. A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one
+ * source at once; a settled rewind leaves the source open to another.
+ * @param request - source Session and the message to retract.
+ * @returns the identity of the child that continues in the source's place.
+ * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source,
+ * `session/fork-unavailable` for a source being rewound, or for a message the source's Turns do not carry or
+ * whose Turn nothing precedes, `session/workspace-attach-failed` after publication, or `gateway/internal`.
+ */
+@Remote('rewind') async rewind(request: RewindRequest): Promise<RewindValue>
+```
+
+Source: [`packages/experimental/client-ui-rewind/src/index.ts`](../../packages/experimental/client-ui-rewind/src/index.ts)
+
 <a id="ctxsessionautoresume--sessionautoresume"></a>
 
 ### `ctx.sessionAutoResume` — `SessionAutoResume`
