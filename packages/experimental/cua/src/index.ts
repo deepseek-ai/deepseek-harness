@@ -249,18 +249,20 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
         catch (error) { ctx.logger.error(new AggregateError([error], 'dsh-cua helper cleanup failed')) }
       }
     }
-    const runtime = ctx.plugin((scope: Context, inputBlocked: boolean) => {
-      installCuaRuntime(scope, config, backend, native, access, backend.capabilities.systemInput === true && !inputBlocked)
-    }, blocked())
-    yield runtime.dispose
     if (preference && config.blockSystemInput === undefined && backend.capabilities.systemInput) {
+      const runtime = ctx.plugin((scope: Context, inputBlocked: boolean) => {
+        installCuaRuntime(scope, config, backend, native, access, !inputBlocked)
+      }, blocked())
+      yield runtime.dispose
       yield preference.onChange(() => { void runtime.update(blocked(), true) })
+    } else {
+      yield installCuaRuntime(ctx, config, backend, native, access, backend.capabilities.systemInput === true && !blocked())
     }
   }, 'dsh-cua.provider')
 }
 
 function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend, native: NativeClientConfig,
-  access: ReturnType<typeof installCuaAccess>, systemInput: boolean): void {
+  access: ReturnType<typeof installCuaAccess>, systemInput: boolean): () => void | Promise<void> {
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
   const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
   const requestSchema = systemInput ? SystemInputRequest : Request
@@ -306,7 +308,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
     ownerCleanups.set(agent, owner)
     return owner
   }
-  ctx.effect(function* () {
+  return ctx.effect(function* () {
     if (heldInputs) yield* heldInputs.install()
     yield async () => {
       lifetime.abort()

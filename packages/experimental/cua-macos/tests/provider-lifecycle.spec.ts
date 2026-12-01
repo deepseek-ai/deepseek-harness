@@ -1133,7 +1133,7 @@ it('serves permission queries while a switch change drains the previous tool con
     release.resolve(undefined)
     await saved
   }
-  await f.ctx.loader.await()
+  await vi.waitFor(() => { expect(JSON.stringify(f.ctx.tools.get('cua', f.handle.agent)?.parameters)).toContain('useSystemInput') })
   expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: true })
 })
 
