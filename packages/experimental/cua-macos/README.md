@@ -70,6 +70,8 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `buildTimeoutMs` | `300000` | Maximum native preparation time. |
 | `timeoutMs` | `30000` | Per-operation deadline; cancellation can leave partial input. |
 | `recentActivityWindowMs` | `60000` | Lookback in milliseconds. Set `recentActivityWindowMs: "off"` to disable activity tracking and notices for this connection. |
+| `userActiveThresholdMs` | `300` | Defer foreground actions when user input is younger than this many milliseconds. |
+| `userActiveBackoffMs` | `2000` | Milliseconds to wait before checking again. The request deadline still applies. |
 | `connectTimeoutMs` | `5000` | Deadline for connecting to or starting the shared helper. |
 | `permissionPollIntervalMs` | `1000` | Interval in milliseconds between permission and position checks while the native guide is open. |
 | `screenshotTimeoutMs` | `5000` | Screenshot deadline including queue time, capped by `timeoutMs`. |
@@ -85,7 +87,7 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 
 After a CUA call, the next scheduled model step can receive a system reminder about recent user input anywhere on this Mac. After a window accessibility read or screenshot, the helper also reports other Agents that acted on that window. Each input is reported once within the configured lookback. The helper queries HID activity on demand without recording key codes or pointer positions.
 
-Before system input, activation or showing a window, the helper checks for keyboard or mouse activity in the last 0.3 seconds. If busy, it waits two seconds and checks again. Continued activity skips the action with `USER_ACTIVE` and a system reminder. Input releases proceed immediately. Setting history to `"off"` still protects foreground actions.
+Before system input, activation or showing a window, the helper checks for keyboard or mouse activity in the last `userActiveThresholdMs` milliseconds. If busy, it waits `userActiveBackoffMs` milliseconds and checks again. Continued activity skips the action with `USER_ACTIVE` and a system reminder. Input releases proceed immediately. Setting history to `"off"` still protects foreground actions.
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cua-macos) lists all fields. Native tool calls use `{method, params}`; the complete method-specific schema is exposed to the model. `getApp` returns the `appHandle` used by every app-targeted operation, and `app.getWindow(windowId)` returns the object that owns screenshots and pointer input.
 

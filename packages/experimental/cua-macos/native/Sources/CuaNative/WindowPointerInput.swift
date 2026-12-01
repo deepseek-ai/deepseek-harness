@@ -20,10 +20,10 @@ final class WindowPointerInput {
     private let systemKeyboard: SystemKeyboardInput
     private let checkCancellation: @Sendable () throws -> Void
 
-    init(poster: PIDEventPoster, held: HeldInputs = HeldInputs(), systemKeyboard: SystemKeyboardInput = SystemKeyboardInput(), checkCancellation: @escaping @Sendable () throws -> Void = {}) {
+    init(poster: PIDEventPoster, held: HeldInputs = HeldInputs(), systemKeyboard: SystemKeyboardInput? = nil, checkCancellation: @escaping @Sendable () throws -> Void = {}) {
         self.poster = poster
         self.held = held
-        self.systemKeyboard = systemKeyboard
+        self.systemKeyboard = systemKeyboard ?? SystemKeyboardInput(post: held.systemEvents.post)
         self.checkCancellation = checkCancellation
     }
 
@@ -154,7 +154,7 @@ final class WindowPointerInput {
             releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation)
         }
         func post(_ event: CGEvent) {
-            if useSystemInput { SystemPointerInput.post(event) }
+            if useSystemInput { held.systemEvents.post(event) }
             else { poster.post(event, to: route.owner.pid) }
         }
         try checkCancellation()
@@ -235,7 +235,7 @@ final class WindowPointerInput {
         }
         func post(_ event: CGEvent) {
             if useSystemInput {
-                SystemPointerInput.post(event)
+                held.systemEvents.post(event)
             } else {
                 poster.post(event, to: route.owner.pid)
             }

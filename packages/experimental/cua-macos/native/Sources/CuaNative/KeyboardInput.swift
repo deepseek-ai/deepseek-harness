@@ -16,11 +16,11 @@ final class KeyboardInput {
     private let textEventInterval: Double
     private let checkCancellation: @Sendable () throws -> Void
 
-    init(post: @escaping (CGEvent, Int32) -> Void, textEventInterval: Double, held: HeldInputs = HeldInputs(), connection: UUID = UUID(), system: SystemKeyboardInput = SystemKeyboardInput(), checkCancellation: @escaping @Sendable () throws -> Void = {}) {
+    init(post: @escaping (CGEvent, Int32) -> Void, textEventInterval: Double, held: HeldInputs = HeldInputs(), connection: UUID = UUID(), system: SystemKeyboardInput? = nil, checkCancellation: @escaping @Sendable () throws -> Void = {}) {
         self.connection = connection
         self.held = held
         self.postProcess = post
-        self.system = system
+        self.system = system ?? SystemKeyboardInput(post: held.systemEvents.post)
         self.textEventInterval = textEventInterval
         self.checkCancellation = checkCancellation
     }

@@ -1095,6 +1095,10 @@ export interface Config {
 export interface Config extends CuaConfig {
   /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
   recentActivityWindowMs: number | 'off'
+  /** Maximum age of user input that defers a foreground action, in milliseconds. */
+  userActiveThresholdMs: number
+  /** Delay before the single foreground-action retry, in milliseconds. */
+  userActiveBackoffMs: number
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
   /**

@@ -47,6 +47,8 @@ struct HelperConfiguration: Sendable {
     var shutdownGraceSeconds: Double = 3
     var textEventIntervalSeconds: Double = 0.00025
     var maxClickHoldMs = 5000
+    var userActiveThresholdMs = 300
+    var userActiveBackoffMs = 2000
     var recentActivityWindowMs: Int? = 60_000
     var timeoutSeconds: Double = 30
     var screenshotTimeoutSeconds: Double = 5
@@ -63,6 +65,11 @@ struct HelperConfiguration: Sendable {
                     throw RequestParameters.invalid("Recent activity window must be off or an integer from 1 to 2147483647 milliseconds")
                 }
                 recentActivityWindowMs = value
+            case "--user-active-threshold-ms", "--user-active-backoff-ms":
+                guard let value = Int(text), (1...2147483647).contains(value) else {
+                    throw RequestParameters.invalid("\(key) must be an integer from 1 to 2147483647 milliseconds")
+                }
+                if key == "--user-active-threshold-ms" { userActiveThresholdMs = value } else { userActiveBackoffMs = value }
             case "--max-click-hold-ms":
                 guard let value = Int(text), (0...2147483647).contains(value) else {
                     throw RequestParameters.invalid("Maximum click hold must be a nonnegative integer within 2147483647 milliseconds")
@@ -97,24 +104,28 @@ struct HelperConfiguration: Sendable {
         guard let fields = decoded.object, Set(fields.keys) == ["type", "protocol", "runtimeKey", "config"],
               fields["type"] == .string("hello"), fields["protocol"] == .number(1),
               fields["runtimeKey"] == .string(runtimeKey), let config = fields["config"]?.object,
-              Set(config.keys) == ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "maxClickHoldMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "recentActivityWindowMs"] else {
+              Set(config.keys).subtracting(["userActiveThresholdMs", "userActiveBackoffMs"]) == ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "maxClickHoldMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "recentActivityWindowMs"] else {
             throw NativeFailure(code: "NATIVE_PROTOCOL", message: "Expected shared helper protocol 1 hello for this runtime")
         }
         func number(_ name: String) throws -> String {
             guard let number = config[name]?.number, number.isFinite else { throw RequestParameters.invalid("\(name) must be finite") }
-            if ["maxRequestBytes", "maxResponseBytes", "maxClickHoldMs", "recentActivityWindowMs"].contains(name) {
+            if ["maxRequestBytes", "maxResponseBytes", "maxClickHoldMs", "recentActivityWindowMs", "userActiveThresholdMs", "userActiveBackoffMs"].contains(name) {
                 guard let integer = Int(exactly: number) else { throw RequestParameters.invalid("\(name) must be an integer") }
                 return String(integer)
             }
             return String(number)
         }
-        try self.init(arguments: [
+        var args = try [
             "--max-request-bytes", number("maxRequestBytes"), "--max-response-bytes", number("maxResponseBytes"),
             "--ax-timeout-ms", number("axTimeoutMs"), "--text-event-interval-ms", number("textEventIntervalMs"),
             "--max-click-hold-ms", number("maxClickHoldMs"),
             "--screenshot-timeout-ms", number("screenshotTimeoutMs"), "--timeout-ms", number("timeoutMs"),
             "--shutdown-grace-ms", number("graceMs"), "--recent-activity-window-ms", config["recentActivityWindowMs"] == .string("off") ? "off" : number("recentActivityWindowMs"),
-        ])
+        ]
+        for (field, option) in [("userActiveThresholdMs", "--user-active-threshold-ms"), ("userActiveBackoffMs", "--user-active-backoff-ms")] where config[field] != nil {
+            args += [option, try number(field)]
+        }
+        try self.init(arguments: args)
     }
 }
 

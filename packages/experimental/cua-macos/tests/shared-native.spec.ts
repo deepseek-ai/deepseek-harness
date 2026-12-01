@@ -134,7 +134,9 @@ async function fixture(options: {
     maxRequestBytes: 65536, maxResponseBytes: 1048576, textEventIntervalMs: 0.5, maxClickHoldMs: 7000,
   }
   function open(): NativeChannel {
-    const channel = createSharedNativeChannel({ subprocess: { spawn } }, config, 60_000)
+    const channel = createSharedNativeChannel({ subprocess: { spawn } }, config, {
+      recentActivityWindowMs: 60_000, userActiveThresholdMs: 125, userActiveBackoffMs: 750,
+    })
     channels.push(channel)
     return channel
   }
@@ -188,6 +190,7 @@ describe.skipIf(process.platform === 'win32')('shared native Unix connection', (
     for (const handle of f.handles) expect(handle.terminate).not.toHaveBeenCalled()
     const limits = {
       axTimeoutMs: 3000, timeoutMs: 30000, screenshotTimeoutMs: 5000, graceMs: 1000, recentActivityWindowMs: 60000,
+      userActiveThresholdMs: 125, userActiveBackoffMs: 750,
       maxRequestBytes: 65536, maxResponseBytes: 1048576, textEventIntervalMs: 0.5, maxClickHoldMs: 7000,
     }
     expect(f.hellos).toHaveLength(2)

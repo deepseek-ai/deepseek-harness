@@ -90,7 +90,8 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 }))
 
 const config = {
-  permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000, blockSystemInput: false, requireSystemInputApproval: true,
+  permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000, userActiveThresholdMs: 300, userActiveBackoffMs: 2000,
+  blockSystemInput: false, requireSystemInputApproval: true,
   agentPreset: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
@@ -100,7 +101,10 @@ const config = {
 const { helperPath: _helperPath, ...automaticConfig } = config
 
 it('keeps the activity lookback macOS-owned and validates integer milliseconds', () => {
-  expect(NativeProvider.Config({}).recentActivityWindowMs).toBe(60_000)
+  expect(NativeProvider.Config({})).toMatchObject({ recentActivityWindowMs: 60_000, userActiveThresholdMs: 300, userActiveBackoffMs: 2000 })
+  for (const key of ['userActiveThresholdMs', 'userActiveBackoffMs']) {
+    for (const invalid of [0, -1, 0.5, 2 ** 31]) expect(() => NativeProvider.Config({ [key]: invalid })).toThrow()
+  }
   expect(NativeProvider.Config({ recentActivityWindowMs: 1001 }).recentActivityWindowMs).toBe(1001)
   expect(CuaConfig({})).not.toHaveProperty('recentActivityWindowMs')
   for (const recentActivityWindowMs of [0, -1, 0.5, 2 ** 31]) {
@@ -1526,7 +1530,7 @@ it.each([true, false])('uses the declared systemInput capability for a non-macOS
   await f.ctx.plugin({ name: 'fixture-window-provider', inject: NativeProvider.inject, apply(ctx: Context) {
     installCua(ctx, CuaConfig(config), {
       helperPath: config.helperPath,
-      createChannel: (owner, nativeConfig) => native.connect(owner, nativeConfig, config.recentActivityWindowMs),
+      createChannel: (owner, nativeConfig) => native.connect(owner, nativeConfig, config),
       getGuidance: () => COMMON_GUIDANCE.replace(PLATFORM_INPUT_NOTES, ''),
       permissionParameters: () => ({}),
       capabilities: { platform: 'fixture', methods: ['getApp', 'getCapabilities', 'mouseMove'], systemInput,

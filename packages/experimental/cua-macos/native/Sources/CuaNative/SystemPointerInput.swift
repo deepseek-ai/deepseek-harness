@@ -20,11 +20,6 @@ import Foundation
         return event
     }
 
-    nonisolated static func post(_ event: CGEvent) {
-        event.timestamp = DispatchTime.now().uptimeNanoseconds
-        event.post(tap: .cghidEventTap)
-    }
-
     func down(owner: HeldInputs.Owner, in route: WindowRoute, button: CGMouseButton, checkCancellation: () throws -> Void) throws {
         try WindowPointerInput.validateWindow(route)
         guard let point = CGEvent(source: nil)?.location else {
@@ -36,7 +31,7 @@ import Foundation
         let down = try Self.event(WindowPointerInput.down(button), source: nil, at: point, button: button, group: group)
         let up = try Self.event(WindowPointerInput.up(button), source: nil, at: point, button: button, group: group)
         try checkCancellation()
-        try held.pointerDown(owner: owner, route: route, button: button, system: true, down: down, up: up, post: Self.post)
+        try held.pointerDown(owner: owner, route: route, button: button, system: true, down: down, up: up, post: held.systemEvents.post)
     }
 
     func move(owner: HeldInputs.Owner, in route: WindowRoute, at point: WindowPoint, checkCancellation: () throws -> Void) throws {

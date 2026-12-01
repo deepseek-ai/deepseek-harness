@@ -8,7 +8,7 @@ final class SystemKeyboardInput {
     private let keyState: (CGKeyCode) -> Bool
     let currentFlags: () -> CGEventFlags
 
-    init(post: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
+    init(post: @escaping (CGEvent) -> Void,
          keyState: @escaping (CGKeyCode) -> Bool = { CGEventSource.keyState(.combinedSessionState, key: $0) },
          currentFlags: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) },
          foreground: @escaping () -> Int32? = NativePlatform.frontPID) {

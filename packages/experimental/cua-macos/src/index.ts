@@ -35,6 +35,10 @@ export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'ag
 export interface Config extends CuaConfig {
   /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
   recentActivityWindowMs: number | 'off'
+  /** Maximum age of user input that defers a foreground action, in milliseconds. */
+  userActiveThresholdMs: number
+  /** Delay before the single foreground-action retry, in milliseconds. */
+  userActiveBackoffMs: number
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
   /**
@@ -48,6 +52,8 @@ export interface Config extends CuaConfig {
 export const Config = Schema.object({
   ...CuaConfigFields,
   recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(60_000),
+  userActiveThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(300),
+  userActiveBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(2000),
   maxElements: CuaConfigFields.maxElements.max(AX_TRAVERSAL_MAX.maxElements).default(5000),
   maxDepth: CuaConfigFields.maxDepth.max(AX_TRAVERSAL_MAX.maxDepth).default(50),
   permissionPollIntervalMs: Schema.number().step(1).min(100).max(2 ** 31 - 1).default(1000),
@@ -68,7 +74,7 @@ export const Config = Schema.object({
  * @returns Completion after native preparation and tool registration.
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  const createChannel: NativeChannelFactory = (owner, native) => createSharedNativeChannel(owner, native, config.recentActivityWindowMs)
+  const createChannel: NativeChannelFactory = (owner, native) => createSharedNativeChannel(owner, native, config)
   const backend = { createChannel, ...watchActivity(ctx),
     heldInputState: true,
     getGuidance: (kind: 'raw' | 'standalone', systemInput: boolean) => macosGuidance(kind, config.recentActivityWindowMs !== 'off', systemInput), capabilities: CAPABILITIES,

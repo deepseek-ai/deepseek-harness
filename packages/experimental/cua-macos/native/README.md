@@ -61,7 +61,7 @@ AppKit runs on the main event loop. Blocking socket accepts and handshakes use b
 <a id="request-protocol"></a>
 ## Request protocol
 
-The shared service accepts a per-connection `recentActivityWindowMs` lookback (default 60000) or `"off"`. The Host reads other Agents’ window activity with `takeWindowActivity` under each authorized app handle. `takeDesktopActivity` reports recent HID input without a window and drains foreground actions refused with `USER_ACTIVE`. `clearWindowActivity` clears turn-scoped state.
+The shared service accepts a per-connection `recentActivityWindowMs` lookback (default 60000) or `"off"`. The Host reads other Agents’ window activity with `takeWindowActivity` under each authorized app handle. `takeDesktopActivity` reports recent HID input without a window and drains foreground actions refused with `USER_ACTIVE`. `clearWindowActivity` clears turn-scoped state. The handshake accepts `userActiveThresholdMs` and `userActiveBackoffMs` as positive 32-bit integers with defaults of 300 and 2000. All connections share the times of helper-posted system events by event type.
 
 Operation frames remain `{ "id": "opaque request id", "method": "method name", "params": {} }`. The matching reply contains exactly one of `result` or `error: {code, message}`; malformed envelopes return `INVALID_REQUEST` with a null ID. A connection sends at most one operation at a time. `{ "type": "cancel", "id": "request id" }` cancels that request; a late cancel produces no extra reply. `protocol.schema.json` defines operation fields.
 

@@ -117,7 +117,7 @@ private let second: UInt64 = 1_000_000_000
     @MainActor final class Clock { var age = 0.1 }
     let clock = Clock()
     var waits = 0, dispatched = 0
-    let desktop = DesktopInputActivity(sample: { .init(type: .keyDown, count: 5, age: clock.age) }, backoff: { waits += 1 })
+    let desktop = DesktopInputActivity(thresholdMs: 125, backoffMs: 750, sample: { .init(type: .keyDown, count: 5, age: clock.age) }, backoff: { duration in #expect(duration == .milliseconds(750)); waits += 1 })
     func run(guarded: Bool) async throws {
         _ = try await desktop.perform("activate", guarded: guarded) { check in
             try check()
@@ -130,7 +130,7 @@ private let second: UInt64 = 1_000_000_000
     await #expect(throws: NativeFailure.self) { try await run(guarded: true) }
     #expect(waits == 1 && dispatched == 1)
     #expect(desktop.take(lookbackMs: nil) == .object(["skipped": .array([.string("activate")])]))
-    clock.age = 0.3
+    clock.age = 0.125
     try await run(guarded: true)
     #expect(waits == 1 && dispatched == 2)
     #expect(desktop.take(lookbackMs: 60000)["ageSeconds"] == .number(0))
@@ -140,12 +140,12 @@ private let second: UInt64 = 1_000_000_000
 @Test @MainActor func desktopGuardAllowsIdleRetryAndPropagatesCancellation() async throws {
     var active = true
     var dispatched = 0
-    let desktop = DesktopInputActivity(sample: { active ? .init(type: .mouseMoved, count: 1, age: 0) : nil },
-                                       backoff: { active = false })
+    let desktop = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { active ? .init(type: .mouseMoved, count: 1, age: 0) : nil },
+                                       backoff: { _ in active = false })
     _ = try await desktop.perform("show", guarded: true) { check in try check(); dispatched += 1; return .null }
     #expect(!active && dispatched == 1)
-    let cancelled = DesktopInputActivity(sample: { .init(type: .scrollWheel, count: 1, age: 0) },
-                                         backoff: { throw CancellationError() })
+    let cancelled = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { .init(type: .scrollWheel, count: 1, age: 0) },
+                                         backoff: { _ in throw CancellationError() })
     await #expect(throws: CancellationError.self) {
         _ = try await cancelled.perform("show", guarded: true) { check in try check(); dispatched += 1; return .null }
     }
@@ -162,8 +162,10 @@ private let second: UInt64 = 1_000_000_000
     for method in ["pressKey", "mouseMove", "click", "drag", "sendKeyEvent", "toggleMouse"] {
         #expect(try guarded(method, ["useSystemInput": .bool(true)]))
         #expect(try !guarded(method))
+        #expect(try !guarded(method, ["useSystemInput": .bool(false)]))
     }
     for method in ["sendKeyEvent", "toggleMouse"] {
+        #expect(try guarded(method, ["direction": .string("down"), "useSystemInput": .bool(true)]))
         #expect(try !guarded(method, ["direction": .string("up"), "useSystemInput": .bool(true)]))
     }
     for method in ["getState", "screenshot", "releaseHeldInputs"] { #expect(try !guarded(method)) }
@@ -172,16 +174,52 @@ private let second: UInt64 = 1_000_000_000
 @Test @MainActor func desktopHistoryRespectsLookbackAndReportsNewInputOfTheSameKind() {
     @MainActor final class Pointer { var count: UInt32 = 1 }
     let pointer = Pointer()
-    let desktop = DesktopInputActivity(sample: { .init(type: .leftMouseDown, count: pointer.count, age: 1) })
+    let desktop = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { .init(type: .leftMouseDown, count: pointer.count, age: 1) })
     #expect(desktop.take(lookbackMs: 999)["ageSeconds"] == .null)
     #expect(desktop.take(lookbackMs: 1000)["ageSeconds"] == .number(1))
     pointer.count += 1
     #expect(desktop.take(lookbackMs: 1000)["ageSeconds"] == .number(1))
-    let empty = DesktopInputActivity(sample: { nil })
+    let empty = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { nil })
     #expect(empty.take(lookbackMs: 60000)["ageSeconds"] == .null)
 }
 
 @Test func syntheticPointerMovementUsesTheSessionSourceEvenWithoutAnExplicitSource() throws {
     let event = try SystemPointerInput.event(.mouseMoved, source: nil, at: .zero, button: .left, group: 0)
     #expect(CGEventSource(event: event)?.sourceStateID == .combinedSessionState)
+}
+
+@Test @MainActor func excludesHelperPostsAcrossConnectionsAndKeepsInterleavedUserInput() async throws {
+    var now = 10.0
+    var events: [CGEventType: (count: UInt32, time: Double)] = [:]
+    func receive(_ type: CGEventType) { events[type] = ((events[type]?.count ?? 0) + 1, now) }
+    let shared = SystemInputEvents(now: { now }, read: { type in
+        guard let event = events[type] else { return (0, .infinity) }
+        return (event.count, now - event.time)
+    }, deliver: { receive($0.type) })
+    let observer = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: shared.latest,
+                                        backoff: { _ in Issue.record("Agent input caused a delay") })
+    let key = try #require(CGEvent(keyboardEventSource: CGEventSource.agentInput(), virtualKey: 2, keyDown: true))
+    let pointer = try SystemPointerInput.event(.mouseMoved, source: nil, at: .zero, button: .left, group: 0)
+    shared.post(key)
+    shared.post(pointer)
+    now += 0.01
+    _ = try await observer.perform("show", guarded: true) { check in try check(); return .null }
+    #expect(observer.take(lookbackMs: 60000)["ageSeconds"] == .null)
+
+    receive(.keyDown)
+    now += 0.005
+    shared.post(key)
+    #expect(shared.latest()?.type == .keyDown && shared.latest()?.count == 2)
+    #expect(observer.take(lookbackMs: 60000)["ageSeconds"] == .number(0))
+    now += 0.001
+    receive(.scrollWheel)
+    shared.post(pointer)
+    #expect(shared.latest()?.type == .scrollWheel)
+    now += 0.001
+    receive(.mouseMoved)
+    #expect(shared.latest()?.type == .mouseMoved && shared.latest()?.count == 3)
+    let second = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: shared.latest, backoff: { _ in })
+    await #expect(throws: NativeFailure.self) {
+        _ = try await second.perform("activate", guarded: true) { check in try check(); return .null }
+    }
 }

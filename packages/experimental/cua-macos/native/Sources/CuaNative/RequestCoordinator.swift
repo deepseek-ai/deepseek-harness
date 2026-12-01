@@ -30,7 +30,7 @@ struct AXReadDelivery {
     private let permissions: SystemPermissions
     private let connectionID: UUID
     private let activity: RecentActivity
-    private let desktopInput = DesktopInputActivity()
+    private let desktopInput: DesktopInputActivity
     private let clipboard = ClipboardPaste()
     private let input: JSONLInput
     private let writer: JSONLWriter
@@ -58,6 +58,8 @@ struct AXReadDelivery {
         self.capture = capture
         self.permissions = permissions
         self.connectionID = connectionID
+        self.desktopInput = DesktopInputActivity(thresholdMs: configuration.userActiveThresholdMs, backoffMs: configuration.userActiveBackoffMs,
+                                                 sample: scheduler.heldInputs.systemEvents.latest)
         self.activity = activity
         if let lookback = configuration.recentActivityWindowMs { activity.connect(connectionID, lookbackMs: lookback) }
         self.cancellation = cancellation

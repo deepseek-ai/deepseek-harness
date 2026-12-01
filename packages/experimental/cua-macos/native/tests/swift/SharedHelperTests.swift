@@ -20,6 +20,9 @@ private func hello(overrides: [String: JSONValue] = [:]) throws -> Data {
 
 @Test func admitsPerConnectionConfiguration() throws {
     let configuration = try HelperConfiguration(hello: hello(), runtimeKey: runtimeKey)
+    #expect(configuration.userActiveThresholdMs == 300 && configuration.userActiveBackoffMs == 2000)
+    let custom = try HelperConfiguration(hello: hello(overrides: ["userActiveThresholdMs": .number(125), "userActiveBackoffMs": .number(750)]), runtimeKey: runtimeKey)
+    #expect(custom.userActiveThresholdMs == 125 && custom.userActiveBackoffMs == 750)
     #expect(configuration.maxRequestBytes == 4096)
     #expect(configuration.maxResponseBytes == 8192)
     #expect(configuration.axTimeoutSeconds == 0.25)
@@ -56,6 +59,8 @@ private func hello(overrides: [String: JSONValue] = [:]) throws -> Data {
     ("axTimeoutMs", .number(0)), ("textEventIntervalMs", .number(-1)),
     ("screenshotTimeoutMs", .number(0)), ("timeoutMs", .string("8000")), ("graceMs", .number(-1)),
     ("recentActivityWindowMs", .number(0)), ("recentActivityWindowMs", .bool(false)), ("recentActivityWindowMs", .string("disabled")),
+    ("userActiveThresholdMs", .number(0)), ("userActiveThresholdMs", .number(0.5)),
+    ("userActiveBackoffMs", .number(-1)), ("userActiveBackoffMs", .number(2147483648)),
     ("maxClickHoldMs", .number(-1)), ("maxClickHoldMs", .number(0.5)),
     ("maxClickHoldMs", .number(2147483648)), ("unexpected", .bool(true)), ("systemPointerHover", .bool(true)),
 ])
