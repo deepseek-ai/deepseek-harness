@@ -209,10 +209,13 @@ interface BootstrapGroup {
   readonly newestAt: number
 }
 
-/** How one Session cwd resolved for the header index. */
+/** How a header's cwd enters the header index. */
 type SessionCwd =
   | { readonly status: 'directory'; readonly path: string }
   | { readonly status: 'invalid'; readonly reason: string; readonly missing: boolean }
+
+/** The index entry of a header without a cwd. */
+const NO_CWD: SessionCwd = { status: 'invalid', reason: 'header has no cwd', missing: false }
 
 /**
  * Canonicalize one Session cwd. Resolution never rejects: a fully qualified
@@ -957,25 +960,24 @@ export class WorkspaceRegistry extends Service {
    * after the call.
    */
   private async indexHeaders(headers: readonly SessionHeader[]): Promise<void> {
-    const pending = new Map<string, Promise<SessionCwd>>()
-    for (const { cwd } of headers) {
-      if (cwd !== undefined && !pending.has(cwd)) pending.set(cwd, this.indexLimit(() => resolveSessionCwd(cwd)))
+    const resolutions = new Map<string, Promise<SessionCwd>>()
+    const resolutionOf = (cwd: string): Promise<SessionCwd> => {
+      let resolution = resolutions.get(cwd)
+      if (resolution === undefined) {
+        resolution = this.indexLimit(() => resolveSessionCwd(cwd))
+        resolutions.set(cwd, resolution)
+      }
+      return resolution
     }
-    const resolved = new Map<string, SessionCwd>()
-    for (const [cwd, resolution] of pending) resolved.set(cwd, await resolution)
-    for (const header of headers) {
-      this.indexHeader(header, header.cwd === undefined ? undefined : resolved.get(header.cwd))
-    }
+    const indexed = await Promise.all(headers.map(async header =>
+      [header, header.cwd === undefined ? NO_CWD : await resolutionOf(header.cwd)] as const))
+    for (const [header, cwd] of indexed) this.indexHeader(header, cwd)
   }
 
-  private indexHeader(header: SessionHeader, cwd: SessionCwd | undefined): void {
+  private indexHeader(header: SessionHeader, cwd: SessionCwd): void {
     this.headers.set(header.id, header)
     this.sessionPaths.delete(header.id)
     this.missingSessionPaths.delete(header.id)
-    if (cwd === undefined) {
-      this.invalidSessionPaths.set(header.id, 'header has no cwd')
-      return
-    }
     if (cwd.status === 'directory') {
       this.sessionPaths.set(header.id, cwd.path)
       this.invalidSessionPaths.delete(header.id)
