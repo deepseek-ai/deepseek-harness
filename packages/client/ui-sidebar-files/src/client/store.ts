@@ -159,6 +159,11 @@ export interface FilesPaneState {
   searchBarOpen: boolean
   /** The pane's search, which the navigator draws instead of the tree; `undefined` while the query is blank. */
   search: FilesSearchState | undefined
+  /**
+   * Absolute path of the directory the pane was last asked to reveal, marked
+   * and scrolled to while the tree draws it; `undefined` when nothing asked.
+   */
+  revealPath: string | undefined
 }
 
 /** Every pane's navigator, keyed by pane id. */
@@ -201,13 +206,15 @@ function windowsRoot(root: string): boolean {
 }
 
 /**
- * Walk the listed levels to a workspace-relative file, keeping the listing's
+ * Walk the listed levels to a workspace-relative path, keeping the listing's
  * spelling of each name; a Windows root also matches names regardless of case.
  * @param tree - the pane's tree.
- * @param relativePath - the file's path under the tree's root, `/`-separated.
- * @returns the ancestors found so far, the file's tree key, and whether a level is pending.
+ * @param relativePath - the path under the tree's root, `/`-separated.
+ * @param last - what the last segment may name: a file only, or the directory a
+ *   reveal walks to as well, which joins the ancestors so it is expanded.
+ * @returns the ancestors found so far, the path's tree key, and whether a level is pending.
  */
-export function locateFile(tree: FilesTreeState, relativePath: string): TreeFileLocation {
+export function locateFile(tree: FilesTreeState, relativePath: string, last: 'file' | 'any' = 'file'): TreeFileLocation {
   const caseless = windowsRoot(tree.root)
   const parts = relativePath.split('/')
   const ancestors: { parent: string; path: string }[] = []
@@ -215,16 +222,34 @@ export function locateFile(tree: FilesTreeState, relativePath: string): TreeFile
   for (const [index, part] of parts.entries()) {
     const level = tree.levels[parent]
     if (level?.kind !== 'ready') return { ancestors, current: undefined, pending: level === undefined || level.kind === 'loading' }
-    const type = index === parts.length - 1 ? 'file' : 'directory'
-    const candidates = level.level.entries.filter(entry => entry.type === type)
+    const final = index === parts.length - 1
+    const candidates = level.level.entries.filter(entry => (
+      final ? last === 'any' || entry.type === 'file' : entry.type === 'directory'
+    ))
     const entry = candidates.find(candidate => candidate.name === part)
       ?? (caseless ? candidates.find(candidate => candidate.name.toLowerCase() === part.toLowerCase()) : undefined)
     if (entry === undefined) return { ancestors, current: undefined, pending: level.refreshing === true }
     const path = childPath(parent, entry.name)
-    if (type === 'directory') ancestors.push({ parent, path })
+    if (entry.type === 'directory') ancestors.push({ parent, path })
     parent = path
   }
   return { ancestors, current: parent, pending: false }
+}
+
+/**
+ * An absolute directory path relative to a tree's root, as the reveal and the
+ * row it marks both key it.
+ * @param root - the tree's root, in either separator spelling.
+ * @param path - the absolute directory path, or `undefined` for none.
+ * @returns the `/`-separated path under the root, or `undefined` outside it.
+ */
+export function relativeDirectoryOf(root: string, path: string | undefined): string | undefined {
+  if (path === undefined) return undefined
+  const normalized = path.replace(/\\/g, '/')
+  if (!isAbsoluteWorkspacePath(normalized)) return undefined
+  const relative = underRoot(normalized, root)?.replace(/\/+$/, '')
+  if (relative === undefined || relative === '') return undefined
+  return relative.split('/').some(part => part === '' || part === '.' || part === '..') ? undefined : relative
 }
 
 /**
@@ -266,7 +291,10 @@ function underRoot(path: string, root: string): string | undefined {
  * @returns the pane's record.
  */
 function pane(state: FilesState, paneId: PaneId): FilesPaneState {
-  state.byPane[paneId] ??= { open: undefined, width: DEFAULT_NAVIGATOR_WIDTH, tree: undefined, query: '', searchBarOpen: false, search: undefined }
+  state.byPane[paneId] ??= {
+    open: undefined, width: DEFAULT_NAVIGATOR_WIDTH, tree: undefined, query: '', searchBarOpen: false, search: undefined,
+    revealPath: undefined,
+  }
   return state.byPane[paneId]
 }
 
@@ -299,6 +327,7 @@ type FilesActions = {
   searching: (draft: FilesState, paneId: PaneId) => void
   searched: (draft: FilesState, paneId: PaneId, result: FilesSearchResult) => void
   searchToggled: (draft: FilesState, paneId: PaneId, path: string) => void
+  revealed: (draft: FilesState, paneId: PaneId, path: string | undefined) => void
 }
 
 /**
@@ -470,6 +499,14 @@ export function createFilesStore(): EngineStoreHandle<FilesState, FilesActions> 
         if (at >= 0) result.tree.expanded.splice(at, 1)
         else result.tree.expanded.push(path)
       },
+      /**
+       * Record the directory one pane's tree points at, which it marks and
+       * scrolls to while it draws that row.
+       * @param d - draft state.
+       * @param paneId - the pane being drawn.
+       * @param path - absolute directory path, or `undefined` to drop the mark.
+       */
+      revealed: (d, paneId: PaneId, path: string | undefined) => { pane(d, paneId).revealPath = path },
     },
   })
 }

@@ -1,7 +1,8 @@
 /** Pane-local directory caches, expansion preferences, refresh settings, and navigator choices. */
 import { describe, expect, it } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import { createFilesStore } from '../src/client/store.ts'
+import { createFilesStore, locateFile, relativeDirectoryOf } from '../src/client/store.ts'
+import type { FilesTreeState } from '../src/client/store.ts'
 import { DEFAULT_NAVIGATOR_WIDTH } from '../src/client/store.ts'
 import type { DirLevel, FilesSearchResult } from '../src/client/store.ts'
 import type { PaneId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
@@ -233,5 +234,47 @@ describe('createFilesStore', () => {
     expect(search()?.result).toEqual({ kind: 'failed', query: 'ab', failure })
     actions.queried(PANE, '')
     expect(search()).toBeUndefined()
+  })
+})
+
+describe('relativeDirectoryOf', () => {
+  it('names a directory under the tree root, and nothing else', () => {
+    expect(relativeDirectoryOf(ROOT, `${ROOT}/src`)).toBe('src')
+    // A link may spell the folder with a trailing separator; the tree's keys never carry one.
+    expect(relativeDirectoryOf(ROOT, `${ROOT}/src/deep/`)).toBe('src/deep')
+    // Trailing separators on the root are not part of the prefix it matches.
+    expect(relativeDirectoryOf(`${ROOT}/`, `${ROOT}/src`)).toBe('src')
+    // Nothing to name: absent, the root itself, or outside it.
+    expect(relativeDirectoryOf(ROOT, undefined)).toBeUndefined()
+    expect(relativeDirectoryOf(ROOT, ROOT)).toBeUndefined()
+    expect(relativeDirectoryOf(ROOT, '/work/other')).toBeUndefined()
+    // Relative paths and dot segments are not the tree's own keys.
+    expect(relativeDirectoryOf(ROOT, 'src')).toBeUndefined()
+    expect(relativeDirectoryOf(ROOT, `${ROOT}/src/../other`)).toBeUndefined()
+  })
+
+  it('compares a Windows root regardless of case and separator', () => {
+    expect(relativeDirectoryOf('C:\\work\\app', 'c:/work/app/src')).toBe('src')
+  })
+})
+
+describe('locateFile', () => {
+  const tree = (): FilesTreeState => ({
+    root: ROOT,
+    levels: {
+      [ROOT]: { kind: 'ready', level: LEVEL },
+      [`${ROOT}/src`]: { kind: 'ready', level: { entries: [{ name: 'a.ts', type: 'file', size: 1 }], truncated: false } },
+    },
+    expanded: [ROOT],
+    autoRefresh: true,
+  })
+
+  it('keeps the last segment to a file unless the reveal may look at directories', () => {
+    expect(locateFile(tree(), 'src')).toMatchObject({ ancestors: [], current: undefined })
+    expect(locateFile(tree(), 'src', 'any')).toMatchObject({ ancestors: [{ parent: ROOT, path: `${ROOT}/src` }], current: `${ROOT}/src` })
+    expect(locateFile(tree(), 'src/a.ts', 'any').current).toBe(`${ROOT}/src/a.ts`)
+    // A level still listing leaves the walk pending rather than claiming it is absent.
+    expect(locateFile({ ...tree(), levels: {} }, 'src', 'any').pending).toBe(true)
+    expect(locateFile({ ...tree(), levels: { [ROOT]: { kind: 'ready', level: LEVEL, refreshing: true } } }, 'gone', 'any').pending).toBe(true)
   })
 })

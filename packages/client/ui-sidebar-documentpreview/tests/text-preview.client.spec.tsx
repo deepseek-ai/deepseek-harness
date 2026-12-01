@@ -258,6 +258,25 @@ describe('TextPreview — pages', () => {
     expect(actions?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
   })
 
+  it('hands a directory to the file browser in its place, and closes this tab', async () => {
+    const h = harness({ 1: failure('workspace-file/not-regular-file', { path: PATH, kind: 'directory' }) })
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    expect(h.tabActions.openTab).toHaveBeenCalledWith('files', { params: { path: PATH }, replaceTab: true })
+    expect(h.tabActions.close).toHaveBeenCalledTimes(1)
+    // The tab shows neither a failure line nor a retry while it hands its place over.
+    expect(view.container.querySelector('[data-textpreview-failed]')).toBeNull()
+  })
+
+  it('leaves every other kind of non-regular path in the empty state', async () => {
+    const h = harness({ 1: failure('workspace-file/not-regular-file', { path: PATH, kind: 'symlink' }) })
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    expect(h.tabActions.openTab).not.toHaveBeenCalled()
+    expect(view.container.querySelector('[data-textpreview-failed]')?.getAttribute('data-textpreview-failed'))
+      .toBe('workspace-file/not-regular-file')
+  })
+
   it('offers neither Retry nor a handoff for a path with nothing to show', async () => {
     const h = harness({ 1: failure('workspace-file/not-found', { path: PATH }) })
     const view = render(<TextPreview {...h.props()} />)

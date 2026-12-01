@@ -24,7 +24,9 @@ import type { FilesInjected } from './face.ts'
 import type { SidebarFilesKey } from './locales.ts'
 import { SearchSettings } from './SearchSettings.tsx'
 import { defaultSearchPreferences, type ExclusionRule, type WorkspaceSearchPreferences } from './search-rules.ts'
-import { DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeFileOf, type createFilesStore } from './store.ts'
+import {
+  DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeDirectoryOf, relativeFileOf, type createFilesStore,
+} from './store.ts'
 import type { FilesSearchResult, FilesSearchState } from './store.ts'
 import { failureLine, parentOf, searchDirectories, treeRootOf, workspaceDirectories, workspaceEntries } from './workspace-tree.ts'
 import { FILL_BELOW } from './navigator-layout.ts'
@@ -300,9 +302,14 @@ export function FileNavigator({
   useEffect(() => page || cwd === undefined ? undefined : placeBeside(tab.id), [page, cwd, placeBeside, tab.id])
   useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd), [cwd, open, paneId, hold])
 
-  const relativePath = tree === undefined ? undefined : relativeFileOf(tab.contentId, sessionId, tree.root)
+  // A file tab marks the file it shows; a page tab marks the directory it was
+  // last opened at, so a link to a folder lands on that folder's row.
+  const revealPath = useStore(store => store.byPane[paneId]?.revealPath)
+  const relativePath = tree === undefined
+    ? undefined
+    : relativeFileOf(tab.contentId, sessionId, tree.root) ?? relativeDirectoryOf(tree.root, revealPath)
   const location = useMemo(
-    () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath),
+    () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath, 'any'),
     [tree, relativePath],
   )
   const root = tree?.root
@@ -317,7 +324,7 @@ export function FileNavigator({
   )
   const resultTree = found !== undefined && found.count > 0 ? found.tree : undefined
   const resultCurrent = useMemo(
-    () => resultTree === undefined || relativePath === undefined ? undefined : locateFile(resultTree, relativePath).current,
+    () => resultTree === undefined || relativePath === undefined ? undefined : locateFile(resultTree, relativePath, 'any').current,
     [resultTree, relativePath],
   )
   const resultEntries = useMemo(

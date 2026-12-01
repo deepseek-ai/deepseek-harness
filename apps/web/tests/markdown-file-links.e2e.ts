@@ -332,6 +332,38 @@ describe('web e2e: Markdown file links', () => {
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   })
+  it('opens a directory link in the file browser, revealed at that folder', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-directory-links'))
+    const id = await seedSession(scaffold, await movedDirectoryFixture('Directory links', [
+      { reply: '[Source directory](src)' },
+    ]), 'directory-file-links')
+    await page.reload({ waitUntil: 'load' })
+    const workspace = page.getByRole('treeitem').first()
+    await workspace.waitFor()
+    if (await workspace.getAttribute('aria-expanded') !== 'true') await workspace.click()
+    await page.locator(`[data-row-key="session:${id}"]`).click()
+
+    await page.getByRole('button', { name: 'Source directory', exact: true }).click()
+    const column = page.locator('[data-rightbar-col]')
+    const directory = join(scaffold.workspaceCwd, 'src')
+    // The page opens in the preview's place, with the folder expanded and marked.
+    const row = column.locator(`[data-files-path="${directory}"]`)
+    await row.waitFor()
+    expect(await column.locator('[data-dockkit-tab-title]').allTextContents()).toEqual(['Files'])
+    expect(await column.locator('[data-textpreview-failed]').count()).toBe(0)
+    expect(await row.getByRole('button', { name: 'src', exact: true }).getAttribute('aria-expanded')).toBe('true')
+    expect(await row.locator('[aria-current="true"]').count()).toBe(1)
+    // The whole workspace stays browsable: the sibling folder is one row away.
+    expect(await column.locator(`[data-files-path="${join(scaffold.workspaceCwd, 'other')}"]`).count()).toBe(1)
+
+    await column.locator(`[data-files-path="${join(directory, 'example.txt')}"] button`).first().click()
+    await expect.poll(() => page.locator('[data-rightbar-col] [data-textpreview-path]').textContent()).toBe(join(directory, 'example.txt'))
+    await expect.poll(() => column.locator('[data-textpreview-line="1"]').textContent()).toBe('source line 1\n')
+    expect(await column.locator('[data-dockkit-tab-title]').allTextContents()).toEqual(['Files', 'example.txt'])
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  })
+
   it('resolves relative links and images from the Session\'s current working directory', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-changed-directory-file-links'))
     const worktree = join(scaffold.workspaceCwd, '.agents/worktrees/w')

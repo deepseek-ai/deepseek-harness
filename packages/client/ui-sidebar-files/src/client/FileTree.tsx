@@ -81,9 +81,9 @@ export interface FileTreeInput {
   readonly directories?: Readonly<Record<string, TreeDirectoryState>> | undefined
   /** Text whose occurrences inside each name are highlighted, ignoring case; nothing is highlighted without it. */
   readonly highlight?: string | undefined
-  /** Key of the file to mark as current, when it is drawn. */
+  /** Key of the row to mark as current, when it is drawn: a file a tab shows, or a directory it revealed. */
   readonly current?: string | undefined
-  /** Receives the current file's main button while drawn. @param row - the button, or `null` once it goes. */
+  /** Receives the current row's main button while drawn. @param row - the button, or `null` once it goes. */
   readonly currentRef?: ((row: HTMLElement | null) => void) | undefined
   /**
    * A directory row was pressed.
@@ -224,10 +224,13 @@ function Entry({ node, tree }: { node: TreeNode; tree: TreeContext }): ReactNode
   const label = <Name name={entry.name} highlight={input.highlight} />
   if (kind === 'directory') {
     const expanded = tree.expanded.has(entry.path)
+    const current = entry.path === input.current
     return (
       <li className={css.item} data-files-entry="directory" data-files-path={entry.path}>
-        <div className={css.row}>
-          <button type="button" className={clsx(css.action, hidden)} aria-expanded={expanded} onClick={() => { input.onToggle(entry, !expanded) }}
+        <div className={clsx(css.row, current && css.current)}>
+          <button type="button" className={clsx(css.action, hidden)} aria-expanded={expanded} aria-current={current || undefined}
+            ref={current ? input.currentRef : undefined}
+            onClick={() => { input.onToggle(entry, !expanded) }}
             {...input.rowTriggerProps?.(entry, 'directory')}>
             {expanded ? <IconFolderOpenRegular className={css.icon} /> : <IconFolderCloseRegular className={css.icon} />}
             {label}

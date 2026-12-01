@@ -19,6 +19,7 @@ import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SidebarRightTabDefinition, SidebarRightTabNavigation } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import { childPath, locateFile, relativeFileOf, type DirLevel, type FilesSearchResult, type FilesStoreInstance } from './store.ts'
 import type { WorkspaceFileWatchFrame } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -241,6 +242,15 @@ export interface FilesInjected {
    */
   readonly bodyDrawn: (paneId: PaneId, address: string, body: HTMLElement | null) => void
   /**
+   * Point this pane's tree at a directory: expand it and its ancestors one
+   * listed level at a time, mark its row, and scroll it into view. A page tab
+   * that names a directory calls this when it opens, so a link to a folder
+   * lands on the folder rather than at the workspace root.
+   * @param paneId - the pane being drawn.
+   * @param path - absolute path of the directory, or `undefined` to drop the mark.
+   */
+  readonly reveal: (paneId: PaneId, path: string | undefined) => void
+  /**
    * Register the drawn row of the tab's file, or with `null` as gone; a reveal
    * that completed before the row was drawn scrolls it into view then.
    * @param paneId - the pane being drawn.
@@ -335,10 +345,14 @@ interface PaneRecord {
   searching: AbortController | undefined
   /** The drawn search field. */
   input: HTMLElement | undefined
-  /** The file whose row was revealed last, so a remount does not reveal it again. */
+  /** The row revealed last, so a remount does not reveal it again. */
   revealed: string | undefined
-  /** The file whose row a reveal is walking to. */
+  /** The row a reveal is walking to: a tab's file, or the directory a page named. */
   revealing: string | undefined
+  /** The directory the reveal under way reveals, when it reveals one rather than a file. */
+  revealingDirectory: string | undefined
+  /** The directory revealed last, so a remount of the page that named it does not reveal it again. */
+  revealedDirectory: string | undefined
   /** The drawn tree's scroll container and the address of the tab it is drawn for. */
   drawn: { readonly body: HTMLElement; readonly address: string } | undefined
   /** The drawn row of the tab's file. */
@@ -413,7 +427,8 @@ export function filesFace(
         pane = {
           lifetime: undefined, mounts: 0, tabs: new Set(), holds: 0, root: undefined, scrollTop: 0,
           searchScrollTop: 0, searchQuery: '', following: undefined, searching: undefined, input: undefined,
-          revealed: undefined, revealing: undefined, drawn: undefined, current: undefined, scrollToCurrent: false,
+          revealed: undefined, revealing: undefined, revealingDirectory: undefined, revealedDirectory: undefined,
+          drawn: undefined, current: undefined, scrollToCurrent: false,
           focus: undefined, show: false,
           width: createSnapshotStore<number | undefined>(undefined),
           navigator: undefined, closable: false, unobserve: undefined, toggle: undefined,
@@ -491,6 +506,7 @@ export function filesFace(
       if (manual && collapsing && pane.revealing !== undefined) {
         pane.revealed = pane.revealing
         pane.revealing = undefined
+        pane.revealingDirectory = undefined
       }
       const next = collapsing ? expanded.filter(value => value !== path) : [...expanded, path]
       root.setExpanded(next)
@@ -589,7 +605,7 @@ export function filesFace(
       const tree = store.getSnapshot().byPane[paneId]?.tree
       if (address === undefined || tree === undefined || pane.root === undefined) return
       const path = relativeFileOf(address, sessionId, tree.root)
-      const location = path === undefined ? undefined : locateFile(tree, path)
+      const location = path === undefined ? undefined : locateFile(tree, path, 'any')
       const next = location?.ancestors.find(ancestor => !tree.expanded.includes(ancestor.path))
       if (next !== undefined) {
         expand(paneId, next.parent, next.path, tree.expanded, false)
@@ -598,6 +614,9 @@ export function filesFace(
       if (location?.pending === true) return
       pane.revealing = undefined
       pane.revealed = address
+      // Only a directory walk moves the directory record; a tab's own file leaves it as it was.
+      pane.revealedDirectory = pane.revealingDirectory ?? pane.revealedDirectory
+      pane.revealingDirectory = undefined
       if (location?.current === undefined) return
       if (pane.current === undefined) pane.scrollToCurrent = true
       else pane.current.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -615,7 +634,10 @@ export function filesFace(
         actions.start(paneId, root)
         pane.scrollTop = 0
         pane.revealed = undefined
-        pane.revealing = pane.drawn?.address
+        pane.revealedDirectory = undefined
+        // A page that names a directory asked for it before its tree started,
+        // and that request outranks the tab's own file.
+        pane.revealing ??= pane.drawn?.address
       }
       // The node's own lifetime ends with the pane, the last hold, or a later root replacing it.
       const node = new DirectoryNode(root,
@@ -781,6 +803,24 @@ export function filesFace(
         runSearch(paneId, pane, cwd)
       },
       toggleSearch: (paneId, path) => { actions.searchToggled(paneId, path) },
+      reveal(paneId, path) {
+        const pane = panes.get(paneId)
+        if (pane?.lifetime === undefined) return
+        actions.revealed(paneId, path)
+        if (path === undefined) {
+          pane.revealing = undefined
+          pane.revealingDirectory = undefined
+          return
+        }
+        // Like the file a tab shows, a directory is revealed once: a remount of
+        // the page that named it changes neither expansion nor scroll.
+        if (path === pane.revealedDirectory && pane.revealingDirectory === undefined) return
+        // The walk carries an address, so the directory passes the same
+        // Session and containment checks a file tab's does.
+        pane.revealing = sessionFileAddress(sessionId, path)
+        pane.revealingDirectory = path
+        step(paneId, pane)
+      },
       retrySearch: searchAgain,
       setSearchPreferences: (cwd, patch) => { preferences.update(cwd, patch) },
       searchDrawn(paneId, input) {
@@ -820,7 +860,10 @@ export function filesFace(
         pane.drawn = { body, address }
         body.scrollTop = resultsShown(paneId) ? pane.searchScrollTop : pane.scrollTop
         if (pane.focus?.target === 'tree') focusTree(pane)
-        pane.revealing = pane.revealed === address ? undefined : address
+        // A directory walk already under way owns the reveal this drawing would ask for.
+        if (pane.revealingDirectory === undefined) {
+          pane.revealing = pane.revealed === address ? undefined : address
+        }
         step(paneId, pane)
       },
       currentDrawn(paneId, row) {

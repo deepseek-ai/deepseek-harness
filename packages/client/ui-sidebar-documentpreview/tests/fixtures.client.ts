@@ -101,6 +101,14 @@ export interface Harness {
   instance: ReturnType<TextStore['create']>
   /** The face bound to the scripted read. */
   face: TextInjected
+  /** The actions the tab offers, which a spec spies on. */
+  tabActions: {
+    bindCommands: Mock<(...args: never[]) => () => void>
+    openResource: Mock<(...args: never[]) => void>
+    openTab: Mock<(...args: never[]) => void>
+    close: Mock<(...args: never[]) => void>
+    replace: Mock<(...args: never[]) => void>
+  }
   /** The scripted paged read. */
   read: Mock<ReadWorkspaceFilePage>
   /** The complete byte reader. */
@@ -180,6 +188,7 @@ export function harness(script: Record<number, RemoteResult<WorkspaceFileText>> 
   return {
     instance,
     face,
+    tabActions,
     read,
     bytes,
     controller,

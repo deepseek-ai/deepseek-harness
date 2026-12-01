@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The files page and its tree, over controlled directory watches and deferred listings. */
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, within } from '@testing-library/react'
 import { makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
@@ -22,7 +22,13 @@ const ROOT_LEVEL: DirLevel = {
   truncated: false,
 }
 
-afterEach(() => { cleanup() })
+const SRC_LEVEL: DirLevel = { entries: [{ name: 'a.ts', type: 'file', size: 1 }], truncated: false }
+
+beforeEach(() => { Element.prototype.scrollIntoView = vi.fn() })
+afterEach(() => {
+  cleanup()
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+})
 
 /** Row labels in document order. */
 function names(root: HTMLElement): string[] {
@@ -37,6 +43,98 @@ describe('FilesBody', () => {
     await act(() => script.settle({ ok: true, value: ROOT_LEVEL }))
     expect(view.getByRole('button', { name: zh.reload }).getAttribute('aria-keyshortcuts')).toBe('Control+R')
   })
+  it('opens at the directory a link named: expands it, marks its row, and scrolls to it', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const { view, script, instance } = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
+    await act(() => script.watches.ready(ROOT))
+    await act(() => script.settle({ ok: true, value: ROOT_LEVEL }))
+    await act(() => script.watches.ready(`${ROOT}/src`))
+    await act(() => script.settle({ ok: true, value: SRC_LEVEL }))
+    const src = view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    expect(within(src).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('true')
+    expect(src.querySelector('[aria-current="true"]')).not.toBeNull()
+    const scrolledRow = scrolled.mock.contexts[0] as Element | undefined
+    expect(scrolledRow?.closest('[data-files-path]')).toBe(src)
+    // The row stays marked while the pane keeps the request, so switching back to the page finds it again.
+    expect(instance.getSnapshot().byPane[PANE]?.revealPath).toBe(`${ROOT}/src`)
+    expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+
+  it('reveals a named directory once, so a remount of the page neither reopens nor rescrolls it', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    await act(() => h.script.watches.ready(`${ROOT}/src`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    expect(scrolled).toHaveBeenCalledTimes(1)
+    // The reader collapses the folder; switching tabs and back neither reopens nor rescrolls it.
+    const src = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    act(() => { fireEvent.click(within(src).getByRole('button', { name: 'src' })) })
+    h.view.unmount()
+    const back = h.remount()
+    const row = back.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    expect(within(row).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('false')
+    expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps walking to the named directory when the page draws again before its listing arrives', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
+    // The tree draws again while the walk to the folder is still waiting on its level.
+    h.view.unmount()
+    const back = h.remount()
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    await act(() => h.script.watches.ready(`${ROOT}/src`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    const row = back.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    expect(within(row).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('true')
+    expect(row.querySelector('[aria-current="true"]')).not.toBeNull()
+    expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+
+  it('reveals a directory again once the tree is rooted somewhere else', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    await act(() => h.script.watches.ready(`${ROOT}/src`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    expect(scrolled).toHaveBeenCalledTimes(1)
+    // A page whose Session enters another checkout lists that root afresh and reveals there.
+    h.view.unmount()
+    h.placement.cwd = `${ROOT}/other`
+    h.placement.params = { path: `${ROOT}/other/src` }
+    const back = h.remount()
+    await act(() => h.script.watches.ready(`${ROOT}/other`))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    await act(() => h.script.watches.ready(`${ROOT}/other/src`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    expect(back.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/other/src"] [aria-current="true"]`)).not.toBeNull()
+    expect(scrolled).toHaveBeenCalledTimes(2)
+  })
+
+  it('resolves a relative directory against the session\'s working directory', async () => {
+    const { script } = mountBody(ROOT, { params: { path: 'src' } })
+    await act(() => script.watches.ready(ROOT))
+    await act(() => script.settle({ ok: true, value: ROOT_LEVEL }))
+    await act(() => script.watches.ready(`${ROOT}/src`))
+    expect(script.list).toHaveBeenCalledWith(SESSION, `${ROOT}/src`, expect.any(AbortSignal))
+  })
+
+  it('marks nothing when the page is opened without a directory', async () => {
+    const { view, script, instance } = mountBody()
+    await act(() => script.watches.ready(ROOT))
+    await act(() => script.settle({ ok: true, value: ROOT_LEVEL }))
+    expect(view.container.querySelector('[aria-current="true"]')).toBeNull()
+    expect(instance.getSnapshot().byPane[PANE]?.revealPath).toBeUndefined()
+  })
+
   it('says so when the session has no workspace directory, and asks for nothing', () => {
     const { view, script } = mountBody(null)
     expect(view.container.querySelector('[data-files-state="no-workspace"]')?.textContent).toBe(zh.noWorkspace)
