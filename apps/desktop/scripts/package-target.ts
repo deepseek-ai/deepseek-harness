@@ -1,7 +1,7 @@
 /** Build one release target with matching Electron and dsh architecture. */
 
 import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { join, resolve } from 'node:path'
 import {
@@ -485,6 +485,23 @@ export async function packageTarget(
     if (preparationFailure !== undefined) throw preparationFailure.error
     try { await execute(args, env, cwd) }
     catch (error) { preparationFailure ??= { error }; throw error }
+  }
+  if (target.platform === 'win32') {
+    await packagingStep(run?.directory, 'windows:cua-helper', async () => {
+      const provider = 'packages/experimental/cua-windows'
+      const output = join(REPOSITORY_ROOT, provider, 'native/bin', `win-${target.arch}`)
+      try {
+        rmSync(output, { recursive: true, force: true })
+      } catch (cause) {
+        throw new Error(`desktop package: cannot clear ${output}; stop any running dsh-cua-windows.exe and retry`, { cause })
+      }
+      const script = `build:native:${target.arch}`
+      await executePreparation(['--dir', provider, 'run', script], buildEnv, REPOSITORY_ROOT)
+      const helper = join(output, 'dsh-cua-windows.exe')
+      if (!lstatSync(helper, { throwIfNoEntry: false })?.isFile()) {
+        throw new Error(`desktop package: ${provider} ${script} did not produce a regular file at ${helper}`)
+      }
+    })
   }
   const pack = async (): Promise<void> => {
     await executePreparation([

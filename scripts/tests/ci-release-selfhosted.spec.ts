@@ -31,7 +31,7 @@ interface Workflow {
     uses?: string
     if?: string
     with?: Record<string, unknown>
-    needs?: string
+    needs?: string | string[]
     permissions?: Record<string, string>
     outputs?: Record<string, string>
     env?: Record<string, string>
@@ -185,7 +185,7 @@ it('keeps vendor publication manual and entirely hosted', () => {
   expect(Object.keys(publish.on)).toEqual(['workflow_dispatch'])
   for (const job of Object.values(publish.jobs)) expect(job['runs-on']).toBe(hosted)
 })
-it('keeps DSH publication manual and delegates all helper selections to the Mac workflow', () => {
+it('keeps DSH publication manual, selects the macOS helper and builds a fresh Windows helper', () => {
   const publish = workflow('release-publish.yml')
   expect(Object.keys(publish.on)).toEqual(['workflow_dispatch'])
   const helper = publish.jobs['cua-helper-macos']!
@@ -194,14 +194,15 @@ it('keeps DSH publication manual and delegates all helper selections to the Mac 
     uses: './.github/workflows/cua-helper-package-macos.yml',
     with: { reuse: true, preset: 'production', cua_macos_run_id: '${{ inputs.cua_macos_run_id }}' },
   })
+  expect(publish.jobs['cua-helper-windows']).toEqual({ if: helper.if, uses: './.github/workflows/cua-helper-package-windows.yml' })
   for (const [name, job] of Object.entries(publish.jobs)) {
-    if (name !== 'cua-helper-macos') expect(job['runs-on']).toBe(hosted)
+    if (name !== 'cua-helper-macos' && name !== 'cua-helper-windows') expect(job['runs-on']).toBe(hosted)
   }
   expect(JSON.stringify(publish)).not.toContain('cua_run_attempt')
   expect(publish.on['workflow_dispatch']).toMatchObject({ inputs: { 'skip-tag-check': {
     description: 'Skip release tag validation for the selected ref; other publication checks still apply.',
   } } })
-  expect(publish.jobs['pack']!.needs).toBe('cua-helper-macos')
+  expect(publish.jobs['pack']!.needs).toEqual(['cua-helper-macos', 'cua-helper-windows'])
   expect(publish.jobs['pack']!.if).toBeUndefined()
 })
 
@@ -255,23 +256,28 @@ it.each(['macos', 'windows'])('uploads an artifact named for the %s helper and i
   expect(upload?.with?.name).toBe([`cua-helper-${platform}`, '${{ github.run_id }}', '${{ github.run_attempt }}', build].join('-'))
 })
 
-it('downloads the selected producer artifact and verifies its build key before packing', () => {
+it.each([
+  ['macos', 'Download selected macOS CUA helper', 'Stage verified macOS helper applications', 'dist/cua-helper', ''],
+  ['windows', 'Download Windows CUA helper', 'Stage verified Windows helper', 'dist/cua-helper-windows', ' --platform windows'],
+])('downloads the %s producer artifact and verifies its build key before packing', (platform, downloadName, stageName, path, flag) => {
   const publish = workflow('release-publish.yml')
   expect(publish.permissions).toEqual({ contents: 'read', actions: 'read' })
   const pack = publish.jobs['pack']!
   expect(pack.permissions).toEqual({ contents: 'read', actions: 'read' })
-  const download = pack.steps.find(step => step.name === 'Download selected macOS CUA helper')!
+  const download = pack.steps.find(step => step.name === downloadName)!
+  const outputs = '${{ needs.cua-helper-' + platform + '.outputs.'
   expect(download).toMatchObject({ uses: 'actions/download-artifact@v8.0.1', with: {
-    'artifact-ids': '${{ needs.cua-helper-macos.outputs.artifact-id }}', 'run-id': '${{ needs.cua-helper-macos.outputs.run-id }}',
-    'github-token': '${{ github.token }}', path: 'dist/cua-helper',
+    'artifact-ids': outputs + 'artifact-id }}', 'run-id': outputs + 'run-id }}', 'github-token': '${{ github.token }}', path,
   } })
   expect(download.if).toBeUndefined()
   expect(download.with?.name).toBeUndefined()
-  const stage = pack.steps.find(step => step.name === 'Stage verified macOS helper applications')!
+  const stage = pack.steps.find(step => step.name === stageName)!
   expect(stage.if).toBeUndefined()
-  expect(stage.env).toEqual({ CUA_EXPECTED_BUILD_KEY: '${{ needs.cua-helper-macos.outputs.build-key }}' })
-  expect(stage.run).toContain('scripts/cua-helper/stage.ts --from dist/cua-helper/extracted')
+  expect(stage.env).toEqual({ CUA_EXPECTED_BUILD_KEY: outputs + 'build-key }}' })
+  expect(stage.run).toContain(`scripts/cua-helper/stage.ts --from ${path}/extracted${flag}`)
+  if (platform === 'windows') expect(stage.run).toContain(`unzip -q ${path}/cua-helper-win-x64.zip -d ${path}/extracted`)
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))
+  expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.findIndex(step => step.name === 'Build'))
   expect(pack.steps.indexOf(stage)).toBeLessThan(pack.steps.findIndex(step => step.name === 'Pack release tarballs'))
 })
 
