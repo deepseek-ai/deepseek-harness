@@ -150,7 +150,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   // Moved with the plugin entry from @deepseek-ai/dsh-session; the same exports the entry had before the split.
   '@deepseek-ai/dsh-session-store': [
     'Session', 'SessionPreparation', 'appendPluginRecord', 'canonicalHeader', 'foldSurface', 'headerEquals', 'pluginRecordOf',
-    'requestContextStateDefinition', 'requestHeaderStateDefinition', 'validateSessionLog',
+    'validateSessionLog',
   ],
   '@deepseek-ai/dsh-session-telemetry-otel': [
     'Config', 'DEFAULT_SHUTDOWN_TIMEOUT_MILLIS', 'DEFAULT_TELEMETRY_MODE', 'SessionTelemetryMode',
