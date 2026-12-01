@@ -5,6 +5,7 @@ import * as module from 'node:module'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { ProgramImportHandler } from '../evaluators/types.ts'
+import { isForbiddenNodeImport } from '../node-api-policy.ts'
 import { ImportEvaluationEndedError } from './evaluation-ended.ts'
 
 /* v8 ignore next 4 -- Typed decisions exhaust this union; the standalone child cannot depend on built workspace packages. */
@@ -26,17 +27,28 @@ export class ModuleHooksImportLoader {
   private modules = new WeakMap<Record<string, unknown>, string>()
   private sequence = 0
   private closed = false
+  private readonly disableNodeApi: boolean
 
   /**
    * Install synchronous hooks for this evaluator's programs only.
    * @param handler - Runner-local decisions; returning a Promise rejects the import.
+   * @param disableNodeApi - When true, reject Node built-in module and data URL imports.
    */
-  constructor(handler: ProgramImportHandler) {
+  constructor(handler: ProgramImportHandler, disableNodeApi = false) {
+    this.disableNodeApi = disableNodeApi
     this.hooks = module.registerHooks({
       resolve: (specifier, context, nextResolve) => {
         const filename = this.programs.get(context.parentURL)
           ?? (this.scope.getStore() ? this.replPrograms.get(context.parentURL) : undefined)
-        if (filename === undefined) return nextResolve(specifier, context)
+        if (filename === undefined) {
+          if (this.disableNodeApi && this.scope.getStore() && isForbiddenNodeImport(specifier)) {
+            throw new Error(`Node API imports are disabled: ${specifier}`)
+          }
+          return nextResolve(specifier, context)
+        }
+        if (this.disableNodeApi && isForbiddenNodeImport(specifier)) {
+          throw new Error(`Node API imports are disabled: ${specifier}`)
+        }
         let result
         try {
           result = handler({ specifier, referrer: filename, attributes: context.importAttributes })
@@ -53,7 +65,12 @@ export class ModuleHooksImportLoader {
         }
         switch (result.type) {
           case 'module': return { url: this.moduleUrl(result.exports), importAttributes: {}, shortCircuit: true }
-          case 'redirect': specifier = result.specifier; break
+          case 'redirect':
+            specifier = result.specifier
+            if (this.disableNodeApi && isForbiddenNodeImport(specifier)) {
+              throw new Error(`Node API imports are disabled: ${specifier}`)
+            }
+            break
           case 'default': break
           /* v8 ignore next -- The runner supplies the closed ProgramImportResult union. */
           default: return assertNever(result)
@@ -95,6 +112,16 @@ export class ModuleHooksImportLoader {
     // Node REPL captures cwd/repl as its import parent, independently of its diagnostic filename.
     this.replPrograms.set(pathToFileURL(join(dirname(filename), 'repl')).href, filename)
     this.scope.run(true, evaluate)
+  }
+
+  /**
+   * Run an evaluation callback inside the active import scope so transitive imports are attributed to this loader.
+   * @param evaluate - Callback starting program evaluation.
+   * @returns Value returned by `evaluate`.
+   */
+  runScope<T>(evaluate: () => T): T {
+    if (this.closed) throw new Error('PTC evaluator is closed')
+    return this.scope.run(true, evaluate)
   }
 
   /** Deregister hooks and remove the export bridge; Node retains loaded ESM namespaces until process exit. */

@@ -52,6 +52,7 @@ Configure the provider row after its required services are available:
 | `executionMode` | `persistent-in-memory` | `persistent-in-memory` retains a confined REPL per owner; `per-call` runs async function bodies in fresh processes; `vm-script` evaluates Scripts |
 | `scriptPersistence` | `false` | With `executionMode: vm-script`, reuse a process and context per owner; `true` with another mode rejects at load |
 | `replScoped` | `true` with `persistent-in-memory`, otherwise `false` | With `executionMode: persistent-in-memory`, run scoped REPL statements whose calls receive copies of earlier top-level bindings; `false` selects Node's REPL evaluator, and `true` with another mode rejects at load |
+| `disableNodeApi` | `false` | Forbid program access to Node built-in module imports (`node:*` and bare built-ins), `data:` imports, and Node-specific globals (`process`, `Buffer`, `require`, `module`, `setImmediate`, `global`, etc.) |
 | `timeoutMs` | `120,000` | Default elapsed execution deadline, including nested tool and approval waits |
 | `maxTimeoutMs` | `600,000` | Elapsed deadline ceiling applied by the resolver |
 | `maxOutputBytes` | `67,108,864` | Combined serialized logs and completion or diagnostic budget |

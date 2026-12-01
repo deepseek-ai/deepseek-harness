@@ -199,9 +199,11 @@ export async function runNodeMain(
                 if (!active.active) throw new ImportEvaluationEndedError(active.reusable, true)
                 throw error
               }) : checkActive(result)
-            })
-            // Context access must not reserve a function-body parameter named process.
-            Object.defineProperty(evaluator.globals, 'process', { configurable: true, writable: true, value: processState })
+            }, data.disableNodeApi === true)
+            if (data.disableNodeApi !== true) {
+              // Context access must not reserve a function-body parameter named process.
+              Object.defineProperty(evaluator.globals, 'process', { configurable: true, writable: true, value: processState })
+            }
             Object.defineProperty(evaluator.globals, 'inspect', {
               configurable: true, enumerable: true, value: programInspect,
             })

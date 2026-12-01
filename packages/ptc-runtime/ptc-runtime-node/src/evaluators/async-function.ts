@@ -1,7 +1,8 @@
 /** Strict async-function-body evaluation with host bindings as parameters. */
 import { resolve } from 'node:path'
-import { compileFunction, constants } from 'node:vm'
+import { compileFunction, constants, createContext, Script } from 'node:vm'
 import { ModuleHooksImportLoader } from '../imports/module-hooks.ts'
+import { populateContextGlobals } from '../node-api-policy.ts'
 import type { ProgramEvaluator, ProgramEvaluatorOptions } from './types.ts'
 
 type AsyncProgram = (...args: unknown[]) => Promise<unknown>
@@ -12,27 +13,45 @@ type AsyncProgram = (...args: unknown[]) => Promise<unknown>
  * @returns Binding globals, asynchronous evaluation and resource cleanup.
  */
 export function createAsyncFunctionEvaluator(options: ProgramEvaluatorOptions): ProgramEvaluator {
+  const disableNodeApi = options.disableNodeApi === true
   const globals = Object.create(null) as Record<string, unknown>
-  const imports = options.importHandler === undefined ? undefined : new ModuleHooksImportLoader(options.importHandler)
+  const context = disableNodeApi ? createContext(globals) : undefined
+  if (context !== undefined) {
+    const realm = new Script('globalThis').runInContext(context) as object
+    populateContextGlobals(globals, realm, true)
+  }
+  const imports = options.importHandler === undefined && !disableNodeApi
+    ? undefined
+    : new ModuleHooksImportLoader(options.importHandler ?? (() => ({ type: 'default' })), disableNodeApi)
   let closed = false
   return {
     globals,
     evaluate(code, finish) {
       if (closed) throw new Error('PTC evaluator is closed')
-      /* v8 ignore next -- The arrow supplies the intrinsic constructor and is never invoked. */
-      const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => AsyncProgram
       const body = `'use strict';\n${code}`
-      let fn: AsyncProgram
-      if (imports === undefined) fn = new AsyncFunction(...Object.keys(globals), body)
-      else {
+      let run: () => Promise<unknown>
+      if (context !== undefined && imports !== undefined) {
         const sourceUrl = imports.forFile(resolve(process.cwd(), 'ptc-program.js'))
-        const factory = compileFunction('return new (async () => {}).constructor(...args)', ['args'], {
+        const fn = new Script(`(async function() {\n${body}\n})`, {
           filename: sourceUrl, importModuleDynamically: constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
-        }) as (args: string[]) => AsyncProgram
-        // V8 caches constructor bodies across callers; each evaluator and filename needs a distinct source URL.
-        fn = factory([...Object.keys(globals), `${body}\n//# sourceURL=${sourceUrl}`])
+        }).runInContext(context) as () => Promise<unknown>
+        run = () => imports.runScope(fn)
+      } else {
+        /* v8 ignore next -- The arrow supplies the intrinsic constructor and is never invoked. */
+        const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => AsyncProgram
+        let fn: AsyncProgram
+        if (imports === undefined) fn = new AsyncFunction(...Object.keys(globals), body)
+        else {
+          const sourceUrl = imports.forFile(resolve(process.cwd(), 'ptc-program.js'))
+          const factory = compileFunction('return new (async () => {}).constructor(...args)', ['args'], {
+            filename: sourceUrl, importModuleDynamically: constants.USE_MAIN_CONTEXT_DEFAULT_LOADER,
+          }) as (args: string[]) => AsyncProgram
+          // V8 caches constructor bodies across callers; each evaluator and filename needs a distinct source URL.
+          fn = factory([...Object.keys(globals), `${body}\n//# sourceURL=${sourceUrl}`])
+        }
+        run = () => fn(...Object.values(globals))
       }
-      void fn(...Object.values(globals)).then(
+      void run().then(
         (value) => { finish({ ok: true, value }) },
         (error: unknown) => { finish({ ok: false, error }) },
       )

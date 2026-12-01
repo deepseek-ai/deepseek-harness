@@ -44,6 +44,8 @@ export interface ProgramEvaluatorOptions {
   reportError: (message: string) => void
   /** Omission uses native imports; AsyncFunction and Node REPL require synchronous decisions. */
   importHandler?: ProgramImportHandler
+  /** Forbid Node built-in module imports and Node-specific globals in the program environment. */
+  disableNodeApi?: boolean
 }
 
 /** One evaluation's completion or thrown value. */

@@ -52,6 +52,7 @@ kind: "package-reference"
 | `executionMode` | `persistent-in-memory` | `persistent-in-memory` 为每个所有者保留受限 REPL；`per-call` 在全新进程中运行异步函数体；`vm-script` 求值 Script |
 | `scriptPersistence` | `false` | 在 `executionMode: vm-script` 下，为每个所有者复用进程与 context；其他模式下设为 `true` 会在加载时拒绝 |
 | `replScoped` | `persistent-in-memory` 下为 `true`，其他模式下为 `false` | 在 `executionMode: persistent-in-memory` 下，按 scoped REPL 语句执行，每次调用拿到之前顶层绑定的拷贝；设为 `false` 时使用 Node 的 REPL 求值器，其他模式下设为 `true` 会在加载时拒绝 |
+| `disableNodeApi` | `false` | 禁止程序导入 Node 内置模块（`node:*` 与裸内置模块名）、`data:` 导入以及访问 Node 专属全局变量（`process`、`Buffer`、`require`、`module`、`setImmediate`、`global` 等） |
 | `timeoutMs` | `120,000` | 默认经过时间截止，包括嵌套工具与审批等待 |
 | `maxTimeoutMs` | `600,000` | 解析器应用的经过时间截止上限 |
 | `maxOutputBytes` | `67,108,864` | 序列化日志与完成值或诊断的合计预算 |
