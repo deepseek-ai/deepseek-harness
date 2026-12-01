@@ -1,7 +1,8 @@
 /** Synthetic current-generation history whose turns are mostly Tool calls. */
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createSystemMessage, createToolResultMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-session-title'
 
 /** Closed turns in the workload. */
