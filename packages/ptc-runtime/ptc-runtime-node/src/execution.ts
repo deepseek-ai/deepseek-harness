@@ -166,7 +166,7 @@ function resolveMode(config: ResolvedConfig): ExecutionMode {
       format: 'function-body',
       retainsState: false,
       executionInstructions: 'The program is the body of an async TypeScript function; only erasable syntax is accepted, with no enum or namespaces. Type annotations are advisory. Top-level await and return are supported. ' + outputInstructions + (disableNodeApi
-        ? ' Each call runs in a fresh JavaScript environment. Module loading (import, require, and module), eval, new Function, WebAssembly, and Node APIs (including process and Buffer) are unavailable; use the supplied bindings for host operations.'
+        ? ' Each call runs in a fresh JavaScript environment. Module loading (import, require, and module) and Node APIs (including process and Buffer) are unavailable; use the supplied bindings for host operations.'
         : ' Each call runs in a fresh Node process. Node APIs are available through await import(...). Relative paths use the supplied working directory; process.env starts empty. Direct filesystem access follows this execution\'s sandbox policy.'),
       stripTypes(program) {
         const stripped = stripTypeScript(STRIP_PREFIX + program + STRIP_SUFFIX)

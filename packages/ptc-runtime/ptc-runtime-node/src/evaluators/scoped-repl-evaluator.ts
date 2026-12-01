@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { inspect, types } from 'node:util'
 import { constants, createContext, Script } from 'node:vm'
 import { VmModuleImportLoader } from '../imports/vm-modules.ts'
-import { populateContextGlobals } from '../node-api-policy.ts'
+import { effectiveImportHandler, populateContextGlobals } from '../node-api-policy.ts'
 import { ScopedReplScopes, type ScopedReplProgram, type ScopedReplRedeclaration } from './scoped-repl.ts'
 import type { ProgramEvaluator, ProgramEvaluatorOptions } from './types.ts'
 
@@ -33,14 +33,12 @@ export function createScopedReplEvaluator(options: ScopedReplEvaluatorOptions): 
   const baseDirectory = process.cwd()
   // A null prototype keeps global lookups from reaching the main realm's Function. Copied main-realm values still expose it
   // (setTimeout.constructor), so codeGeneration limits only this context's own eval, Function and WebAssembly; it is not isolation.
-  const disableNodeApi = options.disableNodeApi === true
   const sandbox = Object.create(null) as Record<string, unknown>
   const context = createContext(sandbox, options.codeGeneration === true ? {} : { codeGeneration: { strings: false, wasm: false } })
   const realm = new Script('globalThis').runInContext(context) as object
-  populateContextGlobals(sandbox, realm, disableNodeApi)
-  const imports = options.importHandler === undefined && !disableNodeApi
-    ? undefined
-    : new VmModuleImportLoader(options.importHandler ?? (() => ({ type: 'default' })), context, disableNodeApi)
+  populateContextGlobals(sandbox, realm, options.disableNodeApi === true)
+  const handler = effectiveImportHandler(options)
+  const imports = handler === undefined ? undefined : new VmModuleImportLoader(handler, context, options.disableNodeApi === true)
   // Loaded on use: bundles that never run scoped REPL programs, such as the browser worker image, carry no domain module.
   const programDomain = process.getBuiltinModule('node:domain').create()
   programDomain.on('error', (error: unknown) => { options.reportError(`Uncaught ${describeThrown(error)}`) })

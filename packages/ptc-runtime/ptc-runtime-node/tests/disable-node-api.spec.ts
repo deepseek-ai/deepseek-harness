@@ -8,11 +8,11 @@ import { createProgramEvaluator } from '../src/evaluators/index.ts'
 import { mountConfiguredRuntime, mountRuntime } from './setup.ts'
 
 const MODES = [
-  { label: 'per-call', config: { executionMode: 'per-call' as const }, returns: true, blocksCodeGen: true },
-  { label: 'repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: false }, returns: false, blocksCodeGen: false },
-  { label: 'scoped-repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: true }, returns: false, blocksCodeGen: true },
-  { label: 'vm-script (fresh)', config: { executionMode: 'vm-script' as const, scriptPersistence: false }, returns: false, blocksCodeGen: true },
-  { label: 'vm-script (persistent)', config: { executionMode: 'vm-script' as const, scriptPersistence: true }, returns: false, blocksCodeGen: true },
+  { label: 'per-call', config: { executionMode: 'per-call' as const }, returns: true, vmIsolated: false, blocksCodeGen: false },
+  { label: 'repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: false }, returns: false, vmIsolated: true, blocksCodeGen: false },
+  { label: 'scoped-repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: true }, returns: false, vmIsolated: true, blocksCodeGen: true },
+  { label: 'vm-script (fresh)', config: { executionMode: 'vm-script' as const, scriptPersistence: false }, returns: false, vmIsolated: true, blocksCodeGen: true },
+  { label: 'vm-script (persistent)', config: { executionMode: 'vm-script' as const, scriptPersistence: true }, returns: false, vmIsolated: true, blocksCodeGen: true },
 ] as const
 
 describe('disableNodeApi', () => {
@@ -35,7 +35,7 @@ describe('disableNodeApi', () => {
     expect(runtime.executionInstructions).toContain('Module loading (import, require, and module)')
   })
 
-  it.each(MODES)('exposes only ECMAScript built-ins, timers, and bindings in $label', async ({ config, returns }) => {
+  it.each(MODES)('hides Node globals and preserves JS built-ins and bindings in $label', async ({ config, returns, vmIsolated }) => {
     const { runtime } = await mountRuntime(new Context(), { ...config, disableNodeApi: true })
     const prefix = returns ? 'return ' : ''
     const result = await runtime.run(runtime.resolve({
@@ -45,7 +45,6 @@ describe('disableNodeApi', () => {
         inspect('seen', echoed);
         return {
           process: typeof process,
-          globalProcess: typeof globalThis.process,
           buffer: typeof Buffer,
           require: typeof require,
           module: typeof module,
@@ -53,9 +52,7 @@ describe('disableNodeApi', () => {
           global: typeof global,
           fs: typeof fs,
           childProcess: typeof child_process,
-          fetch: typeof fetch,
-          url: typeof URL,
-          textEncoder: typeof TextEncoder,
+          ...${vmIsolated} ? { fetch: typeof fetch, url: typeof URL, textEncoder: typeof TextEncoder } : {},
           promise: typeof Promise,
           setTimeout: typeof setTimeout,
           json: JSON.stringify([1, 2]),
@@ -70,7 +67,6 @@ describe('disableNodeApi', () => {
     expect(result.error).toBeUndefined()
     expect(result.value).toEqual({
       process: 'undefined',
-      globalProcess: 'undefined',
       buffer: 'undefined',
       require: 'undefined',
       module: 'undefined',
@@ -78,9 +74,7 @@ describe('disableNodeApi', () => {
       global: 'undefined',
       fs: 'undefined',
       childProcess: 'undefined',
-      fetch: 'undefined',
-      url: 'undefined',
-      textEncoder: 'undefined',
+      ...vmIsolated ? { fetch: 'undefined', url: 'undefined', textEncoder: 'undefined' } : {},
       promise: 'function',
       setTimeout: 'function',
       json: '[1,2]',

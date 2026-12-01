@@ -2,7 +2,7 @@
 import { resolve } from 'node:path'
 import { constants, createContext, Script, type Context, type ScriptOptions } from 'node:vm'
 import { VmModuleImportLoader } from '../imports/vm-modules.ts'
-import { populateContextGlobals } from '../node-api-policy.ts'
+import { effectiveImportHandler, populateContextGlobals } from '../node-api-policy.ts'
 import { processTopLevelAwait } from './vm-script-await.ts'
 import type { ProgramEvaluator, ProgramEvaluatorOptions } from './types.ts'
 
@@ -14,9 +14,8 @@ import type { ProgramEvaluator, ProgramEvaluatorOptions } from './types.ts'
 export function createVmScriptEvaluator(options: ProgramEvaluatorOptions): ProgramEvaluator {
   const disableNodeApi = options.disableNodeApi === true
   const context = createScriptContext(disableNodeApi)
-  const imports = options.importHandler === undefined && !disableNodeApi
-    ? undefined
-    : new VmModuleImportLoader(options.importHandler ?? (() => ({ type: 'default' })), context, disableNodeApi)
+  const handler = effectiveImportHandler(options)
+  const imports = handler === undefined ? undefined : new VmModuleImportLoader(handler, context, disableNodeApi)
   return {
     globals: context,
     evaluate(code, finish) {
