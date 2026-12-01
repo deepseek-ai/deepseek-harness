@@ -200,9 +200,9 @@ describe('sendMessagePayload — passive replies', () => {
 
   it('posts C2C and media bodies on their own routes', async () => {
     const { bot, calls } = await mount()
-    await sendMessagePayload(bot, { msg_type: 7, content: ' ', media: { file_info: 'K' } }, direct, context())
+    await sendMessagePayload(bot, { msg_type: 7, media: { file_info: 'K' } }, direct, context())
     expect(calls[0]!.url).toBe(`https://api.sgroup.qq.com/v2/users/DD8246C68EC19CAF8D2AA76941180EA4/messages`)
-    expect(calls[0]!.data).toEqual({ msg_type: 7, content: ' ', media: { file_info: 'K' } })
+    expect(calls[0]!.data).toEqual({ msg_type: 7, media: { file_info: 'K' } })
     expect(messageKindOf(7)).toBe('media')
     expect(messageKindOf(0)).toBe('text')
     expect(messageKindOf(2)).toBe('markdown')

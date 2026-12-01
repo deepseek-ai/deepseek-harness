@@ -450,7 +450,7 @@ export function serialize(msg: Prepared<QqDraft>): QqMessageRequest {
     case 7: {
       const resolved = msg.resolved.get(draft.media)
       if (!resolved) throw new Error(`qq: media ${draft.media.kind} ${draft.media.src} was not uploaded`)
-      return { msg_type: 7, content: ' ', media: { file_info: resolved.key } }
+      return { msg_type: 7, media: { file_info: resolved.key } }
     }
   }
 }
