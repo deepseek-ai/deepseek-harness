@@ -179,10 +179,16 @@ private final class UserInputClock: @unchecked Sendable {
             try held.held(connection: owner)
         }
     }
-    do { _ = try await nextCall(); Issue.record("Missed interruption of the previous hold") }
-    catch let error as NativeFailure { #expect(error.code == "USER_ACTIVE" && error.message.contains("sendKeyEvent")) }
-    let retained = try held.held(connection: owner)
-    #expect(try await nextCall() == retained)
+    do {
+        _ = try await session.run(method: "sendKeyEvent", protection: .background, releasing: true, submittedAt: 12,
+                                  check: {}, cancel: { _ in }) {
+            let up = try held.keyUp(owner: .init(connection: owner, app: "test"), name: "2", code: 2, recipientIfUnheld: { target })
+            return .bool(up)
+        }
+        Issue.record("Missed interruption of the previous hold")
+    } catch let error as NativeFailure { #expect(error.code == "USER_ACTIVE" && error.message.contains("sendKeyEvent")) }
+    #expect(ups == [3, 2])
+    #expect(try await nextCall() == .array([]))
     try held.release(connection: owner)
     try held.release(connection: peer)
     #expect(ups == [3, 2, 1])

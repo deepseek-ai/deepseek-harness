@@ -335,25 +335,29 @@ it('groups delayed calls per program and switches from ordinals to counts at fou
   )
 })
 
-it.each([false, true])('keeps a busy activation in the PTC tool result (caught: %s)', async (caught) => {
-  const f = await setup(undefined, PTC_MODES[0])
+it.each([
+  { method: 'activate', caught: false }, { method: 'activate', caught: true }, { method: 'pressKey', caught: false },
+])('reports a user interruption only through PTC ($method, caught: $caught)', async ({ method, caught }) => {
+  const f = await setup(undefined, PTC_MODES[0], { requireSystemInputApproval: false })
   await selectApplication(f)
-  const message = 'The user is actively using this Mac. activate was not performed.'
+  const message = method === 'activate' ? 'The user is actively using this Mac. activate was not performed.'
+    : 'User input interrupted pressKey on this Mac. Some input may already have been dispatched. Inspect the current state before retrying.'
   const sent: string[] = []
-  native.request.mockImplementation(async (method) => {
-    if (method === 'takeDesktopActivity') return { dispatchedAfterWait: [] }
-    sent.push(method)
-    if (method === 'activate') throw new NativeError('USER_ACTIVE', message)
+  native.request.mockImplementation(async (op) => {
+    if (op === 'takeDesktopActivity') return { dispatchedAfterWait: [] }
+    sent.push(op)
+    if (op === method) throw new NativeError('USER_ACTIVE', message)
     return { dispatched: true }
   })
   const show = "await tools.cua({ method: 'show', params: { appHandle: 'app-one' } });"
-  const activate = "await tools.cua({ method: 'activate', params: { appHandle: 'app-one' } });"
-  const handleRefusal = `try { ${activate} } catch (e) { if (!e.message.includes('activate was not performed')) throw e }`
-  const program = show + (caught ? handleRefusal : activate) + show
+  const params = { appHandle: 'app-one', ...method === 'pressKey' && { key: 'w', useSystemInput: true } }
+  const operation = `await tools.cua(${JSON.stringify({ method, params })});`
+  const handleRefusal = `try { ${operation} } catch (e) { if (!e.message.includes(${JSON.stringify(message)})) throw e }`
+  const program = show + (caught ? handleRefusal : operation) + show
   const result = await executeProgram(f, 'run_code', program, 'Show a window, activate it and show it again')
   expect(result.isError).toBe(!caught)
   if (result.isError) expect(result.error.message).toContain(message)
-  expect(sent).toEqual(caught ? ['show', 'activate', 'show'] : ['show', 'activate'])
+  expect(sent).toEqual(caught ? ['show', method, 'show'] : ['show', method])
   const step = await f.ctx.waterfall('agent/pre-step', {
     agent: f.handle.agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' },
     signal: new AbortController().signal,

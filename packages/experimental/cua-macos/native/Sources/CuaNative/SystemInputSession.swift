@@ -55,6 +55,11 @@ struct SystemInputWatch: Sendable {
         }
         if let pending {
             self.pending = nil
+            if releasing {
+                // The system hold may have been released by takeover. An application-directed up still has to run.
+                do { _ = try await operation() }
+                catch let error as NativeFailure where error.code == "INVALID_ARGUMENT" { throw pending }
+            }
             throw pending
         }
         defer {
