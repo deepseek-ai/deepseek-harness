@@ -104,11 +104,11 @@ describe('AgentLoop.createFromData', () => {
     vi.spyOn(ctx.sessionData, 'open').mockResolvedValue(data)
     const close = vi.spyOn(data, 'close').mockRejectedValue(new Error('close failed'))
     try {
-      const pending = entry === 'create'
-        ? ctx.agentLoop.create(sessionId)
-        : entry === 'createAgent'
-          ? ctx.agents.create({ sessionId })
-          : ctx.agents.resume({ resumeSessionId: sessionId })
+      let start: () => Promise<unknown>
+      if (entry === 'create') start = () => ctx.agentLoop.create(sessionId)
+      else if (entry === 'createAgent') start = () => ctx.agents.create({ sessionId })
+      else start = () => ctx.agents.resume({ resumeSessionId: sessionId })
+      const pending = start()
       await expect(pending).rejects.toBe(failure)
       expect(close).toHaveBeenCalledOnce()
       expect(ctx.sessions.get(sessionId)).toBeUndefined()
