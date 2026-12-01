@@ -229,7 +229,8 @@ export class ToolCalls {
 
 ### Exception
 
-- A value computed once from sources that never change afterwards: a module constant built from another constant, a `readonly` field computed in the constructor, or a render-time `const` captured by a handler created in the same render. No later write can make it stale.
+- A value computed once from sources that never change afterwards: a module constant built from another constant, or a `readonly` field computed in the constructor from `readonly` values. No later write can make it stale.
+- A value computed during one render and read by that render's output: a `const` that the returned elements and the handlers they carry use. The next render computes it again. A callback that a later render keeps alive instead of creating a new one reads the values of the render that created it, and keeping it is the defect.
 - A cache: a stored derived value kept only for performance, to avoid repeating a computation, a read of persisted data, or a render. A cache:
   - Has one owner that writes it. When its inputs change, that owner recomputes or clears it, or applies one update function to it. Alternatively, the cache records the input versions it was computed from, and the owner recomputes it when they differ.
   - Returns what a fresh computation returns, or a result labelled with the input version it reflects, such as the checkpoint a projection reached. A reader that does not handle the label reads the cache only through the owner's function.
