@@ -1,6 +1,6 @@
 /** Windows desktop execution from native Windows or a WSL process. */
 import { createHash } from 'node:crypto'
-import { mkdir, readFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile } from 'node:fs/promises'
 import { join, win32 } from 'node:path'
 import { isWsl, type HostEnvironmentFacts } from '@deepseek-ai/dsh-native-command'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
@@ -88,6 +88,8 @@ export async function retainWslHelper(helperPath: string, cacheDirectory: string
   signal.throwIfAborted()
   if (existing && !existing.equals(bytes)) throw new NativeError('NATIVE_STARTUP', 'The cached Windows helper does not match its executable digest')
   if (!existing) await writeFileAtomic(retained, bytes, { mode: 0o755 })
+  // Windows archives and builds omit POSIX mode bits; in WSL, the Linux guest checks the execute bit before handing execution to Windows.
+  await chmod(retained, 0o755)
   signal.throwIfAborted()
   return retained
 }
