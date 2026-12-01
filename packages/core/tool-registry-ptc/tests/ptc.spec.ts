@@ -1035,6 +1035,7 @@ describe('the per-program tool-call limit', () => {
       expect(request.signal?.aborted).toBe(true)
       await aborted.promise
       await slowExpectation
+      await expect(request.bindings[0]!.functions.slow!({}, evalController.signal)).rejects.toThrow('run is over')
       return { output: [], error: { kind: 'timeout', message: 'execution timed out during execution (100ms); retained variables were preserved' } }
     }
     const result = await runCode(ctx, 'program')
