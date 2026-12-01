@@ -241,7 +241,6 @@ describe('program sub-calls through the real chat machinery', () => {
     const header = mountApp(b.runtime).container.querySelector('[data-program-call][data-state="running"] [data-disclosure-row]')!
     expect(header.querySelector('[data-shimmer] > :not([inert])')?.textContent).toBe('Read file×2List the notes directory')
     expect(header.querySelector('[data-icon="dsw-icon-browse-outline-regular"]')).not.toBeNull()
-
   })
 
   it('shows the failed state of a program call after its description, with the first error line on the source row', async () => {
