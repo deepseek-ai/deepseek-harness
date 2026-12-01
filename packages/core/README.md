@@ -25,7 +25,8 @@ Use the core packages to build or extend an agent that records durable session h
 | Package | Role | ctx key |
 |---|---|---|
 | [`scope/`](scope/README.md) | Scoped registration and event routing that isolate one agent's contributions | library — no ctx key |
-| [`session/`](session/README.md) | The append-only session event log every agent's history derives from | `ctx.sessions` |
+| [`session/`](session/README.md) | Session definitions: event and header types, the `Session` and `SessionStore` interfaces, type guards, validators, and pure functions | library — no ctx key |
+| [`session-store/`](session-store/README.md) | The session store: creates, forks, and flushes live sessions, whose append-only event logs every agent's history derives from | `ctx.sessions` |
 | [`system-prompt/`](system-prompt/README.md) | System-prompt assembly from ordered sections, tool schemas, and variables | `ctx.systemPrompt` |
 | [`tools/`](tools/README.md) | The tool registry and guarded execution pipeline the loop dispatches through | `ctx.tools` |
 | [`agent-tool-presentation/`](agent-tool-presentation/README.md) | Per-agent tool-presentation selector for presets | no ctx key |
@@ -33,7 +34,7 @@ Use the core packages to build or extend an agent that records durable session h
 | [`agent-default-model/`](agent-default-model/README.md) | The deployment default model selection entry points apply to fresh agents | `ctx.agentDefaultModel` |
 | [`agent-loop/`](agent-loop/README.md) | The default agent driver: creates agents and runs the turn and step lifecycle | `ctx.agentLoop` |
 
-`scope` supplies the shared scoping primitive; `agent` owns the public `Agent` contract, while `agent-loop` is its default implementation, so extension plugins depend on `agent` and the driver stays swappable. `agent-default-model` owns the deployment selection an entry point applies when a session has none of its own. Runnable compositions live under [`packages/bundle`](../bundle/README.md); this group owns only the swappable spine pieces.
+`scope` supplies the shared scoping primitive. `session` holds the Session definitions that other packages import, and `session-store` is the plugin that a composition mounts to provide `ctx.sessions`. `agent` owns the public `Agent` contract, while `agent-loop` is its default implementation, so extension plugins depend on `agent` and the driver stays swappable. `agent-default-model` owns the deployment selection an entry point applies when a session has none of its own. Runnable compositions live under [`packages/bundle`](../bundle/README.md); this group owns only the swappable spine pieces.
 
 -----
 
