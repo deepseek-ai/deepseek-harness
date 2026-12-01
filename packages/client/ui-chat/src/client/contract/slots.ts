@@ -68,6 +68,12 @@ export interface AssistantActionOwnerProps {
   messageId: MessageId
 }
 
+/** Owner currency of durable user-message actions. */
+export interface UserActionOwnerProps {
+  /** Durable identity of the message; a synthetic projection without one offers no actions. */
+  messageId: MessageId
+}
+
 /** Stable quota failure codes retained in the Session log; both raise the frame-wide notice. */
 export type QuotaNoticeCode = 'QUOTA' | 'ACCOUNT_QUOTA'
 
@@ -520,6 +526,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * shown only on hover or focus visible while its action runs.
      */
     'conversation.chat.assistant-actions': { kind: 'list'; scope: 'session'; owner: AssistantActionOwnerProps }
+    /**
+     * Ordered actions for one durable user message. Each entry receives the
+     * message id; a fresh `id` adds an action and reusing one replaces that
+     * entry. With no entries, the standard action row remains unchanged.
+     */
+    'conversation.chat.user-actions': { kind: 'list'; scope: 'session'; owner: UserActionOwnerProps }
     /**
      * Frame-wide quota notice chain. The Chat-owned host in `shell.overlay`
      * offers the one live notice; the first entry whose selector claims its
