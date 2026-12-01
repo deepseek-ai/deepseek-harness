@@ -236,7 +236,6 @@ export function PermissionPanel(props: PermissionPanelProps) {
           {t('permissionsIntro')}
         </p>}
         <div className={css.card}>
-          <SystemInputSetting {...props} />
           {mac === null ? <UnknownStatus loading={loading} t={t} />
             : (['accessibility', 'screenRecording'] as const).map(permission => <div className={css.permission} key={permission}
               role="group" aria-label={t(permission)}>
@@ -248,6 +247,7 @@ export function PermissionPanel(props: PermissionPanelProps) {
                 granted={state.system.error !== null ? null : mac[permission]}
                 busy={busy} request={props.request} openSettings={props.openSettings} t={t} />
             </div>)}
+          <SystemInputSetting {...props} />
         </div>
       </section>}
     {windows && <SystemInputSetting {...props} className={`${css.panel} ${css.card}`} />}

@@ -15,7 +15,7 @@ export type * from './access-types.ts'
 
 interface ControlOptions extends AccessOptions {
   systemInputEntry?: Context['fiber']['entry']
-  systemInputBlocked?: boolean | null
+  systemInputBlocked?: (() => boolean) | undefined
   native: NativeClientConfig
   createChannel: NativeChannelFactory
   permissionParameters: (method: 'requestPermission' | 'openPermissionSettings', permission: CuaSystemPermission, locale: string) => Record<string, JsonValue>
@@ -46,12 +46,12 @@ export class CuaAccess extends TypertRemoteService {
    * @param policy Application decision owner.
    * @param control Serialized native permission dispatch.
    * @param permissionParameters Provider-owned native parameters for the selected action and Client language.
-   * @param systemInputBlocked Profile setting, or null for a provider without explicit system input.
+   * @param systemInputBlocked Current profile setting when the provider supports explicit system input.
    * @param systemInputEntry Entry owning the applied input policy.
    */
   constructor(ctx: Context, private readonly policy: ApplicationAccess,
     private readonly control: Control, private readonly permissionParameters: ControlOptions['permissionParameters'],
-    private readonly systemInputBlocked: boolean | null = null,
+    private readonly systemInputBlocked?: () => boolean,
     private readonly systemInputEntry?: Context['fiber']['entry']) {
     super(ctx, 'cuaAccess')
   }
@@ -62,8 +62,8 @@ export class CuaAccess extends TypertRemoteService {
   @Remote
   systemInputConfiguration(): { blocked: boolean | null; writable: boolean } {
     const entry = this.systemInputEntry
-    return { blocked: this.systemInputBlocked,
-      writable: this.systemInputBlocked !== null && entry !== undefined && this.ctx.get('configEditor')?.entries().includes(entry) === true }
+    return { blocked: this.systemInputBlocked?.() ?? null,
+      writable: this.systemInputBlocked !== undefined && entry !== undefined && this.ctx.get('configEditor')?.entries().includes(entry) === true }
   }
 
   /** Save the input policy and reload the provider with its corresponding tool schema.
@@ -74,7 +74,7 @@ export class CuaAccess extends TypertRemoteService {
   async setSystemInputBlocked(blocked: boolean): Promise<void> {
     const editor = this.ctx.get('configEditor')
     const entry = this.systemInputEntry
-    if (this.systemInputBlocked === null || !editor || !entry) throw new Error('System input has no editable provider entry')
+    if (this.systemInputBlocked === undefined || !editor || !entry) throw new Error('System input has no editable provider entry')
     await editor.edit(entry, current => ({ ...current, blockSystemInput: blocked }))
   }
 
@@ -203,7 +203,7 @@ export function installCuaAccess(ctx: Context, options: ControlOptions): Pick<Ap
     await Promise.allSettled([policy.dispose(), tail])
     await client?.dispose()
   }, 'cua-access.dispose')
-  new CuaAccess(ctx, policy, control, options.permissionParameters, options.systemInputBlocked ?? null, options.systemInputEntry)
+  new CuaAccess(ctx, policy, control, options.permissionParameters, options.systemInputBlocked, options.systemInputEntry)
   return { select: policy.select.bind(policy), run: policy.run.bind(policy), readCached: policy.readCached.bind(policy),
     forget: policy.forget.bind(policy), dispose }
 }

@@ -1117,6 +1117,26 @@ it('changes the active profile input policy for an existing agent before any app
   expect(await interfaceText()).not.toContain('useSystemInput')
 })
 
+it('serves permission queries while a switch change drains the previous tool connection', async () => {
+  const f = await permissionProfile()
+  expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: false })
+  const closing = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
+  native.dispose.mockImplementationOnce(() => { closing.resolve(undefined); return release.promise })
+  const saved = f.ctx.settings.update('ui-cua', { blockSystemInput: false })
+  try {
+    await closing.promise
+    expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: false, writable: true })
+    expect(await f.ctx.cuaAccess.systemStatus()).toMatchObject({ platform: 'darwin', accessibility: true })
+    expect(await f.ctx.cuaAccess.applications()).toMatchObject({ allowedApps: [] })
+    expect(await f.ctx.cuaAccess.applicationIcons()).toEqual({})
+  } finally {
+    release.resolve(undefined)
+    await saved
+  }
+  await f.ctx.loader.await()
+  expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: true })
+})
+
 it('saves the switch in the profile while a home patch configures native signing', async () => {
   const f = await permissionProfile([], { agentPreset: false, sourceSigning: 'ad-hoc', helperPath: config.helperPath })
   const homePatch = join(f.profile.home, 'cordis.patch.yml')

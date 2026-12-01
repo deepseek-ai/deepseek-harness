@@ -225,10 +225,43 @@ export interface CuaBackend {
  */
 export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend): void {
   const { helperPath } = backend
-  const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
   const preference = ctx.get('cuaInputPreference')
-  const blocked = config.blockSystemInput ?? preference?.blocked ?? true
-  const systemInput = backend.capabilities.systemInput === true && !blocked
+  const blocked = () => config.blockSystemInput ?? preference?.blocked.get() ?? true
+  const native: NativeClientConfig = {
+    helperPath, cwd: process.cwd(), timeoutMs: config.timeoutMs, axTimeoutMs: config.axTimeoutMs,
+    connectTimeoutMs: config.connectTimeoutMs, screenshotTimeoutMs: config.screenshotTimeoutMs,
+    maxRequestBytes: config.maxRequestBytes, maxResponseBytes: config.maxResponseBytes, graceMs: config.graceMs,
+    textEventIntervalMs: config.textEventIntervalMs, maxClickHoldMs: config.maxClickHoldMs,
+  }
+  const access = installCuaAccess(ctx, {
+    systemInputBlocked: backend.capabilities.systemInput ? blocked : undefined,
+    systemInputEntry: config.blockSystemInput === undefined ? preference?.entry ?? ctx.fiber.entry
+      : preference ? undefined : ctx.fiber.entry,
+    native, createChannel: backend.createChannel,
+    permissionParameters: backend.permissionParameters,
+    store: new CuaPermissionStore(ctx, config.allowedApps.map(grant => ({ ...grant, id: grant.id as CuaApplicationId })), config.timeoutMs),
+  })
+  ctx.effect(function* () {
+    yield ctx.computerUse.register(brandString<ComputerUseProviderName>('dsh-cua'))
+    yield async () => {
+      try { await access.dispose() } finally {
+        try { await backend.disposeNative?.() }
+        catch (error) { ctx.logger.error(new AggregateError([error], 'dsh-cua helper cleanup failed')) }
+      }
+    }
+    const runtime = ctx.plugin((scope: Context, inputBlocked: boolean) => {
+      installCuaRuntime(scope, config, backend, native, access, backend.capabilities.systemInput === true && !inputBlocked)
+    }, blocked())
+    yield runtime.dispose
+    if (preference && config.blockSystemInput === undefined && backend.capabilities.systemInput) {
+      yield preference.onChange(() => { void runtime.update(blocked(), true) })
+    }
+  }, 'dsh-cua.provider')
+}
+
+function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend, native: NativeClientConfig,
+  access: ReturnType<typeof installCuaAccess>, systemInput: boolean): void {
+  const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
   const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
   const requestSchema = systemInput ? SystemInputRequest : Request
   const formatGuidance = (text: string): string => {
@@ -238,20 +271,6 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   }
   const guidance = formatGuidance(backend.getGuidance('raw', systemInput))
   const programGuidance = formatGuidance(backend.getGuidance('standalone', systemInput))
-  const native: NativeClientConfig = {
-    helperPath, cwd: process.cwd(), timeoutMs: config.timeoutMs, axTimeoutMs: config.axTimeoutMs,
-    connectTimeoutMs: config.connectTimeoutMs, screenshotTimeoutMs: config.screenshotTimeoutMs,
-    maxRequestBytes: config.maxRequestBytes, maxResponseBytes: config.maxResponseBytes, graceMs: config.graceMs,
-    textEventIntervalMs: config.textEventIntervalMs, maxClickHoldMs: config.maxClickHoldMs,
-  }
-  const access = installCuaAccess(ctx, {
-    systemInputBlocked: backend.capabilities.systemInput ? blocked : null,
-    systemInputEntry: config.blockSystemInput === undefined ? preference?.entry ?? ctx.fiber.entry
-      : preference ? undefined : ctx.fiber.entry,
-    native, createChannel: backend.createChannel,
-    permissionParameters: backend.permissionParameters,
-    store: new CuaPermissionStore(ctx, config.allowedApps.map(grant => ({ ...grant, id: grant.id as CuaApplicationId })), config.timeoutMs),
-  })
   const clients = new Map<Agent, NativeClient>()
   const lifetime = new AbortController()
   const pending = new Map<Promise<unknown>, Agent>()
@@ -289,17 +308,14 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   }
   ctx.effect(function* () {
     if (heldInputs) yield* heldInputs.install()
-    yield ctx.computerUse.register(brandString<ComputerUseProviderName>('dsh-cua'))
     yield async () => {
       lifetime.abort()
-      const permissions = Promise.allSettled([access.dispose()])
       await Promise.allSettled(pending.keys())
       const owners = [...ownerCleanups.values()]
       const results = await Promise.allSettled(owners.map(owner => owner.close()))
       const releases = await Promise.allSettled(owners.map(owner => owner.release()))
       const errors: unknown[] = []
-      for (const result of [...await permissions, ...results, ...releases]) if (result.status === 'rejected') errors.push(result.reason)
-      try { await backend.disposeNative?.() } catch (error) { errors.push(error) }
+      for (const result of [...results, ...releases]) if (result.status === 'rejected') errors.push(result.reason)
       if (errors.length > 0) ctx.logger.error(new AggregateError(errors, 'dsh-cua helper cleanup failed'))
     }
     const callNative = async (request: CuaOperation, execution: Readonly<CuaExecution>, useSystemInput?: boolean) => {
@@ -481,7 +497,11 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Applied ui-cua preference for the active native provider. */
-    cuaInputPreference: { blocked: boolean; entry: Context['fiber']['entry'] }
+    cuaInputPreference: {
+      blocked: Volatile<boolean>
+      entry: Context['fiber']['entry']
+      onChange: (listener: () => void) => () => void
+    }
   }
 }
 
@@ -499,8 +519,8 @@ export const Config = Schema.object({ blockSystemInput: Schema.boolean().default
  * @param config Validated profile settings.
  */
 export function apply(ctx: Context, config: Config): void {
-  const policy = ctx.plugin((scope: Context, blocked: boolean) => {
-    scope.provide('cuaInputPreference', { blocked, entry: ctx.fiber.entry })
-  }, config.blockSystemInput.get())
-  ctx.on('loader/volatile-update', () => { void policy.update(config.blockSystemInput.get(), true) })
+  ctx.provide('cuaInputPreference', {
+    blocked: config.blockSystemInput, entry: ctx.fiber.entry,
+    onChange: listener => ctx.on('loader/volatile-update', listener),
+  })
 }
