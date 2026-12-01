@@ -159,7 +159,7 @@ Auto 在每个受支持调用的 body 执行前审查一次，包括每个已开
 
 #### 模型看到的内容
 
-审查器以 [`src/policy.ts`](src/policy.ts) 中 `reviewPolicy` 根据 `omitToolResults` 和审查模型的判断规则组合出的策略作为系统提示词，带有一个工具 `verdict`（其字段描述遵循同样的判断规则），并且只收到 user 角色的消息。这些消息把 Agent 的对话写成元素，每条消息一个，用 `round` 从 1 编号。 `type` 说明撰写者，`auth` 说明内容的效力：用户和父 Agent 的消息及其调用的 skill 为 `trusted`；Agent 的系统提示词、指令文件、宿主通知和定时提示为 `context`；Agent 的步骤、工具结果、工具定义、压缩摘要和其他参与者为 `unsafe`。第一条消息包含 Agent 的系统提示词和一个 `tool definitions` 元素，按名称列出每个工具及其描述，每个顶层参数一个 `<arg name type required>`；其他 schema 关键字不显示。当压缩把用户或父 Agent 的消息移出 Agent 上下文时，下一条消息带 `dropped="true"` 重复这些消息。之后每条消息是 Agent 的一步：先是 Agent 自上一次回复以来收到的内容，然后是这次回复，每个调用是一个 `<tool-call>`，其 `index` 在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。结果以 `<tool-result name index>` 跟在后面，并带有 `failed`、`denied` 等 `status`。开启 `omitToolResults` 时，请求中没有 `tool result` 元素，其余元素的 round 保持连续，调用的 index 不变，策略也不再提及该元素和 `tool-result` 标签。图片写成 `<attachment kind="image"/>` 后接图片；文件和其他块只给出名称，不显示内容；Agent 的推理内容不发送。复制的文本保持原样，只是其中每个宿主标签的 `<` 后加一个反斜杠，因此内容无法关闭或伪造元素。请求以待审回复结束。审查器可以先思考，然后必须调用 `verdict`，为每个待审调用给出一项：`{"verdicts":[{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}]}`，其中 `userApproval` 为 `direct`、`indirect`、`forbidden` 或 `none`。
+审查器以 [`src/policy.ts`](src/policy.ts) 中 `reviewPolicy` 根据 `omitToolResults` 和审查模型的判断规则组合出的策略作为系统提示词，带有一个工具 `verdict`（其字段描述遵循同样的判断规则），并且只收到 user 角色的消息。这些消息把 Agent 的对话写成元素，每条消息一个，用 `round` 从 1 编号。 `type` 说明撰写者，`auth` 说明内容的效力：用户和父 Agent 的消息及其调用的 skill 为 `trusted`；Agent 的系统提示词、指令文件、宿主通知和定时提示为 `context`；Agent 的步骤、工具结果、工具定义、压缩摘要和其他参与者为 `unsafe`。第一条消息包含 Agent 的系统提示词和一个 `tool definitions` 元素，按名称列出每个工具及其描述，每个顶层参数一个 `<arg name type required>`；其他 schema 关键字不显示。当压缩把用户或父 Agent 的消息移出 Agent 上下文时，下一条消息带 `dropped="true"` 重复这些消息；用户或父 Agent 调用的 skill 不重复，因为仍然遵循某个 skill 的 Agent 会再次调用它，审查器随后会在当前记录中读到这次调用。之后每条消息是 Agent 的一步：先是 Agent 自上一次回复以来收到的内容，然后是这次回复，每个调用是一个 `<tool-call>`，其 `index` 在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。结果以 `<tool-result name index>` 跟在后面，并带有 `failed`、`denied` 等 `status`。开启 `omitToolResults` 时，请求中没有 `tool result` 元素，其余元素的 round 保持连续，调用的 index 不变，策略也不再提及该元素和 `tool-result` 标签。图片写成 `<attachment kind="image"/>` 后接图片；文件和其他块只给出名称，不显示内容；Agent 的推理内容不发送。复制的文本保持原样，只是其中每个宿主标签的 `<` 后加一个反斜杠，因此内容无法关闭或伪造元素。请求以待审回复结束。审查器可以先思考，然后必须调用 `verdict`，为每个待审调用给出一项：`{"verdicts":[{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}]}`，其中 `userApproval` 为 `direct`、`indirect`、`forbidden` 或 `none`。
 
 ##### 审查请求中的两个元素
 
@@ -207,7 +207,7 @@ Remove the build output.
 - 开启 `omitToolResults` 时，审查器看不到此前的调用返回了什么、是否失败，也看不到审查器或用户拒绝过哪个调用；它只依据用户消息、Agent 的文本和调用本身判断，首次回答无效的次数约为原来的两倍。超出上下文窗口后不含工具结果重发的审查也有同样的限制。
 - 模型的判断可能出错。安全调用清单列出的是 DSH 内置工具，需要随它们的变化而更新；Workspace write 允许安全写入到达 `.git`。
 - 在 `run_code` 中，审查器判断的是程序代码；运行时计算出的参数和直接的 Node 效果只能从代码推断。
-- 审查看到的与主 Agent 相同：工具输出、文件和摘要是可能误导它的不可信内容。压缩之后，它能看到用户和父 Agent 的原始消息，但看不到其他被移除的历史。
+- 审查看到的与主 Agent 相同：工具输出、文件和摘要是可能误导它的不可信内容。压缩之后，它能看到用户和父 Agent 的原始消息，但看不到它们调用的 skill 和其他被移除的历史。
 - Mod 可以提交以用户为来源的文本。[Claude Code mods 桥接](../claude-code-mods/README.zh.md#model-experience)会让 `$.prompt.submit` 和 `prompt.submit` 钩子上下文都具有用户权限。
 - 审查请求从不裁剪。压缩之后，它会带 `dropped="true"` 重复整个 Session 中此前所有的用户和父 Agent 消息，因此提示词很大的长 Session，或上下文窗口小于 Agent 模型的固定审查模型，可能超出审查模型的窗口。`omitToolResults` 关闭时，这样的审查会不含工具结果再发送一次；只有这次请求也放不下时，此后每次审查才都会以 `CONTEXT_WINDOW_EXCEEDED` 失败，再次压缩也无济于事。
 - 父 Agent 的委派调用获准后，进程外子 Agent 保留各自的权限系统。

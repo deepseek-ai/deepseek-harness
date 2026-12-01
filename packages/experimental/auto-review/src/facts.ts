@@ -25,8 +25,13 @@ export type Speaker =
   | 'scheduled'
   | 'host'
 
-/** Speakers whose messages carry the user's or parent's authority. */
-export const AUTHORITY_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'user-skill', 'parent', 'parent-skill'])
+/**
+ * Speakers whose messages the review repeats once compaction removed them from
+ * the agent's context. A skill invocation is left out: a skill that still
+ * applies is invoked again, and the review reads the invocation in the current
+ * transcript instead of as a dropped element.
+ */
+export const RETAINED_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'parent'])
 
 /** Speakers that are a person talking; a message from one ends a rejection streak. */
 export const PERSON_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'parent', 'other'])
@@ -67,7 +72,7 @@ const factsStateSchema = z.object({
   gestures: z.record(z.string(), z.enum(['user', 'parent', 'other'])),
   /** Speaker of every user-role message whose speaker is not `host`, by message id. */
   speakers: z.record(z.string(), speakerSchema),
-  /** Every message carrying the user's or parent's authority, in log order, for the block shown after compaction. */
+  /** Every message the block shown after compaction repeats, in log order. */
   authority: z.array(z.object({ id: messageIdSchema, speaker: speakerSchema, content: z.array(contentBlockSchema) })),
   /** Auto mode error codes of tool results, by tool-result message id. */
   codes: z.record(z.string(), z.string()),
@@ -133,7 +138,7 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
       ? addGestures(state.gestures, content, speaker)
       : state.gestures,
     speakers: { ...state.speakers, [id]: speaker },
-    authority: AUTHORITY_SPEAKERS.has(speaker)
+    authority: RETAINED_SPEAKERS.has(speaker)
       ? [...state.authority, { id, speaker, content: [...content] }]
       : state.authority,
   }
@@ -159,7 +164,7 @@ function addGestures(gestures: AutoReviewFacts['gestures'], content: readonly Co
 /** Host-only facts: speakers, creation prompts, authority messages, and Auto mode result codes. */
 export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReviewFacts> = {
   key: 'autoReviewFacts',
-  stateVersion: 2,
+  stateVersion: 3,
   stateSchema: factsStateSchema,
   init: (header, inheritedEventCount) => ({
     inheritedEventCount,

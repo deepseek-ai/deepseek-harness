@@ -87,7 +87,6 @@ describe('speaker facts', () => {
     expect(state.authority.map(entry => [entry.id, entry.speaker, entry.content])).toEqual([
       [ids.user, 'user', [{ type: 'text', text: 'Fix it.' }]],
       [ids.browser, 'user', [{ type: 'text', text: '/review Also this.' }]],
-      [ids.skill, 'user-skill', [{ type: 'text', text: 'Skill body.' }]],
       [ids.retry, 'user', [{ type: 'text', text: 'Retry.' }]],
       [ids.reply, 'user', [{ type: 'text', text: 'Answer: yes.' }]],
     ])
@@ -98,6 +97,19 @@ describe('speaker facts', () => {
     expect(settled.gestures).toEqual({})
     session.append('step/start', { turn: 1, step: 1 })
     expect(facts.stateOf(session)).toBe(settled)
+  })
+
+  it('keeps no skill invocation for the block repeated after compaction', async () => {
+    const { ctx, facts } = await mount()
+    const session = ctx.sessions.create(SessionId('repeated-skill'), { meta: { cwd: '/workspace' } })
+    const ids = {
+      gesture: say(session, 'Please /review src.', { kind: 'user' }),
+      skill: say(session, 'Review skill body.', { kind: 'skill-invocation', name: 'review', form: 'instructions' }),
+    }
+    const state = facts.stateOf(session)
+    // The skill stays trusted while it is in context; only invoking it again puts it back after compaction.
+    expect(speakers(state, ids)).toEqual({ gesture: 'user', skill: 'user-skill' })
+    expect(state.authority.map(entry => entry.id)).toEqual([ids.gesture])
   })
 
   it('credits each skill invocation to the message that named it, not to the last speaker', async () => {
@@ -183,7 +195,7 @@ describe('speaker facts', () => {
       userSkill: 'user-skill',
     })
     expect(state).toMatchObject({ child: true, parentSession: parent.id, ownCreationSeen: true, awaitingCreationPrompt: false })
-    expect(state.authority.map(entry => entry.speaker)).toEqual(['user', 'parent', 'parent-skill', 'parent', 'user', 'user', 'user-skill'])
+    expect(state.authority.map(entry => entry.speaker)).toEqual(['user', 'parent', 'parent', 'user', 'user'])
   })
 
   it('gives the source of a side conversation no parent authority', async () => {
