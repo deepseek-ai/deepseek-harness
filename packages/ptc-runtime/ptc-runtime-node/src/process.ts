@@ -69,11 +69,13 @@ export async function runNodeMain(
   const pendingAsyncErrors: string[] = []
   let pendingAsyncBytes = 0
   const maxPendingAsyncBytes = Math.min(maxMessageBytes, 4096)
+  const idleErrorPrefix = '[background async error] '
   const recordIdleAsyncError = (error: unknown): void => {
-    const formatted = String(prepareException(error, maxPendingAsyncBytes).error?.message)
-    const line = `[background async error] ${formatted}\n`
-    if (pendingAsyncBytes + line.length > maxPendingAsyncBytes) return
-    pendingAsyncBytes += line.length
+    const remaining = maxPendingAsyncBytes - pendingAsyncBytes
+    if (remaining <= idleErrorPrefix.length + 1) return
+    const formatted = String(prepareException(error, remaining - idleErrorPrefix.length - 1).error?.message)
+    const line = `${idleErrorPrefix}${formatted}\n`
+    pendingAsyncBytes += Buffer.byteLength(line)
     pendingAsyncErrors.push(line)
   }
   const handleAsyncFailure = (error: unknown): void => {

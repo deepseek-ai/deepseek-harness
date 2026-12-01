@@ -395,14 +395,17 @@ it('routes process-level unhandledRejection and uncaughtException to active or n
   const main = runPersistentMain(child, 4096, state)
   try {
     await ready.promise
-    // 1. Idle-time errors are buffered (and capped) and delivered on the next run.
+    // 1. Idle-time errors are truncated to fit, buffered in bytes, and dropped once full.
     state.emitProcessError('unhandledRejection', new Error('idle boom'))
     state.emitProcessError('uncaughtException', new Error('x'.repeat(5000)))
-    const afterIdle = await peer.run('/', { code: '1 + 1', namespaces: [], maxOutputBytes: 4096, retainsState: true })
+    state.emitProcessError('uncaughtException', new Error('overflow-dropped'))
+    const afterIdle = await peer.run('/', { code: '1 + 1', namespaces: [], maxOutputBytes: 8192, retainsState: true })
     expect(decodePtcJsonWire(afterIdle.value)).toBe(2)
     expect(logs.join('')).toContain('[background async error]')
     expect(logs.join('')).toContain('idle boom')
+    expect(logs.join('')).toContain('x'.repeat(100))
     expect(logs.join('')).not.toContain('x'.repeat(5000))
+    expect(logs.join('')).not.toContain('overflow-dropped')
 
     // 2. Active evaluation receives process-level async failure without ALS.
     const pending = peer.run('/', { code: 'await new Promise(() => {})', namespaces: [], maxOutputBytes: 4096, retainsState: true })
@@ -420,7 +423,12 @@ it('routes process-level unhandledRejection and uncaughtException to active or n
       code: 'let fire; globalThis.__fire = () => fire(); new Promise(r => { fire = r }).then(() => process.emitProcessError("unhandledRejection", new Error("als completed")))',
       namespaces: [], maxOutputBytes: 4096, retainsState: true,
     })
-    await peer.run('/', { code: 'globalThis.__fire(); await new Promise(r => setImmediate(r))', namespaces: [], maxOutputBytes: 4096, retainsState: true })
+    const afterCompleted = await peer.run('/', {
+      code: 'globalThis.__fire(); await new Promise(r => setImmediate(r)); 42',
+      namespaces: [], maxOutputBytes: 4096, retainsState: true,
+    })
+    expect(afterCompleted.error).toBeUndefined()
+    expect(decodePtcJsonWire(afterCompleted.value)).toBe(42)
   } finally {
     peer.$close()
     host.destroy()
