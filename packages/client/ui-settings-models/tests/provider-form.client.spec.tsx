@@ -2154,7 +2154,7 @@ describe('hand-declared providers', () => {
 
     const level = screen.getByRole<HTMLSelectElement>('combobox', { name: `${en.modelReasoningLevel} 1` })
     expect(level.value).toBe('low')
-    expect([...level.options].map(option => option.value)).toEqual(['minimal', 'low'])
+    expect([...level.options].map(option => option.value)).toEqual(['minimal', 'low', 'xhigh'])
     expect(screen.getByRole<HTMLInputElement>('textbox', { name: `low ${en.modelReasoningValue}` }).disabled).toBe(true)
   })
 
