@@ -56,6 +56,15 @@ export class ReadonlyPersistedSessionData extends ReadonlyArraySessionData {
     if (options.persistedEventCount !== undefined) this.persistedEventCount = options.persistedEventCount
   }
 
+  /**
+   * Append to the owned handle only the events it has not stored: the seed,
+   * inherited or resume markers, and recovery closers buffered before the
+   * Session enters the store. Live events committed after entry are stored by
+   * the persistence backend's `session/event` listener through the same
+   * handle, so flushing after entry can append that batch a second time.
+   * Does nothing without a handle.
+   * @returns a promise that settles after the buffered prefix reaches the handle.
+   */
   override flush(): Promise<void> {
     const handle = this.handle
     if (handle === undefined) return Promise.resolve()

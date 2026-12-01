@@ -26,7 +26,7 @@ Status: implemented
 
 `ReadonlySessionData` 是一个 Session 经校验、深冻结的 header、继承的分叉切点、已提交事件日志以及由日志派生的读取。`readEvents(range)` 与 `readonlyView()` 是稳定读法；`eventAt` 与 `snapshotEvents` 仍是过渡读法，只给投影注册表使用。`SessionData` 增加由 `Session` 类驱动的写侧：校验之后的 `append(events)`、把存储尚未收到的事件写出的 `flush()`，以及幂等的 `close()`——释放写句柄而视图保持可读。可写数据由取得它的一方拥有，在拆除时以 `close()` 释放；它在任何 `Session` 被构造之前就已存在，并且可以被持久地写入种子。
 
-`evaluateState(definition)` 是数据层的状态计算。给定任意 `SessionStateDefinition<K, S>`——一个 `key`、一个 `init(header, inheritedEventCount)`，以及一个纯函数 `apply(state, event)`（事件不改变状态时返回同一引用）——数据对象对自己的已提交事件做增量折叠：首次调用从 `init` 折叠整份日志，之后的调用只推进自上次以来新增的事件。状态按数据对象、按定义对象保存，所以同一个定义在同一会话上求值两次只付出增量的代价。求值不涉及任何登记；数据对象对递给它的任何定义求值。按 key 读取已登记状态的 `getState(key)` 有意不属于本次变更。
+`evaluateState(definition)` 是数据层的状态计算。给定任意 `SessionStateDefinition<K, S>`——一个 `key`、一个 `init(header, inheritedEventCount)`，以及一个纯函数 `apply(state, event)`（事件不改变状态时返回同一引用）——数据对象对自己的已提交事件做增量折叠：首次调用从 `init` 折叠整份日志，之后的调用只推进自上次以来新增的事件。状态按数据对象、按定义对象保存，所以同一个定义在同一会话上求值两次只付出增量的代价。求值不涉及任何登记；数据对象对递给它的任何定义求值。`apply` 是纯转移：事件改变状态时它只分配下一个状态对象，从不冻结该对象。`evaluateState` 返回数据内部持有的引用，不做冻结；调用方必须把返回的状态视为只读。需要不可变内核视图的代码通过 `Session.requestHeader()` 或 `Session.requestContext()` 读取。按 key 读取已登记状态的 `getState(key)` 有意不属于本次变更。
 
 ### 持久化 provider
 
@@ -50,11 +50,11 @@ surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独�
 
 ### 请求态即定义
 
-已经拥有 `canonicalHeader` 与 `headerEquals` 的 `session-store/src/request-header.ts` 现在导出 `requestHeaderStateDefinition` 与 `requestContextStateDefinition`。每个都是朴素的 `{ key, init, apply }` 对象：`init` 为 `null`，只有匹配的事件才产生新状态——规范化后的 header，或路由元数据的冻结副本。新产生的状态只深冻结一次，因此 `Session.requestHeader()` 与 `Session.requestContext()` 继续返回不可变的值。`Session` 用 `this.data.evaluateState(requestHeaderStateDefinition) ?? undefined` 读取它们；初始的 `null` 映射为接口承诺的 `undefined`。静态工厂构造的 detached 会话与 store 拥有的会话读到相同的值，因为计算发生在它们各自持有的那份数据对象上。
+已经拥有 `canonicalHeader` 与 `headerEquals` 的 `session-store/src/request-header.ts` 现在导出 `requestHeaderStateDefinition` 与 `requestContextStateDefinition`。每个都是朴素的 `{ key, init, apply }` 对象：`init` 为 `null`，只有匹配的事件才产生新状态——规范化后的 header，或路由元数据的副本。这些转移是纯函数，只分配下一个状态，从不冻结它。拥有该状态的 Session 在首次通过 `Session.requestHeader()` 或 `Session.requestContext()` 把内核状态交给读者时，对其深冻结一次，之后持续返回同一个冻结对象。因此没有任何读者会收到的中间状态不承担冻结开销。`Session` 用 `this.data.evaluateState(requestHeaderStateDefinition) ?? undefined` 读取它们；初始的 `null` 映射为接口承诺的 `undefined`。静态工厂构造的 detached 会话与 store 拥有的会话读到相同的值，因为计算发生在它们各自持有的那份数据对象上。
 
 ## 本变更有意不做的事
 
-向 `SessionDataService` 登记状态定义、在每个已提交事件上推进它们、按 key 读取（`getState`）、对所有已登记状态做快照，以及持久化已登记状态，都不属于本次变更。它们随投影下沉的后续变更一起到来：届时请求态被登记为携带持久化形式的投影定义，登记与推进移入数据服务。在那之前有两个过渡事实：`evaluateState` 是读取派生状态的唯一方式；`requestHeader` 与 `requestContext` 的 checkpoint 行暂不写出。这两行是 host-only，没有任何客户端视图读取它们，其值仍按需计算，而 checkpoint 行是可丢弃的派生数据，所以缺少这两行的已有缓存依然有效。`SessionProjectionRegistry` 与 `SessionProjectionCache` 只把输入从 `Session` 放宽为 `Session | ReadonlySessionData`，`session-query` 的冷读 observation 经 `open(id, { mode: 'read' })` 打开只读数据并以 `SessionObservation.data` 暴露；除此之外，checkpoint、视图与 change feed 均不变。
+向 `SessionDataService` 登记状态定义、在每个已提交事件上推进它们、按 key 读取（`getState`）、对所有已登记状态做快照，以及持久化已登记状态，都不属于本次变更。它们随投影下沉的后续变更一起到来：届时请求态被登记为携带持久化形式的投影定义，登记与推进移入数据服务。在那之前有两个过渡事实：`evaluateState` 是读取派生状态的唯一方式；`requestHeader` 与 `requestContext` 的 checkpoint 行暂不写出。这两行是 host-only，没有任何客户端视图读取它们，其值仍按需计算，而 checkpoint 行是可丢弃的派生数据，所以缺少这两行的已有缓存依然有效。`SessionProjectionRegistry` 保留既有的 `snapshot(session, keys?)`；其 cells 在内部以该 Session 数据的只读视图为键，并额外公开 `snapshotData(data, keys?)`，供只读数据视图读取。`hydrate` 与 `hydratePrepared` 接受 `Session | ReadonlySessionData`。provider 不登记内核状态，也不读取注册表：数据上的 `evaluateState` 与注册表读取互不依赖。投影缓存接受预处理的只读数据；`session-query` 的冷读经 `ctx.sessionData.open(id, { mode: 'read' })` 打开数据，并把只读数据暴露为 `SessionObservation.data`。除此之外，checkpoint、视图与 change feed 均不变。
 
 ## 考虑过的替代方案
 
@@ -76,7 +76,7 @@ surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独�
 - 大多数消费者继续原样导入 `dsh-session`；命名数据类型或驱动数据的包导入 `dsh-session-data`，产品组合挂载 `dsh-session-data-persisted`。
 - `evaluateState` 是一个公开的、收定义的读法。后续变更之后预计仍保留，作为不属于任何登记域的数据计算状态的方式；若这种需求消失，也可以收回包内。
 - 请求态现在是两个有名字、有稳定 key 的定义。后续变更只需登记它们并把主读法切到 key；转移函数本身已是最终形态。
-- 类少了四个私有字段和两段手写循环，换来每处一个委托调用。
+- 四个私有折叠字段与两段手写循环由两个内核状态定义取代；类保留 `frozenHeader` 与 `frozenContext`，以便把每个新内核状态只冻结一次，随后把同一个对象交给读者。
 - 持久化格式没有任何变化：header、事件、标记与 closers 的写出方式与之前完全相同。
 - 本系列同时携带一个单独评审过的 PR 带来的空种子行为变化，记录在它自己的升级指南中。
 

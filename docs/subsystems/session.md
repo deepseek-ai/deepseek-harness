@@ -921,7 +921,8 @@ interface ReadonlySessionData {
    * interim main read of Session state; registered definitions read by key
    * will sit beside it.
    * @param definition - the state's key, initial state, and transition.
-   * @returns the state at the log end; do not mutate it.
+   * @returns the state at the log end as the reference the data holds internally,
+   *   which is not frozen; treat it as read-only.
    */
   evaluateState<S>(definition: SessionStateDefinition<string, S>): S
   /**
@@ -949,7 +950,14 @@ interface SessionData extends ReadonlySessionData {
    * @param events - validated, deeply frozen events at the next sequence numbers.
    */
   append(events: readonly SessionEvent[]): void
-  /** Write appended events that storage has not received; called only before the Session enters the store. */
+  /**
+   * Write the buffered prefix that storage has not received yet: seed events,
+   * inherited or resume markers, and synthetic recovery closers. Call this
+   * before handing the data to the Session Store and entering its Session. Once
+   * the Session is in the store, the persistence backend's `session/event`
+   * listener writes live events directly into the same handle; calling
+   * `flush()` then can append the same events a second time.
+   */
   flush(): Promise<void>
   /** Release the write handle; idempotent. The view stays readable. */
   close(): Promise<void>

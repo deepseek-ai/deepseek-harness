@@ -17,12 +17,13 @@ description: "会话数据迁入新的库包 `@deepseek-ai/dsh-session-data`；�
 
 `Session.readonlyView(): ReadonlySessionData` 与 `SessionStore.prepareFromData(data, options): Session` 经模块增强加入 `dsh-session` 的接口；调用方必须依赖 `@deepseek-ai/dsh-session-data`。自定义 `AgentFactory` 实现必须增加 `createFromData`；自定义 `SessionObservation` 对象必须增加 `data: ReadonlySessionData`。
 
-状态按定义读取。`evaluateState(definition)` 首次读取时从 `init` 起把一个 `SessionStateDefinition` 折叠到整条日志上，之后只应用新追加的事件；每个数据对象按定义对象各保留一份折叠结果，无需登记。Session Store 导出 `requestHeaderStateDefinition` 与 `requestContextStateDefinition`，由 `Session.requestHeader()` 与 `Session.requestContext()` 求值；`foldRequestHeader` 已移除。按 key 读取已登记定义将随投影注册表提供。
+状态按定义读取。`evaluateState(definition)` 首次读取时从 `init` 起把一个 `SessionStateDefinition` 折叠到整条日志上，之后只应用新追加的事件；每个数据对象按定义对象各保留一份折叠结果，无需登记。Session Store 导出 `requestHeaderStateDefinition` 与 `requestContextStateDefinition`，由 `Session.requestHeader()` 与 `Session.requestContext()` 求值。
 
 对 Session 数据调用 `fork(childId, { at, meta })` 会通过 `ctx.sessionData.create` 创建带种子的子数据，因此存储后端在创建时收到完整的子日志；`ctx.agents.createFromData(data, { mode })` 在这份数据上发布 Agent。数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝 `fork`。
 
-- **内核检查点行暂时缺失。** 本版本不登记 host-only 的 `requestHeader` 与 `requestContext` 投影，因此新检查点不含这两行；`Session.requestHeader()` 与 `Session.requestContext()` 仍在每个 Session 上重新计算这两个状态。它们是派生的 host-only 数据，没有客户端可见面，也不上 wire；缓存中已有的行被安全忽略，待 Store 重新登记这些定义后恢复。Store 重新登记后两行以相同格式返回。
+- **内核检查点行暂时缺失。** 本版本不登记 host-only 的 `requestHeader` 与 `requestContext` 投影，因此新检查点不含这两行；`Session.requestHeader()` 与 `Session.requestContext()` 仍会重新计算这两个状态。它们是派生的 host-only 数据，没有客户端可见面，也不上 wire；缓存中已有的行被安全忽略，待 Store 重新登记这些定义后恢复。Store 重新登记后两行以相同格式返回。
 - **校验可能报告不同的首个错误。** `checkSessionLog` 校验头部、事件信封、序号与继承切点；surface 重放现在在其后运行，发生在构造 Session 时或 `validateSessionLog` 内部，因此多点非法的日志可能报告与原先不同的首个错误。
+- **`foldRequestHeader` 已移除，但同版本的 `session-store-package` 指南仍把它列为迁入 Session Store 的导出。** 离线折叠时，对最后一个 `request/header` 事件的 header 载荷应用公开的 `canonicalHeader`；读取当前 Session 则用 `session.requestHeader()`。
 
 ## 迁移
 
@@ -37,5 +38,4 @@ description: "会话数据迁入新的库包 `@deepseek-ai/dsh-session-data`；�
 3. 按“变更”一节的清单迁移导入；其余从 `@deepseek-ai/dsh-session` 的导入不变。
 4. 实现 `AgentFactory.createFromData`，在失败与拆除时关闭已交接的数据；自定义 `SessionObservation` 对象提供 `data`。
 5. 通过 `ctx.sessionData.create(header)` 与 `ctx.sessions.prepareFromData(data, { mode: 'create' })` 构造可作为 fork 来源的 Session，或经 `session.readonlyView().fork(childId, { at })` 执行 fork。
-6. 把 `foldRequestHeader(events, from)` 换成 `events.reduce<EpochHeader | null>(requestHeaderStateDefinition.apply, from ?? null) ?? undefined`，或读取 `session.requestHeader()`。
-7. 确认迁移：创建一个 agent，重启，用同一个 Session ID 恢复，然后对它 fork。
+6. 确认迁移：创建一个 agent，重启，用同一个 Session ID 恢复，然后对它 fork。

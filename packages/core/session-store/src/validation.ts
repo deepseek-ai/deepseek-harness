@@ -45,8 +45,12 @@ export function replaySurfaceEvents(
 }
 
 /**
- * Validate a header and event log with every check that constructing a Session
- * performs, in the same order and with the same errors, without constructing one.
+ * Validate a header and event log without constructing a Session. It runs the
+ * two stages Session construction runs: first the structural checks on the
+ * header, event envelopes, sequences, and inherited cut, then surface replay
+ * in event order. Because the stages do not interleave, a log with several
+ * invalid points can report a different first error than an interleaved
+ * per-event check.
  * Without `eventState` the checks match `Session.create`: events and header are
  * copied before validation. With it they match `Session.fromRestore`, which
  * validates and deeply freezes `header` in place and leaves events uncopied.

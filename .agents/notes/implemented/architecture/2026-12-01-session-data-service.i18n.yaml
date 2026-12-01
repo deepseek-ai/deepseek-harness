@@ -12,8 +12,8 @@
   en: 4aaa05ea99ba67a3
   zh: 6785c75889d23933
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/session-data-objects:
-  en: dedf1e8634606364
-  zh: ab5f2e43fb71fc07
+  en: afb54891fbbd5293
+  zh: 4ca71f28bab53e14
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/the-persisted-provider:
   en: c23240c58d166ea2
   zh: 9237597f1d05a1e4
@@ -24,17 +24,17 @@
   en: 093a483e4ba1adc8
   zh: 675d439e7c4b8a31
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/request-state-as-definitions:
-  en: 51ec429cd3879960
-  zh: 44ff8cf5bebd0439
+  en: 94b032d47c827acc
+  zh: d01bc06c2d9894bd
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/what-this-change-deliberately-leaves-out:
-  en: 6ccc196be3e3d884
-  zh: 97a4245355de136e
+  en: 2e8f9cd6f1d859a7
+  zh: f44ec256b8bc5f6e
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/alternatives-considered:
   en: 841647b84d00f437
   zh: 573b93e390a4c968
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/consequences:
-  en: 37d7bf5e6a7000ff
-  zh: 753edaab636ed787
+  en: d3f49a7103c40861
+  zh: e860fc62479e16d5
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/related:
   en: 0a0165169c042b41
   zh: a823010b83500e36

@@ -17,12 +17,13 @@ These move from `@deepseek-ai/dsh-session` to `@deepseek-ai/dsh-session-data`: `
 
 `Session.readonlyView(): ReadonlySessionData` and `SessionStore.prepareFromData(data, options): Session` join the `dsh-session` interfaces by module augmentation; callers must depend on `@deepseek-ai/dsh-session-data`. Custom `AgentFactory` implementations must add `createFromData`; custom `SessionObservation` objects must add `data: ReadonlySessionData`.
 
-State is read by definition. `evaluateState(definition)` folds a `SessionStateDefinition` from `init` over the log on first read, then applies only appended events, one fold per definition object, with no registration. The Session Store exports `requestHeaderStateDefinition` and `requestContextStateDefinition`, which `Session.requestHeader()` and `Session.requestContext()` evaluate; `foldRequestHeader` is removed. Registered definitions read by key arrive with the projection registry.
+State is read by definition. `evaluateState(definition)` folds a `SessionStateDefinition` from `init` over the log on first read, then applies only appended events, one fold per definition object, with no registration. The Session Store exports `requestHeaderStateDefinition` and `requestContextStateDefinition`, which `Session.requestHeader()` and `Session.requestContext()` evaluate.
 
 `fork(childId, { at, meta })` on Session data creates the seeded child through `ctx.sessionData.create`, so storage receives the complete child log at creation; `ctx.agents.createFromData(data, { mode })` publishes an Agent on it. Array data rejects `fork` with `SESSION_DATA_SERVICE_UNAVAILABLE`.
 
-- **Kernel checkpoint rows are temporarily absent.** No host-only `requestHeader` or `requestContext` projection is registered, so new checkpoint rows omit both; `Session.requestHeader()` and `Session.requestContext()` still recompute them on every Session. They are derived, host-only data with no client-visible or wire surface; cached rows are ignored safely and return once the Store registers the definitions.
-- **Validation may report a different first error.** `checkSessionLog` checks headers, envelopes, sequences, and inherited cuts; surface replay now runs afterwards, during construction or `validateSessionLog`, so a log with several invalid points can report a different first error.
+- **Kernel checkpoint rows are temporarily absent.** No host-only `requestHeader` or `requestContext` projection is registered, so new checkpoint rows omit both; `Session.requestHeader()` and `Session.requestContext()` still recompute them. They are derived, host-only data with no client-visible or wire surface; cached rows are ignored safely and return once the Store registers the definitions.
+- **Validation may report a different first error.** `checkSessionLog` checks headers, envelopes, sequences, and inherited cuts; surface replay runs afterwards, during construction or `validateSessionLog`, so a multiply invalid log can report a different first error.
+- **`foldRequestHeader` is gone although the `session-store-package` guide still lists it as a Session Store export.** Offline, apply `canonicalHeader` to the header payload of the last `request/header` event; for the current Session read `session.requestHeader()`.
 
 ## Migration
 
@@ -37,5 +38,4 @@ State is read by definition. `evaluateState(definition)` folds a `SessionStateDe
 3. Move imports as listed under Change; other `@deepseek-ai/dsh-session` imports stay.
 4. Implement `AgentFactory.createFromData`, closing handed-over data on failure and teardown; custom `SessionObservation` objects supply `data`.
 5. Build fork-capable Sessions through `ctx.sessionData.create(header)` and `ctx.sessions.prepareFromData(data, { mode: 'create' })`, or fork with `session.readonlyView().fork(childId, { at })`.
-6. Replace `foldRequestHeader(events, from)` with `events.reduce<EpochHeader | null>(requestHeaderStateDefinition.apply, from ?? null) ?? undefined`, or read `session.requestHeader()`.
-7. Confirm by creating an agent, restarting, resuming the same Session ID, and forking it.
+6. Confirm by creating an agent, restarting, resuming the same Session ID, and forking it.
