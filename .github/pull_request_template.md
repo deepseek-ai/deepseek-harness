@@ -6,7 +6,7 @@
 
 ## Changes
 
-<!-- Interface changes、Behavior changes、Module responsibilities and dependencies 三项；没有就写 None。 -->
+<!-- Interface changes、Behavior changes、Module responsibilities and dependencies、Public-facing impact 四项；没有就写 None。 -->
 
 ## Testing
 
