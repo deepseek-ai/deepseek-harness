@@ -8,7 +8,7 @@
 const GEMINI = 'google-generative-ai'
 
 /** The only thinking levels pi-ai's Gemini protocol sends. */
-const GEMINI_LEVELS: readonly string[] = ['minimal', 'low', 'medium', 'high']
+const GEMINI_LEVELS: readonly string[] = ['minimal', 'low', 'medium', 'high', 'xhigh']
 
 /**
  * Whether a route speaking this protocol cannot work without an API key:
@@ -31,9 +31,9 @@ export interface ProtocolReasoningLevels {
 
 /**
  * Narrow the schema's reasoning levels to the ones a protocol accepts. pi-ai's
- * Gemini protocol sends only `minimal`, `low`, `medium`, or `high` and fails a
- * request carrying any other value, so a Gemini route offers those four with
- * fixed values and no Off.
+ * Gemini protocol sends only `minimal`, `low`, `medium`, `high`, or `xhigh` and
+ * fails a request carrying any other value, so a Gemini route offers those
+ * five with fixed values and no Off.
  * @param protocol - the route's protocol identifier, when chosen.
  * @param levels - levels the adapter's schema accepts.
  * @returns the levels to offer and whether their values are fixed.
