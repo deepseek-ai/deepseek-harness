@@ -98,6 +98,11 @@ export class PtcCalls {
     }
   }
 
+  /** Whether the Session currently has an admitted or running call. */
+  isActive(sessionId: SessionId): boolean {
+    return (this.calls.get(sessionId)?.size ?? 0) > 0
+  }
+
   /**
    * Cancel calls and release their environment independently of program cooperation.
    * A failed release blocks new calls until a later reset succeeds.

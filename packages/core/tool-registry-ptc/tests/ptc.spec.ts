@@ -3660,6 +3660,51 @@ it.each([
   }
 })
 
+it('releases retained environments on idle and active workspace root changes before the next step', async () => {
+  const { ctx, runtime } = await setup()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(true)
+  vi.spyOn(runtime, 'sandboxMode', 'get').mockReturnValue('read-only')
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
+  const { agent } = await mintAgentScope(ctx, 'workspace-release', ctx.sessions.create(brandString<SessionId>('workspace-release')))
+  const release = vi.spyOn(runtime, 'release').mockImplementation(async (owner) => {
+    runtime.loseState(owner)
+  })
+  const step = () => ctx.waterfall('agent/pre-step', {
+    agent, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
+  }, async () => ({ kind: 'enter', messages: [] }))
+
+  expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
+  const base = await ctx.workingDirectory.ensure(agent, testToolSignal)
+  agent.session.append('workspace-root/change', { cwd: `${base}-next` })
+  const proposal = await step()
+  expect(release).toHaveBeenCalledTimes(1)
+  expect(proposal).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
+  if (proposal.kind !== 'enter') throw new Error('Expected a model step')
+  agent.session.append('user/message', proposal.messages[0]!, { surfaceOp: 'append' })
+
+  ctx.tools.register(defineTool({
+    name: 'switch_root', description: 'Switch workspace root.', parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async () => {
+      agent.session.append('workspace-root/change', { cwd: `${base}-third` })
+      return 'switched'
+    },
+  }))
+  runtime.behavior = async (request) => {
+    await request.bindings[0]!.functions.switch_root!({})
+    await new Promise<void>((resolve) => {
+      request.signal?.addEventListener('abort', () => resolve(), { once: true })
+    })
+    return { output: [], error: { kind: 'abort', message: 'aborted' } }
+  }
+  const active = await runCode(ctx, 'await tools.switch_root({})', { agent })
+  expect(active.isError).toBe(true)
+  expect(release).toHaveBeenCalledTimes(2)
+  expect(await step()).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
+})
+
 function admittedMessages(assembly: import('@deepseek-ai/dsh-system-prompt').PromptAssembly) {
   return assembly.systemUpdates(false).map(update => update.message)
 }

@@ -203,6 +203,7 @@ interface RetainedProgram {
   readonly runtimes: WeakSet<PtcRuntime>
   pending: boolean
   proposed?: MessageId
+  releasing?: Promise<void>
 }
 
 // A program can be unregistered and replaced while its Agent is still alive.
@@ -327,6 +328,7 @@ export function createRunCodeTransport(
     const decision = await next()
     if (decision.kind !== 'enter') return decision
     const state = (agent as ProgramOwner)[retainedPrograms]?.get(toolName)
+    await state?.releasing
     const pending = state?.pending ?? agent.session.firstLiveSeq > 0
     if (!pending || !entry.visible(agent) || !getRuntime().retainsState) return decision
     const message = stateResetMessage(agent, toolName)
@@ -729,13 +731,14 @@ export function createRunCodeTransport(
           Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
         }
 
+        let stateOwner: Agent | undefined
         try {
           let result: PtcRunResult
           try {
-            const stateOwner = policy?.mode === standingPolicy?.mode ? exec.agent : undefined
+            stateOwner = policy?.mode === standingPolicy?.mode ? exec.agent : undefined
             if (stateOwner !== undefined) {
               const agent = stateOwner
-              const { runtimes } = retainedProgram(agent, toolName, false)
+              const state = retainedProgram(agent, toolName, false)
               // Cordis can wrap service returns repeatedly; cleanup belongs to the original provider.
               let provider: PtcRuntime = runtime
               for (;;) {
@@ -743,9 +746,16 @@ export function createRunCodeTransport(
                 if (original === undefined) break
                 provider = original
               }
-              if (!runtimes.has(provider)) {
+              if (!state.runtimes.has(provider)) {
                 agent.ctx.effect(() => () => runtime.release(agent), 'PTC retained environment')
-                runtimes.add(provider)
+                agent.ctx.on('session/event', (session, event) => {
+                  if (session !== agent.session || event.type !== 'workspace-root/change' || calls.isActive(session.id)) return
+                  const releasing = calls.reset(session.id, () => runtime.release(agent)).catch(() => undefined).finally(() => {
+                    if (state.releasing === releasing) delete state.releasing
+                  })
+                  state.releasing = releasing
+                })
+                state.runtimes.add(provider)
               }
             }
             const spec = runtime.resolve({
@@ -776,6 +786,9 @@ export function createRunCodeTransport(
             // Binding failures remain observable through their individual promises.
             runController.abort(`${toolName} settled`)
             await drainDispatches()
+            if (stateOwner !== undefined && callSignal.reason instanceof WorkspaceRootChanged) {
+              await runtime.release(stateOwner)
+            }
           }
 
           const logs = result.output.flatMap(block => block.type === 'text' ? [block.text] : [])
