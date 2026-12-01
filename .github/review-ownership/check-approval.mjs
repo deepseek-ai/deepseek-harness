@@ -15,6 +15,10 @@ const CHECK_NAME = 'weighted approval decision'
 const CHECK_RUN_MARKER = 'weighted-approval-decision'
 export const PUBLISHER_LOGIN = 'deepseek-ai-harness'
 export const PUBLISHER_USER_ID = 359_032_549
+/** Dedicated comment App account, excluded from scoring and delegation. */
+export const APPROVAL_BOT_USER_ID = 345_756_341
+/** Login used to reject delegation to the App when a command has no recipient ID. */
+export const APPROVAL_BOT_LOGIN = 'dsh-weighted-approval[bot]'
 const WRITABLE_PERMISSIONS = new Set(['admin', 'write'])
 const REVIEW_STATES = new Set(['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED', 'DISMISSED', 'PENDING'])
 
@@ -225,14 +229,13 @@ export async function evaluateApproval({ event, policySource, readApi, getOwners
   }
 
   const reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
-  // The publisher's own review records the decision, and an unmarked machine review is still the
-  // publisher's. Counting it would let the machine account reach the threshold it evaluates.
-  const reviewerReviews = reviews.filter(review => !isPublisherAuthored(review))
+  // Neither publisher identity is a reviewer, regardless of marker text or repository permission.
+  const eligibleAuthor = record => !isPublisherAuthored(record) && record?.user?.id !== APPROVAL_BOT_USER_ID
+  const reviewerReviews = reviews.filter(eligibleAuthor)
   const decisions = effectiveReviewDecisions(reviewerReviews)
     .filter(({ login }) => login.toLowerCase() !== pull.author.toLowerCase())
   const comments = await listRecords(readApi, `/repos/${pull.repository}/issues/${pull.number}/comments`, 'pull-request comments')
-  // Delegation is a reviewer action; machine-authored commands and machine recipients are not eligible.
-  const commands = await delegationCommands(readApi, comments.filter(comment => !isPublisherAuthored(comment)))
+  const commands = await delegationCommands(readApi, comments.filter(eligibleAuthor))
   const participants = new Map(decisions.map(({ login }) => [login.toLowerCase(), login]))
   for (const { login, delegate } of commands) {
     participants.set(login.toLowerCase(), participants.get(login.toLowerCase()) ?? login)
@@ -240,6 +243,7 @@ export async function evaluateApproval({ event, policySource, readApi, getOwners
   }
   participants.delete(pull.author.toLowerCase())
   participants.delete(PUBLISHER_LOGIN)
+  participants.delete(APPROVAL_BOT_LOGIN)
   const writers = new Set()
   const ignoredReviewers = []
   for (const [key, login] of participants) {

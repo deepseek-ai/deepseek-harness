@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { productionOwnership, purgeWriteCredentials } from './blame-ownership.mjs'
 import { countMergedAuthorPulls } from './author-weight.mjs'
 import {
-  approvalEventFromComment, approvalEventFromPullRequest, approvalEventFromWorkflowRun, createGitHubApi,
+  APPROVAL_BOT_LOGIN, APPROVAL_BOT_USER_ID, approvalEventFromComment, approvalEventFromPullRequest, approvalEventFromWorkflowRun, createGitHubApi,
   displayedPoints, evaluateApproval, formatPoints, isPublisherAuthored, isRecord, listPullRequestReviews, listRecords,
   positiveInteger, pullRequestFromEvent, PUBLISHER_LOGIN, PUBLISHER_USER_ID, writeList,
 } from './check-approval.mjs'
@@ -15,16 +15,7 @@ import {
 const STATUS_MARKER = '<!-- weighted-approval -->'
 const CANONICAL_PULL_NUMBER = /^[1-9][0-9]*$/u
 
-/**
- * Pinned numeric ID of the bot account for the dedicated approval App (App ID 5409087).
- * The App installation token creates, updates, and deletes the status comment, so only this account
- * with the marker on the first line identifies the publisher's comment. Comments authored by
- * github-actions[bot] or the machine user are not recognized even when they copy the marker.
- */
-export const APPROVAL_BOT_USER_ID = 345_756_341
-
-/** Login of the dedicated approval App's bot account. */
-export const APPROVAL_BOT_LOGIN = 'dsh-weighted-approval[bot]'
+export { APPROVAL_BOT_LOGIN, APPROVAL_BOT_USER_ID } from './check-approval.mjs'
 
 /**
  * Prove that the machine-user PAT belongs to the expected account before any review write.
@@ -161,7 +152,7 @@ function lazyReviewWrite(reviewApi) {
 function lazyCommentWrite(commentApi) {
   return async (path, options) => {
     if (typeof commentApi !== 'function') {
-      throw new Error(`COMMENT_TOKEN is not set; creating, updating, or deleting the weighted approval comment requires the @${APPROVAL_BOT_LOGIN} App installation token`)
+      throw new Error(`COMMENT_TOKEN is not set or COMMENT_APP_SLUG does not identify the @${APPROVAL_BOT_LOGIN} App; cannot write the weighted approval comment`)
     }
     return commentApi(path, options)
   }
@@ -329,7 +320,9 @@ async function main() {
   const reviewToken = process.env.APPROVAL_TOKEN
   const commentToken = process.env.COMMENT_TOKEN
   const reviewApi = reviewToken ? createGitHubApi({ token: reviewToken, apiUrl }) : undefined
-  const commentApi = commentToken ? createGitHubApi({ token: commentToken, apiUrl }) : undefined
+  // Both outputs come from the same pinned installation-token mint. Do not construct a client for a foreign App.
+  const commentApi = commentToken && process.env.COMMENT_APP_SLUG === 'dsh-weighted-approval'
+    ? createGitHubApi({ token: commentToken, apiUrl }) : undefined
   purgeWriteCredentials()
   if (isRecord(event) && Object.hasOwn(event, 'inputs')) {
     event = await approvalEventFromWorkflowDispatch({ event, readApi })

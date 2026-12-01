@@ -2192,6 +2192,7 @@ describe('Weighted approval machine workflow', () => {
       READ_TOKEN: '${{ steps.read-token.outputs.token }}',
       APPROVAL_TOKEN: '${{ secrets.DSH_APPROVAL_BOT_TOKEN }}',
       COMMENT_TOKEN: '${{ steps.comment-token.outputs.token }}',
+      COMMENT_APP_SLUG: '${{ steps.comment-token.outputs.app-slug }}',
       DSH_APPROVAL_REVIEW_SCOPE: '${{ vars.DSH_APPROVAL_REVIEW_SCOPE }}',
     })
     expect(steps.at(-1)?.env).not.toHaveProperty('GITHUB_TOKEN')

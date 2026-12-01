@@ -223,6 +223,7 @@ function runCli(stub, eventPath, overrides = {}) {
     GITHUB_EVENT_PATH: eventPath,
     READ_TOKEN,
     COMMENT_TOKEN,
+    COMMENT_APP_SLUG: 'dsh-weighted-approval',
     APPROVAL_TOKEN: REVIEW_TOKEN,
     DSH_APPROVAL_REVIEW_SCOPE: '7',
     ...overrides,
@@ -462,6 +463,20 @@ test('fails loudly when the approval App token cannot write the status comment',
   await assert.rejects(runCli(stub, eventPath), /returned 403/u)
   assert.equal(stub.state.comments.length, 0)
   assert.deepEqual(stub.requestsFor('review'), [])
+})
+
+test('rejects a missing or foreign mint identity before creating, editing, or deleting a comment', async t => {
+  const directory = await eventDirectory(t)
+  for (const [slug, existing, draft] of [[undefined, false, false], ['different-app', true, false], ['different-app', true, true]]) {
+    const comments = existing ? [{ id: 90, user: APPROVAL_BOT, body: `${MARKER}\nold status` }] : []
+    const stub = await startStub(t, { reviews: [machineReview()], comments })
+    stub.state.pull.draft = draft
+    const eventPath = join(directory, 'dispatch.json')
+    await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+    await assert.rejects(runCli(stub, eventPath, { COMMENT_APP_SLUG: slug }), /COMMENT_APP_SLUG/u)
+    assert.deepEqual(stub.requestsFor('comment'), [])
+    assert.equal(stub.state.reviews[0].state, 'DISMISSED')
+  }
 })
 
 test('fails when the comment token creates the comment under another account', async t => {

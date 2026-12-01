@@ -353,25 +353,15 @@ test('does not retract when the publisher identity is unverified', async () => {
   assert.deepEqual(reviewCalls.map(call => call.path), ['/user'])
 })
 
-test('excludes unmarked machine reviews from scoring and blocking', async () => {
+test('excludes unmarked reviews by either publisher ID even with write permission', async () => {
   for (const state of ['APPROVED', 'CHANGES_REQUESTED']) {
-    const result = await evaluateApproval({
-      event: pullRequestEvent(),
-      policySource,
-      getOwnership: noOwnership,
-      readApi: async path => {
-        if (path.includes('/reviews?')) {
-          return [{
-            user: accountUser(PUBLISHER.login), state, submitted_at: '2026-09-14T00:00:00Z', id: 300,
-          }, review('writer', 'APPROVED')]
-        }
-        if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
-        throw new Error(`unexpected API path ${path}`)
-      },
-    })
-    assert.equal(result.points, 1)
-    assert.deepEqual(result.approvals.map(({ login, points }) => ({ login, points })), [{ login: 'writer', points: 1 }])
+    const reviews = [review('writer', 'APPROVED'), ...[PUBLISHER, APPROVAL_BOT].map((user, i) => ({
+      ...review(`automation-${i}`, state), user: { id: user.id, login: `automation-${i}` },
+    }))]
+    const result = await evaluateDelegation({ readApi: delegationApi({ reviews }) })
+    assert.deepEqual(result.approvals.map(({ login }) => login), ['writer'])
     assert.deepEqual(result.blockers, [])
+    assert.equal(result.points, 1)
   }
 })
 
@@ -385,20 +375,23 @@ test('machine reviews do not reclaim delegated points', async () => {
   assert.equal(result.delegations.length, 1)
 })
 
-test('machine-authored commands and machine recipients do not delegate', async () => {
+test('publisher-authored commands and publisher recipients do not delegate', async () => {
   const ignoredCommand = await evaluateDelegation({ readApi: delegationApi({
-    comments: [comment(PUBLISHER.login, '/delegate @writer')],
+    comments: [PUBLISHER, APPROVAL_BOT].map(({ id }, i) => {
+      const command = comment(`automation-${i}`, '/delegate @writer')
+      return { ...command, user: { ...command.user, id } }
+    }),
     reviews: [review('writer', 'APPROVED')],
   }) })
   assert.equal(ignoredCommand.points, 1)
   assert.deepEqual(ignoredCommand.delegations, [])
 
   const read = delegationApi({
-    comments: [comment('turtle1999', `/delegate @${PUBLISHER.login}`)],
+    comments: [comment('turtle1999', `/delegate @${PUBLISHER.login}`), comment('writer-2', `/delegate @${APPROVAL_BOT.login}`)],
     reviews: [review('writer', 'APPROVED')],
   })
   const result = await evaluateDelegation({ readApi: (path, options) => {
-    assert.ok(!path.includes(`/collaborators/${PUBLISHER.login}/`))
+    assert.ok(![PUBLISHER, APPROVAL_BOT].some(({ login }) => decodeURIComponent(path).includes(`/collaborators/${login}/`)))
     return read(path, options)
   } })
   assert.equal(result.points, 1)
@@ -822,7 +815,7 @@ test('requires the comment token before creating, updating, or deleting a status
     getOwnership: noOwnership,
     readApi: pending.readApi,
     write: () => {},
-  }), /COMMENT_TOKEN is not set; creating, updating, or deleting the weighted approval comment requires the @dsh-weighted-approval\[bot\] App installation token/u)
+  }), /COMMENT_TOKEN is not set or COMMENT_APP_SLUG does not identify the @dsh-weighted-approval\[bot\] App/u)
   assert.deepEqual(pending.commentCalls, [])
 
   const update = pilotApis({ reviews: [review('writer', 'APPROVED')], comments: [statusComment()] })
