@@ -17,8 +17,6 @@ import type { SessionAccess, SessionHandle, SessionHandleReadResult } from '@dee
 import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
 import { ReadonlyPersistedSessionData, PersistedSessionData } from './data.ts'
 
-export { ReadonlyPersistedSessionData, PersistedSessionData } from './data.ts'
-
 /** {@link SessionDataService} whose data stores events through `ctx.sessionPersistence` when it is mounted. */
 export class PersistedSessionDataService extends SessionDataService {
   async create(header: SessionHeader, options: SessionDataCreateOptions = {}): Promise<SessionData> {

@@ -75,6 +75,8 @@ This section explains how the service divides work with storage; the observable 
 
 The service builds on the array-backed Session data in `dsh-session-data`. `ReadonlyPersistedSessionData` holds all persisted-data behavior: the creating context, an optional owned persistence write handle with a count of the events that handle already stores, `persistedEventCount` for data opened for reading, and the `fork` override, because forking needs the `sessionData` service of the creating context. `flush()` appends the unstored suffix, and a serial queue orders `flush()` and `close()`; both do nothing without a handle. The inherited `writable` flag separates the two kinds of instance: `PersistedSessionData`, which `create` and a write open return, only sets it. Crash repair runs above storage: the backend returns the physically valid log, and the service adds the interrupted-turn closers. After the Agent loop enters the Session into the store, the backend's `session/event` listener routes live events into the same write handle by Session id, so `flush()` covers only events appended before that point. Data keeps its creating context and resolves services in that isolation domain at call time, so it stays usable after this service's fiber reloads.
 
+`ReadonlyPersistedSessionData` and `PersistedSessionData` are defined in [`src/data.ts`](src/data.ts) and can be imported from the `@deepseek-ai/dsh-session-data-persisted/src/data.ts` subpath for implementation or test use. The plugin root exports only `PersistedSessionDataService`.
+
 ### Source map
 
 | File | Role |

@@ -16,7 +16,8 @@ import type { SessionHandle, SessionHandleReadResult } from '@deepseek-ai/dsh-se
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Mock } from 'vitest'
-import PersistedSessionDataService, { ReadonlyPersistedSessionData, PersistedSessionData } from '../src/index.ts'
+import { PersistedSessionData, ReadonlyPersistedSessionData } from '@deepseek-ai/dsh-session-data-persisted/src/data.ts'
+import PersistedSessionDataService from '../src/index.ts'
 
 const id = (raw: string): SessionId => brandString<SessionId>(raw)
 const contexts: Context[] = []

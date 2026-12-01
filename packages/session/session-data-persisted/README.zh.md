@@ -75,6 +75,8 @@ kind: "package-reference"
 
 本服务建立在 `dsh-session-data` 的数组支撑 Session 数据之上。`ReadonlyPersistedSessionData` 包含全部持久化数据行为：创建它的上下文、一个可选的自有持久化写句柄及该句柄已存储事件的计数、为读取而打开的数据的 `persistedEventCount`，以及对 `fork` 的覆写，因为 fork 需要创建上下文的 `sessionData` 服务。`flush()` 追加尚未存储的后缀，一个串行队列为 `flush()` 与 `close()` 排序；没有句柄时两者都不做任何事。继承来的 `writable` 标志区分两种实例：`create` 和写打开返回的 `PersistedSessionData` 只置位该标志。崩溃修复在存储之上运行：后端返回物理有效的日志，本服务添加中断轮次的结束事件。Agent 循环把 Session 放入 Store 之后，后端的 `session/event` 监听器按 Session id 把实时事件路由到同一个写句柄，因此 `flush()` 只覆盖该时刻之前追加的事件。数据保留其创建上下文，并在调用时于该隔离域中解析服务，因此本服务的 fiber 重载后数据仍可使用。
 
+`ReadonlyPersistedSessionData` 与 `PersistedSessionData` 定义在 [`src/data.ts`](src/data.ts)，实现或测试可从 `@deepseek-ai/dsh-session-data-persisted/src/data.ts` 子路径导入。插件根入口只导出 `PersistedSessionDataService`。
+
 ### 源码地图
 
 | 文件 | 职责 |
