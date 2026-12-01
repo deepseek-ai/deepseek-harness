@@ -256,3 +256,59 @@ Related work:
 ### Enforcement
 
 Review: flag a new or changed stored value that is derived and that no Exception covers. Flag a cache with no single owner, with no way to tell the inputs it reflects, or whose stale result reaches a reader that does not handle it. Whether a value is derived needs judgment, so no gate checks this rule ([G.3](#g3)).
+
+<a id="g5"></a>
+## G.5: Never nest a conditional expression, and keep its operands literal-level
+
+### Reason
+
+A conditional expression reads at a glance because it pairs one test with two values. Another conditional inside its test or a branch hides a second decision inside a value: the reader must work out which test owns which value, and a chain such as `a ? x : b ? y : z` reads as a case list whose last case silently covers every remaining value. An operand that computes, calls or builds a value hides a step the same way.
+
+### Example, bad
+
+```ts
+export type Status = 'ok' | 'warn' | 'error'
+
+export function statusLabel(status: Status): string {
+  return status === 'ok' ? 'ok' : status === 'warn' ? 'warn' : 'error'
+}
+```
+
+The second test is the first expression's false branch, so the reader meets it only after settling the first test.
+
+### Example
+
+```ts
+export type Status = 'ok' | 'warn' | 'error'
+
+export function statusLabel(status: Status): string {
+  if (status === 'ok') return 'ok'
+  if (status === 'warn') return 'warn'
+  return 'error'
+}
+```
+
+Each test stands alone, and the last line is visibly the remaining case.
+
+### Alternative
+
+- A sequence of tests: `if` statements that return or assign, or a `switch` on the discriminant.
+- One value per case: a lookup table typed over the discriminant, such as `Record<Status, string>`.
+- A branch that computes, calls or builds a value: an `if` statement that computes it inside the branch it takes, so only the taken branch runs.
+
+### Exception
+
+Code that an operand contains runs when it is called or constructed rather than when the operand evaluates: a function body, a class property initializer, a static block. A conditional expression there is not another nesting level.
+
+### Note
+
+An allowed conditional expression reads `condition ? A : B`, such as `enabled ? 'on' : 'off'`.
+
+- `A` and `B` are literal-level: a literal, a reference such as `undefined`, `this` or `count`, or a property or element access over one, such as `entry.label`.
+- `condition` is one of those expressions, or one operator over two of them, such as `a === b` or `x || y`, optionally behind one `!`.
+
+An operand past these forms is a judgment about reading: review decides whether it still counts as literal-level ([G.3](#g3)).
+
+### Enforcement
+
+`verify-no-nested-ternary` rejects a nested conditional expression that `scripts/no-nested-ternary.baseline.json` does not record. Review: flag an operand past the forms the Note allows.

@@ -256,3 +256,59 @@ export class ToolCalls {
 ### 检查方式
 
 审查：标记新增或修改的、属于派生值且没有例外覆盖的存储值。标记没有单一所有者、无法判断它反映哪次输入，或陈旧结果到达了不处理它的读取方的缓存。一个值是否派生需要判断，因此没有门禁检查这条规则（[G.3](#g3)）。
+
+<a id="g5"></a>
+## G.5：不要嵌套条件表达式，操作数保持字面量级别
+
+### 原因
+
+条件表达式之所以一眼能读懂，是因为它把一个测试和两个值配在一起。测试或分支里再放一个条件表达式，就把第二个判断藏进了一个值里：读者必须推断哪个测试对应哪个值，而 `a ? x : b ? y : z` 这样的链读起来像一份分支清单，最后一项却悄悄覆盖了其余所有值。操作数如果自行计算、调用或构造出一个值，同样藏起了一步。
+
+### 反例
+
+```ts
+export type Status = 'ok' | 'warn' | 'error'
+
+export function statusLabel(status: Status): string {
+  return status === 'ok' ? 'ok' : status === 'warn' ? 'warn' : 'error'
+}
+```
+
+第二个测试是第一个表达式的假分支，读者要先判定第一个测试才能读到它。
+
+### 示例
+
+```ts
+export type Status = 'ok' | 'warn' | 'error'
+
+export function statusLabel(status: Status): string {
+  if (status === 'ok') return 'ok'
+  if (status === 'warn') return 'warn'
+  return 'error'
+}
+```
+
+每个测试各自独立，最后一行明显是剩下的情形。
+
+### 替代方案
+
+- 一串测试：返回或赋值的 `if` 语句，或对判别字段使用 `switch`。
+- 每个分支一个值：按判别字段索引的查表，例如 `Record<Status, string>`。
+- 需要计算、调用或构造值的分支：在 `if` 选中的那个分支里计算，只有被选中的分支才运行。
+
+### 例外
+
+操作数中包含的代码在被调用或被构造时才运行，而不是在操作数求值时运行：函数体、类属性初始化器、静态块。这些位置里的条件表达式不算又一层嵌套。
+
+### 注解
+
+允许的条件表达式形式是 `condition ? A : B`，例如 `enabled ? 'on' : 'off'`。
+
+- `A` 和 `B` 是字面量级别：字面量、对值的引用（例如 `undefined`、`this` 或 `count`），或对它们的属性访问、下标访问，例如 `entry.label`。
+- `condition` 是这类表达式之一，或对两个这样的表达式施加一个运算符，例如 `a === b` 或 `x || y`，前面最多加一个 `!`。
+
+超出这些形式的操作数需要判断读起来是否仍一目了然，由审查决定它是否还算字面量级别（[G.3](#g3)）。
+
+### 检查方式
+
+`verify-no-nested-ternary` 拒绝 `scripts/no-nested-ternary.baseline.json` 没有记录的嵌套条件表达式。审查：标记超出注解所列形式的操作数。

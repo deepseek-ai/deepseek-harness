@@ -87,5 +87,29 @@
   en: 9ebc821e5b193f5c
   zh: 88b654506d74e289
 /g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/enforcement:
-  en: ee291e222da5ce30
-  zh: cf4186b211e1f90c
+  en: fcc36383a6b5e4d8
+  zh: 943540d7f3de7340
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level:
+  en: ab1f76833b6bf9df
+  zh: b0b8da447323a0b3
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/reason:
+  en: d7e34a602b73ab64
+  zh: c9f186c7e323bd09
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/example-bad:
+  en: f7084b71d40d6607
+  zh: 01af418d67f7de54
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/example:
+  en: d716bcca45e6a66e
+  zh: 88604d5e0c972dd1
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/alternative:
+  en: 350bcc90cf3fab6b
+  zh: 06c442e27628fef9
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/exception:
+  en: 1aad3520b35c129e
+  zh: c9a597e8f3aa96be
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/note:
+  en: d28e269dc9e1b752
+  zh: 8f8d4200b7dbafdb
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/enforcement:
+  en: 97f6f6ab5ef04b38
+  zh: 27d5aac0df3a7d95
