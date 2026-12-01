@@ -10,7 +10,7 @@ Desktop analytics follows the [product collection policy](../../client/product-a
 
 ## Summary
 
-`@deepseek-ai/dsh-api-session-controller` owns the Host `ctx.sessionController` service and the generated Client `session`, `skills`, and `fileReferences` Remote namespaces. It serves Session lifecycle and history, the Host-generation model catalog, human background-job kill, workspace-path opening, user-invocable skill discovery, and Agent-scoped file references. Use it through API Gateway when a Client needs operations addressed by a Session.
+`@deepseek-ai/dsh-api-session-controller` owns the Host `ctx.sessionController` service and the generated Client `session` and `skills` Remote namespaces. It serves Session lifecycle and history, the Host-generation model catalog, human background-job kill, workspace-path opening, and user-invocable skill discovery. Use it through API Gateway when a Client needs operations addressed by a Session. For Agent-scoped file references, use [`dsh-file-reference`](../../context/file-reference/README.md).
 
 ## Table of Contents
 

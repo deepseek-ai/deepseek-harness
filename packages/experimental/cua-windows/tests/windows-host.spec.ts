@@ -1,5 +1,5 @@
 /** WSL classification is independent of Windows interoperation and executable preparation. */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -56,15 +56,18 @@ it('rejects canceled preparation before starting a Windows command', async () =>
   expect(f.spawn).not.toHaveBeenCalled()
 })
 
-it('retains exact helper bytes once and rejects a changed cached executable', async () => {
+it('retains exact helper bytes once, ensures 0755 mode, and rejects a changed cached executable', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'cua-wsl-cache-'))
   onTestFinished(() => rm(directory, { recursive: true, force: true }))
   const helper = join(directory, 'source.exe'), signal = new AbortController().signal
   const bytes = Buffer.from('signed payload bytes')
-  await writeFile(helper, bytes)
+  await writeFile(helper, bytes, { mode: 0o644 })
   const result = await retainWslHelper(helper, join(directory, 'cache'), signal)
   expect(await readFile(result)).toEqual(bytes)
+  if (process.platform !== 'win32') expect((await stat(result)).mode & 0o777).toBe(0o755)
+  await chmod(result, 0o644)
   expect(await retainWslHelper(helper, join(directory, 'cache'), signal)).toBe(result)
+  if (process.platform !== 'win32') expect((await stat(result)).mode & 0o777).toBe(0o755)
   await writeFile(result, 'changed')
   await expect(retainWslHelper(helper, join(directory, 'cache'), signal)).rejects.toThrow('digest')
 })

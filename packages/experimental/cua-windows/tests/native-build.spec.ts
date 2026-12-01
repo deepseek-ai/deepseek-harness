@@ -1,5 +1,5 @@
 /** Source preparation publishes for the selected Windows architecture; installed helpers never compile. */
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -16,7 +16,7 @@ async function fixture(source: boolean, architecture: NativeArchitecture = 'x64'
   const otherArchitecture = nativeExecutablePath(packageRoot, architecture === 'x64' ? 'arm64' : 'x64')
   for (const path of [executable, local, otherArchitecture]) {
     await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, 'helper', { mode: 0o755 })
+    await writeFile(path, 'helper', { mode: 0o644 })
   }
   if (source) await writeFile(join(root, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-root' }))
   const handle = {
@@ -40,6 +40,7 @@ it.each([['darwin', 'arm64'], ['linux', 'x64'], ['win32', 'ia32']])('rejects uns
 it.each(['x64', 'arm64'] as const)('publishes source output for %s even when that output exists', async (architecture) => {
   const f = await fixture(true, architecture)
   expect(await prepareNativeExecutable(f.spec)).toBe(f.executable)
+  if (process.platform !== 'win32') expect((await stat(f.executable)).mode & 0o777).toBe(0o755)
   const nativeRoot = join(f.spec.packageRoot, 'native')
   expect(f.spawn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     argv: ['dotnet', 'publish', join(nativeRoot, 'entry', 'CuaWindows.csproj'),
