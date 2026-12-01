@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Button,
@@ -71,7 +71,7 @@ export function TaskActions({
   const retry = unconfirmed || control?.outcome?.status === 'answered'
   const available =
     status !== 'done' && status !== 'retired' && tree.tasks.some(task => task.status !== 'retired')
-  const perform = async (operation: () => Promise<void>, priority = false) => {
+  const perform = useCallback(async (operation: () => Promise<void>, priority = false) => {
     if (sending.current) return
     sending.current = true
     setBusy(true)
@@ -84,7 +84,7 @@ export function TaskActions({
       sending.current = false
       setBusy(false)
     }
-  }
+  }, [])
   const action = retry ? control.action : status === 'active' ? 'pause' : 'resume'
   const requesting = status !== 'done' && !waiting && !retry
   const text =
@@ -96,6 +96,9 @@ export function TaskActions({
           ? t(action === 'pause' ? 'retryPause' : 'retryResume')
           : t(action === 'pause' ? 'pauseTask' : 'resumeTask')
   const label = wholePlan && requesting ? t(action === 'pause' ? 'pausePlan' : 'resumePlan') : text
+  const runTask = useCallback(() => {
+    void perform(() => request({ action, tree, ...(task === undefined ? {} : { task }) }))
+  }, [action, perform, request, task, tree])
   const playbackButton = (
     <Button
       className={wholePlan ? 'timeline-playback' : 'timeline-task-action'}
@@ -104,9 +107,7 @@ export function TaskActions({
       data-retry={retry || undefined}
       aria-label={label}
       disabled={busy || !available || waiting}
-      onClick={() => {
-        void perform(() => request({ action, tree, ...(task === undefined ? {} : { task }) }))
-      }}
+      onClick={runTask}
     >
       {wholePlan && waiting ? (
         <span className="timeline-playback-pending" aria-hidden="true">…</span>

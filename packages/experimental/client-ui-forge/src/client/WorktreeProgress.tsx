@@ -4,7 +4,7 @@
  * being restored.
  */
 
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import {
   Button, IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -202,6 +202,12 @@ function CreationCard({ creation, open: openRequest, prefix, stop, retry, withdr
   const title = t(CREATION_TITLE[creation.state])
   const name = openRequest?.name ?? null
   const from = openRequest?.from ?? null
+  const requestThenRetry = useCallback(async (next: string | null): Promise<WorktreeRequestResult> => {
+    const result = await request(from, next)
+    if (result === 'accepted') retry(true)
+    return result
+  }, [from, request, retry])
+  const stopRenaming = useCallback((): void => { setRenaming(false) }, [])
   return (
     <div className={css.dock} data-forge-creation={running ? creation.phase : creation.state}>
       <section className={css.card} aria-label={title} aria-busy={running}>
@@ -235,12 +241,8 @@ function CreationCard({ creation, open: openRequest, prefix, stop, retry, withdr
       </section>
       {renaming && name !== null && (
         <WorktreeNameDialog mode="retry" initial={name} prefix={prefix} from={from} named
-          submit={async (next) => {
-            const result = await request(from, next)
-            if (result === 'accepted') retry(true)
-            return result
-          }}
-          close={() => { setRenaming(false) }} t={t} />
+          submit={requestThenRetry}
+          close={stopRenaming} t={t} />
       )}
     </div>
   )
@@ -259,7 +261,7 @@ function MissingCard({ created, missing, restoration, waiting, restore, leave, t
 }): ReactNode {
   const [restoring, setRestoring] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const start = (): void => {
+  const start = useCallback((): void => {
     setRestoring(true)
     setError(null)
     void restore().then(
@@ -272,7 +274,7 @@ function MissingCard({ created, missing, restoration, waiting, restore, leave, t
         setError(failure instanceof Error ? failure.message : String(failure))
       },
     )
-  }
+  }, [restore])
   // The restore this card asked for runs before the Host names its first step.
   const phase = restoration?.phase ?? (restoring ? 'prepare' : null)
   if (phase !== null) {

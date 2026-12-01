@@ -1,5 +1,5 @@
 /** The custom servers section: the MCP server rows in a list, and one server's page with its form. */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Button, IconSettingsOutlineRegular, PluginArtworkDefault, RiskConfirmation, Switch, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-connector-account/client'
@@ -46,6 +46,11 @@ export function CustomServersSection(props: CustomServersSectionProps): ReactNod
   const [acknowledged, setAcknowledged] = useState(false)
   useEffect(() => { ensure() }, [ensure])
   const open = view.kind === 'server' ? state.servers.find(server => server.id === view.id) : undefined
+  // The page's handlers live here so their hooks run on every render, not only on the page's branch.
+  const onSave = useCallback((draft: ServerDraft): void => {
+    void save(draft, open?.id).then((saved) => { if (saved) setView({ kind: 'list' }) })
+  }, [open, save, setView])
+  const cancelEnabling = useCallback((): void => { setEnabling(null) }, [])
   if (state.status === 'unavailable') return null
   const notices = (
     <>
@@ -81,9 +86,6 @@ export function CustomServersSection(props: CustomServersSectionProps): ReactNod
     }
     // The manager holds only a server that is on, so only that one has an account and a connection to test.
     const running = open?.state === 'on' ? open : undefined
-    const onSave = (draft: ServerDraft): void => {
-      void save(draft, open?.id).then((saved) => { if (saved) setView({ kind: 'list' }) })
-    }
     return (
       <section className={css.page} data-custom-servers>
         {notices}
@@ -146,7 +148,7 @@ export function CustomServersSection(props: CustomServersSectionProps): ReactNod
         : (
           <RiskConfirmation open title={t('stdio.title')} description={t('stdio.enableBody', { command: summary(enabling, t) })}
             acknowledgeLabel={t('stdio.acknowledge')} cancelLabel={t('form.cancel')} closeLabel={t('close')} confirmLabel={t('stdio.enableConfirm')}
-            acknowledged={acknowledged} onAcknowledgedChange={setAcknowledged} onCancel={() => { setEnabling(null) }}
+            acknowledged={acknowledged} onAcknowledgedChange={setAcknowledged} onCancel={cancelEnabling}
             onConfirm={() => { setEnabling(null); setEnabled(enabling.id, true) }} />
         )}
     </section>

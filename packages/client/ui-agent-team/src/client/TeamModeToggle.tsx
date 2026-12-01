@@ -1,6 +1,6 @@
 /** Session-owned Agent Teams summary and settings inside the model menu. */
 
-import { useId, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { IconChevronRightOutlineRegular, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
@@ -75,8 +75,7 @@ function RootTeamModePane({
   const modelSelection = useProjection('modelSelection')
   const [pending, setPending] = useState(false)
   const descriptionId = useId()
-  if (mode === undefined) return null
-  const select = (enabled: boolean): void => {
+  const select = useCallback((enabled: boolean): void => {
     if (!enabled && modelSelection !== undefined && modelSelection.lastUsed !== null) {
       dismiss()
       requestDisableConfirmation()
@@ -88,7 +87,8 @@ function RootTeamModePane({
     }, (error: unknown) => {
       reportFailure(t('mode.failed', { message: error instanceof Error ? error.message : String(error) }))
     }).finally(() => { setPending(false) })
-  }
+  }, [dismiss, modelSelection, reportFailure, requestDisableConfirmation, selectTeamMode, t])
+  if (mode === undefined) return null
   return (
     <div className={css.pane}>
       <div className={css.row}>

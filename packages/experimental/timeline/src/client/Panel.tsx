@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PropsStore, ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
@@ -94,7 +94,7 @@ export function Panel({
     ;(root.querySelector<HTMLElement>('.timeline-detail-scroll') ?? root).scrollTop = page.scrollTop
     ;(control ?? root.querySelector<HTMLElement>('[role=tabpanel]'))?.focus({ preventScroll: true })
   }, [pages])
-  const open = (target: DetailTarget) => {
+  const open = useCallback((target: DetailTarget) => {
     // Detail links exist only while the panel is mounted.
     // oxlint-disable-next-line typescript/no-non-null-assertion
     const root = container.current!
@@ -111,11 +111,11 @@ export function Panel({
         ],
       },
     })
-  }
-  const back = (previous: (typeof pages)[number]) => {
+  }, [actions, pages, state.details, state.tab])
+  const back = useCallback((previous: (typeof pages)[number]) => {
     restore.current = previous
     actions.update({ details: { ...state.details, [state.tab]: pages.slice(0, -1) } })
-  }
+  }, [actions, pages, state.details, state.tab])
   const tabIds = ['tasks', 'timeline'] as const
   return (
     <div

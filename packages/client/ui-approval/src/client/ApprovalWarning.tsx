@@ -1,5 +1,5 @@
 /** Formatted hover notice that keeps the pending approval unanswered. */
-import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react'
 import {
   Button, IconWarningOutlineRegular, MenuSurface, Tag,
   isBehindModal, observeComposition, useDismissOnOutsidePointer, usePointerGrace,
@@ -29,24 +29,27 @@ export function ApprovalWarning({ warning, Portal }: {
       || (panel.current?.contains(document.activeElement) && document.activeElement?.matches(':focus-visible'))) return
     setOpen(false)
   })
-  const show = () => {
+  const show = useCallback(() => {
     if (isBehindModal(anchor.current)) return
     cancelClose()
     setOpen(true)
-  }
-  const enter = (event: PointerEvent<HTMLElement>) => {
+  }, [cancelClose])
+  const enter = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.pointerType === 'touch' || !window.matchMedia('(any-hover: hover)').matches) return
     show()
-  }
-  const leave = (event: PointerEvent<HTMLElement>) => {
+  }, [show])
+  const leave = useCallback((event: PointerEvent<HTMLElement>) => {
     if (event.pointerType !== 'touch') armClose()
-  }
-  const blur = (event: FocusEvent<HTMLElement>) => {
+  }, [armClose])
+  const blur = useCallback((event: FocusEvent<HTMLElement>) => {
     const next = event.relatedTarget
     if (anchor.current?.contains(next) || panel.current?.contains(next)) return
     cancelClose()
     setOpen(false)
-  }
+  }, [cancelClose])
+  const showOnFocusVisible = useCallback((event: FocusEvent<HTMLButtonElement>) => {
+    if (event.currentTarget.matches(':focus-visible')) show()
+  }, [show])
   useEffect(() => {
     if (!open) return
     const composition = observeComposition(document)
@@ -82,7 +85,7 @@ export function ApprovalWarning({ warning, Portal }: {
     <Button ref={anchor} size="sm" className={css.warningTrigger} style={{ anchorName }} aria-haspopup="dialog"
       aria-expanded={open} aria-controls={open ? id : undefined} onClick={show}
       onPointerEnter={enter} onPointerLeave={leave}
-      onFocus={(event) => { if (event.currentTarget.matches(':focus-visible')) show() }} onBlur={blur}>
+      onFocus={showOnFocusVisible} onBlur={blur}>
       <Tag tone="warning" className={css.warningTag}>
         <IconWarningOutlineRegular size={12} />{warning.label}
       </Tag>

@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-experimental-liveshare/src/client/ShareEditPanel
  */
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -438,6 +438,15 @@ export interface ShareEditPanelProps extends PropsLocale<typeof NS> {
  * @returns The permission section, or nothing while no share exists.
  */
 export function ShareEditPanel({ visible, edit, t }: ShareEditPanelProps): ReactNode {
+  /* v8 ignore next -- the same control is exercised through the create form and dirty-close test. */
+  const onSessionMode = useCallback((mode: ViewerSessionMode): void => { edit.pickMode(mode) }, [edit])
+  const onAllowsFork = useCallback((value: boolean): void => { edit.pickFork(value) }, [edit])
+  const onPluginAccess = useCallback((next: PluginAccess): void => { edit.pickPluginAccess(next) }, [edit])
+  const onCapabilities = useCallback(
+    (next: readonly ViewerPluginPolicy[]): void => { edit.pickCapabilities(next) },
+    [edit],
+  )
+
   if (!visible) return null
   return (
     <>
@@ -451,11 +460,10 @@ export function ShareEditPanel({ visible, edit, t }: ShareEditPanelProps): React
           disabled={edit.saveBusy}
           sessionModeControlId={edit.shareModeControlId}
           capabilityControlId={edit.capabilityControlId}
-          /* v8 ignore next -- the same control is exercised through the create form and dirty-close test. */
-          onSessionMode={(mode) => { edit.pickMode(mode) }}
-          onAllowsFork={(value) => { edit.pickFork(value) }}
-          onPluginAccess={(next) => { edit.pickPluginAccess(next) }}
-          onCapabilities={(next) => { edit.pickCapabilities(next) }}
+          onSessionMode={onSessionMode}
+          onAllowsFork={onAllowsFork}
+          onPluginAccess={onPluginAccess}
+          onCapabilities={onCapabilities}
           t={t}
         />
         <div className={css.row}>

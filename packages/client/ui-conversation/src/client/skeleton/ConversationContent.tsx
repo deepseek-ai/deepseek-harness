@@ -120,13 +120,14 @@ export function ConversationContent(props: ConversationContentProps) {
     ? undefined
     : workspaceDisplayTitle(storedChipTitle, t('workspace.defaultName'))
 
+  const toggleWorkspacePicker = useCallback((): void => { setPickerOpen(open => !open) }, [])
   const heroWorkspaceRow = (
     <div className={css.heroWorkspaceRow}>
       <WorkspaceChip
         buttonRef={pickerAnchor}
         label={chipTitle}
         menuOpen={pickerOpen}
-        onClick={() => { setPickerOpen(open => !open) }}
+        onClick={toggleWorkspacePicker}
         t={t}
       />
       {renderSlot('conversation.hero.workspace', {

@@ -12,7 +12,7 @@
  * above the composer.
  */
 import { MenuGroup, MenuSurface, observeStickyMenuGroups } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { Fragment, useEffect, useMemo, useRef } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import { IconCheckOutlineRegular, isMobileDevice, RiskConfirmation, useAnchoredMaxHeight } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -89,14 +89,7 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
     searchRef.current?.focus()
   }, [state.open, state.confirming])
 
-  if (!state.open) return null
-
-  const confirmation = state.confirming?.confirmation
-  const emptyLabel = state.searchLabels === null
-    ? t('status.empty')
-    : state.options.length === 0 ? state.searchLabels.empty : state.searchLabels.noResults
-
-  const onKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>): void => {
+  const onKeyDown = useCallback((ev: React.KeyboardEvent<HTMLDivElement>): void => {
     // ArrowLeft/ArrowRight fall through on purpose: the search input keeps
     // its native caret movement.
     switch (ev.key) {
@@ -131,7 +124,17 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
         return
       default:
     }
-  }
+  }, [popup, rows.length, state.active, state.status])
+  const acknowledgeRisk = useCallback((value: boolean) => { popup.acknowledge(value) }, [popup])
+  const cancelRisk = useCallback(() => { popup.cancelConfirmation() }, [popup])
+  const confirmRisk = useCallback(() => { void popup.confirm() }, [popup])
+
+  if (!state.open) return null
+
+  const confirmation = state.confirming?.confirmation
+  const emptyLabel = state.searchLabels === null
+    ? t('status.empty')
+    : state.options.length === 0 ? state.searchLabels.empty : state.searchLabels.noResults
 
   const renderOption = (option: SelectOption, index: number) => (
     <div
@@ -204,9 +207,9 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
           closeLabel={t('close')}
           confirmLabel={confirmation.confirmLabel}
           acknowledged={state.acknowledged}
-          onAcknowledgedChange={(value) => { popup.acknowledge(value) }}
-          onCancel={() => { popup.cancelConfirmation() }}
-          onConfirm={() => { void popup.confirm() }}
+          onAcknowledgedChange={acknowledgeRisk}
+          onCancel={cancelRisk}
+          onConfirm={confirmRisk}
         />
       )}
     </>

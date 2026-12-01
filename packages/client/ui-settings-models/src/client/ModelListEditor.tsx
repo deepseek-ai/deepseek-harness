@@ -19,7 +19,7 @@
  * folded, above the rows the user can still fill in by hand.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
 import { AnimatedRows, Button, IconPlusOutlineRegular, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -226,7 +226,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     }))
   }
 
-  const fetchModels = async (): Promise<void> => {
+  const fetchModels = useCallback(async (): Promise<void> => {
     setBusy(true)
     setFailure(undefined)
     try {
@@ -253,13 +253,15 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     } finally {
       setBusy(false)
     }
-  }
+  }, [catalogProvider, operations, probe, t])
 
-  const closePicker = (): void => {
+  const onFetch = useCallback((): void => { void fetchModels() }, [fetchModels])
+
+  const closePicker = useCallback((): void => {
     setCandidates(undefined)
     setFlipped(new Set())
     setCandidateQuery('')
-  }
+  }, [])
 
   // The picker opens on the current list so a few models can be added or
   // removed in one place. A list with no identified model serves the whole
@@ -355,7 +357,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           title={props.probeBlocked !== undefined
             ? t(props.probeBlocked)
             : askable ? undefined : t('fetchNeedsBaseUrl')}
-          onClick={() => { void fetchModels() }}
+          onClick={onFetch}
         >
           {busy ? t('fetching') : t('fetchModels')}
         </Button>

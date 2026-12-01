@@ -1,5 +1,5 @@
 /** The existing task rule menu treatment shared by target and timing fields. */
-import { useId, useMemo, useState } from 'react'
+import { useCallback, useId, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -24,10 +24,11 @@ export function RuleSelectRow({ label, value, current, items, disabled, onChange
   readonly listClassName?: string | undefined
 }): ReactNode {
   const [open, setOpen] = useState(false)
-  const close = (): void => { setOpen(false); onDismiss?.() }
+  const close = useCallback((): void => { setOpen(false); onDismiss?.() }, [onDismiss])
+  const select = useCallback((id: string): void => { close(); onChange(id) }, [close, onChange])
   return <TaskMenu className={css.ruleRowMenu} open={open && !disabled} onClose={close}
     items={items} selectedId={value} align="end" portal header={header} listClassName={listClassName}
-    onSelect={(id) => { close(); onChange(id) }}
+    onSelect={select}
     anchor={<button type="button" className={css.ruleValue} disabled={disabled}
       aria-haspopup="menu" aria-expanded={open && !disabled} onClick={() => { if (open) close(); else setOpen(true) }}>
       <span className={css.ruleLabel}>{label}</span>{' '}
@@ -78,10 +79,16 @@ export function RuleZoneRow({ value, disabled, onChange, t }: PropsLocale<'sched
   const available = matches.filter(item => !recentItems.some(recent => recent.label === item.label))
   const items: readonly TaskMenuEntry[] = recentItems.length === 0 ? available : available.length === 0 ? recentItems
     : [...recentItems, { type: 'separator', id: `${id}-recent` }, ...available]
+  const dismiss = useCallback((): void => { setQuery('') }, [])
+  const select = useCallback((zone: string): void => {
+    setQuery('')
+    setRecent(recent => rememberTimeZone(recent, zone))
+    onChange(zone)
+  }, [onChange])
   return <RuleSelectRow label={t('timing.zone')} value={value} current={zoneName(value, systemZone, t)} disabled={disabled}
-    onDismiss={() => { setQuery('') }}
+    onDismiss={dismiss}
     items={items.length === 0 ? [{ id: `${id}-empty`, label: t('timing.zoneNoResults'), disabled: true }] : items}
     listClassName={css.zoneMenu} header={<input className={css.zoneSearch} type="search" value={query} data-menu-field=""
       placeholder={t('timing.zoneSearch')} aria-label={t('timing.zoneSearch')} onChange={(event) => { setQuery(event.target.value) }} />}
-    onChange={(zone) => { setQuery(''); setRecent(recent => rememberTimeZone(recent, zone)); onChange(zone) }} />
+    onChange={select} />
 }

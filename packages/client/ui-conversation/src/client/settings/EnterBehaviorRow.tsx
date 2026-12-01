@@ -1,5 +1,5 @@
 /** General Settings row for the Composer's busy-state Enter preference. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -39,6 +39,12 @@ const OPTIONS: readonly {
 export function EnterBehaviorRow({ useBusyEnter, setBusyEnter, t }: EnterBehaviorRowProps) {
   const behavior = useBusyEnter(value => value)
   const [open, setOpen] = useState(false)
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+  const toggleMenu = useCallback((): void => { setOpen(value => !value) }, [])
+  const selectBehavior = useCallback((id: string): void => {
+    setOpen(false)
+    setBusyEnter(id as BusyEnterBehavior)
+  }, [setBusyEnter])
   const selectedLabel = behavior === 'queue' ? 'settings.enter.queue' : 'settings.enter.steer'
 
   return (
@@ -49,13 +55,10 @@ export function EnterBehaviorRow({ useBusyEnter, setBusyEnter, t }: EnterBehavio
       </div>
       <Menu
         open={open}
-        onClose={() => { setOpen(false) }}
+        onClose={closeMenu}
         items={OPTIONS.map(option => ({ id: option.id, label: t(option.label) }))}
         selectedId={behavior}
-        onSelect={(id) => {
-          setOpen(false)
-          setBusyEnter(id as BusyEnterBehavior)
-        }}
+        onSelect={selectBehavior}
         align="end"
         portal
         anchor={(
@@ -64,7 +67,7 @@ export function EnterBehaviorRow({ useBusyEnter, setBusyEnter, t }: EnterBehavio
             className={css.selector}
             aria-haspopup="menu"
             aria-expanded={open}
-            onClick={() => { setOpen(value => !value) }}
+            onClick={toggleMenu}
           >
             {t(selectedLabel)}
             <IconChevronDownOutlineRegular className={css.chevron} />

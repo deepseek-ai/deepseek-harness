@@ -1,5 +1,5 @@
 /** File association adapter for the shared file/directory opening control. */
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import type { ReactNode } from 'react'
 import type { SessionWorkspacePathApplication } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
@@ -8,7 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
 import type { OpenInAppPathAction } from './open-path.ts'
 import type { OpenInAppOutcome } from './outcome.ts'
 import { useFileApplications } from './file-applications.ts'
-import { OpenTargetButton, type OpenTargetReporter } from './OpenTargetButton.tsx'
+import { OpenTargetButton, type OpenTargetOperation, type OpenTargetReporter } from './OpenTargetButton.tsx'
 import type { NS } from './locales.ts'
 
 /** Desktop availability and the gesture carrier injected into both path controls. */
@@ -43,6 +43,9 @@ export function FileOpenTarget(props: FileOpenTargetProps): ReactNode {
   useEffect(() => {
     if (desktop === null) void props.loadDesktop()
   }, [desktop, props.loadDesktop])
+  const execute = useCallback((operation: OpenTargetOperation) => props.openPath(props.absolutePath,
+    operation.kind === 'reveal' ? 'reveal' : 'open',
+    operation.kind === 'application' ? operation.id : undefined), [props])
   if (desktop !== true) return null
   const { apps } = association
   return (
@@ -51,8 +54,7 @@ export function FileOpenTarget(props: FileOpenTargetProps): ReactNode {
       loading={association.loading} failed={association.failed}
       prominent={props.empty === true} t={props.t}
       refresh={association.refresh} report={props.report}
-      execute={operation => props.openPath(props.absolutePath, operation.kind === 'reveal' ? 'reveal' : 'open',
-        operation.kind === 'application' ? operation.id : undefined)}
+      execute={execute}
     />
   )
 }

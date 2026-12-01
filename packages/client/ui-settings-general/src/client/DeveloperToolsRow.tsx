@@ -1,5 +1,5 @@
 /** General Settings control for shared developer-tool visibility and previews. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -21,6 +21,11 @@ export function DeveloperToolsRow({ useDeveloperTools, setEnabled, t }:
   const enabled = useDeveloperTools(value => value)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const changeEnabled = useCallback((next: boolean): void => {
+    setFailed(false)
+    setBusy(true)
+    void setEnabled(next).catch(() => { setFailed(true) }).finally(() => { setBusy(false) })
+  }, [setEnabled])
   return <div className={css.row}>
     <div>
       <div className={css.title}>{t('developerTools.title')}</div>
@@ -28,10 +33,6 @@ export function DeveloperToolsRow({ useDeveloperTools, setEnabled, t }:
       {failed && <div role="alert">{t('developerTools.error')}</div>}
     </div>
     <Switch checked={enabled} disabled={busy} label={t('developerTools.title')}
-      onChange={(next) => {
-        setFailed(false)
-        setBusy(true)
-        void setEnabled(next).catch(() => { setFailed(true) }).finally(() => { setBusy(false) })
-      }} />
+      onChange={changeEnabled} />
   </div>
 }

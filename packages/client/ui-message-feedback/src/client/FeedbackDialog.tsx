@@ -60,6 +60,7 @@ export function FeedbackDialog({
   const failureCode = state.failure
   const failure = failureCode === null ? null : t(FAILURE_COPY[failureCode] ?? 'error.generic')
   const onFailureDone = useCallback(() => { dismissFailure() }, [dismissFailure])
+  const onSubmit = useCallback((): void => { void submit() }, [submit])
 
   return (
     <>
@@ -94,7 +95,7 @@ export function FeedbackDialog({
             variant="primary"
             className={css.submit}
             disabled={state.submitting}
-            onClick={() => { void submit() }}
+            onClick={onSubmit}
           >
             {state.submitting ? t('submitting') : t('submit')}
           </Button>

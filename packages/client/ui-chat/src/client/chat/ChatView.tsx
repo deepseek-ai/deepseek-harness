@@ -180,6 +180,10 @@ export function ChatView({
     setFileOpenBusy(false)
   }, [])
 
+  const retryFileOpen = useCallback(() => {
+    if (fileOpenError !== null) requestOpenFile(fileOpenError.path)
+  }, [fileOpenError, requestOpenFile])
+
   const inboxSteering = useMemo(
     () => inbox?.['next-step'].filter(message => message.source.kind === 'user') ?? [],
     [inbox],
@@ -324,7 +328,7 @@ export function ChatView({
           message={fileOpenError.message}
           busy={fileOpenBusy}
           onClose={closeFileOpenError}
-          onRetry={() => { requestOpenFile(fileOpenError.path) }}
+          onRetry={retryFileOpen}
           t={t}
         />
       )}

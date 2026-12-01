@@ -3,7 +3,7 @@
  * confirmation a button asks for, the title tag, the activation prompt, and the notice, plus the Factory that shows one
  * account by key elsewhere. Each reads this browser's state and calls the Host through the injected callbacks.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, IconWarningOutlineRegular, Modal, StateDot, Tag, Toast, type StateDotState, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsRuntime, Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -44,7 +44,7 @@ function useAccountCommand(
   // A second click before the re-render still finds the first call pending.
   const pending = useRef(false)
   // `operation` resolves to whether the Host accepted the call.
-  const call = (operation: () => Promise<boolean>): void => {
+  const call = useCallback((operation: () => Promise<boolean>): void => {
     if (pending.current) return
     pending.current = true
     setBusy(true)
@@ -53,8 +53,8 @@ function useAccountCommand(
       .then((accepted) => { if (!accepted) face.failed() })
       .catch(() => { face.failed() })
       .finally(() => { pending.current = false; setBusy(false) })
-  }
-  const run = (entry: ConnectorAccountEntry, command: ConnectorAccountCommand): void => {
+  }, [face])
+  const run = useCallback((entry: ConnectorAccountEntry, command: ConnectorAccountCommand): void => {
     const { key } = entry
     switch (command.kind) {
       case 'start':
@@ -75,7 +75,7 @@ function useAccountCommand(
       /* v8 ignore next -- closed command union */
       default: assertNever(command)
     }
-  }
+  }, [call, face])
   return { busy, linked, run }
 }
 
@@ -90,11 +90,15 @@ function Confirm(props: {
   readonly onConfirm: () => void
 }): ReactNode {
   const { t, title, body, label, disabled, onClose, onConfirm } = props
+  const confirm = useCallback((): void => {
+    onClose()
+    onConfirm()
+  }, [onClose, onConfirm])
   return (
     <Modal open title={title} closeLabel={t('close')} onClose={onClose}
       footer={<>
         <Button variant="ghost" onClick={onClose}>{t('action.cancel')}</Button>
-        <Button variant="primary" data-modal-autofocus disabled={disabled} onClick={() => { onClose(); onConfirm() }}>{label}</Button>
+        <Button variant="primary" data-modal-autofocus disabled={disabled} onClick={confirm}>{label}</Button>
       </>}>
       <p>{body}</p>
     </Modal>
@@ -113,6 +117,7 @@ export function ConnectorAccountSectionEntry(props: BundleFaceProps): ReactNode 
   const { busy, linked, run } = useAccountCommand(props)
   const disabled = busy || !linked
   const [confirming, setConfirming] = useState<ConnectorAccountButton>()
+  const dismissConfirm = useCallback((): void => { setConfirming(undefined) }, [])
   if (entry === undefined) return null
   const { display } = entry
   const button = (item: ConnectorAccountButton): ReactNode => {
@@ -149,7 +154,7 @@ export function ConnectorAccountSectionEntry(props: BundleFaceProps): ReactNode 
       <p className={css.hint}>{resolveText(entry.copy.hint)}</p>
       {confirming === undefined || confirm === undefined ? null : (
         <Confirm t={t} title={resolveText(confirm.title)} body={resolveText(confirm.body)} label={resolveText(confirm.label)}
-          disabled={disabled} onClose={() => { setConfirming(undefined) }} onConfirm={() => { run(entry, confirming.command) }} />
+          disabled={disabled} onClose={dismissConfirm} onConfirm={() => { run(entry, confirming.command) }} />
       )}
     </div>
   )
@@ -213,18 +218,17 @@ export function ConnectorAccountActivationEntry(
   useEffect(() => {
     if (phase === 'connected' || phase === 'unavailable') onDismiss()
   }, [phase, onDismiss])
+  const connectAccount = useCallback((): void => {
+    onOpenDetails()
+    if (entry !== undefined && entry.display.connect !== undefined) run(entry, entry.display.connect)
+  }, [entry, onOpenDetails, run])
   if (entry === undefined) return null
   const { activation } = entry.copy
-  const { connect } = entry.display
-  const onConnect = (): void => {
-    onOpenDetails()
-    if (connect !== undefined) run(entry, connect)
-  }
   return (
     <Modal open={phase === 'disconnected'} title={resolveText(activation.title)} closeLabel={t('close')} onClose={onDismiss}
       footer={<>
         <Button variant="ghost" onClick={onDismiss}>{t('activation.later')}</Button>
-        <Button variant="primary" data-modal-autofocus disabled={!linked} onClick={onConnect}>{resolveText(activation.connect)}</Button>
+        <Button variant="primary" data-modal-autofocus disabled={!linked} onClick={connectAccount}>{resolveText(activation.connect)}</Button>
       </>}>
       <p>{resolveText(activation.body)}</p>
     </Modal>
