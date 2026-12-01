@@ -1,7 +1,7 @@
 /** Build one release target with matching Electron and dsh architecture. */
 
 import { spawn } from 'node:child_process'
-import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
 import { join, resolve } from 'node:path'
 import {
@@ -497,10 +497,6 @@ export async function packageTarget(
       }
       const script = `build:native:${target.arch}`
       await executePreparation(['--dir', provider, 'run', script], buildEnv, REPOSITORY_ROOT)
-      const helper = join(output, 'dsh-cua-windows.exe')
-      if (!lstatSync(helper, { throwIfNoEntry: false })?.isFile()) {
-        throw new Error(`desktop package: ${provider} ${script} did not produce a regular file at ${helper}`)
-      }
     })
   }
   const pack = async (): Promise<void> => {

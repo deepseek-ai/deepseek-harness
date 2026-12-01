@@ -23,17 +23,12 @@ vi.mock('../scripts/windows-signature-cache-directory.mjs', () => ({
 }))
 
 const buildHelper = '--dir packages/experimental/cua-windows run build:native:x64'
-const helperExe = resolve(import.meta.dirname, '../../../packages/experimental/cua-windows/native/bin/win-x64/dsh-cua-windows.exe')
 
 // Keep the real orchestration and manifest reads; this suite owns no release directories or subprocesses.
-vi.mock('node:fs', async (importOriginal) => {
-  const fs = await importOriginal<typeof import('node:fs')>()
-  return {
-    ...fs,
-    lstatSync: (...args: Parameters<typeof fs.lstatSync>) => args[0] === helperExe ? { isFile: () => true } : fs.lstatSync(...args),
-    rmSync: vi.fn(), mkdirSync: vi.fn(), writeFileSync: vi.fn(), renameSync: vi.fn(), appendFileSync: vi.fn(),
-  }
-})
+vi.mock('node:fs', async importOriginal => ({
+  ...await importOriginal<typeof import('node:fs')>(),
+  rmSync: vi.fn(), mkdirSync: vi.fn(), writeFileSync: vi.fn(), renameSync: vi.fn(), appendFileSync: vi.fn(),
+}))
 
 afterEach(() => { vi.unstubAllEnvs(); vi.clearAllMocks() })
 
