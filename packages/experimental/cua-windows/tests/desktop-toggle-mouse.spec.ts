@@ -3,7 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
-import { NativeClient } from '@deepseek-ai/dsh-cua/native-client'
+import { NativeClient, NativeError } from '@deepseek-ai/dsh-cua/native-client'
 import { AppsResult } from '@deepseek-ai/dsh-cua/protocol'
 import { expect, it } from 'vitest'
 import { z } from 'zod'
@@ -209,3 +209,50 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect(await other.request('sendKeyEvent', { ...peerTarget, direction: 'up' }, signal))
       .toMatchObject({ dispatched: true, foregroundChanged: null })
   }, 120_000)
+
+it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
+  'excludes helper-generated desktop input and detects immediately following external input', async ({ onTestFinished, signal }) => {
+    const fixture = fixtureProcess(fixturePath!)
+    onTestFinished(() => releaseAndClose(fixture))
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await fixture.read(Initial)
+    const focused = await fixture.command('focus', FixtureState)
+    expect(focused.foreground).toBe(focused.window)
+    const { cursor } = await fixture.command('pointer', FixtureState)
+    await ctx.plugin(LocalSubprocessRuntime)
+    const runtime = new WindowsNativeRuntime(ctx, 25, 1000, 'pipe')
+    onTestFinished(() => runtime.dispose())
+    const client = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
+      (_owner, config) => runtime.connect(config))
+    onTestFinished(() => client.dispose())
+    const app = App.parse(await client.request('getApp', { selector: fixturePath! }, signal))
+    const target = { appHandle: app.appHandle, windowId: focused.window }
+    const state = await client.request('getState', { ...target, maxElements: 20, maxDepth: 8 }, signal)
+    const selected = z.object({ windows: z.array(z.object({ windowId: z.string(),
+      bounds: z.object({ x: z.number(), y: z.number() }) })) }).parse(state).windows.find(row => row.windowId === target.windowId)
+    if (!selected) throw new Error('The private fixture window disappeared')
+    const point = { ...target, x: cursor.x - selected.bounds.x, y: cursor.y - selected.bounds.y, useSystemInput: true }
+    const history = () => client.request('takeDesktopActivity', {}, signal)
+    await history()
+    const chord = { ...target, key: 'F12', useSystemInput: true }
+    await expect.poll(async () => {
+      try { return await client.request('pressKey', chord, signal) } catch (error) {
+        if (!(error instanceof NativeError && error.code === 'USER_ACTIVE')) throw error
+        return { dispatched: false }
+      }
+    }).toMatchObject({ dispatched: true })
+    await client.request('pressKey', chord, signal)
+    await client.request('mouseMove', point, signal)
+    await client.request('click', point, signal)
+    await client.request('typeText', { ...target, text: '界' }, signal)
+    expect(await history()).toEqual({})
+
+    const button = { ...target, mouseButton: 'left', useSystemInput: true }
+    await client.request('toggleMouse', { ...button, direction: 'down' }, signal)
+    // The fixture issues an untagged SendInput release to the same private window.
+    await fixture.command('left-up', FixtureState)
+    await expect.poll(history).toHaveProperty('ageSeconds')
+    expect(await client.request('toggleMouse', { ...button, direction: 'up' }, signal)).toMatchObject({ dispatched: true })
+    expect(await history()).toEqual({})
+  }, 60_000)

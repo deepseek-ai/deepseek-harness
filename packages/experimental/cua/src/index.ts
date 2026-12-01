@@ -486,9 +486,9 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           const route = heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
             ? { useSystemInput: requested } : systemInputControl?.resolve(agent, requested)
           if (route?.prepare) owner.coordinates.parameters(request)
-          let attempted = false
+          const attempt = { started: false }
           const dispatch = (signal: AbortSignal) => {
-            attempted = true
+            attempt.started = true
             const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
             return callNative(request, scoped, route?.useSystemInput)
           }
@@ -500,7 +500,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             backend.operationSettled?.(agent, nativeClient)
             return result
           } catch (error) {
-            if (attempted && !signal.aborted) backend.operationSettled?.(agent, nativeClient, error)
+            if (attempt.started && !signal.aborted) backend.operationSettled?.(agent, nativeClient, error)
             throw error
           }
         })()
