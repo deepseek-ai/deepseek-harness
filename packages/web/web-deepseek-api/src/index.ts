@@ -23,6 +23,7 @@ import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { DeepSeekAuthCandidate, DeepSeekAuthKind, DeepSeekAuthUnresolved } from '@deepseek-ai/dsh-deepseek-auth'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { Session } from '@deepseek-ai/dsh-session'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import type {} from '@deepseek-ai/dsh-web'
 import { DeepSeekFetchApiProvider } from './fetch.ts'
 import {
@@ -324,11 +325,6 @@ function missingMessage(capability: Capability, rule: Rule, keyRef: string): str
     /* v8 ignore next -- the switch is exhaustive. */
     default: return assertNever(rule)
   }
-}
-
-/** The message of a thrown value. */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }
 
 /** A string with content, or undefined for an absent or empty value. */

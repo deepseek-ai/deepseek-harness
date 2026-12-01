@@ -5,6 +5,7 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import { DirectoryPickerError } from '@deepseek-ai/dsh-host-directory-picker'
 import type {
   DirectoryPickerCapabilities, DirectoryPickerErrorCode,
@@ -167,8 +168,4 @@ function cancellableFailure(
   if (signal.aborted) return new RemoteError('gateway/cancelled', cancelled, {}, { cause: error })
   if (failed === undefined) return browseFailure(error)
   return new RemoteError('gateway/internal', `${failed}: ${errorMessage(error)}`, {}, { cause: error })
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

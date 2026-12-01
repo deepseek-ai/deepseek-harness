@@ -2826,7 +2826,7 @@ describe('schema DSL optional and nested contracts', () => {
     const firstContent = result.content[0]!
     expect(firstContent.type).toBe('text')
     if (firstContent.type === 'text') {
-      expect(firstContent.text).toBe('Error: [object Object]')
+      expect(firstContent.text).toBe('Error: {"code":500}')
     }
   })
 })

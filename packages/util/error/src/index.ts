@@ -20,3 +20,41 @@ export class HarnessError extends Error {
     this.name = new.target.name
   }
 }
+
+/**
+ * Render one thrown value as readable text for a log line, tool result, or UI
+ * message. An `Error` contributes its `message`, and another object with a
+ * string `message` contributes that message; every other value is rendered as
+ * JSON when it survives `JSON.stringify`, so a cancelled operation's reason
+ * object reads as its fields instead of `[object Object]`.
+ * @param error - thrown value, `AbortSignal.reason`, or rejected promise value.
+ * @returns readable text, total even for hostile values that trap property reads or coercion.
+ */
+export function errorMessage(error: unknown): string {
+  try {
+    if (error instanceof Error) return error.message
+    if (typeof error === 'object' && error !== null
+      && 'message' in error && typeof error.message === 'string') {
+      return error.message
+    }
+    return renderValue(error)
+  } catch {
+    // A hostile thrown value can trap `instanceof`, property access, or string
+    // coercion. Message extraction is the outermost reporting path, so its
+    // fallback must itself be total.
+    return '<unprintable thrown value>'
+  }
+}
+
+/** JSON text for a structured thrown value, or its default coercion when JSON cannot represent it. */
+function renderValue(value: unknown): string {
+  if (typeof value === 'object' && value !== null) {
+    try {
+      const json: unknown = JSON.stringify(value)
+      if (typeof json === 'string') return json
+    } catch {
+      // Cyclic, BigInt, and hostile values fall through to the default coercion.
+    }
+  }
+  return String(value)
+}

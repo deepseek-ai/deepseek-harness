@@ -4,6 +4,7 @@ import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { assertNever, deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -425,7 +426,7 @@ export class ToolExecutionPipeline {
     Object.freeze(exec)
     const { name: toolName, callId } = exec
     const reportFailure = (error: unknown): void => {
-      this.ctx.logger.warn(`tool "${toolName}" (${callId}): tools/result observer failed: ${toolErrorMessage(error)}`)
+      this.ctx.logger.warn(`tool "${toolName}" (${callId}): tools/result observer failed: ${errorMessage(error)}`)
     }
     const callbacks = this.ctx.events.dispatch('emit', [
       scopeTarget(this.tools, exec.agent), 'tools/result', exec, result,
@@ -631,7 +632,7 @@ export class ToolExecutionPipeline {
 
 /** Convert one projector exception into the canonical invalid-output failure. */
 function projectionError(toolName: string, projector: 'render' | 'presentationMeta', error: unknown): ToolOutputError {
-  return new ToolOutputError(toolName, [`output.${projector} failed: ${toolErrorMessage(error)}`])
+  return new ToolOutputError(toolName, [`output.${projector} failed: ${errorMessage(error)}`])
 }
 
 /** Snapshot one projector result before later durable-result materialization. */
@@ -656,31 +657,7 @@ function snapshotToolValue(toolName: string, candidate: unknown): JsonValue {
     return detached as JsonValue
   } catch (error: unknown) {
     if (error instanceof ToolOutputError) throw error
-    throw new ToolOutputError(toolName, [`value snapshot failed: ${toolErrorMessage(error)}`])
-  }
-}
-
-/**
- * Best-effort human-readable message from an arbitrary thrown value: Error
- * instances use `.message`; non-Error objects with a string `message`
- * property (e.g. `throw { message: 'denied' }`) use it too; everything else
- * is stringified.
- * @param error - thrown value from a tool or policy callback.
- * @returns a printable failure message, including for hostile thrown values.
- */
-export function toolErrorMessage(error: unknown): string {
-  try {
-    if (error instanceof Error) return error.message
-    if (typeof error === 'object' && error !== null
-      && 'message' in error && typeof error.message === 'string') {
-      return error.message
-    }
-    return String(error)
-  } catch {
-    // A hostile thrown value can trap `instanceof`, property access, or string
-    // coercion. Error normalization is the outermost safety boundary, so its
-    // fallback must itself be total.
-    return '<unprintable thrown value>'
+    throw new ToolOutputError(toolName, [`value snapshot failed: ${errorMessage(error)}`])
   }
 }
 
@@ -753,7 +730,7 @@ function createExecutionToken(): ToolExecutionToken {
 }
 
 function toolErrorResult(error: unknown, info = errorInfo(error)): ToolExecutionResult {
-  const message = toolErrorMessage(error)
+  const message = errorMessage(error)
   return {
     content: [{ type: 'text', text: `Error: ${message}` }],
     isError: true,
