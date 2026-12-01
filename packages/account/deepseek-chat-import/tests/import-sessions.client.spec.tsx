@@ -149,6 +149,8 @@ function dragLeave(target: HTMLElement, to: Element) {
 
 /** The note shown before an import starts. */
 const ONE_TIME_NOTE = 'The import runs once. Later chats on the DeepSeek website are not synced automatically.'
+/** The note's second line: a repeated import duplicates the first. */
+const REPEAT_NOTE = 'Every import brings all conversations, so importing again creates duplicate sessions.'
 
 /** The drop zone before a file is chosen. */
 const dropZone = (dialog: Dialog) => dialog.getByRole('button', { name: /Drop a ZIP file here/ })
@@ -177,7 +179,10 @@ describe('ImportSessionsRow', () => {
     expect(dialog.queryByRole('tabpanel')).toBeNull()
     expect(dropZone(dialog).getAttribute('aria-describedby')).toBe(dialog.getByText('deepseek_data-*.zip, exported from the DeepSeek website').id)
     // The note leads with the exclamation glyph.
-    expect(dialog.getByText(ONE_TIME_NOTE).previousElementSibling?.getAttribute('data-icon')).toBe('dsw-icon-warning-outline-regular')
+    const noteLines = dialog.getByText(ONE_TIME_NOTE).parentElement
+    expect(noteLines?.previousElementSibling?.getAttribute('data-icon')).toBe('dsw-icon-warning-outline-regular')
+    // The two sentences are separate lines of one note.
+    expect([...noteLines?.children ?? []].map(line => line.textContent)).toEqual([ONE_TIME_NOTE, REPEAT_NOTE])
   })
 
   it('opens the dialog once the Host has said whether it imports from the account', async () => {
@@ -218,6 +223,7 @@ describe('ImportSessionsRow', () => {
     expect(importArchive).toHaveBeenCalledWith(file, W2, expect.any(Function), expect.any(AbortSignal))
     // A running import shows the archive and its progress; the only action left cancels it.
     expect(dialog.queryByText(ONE_TIME_NOTE)).toBeNull()
+    expect(dialog.queryByText(REPEAT_NOTE)).toBeNull()
     expect(dialog.queryByRole('button', { name: 'Import' })).toBeNull()
     expect(dialog.queryByRole('button', { name: 'Change' })).toBeNull()
     expect(dialog.getByText('deepseek_data-2026-11-11.zip')).toBeTruthy()
@@ -235,6 +241,7 @@ describe('ImportSessionsRow', () => {
     await act(async () => { pending.resolve({ ok: true, result: RESULT }) })
     expect(dialog.queryByRole('progressbar')).toBeNull()
     expect(dialog.queryByText(ONE_TIME_NOTE)).toBeNull()
+    expect(dialog.queryByText(REPEAT_NOTE)).toBeNull()
     expect(dialog.getByRole('status').textContent).toBe([
       'Imported 2 sessions into project-two.',
       '1 older conversation exceeded the import limit and was not imported.',
@@ -469,6 +476,7 @@ describe('ImportSessionsRow', () => {
       expect(dialog.getByText('Ada')).toBeTruthy()
       expect(dialog.getByText('138****0000')).toBeTruthy()
       expect(dialog.getByText(ONE_TIME_NOTE)).toBeTruthy()
+      expect(dialog.getByText(REPEAT_NOTE)).toBeTruthy()
       fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
       expect(importAccount).toHaveBeenCalledWith(W1, expect.any(Function), expect.any(AbortSignal))
       // A running account import keeps the account card above its progress.

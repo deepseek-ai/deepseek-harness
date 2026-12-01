@@ -416,7 +416,10 @@ function ImportDialog({
         </div>
         <p className={css.note}>
           <IconWarningOutlineRegular size={12} className={css.noteIcon} />
-          <span>{t('dialog.oneTimeNote')}</span>
+          <span className={css.noteLines}>
+            <span>{t('dialog.oneTimeNote')}</span>
+            <span>{t('dialog.repeatNote')}</span>
+          </span>
         </p>
       </div>
     </Modal>

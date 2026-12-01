@@ -72,7 +72,7 @@ The dialog offers a second source, "From account", when the Host mounts the Deep
 - A `READ_LINK` record becomes one Markdown link line per linked page, `[title](url)`, with the URL as its own text when the title is missing and the title alone when the URL is missing. A `PARTIAL_FILE_READ`, `TOOL_FIND`, `TIP`, or `CONTENT_RISK` record is left out, as the website shows none of them as reply text.
 - A question whose reply was withdrawn by content filtering (`CONTENT_FILTER`) is left out together with the reply: neither appears, and the model never sees them. A conversation with no other turn is not imported.
 - Other replies whose status is not `FINISHED`, template replies, and replies without importable content stay out of the model context; their turn ends with an error row that shows the reason and a fixed `DEEPSEEK_EXPORT_*` code. The question stays.
-- Importing the same export again writes another set of Sessions.
+- Importing the same export again writes another set of Sessions. An account import brings every recent conversation each time, so a second one duplicates the first. The dialog says so under "Import into" before the import starts.
 - An account import writes the same Sessions as an upload of the same export. The export's `user.json`, which holds account details, is not read.
 
 ### Failures
@@ -182,7 +182,7 @@ The first request after resume has no reusable cached prefix; later requests ext
 - **No directory or Host path source** — an extracted export directory or a Host path cannot be imported; the sources are an uploaded ZIP and the account export.
 - **Wait bound to the dialog** — the Host follows an export only while the dialog's request is open. Closing the dialog ends the wait, and the next import asks the server again, which answers with the running or finished export.
 - **Reused exports** — when the server refuses a new export, the import uses the earlier one and cannot bring chats written after it; the summary names its time.
-- **Re-import duplicates** — importing the same export again writes new Sessions; the import does not track which conversations it already imported.
+- **Re-import duplicates** — importing the same export again writes new Sessions; the import does not track which conversations it already imported. The dialog states this before an import starts; duplicates are not detected or removed.
 - **Synthetic file cards** — images the export lacks, of an unsupported type, over `maxEntryBytes`, or rejected by the attachment service (for example over its size limit), and every non-image file, become cards without bytes: they show the name and the exported size, cannot be opened, and name no stored object, so a model that reads the named path finds nothing. Non-image file bodies are not in the export.
 - **Images without a referencing event** — the image pass stores every image entry of a selected conversation before any conversation is parsed. Images of a withdrawn round, of a branch the import drops, and of a conversation whose conversion or `Session.create` seed validation later fails stay as attachments that no event references. Neither `SessionPersistence` nor the attachment store offers a removal, so those bytes remain.
 - **Stored but not attached** — when adding a written Session to the Workspace fails, `SessionPersistence` offers no removal, so the Session stays stored outside the Workspace; the result lists it in `skipped` with its id.

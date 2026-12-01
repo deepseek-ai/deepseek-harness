@@ -244,7 +244,8 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* States before the import starts that it copies the export once and does not follow the website. */
+/* States before the import starts that it copies the export once and does not follow the website, and that
+   repeating it writes duplicates. */
 .note {
   display: flex;
   align-items: flex-start;
@@ -259,6 +260,13 @@
 .noteIcon {
   flex: none;
   margin-top: 3px;
+}
+
+/* One sentence per line; a sentence longer than the dialog wraps within its own line. */
+.noteLines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .progressBlock {
