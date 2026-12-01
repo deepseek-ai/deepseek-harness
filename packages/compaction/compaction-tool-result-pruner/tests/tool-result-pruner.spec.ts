@@ -10,6 +10,7 @@ import {
 } from '@deepseek-ai/dsh-session'
 import { Session } from '@deepseek-ai/dsh-session-store'
 import type { SurfaceEvent } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import ToolResultPruner, {
@@ -31,6 +32,7 @@ function service(config: ToolResultPruneConfig = SMALL): ToolResultPruner {
   const ctx = new Context()
   // Service constructors self-register, so `ctx.tokenMeter` resolves for the
   // shadow-price pricing without a full plugin boot.
+  new PersistedSessionDataService(ctx)
   new SessionProjectionRegistry(ctx)
   void new TokenMeter(ctx)
   return new ToolResultPruner(ctx, config)
@@ -38,6 +40,7 @@ function service(config: ToolResultPruneConfig = SMALL): ToolResultPruner {
 
 /** Pricing oracle mirroring the service's estimator for expectations. */
 const METER_CTX = new Context()
+new PersistedSessionDataService(METER_CTX)
 new SessionProjectionRegistry(METER_CTX)
 const METER = new TokenMeter(METER_CTX)
 

@@ -21,6 +21,7 @@ import UserQuestionService, {
 } from '@deepseek-ai/dsh-user-questions'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { PtcInspectableValue, PtcRuntime, type PtcRunRequest, type PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import PlanModeController, { EXIT_PLAN_MODE, planProjectionDefinition, resolveConfig } from '../src/index.ts'
 import type { PlanModeConfig } from '../src/index.ts'
@@ -107,6 +108,7 @@ function foldPlanMode(events: readonly SessionEvent[], end = events.length): boo
 }
 
 async function mountProjectionSeam(ctx: Context): Promise<void> {
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
 }
@@ -571,6 +573,7 @@ describe('the soft layer', () => {
     expect(leftSdk).toBe(planSdk)
 
     const bare = new Context()
+    await bare.plugin(PersistedSessionDataService)
     await bare.plugin(SessionProjectionRegistry)
     await bare.plugin(SystemPrompt)
     await bare.plugin(ToolRuntime)

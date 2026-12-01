@@ -15,6 +15,7 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import { EnvironmentHandle } from '../src/handle.ts'
@@ -97,6 +98,7 @@ async function boot(command: readonly string[], config: Partial<Config> & { envi
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-environment-')))
   const { environment = 'local', ...limits } = config
   const modules = new Map<string, unknown>([
+    ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionDataService],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],

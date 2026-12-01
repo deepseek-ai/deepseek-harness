@@ -22,6 +22,7 @@ import {
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionCheckpoint } from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -60,6 +61,7 @@ interface StubAgent {
 const isolatedInboxCtx = new Context()
 afterAll(async () => { await isolatedInboxCtx.fiber.dispose() })
 await isolatedInboxCtx.plugin(SessionStore)
+await isolatedInboxCtx.plugin(PersistedSessionDataService)
 await isolatedInboxCtx.plugin(SessionProjectionRegistry)
 await isolatedInboxCtx.plugin(AgentRegistry)
 
@@ -126,6 +128,7 @@ function closeTurn(stub: StubAgent, turn: number): void {
 async function services(): Promise<Context> {
   const ctx = testContext()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(AgentRegistry)

@@ -1,3 +1,4 @@
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -204,6 +205,7 @@ describe('SessionController facade', () => {
     async (outcome) => {
       const ctx = new Context()
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(AgentRegistry)
       const sessionId = brandString<SessionId>(`background-${outcome}`)
@@ -262,6 +264,7 @@ describe('SessionController facade', () => {
   it('waits for an admitted background promotion during teardown', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const sessionId = brandString<SessionId>('background-disposal')

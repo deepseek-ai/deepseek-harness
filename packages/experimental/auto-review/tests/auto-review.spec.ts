@@ -32,6 +32,7 @@ import {
   type SessionEvent,
 } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubagentRuntime, {
   NO_START_CAPABILITIES,
@@ -144,6 +145,7 @@ async function harness(
   await ctx.effect(async function* () {
     yield (await ctx.plugin(LlmRuntime)).dispose
     yield (await ctx.plugin(SessionStore)).dispose
+    yield (await ctx.plugin(PersistedSessionDataService)).dispose
     yield (await ctx.plugin(SessionProjectionRegistry)).dispose
     yield (await ctx.plugin(AgentRegistry)).dispose
     yield (await ctx.plugin(SystemPrompt, {})).dispose
@@ -1797,6 +1799,7 @@ describe('cancellation and integration teardown', () => {
     contexts.push(invalid)
     await invalid.plugin(LlmRuntime)
     await invalid.plugin(SessionStore)
+    await invalid.plugin(PersistedSessionDataService)
     await invalid.plugin(SessionProjectionRegistry)
     await invalid.plugin(AgentRegistry)
     await invalid.plugin(SystemPrompt, {})

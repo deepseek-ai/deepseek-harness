@@ -1,4 +1,5 @@
 /** Real file tools preserve Review baselines without depending on git or model observations. */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -50,6 +51,7 @@ async function boot(environment: string) {
     })
   }
   provideWorkingDirectoryFixture(ctx, cwd)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

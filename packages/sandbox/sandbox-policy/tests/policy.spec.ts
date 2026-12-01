@@ -14,12 +14,14 @@ import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import { Session } from '@deepseek-ai/dsh-session-store'
 import SandboxPolicyService, { SANDBOX_MODES, setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 async function mounted(config: { mode?: 'read-only' | 'workspace-write' | 'danger-full-access'; workspaceRoot?: string; additionalWritableRoots?: string[] } = {}) {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SandboxPolicyService, config)
   return ctx
@@ -61,6 +63,7 @@ describe('SandboxPolicyService', () => {
   it.each(['relative/workspace', '/invalid\0root'])('rejects an invalid deployment workspace root at load: %j', async (workspaceRoot) => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await expect(ctx.plugin(SandboxPolicyService, { workspaceRoot }))
         .rejects.toThrow('sandbox-policy: workspace root must be an absolute execution-world path')
@@ -105,6 +108,7 @@ describe('SandboxPolicyService', () => {
   it('rejects a relative additional writable root at load', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await expect(ctx.plugin(SandboxPolicyService, { additionalWritableRoots: ['relative/extra'] }))
         .rejects.toThrow('sandbox-policy: writable directories must be absolute execution-world paths without NUL bytes')
@@ -181,6 +185,7 @@ describe('SandboxPolicyService', () => {
     const ctx = new Context()
     // Config validation runs when the fiber activates, and the policy seam
     // requires the projection registry (mandatory injection) to activate.
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     // schemastery rejects the union violation when the plugin loads.
     await expect(ctx.plugin(SandboxPolicyService, { mode: 'yolo' as never })).rejects.toThrow()
@@ -188,6 +193,7 @@ describe('SandboxPolicyService', () => {
 
   it('disposes the service and context contribution from a child fiber (HMR safety)', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     const fiber = await ctx.plugin(SandboxPolicyService, {})
@@ -280,6 +286,7 @@ describe('session writable-root registrations', () => {
 describe('sandbox:policy request context', () => {
   async function promptMounted(config: { mode?: 'read-only' | 'workspace-write' | 'danger-full-access'; workspaceRoot?: string; additionalWritableRoots?: string[] } = {}): Promise<Context> {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(SandboxPolicyService, config)

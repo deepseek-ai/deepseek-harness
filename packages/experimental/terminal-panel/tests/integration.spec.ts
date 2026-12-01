@@ -8,6 +8,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { TerminalController } from '@deepseek-ai/dsh-api-terminal-controller'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import TerminalSessionService from '@deepseek-ai/dsh-terminal'
@@ -23,6 +24,7 @@ describe.skipIf(process.platform === 'win32')('sidebar terminals in a real shell
     const ctx = new Context()
     try {
       provideWorkingDirectoryFixture(ctx, root)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(AgentRegistry)
       await ctx.plugin(TerminalSessionService)

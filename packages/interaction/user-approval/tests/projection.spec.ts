@@ -2,6 +2,7 @@ import { Context, FiberState } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ApprovalService, { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
@@ -12,6 +13,7 @@ async function harness() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   const registry = await ctx.plugin(SessionProjectionRegistry)
   return { ctx, registry }
 }
@@ -58,6 +60,7 @@ describe('approval state', () => {
     await ctx.plugin(SessionStore)
     const owner = ctx.plugin(ApprovalService)
     expect(ctx.get('approval')).toBeUndefined()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await owner
     const session = ctx.sessions.create()

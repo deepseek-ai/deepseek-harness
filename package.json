@@ -348,6 +348,7 @@
     "ws": "^8.18.3",
     "@types/ws": "^8.18.1",
     "protobufjs": "^8.0.0",
-    "@deepseek-ai/dsh-session-store": "workspace:*"
+    "@deepseek-ai/dsh-session-store": "workspace:*",
+    "@deepseek-ai/dsh-session-data-persisted": "workspace:*"
   }
 }

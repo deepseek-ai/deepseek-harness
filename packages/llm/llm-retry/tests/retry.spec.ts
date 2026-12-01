@@ -1062,6 +1062,7 @@ describe('provider-routed retry policy', () => {
     expectTypeOf<{}>().toExtend<retryConfig>()
     expectTypeOf<{ retryPolicy: { mode: 'always' } }>().not.toExtend<retryConfig>()
     const ctx = new Context()
+    new PersistedSessionDataService(ctx)
     new SessionProjectionRegistry(ctx)
     await expect(async () => {
       await retry.apply(ctx, { retryPolicy: { mode: 'always' } } as unknown as retryConfig)
@@ -1070,6 +1071,7 @@ describe('provider-routed retry policy', () => {
 
   it('rejects unknown executor config', async () => {
     const ctx = new Context()
+    new PersistedSessionDataService(ctx)
     new SessionProjectionRegistry(ctx)
     await expect(async () => {
       await retry.apply(ctx, { retryPolciy: {} } as unknown as retryConfig)

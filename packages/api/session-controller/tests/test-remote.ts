@@ -271,8 +271,8 @@ class TestSessionQuery extends SessionQueryEngine {
  * @returns when the installed query service has registered its projections.
  */
 export async function installSessionReadTestServices(ctx: Context): Promise<void> {
-  if (ctx.get('sessionProjections') === undefined) new SessionProjectionRegistry(ctx)
   if (ctx.get('sessionData') === undefined) new PersistedSessionDataService(ctx)
+  if (ctx.get('sessionProjections') === undefined) new SessionProjectionRegistry(ctx)
   if (ctx.get('sessionQuery') === undefined) await new TestSessionQuery(ctx).initialize()
 }
 

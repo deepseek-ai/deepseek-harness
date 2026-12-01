@@ -27,6 +27,7 @@ import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore, { pluginRecordOf, Session as SessionRecord } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, UserMessage } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
@@ -159,6 +160,7 @@ export function plainSession(cwd: string): Session {
  */
 export async function gitContext(record: SandboxRecord, root: string, real = false): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(LocalFileSystem, { cwd: root })
   await ctx.plugin(LocalSubprocessRuntime)
@@ -560,6 +562,7 @@ export async function runtime(cwd: string, options: BenchOptions = {}): Promise<
   try {
     await ctx.plugin(SessionStore)
     await ctx.plugin(AgentRegistry)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(LocalFileSystem, { cwd })

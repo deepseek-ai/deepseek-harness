@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-experimental-forge-session'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type { Session } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-working-directory'
@@ -39,6 +40,7 @@ async function folded(): Promise<{ ctx: Context; session: Session; state: () => 
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const states = await ctx.sessionProjections.register(forgeWorktreeProjection)
   const session = ctx.sessions.create(brandString<SessionId>('forge-worktree-projection'))

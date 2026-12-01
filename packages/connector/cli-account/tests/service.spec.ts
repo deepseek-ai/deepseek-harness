@@ -2,6 +2,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import ConnectorAccounts from '@deepseek-ai/dsh-client-ui-connector-account'
 import type { ConnectorAccountEntry } from '@deepseek-ai/dsh-client-ui-connector-account/types'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderContextSections } from '@deepseek-ai/dsh-system-prompt'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -67,6 +68,7 @@ async function host({ page = true, commandTimeoutMs = 5_000 } = {}) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(ScriptedSubprocess)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { includeRuntimeContext: false })
   if (page) await ctx.plugin(ConnectorAccounts)

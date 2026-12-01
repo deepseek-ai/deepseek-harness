@@ -8,6 +8,7 @@ import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
 import SessionTitleService from '@deepseek-ai/dsh-session-title'
@@ -53,6 +54,7 @@ async function harness(config: Config = {}): Promise<Context> {
   await ctx.plugin(SessionStore)
   // The live registry and the title unit it hosts: discovery labels an
   // attached session from its projection cut, never from its log.
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   // Shipped base values: this suite only needs the unit the service registers.
@@ -495,6 +497,7 @@ describe('model-relative reference budgets', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TestSessionQueryEngine)
     const resolverFiber = ctx.plugin(SessionReferenceResolver, config)
@@ -826,6 +829,7 @@ describe('session reference discovery and preparation', () => {
   it('labels every session by id when no title projection is registered', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TestSessionQueryEngine)
     await ctx.plugin(SessionReferenceResolver)
@@ -1321,6 +1325,7 @@ describe('session reference discovery and preparation', () => {
   it('rejects direct invalid configuration before service publication', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TestSessionQueryEngine)
     expect(() => new SessionReferenceResolver(ctx, { maxReferences: 0 }))
@@ -1328,6 +1333,7 @@ describe('session reference discovery and preparation', () => {
 
     const oversizedCtx = new Context()
     await oversizedCtx.plugin(SessionStore)
+    await oversizedCtx.plugin(PersistedSessionDataService)
     await oversizedCtx.plugin(SessionProjectionRegistry)
     await oversizedCtx.plugin(TestSessionQueryEngine)
     expect(() => new SessionReferenceResolver(oversizedCtx, { maxReferences: 4 }))
@@ -1335,6 +1341,7 @@ describe('session reference discovery and preparation', () => {
 
     const defaultCtx = new Context()
     await defaultCtx.plugin(SessionStore)
+    await defaultCtx.plugin(PersistedSessionDataService)
     await defaultCtx.plugin(SessionProjectionRegistry)
     await defaultCtx.plugin(TestSessionQueryEngine)
     expect(() => new SessionReferenceResolver(defaultCtx)).not.toThrow()

@@ -82,6 +82,7 @@ async function fixture(options: {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SystemPrompt)
@@ -96,7 +97,6 @@ async function fixture(options: {
     ? { defaultDirectory: join(root, '.agents', 'worktrees', 'archive-me') }
     : {})
   await ctx.plugin(SessionPersistence, { root: join(temporary, 'sessions'), compression: 'none' })
-  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(ArchiveQueries)
   await ctx.plugin(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(new MemoryMediaPool()))

@@ -1,4 +1,5 @@
 /** Root selection, live inclusion, per-Agent tools, and model-step admission. */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeModelToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
@@ -24,6 +25,7 @@ afterEach(async () => {
 async function mount(options: { root?: boolean; toolOrder?: string[] } = {}): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, options.toolOrder === undefined ? {} : { toolOrder: options.toolOrder })
   await ctx.plugin(ToolRuntime)

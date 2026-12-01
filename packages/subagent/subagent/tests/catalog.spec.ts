@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import {
   SessionLogOffset,
@@ -80,6 +81,7 @@ describe('subagent catalog projection', () => {
     const ctx = new Context()
     try {
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.sessionProjections.register(subagentCatalogProjectionDefinition)
       const parent = ctx.sessions.create(header.id)
@@ -204,6 +206,7 @@ describe('subagent catalog projection', () => {
     const ctx = new Context()
     try {
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.sessionProjections.register(subagentCatalogProjectionDefinition)
       const events = [
@@ -246,6 +249,7 @@ describe('named catalog membership', () => {
   it('reuses version-6 unnamed checkpoints and folds only the named suffix', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       const apply = vi.fn(subagentCatalogProjectionDefinition.apply)
       await ctx.sessionProjections.register({ ...subagentCatalogProjectionDefinition, apply })

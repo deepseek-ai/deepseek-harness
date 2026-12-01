@@ -26,6 +26,7 @@ import SubagentRuntime, {
 } from '@deepseek-ai/dsh-subagent'
 import { type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
 function fakeParent(id = 'parent-1'): Agent {
@@ -83,6 +84,7 @@ async function service(withAgents = true): Promise<{ ctx: Context; subagents: Su
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(AgentLoop, { agents: [] })
   } else {
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
 
   }
@@ -183,6 +185,7 @@ describe('SubagentRuntime', () => {
 
   it('releases its catalog projection binding with the service fiber', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
 
     await mountWorkingDirectoryFixture(ctx)
