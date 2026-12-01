@@ -20,24 +20,27 @@ Session benchmark 使用固定参数合成 released-v0 输入：200 轮，每轮
 
 每个 Session endpoint 都针对用户生命周期中的两个时点运行。`first-open` 最初只有 released V0 generation，包含 migration；只读消费者不发布后继文件，可写 Agent resume 才会发布。测试准备阶段在计时外通过同一套生产 migration 生成一次 `post-upgrade-reopen`，再把未改动的 V0 前代和已发布的当前 generation 后继一起复制到每个样本目录。Reopen 样本使用全新进程，因此测量用户升级完成后的磁盘再次打开，不包含 migration 或进程内 cache。
 
+另有一个重试密集的 workload 覆盖 released V4 关系校验，其成本随 `llm/retry` 与 `llm/retry-started` 事件增长，而不是随流式 delta 增长。它的 fixture 直接写入一个当前 generation 的 Zstandard Session：20 轮，每轮一个步骤，该步骤的请求先失败 500 次，之后回复成功。每次失败的尝试在一个写入批次中追加 `assistant/attempt` 与 `llm/retry`，在下一个写入批次中追加 `llm/retry-started`；每个写入批次是一个 frame，共得到 30,123 个事件、20,000 个重试事件和 20,041 个 frame。只有全新进程的首屏历史测量该 workload，因为每个 endpoint 执行的都是同一次已校验的读取。它运行五个正常堆样本，不运行受限堆模式，因为它的保留堆小于 127,400 事件 workload 的保留堆，而后者已由 128 MB 检查覆盖。
+
 每个 access kind 与 endpoint 的样本都在全新、已编译的 Node 子进程中运行。模块加载、Host 服务初始化和 fixture 准备在测量开始前完成；测量进程不执行额外的预热解析。正常堆模式运行五个独立样本，报告全部样本及最小值、中位数和最大值，并以中位数执行各访问状态独立的固定预算。另一个子进程使用固定 128 MB old-space 上限运行同一路径，只判断能否完成；低堆限制引起的额外 GC 不进入正常时间基线。
 
-该 lane 包含三个独立的 Session 打开 benchmark，并保留 Client fold benchmark：
+该 lane 包含四个独立的 Session 打开 benchmark，并保留 Client fold benchmark：
 
 | Benchmark | 被测路径 | 时间指标 |
 |---|---|---|
 | 阶段剖面 | 分别为 first open 与 post-upgrade reopen 执行真实 persistence open、handle read、Session restore 与 projection | `openMs`、`readMs`、`sessionRestoreMs`、`projectionMs` 各自使用固定预算；只读 migration 归入 first-open `openMs`；后继编码、verify 与 publish 属于可写 Agent resume |
 | 首屏历史 | 两种 access kind 分别经 Host Session history controller 读取到首个分页 snapshot | First open 与 reopen 各有一个端到端预算；均包含 source stat、读取、Session restore、projection、分页与 snapshot 构造，first open 还包含 migration；两者都不包含 Gateway 网络传输、Client fold 或浏览器 paint |
 | Agent resume | 对两种 access kind 分别调用 `ctx.agents.resume()`，直到 Agent 创建、setup、发布与 loop 启动完成 | First open 与 reopen 各有一个端到端预算；两条路径都不与首屏历史串行，也不依赖它留下的 cache |
+| 重试密集首屏历史 | 经同一个 Host history controller 读取重试密集的当前 generation Session，直到产生首个分页 snapshot | 一个端到端预算，包含与排除的内容与 reopen 首屏历史相同 |
 | Client fold | 大小两个 v2 history window 经真实 `ConversationNodeAssembler` 与全部 Chat Definition fold | 大窗口的绝对时间与相对小窗口的缩放比各自使用固定预算 |
 
 阶段剖面显式调用各层正式入口，不复制 decode、migration、restore 或 projection 算法。首屏历史和 Agent resume 分别以新的 first-open 与 reopen 根目录运行真实上层入口，因此组件数据不冒充端到端结果，一个场景也不会给另一个场景预热进程或 Session cache。四阶段之和仅用于解释成本；首屏与 Agent resume 的端到端时间各自由外层时钟直接测量。
 
 正常堆模式在 Host 初始化完成且 Session 尚未访问时执行固定的两轮显式 GC，记录起点内存；操作计时结束后，在该场景要求的长期对象仍明确可达时再次执行同样的 GC，再记录终点内存。Agent resume 场景在终点保留 Agent、Session、完整 events 与正常服务 cache，它的 `heapUsed` 增量是常驻 Session 内存预算的主指标。每个场景同时报告 `external`、`arrayBuffers`、GC 后 RSS 和 `process.resourceUsage().maxRSS`；128 MB 模式继续防止瞬时分配峰值被终点 GC 隐藏。显式 GC 时间不计入操作时间。
 
-一个不计时的小型 fixture 前置用例验证当前 migration、消息保留、V0 字节不变及后继再次打开。Worker 失败时保留 stderr 首尾各十行或致命堆错误，使准备阶段拒绝与预算超限可区分。计时性能用例不重复功能测试的内容断言，只要求目标调用完成并到达对应的可观察终点。Client fold benchmark 继续使用真实 `ConversationNodeAssembler` 与全部 Chat Definition，要求大窗口的绝对时间和相对小窗口的缩放比均低于固定预算。
+不计时的小型 fixture 前置用例验证当前 migration、消息保留、V0 字节不变及后继再次打开，并验证生产 reader 接受重试密集 fixture 并推导出其预期消息。Worker 失败时保留 stderr 首尾各十行或致命堆错误，使准备阶段拒绝与预算超限可区分。计时性能用例不重复功能测试的内容断言，只要求目标调用完成并到达对应的可观察终点。Client fold benchmark 继续使用真实 `ConversationNodeAssembler` 与全部 Chat Definition，要求大窗口的绝对时间和相对小窗口的缩放比均低于固定预算。
 
-预算按各测量终点分别校准。两次 Node 24.19 x64 CI 运行的中位数最大相差 5.2%；其 CPU 密集型壁钟时间是 Node 24.18 arm64 参考运行的 1.95–2.06 倍。除当前 generation `open` 和 first-open Agent resume 外，源码常量记录参考机器上的预期耗时；`ciTimeBudget()` 将其乘以实测的 2 倍 CI 时间系数和 1.25 倍波动余量。当前 generation `open` 使用标准运行器直接测得的 50 ms 预期值，仅乘以 1.25 倍余量，向上取整得到 63 ms 预算。First-open Agent resume 使用经审查的 562 ms 托管上限。GC 后增量堆与 Client fold 缩放预算不属于壁钟时间，因此只使用 1.25 倍余量。128 MB 完成性检查仍是独立的瞬时分配限制。由此得到的 first-open 时间上限、受限堆检查与 Client fold 上限都会拒绝已知退化。参考固定为 PR #3533 的合并结果，只用于校准和评审预算；CI 不 checkout 或执行历史仓库。预算是源码中的受评审常量，不由环境变量覆盖。
+预算按各测量终点分别校准。两次 Node 24.19 x64 CI 运行的中位数最大相差 5.2%；其 CPU 密集型壁钟时间是 Node 24.18 arm64 参考运行的 1.95–2.06 倍。除当前 generation `open`、重试密集首屏历史和 first-open Agent resume 外，源码常量记录参考机器上的预期耗时；`ciTimeBudget()` 将其乘以实测的 2 倍 CI 时间系数和 1.25 倍波动余量。当前 generation `open` 使用标准运行器直接测得的 50 ms 预期值，仅乘以 1.25 倍余量，向上取整得到 63 ms 预算。重试密集首屏历史使用 200 ms 的标准运行器预期值，乘以同样的余量，得到 250 ms 预算。First-open Agent resume 使用经审查的 562 ms 托管上限。GC 后增量堆与 Client fold 缩放预算不属于壁钟时间，因此只使用 1.25 倍余量。128 MB 完成性检查仍是独立的瞬时分配限制。由此得到的 first-open 时间上限、受限堆检查与 Client fold 上限都会拒绝已知退化。参考固定为 PR #3533 的合并结果，只用于校准和评审预算；CI 不 checkout 或执行历史仓库。预算是源码中的受评审常量，不由环境变量覆盖。
 
 ## 校准证据
 
@@ -73,6 +76,7 @@ PR #3640 的标准双 CPU 运行 (run 34023970384, job 101461539961)使用 Node 
 | 当前 generation 首屏历史 | 48 ms | 120 ms |
 | First-open Agent resume | 180 ms（历史参考） | 562 ms |
 | 当前 generation Agent resume | 40 ms | 100 ms |
+| 重试密集当前 generation 首屏历史 | —（CI 预期值：200 ms） | 250 ms |
 | Agent GC 后增量堆 | 26.1 MB | 33 MB |
 | Client fold 绝对时间 | 16 ms | 40 ms |
 | Client fold delta 缩放比 | 2.5× | 3.125× |
@@ -93,6 +97,20 @@ JSONL backend 在 memo 化前冻结解码后的 event graph。原生 decoder 与
 | Agent 保留堆（MB） | 4.5 | 4.5 | 4.5 |
 
 每次运行的全部 17 个 Session 用例均通过，包括 128 MB 完成性检查。原始实现在本机仍低于 63 ms；恢复原始遍历展示了被移除的成本，而托管 benchmark 仍负责给出必须满足的预算结果。工作负载、时间上限、内存上限、冷进程准备与测量终点保持不变。JSONL owner 测试覆盖历史 V3 和当前读取中的嵌套不透明 JSON、修改拒绝及不可变 event 共享。这些测量确认了 reopen 改善，但没有确认一致的 first-open 改善或托管运行器耗时。
+
+### 按索引执行重试关系校验
+
+Released V4 关系校验把每个 `llm/retry-started` 与其已调度的 `llm/retry` 配对，并让每条策略链从上一次尝试延续。为每个重试事件扫描全部更早的重试，耗时随重试数量呈平方增长，因此校验按重试标识与尝试序号索引已调度的尝试，并索引每个提供方与策略键的最新一次尝试。被接受的重试不会移到更早的轮次或步骤，因此只有该最新尝试可以延续一条链；索引与扫描接受和拒绝的 log 完全相同。
+
+在 Apple M5 Pro、Node 26.5.0 上，于 15 个 CPU 的平均负载为 7 至 16 时交替运行重试密集用例，得到以下结果：
+
+| 重试密集首屏历史 | 第 1 轮原始实现 | 第 1 轮索引实现 | 第 2 轮原始实现 | 第 2 轮索引实现 |
+|---|---|---|---|---|
+| 壁钟时间样本（ms） | 660.6, 643.3, 653.5, 653.6, 834.5 | 199.3, 208.5, 227.2, 212.4, 237.3 | 1,016.1, 845.5, 607.1, 816.6, 2,245.9 | 763.8, 367.1, 276.8, 334.5, 649.4 |
+| 壁钟时间中位数（ms） | 653.6 | 212.4 | 845.5 | 367.1 |
+| 用户态 CPU 中位数 + 系统态 CPU 中位数（ms） | 715.9 | 336.7 | 745.0 | 356.2 |
+
+第 1 轮的负载较低；按 250 ms 预算衡量，该轮原始实现的中位数不通过，索引实现的中位数通过。托管运行（run 46580197192，job 142413515518，Node 24.23.0）报告的索引实现样本为 185.9、201.9、172.6、191.4 和 156.4 ms：中位数 185.9 ms。取整后的 200 ms 标准运行器预期值给出 250 ms 上限。在本地运行中，原始实现的耗时是索引实现的 2.3 至 3.1 倍，据此估算它在该运行器上约需 430–570 ms，超过该上限。
 
 ## 考虑过的替代方案
 

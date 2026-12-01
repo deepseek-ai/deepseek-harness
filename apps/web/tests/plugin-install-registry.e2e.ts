@@ -126,8 +126,21 @@ it.each(['https://registry.npmjs.org/', MIRROR])('selects the fastest responding
         .split(scaffold.harnessHome).join('{{harnessHome}}')
         .replace(/operation-[A-Za-z0-9]+/g, 'operation-{{suffix}}')
       await compareOrRefreshGolden(fileURLToPath(new URL('./expected/plugin-install-registry/installed.expected.md', import.meta.url)), installed, webSnapshotMode())
+      // On a short window the open details scroll past the card's bottom edge, while the action under them stays in view at full height.
+      await page.setViewportSize({ width: 1440, height: 560 })
+      const enable = dialog.getByRole('button', { name: '立即启用', exact: true })
+      const logPath = dialog.getByText(/^完整日志：/)
+      await expect.poll(async () => {
+        const [card, action, log] = await Promise.all([dialog.boundingBox(), enable.boundingBox(), logPath.boundingBox()])
+        const bottom = card === null ? 0 : card.y + card.height
+        return {
+          height: action?.height,
+          inView: action !== null && action.y + action.height <= bottom,
+          detailsBelow: log !== null && log.y > bottom,
+        }
+      }).toEqual({ height: 40, inView: true, detailsBelow: true })
       // The dialog opened again starts from the registry picked for the last install.
-      await dialog.getByRole('button', { name: '立即启用', exact: true }).click()
+      await enable.click()
       await panel.getByRole('button', { name: '添加插件', exact: true }).click()
       await page.getByRole('dialog').getByRole('button', { name: '安装源 中国大陆镜像源', exact: true }).waitFor()
       expect(tripwire.pageErrors).toEqual([])

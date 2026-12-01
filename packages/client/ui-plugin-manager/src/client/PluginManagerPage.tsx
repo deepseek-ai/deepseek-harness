@@ -1547,12 +1547,12 @@ function InstallDialog({
               </div>
             )
             : null}
-          {phase !== 'done'
-            ? null
-            : install.installed !== null && install.subject?.selection === undefined
-              ? <Button variant="primary" className={css.wide} disabled={install.enabling} aria-busy={install.enabling} onClick={onEnableNow}>{t('installEnableNow')}</Button>
-              : <Button variant="primary" className={css.wide} onClick={onClose}>{t('installClose')}</Button>}
         </div>
+        {phase !== 'done'
+          ? null
+          : install.installed !== null && install.subject?.selection === undefined
+            ? <Button variant="primary" className={css.wide} disabled={install.enabling} aria-busy={install.enabling} onClick={onEnableNow}>{t('installEnableNow')}</Button>
+            : <Button variant="primary" className={css.wide} onClick={onClose}>{t('installClose')}</Button>}
       </div>
     </Modal>
   )

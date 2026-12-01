@@ -42,14 +42,15 @@ const readdirFailure = vi.hoisted(() => ({
 }))
 
 /**
- * While active, every `readdir` and `stat` waits `delayMs`, records how many
- * such calls overlap, and fails with the error registered for its path.
+ * While active, every `readdir` and `stat` waits `delayMs`, records its path
+ * and how many such calls overlap, and fails with the error registered for its path.
  */
 const listingProbe = vi.hoisted(() => ({
   active: false,
   delayMs: 0,
   inFlight: 0,
   maxInFlight: 0,
+  paths: [] as string[],
   failures: new Map<string, Error>(),
 }))
 
@@ -77,6 +78,7 @@ const pausedRead = vi.hoisted(() => ({
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
   const probeListingRead = async <T>(path: string, read: () => Promise<T>): Promise<T> => {
+    listingProbe.paths.push(path)
     listingProbe.inFlight += 1
     listingProbe.maxInFlight = Math.max(listingProbe.maxInFlight, listingProbe.inFlight)
     try {
@@ -2921,6 +2923,7 @@ describe('JsonlSessionPersistence listing concurrency', () => {
     listingProbe.delayMs = 0
     listingProbe.inFlight = 0
     listingProbe.maxInFlight = 0
+    listingProbe.paths.length = 0
     listingProbe.failures.clear()
     await listingCtx.fiber.dispose()
     await rm(listingRoot, { recursive: true, force: true })
@@ -2959,6 +2962,24 @@ describe('JsonlSessionPersistence listing concurrency', () => {
 
     expect(listingProbe.maxInFlight).toBe(2)
     for (const listing of listings) expect(listing.map(s => s.header.id).sort()).toEqual(expected)
+  })
+
+  it('reads the root, each project, and each Session directory once in a cold listing', async () => {
+    await seed('/work-a', ['once-a1', 'once-a2'])
+    await seed('/work-b', ['once-b1'])
+    const projects = await directoriesOf(listingRoot)
+    const sessions = (await Promise.all(projects.map(directoriesOf))).flat()
+    const directories = [listingRoot, ...projects, ...sessions]
+    const cold = new Context()
+    try {
+      await cold.plugin(JsonlSessionPersistence, { root: listingRoot, compression: 'none', listConcurrency: 2 })
+      listingProbe.active = true
+      expect((await cold.sessionPersistence.list()).map(s => s.header.id).sort()).toEqual(['once-a1', 'once-a2', 'once-b1'])
+      listingProbe.active = false
+    } finally {
+      await cold.fiber.dispose()
+    }
+    expect(listingProbe.paths.filter(path => directories.includes(path)).sort()).toEqual([...directories].sort())
   })
 
   it('reports the failure a sequential traversal would reach first', async () => {

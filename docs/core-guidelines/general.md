@@ -159,3 +159,100 @@ For a TypeScript or JavaScript syntax form, build the gate on `scripts/baseline-
 ### Enforcement
 
 Review: flag a new rule that a script can check but that has no gate. Flag a change that adds an entry to a gate's list.
+
+<a id="g4"></a>
+## G.4: Store only state, and compute derived values with a function or method
+
+### Reason
+
+- Stale values. A stored derived value is correct only while every write to its sources also updates it. A new write path, an early return, or an exception between the two writes leaves it wrong, and nothing reports the difference.
+- Scattered invariants. The relation between the stored value and its sources must hold after every operation on every source, so each writer must maintain it. A function states the relation in one place.
+- Two answers. When the stored value and its sources disagree, a reader cannot tell which one is correct.
+
+### Example, bad
+
+```ts
+/** Tool calls of one turn. */
+export class ToolCalls {
+  private readonly finished = new Map<string, boolean>()
+  private pendingCount = 0
+
+  start(id: string): void {
+    this.finished.set(id, false)
+    this.pendingCount++
+  }
+
+  finish(id: string): void {
+    this.finished.set(id, true)
+    this.pendingCount--
+  }
+
+  /** Number of started calls that have not finished. */
+  pending(): number {
+    return this.pendingCount
+  }
+}
+```
+
+`pendingCount` means the number of unfinished calls in `finished`. A second `start` or `finish` for the same id, or a `finish` for an unknown id, changes it although that number does not change. Every later operation on `finished`, such as cancel or restore, must also update it.
+
+### Example
+
+```ts
+/** Tool calls of one turn. */
+export class ToolCalls {
+  private readonly finished = new Map<string, boolean>()
+
+  start(id: string): void {
+    this.finished.set(id, false)
+  }
+
+  finish(id: string): void {
+    this.finished.set(id, true)
+  }
+
+  /** Number of started calls that have not finished. */
+  pending(): number {
+    return [...this.finished.values()].filter(done => !done).length
+  }
+}
+```
+
+`finished` is the only stored value. `pending()` is correct after any sequence of calls.
+
+### Alternative
+
+- A value computed from the fields of one object: a method or getter of that object.
+- A value computed from several objects or from plain data: a free function that takes them as parameters ([C++ Core Guidelines C.4](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rc-member)).
+- A value that a React component renders: compute it during render, not in state or an effect. `useMemo` with complete dependencies is a cache under Exception. For a value that a parent renders, see [client components](../defensive-patterns/client-components.md#effects-never-push-render-derived-data-to-a-parent).
+- A computation that is too slow to repeat on every read: a cache that meets the conditions in Exception.
+
+### Exception
+
+- A value computed once from sources that never change afterwards: a module constant built from another constant, or a `readonly` field computed in the constructor from `readonly` values. No later write can make it stale.
+- A value computed during one render and read by that render's output: a `const` that the returned elements and the handlers they carry use. The next render computes it again. A callback that a later render keeps alive instead of creating a new one reads the values of the render that created it, and keeping it is the defect.
+- A cache: a stored derived value kept only for performance, to avoid repeating a computation, a read of persisted data, or a render. A cache:
+  - Has one owner that writes it. When its inputs change, that owner recomputes or clears it, or applies one update function to it. Alternatively, the cache records the input versions it was computed from, and the owner recomputes it when they differ.
+  - Returns what a fresh computation returns, or a result labelled with the input version it reflects, such as the checkpoint a projection reached. A reader that does not handle the label reads the cache only through the owner's function.
+  - Can be dropped at a cost of time only.
+
+### Note
+
+A stored value is a variable or property that a later call, render, or event handler reads: a class field, an object property, a module or closure variable, React state or a ref, a store entry, or a persisted record. A local variable that only the call that writes it reads is not a stored value.
+
+A stored value is derived when the code means it to equal, at every read, the result of a pure function of other state of the same program, whether that state is in memory or in the program's persisted records. What it is meant to equal shows in its name, its documentation, and its readers. A read that returns a different value is stale, and that is the defect this rule prevents.
+
+A stored value that is not derived is state. Examples are an input from a user or another program, such as a network response; the accumulated result of events that are not retained; the current time; a generated id; and a copy kept so that later changes to its source do not change it, such as an initial value or the content before an edit.
+
+Related work:
+
+- E. F. Codd, [A Relational Model of Data for Large Shared Data Banks](https://doi.org/10.1145/362384.362685) (1970), section 2.2: a relation is derivable when operations on other relations yield it "for all time". Keeping such a relation stored costs "extra storage space and update time" for "a potential drop in query time".
+- Bertrand Meyer, Object-Oriented Software Construction (second edition, 1997), the [uniform access principle](https://en.wikipedia.org/wiki/Uniform_access_principle): a module does not reveal whether a value comes from storage or from computation, so an owner can add or drop a cache without its readers noticing.
+- Andrew Hunt and David Thomas, The Pragmatic Programmer (1999), [DRY](https://en.wikipedia.org/wiki/Don%27t_repeat_yourself) in "The Evils of Duplication": a line's length is computed from its end points, and a cache kept for performance stays inside the class. "Every piece of knowledge must have a single, unambiguous, authoritative representation within a system."
+- Martin Fowler, Refactoring, second edition (2018), [Replace Derived Variable with Query](https://refactoring.com/catalog/replaceDerivedVariableWithQuery.html).
+- Ben Moseley and Peter Marks, [Out of the Tar Pit](https://curtclifton.net/papers/MoseleyMarks06a.pdf) (2006), sections 7.1.1 and 7.3.1: derived data is accidental state. Where performance requires it, the logic declares it and separate infrastructure maintains it.
+- React, [avoid redundant state](https://react.dev/learn/choosing-the-state-structure#avoid-redundant-state) and [caching expensive calculations](https://react.dev/learn/you-might-not-need-an-effect#caching-expensive-calculations). Redux, [keep state minimal and derive additional values](https://redux.js.org/style-guide/#keep-state-minimal-and-derive-additional-values). MobX, [computed values](https://mobx.js.org/computeds.html).
+
+### Enforcement
+
+Review: flag a new or changed stored value that is derived and that no Exception covers. Flag a cache with no single owner, with no way to tell the inputs it reflects, or whose stale result reaches a reader that does not handle it. Whether a value is derived needs judgment, so no gate checks this rule ([G.3](#g3)).

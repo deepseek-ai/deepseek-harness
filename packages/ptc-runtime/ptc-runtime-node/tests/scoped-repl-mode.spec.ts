@@ -80,7 +80,9 @@ it('contains asynchronous callback failures like the REPL and keeps retained var
   expect(failed.error?.message).toContain('Uncaught Error: async failure')
   expect(await run('retained')).toMatchObject({ value: 17 })
   expect(await run('setTimeout(() => { Promise.reject(new Error("late")) }, 0)\nglobalThis.later = true')).toMatchObject({ value: true })
-  expect(await run('await new Promise(resolve => setTimeout(resolve, 20))\nretained')).toMatchObject({ value: 17 })
+  const afterLate = await run('await new Promise(resolve => setTimeout(resolve, 20))\nretained')
+  expect(afterLate).toMatchObject({ value: 17 })
+  expect(afterLate.output).toEqual([])
 })
 
 it('lets later calls assign to an earlier const and keeps declarations that finished before a failure', async () => {

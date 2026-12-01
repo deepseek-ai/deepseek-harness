@@ -347,6 +347,7 @@ useEffect(() => { bindShortcut(handler) }, [])
 
 改名并不能解决布局问题，量到的高度从此取决于选了哪个 effect，而快捷键绑定迟一轮渲染生效，没有回到 Injection。
 
+<a id="effects-never-push-render-derived-data-to-a-parent"></a>
 ## effect 绝不把渲染期可派生的数据推给父层
 
 effect 体内绝不调用经 props 或 slot props 传来的 setter，把本可在渲染期由组件已有的 props / state 决定的数据推回父层。这种推送要多付一轮渲染、让父层首帧拿不到值，并把之后任何一次状态抖动放大成渲染级联。该值在渲染期决定，宿主经渲染期通道取得，或由用户手势在其处理器内更新自己的状态。

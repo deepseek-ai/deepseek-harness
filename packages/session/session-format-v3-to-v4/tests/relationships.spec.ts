@@ -155,6 +155,22 @@ describe('mandatory V4 dependent event restoration', () => {
     expect(() => reopen([...begin(), request(), retry(), retryStart(), retry({ retry: 2 }), retryStart({ retry: 2 }), row('step/end', step), retry({ retry: 3 }), row('turn/end', { turn: 1, reason: { kind: 'completed' } })])).not.toThrow()
   })
 
+  it('continues a retry chain only at its own turn, step, provider and policy', () => {
+    const other = row('request/header', { reason: 'initial', header: { config: { provider: 'other', model: 'mock' } } })
+    const interleaved = [...begin(), request(), retry(), other, retry({ provider: 'other', retryId: 'other' }), request()]
+    expect(() => reopen([...interleaved, retry({ retry: 2 }), retryStart({ retry: 2 }), retryStart({ retryId: 'other' })])).not.toThrow()
+    expect(() => reopen([...interleaved, retry({ retryId: 'fresh' })])).toThrow('llm/retry skips its policy attempt sequence')
+    expect(() => reopen([...interleaved, retry({ retry: 2, retryId: 'fresh' })])).toThrow('llm/retry must keep one retryId per policy chain')
+    const nextStep = [...begin(), request(), retry(), row('step/end', step), row('step/start', { turn: 1, step: 2 }), request()]
+    expect(() => reopen([...nextStep, retry({ step: 2, retryId: 'next' }), retryStart()])).not.toThrow()
+    expect(() => reopen([...nextStep, retry({ step: 2, retry: 2 })])).toThrow('llm/retry skips its policy attempt sequence')
+    expect(() => reopen([...nextStep, retry({ step: 2 })])).toThrow('llm/retry must keep one retryId per policy chain')
+    const nextTurn = [...begin(), request(), retry(), ...end(), row('turn/start', { turn: 2 }), row('step/start', { turn: 2, step: 1 })]
+    expect(() => reopen([...nextTurn, retry({ turn: 2, retryId: 'turn-2' })])).not.toThrow()
+    expect(() => reopen([...nextTurn, retry({ turn: 2, retry: 2 })])).toThrow('llm/retry skips its policy attempt sequence')
+    expect(() => reopen([...begin(), request(), retry(), retry({ policyKey: 'other', retryId: 'other' }), retry({ retry: 2 })])).not.toThrow()
+  })
+
   it.each([
     ['outside turn', [retry()]],
     ['wrong step', [...begin(), request(), retry({ step: 2 })]],
