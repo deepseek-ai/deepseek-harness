@@ -66,8 +66,10 @@ The package has one entry, its root. Apart from `SessionPreparationOptions`, the
 | `SessionPreparation`, `SessionPreparationOptions` | Wraps one unpublished Session; disposing it calls the `release` callback from its options once |
 | `appendPluginRecord`, `pluginRecordOf` | [Write and read experimental plugin records](#write-experimental-plugin-records) |
 | `foldSurface` | Replays `surfaceOp` markers and message projections over a complete event log |
-| `canonicalHeader`, `headerEquals`, `requestHeaderStateDefinition`, `requestContextStateDefinition` | Normalize and compare request headers, and define the request-header and route-metadata states that `Session.requestHeader()` and `Session.requestContext()` evaluate |
+| `canonicalHeader`, `headerEquals` | Normalize and compare request headers |
 | `validateSessionLog` | [Validates a header and its events](#validate-a-log) without constructing a Session |
+
+The package-internal `src/request-header.ts` also declares the request-header and route-metadata state definitions that `Session.requestHeader()` and `Session.requestContext()` evaluate; they are not root exports.
 
 ### Create and inspect sessions
 

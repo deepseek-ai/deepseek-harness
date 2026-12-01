@@ -17,7 +17,7 @@ These move from `@deepseek-ai/dsh-session` to `@deepseek-ai/dsh-session-data`: `
 
 `Session.readonlyView(): ReadonlySessionData` and `SessionStore.prepareFromData(data, options): Session` join the `dsh-session` interfaces by module augmentation; callers must depend on `@deepseek-ai/dsh-session-data`. Custom `AgentFactory` implementations must add `createFromData`; custom `SessionObservation` objects must add `data: ReadonlySessionData`.
 
-State is read by definition. `evaluateState(definition)` folds a `SessionStateDefinition` from `init` over the log on first read, then applies only appended events, one fold per definition object, with no registration. The Session Store exports `requestHeaderStateDefinition` and `requestContextStateDefinition`, which `Session.requestHeader()` and `Session.requestContext()` evaluate.
+State is read by definition. `evaluateState(definition)` folds a `SessionStateDefinition` from `init` over the log on first read, then applies only appended events, one fold per definition object, with no registration. The Session Store keeps `requestHeaderStateDefinition` and `requestContextStateDefinition` internal to its request-header module; `Session.requestHeader()` and `Session.requestContext()` evaluate them.
 
 `fork(childId, { at, meta })` on Session data creates the seeded child through `ctx.sessionData.create`, so storage receives the complete child log at creation; `ctx.agents.createFromData(data, { mode })` publishes an Agent on it. Array data rejects `fork` with `SESSION_DATA_SERVICE_UNAVAILABLE`.
 

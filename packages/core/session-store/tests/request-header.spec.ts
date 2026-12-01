@@ -3,9 +3,10 @@
 import { describe, expect, it } from 'vitest'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { EpochHeader, RequestContext, SessionEvent } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import {
-  Session, canonicalHeader, headerEquals, requestContextStateDefinition, requestHeaderStateDefinition,
-} from '@deepseek-ai/dsh-session-store'
+  canonicalHeader, headerEquals, requestContextStateDefinition, requestHeaderStateDefinition,
+} from '../src/request-header.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'

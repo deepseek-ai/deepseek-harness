@@ -13,7 +13,7 @@ import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import type { EpochHeader, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import SessionStore, { requestHeaderStateDefinition } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { canonicalHeader } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt, { TOOL_ORDER_REST } from '@deepseek-ai/dsh-system-prompt'
 import type { Config as SystemPromptConfig } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -73,9 +73,13 @@ async function runTurn(registrationOrder: string[], toolOrder?: SystemPromptConf
   return { ctx, agent, adapter }
 }
 
-/** The header in force after `events`, folded from the log alone. */
+/** The header in force after `events`: the canonical form of the latest logged `request/header`. */
 function foldHeader(events: readonly SessionEvent[]): EpochHeader | undefined {
-  return events.reduce<EpochHeader | null>(requestHeaderStateDefinition.apply, requestHeaderStateDefinition.init()) ?? undefined
+  let header: EpochHeader | undefined
+  for (const event of events) {
+    if (event.type === 'request/header') header = canonicalHeader(event.data.header)
+  }
+  return header
 }
 
 describe('loop-level canonical tool order', () => {

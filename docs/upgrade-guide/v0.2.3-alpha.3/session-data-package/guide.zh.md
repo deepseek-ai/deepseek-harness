@@ -17,7 +17,7 @@ description: "会话数据迁入新的库包 `@deepseek-ai/dsh-session-data`；�
 
 `Session.readonlyView(): ReadonlySessionData` 与 `SessionStore.prepareFromData(data, options): Session` 经模块增强加入 `dsh-session` 的接口；调用方必须依赖 `@deepseek-ai/dsh-session-data`。自定义 `AgentFactory` 实现必须增加 `createFromData`；自定义 `SessionObservation` 对象必须增加 `data: ReadonlySessionData`。
 
-状态按定义读取。`evaluateState(definition)` 首次读取时从 `init` 起把一个 `SessionStateDefinition` 折叠到整条日志上，之后只应用新追加的事件；每个数据对象按定义对象各保留一份折叠结果，无需登记。Session Store 导出 `requestHeaderStateDefinition` 与 `requestContextStateDefinition`，由 `Session.requestHeader()` 与 `Session.requestContext()` 求值。
+状态按定义读取。`evaluateState(definition)` 首次读取时从 `init` 起把一个 `SessionStateDefinition` 折叠到整条日志上，之后只应用新追加的事件；每个数据对象按定义对象各保留一份折叠结果，无需登记。Session Store 把 `requestHeaderStateDefinition` 与 `requestContextStateDefinition` 保留在其请求头模块内部，由 `Session.requestHeader()` 与 `Session.requestContext()` 求值。
 
 对 Session 数据调用 `fork(childId, { at, meta })` 会通过 `ctx.sessionData.create` 创建带种子的子数据，因此存储后端在创建时收到完整的子日志；`ctx.agents.createFromData(data, { mode })` 在这份数据上发布 Agent。数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝 `fork`。
 

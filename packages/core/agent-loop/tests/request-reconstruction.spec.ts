@@ -14,7 +14,7 @@ import type { GenerateOptions, LlmModelReasoningInfo, LlmResolvedModelInfo, Stre
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { EpochHeader, SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import SessionStore, { requestHeaderStateDefinition, Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { canonicalHeader, Session } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -889,7 +889,10 @@ describe('request stability across the loop', () => {
       // Header: the latest request/header snapshot up to this step's dispatch
       // (its header event sits between step/start and the Assistant settlement).
       const header = events.slice(0, settlement.seq)
-        .reduce<EpochHeader | null>(requestHeaderStateDefinition.apply, requestHeaderStateDefinition.init())!
+        .reduce<EpochHeader | undefined>(
+          (current, event) => event.type === 'request/header' ? canonicalHeader(event.data.header) : current,
+          undefined,
+        )!
       expect(request.model).toBe(header.config.model)
       expect(request.reasoningEffort).toBe(header.config.reasoningEffort)
       expect(request.system).toBeUndefined()

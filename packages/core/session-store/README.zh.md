@@ -66,8 +66,10 @@ const session = ctx.sessions.create()
 | `SessionPreparation`、`SessionPreparationOptions` | 包装单个未发布的 Session；对它执行 dispose（资源释放）时调用一次其选项中的 `release` 回调 |
 | `appendPluginRecord`、`pluginRecordOf` | [写入与读取实验性插件记录](#write-experimental-plugin-records) |
 | `foldSurface` | 在完整事件日志上回放 `surfaceOp` 标记与消息投影 |
-| `canonicalHeader`、`headerEquals`、`requestHeaderStateDefinition`、`requestContextStateDefinition` | 规范化并比较请求头，并定义 `Session.requestHeader()` 与 `Session.requestContext()` 所求值的请求头状态与路由元数据状态 |
+| `canonicalHeader`、`headerEquals` | 规范化并比较请求头 |
 | `validateSessionLog` | 不构造 Session 而[校验头部及其事件](#validate-a-log) |
+
+包内 `src/request-header.ts` 还声明 `Session.requestHeader()` 与 `Session.requestContext()` 求值的请求头状态定义与路由元数据状态定义；它们不从包根导出。
 
 ### 创建与检查会话
 

@@ -988,7 +988,7 @@ interface SessionDataCreateOptions {
 }
 ```
 
-状态按定义读取。对任意 Session 数据调用 `evaluateState(definition)`，都会在当前日志末尾对已提交事件求值一个 `SessionStateDefinition`：首次对某个定义对象调用时从 `definition.init(header, inheritedEventCount)` 起步，按顺序应用每个已提交事件；之后用同一对象调用时只应用新追加的事件；每个数据对象按定义对象各保留一份折叠结果。只读视图共享创建它的数据中的折叠结果。此过程不涉及登记；这是当前 Session 状态的主读法，按 key 读取已登记定义将随投影注册表接入提供。Session Store 拥有最初的两个定义并从 `dsh-session-store` 导出：`requestHeaderStateDefinition` 规范化最新的 `request/header` 快照，`requestContextStateDefinition` 复制最新的 `request/context` 路由元数据，两者的初值都是 `null`。`Session.requestHeader()` 与 `Session.requestContext()` 在 Session 的数据上对它们求值，冻结每个新状态，并在状态为 `null` 时返回 `undefined`。
+状态按定义读取。对任意 Session 数据调用 `evaluateState(definition)`，都会在当前日志末尾对已提交事件求值一个 `SessionStateDefinition`：首次对某个定义对象调用时从 `definition.init(header, inheritedEventCount)` 起步，按顺序应用每个已提交事件；之后用同一对象调用时只应用新追加的事件；每个数据对象按定义对象各保留一份折叠结果。只读视图共享创建它的数据中的折叠结果。此过程不涉及登记；这是当前 Session 状态的主读法，按 key 读取已登记定义将随投影注册表接入提供。Session Store 拥有最初的两个定义，把它们保留在包内的 `src/request-header.ts` 中，只有 Session 读取它们：`requestHeaderStateDefinition` 规范化最新的 `request/header` 快照，`requestContextStateDefinition` 复制最新的 `request/context` 路由元数据，两者的初值都是 `null`。`Session.requestHeader()` 与 `Session.requestContext()` 在 Session 的数据上对它们求值，冻结每个新状态，并在状态为 `null` 时返回 `undefined`。
 
 ```ts type-equiv
 /**
