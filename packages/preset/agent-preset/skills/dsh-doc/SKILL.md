@@ -40,3 +40,5 @@ The files below live in this skill's base directory, which the `skill` tool repo
 | Write a DSH tool definition, skill, or multi-step workflow | `references/tool-design.md` |
 | UI plugin template | `templates/decoration/package.json`, `templates/decoration/cordis.patch.yml`, `templates/decoration/index.js`, `templates/decoration/client.js`, `templates/decoration/locale`, `templates/decoration/docs/DETAIL.md`, `templates/decoration/docs/preview.svg`, `templates/decoration/icon.svg` |
 | MCP bundle template | `templates/mcp/package.json`, `templates/mcp/cordis.patch.yml`, `templates/mcp/locale`, `templates/mcp/docs/DETAIL.md`, `templates/mcp/docs/preview.svg`, `templates/mcp/icon.svg` |
+
+For an installed plugin the running version refuses to load, load the `dsh-upgrade-plugin` skill; it decides the fix and reads `references/upgrading.md` and `references/dsh-version.md` here.
