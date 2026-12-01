@@ -385,7 +385,7 @@ REPL 用 Node 的 `domain` 接住程序启动的异步工作里抛出的错误�
 - 程序能让转换文字这一步抛错（`stack` 访问器、`toString`、自定义 inspect）。监听器里抛错会让 Node 结束进程，所以这一步包在 `try`/`catch` 里，出错时报 `program threw an unrenderable value`，和同步失败时 `prepareException` 的兜底文字相同。`reportError` 放在 `try` 外面，它是子进程自己的代码，出错应该照常暴露。
 - 回调里 `throw` 冻结或不可扩展的对象时，Node 的 domain 在调用监听器之前给它加属性就失败了，进程结束，和 node:repl 相同。
 - 子进程处理 `reportError` 的方式不变：当时有执行在运行，就让那次执行以这个错误失败；否则丢弃。错误按创建回调时所属的执行归属（AsyncLocalStorage）。
-- 不在整个进程上注册 `uncaughtException` 或 `unhandledRejection`，子进程自身代码的错误仍然暴露。
+- 子进程循环（`src/process.ts`）会在整个进程上注册 `unhandledRejection` 与 `uncaughtException` 处理器，使 `programDomain` 之外的异步失败（如 Script 模式回调或无归属的进程错误）结算活跃执行或在空闲期缓冲并在下次调用报告，而不再让子进程退出；`programDomain` 仍在活跃执行期间接管 `scoped-repl` 的程序回调，并在结束后丢弃。
 - 程序调用工具时，子进程为这次调用创建的异步回调（例如 RPC 回调）也在程序的 domain 里：子进程自身代码在这些回调里的异步错误会被当成程序的 `Uncaught …` 报告，子进程继续运行、不退出。现有 REPL 求值器也是这样。
 
 已验证的情况：
@@ -468,7 +468,7 @@ tool-registry-ptc 没有改动：格式不是 `function-body` 时，它自动使
 
 **严格的调用里跳过严格模式保留字的拷贝。** 能避免宽松调用里声明的 `package` 这类名字让之后严格的调用编译失败；但这是模型混用两种模式造成的，不处理，交给以后的重置工具。
 
-**在整个进程上监听未捕获的错误。** 会把子进程自身代码的错误一起吞掉；REPL 用 domain，只接程序启动的异步工作。
+**在整个进程上监听未捕获的错误。** 会把子进程自身代码的错误一起吞掉；REPL 用 domain，只接程序启动的异步工作。该决策已被[进程级 PTC 异步错误处理](2026-12-01-ptc-process-wide-async-error-handling.zh.md)取代。
 
 **不收集块里的 `var`。** 块里的 `var` 会和拷贝语句撞名，整段程序报 `already declared`，这个名字也带不到之后的调用；收集它只需约 15 行语句遍历，不分析引用，所以采用收集。
 
