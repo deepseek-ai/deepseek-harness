@@ -1,0 +1,70 @@
+# Bilingual-pair consistency record for 2026-12-01-session-definitions-and-session-store.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.md
+/agent-note-session-definitions-and-the-session-store-are-separate-packages:
+  en: dba2142654dda9da
+  zh: bd71290b7e3643b9
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/problem:
+  en: eb628971168d9658
+  zh: 24bc6a79b2e92a2d
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/decision:
+  en: ef52c716b7c4ffc2
+  zh: 1f53993bf90706d6
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/placement-rules:
+  en: 1e31ab07d9a75e47
+  zh: a010f1e0c2215a47
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/placing-a-new-export:
+  en: b110350063ecb59c
+  zh: b432f8cd4e01dc71
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/where-each-export-lives:
+  en: b19ec401a37d7e2b
+  zh: 0fd76b56ed2bf27c
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/where-each-declaration-lives:
+  en: feeaf23fb2c913e8
+  zh: b57c73aac4f2d80f
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/source-files:
+  en: 88395e7efa99e555
+  zh: 993bfa7780daa80d
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/tests:
+  en: a5160e255606514d
+  zh: a4e571e789164602
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/entry-points:
+  en: 7f75198a6bcd29b1
+  zh: 781dbc43f6643de9
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/importing-from-the-two-packages:
+  en: ec7c807838eac847
+  zh: c344bf63d64fa260
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/interfaces-and-classes:
+  en: 1311a84d63bb45b5
+  zh: e156c43f61d5cff1
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/what-the-session-store-imports:
+  en: ea28f87deccaeed9
+  zh: feea1edd88903236
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/dependencies-between-the-two-packages:
+  en: 339f39a9e97cbad6
+  zh: 12ad80f9d20eae87
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/composition:
+  en: 0bed2d26f6576bb6
+  zh: 750c0ed5e74ca1f2
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/callers-that-changed:
+  en: da7a33e1409a190c
+  zh: 88eee719f30c058e
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/edits-that-are-not-moves:
+  en: 383162117c9d9c9d
+  zh: 2bc426bf67405523
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/commit-history:
+  en: c96fd5f669a755c2
+  zh: d5586a4a6339b0c7
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/verification:
+  en: ca93f967648fc060
+  zh: 701f1711e140c3ef
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/alternatives-considered:
+  en: 6eba490dc6ce4558
+  zh: f7d4f9763253ae8d
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/consequences:
+  en: decec0f03fd3a9d3
+  zh: 6acfc2cd27e70baf
+/agent-note-session-definitions-and-the-session-store-are-separate-packages/related:
+  en: 61007f1cb7954f5e
+  zh: d43e0c52a028dc32

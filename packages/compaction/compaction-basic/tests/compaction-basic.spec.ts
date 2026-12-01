@@ -28,7 +28,9 @@ import type {
   StreamChunk,
   TokenUsage,
 } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionCheckpoint } from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
@@ -94,7 +96,7 @@ function createContext(contextWindow = 1_000): Context {
   return ctx
 }
 
-function agent(session: Session, model?: string): Agent {
+function agent(session: SessionInterface, model?: string): Agent {
   return {
     session,
     options: model === undefined ? {} : { provider: model, model },
@@ -1747,7 +1749,7 @@ describe('default one-shot summarizer', () => {
   ])('rejects incomplete AgentOptions target %#', async (options) => {
     const { compact } = await summarizerHarness([{ type: 'text', text: 'unused' }])
     const owner = {
-      session: Session.create(brandString<SessionId>(`incomplete-${String(options.model)}`)),
+      session: Session.create(brandString<SessionId>(`incomplete-${String(options.model)}`)) as SessionInterface,
       options,
     } as Agent
     await expect(compact.runSummarize(promptInput('history'), owner))

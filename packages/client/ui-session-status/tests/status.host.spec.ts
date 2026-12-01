@@ -1,5 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { Session, SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import RemoteAccess from '@deepseek-ai/dsh-api-remote-access'
 import Typert from '@deepseek-ai/dsh-typert-registry'
@@ -37,7 +39,7 @@ async function harness(before?: (ctx: Context) => void) {
   return { ctx, service: ctx.sessionStatus, allows, stat, fiber }
 }
 
-function end(session: Session, turn: number): readonly SessionEvent[] {
+function end(session: SessionInterface, turn: number): readonly SessionEvent[] {
   return [session.append('turn/start', { turn }),
     session.append('turn/end', { turn, reason: { kind: 'completed' } })]
 }

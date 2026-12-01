@@ -1,0 +1,11 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect x="7" y="8" width="12" height="20" rx="2.5" fill="#7CB7FF" fill-opacity="0.55" />
+  <rect x="20.5" y="8" width="8.5" height="20" rx="2.5" fill="url(#sidechat-pane)" />
+  <path d="M23.25 13.5H26.25M23.25 17H26.25M23.25 20.5H25" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round" />
+  <defs>
+    <linearGradient id="sidechat-pane" x1="24.75" y1="8" x2="24.75" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6FB2EE" />
+      <stop offset="1" stop-color="#3E58D6" />
+    </linearGradient>
+  </defs>
+</svg>

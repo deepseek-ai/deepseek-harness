@@ -12,8 +12,9 @@ import { createUserMessage, type ToolCallId, type Message } from '@deepseek-ai/d
 import type { ContextFormed, MessageSource } from '@deepseek-ai/dsh-llm'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import {
-  SESSION_FORMAT_VERSION, Session, type SessionId, type SessionEvent, type UserMessage,
+  SESSION_FORMAT_VERSION, type SessionId, type SessionEvent, type UserMessage,
 } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'

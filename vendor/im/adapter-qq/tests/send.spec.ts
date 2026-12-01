@@ -192,6 +192,29 @@ describe('sendMessagePayload — passive replies', () => {
     expect(calls[0]!.data).toEqual({ msg_type: 0, content: 'x' })
   })
 
+  it('names the spent window behind a refused active message', async () => {
+    // 40034105 reads like a permission the chat was thought to grant; what the operator needs is why the reply could
+    // not answer the inbound event it belongs to.
+    const { bot } = await mount(() => ({ status: 400, body: { code: 40034105, message: '主动消息失败, 无权限' } }))
+    const stale = referrer({ receivedAt: Date.now() - 6 * 60 * 1000 })
+    const error = await sendMessagePayload(bot, { msg_type: 0, content: 'late' }, { ...group, referrer: stale }, context())
+      .catch(error => error)
+    expect(error).toBeInstanceOf(PlatformError)
+    expect(error.kind).toBe('permission')
+    expect(error.published).toBe('no')
+    expect(error.code).toBe(40034105)
+    expect(error.message).toContain('the five-minute / five-reply window of the event being answered is spent')
+    expect(error.message).toContain('this chat does not allow active messages')
+  })
+
+  it('names the absent inbound event behind a refused active send', async () => {
+    const { bot } = await mount(() => ({ status: 400, body: { code: 40034105, message: '主动消息失败, 无权限' } }))
+    const error = await sendMessagePayload(bot, { msg_type: 0, content: 'notice' }, group, context())
+      .catch(error => error)
+    expect(error.message).toContain('this reply answers no inbound event')
+    expect(error.message).toContain('this chat does not allow active messages')
+  })
+
   it('ignores a referrer of another chat', async () => {
     const { bot, calls } = await mount()
     await sendMessagePayload(bot, { msg_type: 0, content: 'x' }, { ...direct, referrer: referrer() }, context())
@@ -200,9 +223,9 @@ describe('sendMessagePayload — passive replies', () => {
 
   it('posts C2C and media bodies on their own routes', async () => {
     const { bot, calls } = await mount()
-    await sendMessagePayload(bot, { msg_type: 7, content: ' ', media: { file_info: 'K' } }, direct, context())
+    await sendMessagePayload(bot, { msg_type: 7, media: { file_info: 'K' } }, direct, context())
     expect(calls[0]!.url).toBe(`https://api.sgroup.qq.com/v2/users/DD8246C68EC19CAF8D2AA76941180EA4/messages`)
-    expect(calls[0]!.data).toEqual({ msg_type: 7, content: ' ', media: { file_info: 'K' } })
+    expect(calls[0]!.data).toEqual({ msg_type: 7, media: { file_info: 'K' } })
     expect(messageKindOf(7)).toBe('media')
     expect(messageKindOf(0)).toBe('text')
     expect(messageKindOf(2)).toBe('markdown')

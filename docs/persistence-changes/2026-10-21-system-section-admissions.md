@@ -56,7 +56,7 @@ Existing unattributed messages remain readable. Section metadata preserves model
 <a id="verification"></a>
 ## Verification
 
-[Canonical-envelope tests](../../packages/core/session/tests/canonical-envelopes.spec.ts) cover source metadata validation. [JSONL admission tests](../../packages/session/session-persistence-jsonl/tests/system-rebuild-admission.spec.ts) verify plain and compressed native read/write, released V4 relationship checks, interrupted cleanup prefixes, and rejection of system replacements outside an open step. These focused suites pass locally.
+[Canonical-envelope tests](../../packages/core/session-store/tests/canonical-envelopes.spec.ts) cover source metadata validation. [JSONL admission tests](../../packages/session/session-persistence-jsonl/tests/system-rebuild-admission.spec.ts) verify plain and compressed native read/write, released V4 relationship checks, interrupted cleanup prefixes, and rejection of system replacements outside an open step. These focused suites pass locally.
 
 <a id="dev-note"></a>
 ## Dev Note

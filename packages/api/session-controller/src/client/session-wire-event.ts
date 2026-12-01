@@ -1,6 +1,6 @@
 /** Event-local acceptance for raw Session journal responses; payloads remain owner-defined JSON. */
 
-import { validateSessionEventData, validateSurfaceMetadata } from '@deepseek-ai/dsh-session/surface'
+import { validateSessionEventData, validateSurfaceMetadata } from '@deepseek-ai/dsh-session/types'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type { SessionWireEvent } from '../types.ts'
 

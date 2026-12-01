@@ -12,6 +12,7 @@ Rules for writing DeepSeek Harness code, in the style of the [C++ Core Guideline
   - [G.1: Write every rule in the standard format](general.md#g1)
   - [G.2: Avoid callbacks in public interface parameters](general.md#g2)
   - [G.3: Add a gate with every new rule that a script can check](general.md#g3)
+  - [G.4: Store only state, and compute derived values with a function or method](general.md#g4)
 - [F: Frontend](frontend.md)
 - [B: Backend](backend.md)
   - [B.1: Drive plugin work from lifecycle events, not loops that poll Agent state](backend.md#b1)

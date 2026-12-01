@@ -250,14 +250,32 @@ export class TypeGraphRenderer {
     return this.declarationClosure([], typeIds)
   }
 
+  /**
+   * Find the transitive declaration closure referenced by members and type
+   * roots, and pass each type node the traversal enters to `visit`.
+   * @param memberIds - business-API member ids.
+   * @param typeIds - graph type roots.
+   * @param visit - receives the type nodes of the roots and of every reached declaration.
+   * @returns declarations in graph order.
+   */
+  visitDeclarationClosure(
+    memberIds: readonly string[],
+    typeIds: readonly TypeNodeId[],
+    visit: (node: TypeNodeModel) => void,
+  ): TypeDeclarationModel[] {
+    return this.declarationClosure(memberIds, typeIds, visit)
+  }
+
   private declarationClosure(
     memberIds: readonly string[],
     typeIds: readonly TypeNodeId[],
+    visit?: (node: TypeNodeModel) => void,
   ): TypeDeclarationModel[] {
     const found = new Set<SymbolId>()
     const visiting = new Set<SymbolId>()
     const visitNode = (id: TypeNodeId): void => {
       const node = this.node(id)
+      visit?.(node)
       if (node.kind === 'reference' && node.target.kind === 'declaration') visitDeclaration(node.target.symbol)
       if (node.kind === 'import-type' && node.target?.kind === 'declaration') visitDeclaration(node.target.symbol)
       for (const child of childTypeNodeIds(node)) visitNode(child)

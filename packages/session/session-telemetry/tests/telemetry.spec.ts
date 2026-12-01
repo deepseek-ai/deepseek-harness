@@ -9,13 +9,14 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
   SessionLogOffset,
   type SessionEvent,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import {
   SessionTelemetryCoordinator,
@@ -83,11 +84,11 @@ async function setup(
   return { ctx, backend, coordinator, fiber }
 }
 
-function liveSession(ctx: Context, id = `s-${Math.random().toString(36).slice(2)}`): Session {
+function liveSession(ctx: Context, id = `s-${Math.random().toString(36).slice(2)}`): SessionInterface {
   return ctx.sessions.create(brandString<SessionId>(id), { meta: {} })
 }
 
-function appendTurn(session: Session): void {
+function appendTurn(session: SessionInterface): void {
   session.append('turn/start', { turn: 1 })
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' },
@@ -95,7 +96,7 @@ function appendTurn(session: Session): void {
 }
 
 function appendAssistantMessage(
-  session: Session,
+  session: SessionInterface,
   turn: number,
   step: number,
   texts: readonly string[],

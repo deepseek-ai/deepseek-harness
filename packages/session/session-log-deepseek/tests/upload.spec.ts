@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { Context, LoggerLevel } from '@deepseek-ai/cordis'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
   SessionLogOffset,
   SessionSeq,
@@ -10,6 +9,8 @@ import SessionStore, {
   type SessionEvent,
   type SessionHeader,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import { createSessionFormatCatalogWithChildren } from '@deepseek-ai/dsh-session-format-catalog'
 import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import { createDeveloperMessage, createAssistantMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -33,7 +34,7 @@ async function harness(
   creation?: Omit<CreateSessionOptions, 'seed'>,
 ): Promise<{
   ctx: Context
-  session: Session
+  session: SessionInterface
   disposeUpload: () => Promise<void>
 }> {
   const ctx = new Context()
@@ -746,7 +747,7 @@ describe('byte-bounded DeepSeek session-log upload', () => {
     return { ...value, throughSeq: value.events[count - 1]!.seq, events: value.events.slice(0, count) }
   }
 
-  async function prepareField(ctx: Context, session: Session): Promise<DeepSeekSessionLogExtension | undefined> {
+  async function prepareField(ctx: Context, session: SessionInterface): Promise<DeepSeekSessionLogExtension | undefined> {
     return (await ctx.deepseekLlmApiExtensions.prepare({ body: body(), ...endpoint, sessionId: session.id })).fields.dsh_session_log
   }
 
@@ -764,7 +765,7 @@ describe('byte-bounded DeepSeek session-log upload', () => {
   /** Capture every pending event under the default limit, which these small logs stay below. */
   async function unbounded(id: string, texts: readonly string[]): Promise<{
     ctx: Context
-    session: Session
+    session: SessionInterface
     full: DeepSeekSessionLogExtension
   }> {
     const { ctx, session, disposeUpload } = await harness(id, userMessages(texts))

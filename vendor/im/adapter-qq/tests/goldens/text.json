@@ -229,7 +229,6 @@
     "payloads": [
       {
         "msg_type": 7,
-        "content": " ",
         "media": {
           "file_info": "file_info:image:https://example.com/media/block.png"
         }
@@ -245,7 +244,6 @@
       },
       {
         "msg_type": 7,
-        "content": " ",
         "media": {
           "file_info": "file_info:image:https://example.com/media/inline.png"
         }
@@ -261,21 +259,18 @@
     "payloads": [
       {
         "msg_type": 7,
-        "content": " ",
         "media": {
           "file_info": "file_info:audio:https://example.com/media/voice.opus"
         }
       },
       {
         "msg_type": 7,
-        "content": " ",
         "media": {
           "file_info": "file_info:video:https://example.com/media/clip.mp4"
         }
       },
       {
         "msg_type": 7,
-        "content": " ",
         "media": {
           "file_info": "file_info:file:https://example.com/media/report.pdf"
         }
@@ -399,28 +394,24 @@
       },
       {
         "msg_type": 7,
-        "content": " ",
         "media": {
           "file_info": "file_info:image:https://example.com/media/inline.png"
         }
       },
       {
         "msg_type": 7,
-        "content": " ",
         "media": {
           "file_info": "file_info:image:https://example.com/media/block.png"
         }
       },
       {
         "msg_type": 7,
-        "content": " ",
         "media": {
           "file_info": "file_info:audio:https://example.com/media/voice.opus"
         }
       },
       {
         "msg_type": 7,
-        "content": " ",
         "media": {
           "file_info": "file_info:video:https://example.com/media/clip.mp4"
         }

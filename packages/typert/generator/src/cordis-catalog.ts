@@ -16,8 +16,11 @@ import type {
   SignatureModel,
   SourceDeclarationModel,
   SourceLocation,
+  SymbolId,
   TypertFace,
   TypeNodeId,
+  TypeNodeModel,
+  TypeTargetModel,
 } from './model.ts'
 
 type Mode = 'emit' | 'bail' | 'waterfall' | 'parallel' | 'serial'
@@ -70,12 +73,24 @@ export interface EventEntry {
   doc: string
   /** Source pointer `packages/…/file.ts:line` of the declaration. */
   source: string
+  /**
+   * Typert graph node of the listener type. Entries built without a Typert face
+   * omit it, and the runtime catalog then omits each type name that several
+   * indexed declarations share and that the signature mentions.
+   */
+  signatureType?: TypeNodeId
 }
 
 /** One public service method and the source contract attached to it. */
 export interface ServiceMethodEntry {
   /** Compiler member category; policy-supplied methods may omit it. */
   kind?: 'method' | 'property'
+  /**
+   * Typert graph member id of the method or property. Policy-supplied methods
+   * omit it, and the runtime catalog then omits each type name that several
+   * indexed declarations share and that the signature mentions.
+   */
+  member?: string
   /** Public method signature (body stripped). */
   signature: string
   /** Original method JSDoc, dedented from its containing class. */
@@ -229,6 +244,7 @@ export class CordisCatalogProjector {
             mode,
             doc: parsed.doc,
             source,
+            signatureType: event.signature,
           })
         }
       }
@@ -297,7 +313,7 @@ export class CordisCatalogProjector {
         if (parsed.deprecated) continue
         if (member.kind === 'property') {
           if (member.jsDoc === undefined) continue
-          methods.push({ kind: 'property', signature: member.text, jsDoc: member.jsDoc })
+          methods.push({ kind: 'property', member: memberId, signature: member.text, jsDoc: member.jsDoc })
           continue
         }
         if (member.kind !== 'method') continue
@@ -305,7 +321,7 @@ export class CordisCatalogProjector {
         if (this.face.face === 'host') {
           checkTypeLinks(where, signatureTypeNames(this.renderer, member.signature), this.policy, typeLinkViolations)
         }
-        methods.push({ kind: 'method', signature: member.text, jsDoc: member.jsDoc ?? '' })
+        methods.push({ kind: 'method', member: memberId, signature: member.text, jsDoc: member.jsDoc ?? '' })
         if (member.jsDoc === undefined) {
           violations.push(`${where} has no JSDoc.`)
           continue
@@ -329,33 +345,113 @@ export class CordisCatalogProjector {
     return entries.sort((left, right) => left.key.localeCompare(right.key))
   }
 
+  /**
+   * Resolve the word-bounded transitive closure of the indexed declarations
+   * that the runtime signatures mention. A name that several indexed
+   * declarations share shows the one `sharedTypeSource` selects from the
+   * graph references, and is omitted when it selects none.
+   */
   private runtimeTypes(
     services: readonly ServiceEntry[],
     events: readonly EventEntry[],
   ): { name: string; declaration: string }[] {
-    const declarations = new Map<string, string>()
-    const ambiguous = new Set<string>()
+    const methods = services.flatMap(service => service.methods)
+    const candidates = Map.groupBy(
+      this.sourceDeclarations.filter(declaration => declaration.face === this.face.face
+        && (/^packages\/[^/]+\/[^/]+\/src\/.+\.tsx?$/.test(declaration.location.file)
+          || (declaration.kind === 'enum' && /^vendor\/(?:im\/)?[^/]+\/src\/.+\.ts$/.test(declaration.location.file)))),
+      declaration => declaration.name,
+    )
+    const targets = this.referenceTargets(methods, events, candidates)
     const maxDeclarationChars = this.policy.runtimeDeclarationMaxChars ?? DEFAULT_MAX_DECL_CHARS
-    for (const declaration of this.sourceDeclarations) {
-      if (declaration.face !== this.face.face
-        || (!/^packages\/[^/]+\/[^/]+\/src\/.+\.tsx?$/.test(declaration.location.file)
-          && !(declaration.kind === 'enum' && /^vendor\/(?:im\/)?[^/]+\/src\/.+\.ts$/.test(declaration.location.file)))) continue
-      if (declarations.has(declaration.name)) {
-        ambiguous.add(declaration.name)
-        continue
-      }
+    const declarations = new Map<string, string>()
+    for (const [name, sources] of candidates) {
+      const source = sources.length === 1 ? sources[0] : this.sharedTypeSource(sources, targets.get(name))
+      if (source === undefined) continue
       declarations.set(
-        declaration.name,
-        declaration.text.length > maxDeclarationChars
-          ? `${declaration.text.slice(0, maxDeclarationChars)} /* …truncated — full shape in source */`
-          : declaration.text,
+        name,
+        source.text.length > maxDeclarationChars
+          ? `${source.text.slice(0, maxDeclarationChars)} /* …truncated — full shape in source */`
+          : source.text,
       )
     }
-    for (const name of ambiguous) declarations.delete(name)
     return referencedTypes([
-      ...services.flatMap(service => service.methods.map(method => method.signature)),
+      ...methods.map(method => method.signature),
       ...events.map(event => event.signature),
     ], declarations)
+  }
+
+  /**
+   * Map each type name written at a Typert graph reference that the runtime
+   * signatures reach, directly or through reached declarations, to what its
+   * references resolve to. A reference to a graph declaration counts as that
+   * declaration. A reference that may denote an indexed declaration without
+   * the graph resolving it counts as `undefined`: a type query, an external
+   * reference into a package that owns a same-named indexed declaration, and a
+   * mention of a shared name in a signature without a graph root. References
+   * to declarations the catalog never indexes (other external packages, the
+   * standard library, the other face) do not count.
+   * @param methods - runtime service methods; policy-supplied methods have no graph member.
+   * @param events - runtime events; events built without a Typert face have no graph signature type.
+   * @param candidates - indexed declarations the catalog can show, by name.
+   * @returns per written name, the counted resolutions of its references.
+   */
+  private referenceTargets(
+    methods: readonly ServiceMethodEntry[],
+    events: readonly EventEntry[],
+    candidates: ReadonlyMap<string, readonly SourceDeclarationModel[]>,
+  ): Map<string, Set<SymbolId | undefined>> {
+    const targets = new Map<string, Set<SymbolId | undefined>>()
+    const count = (name: string, symbol: SymbolId | undefined): void => {
+      targets.set(name, (targets.get(name) ?? new Set()).add(symbol))
+    }
+    this.renderer.visitDeclarationClosure(
+      methods.flatMap(method => method.member ?? []),
+      events.flatMap(event => event.signatureType ?? []),
+      (node) => {
+        const reference = writtenReference(node)
+        if (reference === undefined) return
+        const name = reference.name.slice(reference.name.lastIndexOf('.') + 1)
+        const { target } = reference
+        if (target?.kind === 'declaration') count(name, target.symbol)
+        else if (target === undefined
+          || (target.kind === 'external' && candidates.get(name)?.some(source => source.package === target.module))) {
+          count(name, undefined)
+        }
+      },
+    )
+    for (const entry of [
+      ...methods.filter(method => method.member === undefined),
+      ...events.filter(event => event.signatureType === undefined),
+    ]) {
+      for (const [name, sources] of candidates) {
+        if (sources.length > 1 && wordPattern(name).test(entry.signature)) count(name, undefined)
+      }
+    }
+    return targets
+  }
+
+  /**
+   * Select the indexed declaration that a type name shared by several indexed
+   * declarations stands for: the single declaration that every counted
+   * reference written with that name resolves to. Nothing is selected when no
+   * reference counts, when the counted references resolve to two or more
+   * declarations or include one the graph does not resolve, or when no single
+   * indexed declaration sits at the resolved declaration or its merged parts.
+   * @param sources - the indexed declarations with that name.
+   * @param targets - the counted resolutions of the references written with that name.
+   * @returns the selected indexed declaration, or `undefined` when nothing is selected.
+   */
+  private sharedTypeSource(
+    sources: readonly SourceDeclarationModel[],
+    targets: ReadonlySet<SymbolId | undefined> | undefined,
+  ): SourceDeclarationModel | undefined {
+    const [symbol, ...others] = targets ?? []
+    if (symbol === undefined || others.length > 0) return undefined
+    const declaration = this.renderer.declaration(symbol)
+    const locations = new Set([declaration, ...(declaration.parts ?? [])].map(part => pointer(part.location)))
+    const matches = sources.filter(source => locations.has(pointer(source.location)))
+    return matches.length === 1 ? matches[0] : undefined
   }
 }
 
@@ -616,6 +712,20 @@ function signatureTypeNames(renderer: TypeGraphRenderer, signature: SignatureMod
   return [...names].sort()
 }
 
+/**
+ * Read the type name a node writes and the graph target that name resolves
+ * to. Type-parameter references, unqualified import types, and other node
+ * kinds write no type name; a type query names a value, which has no target.
+ */
+function writtenReference(node: TypeNodeModel): { readonly name: string; readonly target: TypeTargetModel | undefined } | undefined {
+  switch (node.kind) {
+    case 'reference': return node.target.kind === 'type-parameter' ? undefined : { name: node.name, target: node.target }
+    case 'import-type': return node.qualifier === undefined ? undefined : { name: node.qualifier, target: node.target }
+    case 'type-query': return { name: node.expression, target: undefined }
+    default: return undefined
+  }
+}
+
 /** Declarations longer than this render as a truncated stub. */
 const DEFAULT_MAX_DECL_CHARS = 1_500
 
@@ -637,6 +747,11 @@ function renderParameters(parameters: ReadonlyMap<string, string>): string {
   return `[${values.join(', ')}]`
 }
 
+/** Match one type name as a whole word. */
+function wordPattern(name: string): RegExp {
+  return new RegExp(`\\b${name}\\b`)
+}
+
 /** Resolve and sort the word-bounded transitive type closure referenced by seed text. */
 function referencedTypes(
   seeds: readonly string[],
@@ -648,7 +763,7 @@ function referencedTypes(
     const next: string[] = []
     for (const [name, declaration] of declarations) {
       if (included.has(name)) continue
-      const pattern = new RegExp(`\\b${name}\\b`)
+      const pattern = wordPattern(name)
       if (frontier.some(text => pattern.test(text))) {
         included.set(name, declaration)
         next.push(declaration)

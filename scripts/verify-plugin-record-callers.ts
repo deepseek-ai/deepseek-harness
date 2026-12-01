@@ -33,7 +33,7 @@ const root = resolve(import.meta.dirname, '..')
 export const RESTRICTED_NAME = 'appendPluginRecord'
 
 /** The module that declares the restricted function. */
-export const OWNER_FILE = 'packages/core/session/src/index.ts'
+export const OWNER_FILE = 'packages/core/session-store/src/index.ts'
 
 /** Production source under this prefix may call the restricted function. */
 export const EXPERIMENTAL_PREFIX = 'packages/experimental/'

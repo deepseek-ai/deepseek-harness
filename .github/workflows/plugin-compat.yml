@@ -12,9 +12,10 @@ run-name: plugin-compat:${{ github.event.pull_request.number }}
 # Every job has a read-only token and no secrets; the artifacts are untrusted input to the analyzer
 # and the publisher, which validate them before use.
 
+# A draft pull request runs no job; marking it ready for review analyzes its head.
 on:
   pull_request:
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
 
 # Within one pull request the newest head wins. An edit that keeps the target branch runs no job,
 # so it gets a group of its own and cancels nothing.
@@ -37,7 +38,9 @@ jobs:
     # so it holds no matrix expression.
     name: declarations
     # `edited` fires for title and body edits too; only a target-branch change re-analyzes.
-    if: github.event.action != 'edited' || github.event.changes.base.ref.from != null
+    if: >-
+      !github.event.pull_request.draft
+      && (github.event.action != 'edited' || github.event.changes.base.ref.from != null)
     # The repository typecheck needs the lint job's machine: on the 2-vCPU hosted runner it ran 10 to 18
     # minutes and the runner was shut down mid-typecheck in about a third of runs.
     runs-on: >-
@@ -112,8 +115,9 @@ jobs:
     name: community plugin compatibility
     needs: types
     # Runs after a failed `types` job too, so the publisher can report the failure, but not in a
-    # cancelled run, which a newer head superseded.
-    if: ${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base.ref.from != null) }}
+    # cancelled run, which a newer head superseded, and not after a skipped `types` job (a draft or a
+    # title or body edit).
+    if: ${{ !cancelled() && needs.types.result != 'skipped' }}
     # A worker thread gets V8's default heap limit, a quarter of the machine's memory up to 4 GiB: on the
     # 8 GB hosted runner that is about 2 GiB, and analyzing BotHarness/DeepSeekBot alone needs about 2.5 GiB.
     runs-on: >-

@@ -1,11 +1,11 @@
 /**
- * UUID minting that works in every JavaScript context this repository ships
- * to. `crypto.randomUUID` is a secure-context Web API — a page or worker
- * served over plain HTTP on a LAN address has no such method — while
- * `crypto.getRandomValues` is unrestricted everywhere (browsers, workers,
- * Node ≥ 19). One implementation here replaces per-caller polyfills; the
- * `no-restricted-properties` lint rule points `crypto.randomUUID` callers at
- * this module.
+ * UUID minting and base64 byte conversion that work in every JavaScript
+ * context this repository ships to. `crypto.randomUUID` is a secure-context
+ * Web API — a page or worker served over plain HTTP on a LAN address has no
+ * such method — while `crypto.getRandomValues` is unrestricted everywhere
+ * (browsers, workers, Node ≥ 19). One implementation here replaces
+ * per-caller polyfills; the `no-restricted-properties` lint rule points
+ * `crypto.randomUUID` callers at this module.
  * @module @deepseek-ai/dsh-util-crypto
  */
 
@@ -24,6 +24,33 @@ export function bytesToBase64(data: Uint8Array): string {
     binary += String.fromCharCode(...data.subarray(offset, offset + chunk))
   }
   return btoa(binary)
+}
+
+/** ES2026 `Uint8Array.fromBase64`, which the ES2024 compiler library does not declare. */
+interface NativeBase64Decoder {
+  fromBase64(text: string): Uint8Array<ArrayBuffer>
+}
+
+function hasNativeBase64Decoder(
+  constructor: Uint8ArrayConstructor,
+): constructor is Uint8ArrayConstructor & NativeBase64Decoder {
+  return 'fromBase64' in constructor
+}
+
+/**
+ * Decode base64 text into a new byte array. Uses `Uint8Array.fromBase64` when
+ * the runtime provides it and `atob` otherwise; both accept the same
+ * forgiving base64 syntax and produce the same bytes.
+ * @param text - base64 text.
+ * @returns decoded bytes backed by their own `ArrayBuffer`.
+ * @throws When `text` is not valid base64.
+ */
+export function base64ToBytes(text: string): Uint8Array<ArrayBuffer> {
+  if (hasNativeBase64Decoder(Uint8Array)) return Uint8Array.fromBase64(text)
+  const binary = atob(text)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes
 }
 
 /**

@@ -5,7 +5,9 @@ import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, type SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
+import { type SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GoalId } from '@deepseek-ai/dsh-goal/types'
@@ -27,17 +29,17 @@ declare module '@deepseek-ai/dsh-llm' {
 
 interface StubAgent {
   agent: Agent
-  session: Session
+  session: SessionInterface
 }
 
 const isolatedInboxCtx = new Context()
 await isolatedInboxCtx.plugin(SessionStore)
 await isolatedInboxCtx.plugin(SessionProjectionRegistry)
 await isolatedInboxCtx.plugin(AgentRegistry)
-const sessionStubs = new WeakMap<Session, StubAgent>()
+const sessionStubs = new WeakMap<SessionInterface, StubAgent>()
 
 /** Number the next balanced test-fixture turn. */
-function nextTurn(session: Session): number {
+function nextTurn(session: SessionInterface): number {
   return session.snapshotEvents().reduce((max, event) => event.type === 'turn/start' ? Math.max(max, event.data.turn) : max, 0) + 1
 }
 
@@ -47,7 +49,7 @@ function appendInjection(session: Session, input: UserMessage): void {
 }
 
 /** Build a registry-compatible agent around one concrete session. */
-function stubAgentForSession(session: Session, suppliedCtx?: Context): StubAgent {
+function stubAgentForSession(session: SessionInterface, suppliedCtx?: Context): StubAgent {
   const existing = sessionStubs.get(session)
   if (existing !== undefined) return existing
   const id = session.id
@@ -101,7 +103,7 @@ async function harness(config: { defaultMaxGoalRounds?: number } = {}) {
 }
 
 /** Append one admitted goal round as a balanced user-message turn. */
-function appendRound(session: Session, ref: GoalRef, round: number): void {
+function appendRound(session: SessionInterface, ref: GoalRef, round: number): void {
   const source = { kind: 'goal', goalId: ref.id, revision: ref.revision, round } as const
   const turn = nextTurn(session)
   session.append('turn/start', { turn })

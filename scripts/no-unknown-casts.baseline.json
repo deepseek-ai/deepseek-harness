@@ -781,7 +781,7 @@
   "packages/core/session/src/validation.ts": {
     "487a58a6269113d4cbfd31915a9abdbf016e672be9a2af2c6d5d57b087d0b011": 1
   },
-  "packages/core/session/tests/canonical-envelopes.spec.ts": {
+  "packages/core/session-store/tests/canonical-envelopes.spec.ts": {
     "23574fdfdba1d085e9d7aa52f76f723732597efdad04ca6b6742c3f5131376d6": 1,
     "476c99eec169317b1861e5377999bb7a14411c14414de3e9a53b699361c83e61": 1,
     "7c3d5e2e45cbec1c49a61c78a7bed30e5a885d4493c873f4bcf610f728717269": 1,
@@ -789,19 +789,19 @@
     "9e542140cc76bc6ac92ce797e135cf810faa9ca1f50a6d344b54ebff46d613d0": 1,
     "e112e0b1c4427023e8cccf70d759f93cf3fff2646de4ec4955d3f6163bc0c3c0": 1
   },
-  "packages/core/session/tests/fork.spec.ts": {
+  "packages/core/session-store/tests/fork.spec.ts": {
     "39c4f326ae0441cf7cbccb3b595aa3e5e01db37cffe8fea70e95ef6b696764da": 1,
     "52faf4558fcd91bd27dbdfa7e497843e8eeb75ea5f68ee231335018d5b3f2053": 1,
     "90ece5a79726d2c613b65f75e640f81c477de8f3f711d9b48f33b7ff77c8ee29": 1,
     "c15a8a3034e981f028467e2cd456960f5526be31ebc6c470de379c4db9b387b4": 1
   },
-  "packages/core/session/tests/properties.spec.ts": {
+  "packages/core/session-store/tests/properties.spec.ts": {
     "659d21c8d9afbd797f718af7e62e6472000b12f2c2570cfe1e35252f7c0e292d": 1
   },
   "packages/core/session/tests/repair.spec.ts": {
     "e45cff8ca88d996ff7e8eefdf86db1a9976b85de0811c136d662a3b313832fdf": 1
   },
-  "packages/core/session/tests/session.spec.ts": {
+  "packages/core/session-store/tests/session.spec.ts": {
     "02dc83f0514260f323d0690912804aa8d3673cfe1fec33a83b01245dba8f27ad": 1,
     "1397678f0f2f1defee43826f7050a9b66e34a3f0fee930400c9596bfa8f497cb": 1,
     "262bb08e365f8bca773412420a4fd5a4fdb819987e956cbf8b34baa341a1f0c6": 1,
@@ -825,7 +825,7 @@
     "ef1e666245f423755111a69ca5831fabb22c585cb609acad382e00db204896b9": 1,
     "f8eeee3c0555f23527df241d66c02971134cc2a873bd17279c8cffe689d17ec3": 1
   },
-  "packages/core/session/tests/surface.spec.ts": {
+  "packages/core/session-store/tests/surface.spec.ts": {
     "0f7b8608e816536f82e8726142b3697934d7ea3a4fba88b6b746f862f30b9f3c": 1,
     "411efee36268d5153913f9af3f927ec44867b0ab83c2143df7d08be758076dab": 1,
     "4a4e8e8fda161b478937d2924e959057afcd318f9488e3ef459807faf2a975eb": 1,

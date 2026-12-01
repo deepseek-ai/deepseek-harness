@@ -385,7 +385,7 @@ The REPL catches errors from the asynchronous work a program starts with Node's 
 - Programs can make this formatting throw through a `stack` accessor, `toString`, or custom inspection. A throw from the listener would end the process, so the formatting runs in `try`/`catch` and a failure reports `program threw an unrenderable value`, the same fallback text as `prepareException` for synchronous failures. The `reportError` call stays outside the `try` because it is the child's own code, whose failures must surface.
 - When a callback throws a frozen or non-extensible object, Node's domain fails to add its properties before calling the listener, and the process ends, as with node:repl.
 - The child handles `reportError` unchanged: an active evaluation fails with the error; otherwise the error is discarded. Errors belong to the evaluation that created their callback (AsyncLocalStorage).
-- No process-wide `uncaughtException` or `unhandledRejection` handler is registered, so errors in the child's own code still surface.
+- The child loop (`src/process.ts`) registers process-wide `unhandledRejection` and `uncaughtException` handlers so asynchronous failures outside `programDomain` (such as Script-mode callbacks or unattributed process errors) fail the active evaluation or are buffered for the next call instead of crashing the child; `programDomain` still handles `scoped-repl` program callbacks during active evaluations and discards them afterward.
 - When a program calls a tool, the asynchronous callbacks that the child creates for the call, such as RPC callbacks, also belong to the program's domain: an asynchronous error in the child's own code inside those callbacks is reported as the program's `Uncaught …` failure, and the child keeps running. The existing REPL evaluator behaves the same.
 
 Verified cases:
@@ -468,7 +468,7 @@ tool-registry-ptc is unchanged: for every format other than `function-body` it u
 
 **Skipping copies of strict-mode reserved words in strict calls.** It would keep names such as `package`, declared in a sloppy call, from breaking later strict calls; the problem comes from the model mixing both modes, so it is left to a future reset tool.
 
-**A process-wide handler for uncaught errors.** It would also swallow errors from the child's own code; the REPL's domain covers only the asynchronous work programs start.
+**A process-wide handler for uncaught errors.** It would also swallow errors from the child's own code; the REPL's domain covers only the asynchronous work programs start. This decision is superseded by [process-wide PTC async error handling](2026-12-01-ptc-process-wide-async-error-handling.md).
 
 **Not collecting `var` declarations inside blocks.** A block-level `var` then collides with the copy declarations, so the whole program reports `already declared`, and the name is not carried to later calls; collecting it takes about 15 lines of statement traversal without reference analysis, so the scanner collects it.
 

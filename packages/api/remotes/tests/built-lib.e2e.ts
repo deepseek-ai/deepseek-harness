@@ -21,6 +21,7 @@ const requiredArtifacts = [
   'packages/api/remotes/lib/client.js',
   'packages/core/agent/lib/index.js',
   'packages/core/session/lib/index.js',
+  'packages/core/session-store/lib/index.js',
   'packages/util/brand/lib/index.js',
   'packages/goal/goal/lib/index.js',
   'packages/goal/goal/lib/typert.host.js',
@@ -48,7 +49,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
       registryClient: 'packages/typert/registry/lib/client.browser.js',
       registryHost: 'packages/typert/registry/lib/index.js',
       remotesClient: 'packages/api/remotes/lib/client.js',
-      session: 'packages/core/session/lib/index.js',
+      session: 'packages/core/session-store/lib/index.js',
       sessionProjections: 'packages/session/session-projection/lib/index.js',
     }).map(([key, path]) => [key, artifactUrl(path)]))
     const script = `

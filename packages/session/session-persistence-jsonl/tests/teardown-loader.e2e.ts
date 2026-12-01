@@ -2,7 +2,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
-import * as SessionPlugin from '@deepseek-ai/dsh-session'
+import * as SessionPlugin from '@deepseek-ai/dsh-session-store'
 import type { SessionId, Session } from '@deepseek-ai/dsh-session'
 import * as JsonlPlugin from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { SessionHandleClosedError } from '@deepseek-ai/dsh-session-persistence'
@@ -49,7 +49,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, [
       '- id: sessions',
-      "  name: '@deepseek-ai/dsh-session'",
+      "  name: '@deepseek-ai/dsh-session-store'",
       '- id: persistence',
       "  name: '@deepseek-ai/dsh-session-persistence-jsonl'",
       '  config:',
@@ -67,7 +67,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
       loadCache: new Map(),
       async import(specifier: string) {
         switch (specifier) {
-          case '@deepseek-ai/dsh-session': return SessionPlugin
+          case '@deepseek-ai/dsh-session-store': return SessionPlugin
           case '@deepseek-ai/dsh-session-persistence-jsonl': return JsonlPlugin
           case 'async-persistence-consumer': return consumer
           default: throw new Error(`Unexpected plugin: ${specifier}`)

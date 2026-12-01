@@ -27,7 +27,8 @@ import {
 } from '@deepseek-ai/dsh-app-boot'
 import { OPTIONAL_BUNDLES, OFFICIAL_ON_DEMAND_CATALOG, PROTECTED_PLUGINS } from '@deepseek-ai/dsh-official-bundles'
 import type {} from '@deepseek-ai/dsh-hmr'
-import type { ProfileContext, ProfileManifest } from '@deepseek-ai/dsh-app-boot'
+import type { ProfileContext, ProfileManifest, RuntimeResolution } from '@deepseek-ai/dsh-app-boot'
+import type { PluginLocalizedMeta } from '@deepseek-ai/dsh-package-manifest'
 import { bundleManifest, readProfileRegistry, registryArguments, runProfilePnpm, saveManifest, viewProfilePackage } from './operations.ts'
 import { classifyInstallFailure } from './install-failure.ts'
 import { officialBundleInstallTarget } from './official-install-target.ts'
@@ -367,6 +368,13 @@ export class PluginManager extends TypertRemoteService {
   /** Installations by request id, from their call until it settles. */
   private readonly installs = new Map<PluginInstallRequestId, InstallControl>()
   private readonly detail: BundleDetailOptions
+  /**
+   * Display metadata by module specifier and resolution base, for the runtime resolution in {@link metasResolution}.
+   * Every change and every newly published resolution clears it, so a reinstall that keeps the version is reread; a
+   * diagnostic is never kept.
+   */
+  private readonly metas = new Map<string, PluginLocalizedMeta | undefined>()
+  private metasResolution: RuntimeResolution | undefined
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'pluginManager')
@@ -400,7 +408,7 @@ export class PluginManager extends TypertRemoteService {
       ctx,
       {
         listBundles: names => Promise.resolve().then(() => this.listing(new Set(names))),
-        readInventory: () => readPluginInventory(ctx),
+        readInventory: () => readPluginInventory(ctx, (specifier, parentURL) => this.metaOf(specifier, parentURL)),
         bundleDir: name => resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir),
         profile: this.profile,
       },
@@ -489,7 +497,7 @@ export class PluginManager extends TypertRemoteService {
   @Remote
   async listPlugins(): Promise<PluginInfo[]> {
     const rows = readProfileState(() => flatten(composeEntries([readProfilePatches('dsh', this.profile)])))
-    const snapshot = await readPluginInventory(this.ctx)
+    const snapshot = await readPluginInventory(this.ctx, (specifier, parentURL) => this.metaOf(specifier, parentURL))
     return snapshot.entries.map((entry) => {
       const actual = [...this.ctx.loader.entries()].find(row => row.id === entry.entryId)
       const candidates = rows.filter(row => row.id === actual?.options.id)
@@ -524,6 +532,27 @@ export class PluginManager extends TypertRemoteService {
       const target = updateRefusal(bundle, bundle.name)
       return typeof target === 'string' ? bundle : { ...bundle, update: target.kind }
     })
+  }
+
+  /**
+   * Read display metadata through {@link metas}.
+   * @param specifier - configured plugin module or bundle package name.
+   * @param parentURL - resolution base of the Loader tree or bundle that names it.
+   * @returns the display metadata or its diagnostic; undefined without `ctx.pluginPackages`, for a request that names
+   *   no package, or when the package declares none.
+   */
+  private metaOf(specifier: string, parentURL: string): PluginLocalizedMeta | undefined {
+    const packages = this.ctx.get('pluginPackages')
+    if (packages === undefined) return undefined
+    if (packages.resolution !== this.metasResolution) {
+      this.metas.clear()
+      this.metasResolution = packages.resolution
+    }
+    const key = JSON.stringify([specifier, parentURL])
+    if (this.metas.has(key)) return this.metas.get(key)
+    const meta = packages.metaOf(specifier, parentURL)
+    if (meta?.error === undefined) this.metas.set(key, meta)
+    return meta
   }
 
   /** The bundle inventory before update eligibility; each name is read independently of the others. */
@@ -594,7 +623,9 @@ export class PluginManager extends TypertRemoteService {
         const compatibility = evaluatePluginCompatibility(info, exemptions)
         if (compatibility !== undefined && !compatibility.exempted) throw new ManagementFailure('incompatible-version', [incompatiblePlugin(compatibility)])
         const dir = resolveBundleDir('dsh', name, this.profile.installAnchor, this.profile.dir)
-        const read: BundleInfo['meta'] = offered?.meta ?? readPluginMeta(info.name ?? name, pathToFileURL(join(dir, 'package.json')).href)
+        const [metaName, metaBase] = [info.name ?? name, pathToFileURL(join(dir, 'package.json')).href]
+        const read: BundleInfo['meta'] = offered?.meta
+          ?? (this.ctx.get('pluginPackages') === undefined ? readPluginMeta(metaName, metaBase) : this.metaOf(metaName, metaBase))
         const meta = listingDiagnostic === undefined
           ? read
           : { ...read, error: read?.error === undefined ? listingDiagnostic : `${read.error}; ${listingDiagnostic}` }
@@ -1241,14 +1272,13 @@ export class PluginManager extends TypertRemoteService {
       })
     }
     const rows: BundleRowInfo[] = []
-    const packages = this.ctx.get('pluginPackages')
     for (const row of flatten(composeEntries([patches.filter(item => item.insert !== undefined)]))) {
       // Group rows are containers without a plugin inventory entry; their children carry the switches.
       if (typeof row.id !== 'string' || typeof row.name !== 'string' || row.group === true) continue
       const active = live.get(row.id)
       const entryId = active?.entryId
       const base = active?.baseUrl ?? pathToFileURL(join(dir, 'package.json')).href
-      const meta = packages?.metaOf(row.name, base)
+      const meta = this.metaOf(row.name, base)
       rows.push({ rowId: row.id, moduleName: row.name,
         ...entryId === undefined ? {} : { entryId }, ...meta === undefined ? {} : { meta } })
     }
@@ -1442,6 +1472,7 @@ export class PluginManager extends TypertRemoteService {
         }
         if (result.application !== 'restart-required') delete result.restartReason
         result.changed = before !== this.diskState()
+        this.metas.clear()
         this.ownerContext.emit('plugin-manager/changed', { reason })
         return result
       }, { waitMs: this.lockWaitMs })

@@ -213,7 +213,12 @@
               {
                 "from": "file",
                 "name": ["snapshotEvents", "eventAt", "ownEvents"],
-                "path": "packages/core/session/src/index.ts"
+                "path": "packages/core/session/src/session.ts"
+              },
+              {
+                "from": "file",
+                "name": ["snapshotEvents", "eventAt", "ownEvents"],
+                "path": "packages/core/session-store/src/index.ts"
               }
             ]
           }

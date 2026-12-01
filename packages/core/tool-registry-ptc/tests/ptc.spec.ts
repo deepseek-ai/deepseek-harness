@@ -22,7 +22,9 @@ import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { JsonSchemaNode, PostToolDecision, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import type { Agent, AgentCancelCause } from '@deepseek-ai/dsh-agent'
-import SessionStore, { Session, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import ApprovalService, { type ApprovalOutcome, type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import type { SessionEventMap } from '@deepseek-ai/dsh-session'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -114,7 +116,7 @@ function mountNativeRoot(ctx: Context): NativeToolRegistry {
 
 /** A minimal Agent key for one model step. */
 function stepAgent(ctx: Context, name = 'step-agent'): Agent {
-  return { ctx, id: brandString<SessionId>(name), session: Session.create(brandString<SessionId>(name)) } as Agent
+  return { ctx, id: brandString<SessionId>(name), session: Session.create(brandString<SessionId>(name)) as SessionInterface } as Agent
 }
 
 /** Assemble one model step's prompt for an Agent, as the agent loop does. */
@@ -123,7 +125,7 @@ async function assembleStep(ctx: Context, agent: Agent = stepAgent(ctx)): Promis
 }
 
 /** Mint an agent scope configured like production that can register scoped tool policy. */
-async function mintAgentScope(ctx: Context, name = 'scoped', session = Session.create(brandString<SessionId>(name))): Promise<{ scope: Scope; agent: Agent }> {
+async function mintAgentScope(ctx: Context, name = 'scoped', session: SessionInterface = Session.create(brandString<SessionId>(name))): Promise<{ scope: Scope; agent: Agent }> {
   const agent = { ctx, id: session.id, session } as Agent
   let scope!: Scope
   await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) },
@@ -132,7 +134,7 @@ async function mintAgentScope(ctx: Context, name = 'scoped', session = Session.c
 }
 
 /** Commit the system messages prepared for one test Session, in a model step when an Agent is given. */
-async function commitPrompt(ctx: Context, session: Session, agent?: Agent) {
+async function commitPrompt(ctx: Context, session: SessionInterface, agent?: Agent) {
   const assembly = await ctx.systemPrompt.assemble({
     session, ...agent === undefined ? {} : { scope: agent, toolStep: ToolStep.capture(ctx.tools, agent) },
   })
@@ -226,7 +228,7 @@ it('carries final tool rendering with structured binding values independently of
       finalizeContent: () => [{ type: 'text', text: 'Final count: 2' }],
     }))
     ctx.on('tools/ptc-dispatch-log', async () => [{ type: 'text', text: 'Durable preview' }])
-    const session = Session.create(brandString<SessionId>('ptc-inspection'))
+    const session: SessionInterface = Session.create(brandString<SessionId>('ptc-inspection'))
     const agent = { ctx, session } as Agent
     runtime.behavior = async (request) => {
       const result = await request.bindings[0]!.functions.count!({})
@@ -284,7 +286,7 @@ it('logs detached frozen nested metadata without changing the binding value or l
       }, execute: async () => 'original contents',
     }))
     ctx.on('tools/ptc-dispatch-log', async () => [{ type: 'text', text: 'redacted durable preview' }])
-    const session = Session.create(brandString<SessionId>('ptc-location'))
+    const session: SessionInterface = Session.create(brandString<SessionId>('ptc-location'))
     const agent = { ctx, session } as Agent
     runtime.behavior = async (request) => {
       const value = await request.bindings[0]!.functions.location!({})
@@ -2563,7 +2565,7 @@ describe('the run_code dispatch bridge', () => {
         return Promise.resolve(observedDepth)
       },
     }))
-    const session = Session.create(brandString<SessionId>('deep-code-arguments'))
+    const session: SessionInterface = Session.create(brandString<SessionId>('deep-code-arguments'))
     const agent = { ctx, session } as Agent
     runtime.behavior = async (request) => {
       let nested: JsonValue = 'leaf'
@@ -3533,7 +3535,7 @@ it.each([
     await release.promise
     return printed(await request.bindings[0]!.functions.echo!({}))
   }
-  const agent = { ctx, id: brandString<SessionId>('unloading-ptc'), session: Session.create(brandString<SessionId>('unloading-ptc')) } as Agent
+  const agent = { ctx, id: brandString<SessionId>('unloading-ptc'), session: Session.create(brandString<SessionId>('unloading-ptc')) as SessionInterface } as Agent
   const input = {
     calls: [{ type: 'tool-call' as const, id: brandString<ToolCallId>('unloading-program'), name: RUN_CODE_NAME,
       arguments: JSON.stringify({ code: 'return await tools.echo({})', description: 'Invoke retained tool after unload' }) }],

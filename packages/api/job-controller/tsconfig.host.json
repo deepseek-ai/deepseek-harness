@@ -17,6 +17,7 @@
     { "path": "../../../vendor/schemastery" },
     { "path": "../../core/agent" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-store" },
     { "path": "../../jobs/jobs" },
     { "path": "../../typert/protocol" }
   ]
