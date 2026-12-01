@@ -76,9 +76,9 @@ it.each([false, true])('advertises Script syntax and its selected retention %s',
   expect(runtime.programFormat).toBe('script')
   expect(runtime.retainsState).toBe(scriptPersistence)
   expect(runtime.executionInstructions).toContain('The final expression is awaited if it is a Promise')
-  expect(runtime.executionInstructions).toContain('uncaught callback exceptions and unhandled rejections fail the active evaluation or are reported on the next call while preserving retained state')
+  expect(runtime.executionInstructions).toContain('uncaught callback exceptions and unhandled rejections fail the active evaluation or are reported on the next call')
   expect(runtime.executionInstructions).toContain('instanceof Array or Error may be false')
-  expect(runtime.executionInstructions.includes('clears its variables')).toBe(scriptPersistence)
+  expect(runtime.executionInstructions.includes('while preserving retained state')).toBe(scriptPersistence)
   expect(runtime.executionInstructions.includes('permanently uninitialized')).toBe(scriptPersistence)
   expect(runtime.executionInstructions.includes('Each call runs in a fresh Node process')).toBe(!scriptPersistence)
   const stateOwner = {}
