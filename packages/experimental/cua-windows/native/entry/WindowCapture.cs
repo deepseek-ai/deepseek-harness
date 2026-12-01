@@ -76,6 +76,9 @@ internal sealed class WindowCapture
         while (timer.Elapsed.TotalMilliseconds < context.Config.ScreenshotTimeoutMs)
         {
             context.Check();
+            // WGC requires the window to be rendering
+            if (Win32.IsIconic(hwnd))
+                throw new NativeFailure("WINDOW_MINIMIZED", "Cannot capture a minimized window");
             using var frame = pool.TryGetNextFrame();
             if (frame is not null)
             {

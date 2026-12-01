@@ -41,7 +41,9 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
     {
         if (!parameters.TryGetProperty("windowId", out var raw))
             throw new NativeFailure("UNSUPPORTED", "This operation requires a window target; select a window with getWindows and pass its windowId");
-        return Windows.Resolve(app, ParseWindowId(raw), context);
+        var window = Windows.Resolve(app, ParseWindowId(raw), context);
+        window.RequireControl();
+        return window;
     }
 
     private static (WindowState Window, double X, double Y) Coordinate(AppState app, JsonElement parameters, RequestContext context)
@@ -64,8 +66,9 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
             {
                 context.Check();
                 DesktopSession.RequireInteractive();
+                // Screenshot is allowed for higher integrity windows. No check for access here.
                 app = state.App(String(request.Params, "appHandle"));
-                window = Selected(app, request.Params, context);
+                window = Windows.Resolve(app, ParseWindowId(request.Params.GetProperty("windowId")), context);
             }
             finally { queue.Release(); }
             return await capture.Capture(app, window, context);

@@ -98,8 +98,8 @@ internal static class Applications
     {
         try
         {
-            var product = FileVersionInfo.GetVersionInfo(path).ProductName;
-            if (!string.IsNullOrWhiteSpace(product)) return product;
+            var description = FileVersionInfo.GetVersionInfo(path).FileDescription;
+            if (!string.IsNullOrWhiteSpace(description)) return description;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

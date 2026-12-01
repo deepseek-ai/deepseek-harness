@@ -9,7 +9,8 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed record ShellApplication(string AppId, string DisplayName, bool HasShellName);
 internal sealed record ShellCatalog(ShellApplication[] Applications, int Omitted);
-internal sealed record ResolvedWindow(nint Handle, string AppId, string? ExecutablePath, string ProcessName);
+internal sealed record ResolvedWindow(nint Handle, string AppId, string? ExecutablePath, string ProcessName,
+    uint ProcessId);
 internal sealed record WindowObservation(ResolvedWindow[] Windows, int Denied, int Gone);
 internal sealed record CatalogApplication(string AppId, string DisplayName, string? ExecutablePath, bool IsRunning);
 
@@ -310,7 +311,7 @@ internal static class DesktopWindows
             }
             if (appId is null) return null;
             context.Check();
-            return new(handle, appId, executablePath, processName);
+            return new(handle, appId, executablePath, processName, rawProcessId);
         }
         finally { Win32.CloseHandle(process); }
     }

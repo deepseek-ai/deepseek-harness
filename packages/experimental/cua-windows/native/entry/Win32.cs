@@ -136,6 +136,15 @@ internal static class Win32
     internal static extern bool QueryFullProcessImageName(nint process, uint flags, StringBuilder name, ref uint length);
     [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint processId);
+    [DllImport("kernel32.dll")] internal static extern nint GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool OpenProcessToken(nint process, uint access, out nint token);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetTokenInformation(nint token, int information, nint buffer, uint length, out uint needed);
+    [DllImport("advapi32.dll")] internal static extern nint GetSidSubAuthorityCount(nint sid);
+    [DllImport("advapi32.dll")] internal static extern nint GetSidSubAuthority(nint sid, uint index);
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool CloseHandle(nint handle);
