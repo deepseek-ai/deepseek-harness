@@ -1377,6 +1377,9 @@ importers:
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../packages/util/values
+      '@jridgewell/trace-mapping':
+        specifier: ^0.3.31
+        version: 0.3.31
       '@xterm/headless':
         specifier: ^6.0.0
         version: 6.0.0
