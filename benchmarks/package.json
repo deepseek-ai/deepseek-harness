@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "playwright": "^1.49.0",
+    "@jridgewell/trace-mapping": "^0.3.31",
     "@xterm/headless": "^6.0.0",
     "@deepseek-ai/dsh-terminal": "workspace:*",
     "@deepseek-ai/dsh-subprocess": "workspace:*",
