@@ -1380,6 +1380,9 @@ importers:
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../packages/util/values
+      '@deepseek-ai/dsh-workspace':
+        specifier: workspace:*
+        version: link:../packages/workspace/workspace
       '@jridgewell/trace-mapping':
         specifier: ^0.3.31
         version: 0.3.31
@@ -21857,6 +21860,12 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      p-limit:
+        specifier: 7.3.3
+        version: 7.3.3
       zod:
         specifier: 4.6.6
         version: 4.6.6
