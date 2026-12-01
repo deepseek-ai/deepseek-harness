@@ -468,7 +468,7 @@ tool-registry-ptc is unchanged: for every format other than `function-body` it u
 
 **Skipping copies of strict-mode reserved words in strict calls.** It would keep names such as `package`, declared in a sloppy call, from breaking later strict calls; the problem comes from the model mixing both modes, so it is left to a future reset tool.
 
-**Relying solely on per-evaluator domains without a process-wide fallback.** Originally the process-wide handler was rejected to let errors from the child's own code crash the worker, while the REPL's domain covered program callbacks. Because the child process exists solely to isolate model scripts, `src/process.ts` later added process-wide `unhandledRejection` and `uncaughtException` handlers so Script-mode and unattributed async failures report back to the model without terminating retained state.
+**A process-wide handler for uncaught errors.** It would also swallow errors from the child's own code; the REPL's domain covers only the asynchronous work programs start. This decision is superseded by [process-wide PTC async error handling](2026-12-01-ptc-process-wide-async-error-handling.md).
 
 **Not collecting `var` declarations inside blocks.** A block-level `var` then collides with the copy declarations, so the whole program reports `already declared`, and the name is not carried to later calls; collecting it takes about 15 lines of statement traversal without reference analysis, so the scanner collects it.
 
