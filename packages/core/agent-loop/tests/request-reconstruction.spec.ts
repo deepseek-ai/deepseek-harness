@@ -12,8 +12,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmError, type ReasoningEffortId  } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmModelReasoningInfo, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import { type SessionId } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session, foldRequestHeader } from '@deepseek-ai/dsh-session-store'
+import type { EpochHeader, SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionStore, { requestHeaderStateDefinition, Session } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -42,6 +43,7 @@ async function harnessRoutes(
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: persona })
   await ctx.plugin(ToolRuntime)
@@ -345,6 +347,7 @@ describe('request stability across the loop', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'stable base' })
     await ctx.plugin(ToolRuntime)
@@ -465,6 +468,7 @@ describe('request stability across the loop', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'stable base' })
     await ctx.plugin(ToolRuntime)
@@ -884,7 +888,8 @@ describe('request stability across the loop', () => {
 
       // Header: the latest request/header snapshot up to this step's dispatch
       // (its header event sits between step/start and the Assistant settlement).
-      const header = foldRequestHeader(events.slice(0, settlement.seq))!
+      const header = events.slice(0, settlement.seq)
+        .reduce<EpochHeader | null>(requestHeaderStateDefinition.apply, requestHeaderStateDefinition.init())!
       expect(request.model).toBe(header.config.model)
       expect(request.reasoningEffort).toBe(header.config.reasoningEffort)
       expect(request.system).toBeUndefined()

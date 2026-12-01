@@ -1,0 +1,129 @@
+---
+description: "The persisted SessionData service for compositions and maintainers creating, opening, forking, or debugging in-memory Session logs that the mounted session persistence backend stores."
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-session-data-persisted
+
+English | [中文](README.zh.md)
+
+## Summary
+
+`dsh-session-data-persisted` lets Agents create new Sessions, resume stored Sessions for writing, read stored Sessions as snapshots, and start fork children with their complete inherited log. Each open Session keeps its events in memory, and the mounted session persistence backend stores them. Without a backend, created Sessions stay in memory and every open reports `SessionPersistenceNotFoundError`. Choose it for every composition that creates or resumes Agents; the shipped base and SDK bundles mount it. The main cost is one complete in-memory log per open Session.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+Mount this service beside the session store and a persistence backend. The Agent factory and Session readers reach it as `ctx.sessionData`.
+
+### When to choose it
+
+Choose it whenever a composition mounts the Agent loop, which injects `sessionData`. It is the shipped provider of the `SessionDataService` definition in [`dsh-session-data`](../../core/session-data/README.md). AgentLoop tests that need no storage can mount `MemorySessionDataService` from [`dsh-agent-loop-testkit`](../../test-support/agent-loop-testkit/README.md) instead.
+
+### Minimal configuration
+
+```yaml
+- name: '@deepseek-ai/dsh-session-store'
+- name: '@deepseek-ai/dsh-session-persistence-jsonl'
+  config:
+    root: /absolute/path/to/session-logs
+- name: '@deepseek-ai/dsh-session-data-persisted'
+```
+
+The service has no configuration fields. It does not inject `sessionPersistence`: every `create` and `open` call resolves `ctx.sessionPersistence` in the service's isolation domain at call time. A backend can therefore load, unload, or reload without reloading this service, and data created while no backend is mounted stays in memory only.
+
+### Create Session data
+
+`create(header, options)` validates the header, seed, and inherited cut, then asks the mounted backend for a write handle. Ordinary creation passes no events to the backend; the data writes its seed and any events appended before the Session enters the store at its first `flush()`. A fork child (`parentSource` present) gets its inherited marker appended, passes surface replay with the store's message projections, and gives the backend its complete log at creation, so an invalid fork log fails before anything is stored. A cancelled `signal` reaches the backend. Without a backend, `create` returns the same data class without a write handle; its `flush()` and `close()` do nothing.
+
+### Open stored Session data
+
+`open(id, { mode: 'write' })` takes the backend's write handle, reads the complete stored log, and closes an interrupted final turn with synthetic closers. It stores those closers before returning, so the returned data already matches storage. The data owns the handle until `close()`; `close()` is idempotent, and `flush()` and `close()` run in call order, so a failed flush does not block a later close. A read or repair failure releases the handle and rejects with the original error.
+
+`open(id, { mode: 'read' })` reads the complete stored log, releases the read handle before returning, and keeps interrupted-turn closers in memory only; a reader never writes to storage. The result is a read-only snapshot (`ReadonlyPersistedSessionData`) whose `persistedEventCount` counts only the stored events and whose `append` rejects with `SESSION_DATA_READONLY`. A stored log that fails Session validation rejects with `SESSION_DATA_CORRUPT`, carrying the validation message and cause.
+
+Both modes reject with `SessionPersistenceNotFoundError` from `dsh-session-persistence` when no backend is mounted or the backend reports the Session absent. Errors raised by the backend pass through unchanged.
+
+### Fork Session data
+
+Created and opened data, writable or read-only, reaches the `sessionData` service of this service's isolation domain at call time. State reads are not a provider capability: `evaluateState(definition)` on any Session data folds the definition over that data's own log, starting from its `init`, and advances incrementally on later reads.
+
+`fork(childId, { at, meta })` creates writable child data through `ctx.sessionData.create`, with this Session as the parent source and events `[0..at]` as the inherited prefix. For read-only data the shared parent prefix ends at `persistedEventCount` when that is smaller than `at + 1`, so in-memory closers are never shared. The fork rejects with `SessionForkError` code `INVALID_BOUNDARY` when `at` is not an event of the data, and with `SESSION_DATA_SERVICE_UNAVAILABLE` when the domain has no `sessionData` service.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+This section explains how the service divides work with storage; the observable behavior is covered in [Use this package](#use-this-package).
+
+### Design concept
+
+The service builds on the array-backed Session data in `dsh-session-data`. `ReadonlyPersistedSessionData` holds all persisted-data behavior: the creating context, an optional owned persistence write handle with a count of the events that handle already stores, `persistedEventCount` for data opened for reading, and the `fork` override, because forking needs the `sessionData` service of the creating context. `flush()` appends the unstored suffix, and a serial queue orders `flush()` and `close()`; both do nothing without a handle. The inherited `writable` flag separates the two kinds of instance: `PersistedSessionData`, which `create` and a write open return, only sets it. Crash repair runs above storage: the backend returns the physically valid log, and the service adds the interrupted-turn closers. After the Agent loop enters the Session into the store, the backend's `session/event` listener routes live events into the same write handle by Session id, so `flush()` covers only events appended before that point. Data keeps its creating context and resolves services in that isolation domain at call time, so it stays usable after this service's fiber reloads.
+
+### Source map
+
+| File | Role |
+|---|---|
+| [`src/index.ts`](src/index.ts) | Plugin entry: `PersistedSessionDataService`, creation, and both open modes |
+| [`src/data.ts`](src/data.ts) | `ReadonlyPersistedSessionData` and its writable subclass `PersistedSessionData`: in-memory logs with forks and an optional owned write handle with ordered flush and close |
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+Read these pages when the package-level contract is not enough. They move from the Session data interfaces to the storage they reach.
+
+- [Session data package](../../core/session-data/README.md) — the Session data interfaces, the service definition, incremental state evaluation, and fork at an event.
+- [Session persistence seam](../session-persistence/README.md) — the write and read handles this service opens.
+- [JSONL backend](../session-persistence-jsonl/README.md) — the shipped backend, its lazy materialization, and its live-event routing.
+- [Session persistence subsystem](../../../docs/subsystems/persistence.md) — backend-neutral storage semantics.
+- [Agent loop testkit](../../test-support/agent-loop-testkit/README.md) — the non-durable service for AgentLoop tests.
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+Indirectly, through the interrupted-turn closers that `dsh-session` defines, which a write open stores and a read open adds in memory.
+
+#### KV Cache effect
+
+None of its own; closers append after the stored history, so the reusable request prefix stays intact.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+These limits define what the service does not yet own. They are current package constraints, not a task backlog.
+
+- **Live events reach storage through the backend, not through the data** — after the Session enters the store, the persistence backend's `session/event` listener stores each committed event; `flush()` writes only events appended before that point.
+- **Each open Session holds its complete log in memory** — both open modes read the whole stored log before returning.
+- **Memory-only data cannot be reopened** — without a backend, `open` reports `SessionPersistenceNotFoundError` even for a Session this service created.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+None.
+
+</details>

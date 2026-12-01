@@ -147,10 +147,12 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
     'decodeSessionReferenceUri', 'encodeSessionReferenceUri', 'formatSessionReferenceMention',
     'parseSessionReferenceText',
   ],
+  // SessionData v2 transition: temporary exemption until these values move to a subpath export.
+  '@deepseek-ai/dsh-session-data-persisted': ['ReadonlyPersistedSessionData', 'PersistedSessionData'],
   // Moved with the plugin entry from @deepseek-ai/dsh-session; the same exports the entry had before the split.
   '@deepseek-ai/dsh-session-store': [
-    'Session', 'SessionPreparation', 'appendPluginRecord', 'canonicalHeader', 'foldRequestHeader', 'foldSurface',
-    'headerEquals', 'pluginRecordOf', 'validateSessionLog',
+    'Session', 'SessionPreparation', 'appendPluginRecord', 'canonicalHeader', 'foldSurface', 'headerEquals', 'pluginRecordOf',
+    'requestContextStateDefinition', 'requestHeaderStateDefinition', 'validateSessionLog',
   ],
   '@deepseek-ai/dsh-session-telemetry-otel': [
     'Config', 'DEFAULT_SHUTDOWN_TIMEOUT_MILLIS', 'DEFAULT_TELEMETRY_MODE', 'SessionTelemetryMode',

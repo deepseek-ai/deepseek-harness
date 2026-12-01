@@ -1,9 +1,11 @@
-/** Request-header canonicalization, equality, and snapshot folding. */
+/** Request-header canonicalization and equality, the request-header and request-context state definitions, and their Session reads. */
 
 import { describe, expect, it } from 'vitest'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { EpochHeader, SessionEvent } from '@deepseek-ai/dsh-session'
-import { Session, canonicalHeader, foldRequestHeader, headerEquals } from '@deepseek-ai/dsh-session-store'
+import type { EpochHeader, RequestContext, SessionEvent } from '@deepseek-ai/dsh-session'
+import {
+  Session, canonicalHeader, headerEquals, requestContextStateDefinition, requestHeaderStateDefinition,
+} from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
@@ -64,17 +66,32 @@ describe('headerEquals', () => {
   })
 })
 
-describe('foldRequestHeader', () => {
-  it('returns the supplied baseline when no snapshot follows', () => {
-    const from: EpochHeader = { config: CONFIG, tools: [tool('baseline')] }
-    const unrelated: SessionEvent[] = [
-      { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
-    ]
-    expect(foldRequestHeader(unrelated)).toBeUndefined()
-    expect(foldRequestHeader(unrelated, from)).toBe(from)
+const TURN_START: SessionEvent = { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } }
+
+describe('requestHeaderStateDefinition', () => {
+  const header: EpochHeader = { config: CONFIG, tools: [tool('baseline')] }
+
+  it('is keyed requestHeader and starts at null, which an event of another type keeps', () => {
+    expect(requestHeaderStateDefinition.key).toBe('requestHeader')
+    const initial = requestHeaderStateDefinition.init()
+    expect(initial).toBeNull()
+    expect(requestHeaderStateDefinition.apply(initial, TURN_START)).toBeNull()
   })
 
-  it('takes the latest full snapshot and skips unrelated events', () => {
+  it('keeps the same state object across an event of another type', () => {
+    expect(requestHeaderStateDefinition.apply(header, TURN_START)).toBe(header)
+  })
+
+  it.each([null, header])('replaces the state %j with the canonical header of a request/header event', (state) => {
+    const logged: EpochHeader = { config: { provider: 'mock', model: 'other' }, adapterDefaults: {}, tools: [] }
+    const event: SessionEvent = { type: 'request/header', seq: SessionSeq(1), time: 1, data: { header: logged, reason: 'change' } }
+    const next = requestHeaderStateDefinition.apply(state, event)
+    expect(next).toEqual({ config: { provider: 'mock', model: 'other' } })
+    expect(next).not.toBe(logged)
+    expect(logged).toEqual({ config: { provider: 'mock', model: 'other' }, adapterDefaults: {}, tools: [] })
+  })
+
+  it('folds a log from its init to the latest full snapshot and skips unrelated events', () => {
     const session = Session.create(brandString<SessionId>('fold'))
     session.append('turn/start', { turn: 1 })
     session.append('request/header', { header: { config: CONFIG, tools: [tool('first')] }, reason: 'initial' })
@@ -82,7 +99,64 @@ describe('foldRequestHeader', () => {
       content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
     session.append('request/header', { header: { config: { provider: 'mock', model: 'other' } }, reason: 'change' })
-    expect(foldRequestHeader(session.snapshotEvents())).toEqual({ config: { provider: 'mock', model: 'other' } })
+    expect(session.snapshotEvents().reduce<EpochHeader | null>(requestHeaderStateDefinition.apply, requestHeaderStateDefinition.init()))
+      .toEqual({ config: { provider: 'mock', model: 'other' } })
+    expect(session.readonlyView().evaluateState(requestHeaderStateDefinition)).toEqual({ config: { provider: 'mock', model: 'other' } })
+  })
+})
+
+describe('requestContextStateDefinition', () => {
+  const context: RequestContext = { provider: 'mock', model: 'm', contextWindow: 128_000 }
+
+  it('is keyed requestContext and starts at null, which an event of another type keeps', () => {
+    expect(requestContextStateDefinition.key).toBe('requestContext')
+    const initial = requestContextStateDefinition.init()
+    expect(initial).toBeNull()
+    expect(requestContextStateDefinition.apply(initial, TURN_START)).toBeNull()
+  })
+
+  it('keeps the same state object across an event of another type', () => {
+    expect(requestContextStateDefinition.apply(context, TURN_START)).toBe(context)
+  })
+
+  it.each([null, context])('replaces the state %j with a copy of a request/context event\'s data', (state) => {
+    const data: RequestContext = { provider: 'mock', model: 'later', contextWindow: 256_000 }
+    const next = requestContextStateDefinition.apply(state, { type: 'request/context', seq: SessionSeq(1), time: 1, data })
+    expect(next).toEqual(data)
+    expect(next).not.toBe(data)
+  })
+})
+
+describe('Session.requestHeader', () => {
+  it('reads undefined from an empty log', () => {
+    expect(Session.create(brandString<SessionId>('no-header')).requestHeader()).toBeUndefined()
+  })
+
+  it('reads undefined from a log that holds only request/context events', () => {
+    const session = Session.create(brandString<SessionId>('context-only'))
+    session.append('turn/start', { turn: 1 })
+    session.append('request/context', { provider: 'mock', model: 'm' })
+    expect(session.requestHeader()).toBeUndefined()
+    expect(session.requestContext()).toEqual({ provider: 'mock', model: 'm' })
+  })
+
+  it('returns one deeply frozen header per state and a new one after the next header event', () => {
+    const session = Session.create(brandString<SessionId>('frozen-header'))
+    session.append('turn/start', { turn: 1 })
+    session.append('request/header', { header: { config: CONFIG, tools: [tool('first')] }, reason: 'initial' })
+    const held = session.requestHeader()
+    if (held === undefined) throw new Error('expected a folded header')
+    expect(held).toEqual({ config: CONFIG, tools: [tool('first')] })
+    expect(Object.isFrozen(held)).toBe(true)
+    expect(Object.isFrozen(held.tools)).toBe(true)
+    expect(() => { (held as { tools?: ToolSchema[] }).tools = [] }).toThrow()
+    session.append('request/context', { provider: 'mock', model: 'm' })
+    expect(session.requestHeader()).toBe(held)
+    session.append('request/header', { header: { config: { provider: 'mock', model: 'other' } }, reason: 'change' })
+    const replaced = session.requestHeader()
+    expect(replaced).toEqual({ config: { provider: 'mock', model: 'other' } })
+    expect(Object.isFrozen(replaced)).toBe(true)
+    expect(session.requestHeader()).toBe(replaced)
   })
 })
 
@@ -102,6 +176,14 @@ describe('Session.requestContext', () => {
 
   it('reads undefined before any record exists', () => {
     expect(Session.create(brandString<SessionId>('no-capacity')).requestContext()).toBeUndefined()
+  })
+
+  it('reads undefined from a log that holds only request/header events', () => {
+    const session = Session.create(brandString<SessionId>('header-only'))
+    session.append('turn/start', { turn: 1 })
+    session.append('request/header', { header: { config: CONFIG }, reason: 'initial' })
+    expect(session.requestContext()).toBeUndefined()
+    expect(session.requestHeader()).toEqual({ config: CONFIG })
   })
 
   it('folds a seeded log on first read, taking the last record', () => {
@@ -144,5 +226,18 @@ describe('Session.requestContext', () => {
     if (held === undefined) throw new Error('expected a folded capacity record')
     expect(Object.isFrozen(held)).toBe(true)
     expect(() => { (held as { contextWindow?: number }).contextWindow = 1 }).toThrow()
+  })
+
+  it('returns the same record until the next request/context event', () => {
+    const session = Session.create(brandString<SessionId>('stable-capacity'), seedWith(CAPACITY))
+    const held = session.requestContext()
+    session.append('request/header', { header: { config: CONFIG }, reason: 'initial' })
+    expect(session.requestContext()).toBe(held)
+    session.append('request/context', { ...CAPACITY, model: 'next' })
+    const replaced = session.requestContext()
+    expect(replaced).toEqual({ ...CAPACITY, model: 'next' })
+    expect(replaced).not.toBe(held)
+    expect(Object.isFrozen(replaced)).toBe(true)
+    expect(session.requestContext()).toBe(replaced)
   })
 })

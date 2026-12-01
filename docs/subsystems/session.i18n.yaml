@@ -9,11 +9,11 @@
   en: 541354f6468e117d
   zh: 2d7a665bad828a02
 /sessions/sessioneventmap-the-event-vocabulary/the-request-header-event-request-header:
-  en: 62cd2a392c207fad
-  zh: 1496143dd0243d65
+  en: 2bea33ab180118bd
+  zh: 46971bc570a8fbcb
 /sessions/sessioneventmap-the-event-vocabulary/the-route-capacity-event-request-context:
-  en: 4d3263765ecdc3ae
-  zh: bb5b8e3d7a4de532
+  en: bbeb6e38ea3bd022
+  zh: d1067de6be0904ce
 /sessions/sessionevent-t-one-log-entry:
   en: 0d233f94371bf05b
   zh: fdc9ee663330f01e
@@ -42,14 +42,17 @@
   en: 2dbf1890d8c38701
   zh: 9948971a092b3243
 /sessions/session-public-api/sessioneventinput-one-proposed-event:
-  en: 8f594b4e6c7bc77b
-  zh: c14acec37627f440
+  en: 35e6c2b3498ecd9f
+  zh: 53bed8d2f4bb6e94
 /sessions/derived-history-derivemessages-and-deriveeventmessage:
   en: 45d1a9ee6d610ac5
   zh: 79c061252fde4ceb
 /sessions/live-session-fork-api:
-  en: dd2828959411ceba
-  zh: 30121aed7a011c72
+  en: 1bde0a1fd182fd7a
+  zh: b8c38866ae8c80bb
+/sessions/session-data:
+  en: ac8035fc67ec25fe
+  zh: f93e0987e8a3aa3b
 /sessions/why-a-turn-ended-turnendreasonmap:
   en: 966cc60273fb3911
   zh: de5123ea9dbb0df2

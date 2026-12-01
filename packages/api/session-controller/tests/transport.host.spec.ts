@@ -1,15 +1,16 @@
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionHeader, SurfaceIntent } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import SessionStore, { Session as SessionClass } from '@deepseek-ai/dsh-session-store'
 import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
 import { subagentIdentityProjectionDefinition } from '@deepseek-ai/dsh-subagent/src/projection.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HistoryController } from '../src/history/controller.ts'
 import { WebController } from '../src/web/controller.ts'
-import { installSessionReadTestServices, testSessionPersistence } from './test-remote.ts'
+import { installSessionReadTestServices, observationData, testSessionPersistence } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const signal = (): AbortSignal => new AbortController().signal
@@ -37,15 +38,9 @@ function event(type: string, seq: SessionSeq, data: unknown = {}): SessionEvent 
   } as SessionEvent
 }
 
+/** A detached Session carrying `events` verbatim, including sequences a live append would reject. */
 function eventSession(header: SessionHeader, events: readonly SessionEvent[]): Session {
-  return {
-    id: header.id,
-    header,
-    inheritedEventCount: SessionLogOffset(0),
-    seq: events.length,
-    eventAt: (seq: number) => events[seq],
-    snapshotEvents: (fromSeq = 0, toSeqExclusive = events.length) => events.slice(fromSeq, toSeqExclusive),
-  } as unknown as Session
+  return SessionClass.fromData(new ArraySessionData({ header, inheritedEventCount: SessionLogOffset(0), events: [...events] }), { mode: 'restore' })
 }
 
 function cold(
@@ -393,6 +388,7 @@ describe('Session history and Web follow', () => {
       observeSession: () => Promise.resolve({
         source: 'live',
         header: meta,
+        ...observationData(meta),
         inheritedEventCount: SessionLogOffset(0),
         events: [],
         cursor: -1,
@@ -421,6 +417,7 @@ describe('Session history and Web follow', () => {
     const source: SessionObservation = {
       source: 'prepared',
       header,
+      ...observationData(header),
       inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,
@@ -452,6 +449,7 @@ describe('Session history and Web follow', () => {
     const promotion: SessionObservation = {
       source: 'prepared',
       header,
+      ...observationData(header),
       inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,

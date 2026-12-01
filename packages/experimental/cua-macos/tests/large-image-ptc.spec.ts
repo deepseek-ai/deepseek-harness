@@ -25,6 +25,7 @@ import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubprocessLocal from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -67,7 +68,7 @@ it.skipIf(process.platform === 'win32')('delivers a valid PNG larger than 4 MiB 
     bounds: { x: 0, y: 0, width: 1024, height: 512 },
   }))
   const modules = {
-    llm: LlmRuntime, session: SessionStore, projection: SessionProjectionRegistry,
+    llm: LlmRuntime, session: SessionStore, sessionData: PersistedSessionDataService, projection: SessionProjectionRegistry,
     systemPrompt: SystemPrompt, tools: ToolRuntime, toolRegistry: PtcToolRegistry, agents: AgentRegistry, agentLoop: AgentLoop,
     attachments: LocalAttachmentStore, fs: FileSystem, subprocess: SubprocessLocal,
     sandbox: Sandbox, sandboxPolicy: SandboxPolicy, ptc: NodePtcRuntime,

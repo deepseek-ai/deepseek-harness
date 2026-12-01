@@ -164,7 +164,9 @@ export interface CreateAgentFromDataOptions {
    * `create` for new data: construction markers are stored with the seed
    * before publication and the Agent is announced as `startup`. `restore` for
    * opened stored data: the resume marker is stored before initialization and
-   * the Agent is announced as `resume`.
+   * the Agent is announced as `resume`. If the caller signal is already aborted,
+   * construction keeps the marker in memory without flushing; initialization
+   * closes the data and rejects with the cancellation reason.
    */
   readonly mode: 'create' | 'restore'
   /** Route fallback and output controls; see {@link AgentOptions} for live accessor semantics. */

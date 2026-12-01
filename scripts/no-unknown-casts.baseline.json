@@ -110,9 +110,6 @@
   "packages/acp/acp/src/updates.ts": {
     "d021e1acc96493233ec8a9cba000e9847acded67c39d913fa893761aaf917250": 1
   },
-  "packages/acp/acp/tests/approval.spec.ts": {
-    "cfa5e037e20d61e7139f1482c8be264ec74720280b531c39791eca1947834b5c": 1
-  },
   "packages/acp/acp/tests/content.spec.ts": {
     "45e226235f6b865973de0f0fe92892cfb0007e0596ed4263015df7e4db1e578d": 1,
     "806c78568a3ca86f0863f896ddc033cb78cd927981b012dd1187e1069de3da50": 1,
@@ -251,7 +248,6 @@
   "packages/api/session-controller/tests/transport.host.spec.ts": {
     "4abeb60a0c2cd7447b66f5a2c73ff0adbbc9608d295c0c94d3a362c768233b2b": 1,
     "4e6289bbcd36e12927fd2ac87dc09b4de8ac884f2a0041af58383a0144b8b9b1": 1,
-    "ab6450c2722d1548fdac3fe18bced0701a35803b2f92398fc1266a954ec80847": 1,
     "ac0a86d16dd1fa30322d4ca2becc1864f716b08efd5826d74b271f07d0f3d605": 1,
     "dc2f3b946d1994a23ad82426c87326a6c50a477719f9ae1b4687087522d9571b": 1
   },
@@ -786,8 +782,7 @@
   "packages/core/session-store/tests/fork.spec.ts": {
     "39c4f326ae0441cf7cbccb3b595aa3e5e01db37cffe8fea70e95ef6b696764da": 1,
     "52faf4558fcd91bd27dbdfa7e497843e8eeb75ea5f68ee231335018d5b3f2053": 1,
-    "90ece5a79726d2c613b65f75e640f81c477de8f3f711d9b48f33b7ff77c8ee29": 1,
-    "c15a8a3034e981f028467e2cd456960f5526be31ebc6c470de379c4db9b387b4": 1
+    "90ece5a79726d2c613b65f75e640f81c477de8f3f711d9b48f33b7ff77c8ee29": 1
   },
   "packages/core/session-store/tests/properties.spec.ts": {
     "659d21c8d9afbd797f718af7e62e6472000b12f2c2570cfe1e35252f7c0e292d": 1
@@ -1177,7 +1172,6 @@
     "64ab5463fdb068e88a33f022baff473b7a0da77854c4ecf8e26412763d6dccf6": 1
   },
   "packages/jobs/tool-jobs/tests/tool-jobs.spec.ts": {
-    "0683cfd7f792f1b6333bc8c419d8ce32a7a630179280a31083a8f664e26e0ec0": 1,
     "52faf4558fcd91bd27dbdfa7e497843e8eeb75ea5f68ee231335018d5b3f2053": 2
   },
   "packages/llm/deepseek-llm-api-extensions/src/index.ts": {
@@ -1251,7 +1245,6 @@
   },
   "packages/llm/token-meter/tests/token-meter.spec.ts": {
     "12ce907bddd3b2c517d47923e81fa90a4bef0edb26a1cf575bc454ab69faff25": 1,
-    "e1afcf3bd21c4348c25c31b75c3d96e12710fc3bb3165da6a77a48731cb7e737": 1,
     "e87443b2dcbfcd641eba56e2afb1b9daaa697f89df846c40cdea6bfb9b8a7ef3": 1
   },
   "packages/llm/token-meter/tests/turn-usage.spec.ts": {
@@ -1558,17 +1551,13 @@
   },
   "packages/shell/tool-bash/tests/tools.spec.ts": {
     "41338a90589ac4c3f04beabf90e520ebf5ea48cd02afd96ccf8ad48dccce120f": 1,
-    "48ae3a6867271a1591bfb51f2707502c2eb515e998a557be49030db67ba41cd4": 1,
-    "5c0beb58563a1b35284f952551e508b73d1644ce50c23e270e6a0bbec398cf07": 1,
     "ccb0925e3e1d693b0cf9be6216198f915310da30548609cb81aa7e4246c1246a": 1
   },
   "packages/shell/tool-pwsh-persistent/tests/loader-composition.spec.ts": {
     "59c63f734e8bba862325f776e3fcbebd78a84cfb4161f8df41c216950d9bf351": 1
   },
   "packages/shell/tool-pwsh/tests/tools.spec.ts": {
-    "3923b6d0f0da525911b77d50d8cf81fc8d5ea805090cb6e46876f27216dd6a65": 1,
-    "5cedcf47f5df159bc794dc2adf05d8b8eeccc56b14993d2fb505b127627c5742": 1,
-    "73c54fafe9b5e31d842b420a12bc4188fae6e222bfb64d6e204172f324c34356": 1
+    "3923b6d0f0da525911b77d50d8cf81fc8d5ea805090cb6e46876f27216dd6a65": 1
   },
   "packages/skill/skill/tests/skill.spec.ts": {
     "0166546b07456dbfb8e79af5fd97d72bf4ed2cbe6f6847c06f169967d53d7d9a": 2,

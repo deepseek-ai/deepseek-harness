@@ -63,6 +63,10 @@ const state = todoProjectionHandle.stateOf(session)
 const { asOfSeq, values } = ctx.sessionProjections.snapshot(session)
 ```
 
+Cells are keyed by the unique read-only view of Session data, so a Session, its data, and that view share one cell per unit. Units are registered and read by key: `register(definition)` returns a handle whose `stateOf(session)` reads a unit, `snapshot(session)` and `snapshotData(view, keys?)` read the registered client-visible units for a Session or any read-only data, and `hydrate(sessionOrView, …)` installs restored cells on that view. Registrations that share a key share the unit, which stays readable until its last registrant releases the key.
+
+Every `ReadonlySessionData` also evaluates state definitions over its own events without the registry: `evaluateState(definition)` starts from the definition's `init` and applies only events appended since the previous read ([Session data](../../core/session-data/README.md#evaluate-state-by-definition)). The [persisted SessionData service](../session-data-persisted/README.md) therefore serves state reads directly from its data.
+
 <a id="bind-several-states-to-one-session"></a>
 ### Bind several states to one Session
 
@@ -97,7 +101,7 @@ Definitions install synchronously, and handle delivery remains asynchronous. Reg
 
 ### Persisted checkpoints
 
-Every unit's state is checkpointed — client-visible and host-only alike — through `checkpoint(session)`, and the sibling [session-projection-cache](../session-projection-cache/README.md) persists those checkpoints so cold reads skip full log loads. Checkpoint watermarks use `SessionSeqCursor` (`-1` for an empty log), while replay starts use `SessionLogOffset`; `restoreFloor` and `restore` implement the read recipe without conflating an existing event with a log gap. `restore` folds only live units, so its refreshed rows omit released units, and a write-back of them drops their stored rows.
+Every unit's state is checkpointed — client-visible and host-only alike — through `checkpoint(session)`, and the sibling [session-projection-cache](../session-projection-cache/README.md) persists those checkpoints so cold folds skip checkpointed prefixes. Checkpoint watermarks use `SessionSeqCursor` (`-1` for an empty log), while replay starts use `SessionLogOffset`; `restoreFloor` and `restore` implement the read recipe without conflating an existing event with a log gap. `restore` folds only live units, so its refreshed rows omit released units, and a write-back of them drops their stored rows. `hydrate(sessionOrView, rows, events, baseSeq)` synchronously restores all live units at the supplied event cut and installs their cells on a prepared `Session` or `ReadonlySessionData`. It uses usable checkpoint rows or each unit's `init`; a fold failure throws before new cells are installed. Later reads advance any constructor-owned suffix.
 
 ### Session summaries
 
@@ -169,7 +173,7 @@ These limits define where the projection registry needs care at scale. They are 
 - **The unit table is process-wide, so key presence is not a per-session capability signal** — a key registered by any agent preset appears in every session's snapshot; a client must read the value rather than treat an absent key as absence of the feature.
 - **Eager drive touches every unit per event** — cheap by construction (whole-value rule and state/view reference gates), but a hot path would justify per-unit event-type prefilters.
 - **A released unit's checkpoint row stops advancing** — after the last registrant releases a key, `checkpoint(session)` keeps each Session's last cell until the key registers again. Outside graceful shutdown, events appended meanwhile leave the stored row behind the log, and cold listings serve that older value.
-- **A released predecessor keeps its definition referenced** — the registry holds the released unit's definition closures until the same key registers again, so a key that a reloaded plugin renames or stops registering keeps the old module referenced for the process lifetime. Cells are keyed weakly by Session and retain no Session.
+- **A released predecessor keeps its definition referenced** — the registry holds the released unit's definition closures until the same key registers again, so a key that a reloaded plugin renames or stops registering keeps the old module referenced for the process lifetime. Cells are keyed weakly by the Session data view and retain no data.
 - **Registry cells live in memory only** — a restart rebuilds by folding the log on first touch; compositions that mount `dsh-session-projection-cache` seed that fold from persisted rows instead.
 - **Synchronous unit discipline is only partially mechanical** — `wire.viewSchema.parse` rejects a Promise-returning view, but an `apply` that blocks or reads torn non-session state is a review concern.
 

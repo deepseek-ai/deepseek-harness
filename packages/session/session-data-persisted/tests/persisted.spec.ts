@@ -1,0 +1,478 @@
+/**
+ * Persisted SessionData: creation, opens, read-only and writable instances, handle ownership, and forks.
+ */
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Context, FiberState } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { buildSessionHeader, checkSessionLog, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_DATA_CORRUPT, SESSION_DATA_READONLY, SESSION_DATA_SERVICE_UNAVAILABLE } from '@deepseek-ai/dsh-session-data'
+import type { SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
+import type { SessionHandle, SessionHandleReadResult } from '@deepseek-ai/dsh-session-persistence'
+import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { Mock } from 'vitest'
+import PersistedSessionDataService, { ReadonlyPersistedSessionData, PersistedSessionData } from '../src/index.ts'
+
+const id = (raw: string): SessionId => brandString<SessionId>(raw)
+const contexts: Context[] = []
+afterEach(async () => {
+  for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
+})
+
+function turn(seq: number, closed = true): SessionEvent[] {
+  const start: SessionEvent = { type: 'turn/start', seq: SessionSeq(seq), time: seq, data: { turn: 1 } }
+  if (!closed) return [start]
+  return [start, { type: 'turn/end', seq: SessionSeq(seq + 1), time: seq + 1, data: { turn: 1, reason: { kind: 'completed' } } }]
+}
+
+interface StubHandle extends SessionHandle {
+  readonly appended: SessionEvent[][]
+  readonly read: Mock<SessionHandle['read']>
+  readonly append: Mock<SessionHandle['append']>
+  readonly close: Mock<SessionHandle['close']>
+}
+
+function stubHandle(header: SessionHeader, read: () => Promise<SessionHandleReadResult>, inheritedEventCount = 0): StubHandle {
+  const appended: SessionEvent[][] = []
+  return {
+    id: header.id,
+    header,
+    inheritedEventCount: SessionLogOffset(inheritedEventCount),
+    access: 'write',
+    appended,
+    read: vi.fn(read),
+    append: vi.fn((events: readonly SessionEvent[]) => { appended.push([...events]); return Promise.resolve() }),
+    flush: vi.fn(() => Promise.resolve()),
+    close: vi.fn(() => Promise.resolve()),
+    [Symbol.asyncDispose]: () => Promise.resolve(),
+  }
+}
+
+/** A context over the store, without the persisted service. */
+async function context(persistence?: Record<string, unknown>): Promise<Context> {
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(SessionStore)
+  if (persistence !== undefined) ctx.provide('sessionPersistence', persistence as never)
+  return ctx
+}
+
+/** Persisted service of `context(persistence)`. */
+async function service(persistence?: Record<string, unknown>): Promise<{ ctx: Context; data: PersistedSessionDataService }> {
+  const ctx = await context(persistence)
+  await ctx.plugin(PersistedSessionDataService)
+  return { ctx, data: ctx.sessionData as PersistedSessionDataService }
+}
+
+/** Writable or read-only persisted data over `events`, bound to `ctx`. */
+function persistedData(
+  kind: 'writable' | 'read-only', ctx: Context, raw: string, events: SessionEvent[] = turn(0), stored = events.length,
+): ReadonlyPersistedSessionData {
+  const log = checkSessionLog(id(raw), undefined, events, undefined, 'snapshot')
+  return kind === 'writable'
+    ? new PersistedSessionData(log, ctx)
+    : new ReadonlyPersistedSessionData(log, ctx, { persistedEventCount: SessionLogOffset(stored) })
+}
+
+const kinds = ['writable', 'read-only'] as const
+
+async function jsonlRoot(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-session-data-persisted-'))
+  onTestFinished(() => rm(root, { recursive: true, force: true }))
+  return root
+}
+
+describe('create', () => {
+  it('returns persisted data without a handle when no persistence backend is mounted', async () => {
+    const { data } = await service()
+    const created = await data.create(buildSessionHeader(id('memory-only')), { seed: turn(0) })
+    expect(created).toBeInstanceOf(PersistedSessionData)
+    expect(created.seq).toBe(2)
+    await expect(created.flush()).resolves.toBeUndefined()
+    created.append(turn(2))
+    await expect(created.flush()).resolves.toBeUndefined()
+    await expect(created.close()).resolves.toBeUndefined()
+    await expect(created.close()).resolves.toBeUndefined()
+    expect(created.seq).toBe(4)
+    const child = await created.fork(id('memory-only-child'), { at: SessionSeq(1) })
+    expect(child).toBeInstanceOf(PersistedSessionData)
+    expect(child.header.isSeeded).toBe(true)
+  })
+
+  it('creates storage without the seed and stores it on flush', async () => {
+    const header = buildSessionHeader(id('seeded-create'))
+    const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
+    const create = vi.fn(() => Promise.resolve(handle))
+    const { data } = await service({ create })
+    const created = await data.create(header, { seed: turn(0) })
+    expect(create).toHaveBeenCalledExactlyOnceWith(created.header, { inheritedEventCount: 0 })
+    expect(handle.appended).toEqual([])
+    await created.flush()
+    expect(handle.appended.map(events => events.map(event => event.seq))).toEqual([[0, 1]])
+    await created.flush()
+    expect(handle.appended).toHaveLength(1)
+    created.append(turn(2))
+    await created.flush()
+    expect(handle.appended.map(events => events.map(event => event.seq))).toEqual([[0, 1], [2, 3]])
+  })
+
+  it('stores the complete marked fork log at creation and forwards cancellation', async () => {
+    const header = buildSessionHeader(id('fork-create'), { isSeeded: true })
+    const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
+    const create = vi.fn(() => Promise.resolve(handle))
+    const { data } = await service({ create })
+    const signal = new AbortController().signal
+    const created = await data.create(header, {
+      seed: turn(0), inheritedEventCount: SessionLogOffset(2), parentSource: { sessionId: id('parent'), endSeq: SessionLogOffset(2) }, signal,
+    })
+    expect(created.snapshotEvents().map(event => event.type)).toEqual(['turn/start', 'turn/end', 'session/end-seed'])
+    expect(create).toHaveBeenCalledExactlyOnceWith(created.header, {
+      inheritedEventCount: 2,
+      parentSource: { sessionId: 'parent', endSeq: 2, events: created.snapshotEvents() },
+      signal,
+    })
+    await created.flush()
+    expect(handle.appended).toEqual([])
+  })
+
+  it('rejects an invalid seed or fork log before creating storage', async () => {
+    const create = vi.fn()
+    const { data } = await service({ create })
+    await expect(data.create(buildSessionHeader(id('gap')), { seed: [{ ...turn(0)[0]!, seq: SessionSeq(4) }] })).rejects.toThrow('seed must be contiguous')
+    const surfaceless = [{ type: 'fixture/unknown', seq: SessionSeq(0), time: 0, data: {}, surfaceOp: 'append' }] as never
+    await expect(data.create(buildSessionHeader(id('fork-invalid'), { isSeeded: true }), {
+      seed: surfaceless, inheritedEventCount: SessionLogOffset(1), parentSource: { sessionId: id('parent'), endSeq: SessionLogOffset(1) },
+    })).rejects.toThrow()
+    expect(create).not.toHaveBeenCalled()
+  })
+})
+
+describe('open for writing', () => {
+  it('reports a missing backend as SessionPersistenceNotFoundError and preserves a stored absence unchanged', async () => {
+    const { data } = await service()
+    const absent = data.open(id('absent'), { mode: 'write' })
+    await expect(absent).rejects.toBeInstanceOf(SessionPersistenceNotFoundError)
+    await expect(absent).rejects.toThrow('session "absent" not found')
+    const missing = new SessionPersistenceNotFoundError(id('absent'))
+    const stored = await service({ open: vi.fn(() => Promise.reject(missing)) })
+    await expect(stored.data.open(id('absent'), { mode: 'write' })).rejects.toBe(missing)
+  })
+
+  it('passes other backend rejections through unchanged', async () => {
+    const failure = { reason: 'not an Error' }
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- The backend rejection is passed through as thrown.
+    const { data } = await service({ open: vi.fn(() => Promise.reject(failure)) })
+    await expect(data.open(id('broken'), { mode: 'write' })).rejects.toBe(failure)
+  })
+
+  it('stores interrupted-turn closers before returning data that owns the handle', async () => {
+    const header = buildSessionHeader(id('interrupted'))
+    const handle = stubHandle(header, () => Promise.resolve({ eventState: 'detached', events: turn(0, false) }))
+    const open = vi.fn(() => Promise.resolve(handle))
+    const { data } = await service({ open })
+    const signal = new AbortController().signal
+    const opened = await data.open(id('interrupted'), { mode: 'write', signal })
+    expect(open).toHaveBeenCalledExactlyOnceWith('interrupted', 'write', { signal })
+    expect(handle.read).toHaveBeenCalledExactlyOnceWith(0, undefined, { signal })
+    expect(opened).toBeInstanceOf(PersistedSessionData)
+    expect(handle.appended).toHaveLength(1)
+    expect(opened.seq).toBe(1 + handle.appended[0]!.length)
+    await opened.flush()
+    expect(handle.appended).toHaveLength(1)
+    await opened.close()
+    await opened.close()
+    expect(handle.close).toHaveBeenCalledOnce()
+  })
+
+  it('releases the handle and keeps the open failure when reading fails', async () => {
+    const header = buildSessionHeader(id('unreadable'))
+    const failure = new Error('read failed')
+    const handle = stubHandle(header, () => Promise.reject(failure))
+    handle.close.mockRejectedValue(new Error('close failed'))
+    const { data } = await service({ open: vi.fn(() => Promise.resolve(handle)) })
+    await expect(data.open(id('unreadable'), { mode: 'write' })).rejects.toBe(failure)
+    expect(handle.read).toHaveBeenCalledWith(0, undefined, {})
+    expect(handle.close).toHaveBeenCalledOnce()
+  })
+
+  it('rejects a read that completes after cancellation', async () => {
+    const header = buildSessionHeader(id('cancelled-read'))
+    const controller = new AbortController()
+    const handle = stubHandle(header, () => {
+      controller.abort(new Error('cancelled'))
+      return Promise.resolve({ eventState: 'detached', events: [] })
+    })
+    const { data } = await service({ open: vi.fn(() => Promise.resolve(handle)) })
+    await expect(data.open(id('cancelled-read'), { mode: 'write', signal: controller.signal })).rejects.toThrow('cancelled')
+    expect(handle.close).toHaveBeenCalledOnce()
+  })
+})
+
+describe('open for reading', () => {
+  it('releases the read handle and keeps closers in memory', async () => {
+    const header = buildSessionHeader(id('cold'))
+    const handle = stubHandle(header, () => Promise.resolve({ eventState: 'detached', events: turn(0, false) }))
+    const open = vi.fn(() => Promise.resolve(handle))
+    const { data } = await service({ open })
+    const signal = new AbortController().signal
+    const opened = await data.open(id('cold'), { mode: 'read', signal })
+    expect(open).toHaveBeenCalledExactlyOnceWith('cold', 'read', { signal })
+    expect(handle.read).toHaveBeenCalledExactlyOnceWith(0, undefined, { signal })
+    expect(handle.close).toHaveBeenCalledOnce()
+    expect(handle.appended).toEqual([])
+    if (!(opened instanceof ReadonlyPersistedSessionData)) throw new Error('a read open returns persisted data')
+    expect(opened).not.toBeInstanceOf(PersistedSessionData)
+    expect(opened.persistedEventCount).toBe(1)
+    const repaired = opened.seq
+    expect(repaired).toBeGreaterThan(1)
+    expect(() => { opened.append(turn(repaired)) }).toThrow(expect.objectContaining({
+      code: SESSION_DATA_READONLY, message: 'session "cold" data is read-only',
+    }))
+    expect(opened.seq).toBe(repaired)
+    expect(opened.readonlyView()).toBe(opened)
+    expect(opened.readonlyView().seq).toBe(repaired)
+    // A reader owns no handle: flush and close leave storage untouched.
+    await opened.flush()
+    await opened.close()
+    expect(handle.appended).toEqual([])
+    expect(handle.close).toHaveBeenCalledOnce()
+  })
+
+  it('reports the read failure when reading and releasing both fail', async () => {
+    const header = buildSessionHeader(id('cold-unreadable'))
+    const failure = new Error('read failed')
+    const handle = stubHandle(header, () => Promise.reject(failure))
+    handle.close.mockRejectedValue(new Error('close failed'))
+    const { data } = await service({ open: vi.fn(() => Promise.resolve(handle)) })
+    await expect(data.open(id('cold-unreadable'), { mode: 'read' })).rejects.toBe(failure)
+    expect(handle.read).toHaveBeenCalledWith(0, undefined, undefined)
+    expect(handle.close).toHaveBeenCalledOnce()
+  })
+
+  it('reports a close failure after a successful read without returning data', async () => {
+    const header = buildSessionHeader(id('cold-close-failure'))
+    const handle = stubHandle(header, () => Promise.resolve({ eventState: 'detached', events: turn(0) }))
+    const failure = new Error('close failed')
+    handle.close.mockRejectedValue(failure)
+    const { data } = await service({ open: vi.fn(() => Promise.resolve(handle)) })
+    await expect(data.open(header.id, { mode: 'read' })).rejects.toBe(failure)
+    expect(handle.close).toHaveBeenCalledOnce()
+    expect(handle.appended).toEqual([])
+  })
+
+  it('reports a stored log that fails validation as SESSION_DATA_CORRUPT', async () => {
+    const header = buildSessionHeader(id('cold-corrupt'))
+    const gap = [{ ...turn(0)[0]!, seq: SessionSeq(2) }]
+    const handle = stubHandle(header, () => Promise.resolve({ eventState: 'detached', events: gap }))
+    const { data } = await service({ open: vi.fn(() => Promise.resolve(handle)) })
+    const rejected = data.open(id('cold-corrupt'), { mode: 'read' })
+    await expect(rejected).rejects.toMatchObject({ code: SESSION_DATA_CORRUPT, cause: expect.any(Error) as Error })
+    await expect(rejected).rejects.toThrow('seq 2')
+  })
+
+  it('reports a non-Error validation failure as SESSION_DATA_CORRUPT', async () => {
+    const header = buildSessionHeader(id('cold-thrown'))
+    const handle = stubHandle(header, () => Promise.resolve({ eventState: 'detached', events: turn(0) }))
+    const ctx = new Context()
+    contexts.push(ctx)
+    // Message interpreters come from the store; one that throws a non-Error value fails validation.
+    ctx.provide('sessions', { get messageProjections() { throw 'interpreters unavailable' } } as never)
+    ctx.provide('sessionPersistence', { open: vi.fn(() => Promise.resolve(handle)) } as never)
+    await ctx.plugin(PersistedSessionDataService)
+    await expect(ctx.sessionData.open(id('cold-thrown'), { mode: 'read' })).rejects.toMatchObject({
+      code: SESSION_DATA_CORRUPT, message: 'unknown error', cause: 'interpreters unavailable',
+    })
+  })
+})
+
+describe('PersistedSessionData', () => {
+  it('runs flush and close in call order and keeps later operations after a failure', async () => {
+    const header = buildSessionHeader(id('serial'))
+    const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
+    const order: string[] = []
+    const appendGate = Promise.withResolvers<undefined>()
+    handle.append.mockImplementationOnce(async () => {
+      order.push('append-start')
+      await appendGate.promise
+      order.push('append-end')
+      throw new Error('append failed')
+    })
+    handle.close.mockImplementation(() => { order.push('close'); return Promise.resolve() })
+    const data = new PersistedSessionData({ header, inheritedEventCount: SessionLogOffset(0), events: turn(0) }, new Context(), { handle })
+    const flushed = data.flush()
+    const closed = data.close()
+    await Promise.resolve()
+    appendGate.resolve(undefined)
+    await expect(flushed).rejects.toThrow('append failed')
+    await closed
+    expect(order).toEqual(['append-start', 'append-end', 'close'])
+    expect(data.close()).toBe(closed)
+  })
+
+  it('stores only the suffix after the count its handle already stores', async () => {
+    const header = buildSessionHeader(id('stored-count'))
+    const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
+    const log = { header, inheritedEventCount: SessionLogOffset(0), events: [...turn(0), ...turn(2)] }
+    const data = new PersistedSessionData(log, new Context(), { handle, storedCount: 2 })
+    expect(data.persistedEventCount).toBeUndefined()
+    await data.flush()
+    expect(handle.appended.map(events => events.map(event => event.seq))).toEqual([[2, 3]])
+  })
+})
+
+describe('ReadonlyPersistedSessionData', () => {
+  it('rejects an append and leaves its log unchanged', async () => {
+    const data = persistedData('read-only', new Context(), 'read-only')
+    expect(() => { data.append(turn(2)) }).toThrow(expect.objectContaining({
+      name: 'HarnessError', code: SESSION_DATA_READONLY, message: 'session "read-only" data is read-only',
+    }))
+    expect(data.seq).toBe(2)
+    expect(data.persistedEventCount).toBe(2)
+    await expect(data.flush()).resolves.toBeUndefined()
+    await expect(data.close()).resolves.toBeUndefined()
+  })
+
+  it('becomes writable through the writable flag alone, with the same handle ownership', async () => {
+    /** The read-only class with only its flag overridden, as `PersistedSessionData` is. */
+    class FlagOnlyWritableData extends ReadonlyPersistedSessionData {
+      protected override get writable(): boolean {
+        return true
+      }
+    }
+    const stored = async (Data: typeof ReadonlyPersistedSessionData, raw: string): Promise<number[][]> => {
+      const header = buildSessionHeader(id(raw))
+      const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
+      const data = new Data({ header, inheritedEventCount: SessionLogOffset(0), events: turn(0) }, new Context(), { handle })
+      data.append(turn(2))
+      await data.flush()
+      data.append(turn(4))
+      await data.flush()
+      await data.close()
+      await data.close()
+      expect(handle.close).toHaveBeenCalledOnce()
+      return handle.appended.map(events => events.map(event => event.seq))
+    }
+    expect(new PersistedSessionData(checkSessionLog(id('persisted'), undefined, undefined, undefined, 'snapshot'), new Context())).toBeInstanceOf(ReadonlyPersistedSessionData)
+    expect(await stored(FlagOnlyWritableData, 'flag-only')).toEqual([[0, 1, 2, 3], [4, 5]])
+    expect(await stored(PersistedSessionData, 'writable')).toEqual([[0, 1, 2, 3], [4, 5]])
+  })
+})
+
+describe('fork', () => {
+  const open = [...turn(0), ...turn(2, false)]
+
+  it.each(kinds)('creates a seeded child of %s data through the sessionData service of its context', async (kind) => {
+    const { ctx, data: persistedService } = await service()
+    const create = vi.spyOn(persistedService, 'create')
+    const source = persistedData(kind, ctx, `fork-source-${kind}`, open)
+    const child = await source.readonlyView().fork(id(`fork-child-${kind}`), { at: SessionSeq(1), meta: { cwd: '/child', agentPreset: 'minimal' } })
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: `fork-child-${kind}`, isSeeded: true, cwd: '/child', agentPreset: 'minimal' }),
+      { seed: expect.any(Array) as SessionEvent[], inheritedEventCount: 2, parentSource: { sessionId: `fork-source-${kind}`, endSeq: 2 } },
+    )
+    expect(child).toBeInstanceOf(PersistedSessionData)
+    expect(child.snapshotEvents().map(event => event.type)).toEqual(['turn/start', 'turn/end', 'session/end-seed'])
+    expect(child.inheritedEventCount).toBe(2)
+    expect(source.seq).toBe(3)
+  })
+
+  it('closes a turn left open at the fork point and bounds the shared prefix by the stored count', async () => {
+    const { ctx, data: persistedService } = await service()
+    const create = vi.spyOn(persistedService, 'create')
+    const child = await persistedData('read-only', ctx, 'fork-cold', open, 3).fork(id('fork-open'), { at: SessionSeq(2) })
+    expect(create.mock.calls[0]?.[1]).toMatchObject({ inheritedEventCount: 3, parentSource: { sessionId: 'fork-cold', endSeq: 3 } })
+    expect(child.snapshotEvents().slice(3).map(event => event.type)).toContain('turn/end')
+    // The stored log ends before the fork point: in-memory closers are not part of the shared parent prefix.
+    await persistedData('read-only', ctx, 'fork-repaired', open, 2).fork(id('fork-repair-child'), { at: SessionSeq(2) })
+    expect(create.mock.calls[1]?.[1]?.parentSource).toEqual({ sessionId: 'fork-repaired', endSeq: 2 })
+  })
+
+  it.each(kinds)('rejects a fork point outside %s data before creating storage', async (kind) => {
+    const { ctx, data: persistedService } = await service()
+    const create = vi.spyOn(persistedService, 'create')
+    await expect(persistedData(kind, ctx, 'fork-bounds', open).fork(id('beyond'), { at: SessionSeq(9) })).rejects.toMatchObject({
+      name: 'SessionForkError', code: 'INVALID_BOUNDARY', message: 'fork boundary 9 does not exist in session "fork-bounds" (last seq: 2)',
+    })
+    await expect(persistedData(kind, ctx, 'fork-empty', []).fork(id('none'), { at: SessionSeq(0) })).rejects.toMatchObject({
+      name: 'SessionForkError', code: 'INVALID_BOUNDARY', message: 'fork boundary 0 does not exist in session "fork-empty" (last seq: none)',
+    })
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it.each(kinds)('rejects a fork of %s data whose context has no sessionData service', async (kind) => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await expect(persistedData(kind, ctx, 'fork-serviceless').fork(id('child'), { at: SessionSeq(1) })).rejects.toMatchObject({
+      code: SESSION_DATA_SERVICE_UNAVAILABLE,
+      message: 'session "fork-serviceless" data cannot reach service "sessionData" in its context',
+    })
+  })
+})
+
+describe('with the JSONL backend', () => {
+  it('releases the write handle on close so the Session reopens for writing, while views stay readable', async () => {
+    const { ctx, data } = await service()
+    await ctx.plugin(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
+    const created = await data.create(buildSessionHeader(id('reopen')), { seed: turn(0) })
+    await created.flush()
+    const view = created.readonlyView()
+    await created.close()
+    expect(await view.readEvents()).toHaveLength(2)
+    const reopened = await data.open(id('reopen'), { mode: 'write' })
+    expect(reopened.snapshotEvents().map(event => event.seq)).toEqual([0, 1])
+    await reopened.close()
+  })
+
+  it('resolves the persistence backend in its own domain at each call, including after a reload', async () => {
+    const { ctx, data } = await service()
+    const root = await jsonlRoot()
+    const absent = await data.create(buildSessionHeader(id('before-backend')), { seed: turn(0) })
+    const first = await ctx.plugin(JsonlPersistence, { root, compression: 'none' })
+    // Data created without a backend owns no handle, so a backend mounted later stores nothing for it.
+    await absent.flush()
+    await absent.close()
+    expect((await ctx.sessionPersistence.list()).map(entry => entry.header.id)).toEqual([])
+    const stored = await data.create(buildSessionHeader(id('reloaded')), { seed: turn(0) })
+    await stored.flush()
+    await stored.close()
+    await first.dispose()
+    await expect(data.open(id('reloaded'), { mode: 'read' })).rejects.toBeInstanceOf(SessionPersistenceNotFoundError)
+    await ctx.plugin(JsonlPersistence, { root, compression: 'none' })
+    const reopened = await data.open(id('reloaded'), { mode: 'read' })
+    expect(reopened.persistedEventCount).toBe(2)
+  })
+
+  it('keeps data usable after the service fiber that created it reloads', async () => {
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
+    const firstService = await ctx.plugin(PersistedSessionDataService)
+    const created = await ctx.sessionData.create(buildSessionHeader(id('service-reload')), { seed: turn(0) })
+    await created.flush()
+    await firstService.dispose()
+    const reloaded = await ctx.plugin(PersistedSessionDataService)
+    expect(reloaded.state).toBe(FiberState.ACTIVE)
+    // State evaluation belongs to the data: it folds the definition over its own log in memory.
+    const countEvents: SessionStateDefinition<'eventCount', number> = { key: 'eventCount', init: () => 0, apply: state => state + 1 }
+    expect(created.evaluateState(countEvents)).toBe(2)
+    const view = created.readonlyView()
+    const child = await view.fork(id('service-reload-child'), { at: SessionSeq(1) })
+    expect(child).toBeInstanceOf(PersistedSessionData)
+    await child.close()
+    await created.close()
+  })
+
+  it('stores nothing for a created Session that closes before any event is written', async () => {
+    const { ctx, data } = await service()
+    await ctx.plugin(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
+    const created = await data.create(buildSessionHeader(id('never-written')))
+    await created.close()
+    expect((await ctx.sessionPersistence.list()).map(entry => entry.header.id)).not.toContain('never-written')
+  })
+})

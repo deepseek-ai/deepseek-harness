@@ -27,6 +27,8 @@ kind: "package-reference"
 
 在必须存在会话的任何地方挂载 `dsh-session-store`。它在内存中创建并持有事件溯源的 `Session` 实例；持久存储由订阅 `session/event` 流的持久化插件叠加。
 
+Session Store 在 [`dsh-session-data`](../session-data/README.zh.md) 的数据层之上构建 `Session` 与 `SessionStore`。`Session.readonlyView()` 返回该 Session 数据的只读视图，`SessionStore.prepareFromData(data, { mode })` 在尚未构建任何 Session 的可写数据之上构建由 Store 拥有的 Session。这两个成员通过该包的模块增强进入定义接口，因此调用它们的程序要把 `@deepseek-ai/dsh-session-data` 声明为依赖。
+
 ### 何时选择
 
 本插件是 Host 上唯一提供 `ctx.sessions` 的插件：注入 `sessions` 的插件在本插件加载之前一直处于等待状态。只读取、命名或校验 Session 数据的包导入 [`@deepseek-ai/dsh-session`](../session/README.zh.md)，不需要组合行。在生产代码中导入本包的包把它声明在 `peerDependencies` 中，从而使用已安装存储的 `Session` 类与校验逻辑；补丁中列出该行的组合包把它声明在 `dependencies` 中。
@@ -64,7 +66,7 @@ const session = ctx.sessions.create()
 | `SessionPreparation`、`SessionPreparationOptions` | 包装单个未发布的 Session；对它执行 dispose（资源释放）时调用一次其选项中的 `release` 回调 |
 | `appendPluginRecord`、`pluginRecordOf` | [写入与读取实验性插件记录](#write-experimental-plugin-records) |
 | `foldSurface` | 在完整事件日志上回放 `surfaceOp` 标记与消息投影 |
-| `canonicalHeader`、`headerEquals`、`foldRequestHeader` | 规范化、比较并重建 `request/header` 事件记录的请求头 |
+| `canonicalHeader`、`headerEquals`、`requestHeaderStateDefinition`、`requestContextStateDefinition` | 规范化并比较请求头，并定义 `Session.requestHeader()` 与 `Session.requestContext()` 所求值的请求头状态与路由元数据状态 |
 | `validateSessionLog` | 不构造 Session 而[校验头部及其事件](#validate-a-log) |
 
 ### 创建与检查会话
@@ -99,7 +101,7 @@ export function sameLength(live: SessionInterface, id: SessionId): boolean {
 
 ### 校验日志
 
-`validateSessionLog(header, events?, inheritedEventCount?, eventState?, projections?)` 执行构造 Session 时的全部检查，顺序和报错相同，但不构造 Session。不传 `eventState` 时它与 `Session.create()` 一致：先复制借入的事件和头部再校验；传 `detached` 或 `shared-frozen` 时它与 `Session.fromRestore()` 一致：就地校验并深度冻结头部，不复制事件。Session 标识取自 `header.id`，也不在内存中追加继承标记。
+`validateSessionLog(header, events?, inheritedEventCount?, eventState?, projections?)` 执行构造 Session 时的全部检查，顺序和报错相同，但不构造 Session。不传 `eventState` 时它与 `Session.create()` 一致：先复制借入的事件和头部再校验；传 `detached` 或 `shared-frozen` 时它与 `Session.fromRestore()` 一致：就地校验并深度冻结头部，不复制事件。Session 标识取自 `header.id`，也不在内存中追加继承标记。`dsh-session` 的 `checkSessionLog` 执行头部、事件信封、序号与继承切点检查；surface 重放在其后运行，发生在构造 Session 时或 `validateSessionLog` 内部，因此多点非法的日志报告的首个错误可能与逐事件交错的检查不同。
 
 <a id="append-and-derive"></a>
 
@@ -192,7 +194,7 @@ session.deriveMessages()         // the derived model history
 
 ### 请求头
 
-循环在每个循环实例边界及变更时记录完整规范 `request/header` 快照（调用配置、适配器默认值、组装后的工具 schema——渲染后的系统提示词是 `system/message` surface 节点，不是 header 状态）；`foldRequestHeader(events)` 通过选择最新快照来重建它，使每个对话请求都成为日志的纯函数。路由元数据（`request/context`）是独立的已记录状态，仅在提供方、模型、容量或 `systemPromptUpdate` 模式变化时追加；它在提示词与用户消息准入之后记录实际已准备调用的模式，而非提供准入决策。
+循环在每个循环实例边界及变更时记录完整规范 `request/header` 快照（调用配置、适配器默认值、组装后的工具 schema——渲染后的系统提示词是 `system/message` surface 节点，不是 header 状态）；`requestHeaderStateDefinition.apply` 通过选择最新快照来重建它，`session.requestHeader()` 增量返回该状态，每个对话请求都是日志的纯函数。路由元数据（`request/context`）是独立的已记录状态，仅在提供方、模型、容量或 `systemPromptUpdate` 模式变化时追加；它在提示词与用户消息准入之后记录实际已准备调用的模式，而非提供准入决策。
 
 </details>
 

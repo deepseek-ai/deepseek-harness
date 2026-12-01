@@ -56,6 +56,16 @@ const admitted = harness.claim(agent, 'next-turn', 1)
 
 The dependency helper forwards system-prompt and tool-registry configuration through `options` and provides no test defaults beyond those services' own defaults. A plugin-load failure rejects the helper call; services activated earlier in the sequence remain context-owned and unwind when the context is disposed.
 
+The dependency helper mounts the persisted SessionData service, so Agents store their events through a persistence backend that the test mounts and stay in memory without one. A test that composes its own topology without storage can mount `MemorySessionDataService` to provide `ctx.sessionData`. It creates in-memory array data, marks a fork child at its inherited cut, and rejects every open with `SessionPersistenceNotFoundError`, because no stored Session exists. That data holds no service context: its `stateOf` folds in memory, and its `snapshot` and `fork` reject, so a test that forks a Session or reads registered projection state through it mounts the persisted service.
+
+```ts
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+
+const ctx = new Context()
+await ctx.plugin(MemorySessionDataService)
+```
+
 ### Build a structural Agent stub
 
 Use `createInboxStub()` when the test subject needs mutable pending lists but does not exercise durability, projection validation, live Inbox notifications, or the driver's claim policy. The stub implements the public queue operations with two process-local arrays and never writes to a Session. Use `unsupportedInbox()` when the test subject must not touch pending input; every mutation throws at the first unexpected dependency. Use `unsupportedModel()` when the test does not read or change model selection; all its operations throw.
@@ -90,7 +100,7 @@ This section explains the design of the test utilities; the observable behavior 
 
 ### Design
 
-`mountAgentLoopTestDependencies` mounts six service plugins in a fixed dependency order — LLM, session, session-projection registry, system-prompt registry, tool registry, then agent registry — and stops before `AgentLoop`, so the caller controls loop load order. `mountAgentLoopTestHarness` mounts the public production plugin, creates Agents through its service, and exposes the production driver's claim operation without exporting the loop's concrete Inbox class or projection definition. [`src/inbox.ts`](src/inbox.ts) contains only the process-local mutable stub and the fail-fast unsupported placeholder; it owns no projection or durable event implementation. The mounting and driver implementation lives in [`src/index.ts`](src/index.ts).
+`mountAgentLoopTestDependencies` mounts seven service plugins in a fixed dependency order — LLM, session, persisted SessionData, session-projection registry, system-prompt registry, tool registry, then agent registry — and stops before `AgentLoop`, so the caller controls loop load order. `mountAgentLoopTestHarness` mounts the public production plugin, creates Agents through its service, and exposes the production driver's claim operation without exporting the loop's concrete Inbox class or projection definition. [`src/inbox.ts`](src/inbox.ts) contains only the process-local mutable stub and the fail-fast unsupported placeholder; it owns no projection or durable event implementation. The mounting and driver implementation lives in [`src/index.ts`](src/index.ts).
 
 </details>
 

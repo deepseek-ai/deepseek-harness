@@ -9,6 +9,7 @@ import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-ses
 import type {} from '@deepseek-ai/dsh-skill'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionSkillCatalog } from '../src/skill-catalog.ts'
+import { observationData } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 function observation(
@@ -16,15 +17,17 @@ function observation(
   options: { readonly cwd?: string; readonly workingDirectory?: string | null; readonly agentPreset?: string } = {},
 ): SessionObservation {
   const events = Object.freeze([])
+  const header = {
+    version: SESSION_FORMAT_VERSION,
+    id: sessionId,
+    createdAt: 1,
+    isSeeded: false,
+    ...options.cwd === undefined ? {} : { cwd: options.cwd },
+  } as const
   const lease = (): SessionObservation => ({
     source: 'live',
-    header: {
-      version: SESSION_FORMAT_VERSION,
-      id: sessionId,
-      createdAt: 1,
-      isSeeded: false,
-      ...options.cwd === undefined ? {} : { cwd: options.cwd },
-    },
+    header,
+    ...observationData(header),
     events,
     inheritedEventCount: SessionLogOffset(0),
     cursor: -1,

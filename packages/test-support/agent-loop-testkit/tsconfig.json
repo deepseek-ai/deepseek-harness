@@ -45,6 +45,9 @@
       "path": "../../session/session-projection"
     },
     {
+      "path": "../../session/session-data-persisted"
+    },
+    {
       "path": "../../session/working-directory"
     },
     {

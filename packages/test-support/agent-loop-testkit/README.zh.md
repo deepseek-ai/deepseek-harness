@@ -56,6 +56,16 @@ const admitted = harness.claim(agent, 'next-turn', 1)
 
 依赖辅助函数通过 `options` 转发系统提示词与工具注册表配置，除这些服务自有的默认值外不提供测试默认值。插件加载失败会使辅助函数调用被拒绝；顺序中较早激活的服务仍归上下文所有，并在上下文释放时一并解除。
 
+依赖辅助函数会挂载持久化 SessionData 服务，因此 Agent 通过测试挂载的持久化后端存储事件，没有后端时则留在内存中。自行组合拓扑且不需要存储的测试可以挂载 `MemorySessionDataService` 来提供 `ctx.sessionData`。它创建内存数组数据，在继承切点处标记 fork 子会话，并以 `SessionPersistenceNotFoundError` 拒绝每次打开，因为不存在已存储的 Session。这种数据不持有服务上下文：其 `stateOf` 在内存中折叠，`snapshot` 与 `fork` 会拒绝，因此要对 Session 做 fork、或经它读取已登记投影状态的测试应挂载持久化数据服务。
+
+```ts
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+
+const ctx = new Context()
+await ctx.plugin(MemorySessionDataService)
+```
+
 ### 构造结构化 Agent 桩
 
 当测试对象需要可变的待处理列表，但不测试持久性、投影校验、实时 Inbox 通知或驱动的认领策略时，使用 `createInboxStub()`。该桩通过两个进程内数组实现公开队列操作，且绝不会写入 Session。当测试对象不应访问待处理输入时，使用 `unsupportedInbox()`；每次变更都会在首个意外依赖处抛错。当测试不读取或更改模型选择时，使用 `unsupportedModel()`；它的所有操作都会抛错。
@@ -90,7 +100,7 @@ harness 不会挂载任何 LLM（大语言模型）适配器。若测试发送�
 
 ### 设计
 
-`mountAgentLoopTestDependencies` 按固定依赖顺序——LLM、会话、会话投影注册表、系统提示词注册表、工具注册表、agent 注册表——挂载六个服务插件，并在 `AgentLoop` 之前停下，使调用方控制 loop 加载顺序。`mountAgentLoopTestHarness` 挂载公开的生产插件，通过其服务创建 Agent，并公开生产驱动的认领操作，而不导出 loop 的具体 Inbox 类或投影定义。[`src/inbox.ts`](src/inbox.ts) 仅包含进程内可变桩和快速失败且不支持操作的占位值；它不持有投影或持久事件实现。挂载与驱动实现位于 [`src/index.ts`](src/index.ts)。
+`mountAgentLoopTestDependencies` 按固定依赖顺序——LLM、会话、持久化 SessionData、会话投影注册表、系统提示词注册表、工具注册表、agent 注册表——挂载七个服务插件，并在 `AgentLoop` 之前停下，使调用方控制 loop 加载顺序。`mountAgentLoopTestHarness` 挂载公开的生产插件，通过其服务创建 Agent，并公开生产驱动的认领操作，而不导出 loop 的具体 Inbox 类或投影定义。[`src/inbox.ts`](src/inbox.ts) 仅包含进程内可变桩和快速失败且不支持操作的占位值；它不持有投影或持久事件实现。挂载与驱动实现位于 [`src/index.ts`](src/index.ts)。
 
 </details>
 

@@ -116,9 +116,11 @@ describe('projection registration compatibility', () => {
     const unrelatedView = vi.fn((state: number) => state)
     const hostInit = vi.fn(() => 0)
     await ctx.sessionProjections.register(definition)
+    // Each key owns its apply function: the registry rejects one function under two keys.
     await ctx.sessionProjections.register({
       ...definition,
       key: 'test/legacy-unread-wire',
+      apply: (state: number) => state + 1,
       wire: { viewSchema: z.number(), view: unrelatedView },
     })
     await ctx.sessionProjections.register({
@@ -126,7 +128,7 @@ describe('projection registration compatibility', () => {
       stateSchema: definition.stateSchema,
       stateVersion: definition.stateVersion,
       init: hostInit,
-      apply: definition.apply,
+      apply: (state: number) => state + 1,
     })
     expect(ctx.sessionProjections.stateOf(session, 'test/missing-legacy')).toBeUndefined()
     // oxlint-disable-next-line typescript/no-deprecated -- Only the deprecated cached face observes cells without computing them.

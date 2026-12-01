@@ -96,6 +96,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-user-questions': ['UserQuestionError'],
   // The tool registry and every subclass rely on `instanceof` against one HarnessError class.
   '@deepseek-ai/dsh-error': ['HarnessError'],
+  // Session Store instantiates the installed data package's array class; that peer backs every Session's writable data.
+  '@deepseek-ai/dsh-session-data': ['ArraySessionData'],
   // The Remote plugin uses the injected credential service; its key helper follows that peer.
   '@deepseek-ai/dsh-credentials': ['credentialKey'],
   // `instanceof` checks need the translator's own class instance.
