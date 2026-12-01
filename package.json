@@ -120,6 +120,7 @@
     "verify-repository-references": "tsx scripts/verify-repository-references.ts",
     "verify-concrete-terms": "tsx scripts/verify-concrete-terms.ts",
     "verify-no-unknown-casts": "tsx scripts/verify-no-unknown-casts.ts",
+    "verify-no-nested-ternary": "tsx scripts/verify-no-nested-ternary.ts",
     "verify-empty-catch": "tsx scripts/verify-empty-catch.ts",
     "verify-css-selectors": "tsx scripts/verify-css-selectors.ts",
     "verify-theme-attributes": "tsx scripts/verify-theme-attributes.ts",
