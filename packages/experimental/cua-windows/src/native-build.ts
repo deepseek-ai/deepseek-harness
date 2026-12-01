@@ -1,6 +1,6 @@
 /** Source-checkout compilation and installed Windows helper resolution. */
 import { constants } from 'node:fs'
-import { access } from 'node:fs/promises'
+import { access, chmod } from 'node:fs/promises'
 import { join } from 'node:path'
 import { buildNativeExecutable as compileExecutable, sourceNativePackage } from '@deepseek-ai/dsh-cua/native-build'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -43,7 +43,8 @@ export function nativeExecutablePath(packageRoot: string, architecture: NativeAr
 }
 
 async function checkedExecutable(executable: string, signal: AbortSignal): Promise<string> {
-  await access(executable, constants.X_OK)
+  // Windows archives and net48 builds omit POSIX execute bits; WSL stages an executable copy before launch.
+  await access(executable, constants.R_OK)
   signal.throwIfAborted()
   return executable
 }
@@ -63,7 +64,13 @@ export async function buildNativeExecutable(spec: NativeBuildSpec): Promise<stri
     argv: ['dotnet', 'publish', join(nativeRoot, 'entry', 'CuaWindows.csproj'),
       '--configuration', 'Release', '--runtime', runtime, '--self-contained', 'true',
       '--output', directory, '-p:EnableWindowsTargeting=true'],
-    resolveExecutable: () => checkedExecutable(join(directory, 'dsh-cua-windows.exe'), spec.signal),
+    resolveExecutable: async () => {
+      const executable = await checkedExecutable(join(directory, 'dsh-cua-windows.exe'), spec.signal)
+      // In WSL, the Linux guest checks the execute bit before handing execution to Windows.
+      await chmod(executable, 0o755)
+      spec.signal.throwIfAborted()
+      return executable
+    },
   })
 }
 
