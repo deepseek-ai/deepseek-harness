@@ -91,6 +91,7 @@ describe('release families', () => {
       '@deepseek-ai/dsh-hooks-codex',
       '@deepseek-ai/dsh-im-bundle',
       '@deepseek-ai/dsh-im-session-commands',
+      '@deepseek-ai/dsh-im-telegram-store',
       '@deepseek-ai/dsh-im',
       '@deepseek-ai/dsh-experimental-inspector-profile',
       '@deepseek-ai/dsh-experimental-inspector',

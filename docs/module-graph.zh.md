@@ -348,6 +348,7 @@ flowchart TD
     pkg_im["im"]
     pkg_im_bundle["im-bundle"]
     pkg_im_session_commands["im-session-commands"]
+    pkg_im_telegram_store["im-telegram-store"]
     pkg_llm_mock["llm-mock"]
     pkg_office_frame_forwarding_bundle["office-frame-forwarding-bundle"]
     pkg_read_aloud["read-aloud"]
@@ -589,6 +590,8 @@ flowchart TD
   pkg_experimental_webworker_runtime --> pkg_client_connection
   pkg_experimental_webworker_runtime --> pkg_client_modules
   pkg_experimental_webworker_runtime --> pkg_host_webserver
+  pkg_im_telegram_store --> pkg_credentials
+  pkg_im_telegram_store --> pkg_storage_domain
   pkg_llm_mock --> pkg_llm
   pkg_host_authentication_desktop --> pkg_client_connection
   pkg_host_authentication_token --> pkg_client_connection
@@ -1936,6 +1939,7 @@ flowchart TD
 | [`cua-mcp`](../packages/experimental/cua-mcp) | `experimental` | [`app-boot`](../packages/boot/app-boot), [`attachment`](../packages/attachment/attachment) |
 | [`environment`](../packages/experimental/environment) | `experimental` | [`llm`](../packages/llm/llm) |
 | [`experimental-webworker-runtime`](../packages/experimental/webworker-runtime) | `experimental` | [`client-connection`](../packages/client/connection), [`client-modules`](../packages/client/modules), [`host-webserver`](../packages/host/webserver) |
+| [`im-telegram-store`](../packages/experimental/im-telegram-store) | `experimental` | [`credentials`](../packages/credentials/credentials), [`storage-domain`](../packages/storage/storage-domain) |
 | [`llm-mock`](../packages/experimental/llm-mock) | `experimental` | [`llm`](../packages/llm/llm) |
 | [`host-authentication-desktop`](../packages/host/authentication-desktop) | `host` | [`client-connection`](../packages/client/connection) |
 | [`host-authentication-token`](../packages/host/authentication-token) | `host` | [`client-connection`](../packages/client/connection), [`host-webserver`](../packages/host/webserver) |

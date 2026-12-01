@@ -43,6 +43,7 @@
     "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",
     "@deepseek-ai/dsh-attachment-local": "workspace:*",
     "@deepseek-ai/dsh-commands": "workspace:*",
+    "@deepseek-ai/dsh-credentials-local": "workspace:*",
     "@deepseek-ai/dsh-fs-local": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-session-store": "workspace:*",
@@ -50,6 +51,7 @@
     "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/dsh-storage": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
+    "@deepseek-ai/dsh-storage-json": "workspace:*",
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
     "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
     "@deepseek-ai/dsh-tools": "workspace:*",
@@ -62,8 +64,10 @@
     "@deepseek-ai/cordis-plugin-im-markdown": "workspace:~",
     "@deepseek-ai/cordis-plugin-im-adapter-lark": "workspace:~",
     "@deepseek-ai/cordis-plugin-im-adapter-qq": "workspace:~",
+    "@deepseek-ai/cordis-plugin-im-adapter-telegram": "workspace:~",
     "@deepseek-ai/dsh-im": "workspace:*",
-    "@deepseek-ai/dsh-im-session-commands": "workspace:*"
+    "@deepseek-ai/dsh-im-session-commands": "workspace:*",
+    "@deepseek-ai/dsh-im-telegram-store": "workspace:*"
   },
   "dsh": {
     "bundle": {

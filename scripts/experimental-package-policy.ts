@@ -35,6 +35,7 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/im': '@deepseek-ai/dsh-im',
   'packages/experimental/im-bundle': '@deepseek-ai/dsh-im-bundle',
   'packages/experimental/im-session-commands': '@deepseek-ai/dsh-im-session-commands',
+  'packages/experimental/im-telegram-store': '@deepseek-ai/dsh-im-telegram-store',
   'packages/experimental/speech-to-text-deepseek': '@deepseek-ai/dsh-speech-to-text-deepseek',
   'packages/experimental/sandbox-policy-git': '@deepseek-ai/dsh-sandbox-policy-git',
   'packages/experimental/client-ui-connectors': '@deepseek-ai/dsh-client-ui-connectors',

@@ -32,6 +32,7 @@ The Cordis framework and its foundation libraries are source-vendored into this 
 | `@deepseek-ai/cordis-plugin-im-adapter-lark` | `@satorijs/adapter-lark` | [vendor/im/adapter-lark](vendor/im/adapter-lark/) | MIT |
 | `@deepseek-ai/cordis-plugin-im-adapter-qq` | `@satorijs/adapter-qq` | [vendor/im/adapter-qq](vendor/im/adapter-qq/) | MIT |
 | `@deepseek-ai/cordis-plugin-im-markdown` | `@satorijs/markdown` | [vendor/im/markdown](vendor/im/markdown/) | MIT |
+| `@deepseek-ai/cordis-plugin-im-adapter-telegram` | — | [vendor/im/adapter-telegram](vendor/im/adapter-telegram/) | MIT |
 
 ## Runtime npm dependencies
 
@@ -51,6 +52,7 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`@eslint-community/regexpp`](https://github.com/eslint-community/regexpp) | MIT |
 | [`@fortune-sheet/core`](https://github.com/ruilisi/fortune-sheet) | MIT |
 | [`@fortune-sheet/react`](https://github.com/ruilisi/fortune-sheet) | MIT |
+| [`@fuman/node`](https://github.com/teidesu/fuman) | MIT |
 | [`@joplin/turndown-plugin-gfm`](https://github.com/laurent22/joplin-turndown-plugin-gfm) | MIT |
 | [`@jridgewell/gen-mapping`](https://github.com/jridgewell/sourcemaps) | MIT |
 | [`@js-temporal/polyfill`](https://github.com/js-temporal/temporal-polyfill) | ISC |
@@ -63,6 +65,8 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`@modelcontextprotocol/core`](https://github.com/modelcontextprotocol/typescript-sdk) | MIT |
 | [`@modelcontextprotocol/sdk`](https://github.com/modelcontextprotocol/typescript-sdk) | MIT |
 | [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk) | MIT |
+| [`@mtcute/core`](https://github.com/mtcute/mtcute) | MIT |
+| [`@mtcute/wasm`](https://github.com/mtcute/mtcute) | MIT |
 | [`@noble/hashes`](https://github.com/paulmillr/noble-hashes) | MIT |
 | [`@octokit/webhooks`](https://github.com/octokit/webhooks.js) | MIT |
 | [`@openai/codex`](https://github.com/openai/codex) | Apache-2.0 |
