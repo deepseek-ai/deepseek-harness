@@ -18,6 +18,9 @@ const capturedObjectDefineProperty = Object.defineProperty
 const capturedObjectFreeze = Object.freeze
 const nativeConsole = globalThis.console
 
+/** Process-level asynchronous error events handled by the child loop. */
+export type ProcessErrorEvent = 'unhandledRejection' | 'uncaughtException'
+
 /** Process-owned environment, output and directory control consumed by the child. */
 export interface ProgramProcess {
   env: NodeJS.ProcessEnv
@@ -27,6 +30,8 @@ export interface ProgramProcess {
   chdir(directory: string): void
   /** Node's warning emitter; the child drops warnings from the runtime's own experimental features. */
   emitWarning?: typeof process.emitWarning
+  on?(event: ProcessErrorEvent, listener: (error: unknown) => void): void
+  off?(event: ProcessErrorEvent, listener: (error: unknown) => void): void
 }
 
 interface Evaluation {
@@ -61,6 +66,35 @@ export async function runNodeMain(
   const unsettled = new Promise<never>(() => {})
   let evaluator: ProgramEvaluator | undefined
   let current: Evaluation | undefined
+  const pendingAsyncErrors: string[] = []
+  let pendingAsyncBytes = 0
+  const maxPendingAsyncBytes = Math.min(maxMessageBytes, 4096)
+  const idleErrorPrefix = '[background async error] '
+  const logWireBytes = (text: string): number => Buffer.byteLength(JSON.stringify({ t: 'q', m: 'log', a: [text] })) + 1
+  // Reserve both the birpc log envelope and the escaped newline overhead so connection.log never exceeds maxMessageBytes.
+  const idleLogOverhead = logWireBytes(`${idleErrorPrefix}\n`)
+  const recordIdleAsyncError = (error: unknown): void => {
+    const budget = maxPendingAsyncBytes - pendingAsyncBytes - idleLogOverhead
+    if (budget <= 0) return
+    const line = `${idleErrorPrefix}${String(prepareException(error, budget).error?.message)}\n`
+    pendingAsyncBytes += logWireBytes(line)
+    pendingAsyncErrors.push(line)
+  }
+  const handleAsyncFailure = (error: unknown): void => {
+    const active = context.getStore()
+    if (active !== undefined) {
+      if (active.active) active.finish(prepareException(error, active.maxOutputBytes - 2))
+      else if (active.reusable) recordIdleAsyncError(error)
+      return
+    }
+    if (current?.active) {
+      current.finish(prepareException(error, current.maxOutputBytes - 2))
+      return
+    }
+    recordIdleAsyncError(error)
+  }
+  processState.on?.('unhandledRejection', handleAsyncFailure)
+  processState.on?.('uncaughtException', handleAsyncFailure)
   const acceptsCalls = (evaluation: Evaluation): boolean => evaluation.active && !evaluation.revoked
   const host: Pick<HostMethods, 'invoke'> = {
     invoke: async (global, name, args) => {
@@ -136,6 +170,10 @@ export async function runNodeMain(
         },
       }
       current = evaluation
+      if (pendingAsyncErrors.length > 0) {
+        for (const entry of pendingAsyncErrors.splice(0)) logs.push(entry)
+        pendingAsyncBytes = 0
+      }
       const canContinue = (): boolean => {
         if (!evaluation.active) return false
         if (!evaluation.revoked) return true
@@ -231,6 +269,8 @@ export async function runNodeMain(
     await connection.ready(PROGRAM_PROTOCOL_VERSION)
     await closed.promise
   } finally {
+    processState.off?.('unhandledRejection', handleAsyncFailure)
+    processState.off?.('uncaughtException', handleAsyncFailure)
     evaluator?.close()
     connection.$close()
     context.disable()

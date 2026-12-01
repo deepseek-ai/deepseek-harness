@@ -7,12 +7,12 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
-import SessionStore, {
+import {
   interruptedTurnClosers,
   type SessionId,
   SessionLogOffset,
-  SessionPreparation,
 } from '@deepseek-ai/dsh-session'
+import SessionStore, { SessionPreparation } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry, { type AgentHandle } from '@deepseek-ai/dsh-agent'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'

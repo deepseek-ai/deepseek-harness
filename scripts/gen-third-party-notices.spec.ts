@@ -278,7 +278,20 @@ describe('parseVendoredRows', () => {
       upstream: 'https://github.com/cordiverse/cordis',
     })
     // The upstream column carries a trailing package path for some rows; it is not part of the URL.
-    expect(rows.every(row => /^https:\/\/\S+$/.test(row.upstream))).toBe(true)
+    expect(rows.every(row => row.upstream === undefined || /^https:\/\/\S+$/.test(row.upstream))).toBe(true)
+  })
+
+  it('reads an authored row out of the IM tree manifest table', () => {
+    const rows = parseVendoredRows(readFileSync(resolve(root, 'vendor/im/README.md'), 'utf8'))
+
+    // A package written in this repository states no upstream project.
+    expect(rows).toContainEqual({ npmName: '@deepseek-ai/cordis-plugin-im-adapter-telegram' })
+  })
+
+  it('reads a row for a package authored in this repository', () => {
+    expect(parseVendoredRows('| `x/` | `@deepseek-ai/x` | — | 1.0.0 | none: written here | — |\n')).toEqual([
+      { npmName: '@deepseek-ai/x' },
+    ])
   })
 
   it('yields nothing when the table columns change, so the generator fails loud', () => {

@@ -10,13 +10,14 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
   SessionLogOffset,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
@@ -103,14 +104,14 @@ const cutUnit = (): ProjectionDefinition<'test/cut', number> => ({
   stateVersion: 1,
 })
 
-async function harness(): Promise<{ ctx: Context; session: Session }> {
+async function harness(): Promise<{ ctx: Context; session: SessionInterface }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   return { ctx, session: ctx.sessions.create() }
 }
 
-const mark = (session: Session, marks: string[]): SessionEvent =>
+const mark = (session: SessionInterface, marks: string[]): SessionEvent =>
   session.append('test/mark', { marks })
 
 const STATE_SEQUENCES = [

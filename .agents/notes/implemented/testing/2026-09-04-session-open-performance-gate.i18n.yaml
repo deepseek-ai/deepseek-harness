@@ -9,14 +9,17 @@
   en: 00ba1f66195351e2
   zh: a738b81adceda351
 /agent-note-required-ci-performance-gate-for-opening-large-sessions/decision:
-  en: 70b42dc07ef01b87
-  zh: 3a04fd4225ac5d34
+  en: 41a15d632fd9c5cc
+  zh: bb97cb5372a0e967
 /agent-note-required-ci-performance-gate-for-opening-large-sessions/calibration-evidence:
-  en: f1001a139470f6b7
-  zh: b7b46f96b84b1271
+  en: 2588781d204d0cbf
+  zh: b4270f1731a9a7af
 /agent-note-required-ci-performance-gate-for-opening-large-sessions/calibration-evidence/indexed-traversal-of-stored-json-arrays:
   en: 4ff4df8437e978a8
   zh: 642ac8ab685c7a11
+/agent-note-required-ci-performance-gate-for-opening-large-sessions/calibration-evidence/indexed-retry-relationship-validation:
+  en: 0701807973a2d3e2
+  zh: af83f1ca523971bc
 /agent-note-required-ci-performance-gate-for-opening-large-sessions/alternatives-considered:
   en: 5debbc2a0382ed13
   zh: 415d11776f73f871

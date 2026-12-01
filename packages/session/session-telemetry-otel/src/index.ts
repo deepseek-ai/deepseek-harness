@@ -14,7 +14,8 @@ import z from '@deepseek-ai/schemastery'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-command-feedback'
 import type {} from '@deepseek-ai/dsh-message-feedback'
-import { Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface, SessionEvent } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import {
   SessionTelemetryBackend,
   SessionTelemetryCoordinator,
@@ -56,7 +57,7 @@ const DISABLED_FEEDBACK_WARNING = 'OpenTelemetry session upload is DISABLED; thi
 const NON_CANONICAL_EVENT_WARNING = 'session telemetry ignored an event absent from the canonical session log'
 
 /** Only this Session's explicit feedback authorizes replay; fork seeds do not. */
-function isFeedback(session: Session, event: SessionEvent): boolean {
+function isFeedback(session: SessionInterface, event: SessionEvent): boolean {
   if (event.seq < session.inheritedEventCount) return false
   switch (event.type) {
     case 'feedback/record': return true

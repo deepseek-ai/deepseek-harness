@@ -26,6 +26,7 @@
     { "path": "../../client/ui-primitives" },
     { "path": "../../client/ui-renderer" },
     { "path": "../../client/ui-slots" },
-    { "path": "../../core/session" }
+    { "path": "../../core/session" },
+    { "path": "../../core/session-store" }
   ]
 }

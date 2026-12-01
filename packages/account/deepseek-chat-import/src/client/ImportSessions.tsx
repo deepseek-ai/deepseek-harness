@@ -273,9 +273,13 @@ function ImportDialog({
           <IconCheckCircleFillRegular size={18} className={css.doneIcon} />
           <div className={css.summary} role="status">
             <p>{t(plural('result.imported', result.sessionIds.length), { count: String(result.sessionIds.length), name: state.workspace })}</p>
-            {state.reusedExportAt !== undefined && <p>{t('result.reusedExport', { time: formatTime(state.reusedExportAt) })}</p>}
-            {result.omittedByLimit > 0 && <p>{t(plural('result.omitted', result.omittedByLimit), { count: String(result.omittedByLimit) })}</p>}
-            {result.skipped.length > 0 && <p>{t(plural('result.skipped', result.skipped.length), { count: String(result.skipped.length) })}</p>}
+            {result.skipped.length > 0 && (
+              <p className={css.summaryFailed}>{t(plural('result.skipped', result.skipped.length), { count: String(result.skipped.length) })}</p>
+            )}
+            {state.reusedExportAt !== undefined && <p className={css.summaryNote}>{t('result.reusedExport', { time: formatTime(state.reusedExportAt) })}</p>}
+            {result.omittedByLimit > 0 && (
+              <p className={css.summaryNote}>{t(plural('result.omitted', result.omittedByLimit), { count: String(result.omittedByLimit) })}</p>
+            )}
           </div>
         </div>
       </Modal>
@@ -416,7 +420,10 @@ function ImportDialog({
         </div>
         <p className={css.note}>
           <IconWarningOutlineRegular size={12} className={css.noteIcon} />
-          <span>{t('dialog.oneTimeNote')}</span>
+          <span className={css.noteLines}>
+            <span>{t('dialog.oneTimeNote')}</span>
+            <span>{t('dialog.repeatNote')}</span>
+          </span>
         </p>
       </div>
     </Modal>

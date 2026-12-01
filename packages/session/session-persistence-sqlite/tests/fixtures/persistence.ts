@@ -7,7 +7,7 @@ import { onTestFinished } from 'vitest'
 import * as SqlitePersistence from '../../src/index.ts'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import type { JsonlCompression } from '@deepseek-ai/dsh-session-persistence-jsonl'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 
 /**
  * Allocate private storage and close every mounted provider before removing it.

@@ -159,3 +159,100 @@ Review: flag a direct assertion to `unknown`.
 ### 检查方式
 
 审查：标记能用脚本检查却没有门禁的新增规则。标记向门禁列表添加条目的变更。
+
+<a id="g4"></a>
+## G.4：只存储状态，用函数或方法计算派生值
+
+### 原因
+
+- 值会陈旧。只有对来源的每次写入都同时更新存储的派生值，这个值才正确。新增的写入路径、提前返回，或两次写入之间抛出的异常，都会让它出错，而且没有任何地方报告这一差异。
+- 不变量分散。存储值与其来源之间的关系必须在对每个来源的每次操作之后都成立，因此每个写入方都必须维护它。函数在一处写明这一关系。
+- 出现两个答案。存储值与其来源不一致时，读取方无法判断哪一个正确。
+
+### 反例
+
+```ts
+/** Tool calls of one turn. */
+export class ToolCalls {
+  private readonly finished = new Map<string, boolean>()
+  private pendingCount = 0
+
+  start(id: string): void {
+    this.finished.set(id, false)
+    this.pendingCount++
+  }
+
+  finish(id: string): void {
+    this.finished.set(id, true)
+    this.pendingCount--
+  }
+
+  /** Number of started calls that have not finished. */
+  pending(): number {
+    return this.pendingCount
+  }
+}
+```
+
+`pendingCount` 表示 `finished` 中未完成的调用数。对同一 id 第二次调用 `start` 或 `finish`，或对未知 id 调用 `finish`，都会改变它，而这个数量并没有变。以后每一种作用于 `finished` 的操作，例如取消或恢复，也都必须更新它。
+
+### 示例
+
+```ts
+/** Tool calls of one turn. */
+export class ToolCalls {
+  private readonly finished = new Map<string, boolean>()
+
+  start(id: string): void {
+    this.finished.set(id, false)
+  }
+
+  finish(id: string): void {
+    this.finished.set(id, true)
+  }
+
+  /** Number of started calls that have not finished. */
+  pending(): number {
+    return [...this.finished.values()].filter(done => !done).length
+  }
+}
+```
+
+`finished` 是唯一的存储值。任何调用序列之后，`pending()` 都正确。
+
+### 替代方案
+
+- 由一个对象的字段计算出的值：该对象的方法或 getter。
+- 由多个对象或普通数据计算出的值：以它们为参数的自由函数（[C++ Core Guidelines C.4](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rc-member)）。
+- React 组件渲染的值：在渲染期间计算，而不是放在 state 或 effect 中。依赖完整的 `useMemo` 属于「例外」一节中的缓存。由父层渲染的值，见 [effect 绝不把渲染期可派生的数据推给父层](../defensive-patterns/client-components.zh.md#effects-never-push-render-derived-data-to-a-parent)。
+- 太慢、无法在每次读取时重复执行的计算：满足「例外」一节条件的缓存。
+
+### 例外
+
+- 由此后永不改变的数据源计算一次的值：由另一个常量构造的模块常量，或由 `readonly` 值在构造函数中计算出的 `readonly` 字段。之后的写入无法让它陈旧。
+- 在一次渲染期间计算、被那次渲染的输出读取的值：返回的元素及其携带的处理函数所使用的 `const`。下一次渲染会重新计算它。如果之后的渲染让一个回调保持存活而不是新建它，该回调读取的就是创建它的那次渲染的值，缺陷在于保留它。
+- 缓存：仅为性能而保留的存储派生值，用于避免重复执行计算、重复读取持久化数据或重复渲染。缓存：
+  - 只有一个所有者写入它。输入变化时，由该所有者重新计算或清空它，或对它施加一个更新函数。或者，缓存记录计算它所用的输入版本，由所有者在输入版本不同时重新计算它。
+  - 返回重新计算所得的结果，或返回一个标注了它所反映的输入版本的结果，例如投影到达的检查点。不处理该标注的读取方只通过所有者的函数读取缓存。
+  - 可以去掉它，代价只是时间。
+
+### 注解
+
+存储值是之后的调用、渲染或事件处理函数会读取的变量或属性：类字段、对象属性、模块变量或闭包变量、React state 或 ref、存储（store）中的条目，或持久化记录。只由写入它的那次调用读取的局部变量不是存储值。
+
+如果一个存储值按代码的意图，在每次读取时都等于同一程序中其他状态的纯函数的计算结果，它就是派生的，无论这些状态在内存中还是在程序的持久化记录中。代码意图它等于什么，体现在它的名称、文档和读取方中。返回不同值的读取就是陈旧，而这正是本规则要防止的缺陷。
+
+不是派生的存储值就是状态。示例包括来自用户或其他程序的输入，例如网络响应；未保留的事件的累积结果；当前时间；生成的 id；以及为使来源后续的变化不影响它而保留的副本，例如初始值或编辑前的内容。
+
+相关工作：
+
+- E. F. Codd，[A Relational Model of Data for Large Shared Data Banks](https://doi.org/10.1145/362384.362685)（1970），第 2.2 节：当某个关系「在任何时刻」（for all time）都能由对其他关系的运算得出时，它就是可推导的。把这样的关系存起来，代价是「额外的存储空间和更新时间」，换来的是「查询时间可能降低」。
+- Bertrand Meyer，Object-Oriented Software Construction（第二版，1997），[统一访问原则（uniform access principle）](https://en.wikipedia.org/wiki/Uniform_access_principle)：模块不暴露一个值来自存储还是来自计算，因此所有者可以增加或去掉缓存，而读取方察觉不到。
+- Andrew Hunt 和 David Thomas，The Pragmatic Programmer（1999），「The Evils of Duplication」一节中的 [DRY](https://en.wikipedia.org/wiki/Don%27t_repeat_yourself)：一条线的长度由它的两个端点计算得出，为性能而保留的缓存留在类内部。「系统中的每一项知识都必须有唯一、无歧义、权威的表示。」
+- Martin Fowler，Refactoring 第二版（2018），[Replace Derived Variable with Query](https://refactoring.com/catalog/replaceDerivedVariableWithQuery.html)。
+- Ben Moseley 和 Peter Marks，[Out of the Tar Pit](https://curtclifton.net/papers/MoseleyMarks06a.pdf)（2006），第 7.1.1 节和第 7.3.1 节：派生数据是偶然状态（accidental state）。在性能需要时，由逻辑部分声明它，由独立的基础设施维护它。
+- React，[avoid redundant state](https://react.dev/learn/choosing-the-state-structure#avoid-redundant-state) 和 [caching expensive calculations](https://react.dev/learn/you-might-not-need-an-effect#caching-expensive-calculations)。Redux，[keep state minimal and derive additional values](https://redux.js.org/style-guide/#keep-state-minimal-and-derive-additional-values)。MobX，[computed values](https://mobx.js.org/computeds.html)。
+
+### 检查方式
+
+审查：标记新增或修改的、属于派生值且没有例外覆盖的存储值。标记没有单一所有者、无法判断它反映哪次输入，或陈旧结果到达了不处理它的读取方的缓存。一个值是否派生需要判断，因此没有门禁检查这条规则（[G.3](#g3)）。

@@ -13,11 +13,15 @@ const CLIENT_FACE_EXCLUDE: readonly string[] = [
 const HOST_DEPENDENCY_PACKAGES: readonly string[] = [
   '@deepseek-ai/dsh-llm',
   '@deepseek-ai/dsh-session',
+  '@deepseek-ai/dsh-session-store',
 ]
 
-/** Required Cordis services whose Host imports are type-only. */
+/** Required peers whose Host imports are type-only: Cordis services, and packages whose types a published declaration exposes. */
 const REQUIRED_SERVICE_PEERS = {
   '@deepseek-ai/dsh-api-terminal-controller': ['@deepseek-ai/dsh-subprocess'],
+  // Not a service: the published Session event types are built from dsh-llm message types, which must resolve
+  // wherever dsh-session is installed.
+  '@deepseek-ai/dsh-session': ['@deepseek-ai/dsh-llm'],
 } as const satisfies Readonly<Record<string, readonly string[]>>
 
 /** Development-only package relationships not represented by source imports. */
@@ -104,11 +108,17 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // The forge panel matches ctx.fs failures with `instanceof FsError`.
   '@deepseek-ai/dsh-fs': ['FsError'],
   '@deepseek-ai/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeTarget'],
+  // The DeepSeek chat importer writes its seed header with the installed Session format version.
+  // The side conversation's fork seed and offsets follow the installed Session log's event validation.
+  // The Session Store declares the definition package as a peer: it checks, folds, and forks logs with the installed copy.
+  '@deepseek-ai/dsh-session': [
+    'SESSION_FORMAT_VERSION', 'SessionLogOffset', 'buildForkSeed',
+    'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionForkError', 'SessionSeq', 'assertSourceEventReferences', 'buildSessionHeader', 'checkSessionLog',
+    'deriveEventMessage', 'needsInheritedSeedMarker', 'validateSessionEventData', 'validateSurfaceMetadata',
+  ],
   // appendPluginRecord writes through the Session class's private log; pluginRecordOf is stateless.
   // The DeepSeek chat importer validates its seed with the installed Session log validation before storing it.
-  // The side conversation's fork seed and offsets follow the installed Session log's event validation.
-  '@deepseek-ai/dsh-session': ['SESSION_FORMAT_VERSION', 'SessionLogOffset', 'appendPluginRecord', 'pluginRecordOf', 'validateSessionLog'],
-  '@deepseek-ai/dsh-session/fork': ['buildForkSeed'],
+  '@deepseek-ai/dsh-session-store': ['appendPluginRecord', 'pluginRecordOf', 'validateSessionLog'],
   '@deepseek-ai/dsh-session-persistence': ['SessionPersistenceNotFoundError'],
   // The side conversation's fork matches a missing source with `instanceof` against the installed query's error class.
   '@deepseek-ai/dsh-session-query': ['SessionQueryError'],

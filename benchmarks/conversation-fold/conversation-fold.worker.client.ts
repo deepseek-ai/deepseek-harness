@@ -456,7 +456,7 @@ assertBuiltBenchmarkRuntime(import.meta.url, {
   '@deepseek-ai/dsh-brand': import.meta.resolve('@deepseek-ai/dsh-brand'),
   '@deepseek-ai/dsh-client-store': import.meta.resolve('@deepseek-ai/dsh-client-store'),
   '@deepseek-ai/dsh-llm/assistant-stream': import.meta.resolve('@deepseek-ai/dsh-llm/assistant-stream'),
-  '@deepseek-ai/dsh-session/surface': import.meta.resolve('@deepseek-ai/dsh-session/surface'),
+  '@deepseek-ai/dsh-session/types': import.meta.resolve('@deepseek-ai/dsh-session/types'),
   '@deepseek-ai/dsh-token-meter/client': import.meta.resolve('@deepseek-ai/dsh-token-meter/client'),
   '@deepseek-ai/dsh-util-values': import.meta.resolve('@deepseek-ai/dsh-util-values'),
 })

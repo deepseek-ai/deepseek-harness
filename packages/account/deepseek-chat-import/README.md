@@ -39,7 +39,7 @@ The Host half injects `typert`, `connection`, `sessionPersistence`, and `workspa
 2. Open Settings → General and, under Data management, click "Import" on the "Import DeepSeek chats" row.
 3. When the dialog has the two sources described below, select "Upload ZIP file". Drop the ZIP file on the dashed area, or click the area to choose it; the area then shows the file name and size, and "Change" or another drop replaces the file. A file that is neither named `.zip` nor reported as a ZIP archive by the browser is rejected without an upload. Under "Import into", keep the preselected Workspace of the current Session, pick another one, or choose "Add workspace…" to add a directory. A note below states that the import runs once: later chats on the DeepSeek website are not synced.
 4. Click "Import". The dialog then shows the file, a status line, and a progress bar, with "Cancel" as its only action. On a served page the bar shows the upload percentage; a page that carries the archive over its own transport has no byte progress, so the bar starts with the Host reading the archive. Both then show "Importing n/K" while Sessions are written; closing the dialog cancels the request.
-5. The dialog reports how many Sessions it imported into which Workspace, how many older conversations exceeded the limit, and how many conversations it could not import. However the attempt ends, the Session list refreshes, so Sessions written before a failure or cancellation appear.
+5. The dialog reports how many Sessions it imported into which Workspace. Under that line, in smaller text, it lists how many conversations it could not import, in the error color, and then how many older conversations exceeded the limit. However the attempt ends, the Session list refreshes, so Sessions written before a failure or cancellation appear.
 
 ### Import from the DeepSeek account
 
@@ -72,7 +72,7 @@ The dialog offers a second source, "From account", when the Host mounts the Deep
 - A `READ_LINK` record becomes one Markdown link line per linked page, `[title](url)`, with the URL as its own text when the title is missing and the title alone when the URL is missing. A `PARTIAL_FILE_READ`, `TOOL_FIND`, `TIP`, or `CONTENT_RISK` record is left out, as the website shows none of them as reply text.
 - A question whose reply was withdrawn by content filtering (`CONTENT_FILTER`) is left out together with the reply: neither appears, and the model never sees them. A conversation with no other turn is not imported.
 - Other replies whose status is not `FINISHED`, template replies, and replies without importable content stay out of the model context; their turn ends with an error row that shows the reason and a fixed `DEEPSEEK_EXPORT_*` code. The question stays.
-- Importing the same export again writes another set of Sessions.
+- Importing the same export again writes another set of Sessions. An account import brings every recent conversation each time, so a second one duplicates the first. The dialog says so under "Import into" before the import starts.
 - An account import writes the same Sessions as an upload of the same export. The export's `user.json`, which holds account details, is not read.
 
 ### Failures
@@ -182,7 +182,7 @@ The first request after resume has no reusable cached prefix; later requests ext
 - **No directory or Host path source** — an extracted export directory or a Host path cannot be imported; the sources are an uploaded ZIP and the account export.
 - **Wait bound to the dialog** — the Host follows an export only while the dialog's request is open. Closing the dialog ends the wait, and the next import asks the server again, which answers with the running or finished export.
 - **Reused exports** — when the server refuses a new export, the import uses the earlier one and cannot bring chats written after it; the summary names its time.
-- **Re-import duplicates** — importing the same export again writes new Sessions; the import does not track which conversations it already imported.
+- **Re-import duplicates** — importing the same export again writes new Sessions; the import does not track which conversations it already imported. The dialog states this before an import starts; duplicates are not detected or removed.
 - **Synthetic file cards** — images the export lacks, of an unsupported type, over `maxEntryBytes`, or rejected by the attachment service (for example over its size limit), and every non-image file, become cards without bytes: they show the name and the exported size, cannot be opened, and name no stored object, so a model that reads the named path finds nothing. Non-image file bodies are not in the export.
 - **Images without a referencing event** — the image pass stores every image entry of a selected conversation before any conversation is parsed. Images of a withdrawn round, of a branch the import drops, and of a conversation whose conversion or `Session.create` seed validation later fails stay as attachments that no event references. Neither `SessionPersistence` nor the attachment store offers a removal, so those bytes remain.
 - **Stored but not attached** — when adding a written Session to the Workspace fails, `SessionPersistence` offers no removal, so the Session stays stored outside the Workspace; the result lists it in `skipped` with its id.

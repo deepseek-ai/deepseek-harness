@@ -562,7 +562,12 @@
     {
       "doc": "docs/subsystems/session.md",
       "symbol": "Session",
-      "source": "packages/core/session/src/index.ts",
+      "source": "packages/core/session/src/session.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "Session",
+      "source": "packages/core/session-store/src/index.ts",
       "projection": "public-api"
     },
     {
@@ -608,12 +613,12 @@
     {
       "doc": "docs/subsystems/persistence.md",
       "symbol": "SessionPreparationOptions",
-      "source": "packages/core/session/src/preparation.ts"
+      "source": "packages/core/session-store/src/preparation.ts"
     },
     {
       "doc": "docs/subsystems/persistence.md",
       "symbol": "SessionPreparation",
-      "source": "packages/core/session/src/preparation.ts",
+      "source": "packages/core/session-store/src/preparation.ts",
       "projection": "public-api"
     },
     {

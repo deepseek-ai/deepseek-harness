@@ -2029,7 +2029,7 @@ describe('Plugin compatibility workflows', () => {
     expect(analysis.name).toBe('plugin-compat')
     expect(analysis['run-name']).toBe('plugin-compat:${{ github.event.pull_request.number }}')
     expect(Object.keys(analysis.on)).toEqual(['pull_request'])
-    expect(workflowEvent(analysis, 'pull_request').types).toEqual(['opened', 'synchronize', 'reopened', 'edited'])
+    expect(workflowEvent(analysis, 'pull_request').types).toEqual(['opened', 'synchronize', 'reopened', 'edited', 'ready_for_review'])
     expect(analysis.permissions).toEqual({ contents: 'read' })
     // A no-op edit (title or body) gets a group of its own, so it never cancels a running analysis.
     expect(analysis.concurrency).toEqual({
@@ -2043,7 +2043,7 @@ describe('Plugin compatibility workflows', () => {
     const types = workflowJob(analysis, 'types')
     if (!Array.isArray(types.steps)) throw new TypeError('plugin-compat types job must define steps')
     const typeSteps = types.steps.filter(isRecord)
-    expect(types).toMatchObject({ 'name': 'declarations', 'if': "github.event.action != 'edited' || github.event.changes.base.ref.from != null", 'strategy': { 'fail-fast': false, 'matrix': { side: ['before', 'after'] } } })
+    expect(types).toMatchObject({ 'name': 'declarations', 'if': "!github.event.pull_request.draft && (github.event.action != 'edited' || github.event.changes.base.ref.from != null)", 'strategy': { 'fail-fast': false, 'matrix': { side: ['before', 'after'] } } })
     expect(typeSteps[0]).toMatchObject({ uses: 'actions/checkout@v7.0.1', with: { 'ref': '${{ github.event.pull_request.head.sha }}', 'fetch-depth': 0, 'persist-credentials': false } })
     expect(typeSteps.find(step => step.name === 'Check out the merge base')).toMatchObject({ if: "matrix.side == 'before'" })
     expect(typeSteps.find(step => step.name === 'Install (immutable)')?.run).toBe('pnpm install --frozen-lockfile --ignore-scripts')
@@ -2064,7 +2064,7 @@ describe('Plugin compatibility workflows', () => {
     const steps = job.steps.filter(isRecord)
     expect(job).toMatchObject({
       'needs': 'types',
-      'if': "${{ !cancelled() && (github.event.action != 'edited' || github.event.changes.base.ref.from != null) }}",
+      'if': "${{ !cancelled() && needs.types.result != 'skipped' }}",
       'timeout-minutes': 45,
     })
     // Each analysis worker needs more heap than the 8 GB hosted runner's default allows.
