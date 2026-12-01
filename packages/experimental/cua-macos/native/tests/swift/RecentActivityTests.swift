@@ -117,7 +117,7 @@ private let second: UInt64 = 1_000_000_000
     @MainActor final class Clock { var age = 0.1 }
     let clock = Clock()
     var waits = 0, dispatched = 0
-    let desktop = DesktopInputActivity(thresholdMs: 125, backoffMs: 750, sample: { .init(type: .keyDown, count: 5, age: clock.age) }, backoff: { duration in #expect(duration == .milliseconds(750)); waits += 1 })
+    let desktop = DesktopInputActivity(thresholdMs: 125, backoffMs: 750, sample: { .init(occurredAt: 0, observedThrough: clock.age) }, backoff: { duration in #expect(duration == .milliseconds(750)); waits += 1 })
     func run(guarded: Bool) async throws {
         _ = try await desktop.perform("activate", guarded: guarded) { check in
             try check()
@@ -140,11 +140,11 @@ private let second: UInt64 = 1_000_000_000
 @Test @MainActor func desktopGuardAllowsIdleRetryAndPropagatesCancellation() async throws {
     var active = true
     var dispatched = 0
-    let desktop = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { active ? .init(type: .mouseMoved, count: 1, age: 0) : nil },
+    let desktop = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { active ? .init(occurredAt: 0, observedThrough: 0) : nil },
                                        backoff: { _ in active = false })
     _ = try await desktop.perform("show", guarded: true) { check in try check(); dispatched += 1; return .null }
     #expect(!active && dispatched == 1)
-    let cancelled = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { .init(type: .scrollWheel, count: 1, age: 0) },
+    let cancelled = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { .init(occurredAt: 0, observedThrough: 0) },
                                          backoff: { _ in throw CancellationError() })
     await #expect(throws: CancellationError.self) {
         _ = try await cancelled.perform("show", guarded: true) { check in try check(); dispatched += 1; return .null }
@@ -171,13 +171,16 @@ private let second: UInt64 = 1_000_000_000
     for method in ["getState", "screenshot", "releaseHeldInputs"] { #expect(try !guarded(method)) }
 }
 
-@Test @MainActor func desktopHistoryRespectsLookbackAndReportsNewInputOfTheSameKind() {
-    @MainActor final class Pointer { var count: UInt32 = 1 }
-    let pointer = Pointer()
-    let desktop = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { .init(type: .leftMouseDown, count: pointer.count, age: 1) })
+@Test @MainActor func desktopHistoryRespectsLookbackAndReportsInputOnlyAfterTheLastObservation() {
+    @MainActor final class Clock { var event = 1.0; var now = 2.0 }
+    let clock = Clock()
+    let desktop = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { .init(occurredAt: clock.event, observedThrough: clock.now) })
     #expect(desktop.take(lookbackMs: 999)["ageSeconds"] == .null)
     #expect(desktop.take(lookbackMs: 1000)["ageSeconds"] == .number(1))
-    pointer.count += 1
+    clock.event += 0.000001 // A second query of the same event can have a different clock-read latency.
+    #expect(desktop.take(lookbackMs: 1000)["ageSeconds"] == .null)
+    clock.event = 2.5
+    clock.now = 3.5
     #expect(desktop.take(lookbackMs: 1000)["ageSeconds"] == .number(1))
     let empty = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: { nil })
     #expect(empty.take(lookbackMs: 60000)["ageSeconds"] == .null)
@@ -190,12 +193,14 @@ private let second: UInt64 = 1_000_000_000
 
 @Test @MainActor func excludesHelperPostsAcrossConnectionsAndKeepsInterleavedUserInput() async throws {
     var now = 10.0
-    var events: [CGEventType: (count: UInt32, time: Double)] = [:]
-    func receive(_ type: CGEventType) { events[type] = ((events[type]?.count ?? 0) + 1, now) }
-    let shared = SystemInputEvents(now: { now }, read: { type in
-        guard let event = events[type] else { return (0, .infinity) }
-        return (event.count, now - event.time)
-    }, deliver: { receive($0.type) })
+    var lastEvent: Double?
+    var queries = 0
+    let shared = SystemInputEvents(now: { now }, idleSeconds: { source, type in
+        #expect(source == .hidSystemState && type.rawValue == UInt32.max)
+        queries += 1
+        return lastEvent.map { now - $0 } ?? .infinity
+    }, deliver: { _ in lastEvent = now })
+    #expect(shared.latest() == nil && queries == 1)
     let observer = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: shared.latest,
                                         backoff: { _ in Issue.record("Agent input caused a delay") })
     let key = try #require(CGEvent(keyboardEventSource: CGEventSource.agentInput(), virtualKey: 2, keyDown: true))
@@ -206,18 +211,19 @@ private let second: UInt64 = 1_000_000_000
     _ = try await observer.perform("show", guarded: true) { check in try check(); return .null }
     #expect(observer.take(lookbackMs: 60000)["ageSeconds"] == .null)
 
-    receive(.keyDown)
+    let keyTime = now
+    lastEvent = keyTime
     now += 0.005
     shared.post(key)
-    #expect(shared.latest()?.type == .keyDown && shared.latest()?.count == 2)
+    #expect(shared.latest()?.occurredAt == keyTime)
     #expect(observer.take(lookbackMs: 60000)["ageSeconds"] == .number(0))
     now += 0.001
-    receive(.scrollWheel)
+    lastEvent = now
     shared.post(pointer)
-    #expect(shared.latest()?.type == .scrollWheel)
+    #expect(shared.latest()?.occurredAt == now)
     now += 0.001
-    receive(.mouseMoved)
-    #expect(shared.latest()?.type == .mouseMoved && shared.latest()?.count == 3)
+    lastEvent = now
+    #expect(shared.latest()?.occurredAt == now)
     let second = DesktopInputActivity(thresholdMs: 300, backoffMs: 2000, sample: shared.latest, backoff: { _ in })
     await #expect(throws: NativeFailure.self) {
         _ = try await second.perform("activate", guarded: true) { check in try check(); return .null }

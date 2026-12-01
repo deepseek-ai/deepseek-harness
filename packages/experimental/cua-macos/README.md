@@ -85,7 +85,7 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `dragDurationMs` / `dragSteps` | `400` / `20` | Duration and movement segments for a drag. |
 | `textEventIntervalMs` | `0.25` | Delay after each Unicode down/up event, from 0 to 999 ms. Keystroke timing is independent. |
 
-After a CUA call, the next scheduled model step can receive a system reminder about recent user input anywhere on this Mac. After a window accessibility read or screenshot, the helper also reports other Agents that acted on that window. Each input is reported once within the configured lookback. The helper queries HID activity on demand without recording key codes or pointer positions.
+After a CUA call, the next scheduled model step can receive a system reminder about recent user input anywhere on this Mac. After a window accessibility read or screenshot, the helper also reports other Agents that acted on that window. Each input is reported once within the configured lookback. The helper queries the time since any keyboard, mouse or tablet input with one Quartz call, without reading the event contents.
 
 Before system input, activation or showing a window, the helper checks for keyboard or mouse activity in the last `userActiveThresholdMs` milliseconds. If busy, it waits `userActiveBackoffMs` milliseconds and checks again. Continued activity skips the action with `USER_ACTIVE` and a system reminder. Input releases proceed immediately. Setting history to `"off"` still protects foreground actions.
 

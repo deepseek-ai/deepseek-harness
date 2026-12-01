@@ -85,7 +85,7 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 | `dragDurationMs` / `dragSteps` | `400` / `20` | 拖动时长和移动分段数。 |
 | `textEventIntervalMs` | `0.25` | 每个 Unicode 按下或抬起事件后的间隔，范围为 0 至 1000 毫秒。击键节奏独立。 |
 
-CUA 调用结束后，Agent 可在下一次模型请求中收到整台 Mac 最近一次用户输入的系统提醒。读取窗口辅助功能树或截图后，helper 还会报告其他 Agent 对该窗口的操作。每次输入在配置的回看时长内只提醒一次。helper 按需查询键鼠活动时间，不记录键码或指针坐标。
+CUA 调用结束后，Agent 可在下一次模型请求中收到整台 Mac 最近一次用户输入的系统提醒。读取窗口辅助功能树或截图后，helper 还会报告其他 Agent 对该窗口的操作。每次输入在配置的回看时长内只提醒一次。helper 每次只调用一次 Quartz，查询距最近一次键盘、鼠标或数位板输入的时间，不读取事件内容。
 
 执行系统输入、激活应用或显示窗口前，helper 检查最近 `userActiveThresholdMs` 毫秒有无键鼠活动。如果有，等待 `userActiveBackoffMs` 毫秒再检查。用户仍在操作时跳过该动作，返回 `USER_ACTIVE` 并发送系统提醒。松开按键或鼠标按钮立即执行。历史提醒设为 `"off"` 时仍会避让用户。
 

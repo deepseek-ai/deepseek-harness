@@ -2,73 +2,54 @@
 import CoreGraphics
 import Foundation
 
-/// One helper-wide posting history shared by all workers and connections. Only event types and times are retained.
+/// All connections share the last helper post and any user activity it displaced in the HID timer.
 final class SystemInputEvents: @unchecked Sendable {
     struct Sample {
-        let type: CGEventType
-        let count: UInt32
-        let age: Double
+        let occurredAt: Double
+        let observedThrough: Double
+        var age: Double { observedThrough - occurredAt }
     }
-    private struct Reading {
-        let count: UInt32
-        let time: Double
-    }
-    private struct Post {
-        let through: Double
-        let previousUserInput: Reading?
-    }
-    private static let types: [CGEventType] = [
-        .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .mouseMoved,
-        .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
-    ]
+
+    // The C constant kCGAnyInputEventType is the all-ones value for this Quartz query.
+    private static let anyInput = CGEventType(rawValue: UInt32.max)!
     private let lock = NSLock()
-    private var posts: [CGEventType: Post] = [:]
+    private var postedThrough: Double?
+    private var previousUserInput: Double?
     private let now: () -> Double
-    private let read: (CGEventType) -> (count: UInt32, age: Double)
+    private let idleSeconds: (CGEventSourceStateID, CGEventType) -> Double
     private let deliver: (CGEvent) -> Void
 
     init(now: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
-         read: @escaping (CGEventType) -> (UInt32, Double) = {
-             (CGEventSource.counterForEventType(.hidSystemState, eventType: $0),
-              CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0))
-         },
+         idleSeconds: @escaping (CGEventSourceStateID, CGEventType) -> Double = CGEventSource.secondsSinceLastEventType(_:eventType:),
          deliver: @escaping (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }) {
         self.now = now
-        self.read = read
+        self.idleSeconds = idleSeconds
         self.deliver = deliver
     }
 
     func post(_ event: CGEvent) {
         lock.withLock {
-            let type = event.type
-            let tracked = Self.types.contains(type)
-            let previous = tracked ? userInput(type) : nil
+            previousUserInput = userInputTime()
             event.timestamp = DispatchTime.now().uptimeNanoseconds
             deliver(event)
-            if tracked { posts[type] = Post(through: now(), previousUserInput: previous) }
+            postedThrough = now()
         }
     }
 
-    /// Keep earlier physical input if a helper event replaced the last HID event of that type.
-    private func userInput(_ type: CGEventType) -> Reading? {
-        let sampledAt = now()
-        let (count, age) = read(type)
-        guard count != 0, age.isFinite, age >= 0 else { return nil }
-        let occurredAt = sampledAt - age
-        if let post = posts[type], occurredAt <= post.through { return post.previousUserInput }
-        return Reading(count: count, time: occurredAt)
+    private func userInputTime() -> Double? {
+        let start = now()
+        let age = idleSeconds(.hidSystemState, Self.anyInput)
+        guard age.isFinite, age >= 0 else { return nil }
+        // Sampling the clock before the query gives a lower bound on when the input occurred.
+        let occurredAt = start - age
+        if let postedThrough, occurredAt <= postedThrough { return previousUserInput }
+        return occurredAt
     }
 
     func latest() -> Sample? {
         lock.withLock {
-            var latest: (type: CGEventType, input: Reading)?
-            for type in Self.types {
-                if let input = userInput(type), input.time > (latest?.input.time ?? -.infinity) {
-                    latest = (type, input)
-                }
-            }
-            guard let latest else { return nil }
-            return Sample(type: latest.type, count: latest.input.count, age: now() - latest.input.time)
+            guard let time = userInputTime() else { return nil }
+            return Sample(occurredAt: time, observedThrough: now())
         }
     }
 }
@@ -78,7 +59,7 @@ final class SystemInputEvents: @unchecked Sendable {
     private let threshold: Double
     private let delay: Duration
     private let backoff: (Duration) async throws -> Void
-    private var reported: (CGEventType, UInt32)?
+    private var reportedThrough = -Double.infinity
     private var skipped = Set<String>()
 
     init(thresholdMs: Int, backoffMs: Int, sample: @escaping @MainActor () -> SystemInputEvents.Sample?,
@@ -118,9 +99,9 @@ final class SystemInputEvents: @unchecked Sendable {
         var fields: [String: JSONValue] = ["skipped": .array(skipped.sorted().map(JSONValue.string))]
         skipped.removeAll()
         if let lookbackMs, let input = sample(), input.age <= Double(lookbackMs) / 1000,
-           reported?.0 != input.type || reported?.1 != input.count {
+           input.occurredAt > reportedThrough {
             fields["ageSeconds"] = .number(input.age.rounded(.down))
-            reported = (input.type, input.count)
+            reportedThrough = input.observedThrough
         }
         return .object(fields)
     }
