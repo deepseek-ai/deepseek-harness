@@ -302,6 +302,7 @@
   color: var(--dsw-alias-state-success-primary);
 }
 
+/* The result line in body text; under it the conversations that failed, then the explanatory notes, both small. */
 .summary {
   display: flex;
   flex-direction: column;
@@ -315,6 +316,27 @@
 
 .summary p {
   margin: 0;
+}
+
+/* Conversations that could not be imported, in the form's failure style. */
+.summaryFailed {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* When the export was written and what the limit left out, in the form's note style. `pretty` keeps a wrapped note
+   from ending in a one-character line. */
+.summaryNote {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  text-wrap: pretty;
+}
+
+/* Small lines sit 4px apart; the first one keeps the summary's 6px from the result line. */
+.summary > :is(.summaryFailed, .summaryNote) + :is(.summaryFailed, .summaryNote) {
+  margin-top: -2px;
 }
 
 /* The signed-out account source: the prompt on the left, its sign-in action on the right, in the shared 88px box. */
