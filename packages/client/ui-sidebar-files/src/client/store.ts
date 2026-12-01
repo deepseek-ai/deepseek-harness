@@ -13,7 +13,7 @@ import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
 import type { PaneId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { WorkspaceDirectoryEntry } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { isAbsoluteWorkspacePath, parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
+import { isAbsoluteWorkspacePath, parseFileAddress, relativePathUnder } from '@deepseek-ai/dsh-util-workspace-path'
 
 /** The navigator's width before a pane has a preference, in CSS pixels. */
 export const DEFAULT_NAVIGATOR_WIDTH = 260
@@ -237,22 +237,6 @@ export function locateFile(tree: FilesTreeState, relativePath: string, last: 'fi
 }
 
 /**
- * An absolute directory path relative to a tree's root, as the reveal and the
- * row it marks both key it.
- * @param root - the tree's root, in either separator spelling.
- * @param path - the absolute directory path, or `undefined` for none.
- * @returns the `/`-separated path under the root, or `undefined` outside it.
- */
-export function relativeDirectoryOf(root: string, path: string | undefined): string | undefined {
-  if (path === undefined) return undefined
-  const normalized = path.replace(/\\/g, '/')
-  if (!isAbsoluteWorkspacePath(normalized)) return undefined
-  const relative = underRoot(normalized, root)?.replace(/\/+$/, '')
-  if (relative === undefined || relative === '') return undefined
-  return relative.split('/').some(part => part === '' || part === '.' || part === '..') ? undefined : relative
-}
-
-/**
  * The workspace-relative path of the file a tab shows, when it is a file of
  * this Session under the tree's root; dot segments are not resolved here. An
  * absolute path is under a Windows drive or UNC root regardless of case and
@@ -266,22 +250,9 @@ export function relativeFileOf(address: string, sessionId: SessionId, root: stri
   const file = parseFileAddress(address)
   if (file?.scope !== 'session' || file.sessionId !== sessionId) return undefined
   const path = file.path.replace(/\\/g, '/')
-  const normalized = isAbsoluteWorkspacePath(path) ? underRoot(path, root) : path
+  const normalized = isAbsoluteWorkspacePath(path) ? relativePathUnder(root, path) : path
   if (normalized === undefined || normalized === '' || isAbsoluteWorkspacePath(normalized)) return undefined
   return normalized.split('/').some(part => part === '' || part === '.' || part === '..') ? undefined : normalized
-}
-
-/**
- * An absolute `/`-separated path relative to a tree's root.
- * @param path - the absolute path, `/`-separated.
- * @param root - the tree's root, in either separator spelling.
- * @returns the path under the root, or `undefined` outside it.
- */
-function underRoot(path: string, root: string): string | undefined {
-  const prefix = `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/`
-  const head = path.slice(0, prefix.length)
-  const caseless = windowsRoot(prefix)
-  return (caseless ? head.toLowerCase() === prefix.toLowerCase() : head === prefix) ? path.slice(prefix.length) : undefined
 }
 
 /**

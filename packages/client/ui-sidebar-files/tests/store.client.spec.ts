@@ -1,7 +1,7 @@
 /** Pane-local directory caches, expansion preferences, refresh settings, and navigator choices. */
 import { describe, expect, it } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import { createFilesStore, locateFile, relativeDirectoryOf } from '../src/client/store.ts'
+import { createFilesStore, locateFile } from '../src/client/store.ts'
 import type { FilesTreeState } from '../src/client/store.ts'
 import { DEFAULT_NAVIGATOR_WIDTH } from '../src/client/store.ts'
 import type { DirLevel, FilesSearchResult } from '../src/client/store.ts'
@@ -234,27 +234,6 @@ describe('createFilesStore', () => {
     expect(search()?.result).toEqual({ kind: 'failed', query: 'ab', failure })
     actions.queried(PANE, '')
     expect(search()).toBeUndefined()
-  })
-})
-
-describe('relativeDirectoryOf', () => {
-  it('names a directory under the tree root, and nothing else', () => {
-    expect(relativeDirectoryOf(ROOT, `${ROOT}/src`)).toBe('src')
-    // A link may spell the folder with a trailing separator; the tree's keys never carry one.
-    expect(relativeDirectoryOf(ROOT, `${ROOT}/src/deep/`)).toBe('src/deep')
-    // Trailing separators on the root are not part of the prefix it matches.
-    expect(relativeDirectoryOf(`${ROOT}/`, `${ROOT}/src`)).toBe('src')
-    // Nothing to name: absent, the root itself, or outside it.
-    expect(relativeDirectoryOf(ROOT, undefined)).toBeUndefined()
-    expect(relativeDirectoryOf(ROOT, ROOT)).toBeUndefined()
-    expect(relativeDirectoryOf(ROOT, '/work/other')).toBeUndefined()
-    // Relative paths and dot segments are not the tree's own keys.
-    expect(relativeDirectoryOf(ROOT, 'src')).toBeUndefined()
-    expect(relativeDirectoryOf(ROOT, `${ROOT}/src/../other`)).toBeUndefined()
-  })
-
-  it('compares a Windows root regardless of case and separator', () => {
-    expect(relativeDirectoryOf('C:\\work\\app', 'c:/work/app/src')).toBe('src')
   })
 })
 

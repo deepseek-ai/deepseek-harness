@@ -26,6 +26,7 @@ import { TextPreview } from './TextPreview.tsx'
 import type { TextPreviewInjected } from './TextPreview.tsx'
 import { TextTitle } from './TextTitle.tsx'
 import { TEXTPREVIEW_ID, textDefinition } from './definition.ts'
+import { FILES_PAGE_KIND, browserHandoff } from './directory-handoff.ts'
 import { textFace } from './face.ts'
 import { createReadPage } from './rpc.ts'
 import { createTextStore } from './store.ts'
@@ -120,6 +121,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
       },
       inject: (sessionId, actions): TextPreviewInjected => ({
         ...face(sessionId, actions),
+        showsInBrowser: browserHandoff(() => ctx.sidebarRightTabs.get(FILES_PAGE_KIND) !== undefined, sessionId),
         hooks: { documentPreviews: source },
       }),
     },

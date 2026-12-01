@@ -19,9 +19,9 @@ import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SidebarRightTabDefinition, SidebarRightTabNavigation } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
+import { relativeDirectoryUnder, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import {
-  childPath, locateFile, relativeDirectoryOf, relativeFileOf, type DirLevel, type FilesSearchResult, type FilesStoreInstance,
+  childPath, locateFile, relativeFileOf, type DirLevel, type FilesSearchResult, type FilesStoreInstance,
 } from './store.ts'
 import type { WorkspaceFileWatchFrame } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -615,7 +615,7 @@ export function filesFace(
       // trailing separator, a relative spelling, and containment the same way.
       const path = pane.revealingDirectory === undefined
         ? relativeFileOf(address, sessionId, tree.root)
-        : relativeDirectoryOf(tree.root, pane.revealingDirectory)
+        : relativeDirectoryUnder(tree.root, pane.revealingDirectory)
       const location = path === undefined ? undefined : locateFile(tree, path, 'any')
       const next = location?.ancestors.find(ancestor => !tree.expanded.includes(ancestor.path))
       if (next !== undefined) {

@@ -26,6 +26,7 @@ const ROOT_LEVEL: DirLevel = {
 const PAGE = 'sidebar://files'
 const SRC_LEVEL: DirLevel = { entries: [{ name: 'a.ts', type: 'file', size: 1 }], truncated: false }
 const WITH_OTHER: DirLevel = { entries: [...ROOT_LEVEL.entries, { name: 'other', type: 'directory' }], truncated: false }
+const WITH_DEEP: DirLevel = { entries: [...SRC_LEVEL.entries, { name: 'deep', type: 'directory' }], truncated: false }
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn() })
 afterEach(() => {
@@ -140,6 +141,21 @@ describe('FilesBody', () => {
     const row = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
     expect(within(row).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('true')
     expect(row.querySelector('[aria-current="true"]')).not.toBeNull()
+  })
+
+  it('reveals a directory a link spells with a dot segment', async () => {
+    // `.` names the directory it sits in, so this link names `src/deep`.
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src/./deep` } })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    await act(() => h.script.watches.ready(`${ROOT}/src`))
+    await act(() => h.script.settle({ ok: true, value: WITH_DEEP }))
+    await act(() => h.script.watches.ready(`${ROOT}/src/deep`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    const src = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    const deep = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src/deep"]`)!
+    expect(within(src).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('true')
+    expect(deep.querySelector('[aria-current="true"]')).not.toBeNull()
   })
 
   it('scrolls the row of the directory named second, not the one marked before it', async () => {

@@ -23,7 +23,7 @@ import type { DocumentPreviewDefinition } from '../src/client/document/registry.
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { scrollToLine } from '../src/client/text/lines.ts'
 import { PLAIN_BODY_ID } from '../src/client/text/index.ts'
-import { documentSlots, ABSOLUTE_PATH, ADDRESS, PATH, SESSION, TAB_ID, failure, harness, page, settle } from './fixtures.client.ts'
+import { documentSlots, ABSOLUTE_PATH, ADDRESS, PATH, ROOT, SESSION, TAB_ID, failure, harness, page, settle } from './fixtures.client.ts'
 
 const LINE_HEIGHT = 20
 
@@ -266,6 +266,32 @@ describe('TextPreview — pages', () => {
     expect(h.tabActions.close).toHaveBeenCalledTimes(1)
     // The tab shows neither a failure line nor a retry while it hands its place over.
     expect(view.container.querySelector('[data-textpreview-failed]')).toBeNull()
+  })
+
+  it('keeps the failure line when no file browser is registered to take the directory', async () => {
+    const h = harness({ 1: failure('workspace-file/not-regular-file', { path: PATH, kind: 'directory' }) })
+    h.setFileBrowser(false)
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    expect(h.tabActions.openTab).not.toHaveBeenCalled()
+    expect(h.tabActions.close).not.toHaveBeenCalled()
+    expect(view.container.querySelector('[data-textpreview-failed]')?.getAttribute('data-textpreview-failed'))
+      .toBe('workspace-file/not-regular-file')
+  })
+
+  it('keeps the failure line for a directory the browser\'s tree cannot expand to', async () => {
+    // A link resolving out of the workspace names a folder its tree never lists.
+    const outside = `${ROOT}/work/../../elsewhere`
+    const h = harness(
+      { 1: failure('workspace-file/not-regular-file', { path: outside, kind: 'directory' }) },
+      TAB_ID,
+      `dsh-resource://file/session/${SESSION}${outside}`,
+    )
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    expect(h.tabActions.openTab).not.toHaveBeenCalled()
+    expect(view.container.querySelector('[data-textpreview-failed]')?.getAttribute('data-textpreview-failed'))
+      .toBe('workspace-file/not-regular-file')
   })
 
   it('leaves every other kind of non-regular path in the empty state', async () => {

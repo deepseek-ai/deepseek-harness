@@ -19,13 +19,13 @@ import {
   Button, IconCloseOutlineRegular, IconEyeOffOutlineRegular, IconEyeOutlineRegular, IconInfoOutlineRegular, IconSearchOutlineRegular,
   StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
+import { fileAddressFor, relativeDirectoryUnder } from '@deepseek-ai/dsh-util-workspace-path'
 import type { FilesInjected } from './face.ts'
 import type { SidebarFilesKey } from './locales.ts'
 import { SearchSettings } from './SearchSettings.tsx'
 import { defaultSearchPreferences, type ExclusionRule, type WorkspaceSearchPreferences } from './search-rules.ts'
 import {
-  DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeDirectoryOf, relativeFileOf, type createFilesStore,
+  DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeFileOf, type createFilesStore,
 } from './store.ts'
 import type { FilesSearchResult, FilesSearchState } from './store.ts'
 import { failureLine, parentOf, searchDirectories, treeRootOf, workspaceDirectories, workspaceEntries } from './workspace-tree.ts'
@@ -308,7 +308,7 @@ export function FileNavigator({
   const revealPath = useStore(store => store.byPane[paneId]?.revealPath)
   const relativePath = tree === undefined
     ? undefined
-    : page ? relativeDirectoryOf(tree.root, revealPath) : relativeFileOf(tab.contentId, sessionId, tree.root)
+    : page ? relativeDirectoryUnder(tree.root, revealPath) : relativeFileOf(tab.contentId, sessionId, tree.root)
   const location = useMemo(
     () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath, 'any'),
     [tree, relativePath],
