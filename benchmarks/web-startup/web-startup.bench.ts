@@ -15,8 +15,9 @@ const WORKER = join(import.meta.dirname, '..', '.dsh-build', 'web-startup', 'web
 const SAMPLES = 5
 const WORKER_TIMEOUT_MS = 180_000
 /**
- * Median startup time the records add on the Blacksmith 4-vCPU CI runner: with deep checkpoint validation and
- * indented documents (`before`), and with the row-only validation and compact documents that replaced them (`after`).
+ * Startup time the records add on the Blacksmith 4-vCPU CI runner, each a difference of medians: the lowest of three
+ * runs with deep checkpoint validation and indented documents (`before`), and the highest of two runs with the
+ * row-only validation and compact documents that replaced them (`after`).
  */
 const RECORDED_CI_MS = { before: 2_255, after: 1_181 } as const
 /** CI expectation, rounded above the recorded value after the fix, before variance headroom. */

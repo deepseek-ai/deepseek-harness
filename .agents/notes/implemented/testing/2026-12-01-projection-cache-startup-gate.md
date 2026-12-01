@@ -33,14 +33,17 @@ The budget is 1,625 ms: a CI expectation of 1,300 ms times the shared 1.25 headr
 
 ## Calibration evidence
 
-Both calibration runs used the same Blacksmith 4-vCPU Linux x64 runner (AMD EPYC, Node 24.23) on PR #9571, with five alternated launches per home.
+Every run used a Blacksmith 4-vCPU Linux x64 runner (AMD EPYC, Node 24.23) on PR #9571, with five alternated launches per home. The second and third runs before the fix are the two attempts of the benchmark-only commit, which failed the budget.
 
 | Revision | Empty home | Seeded home | Added by the records |
 |---|---|---|---:|
 | Before the fix | 958–1,010 ms, median 990 ms | 3,149–3,278 ms, median 3,245 ms | 2,255 ms |
+| Before the fix | 1,112–1,409 ms, median 1,169 ms | 4,103–5,276 ms, median 4,318 ms | 3,149 ms |
+| Before the fix | 1,187–1,525 ms, median 1,286 ms | 4,068–4,268 ms, median 4,222 ms | 2,936 ms |
 | After the fix | 1,051–1,132 ms, median 1,075 ms | 2,180–2,287 ms, median 2,256 ms | 1,181 ms |
+| After the fix | 820–856 ms, median 835 ms | 1,727–1,839 ms, median 1,749 ms | 914 ms |
 
-The 1,300 ms expectation rounds above the value after the fix, and the value before the fix exceeds the 1,625 ms budget by 39%. The case's first test replays both recorded values as its negative control. This runner is faster than the shared 2× time scale assumes, and the standard GitHub-hosted runners were not measured. The `DSH_CI_FAILOVER_LINUX` repository variable selects the runner of the benchmark jobs, so changing it requires recording these values again.
+The empty-home median varies by up to 54% between runs, and the added time moves with it. The 1,300 ms expectation rounds above the highest value after the fix, and the lowest value before the fix exceeds the 1,625 ms budget by 39%. The case's first test replays those two values as its negative control. Peak resident set size at readiness with the seeded home fell from 1,446–1,547 MB to 924–928 MB; the empty home stayed at 323–336 MB. This runner is faster than the shared 2× time scale assumes, and the standard GitHub-hosted runners were not measured. The `DSH_CI_FAILOVER_LINUX` repository variable selects the runner of the benchmark jobs, so changing it requires recording these values again.
 
 ## Alternatives considered
 
