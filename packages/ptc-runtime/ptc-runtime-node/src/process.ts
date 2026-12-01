@@ -18,6 +18,9 @@ const capturedObjectDefineProperty = Object.defineProperty
 const capturedObjectFreeze = Object.freeze
 const nativeConsole = globalThis.console
 
+/** Process-level asynchronous error events handled by the child loop. */
+export type ProcessErrorEvent = 'unhandledRejection' | 'uncaughtException'
+
 /** Process-owned environment, output and directory control consumed by the child. */
 export interface ProgramProcess {
   env: NodeJS.ProcessEnv
@@ -27,8 +30,8 @@ export interface ProgramProcess {
   chdir(directory: string): void
   /** Node's warning emitter; the child drops warnings from the runtime's own experimental features. */
   emitWarning?: typeof process.emitWarning
-  on?: ((event: 'unhandledRejection' | 'uncaughtException', listener: (error: unknown) => void) => void) | undefined
-  off?: ((event: 'unhandledRejection' | 'uncaughtException', listener: (error: unknown) => void) => void) | undefined
+  on?(event: ProcessErrorEvent, listener: (error: unknown) => void): void
+  off?(event: ProcessErrorEvent, listener: (error: unknown) => void): void
 }
 
 interface Evaluation {
