@@ -81,36 +81,79 @@ type InputNode = Extract<
   { kind: 'user' | 'steering' | 'context' }
 >
 
+/** Turn, and Step when known, whose group receives an input record. */
+interface InputPlacement {
+  turn: number
+  step?: number
+}
+
+interface SystemLayoutEntry {
+  kind: 'system'
+  seq: number
+  /** Turn receiving the record: the request's turn, or the turn resolved for a standalone prompt. */
+  turn: number
+  request?: AssistantRequestView
+  systemPrompt?: string
+  systemSections?: readonly EffectiveSystemSection[]
+  change: RequestPromptChange
+}
+
 type OrderedLayoutEntry =
+  | {
+    kind: 'input'
+    seq: number
+    node: InputNode
+    placement: InputPlacement
+  }
   | {
     kind: 'node'
     seq: number
-    node: TrajectorySnapshot['eventNodes'][number]
-    nodeIndex: number
+    node: Exclude<TrajectorySnapshot['eventNodes'][number], InputNode>
   }
   | {
     kind: 'compaction'
     seq: number
     request: CompactionRequestView
   }
-  | {
-    kind: 'system'
-    seq: number
-    request?: AssistantRequestView
-    systemPrompt?: string
-    systemSections?: readonly EffectiveSystemSection[]
-    change: RequestPromptChange
-  }
+  | SystemLayoutEntry
   | {
     kind: 'request'
     seq: number
     request: AssistantRequestView
   }
 
-function layoutEntryOrder(entry: OrderedLayoutEntry): number {
+function isInitialPrompt(entry: OrderedLayoutEntry): entry is SystemLayoutEntry {
   return entry.kind === 'system' && entry.change.kind === 'initial'
-    ? Number.NEGATIVE_INFINITY
+}
+
+/** Numbered turn that receives the entry's records; null when it lays none in a numbered turn. */
+function entryTurn(entry: OrderedLayoutEntry): number | null {
+  if (entry.kind === 'input') return entry.placement.turn
+  if (entry.kind === 'system') return entry.turn
+  if (entry.kind === 'node') return entry.node.kind === 'assistant' ? entry.node.turn : null
+  return entry.request.turn
+}
+
+/**
+ * Sort entries into the order the fold numbers them: log order, except that an
+ * initial prompt precedes the other entries of its own turn. The prompt never
+ * moves ahead of an earlier turn, so a turn logged before the first request,
+ * such as an imported one, keeps its position.
+ */
+function orderLayoutEntries(entries: OrderedLayoutEntry[]): OrderedLayoutEntry[] {
+  const turnStartSeq = new Map<number, number>()
+  for (const entry of entries) {
+    if (isInitialPrompt(entry)) continue
+    const turn = entryTurn(entry)
+    if (turn === null) continue
+    turnStartSeq.set(turn, Math.min(turnStartSeq.get(turn) ?? entry.seq, entry.seq))
+  }
+  const order = (entry: OrderedLayoutEntry): number => isInitialPrompt(entry)
+    ? turnStartSeq.get(entry.turn) ?? entry.seq
     : entry.seq
+  return entries.sort((left, right) =>
+    order(left) - order(right)
+    || Number(isInitialPrompt(right)) - Number(isInitialPrompt(left)))
 }
 
 function inputCellDetail(node: InputNode, t: TrajectoryTranslate): Pick<
@@ -172,6 +215,7 @@ function inputCellDetail(node: InputNode, t: TrajectoryTranslate): Pick<
 /**
  * Fold a snapshot into turn → Message/Step groups with expanded cells.
  * Inputs admitted to the same Step retain log order before its response.
+ * The initial system prompt is the first record of the turn that holds it.
  * @param input - nodes plus in-flight partial/runningCalls.
  * @param t - Trajectory locale translator.
  * @returns turns ordered by first appearance.
@@ -187,7 +231,6 @@ export function deriveTrajectoryLayout(
   const callById = new Map<string, ToolCallBlock>(resultByCall)
   for (const call of runningCalls) callById.set(call.callId, call)
   const emittedCallIds = indexAssistantCallIds(nodes)
-  const followingAssistants = indexFollowingAssistants(nodes)
   const callStartById = new Map<string, number>()
   for (const result of resultByCall.values()) {
     const startedAt = finiteTime(result.callTime)
@@ -202,7 +245,6 @@ export function deriveTrajectoryLayout(
   const standaloneCompactions: TurnBucket[] = []
   let index = 0
   let prevAbsTime: number | null = null
-  let lastAssistantTurn: number | null = null
 
   const bucket = (turn: number) => {
     let entry = turns.get(turn)
@@ -260,21 +302,19 @@ export function deriveTrajectoryLayout(
     if (call.step > 0) representedRequests.add(`${call.turn}\u0000${call.step}`)
   }
 
-  const entries: OrderedLayoutEntry[] = [
+  const entries = orderLayoutEntries([
     ...(input.systemPrompts ?? []).map(prompt => ({
       kind: 'system' as const, seq: prompt.seq, systemPrompt: prompt.text,
+      turn: prompt.update
+        ? enclosingPromptTurn(nodes, prompt.seq, partial)
+        : firstVisibleTurn(nodes, partial),
       ...(prompt.sections === undefined ? {} : { systemSections: prompt.sections }),
       change: {
         seq: prompt.seq, time: prompt.time, kind: prompt.update ? 'system' as const : 'initial' as const,
         ...(prompt.message === undefined ? {} : { message: prompt.message }),
       },
     })),
-    ...nodes.map((node, nodeIndex) => ({
-      kind: 'node' as const,
-      seq: node.seq,
-      node,
-      nodeIndex,
-    })),
+    ...nodeEntries(nodes, partial, eventLocations),
     ...requests
       .filter((request): request is CompactionRequestView =>
         request.purpose === 'compaction')
@@ -290,6 +330,7 @@ export function deriveTrajectoryLayout(
       : [{
         kind: 'system' as const,
         seq: request.promptChange.seq,
+        turn: request.turn,
         request,
         change: request.promptChange,
       }]),
@@ -304,7 +345,7 @@ export function deriveTrajectoryLayout(
         seq: request.startSeq,
         request,
       })),
-  ].sort((left, right) => layoutEntryOrder(left) - layoutEntryOrder(right))
+  ])
 
   for (const entry of entries) {
     if (entry.kind === 'request') {
@@ -348,14 +389,8 @@ export function deriveTrajectoryLayout(
           startedAt: finiteTime(change.time),
         },
       }
-      if (request !== undefined) {
-        pushStepInput(request.turn, request.step, [laid])
-      } else {
-        const turn = change.kind === 'initial'
-          ? firstVisibleTurn(nodes, partial)
-          : enclosingPromptTurn(nodes, change.seq, partial)
-        pushMessage(turn, laid)
-      }
+      if (request !== undefined) pushStepInput(request.turn, request.step, [laid])
+      else pushMessage(entry.turn, laid)
       prevAbsTime = finiteTime(change.time) ?? prevAbsTime
       continue
     }
@@ -412,15 +447,8 @@ export function deriveTrajectoryLayout(
       prevAbsTime = finiteTime(request.completedAt) ?? finiteTime(request.startedAt) ?? prevAbsTime
       continue
     }
-    const { node, nodeIndex: i } = entry
-    if (node.kind === 'user' || node.kind === 'steering' || node.kind === 'context') {
-      // Without request location, steering stays in the preceding turn; other inputs open the next.
-      const placement = inputPlacement(
-        followingAssistants[i],
-        partial,
-        eventLocations?.get(node.seq),
-        node.kind === 'steering' ? lastAssistantTurn ?? 1 : (lastAssistantTurn ?? 0) + 1,
-      )
+    if (entry.kind === 'input') {
+      const { node, placement } = entry
       const laid: LaidCell = {
         absTime: finiteTime(node.time),
         cell: {
@@ -435,6 +463,7 @@ export function deriveTrajectoryLayout(
       prevAbsTime = finiteTime(node.time) ?? prevAbsTime
       continue
     }
+    const { node } = entry
     if (node.kind === 'assistant') {
       const laidList = withSubCalls(
         expandAssistant(node, index + 1, prevAbsTime, resultByCall, callStartById, callById, t),
@@ -445,7 +474,6 @@ export function deriveTrajectoryLayout(
       const last = laidList[laidList.length - 1]
       if (last !== undefined) index = last.cell.index
       prevAbsTime = finiteTime(node.time) ?? prevAbsTime
-      lastAssistantTurn = node.turn
       continue
     }
     if (node.kind === 'compaction') {
@@ -887,12 +915,43 @@ function stringifySourceValue(value: unknown): string {
   return json || String(value)
 }
 
+/** Node entries in snapshot order, each input resolved to the turn and Step that consume it. */
+function nodeEntries(
+  nodes: TrajectorySnapshot['eventNodes'],
+  partial: TrajectorySnapshot['partial'],
+  eventLocations: ReadonlyMap<number, ConversationLocation> | undefined,
+): OrderedLayoutEntry[] {
+  const followingAssistants = indexFollowingAssistants(nodes)
+  const entries: OrderedLayoutEntry[] = []
+  let lastAssistantTurn: number | null = null
+  for (const [index, node] of nodes.entries()) {
+    if (node.kind === 'user' || node.kind === 'steering' || node.kind === 'context') {
+      entries.push({
+        kind: 'input',
+        seq: node.seq,
+        node,
+        // Without request location, steering stays in the preceding turn; other inputs open the next.
+        placement: inputPlacement(
+          followingAssistants[index],
+          partial,
+          eventLocations?.get(node.seq),
+          node.kind === 'steering' ? lastAssistantTurn ?? 1 : (lastAssistantTurn ?? 0) + 1,
+        ),
+      })
+      continue
+    }
+    if (node.kind === 'assistant') lastAssistantTurn = node.turn
+    entries.push({ kind: 'node', seq: node.seq, node })
+  }
+  return entries
+}
+
 function inputPlacement(
   followingAssistant: AssistantMessageNode | undefined,
   partial: TrajectorySnapshot['partial'],
   location: ConversationLocation | undefined,
   fallbackTurn: number,
-): { turn: number; step?: number } {
+): InputPlacement {
   if (location?.kind === 'step') {
     return { turn: location.turn.turn, step: location.step.step }
   }
