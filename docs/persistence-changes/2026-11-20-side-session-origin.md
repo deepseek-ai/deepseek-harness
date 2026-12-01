@@ -44,7 +44,7 @@ Existing records remain valid: absent `origin` and `origin: "subagent"` keep the
 <a id="verification"></a>
 ## Verification
 
-pnpm exec vitest run packages/session/session-format-v3-to-v4/tests/codec.spec.ts packages/session/session-persistence-sqlite/tests/codec.spec.ts packages/session/session-persistence-jsonl/tests/jsonl.spec.ts packages/core/session/tests/session.spec.ts packages/api/session-controller/tests/session-fork.host.spec.ts: all tests passed, including the `side` round trip through the V4 codec, format catalog, JSONL header line, and SQLite codec.
+pnpm exec vitest run packages/session/session-format-v3-to-v4/tests/codec.spec.ts packages/session/session-persistence-sqlite/tests/codec.spec.ts packages/session/session-persistence-jsonl/tests/jsonl.spec.ts packages/core/session-store/tests/session.spec.ts packages/api/session-controller/tests/session-fork.host.spec.ts: all tests passed, including the `side` round trip through the V4 codec, format catalog, JSONL header line, and SQLite codec.
 
 Released SQLite reader: `git show dsh-v0.2.3-alpha.2:packages/session/session-persistence-sqlite/src/codec.ts` declares `origin: z.literal('subagent').optional()` inside a `.strict()` header schema, and the same tag's `src/sqlite.ts` wraps a decode failure in `SessionPersistenceCorruptionError`, which its list path omits.
 
