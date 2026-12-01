@@ -4,10 +4,13 @@
  */
 import type { ToolCallBlock } from '@deepseek-ai/dsh-client-ui-chat/client'
 
-/** What a group of related tools does; each has a `tool.activity.*` title and a header-row icon. */
-export type SubCallActivity = 'read' | 'search' | 'edit' | 'commands' | 'code' | 'web' | 'agents' | 'plan' | 'questions'
-  | 'schedule' | 'jobs' | 'sessions' | 'computer' | 'browser' | 'documents' | 'messages' | 'skills' | 'deliverables'
-  | 'plugins' | 'workflows' | 'mcp' | 'worktrees' | 'dependencies'
+/**
+ * What a group of related tools does; each has a `tool.activity.*` title and a header-row icon.
+ * Every built-in tool that has no activity here leaves the program call untitled, which shows the
+ * generic "Tool call" row instead.
+ */
+export type SubCallActivity = 'read' | 'search' | 'edit' | 'commands' | 'web' | 'agents' | 'plan' | 'questions'
+  | 'tasks' | 'sessions' | 'computer' | 'browser' | 'messages' | 'skills' | 'deliverables' | 'plugins' | 'workflows'
 
 /** Wire tool name -> activity, for the tools with a fixed name. */
 const TOOL_ACTIVITIES: Record<string, SubCallActivity> = {
@@ -20,6 +23,9 @@ const TOOL_ACTIVITIES: Record<string, SubCallActivity> = {
   edit: 'edit',
   apply_patch: 'edit',
   str_replace_editor: 'edit',
+  document_render: 'edit',
+  document_convert: 'edit',
+  document_recalculate: 'edit',
   bash: 'commands',
   pwsh: 'commands',
   exec_command: 'commands',
@@ -32,8 +38,8 @@ const TOOL_ACTIVITIES: Record<string, SubCallActivity> = {
   terminal_close: 'commands',
   user_terminal_list: 'commands',
   user_terminal_read: 'commands',
-  run_code: 'code',
-  cua_run_code: 'code',
+  run_code: 'commands',
+  cua_run_code: 'commands',
   web_search: 'web',
   web_fetch: 'web',
   subagent: 'agents',
@@ -60,15 +66,15 @@ const TOOL_ACTIVITIES: Record<string, SubCallActivity> = {
   timeline_tree: 'plan',
   ask_user_question: 'questions',
   request_user_input: 'questions',
-  schedule_create: 'schedule',
-  schedule_list: 'schedule',
-  schedule_view: 'schedule',
-  schedule_edit: 'schedule',
-  schedule_delete: 'schedule',
-  schedule_update: 'schedule',
-  job_list: 'jobs',
-  job_output: 'jobs',
-  job_kill: 'jobs',
+  schedule_create: 'tasks',
+  schedule_list: 'tasks',
+  schedule_view: 'tasks',
+  schedule_edit: 'tasks',
+  schedule_delete: 'tasks',
+  schedule_update: 'tasks',
+  job_list: 'tasks',
+  job_output: 'tasks',
+  job_kill: 'tasks',
   session_event_read: 'sessions',
   session_event_search: 'sessions',
   session_event_trace: 'sessions',
@@ -83,9 +89,6 @@ const TOOL_ACTIVITIES: Record<string, SubCallActivity> = {
   stagehand_observe: 'browser',
   stagehand_screenshot: 'browser',
   stagehand_tabs: 'browser',
-  document_render: 'documents',
-  document_convert: 'documents',
-  document_recalculate: 'documents',
   im_history: 'messages',
   im_members: 'messages',
   im_read: 'messages',
@@ -110,12 +113,6 @@ const TOOL_ACTIVITIES: Record<string, SubCallActivity> = {
   cordis_runtime_inspect: 'plugins',
   workflow: 'workflows',
   ralph: 'workflows',
-  list_mcp_resources: 'mcp',
-  list_mcp_resource_templates: 'mcp',
-  read_mcp_resource: 'mcp',
-  enter_worktree: 'worktrees',
-  exit_worktree: 'worktrees',
-  load_workspace_dependencies: 'dependencies',
 }
 
 function toolActivity(toolName: string): SubCallActivity | undefined {
