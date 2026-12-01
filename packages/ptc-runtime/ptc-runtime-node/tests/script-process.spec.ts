@@ -35,6 +35,19 @@ it.each([
   expect((await run('retained')).value).toBe(17)
 })
 
+it('buffers idle-time Script async failures and surfaces them on the next call while keeping retained state', async () => {
+  const { runtime } = await mountRuntime(new Context(), { executionMode: 'vm-script', scriptPersistence: true })
+  const stateOwner = {}
+  const run = (source: string) => runtime.run(runtime.resolve({ program: source, bindings: [], stateOwner }))
+  expect((await run('let retained = 17; retained')).value).toBe(17)
+  expect((await run('setTimeout(() => { throw new Error("idle late") }, 10); 1')).value).toBe(1)
+  await new Promise(resolve => setTimeout(resolve, 60))
+  const next = await run('retained')
+  expect(next.value).toBe(17)
+  expect(next.output.map(block => block.type === 'text' ? block.text : '').join('')).toContain('[background async error]')
+  expect(next.output.map(block => block.type === 'text' ? block.text : '').join('')).toContain('idle late')
+})
+
 it('cancels a temporary Script after a binding handshake and starts the next call fresh', async () => {
   const { runtime } = await mountRuntime(new Context(), { executionMode: 'vm-script' })
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()

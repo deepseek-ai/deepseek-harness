@@ -70,18 +70,21 @@ export async function runNodeMain(
   let pendingAsyncBytes = 0
   const maxPendingAsyncBytes = Math.min(maxMessageBytes, 4096)
   const idleErrorPrefix = '[background async error] '
+  const logWireBytes = (text: string): number => Buffer.byteLength(JSON.stringify({ t: 'q', m: 'log', a: [text] })) + 1
+  // Reserve both the birpc log envelope and the escaped newline overhead so connection.log never exceeds maxMessageBytes.
+  const idleLogOverhead = logWireBytes(`${idleErrorPrefix}\n`)
   const recordIdleAsyncError = (error: unknown): void => {
-    const remaining = maxPendingAsyncBytes - pendingAsyncBytes
-    if (remaining <= idleErrorPrefix.length + 1) return
-    const formatted = String(prepareException(error, remaining - idleErrorPrefix.length - 1).error?.message)
-    const line = `${idleErrorPrefix}${formatted}\n`
-    pendingAsyncBytes += Buffer.byteLength(line)
+    const budget = maxPendingAsyncBytes - pendingAsyncBytes - idleLogOverhead
+    if (budget <= 0) return
+    const line = `${idleErrorPrefix}${String(prepareException(error, budget).error?.message)}\n`
+    pendingAsyncBytes += logWireBytes(line)
     pendingAsyncErrors.push(line)
   }
   const handleAsyncFailure = (error: unknown): void => {
     const active = context.getStore()
     if (active !== undefined) {
       if (active.active) active.finish(prepareException(error, active.maxOutputBytes - 2))
+      else if (active.reusable) recordIdleAsyncError(error)
       return
     }
     if (current?.active) {
