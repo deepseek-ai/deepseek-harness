@@ -226,6 +226,12 @@ function declareConversation(slots: SlotRegistry): () => void {
   } as never, () => null)
 }
 
+/** Whether one slot entry's injected values are the preset chip's face. */
+function isSeatFace(face: Record<string, unknown>): face is Record<string, unknown> & AgentPresetSeatInjected {
+  return typeof face['load'] === 'function' && typeof face['select'] === 'function'
+    && typeof face['hooks'] === 'object' && face['hooks'] !== null && 'agentPresetSeat' in face['hooks']
+}
+
 /** A Workspace UI double recording new-session starts. */
 function uiWorkspaceDouble() {
   const starts: { workspaceId: unknown; options: unknown }[] = []
@@ -803,8 +809,8 @@ describe('ui-agent-preset apply', () => {
     ctx.provide('sessions', sessions as never)
     ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
     await ctx.plugin({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
-    const chip = (slots.entries('conversation.input.left')[0]!
-      .inject as unknown as (sessionId: SessionId) => AgentPresetSeatInjected)(brandString<SessionId>('imported'))
+    const chip = slots.entries('conversation.input.left')[0]!.inject?.(brandString<SessionId>('imported') as never)
+    if (chip === undefined || !isSeatFace(chip)) throw new Error('the composer chip injects no seat face')
 
     await chip.load()
     // The log names no preset, so the chip shows the one the Host composed the Agent under.

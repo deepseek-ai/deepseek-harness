@@ -113,7 +113,7 @@ function renderComposerSeat(
     useAgentPresetSeat: bindSnapshotSelector(store),
     useSessionRetainInfo: <Selected,>(selector: (value: SessionRetainInfo | undefined) => Selected) => selector(retainInfo),
     t: translate,
-  } as unknown as AgentPresetComposerSeatProps)} />)
+  } as AgentPresetComposerSeatProps)} />)
   return { ...actions, sessions, store, view }
 }
 
