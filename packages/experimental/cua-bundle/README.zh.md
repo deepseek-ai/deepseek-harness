@@ -28,7 +28,7 @@ kind: "package-bundle"
 
 在 macOS 上，组合包随 DSH 提供并随之升级，开启时无需下载。发布包包含已签名和公证的 helper，用户无需编译工具。源码 Web 和开发 Desktop 在开启时准备临时签名的 helper。请为 `DSH Computer Use.app` 授予辅助功能和屏幕录制权限。
 
-各平台的原生准备和访问要求分别见 [macOS 提供方](../cua-macos/README.zh.md)和 [Windows 提供方](../cua-windows/README.zh.md)。源码 Web 在仓库根目录运行以下命令：
+macOS 的配置和权限要求见 [macOS 提供方](../cua-macos/README.zh.md)。如需在 Windows 上使用自己编译的 helper，见[手动编译和设置 `helperPath` 的步骤](../cua-windows/README.zh.md#setup)。从源码启动 Web 时，在仓库根目录运行以下命令：
 
 ```sh
 pnpm run build
@@ -89,7 +89,7 @@ CUA 生效和卸载会改变工具 schema 与系统指引，后续请求使用�
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Windows 的 npm 安装包不含 helper。请按架构准备原生产物，并通过 `helperPath` 指定 exe。见 [Windows 配置说明](../cua-windows/README.zh.md#setup)。
+- Windows x64 的 Desktop 和 npm 安装包自带 helper。在 Windows ARM64 上，通过 [`helperPath` 指定匹配架构的构建](../cua-windows/README.zh.md#setup)。
 - 系统权限需用户在 macOS 中确认，开启组合包不会自动授予权限。
 - PTC 执行方式由 profile 共享，与 CUA 提供方持有的程序运行时分别配置。未启用 HMR 的 Host 在重启时应用已保存的变更。
 

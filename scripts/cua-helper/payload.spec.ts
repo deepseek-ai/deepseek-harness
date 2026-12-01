@@ -124,8 +124,8 @@ it('keeps company signing outside pull-request release rehearsals', () => {
   expect(workflow).not.toContain('pull_request:')
   expect(workflow).toContain('dsh-mac-package-trial')
   const release = readFileSync(resolve('.github/workflows/release-publish.yml'), 'utf8')
-  expect(release).toContain('needs: cua-helper-macos')
-  expect(release).toContain('scripts/cua-helper/stage.ts')
+  expect(release).toContain('needs: [cua-helper-macos, cua-helper-windows]')
+  expect(release).toContain('scripts/cua-helper/stage.ts --from dist/cua-helper/extracted')
   expect(readFileSync(resolve('.github/workflows/release.yml'), 'utf8')).not.toContain('cua-helper-package-macos.yml')
 })
 
