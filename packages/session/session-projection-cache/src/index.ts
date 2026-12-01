@@ -61,7 +61,7 @@ type CurrentCheckpointIdentity = CheckpointIdentity & {
  */
 export type CheckpointRows = SessionStoredStateRows
 
-export { checkpointIdentity, checkpointRecord, checkpointRow, projectionCacheDomainSpec } from './spec.ts'
+export { checkpointIdentity, checkpointRecord, projectionCacheDomainSpec } from './spec.ts'
 export type { CheckpointIdentity, CheckpointRecord } from './spec.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -320,7 +320,7 @@ export class SessionProjectionCache extends Service {
     if (detached === undefined) {
       throw new TypeError('projection checkpoint is not losslessly JSON-serializable (a unit state violates the plain-JSON contract)')
     }
-    await this.requireTable().put(id, { identity, rows: detached as CheckpointRecord['rows'] })
+    await this.requireTable().put(id, { identity, rows: detached })
   }
 
   private requireTable(): KvTable<SessionId, CheckpointRecord> {

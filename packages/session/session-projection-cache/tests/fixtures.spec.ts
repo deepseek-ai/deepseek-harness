@@ -1,5 +1,5 @@
 /**
- * Cross-version recovery and lossless checkpoint JSON validation. The released
+ * Cross-version recovery and checkpoint row validation. The released
  * `session_projcache` fixtures were captured through their own web app
  * (session created over RPC, real model turns, a rename): the v3 whole-unit
  * file (published 0.1.1-rc.2), a v4 per-record
@@ -35,7 +35,7 @@ import {
   apply as storageDomainApply, Config as storageDomainConfig, inject as storageDomainInject, name as storageDomainName,
 } from '@deepseek-ai/dsh-storage-domain'
 import SessionProjectionCache from '../src/index.ts'
-import { checkpointRow, projectionCacheDomainSpec } from '../src/spec.ts'
+import { checkpointRecord, projectionCacheDomainSpec } from '../src/spec.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 // Declarations must match the shipped title unit's exactly (the repo-wide
@@ -180,21 +180,28 @@ describe('checkpoint JSON preservation', () => {
   })
 
   it.each([
-    ['undefined', undefined], ['function', () => {}], ['symbol', Symbol('opaque')], ['bigint', 1n],
-    ['nonfinite number', Number.NaN], ['infinity', Number.POSITIVE_INFINITY],
-    ['class instance', new Date(0)], ['map', new Map([['saved', true]])],
-  ])('rejects non-JSON checkpoint state: %s', (_name, val) => {
-    expect(checkpointRow.safeParse({ ver: 1, seq: 0, val }).success).toBe(false)
+    ['rows that are an array', []],
+    ['a row without state', { title: { ver: 1, seq: 0 } }],
+    ['a string version', { title: { ver: '1', seq: 0, val: null } }],
+    ['a fractional version', { title: { ver: 1.5, seq: 0, val: null } }],
+    ['a negative version', { title: { ver: -1, seq: 0, val: null } }],
+    ['a cursor below -1', { title: { ver: 1, seq: -2, val: null } }],
+    ['a fractional cursor', { title: { ver: 1, seq: 0.5, val: null } }],
+    ['a negative-zero cursor', { title: { ver: 1, seq: -0, val: null } }],
+    ['a null row', { title: null }],
+  ])('rejects a stored record with %s', (_name, rows) => {
+    expect(checkpointRecord.safeParse({ identity: { createdAt: 1 }, rows }).success).toBe(false)
   })
 
-  it('rejects cycles and JSON-lossy nested values without changing valid state objects', () => {
-    const cyclic: { self?: unknown } = {}
-    cyclic.self = cyclic
-    for (const val of [cyclic, { nested: { value: undefined } }, [undefined], [, 'hole'], { negativeZero: -0 }]) {
-      expect(() => checkpointRow.parse({ ver: 1, seq: 0, val })).toThrow()
+  it('borrows decoded rows and state without copying them', () => {
+    const stored = JSON.parse('{"identity":{"createdAt":1},"rows":{"title":{"ver":1,"seq":-1,"val":null},'
+      + '"opaque":{"ver":2,"seq":4,"val":{"__proto__":{"saved":true},"constructor":{"saved":false},"nested":{"__proto__":[null,true,4,"text"]}}}}}') as {
+      rows: Record<string, { val: unknown }>
     }
-    const val = JSON.parse('{"__proto__":{"saved":true},"constructor":{"saved":false},"nested":{"__proto__":[null,true,4,"text"]}}') as Record<string, unknown>
-    expect(checkpointRow.parse({ ver: 1, seq: 0, val }).val).toBe(val)
+    const parsed = checkpointRecord.parse(stored)
+    expect(parsed.rows).toBe(stored.rows)
+    expect(parsed.rows['opaque']?.val).toBe(stored.rows['opaque']?.val)
+    expect(Object.keys(parsed.rows['opaque']?.val as object)).toEqual(['__proto__', 'constructor', 'nested'])
   })
 })
 
