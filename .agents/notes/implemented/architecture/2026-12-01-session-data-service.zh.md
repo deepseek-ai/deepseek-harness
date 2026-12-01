@@ -20,7 +20,7 @@ Status: implemented
 - **`@deepseek-ai/dsh-session-data`**（新增，`packages/core/session-data`）是位于实现栈底部的库。它拥有数据类型、抽象类 `SessionDataService`（`ctx.sessionData`）、内存数组实现、分叉构造与错误码。它对投影、zod、存储后端一无所知，也不依赖 `dsh-llm`。
 - **`@deepseek-ai/dsh-session-data-persisted`**（新增插件，`packages/session/session-data-persisted`）是 provider，通过已挂载的 `ctx.sessionPersistence` 存储事件。它生来就是薄的：没有 `inject`、没有启动工作、不依赖 zod 或投影包。
 - **`@deepseek-ai/dsh-session-store`** 保留 `Session`、`SessionStore` 与 surface 折叠，并把它们全部构建在数据服务之上。它声明新的依赖；`dsh-session` 与所有领域插件不变。
-- **依赖只有一个方向：** store → data → definitions，provider → data，projection → definitions。除消费者之外没有任何东西依赖 store。
+- **依赖只有一个方向：** store → data → definitions。`agent` 与 `agent-loop` 也通过仅类型的导入引用数据类型，位于 Agent → AgentLoop → 用户应用这条消费者链上。投影注册表与投影缓存依赖 definitions 与 data，对后者只导入 `ReadonlySessionData` 类型。持久化 provider 运行期依赖 data、definitions 与 `dsh-session-persistence`，并且也依赖 store：分叉子日志的整份校验与冷读校验都使用 Store 的 `validateSessionLog`，后者以 `ctx.get('sessions')?.messageProjections` 提供的消息解释器重放 surface。这是目前唯一在库内被接受的例外，依赖关系仍然无环。
 
 ### 会话数据对象
 

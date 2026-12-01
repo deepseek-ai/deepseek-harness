@@ -116,7 +116,6 @@ describe('projection registration compatibility', () => {
     const unrelatedView = vi.fn((state: number) => state)
     const hostInit = vi.fn(() => 0)
     await ctx.sessionProjections.register(definition)
-    // Each key owns its apply function: the registry rejects one function under two keys.
     await ctx.sessionProjections.register({
       ...definition,
       key: 'test/legacy-unread-wire',

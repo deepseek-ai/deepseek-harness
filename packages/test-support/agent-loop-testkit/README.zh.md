@@ -56,7 +56,7 @@ const admitted = harness.claim(agent, 'next-turn', 1)
 
 依赖辅助函数通过 `options` 转发系统提示词与工具注册表配置，除这些服务自有的默认值外不提供测试默认值。插件加载失败会使辅助函数调用被拒绝；顺序中较早激活的服务仍归上下文所有，并在上下文释放时一并解除。
 
-依赖辅助函数会挂载持久化 SessionData 服务，因此 Agent 通过测试挂载的持久化后端存储事件，没有后端时则留在内存中。自行组合拓扑且不需要存储的测试可以挂载 `MemorySessionDataService` 来提供 `ctx.sessionData`。它创建内存数组数据，在继承切点处标记 fork 子会话，并以 `SessionPersistenceNotFoundError` 拒绝每次打开，因为不存在已存储的 Session。这种数据不持有服务上下文：其 `stateOf` 在内存中折叠，`snapshot` 与 `fork` 会拒绝，因此要对 Session 做 fork、或经它读取已登记投影状态的测试应挂载持久化数据服务。
+依赖辅助函数会挂载持久化 SessionData 服务，因此 Agent 通过测试挂载的持久化后端存储事件，没有后端时则留在内存中。自行组合拓扑且不需要存储的测试可以挂载 `MemorySessionDataService` 来提供 `ctx.sessionData`。它创建数组支撑的数据，把全部事件保留在内存中，并以 `SessionPersistenceNotFoundError` 拒绝每次打开，因为不存在已存储的 Session。状态用 `evaluateState(definition)` 读取：首次调用从 `init` 起步，之后只应用新追加的事件。`snapshotEvents()` 正常返回冻结快照，`readEvents()` 可用。数组实现不支持 `fork`，以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝；没有写句柄时 `flush()` 与 `close()` 是空操作。
 
 ```ts
 import { Context } from '@deepseek-ai/cordis'

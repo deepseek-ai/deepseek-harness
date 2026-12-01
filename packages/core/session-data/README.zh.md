@@ -39,7 +39,7 @@ import type { ReadonlySessionData, SessionData, SessionStateDefinition } from '@
 
 ### 只读数据与可写数据
 
-`ReadonlySessionData` 暴露 `header`、`inheritedEventCount`、`seq`、`readEvents(from?, to?)` 与 `readonlyView()`。`eventAt(seq)` 与 `snapshotEvents(from?, to?)` 是供投影注册表使用的过渡性同步读取。`SessionData` 增加 `append(events)`、`flush()` 与 `close()`，并持有写句柄直到 `close()`；只读实例以 `HarnessError` 错误码 `SESSION_DATA_READONLY` 拒绝 `append`。可写实例从 `readonlyView()` 返回一个缓存的转发视图，只读实例返回自身，数据关闭后视图仍可读取。
+`ReadonlySessionData` 暴露 `header`、`inheritedEventCount`、`seq`、`isEmpty`、可选的 `persistedEventCount`、`readEvents(from?, to?)`、`eventAt(seq)`、`snapshotEvents(from?, to?)`、`evaluateState(definition)` 与 `fork(childId, options)`。`eventAt` 与 `snapshotEvents` 是同步过渡读法，新代码使用 `readEvents`。`SessionData` 增加 `append(events)`、`flush()`、`close()` 与 `readonlyView()`，并持有写句柄直到 `close()`；只读实例以 `HarnessError` 错误码 `SESSION_DATA_READONLY` 拒绝 `append`。可写实例从 `readonlyView()` 返回一个缓存的转发只读视图，只读实例返回自身，数据关闭后视图仍可读取；经模块增强的 `Session.readonlyView()` 返回同一个视图。
 
 <a id="evaluate-state-by-definition"></a>
 
