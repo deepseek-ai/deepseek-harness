@@ -1,6 +1,6 @@
 /** The readiness of one bot's platform application, as the done step and the Check setup dialog show it. */
 import { useEffect, useRef, useState } from 'react'
-import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
+import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ImBotId, ImBotReadinessView } from '../types.ts'
 import { failureText, isAwaitingIssue, issueText, type Translate } from './copy.ts'
 import css from './Dialog.module.css'

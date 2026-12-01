@@ -3,7 +3,7 @@
  * for a platform the page does not know. A running bot whose platform reported an avatar shows that image instead.
  */
 import { useState } from 'react'
-import { IconPaperPlaneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconPaperPlaneOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
 /* The Feishu / Lark mark: the bird of the products' own favicon (open.feishu.cn), which both products share. */
 function LarkMark({ size }: { readonly size: number }) {

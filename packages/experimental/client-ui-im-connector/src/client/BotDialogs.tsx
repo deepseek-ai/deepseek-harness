@@ -1,6 +1,6 @@
 /** The dialogs one stored bot opens from its row: Edit, Check setup, Replace secret and Remove. */
 import { useState } from 'react'
-import { IconUsersOutlineRegular, IconUserOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconUsersOutlineRegular, IconUserOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ImBotAccessView, ImBotId, ImBotUpdateRequest, ImBotView } from '../types.ts'
 import type { BotsActions } from './actions.ts'
 import { accessKind, type AccessKind, type Translate } from './copy.ts'

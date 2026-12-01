@@ -1,6 +1,6 @@
 /** The agent that answers a bot: its dispatcher's preset, model and working directory, or none until the user sets them. */
 import { useEffect, useState } from 'react'
-import { Button, IconFolderOpenOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconFolderOpenOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ImBotDispatchView } from '../types.ts'
 import type { Translate } from './copy.ts'
 import { ChoiceField, TextField, type ChoiceGroup } from './DialogParts.tsx'

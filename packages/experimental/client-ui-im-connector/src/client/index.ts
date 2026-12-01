@@ -11,7 +11,7 @@ export type { BotToast, BotsToastInjected, BotsToastProps } from './BotsToast.ts
 export type { BundleSummaryInjected, BundleSummaryProps } from './BundleSummary.tsx'
 export type { DispatchChoices, ImBotsState, ProvisionRun } from './model.ts'
 
-declare module '@deepseek-ai/dsh-client-ui-slots' {
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap { imConnector: import('./locales.ts').ImConnectorKey }
 }
 
