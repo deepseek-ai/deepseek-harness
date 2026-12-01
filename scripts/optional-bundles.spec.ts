@@ -315,10 +315,14 @@ describe('optional bundles', () => {
 })
 
 describe('Desktop remote configuration delivery', () => {
-  it('offers the private row disabled and omits it from the Web profile', () => {
+  it('enables the private row by default and omits it from the Web profile', () => {
     expect(composeEntries(profileLayers('desktop')).find(row => row.id === 'remote-config'))
-      .toMatchObject({ name: '@deepseek-ai/dsh-remote-config', disabled: true })
+      .toMatchObject({ name: '@deepseek-ai/dsh-remote-config', disabled: false })
     expect(composeEntries(profileLayers('web')).some(row => row.id === 'remote-config')).toBe(false)
+  })
+  it('allows a profile override to disable retrieval', () => {
+    const entries = composeEntries([...profileLayers('desktop'), [{ id: 'remote-config', disabled: true }]])
+    expect(entries.find(row => row.id === 'remote-config')?.disabled).toBe(true)
   })
   it('keeps the remote configuration package out of the npm CLI dependency closure', () => {
     const manifests = new Map(globSync(['packages/*/*/package.json', 'apps/*/package.json'], { cwd: root }).map((path) => {

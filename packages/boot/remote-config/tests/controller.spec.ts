@@ -165,3 +165,17 @@ it('waits for request settlement and discards a late success after disposal', as
   expect(cache.save).not.toHaveBeenCalled()
   expect(cache.close).toHaveBeenCalledOnce()
 })
+
+it('waits for cache loading during disposal without starting a request', async () => {
+  const loaded = Promise.withResolvers<CacheEntry | undefined>()
+  const request = vi.fn<RequestConfiguration>()
+  const close = vi.fn(async () => {})
+  const controller = new ConfigController(config, { load: () => loaded.promise, save: async () => {}, close }, { write: () => {} }, request)
+  owners.push(controller)
+  const stopping = controller.stop()
+  expect(close).not.toHaveBeenCalled()
+  loaded.resolve(undefined)
+  await stopping
+  expect(request).not.toHaveBeenCalled()
+  expect(close).toHaveBeenCalledOnce()
+})

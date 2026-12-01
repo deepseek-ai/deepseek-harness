@@ -22,7 +22,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用此包
 
-私有 Desktop Host bundle 包含默认关闭的 `remote-config` 配置项。消费者就绪后，可通过 profile patch 启用。npm CLI 组合不包含此插件。自定义组合需要已配置存储后端的 `storageDomain`。
+私有 Desktop Host bundle 默认启用 `remote-config`。可以在 profile patch 中设置 `disabled: true` 停止获取配置。npm CLI 组合不包含此插件。自定义组合需要已配置存储后端的 `storageDomain`。
 
 ```yaml
 - id: remote-config
@@ -79,7 +79,7 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 本次不实现渠道推荐或实验性插件偏好的消费者；Desktop 配置项保持默认关闭。
+- 本次不实现渠道推荐或实验性插件偏好的消费者。
 - 请求持续失败时，缓存可能长期不更新。需要过期机制的应用应在消费配置前定义相应策略。
 - 历史服务仓库为 `dsh-internal-preview-server`；当前配置下发由配置的 API endpoint 负责。
 

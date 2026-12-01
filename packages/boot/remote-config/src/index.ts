@@ -6,7 +6,7 @@ import { bridgeLogger, type ConfigLogger } from './logger.ts'
 import { Config } from './config.ts'
 import type { RemoteConfigSnapshot } from './protocol.ts'
 
-export { Config } from './config.ts'
+export type { Config } from './config.ts'
 export type { Configuration, RemoteConfigSnapshot } from './protocol.ts'
 export type { ConfigLogger, ConfigLogRecord } from './logger.ts'
 
