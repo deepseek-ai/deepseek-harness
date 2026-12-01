@@ -514,10 +514,13 @@ describe('ImportSessionsRow', () => {
       expect(dialog.getByRole('status').textContent).toBe('Imported 2 sessions into project-one.')
     })
 
-    it('opens on the upload while signed out, and offers the sign-in on the account tab', async () => {
+    it('opens on the account while signed out, offers the sign-in there, and keeps the upload one tab away', async () => {
       const { view, signIn, loadAccount, setAccount } = bench({ account: SIGNED_OUT })
       const dialog = await open(view)
-      expect(tab(dialog, 'Upload ZIP file').getAttribute('aria-selected')).toBe('true')
+      expect(tab(dialog, 'From account').getAttribute('aria-selected')).toBe('true')
+      expect(dialog.queryByLabelText('Export file')).toBeNull()
+      // The upload needs no sign-in.
+      fireEvent.click(tab(dialog, 'Upload ZIP file'))
       expect(dropZone(dialog)).toBeTruthy()
       fireEvent.click(tab(dialog, 'From account'))
       expect(dialog.getByText('Sign in to DeepSeek to import your chats directly.')).toBeTruthy()

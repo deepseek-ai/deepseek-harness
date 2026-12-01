@@ -183,8 +183,9 @@ function ImportDialog({
   )
   const [pickerOpen, setPickerOpen] = useState(false)
   const [state, setState] = useState<DialogState>({ phase: 'editing', error: null })
-  // A signed-in account is the shorter way in; without one the archive upload needs no sign-in.
-  const [chosenSource, setChosenSource] = useState<ImportSource>(() => account.signedIn ? 'account' : 'file')
+  // The account is the shorter way in, so the dialog opens on it whenever it is offered; signed out, that source
+  // shows the sign-in.
+  const [chosenSource, setChosenSource] = useState<ImportSource>('account')
   const source: ImportSource = account.offered ? chosenSource : 'file'
   const [profile, setProfile] = useState<DeepseekChatImportAccount | null>(null)
   const accountShown = source === 'account' && account.signedIn
