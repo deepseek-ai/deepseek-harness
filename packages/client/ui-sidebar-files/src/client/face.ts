@@ -20,7 +20,9 @@ import type { SidebarRightTabDefinition, SidebarRightTabNavigation } from '@deep
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
-import { childPath, locateFile, relativeFileOf, type DirLevel, type FilesSearchResult, type FilesStoreInstance } from './store.ts'
+import {
+  childPath, locateFile, relativeDirectoryOf, relativeFileOf, type DirLevel, type FilesSearchResult, type FilesStoreInstance,
+} from './store.ts'
 import type { WorkspaceFileWatchFrame } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { DirectoryNode } from './directory-node.ts'
@@ -353,6 +355,8 @@ interface PaneRecord {
   revealingDirectory: string | undefined
   /** The directory revealed last, so a remount of the page that named it does not reveal it again. */
   revealedDirectory: string | undefined
+  /** The directory a page tab asked for and the tab that asked, kept across that tab's drawings. */
+  directoryRequest: { readonly address: string; readonly path: string } | undefined
   /** The drawn tree's scroll container and the address of the tab it is drawn for. */
   drawn: { readonly body: HTMLElement; readonly address: string } | undefined
   /** The drawn row of the tab's file. */
@@ -428,7 +432,7 @@ export function filesFace(
           lifetime: undefined, mounts: 0, tabs: new Set(), holds: 0, root: undefined, scrollTop: 0,
           searchScrollTop: 0, searchQuery: '', following: undefined, searching: undefined, input: undefined,
           revealed: undefined, revealing: undefined, revealingDirectory: undefined, revealedDirectory: undefined,
-          drawn: undefined, current: undefined, scrollToCurrent: false,
+          directoryRequest: undefined, drawn: undefined, current: undefined, scrollToCurrent: false,
           focus: undefined, show: false,
           width: createSnapshotStore<number | undefined>(undefined),
           navigator: undefined, closable: false, unobserve: undefined, toggle: undefined,
@@ -505,6 +509,9 @@ export function filesFace(
       // expands that directory again nor replays when the tree is drawn again.
       if (manual && collapsing && pane.revealing !== undefined) {
         pane.revealed = pane.revealing
+        // The reader ended the walk here: the directory counts as revealed, so
+        // switching back to the page does not open it again.
+        pane.revealedDirectory = pane.revealingDirectory ?? pane.revealedDirectory
         pane.revealing = undefined
         pane.revealingDirectory = undefined
       }
@@ -604,7 +611,11 @@ export function filesFace(
       const address = pane.revealing
       const tree = store.getSnapshot().byPane[paneId]?.tree
       if (address === undefined || tree === undefined || pane.root === undefined) return
-      const path = relativeFileOf(address, sessionId, tree.root)
+      // A directory walk resolves the path the mark resolves, so both read a
+      // trailing separator, a relative spelling, and containment the same way.
+      const path = pane.revealingDirectory === undefined
+        ? relativeFileOf(address, sessionId, tree.root)
+        : relativeDirectoryOf(tree.root, pane.revealingDirectory)
       const location = path === undefined ? undefined : locateFile(tree, path, 'any')
       const next = location?.ancestors.find(ancestor => !tree.expanded.includes(ancestor.path))
       if (next !== undefined) {
@@ -621,6 +632,20 @@ export function filesFace(
       if (pane.current === undefined) pane.scrollToCurrent = true
       else pane.current.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
+    // A page asked for a directory: walk the tree to it, and let the drawing of
+    // its row scroll it into view rather than whatever row is marked now.
+    const walkToDirectory = (pane: PaneRecord, path: string): void => {
+      pane.revealing = sessionFileAddress(sessionId, path)
+      pane.revealingDirectory = path
+      pane.current = undefined
+      pane.scrollToCurrent = true
+    }
+    /** The page's request when a drawing of the tab that made it comes back. */
+    const requestFor = (pane: PaneRecord, address: string): string | undefined => {
+      const request = pane.directoryRequest
+      if (request === undefined || request.address !== address) return undefined
+      return request.path === pane.revealedDirectory ? undefined : request.path
+    }
     const reveal = (): void => {
       for (const [paneId, pane] of panes) if (pane.revealing !== undefined) step(paneId, pane)
     }
@@ -635,9 +660,13 @@ export function filesFace(
         pane.scrollTop = 0
         pane.revealed = undefined
         pane.revealedDirectory = undefined
-        // A page that names a directory asked for it before its tree started,
-        // and that request outranks the tab's own file.
-        pane.revealing ??= pane.drawn?.address
+        // The tab drawing this tree reveals what it asked for: the page's
+        // directory when it named one, otherwise its own file.
+        const requested = pane.drawn === undefined ? undefined : requestFor(pane, pane.drawn.address)
+        if (requested === undefined) {
+          pane.revealing = pane.drawn?.address
+          pane.revealingDirectory = undefined
+        } else walkToDirectory(pane, requested)
       }
       // The node's own lifetime ends with the pane, the last hold, or a later root replacing it.
       const node = new DirectoryNode(root,
@@ -808,17 +837,24 @@ export function filesFace(
         if (pane?.lifetime === undefined) return
         actions.revealed(paneId, path)
         if (path === undefined) {
+          pane.directoryRequest = undefined
           pane.revealing = undefined
           pane.revealingDirectory = undefined
           return
         }
+        // The request belongs to the drawing tab, so a body that goes and comes
+        // back resumes it, and another tab's drawing does not inherit it. A pane
+        // reaches here only with its navigator drawn, whose body this reads.
+        /* v8 ignore next -- a pane without a drawing has no tree to walk, and `reveal` returns before this. */
+        pane.directoryRequest = { address: pane.drawn?.address ?? '', path }
         // Like the file a tab shows, a directory is revealed once: a remount of
         // the page that named it changes neither expansion nor scroll.
-        if (path === pane.revealedDirectory && pane.revealingDirectory === undefined) return
-        // The walk carries an address, so the directory passes the same
-        // Session and containment checks a file tab's does.
-        pane.revealing = sessionFileAddress(sessionId, path)
-        pane.revealingDirectory = path
+        if (path === pane.revealedDirectory) {
+          pane.revealing = undefined
+          pane.revealingDirectory = undefined
+          return
+        }
+        walkToDirectory(pane, path)
         step(paneId, pane)
       },
       retrySearch: searchAgain,
@@ -847,6 +883,7 @@ export function filesFace(
           const gone = pane.drawn?.body
           pane.drawn = undefined
           pane.revealing = undefined
+          pane.revealingDirectory = undefined
           pane.scrollToCurrent = false
           drop(paneId)
           if (gone?.contains(gone.ownerDocument.activeElement) !== true) return
@@ -860,9 +897,11 @@ export function filesFace(
         pane.drawn = { body, address }
         body.scrollTop = resultsShown(paneId) ? pane.searchScrollTop : pane.scrollTop
         if (pane.focus?.target === 'tree') focusTree(pane)
-        // A directory walk already under way owns the reveal this drawing would ask for.
-        if (pane.revealingDirectory === undefined) {
+        const requested = requestFor(pane, address)
+        if (requested !== undefined) walkToDirectory(pane, requested)
+        else {
           pane.revealing = pane.revealed === address ? undefined : address
+          pane.revealingDirectory = undefined
         }
         step(paneId, pane)
       },

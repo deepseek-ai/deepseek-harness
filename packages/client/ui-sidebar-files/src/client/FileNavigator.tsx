@@ -302,12 +302,13 @@ export function FileNavigator({
   useEffect(() => page || cwd === undefined ? undefined : placeBeside(tab.id), [page, cwd, placeBeside, tab.id])
   useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd), [cwd, open, paneId, hold])
 
-  // A file tab marks the file it shows; a page tab marks the directory it was
-  // last opened at, so a link to a folder lands on that folder's row.
+  // A file tab marks the file it shows; the page marks the directory it was
+  // last opened at, so a link to a folder lands on that folder's row. The
+  // page's mark is the pane's, so a preview beside it never inherits it.
   const revealPath = useStore(store => store.byPane[paneId]?.revealPath)
   const relativePath = tree === undefined
     ? undefined
-    : relativeFileOf(tab.contentId, sessionId, tree.root) ?? relativeDirectoryOf(tree.root, revealPath)
+    : page ? relativeDirectoryOf(tree.root, revealPath) : relativeFileOf(tab.contentId, sessionId, tree.root)
   const location = useMemo(
     () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath, 'any'),
     [tree, relativePath],

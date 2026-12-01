@@ -22,7 +22,10 @@ const ROOT_LEVEL: DirLevel = {
   truncated: false,
 }
 
+/** The page tab's own content address, as the tab record carries it. */
+const PAGE = 'sidebar://files'
 const SRC_LEVEL: DirLevel = { entries: [{ name: 'a.ts', type: 'file', size: 1 }], truncated: false }
+const WITH_OTHER: DirLevel = { entries: [...ROOT_LEVEL.entries, { name: 'other', type: 'directory' }], truncated: false }
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn() })
 afterEach(() => {
@@ -95,6 +98,78 @@ describe('FilesBody', () => {
     expect(within(row).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('true')
     expect(row.querySelector('[aria-current="true"]')).not.toBeNull()
     expect(scrolled).toHaveBeenCalledTimes(1)
+  })
+
+  it('resumes the walk when the tree redraws after its body went', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
+    // A drawing that goes and comes back, as the tree and the results share a body.
+    act(() => { h.shared.bodyDrawn(PANE, PAGE, null) })
+    act(() => { h.shared.bodyDrawn(PANE, PAGE, document.createElement('div')) })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    await act(() => h.script.watches.ready(`${ROOT}/src`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    const row = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    expect(within(row).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('true')
+    const scrolledRow = scrolled.mock.contexts[0] as Element | undefined
+    expect(scrolledRow?.closest('[data-files-path]')).toBe(row)
+  })
+
+  it('leaves another tab\'s drawing to reveal its own file', async () => {
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
+    // The page's walk is still waiting on a listing when a preview tab draws the pane's tree.
+    act(() => { h.shared.bodyDrawn(PANE, PAGE, null) })
+    act(() => { h.shared.bodyDrawn(PANE, fileAddressFor(SESSION, ROOT, 'other/x.txt'), document.createElement('div')) })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: WITH_OTHER }))
+    // The preview's own file, not the page's directory, is what the tree walks to.
+    expect(h.script.watches.opened.map(stream => stream.path)).toContain(`${ROOT}/other`)
+    expect(h.instance.getSnapshot().byPane[PANE]?.tree?.expanded).not.toContain(`${ROOT}/src`)
+  })
+
+  it('reveals a directory a link spells with a trailing separator', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src/` } })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    await act(() => h.script.watches.ready(`${ROOT}/src`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    const row = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    expect(within(row).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('true')
+    expect(row.querySelector('[aria-current="true"]')).not.toBeNull()
+  })
+
+  it('scrolls the row of the directory named second, not the one marked before it', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: WITH_OTHER }))
+    await act(() => h.script.watches.ready(`${ROOT}/src`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    act(() => { h.shared.reveal(PANE, `${ROOT}/other`) })
+    await act(() => h.script.watches.ready(`${ROOT}/other`))
+    await act(() => h.script.settle({ ok: true, value: { entries: [], truncated: false } }))
+    const other = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/other"]`)!
+    expect(other.querySelector('[aria-current="true"]')).not.toBeNull()
+    const last = scrolled.mock.contexts.at(-1) as Element | undefined
+    expect(last?.closest('[data-files-path]')).toBe(other)
+  })
+
+  it('keeps a directory the reader collapsed during its walk collapsed', async () => {
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    // The walk waits on the folder's own listing; the reader collapses it meanwhile.
+    const src = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    act(() => { fireEvent.click(within(src).getByRole('button', { name: 'src' })) })
+    h.view.unmount()
+    const back = h.remount()
+    const row = back.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    expect(within(row).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('false')
   })
 
   it('reveals a directory again once the tree is rooted somewhere else', async () => {

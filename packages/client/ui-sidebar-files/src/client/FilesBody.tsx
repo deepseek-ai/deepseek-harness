@@ -55,12 +55,12 @@ export function FilesBody(props: FilesBodyProps): ReactNode {
   )
   const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
   // A directory link opens this page at that directory: the pane's tree expands
-  // to it and marks its row. `revision` steps on every navigation, so opening
-  // the same directory again reveals it again.
+  // to it, marks its row, and scrolls it into view once, as a file tab's own
+  // file is revealed once; another directory named later is revealed in turn.
   const target = tab.navigation.params?.path
   useEffect(() => {
     reveal(panel.id, target === undefined ? undefined : resolveWorkspacePath(cwd, target))
-  }, [reveal, panel.id, cwd, target, tab.navigation.revision])
+  }, [reveal, panel.id, cwd, target])
   // The setting belongs to a listed tree, so there is nothing to set before one.
   const autoRefresh = useStore((store) => {
     const tree = store.byPane[panel.id]?.tree

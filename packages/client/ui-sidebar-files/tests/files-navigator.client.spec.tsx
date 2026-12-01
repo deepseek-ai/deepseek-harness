@@ -88,6 +88,16 @@ describe('FileNavigator beside a preview', () => {
     expect(scrolled).toHaveBeenCalledTimes(1)
   })
 
+  it('marks only its own file, never the directory the pane\'s files page was opened at', async () => {
+    const h = mountNavigator('/outside/notes.log')
+    act(() => { h.instance.actions.revealed(PANE, `${ROOT}/src`) })
+    act(() => { fireEvent.click(h.view.getByRole('button', { name: zh['navigator.show'] })) })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    // A file outside the tree has no row; the page's folder is not this tab's location.
+    expect(h.view.container.querySelector('[aria-current="true"]')).toBeNull()
+  })
+
   it('keeps the tree, its width and its scroll when another file\'s tab of the pane remounts it', async () => {
     const h = mountNavigator(A)
     await revealSrc(h)
