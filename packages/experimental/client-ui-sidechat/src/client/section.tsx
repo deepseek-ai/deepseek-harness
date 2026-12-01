@@ -1,6 +1,6 @@
 /** Session panel section listing the side conversations forked from the Session. */
 import { useId, useMemo } from 'react'
-import { HoverCard, HoverCardGroup, IconCompareSplitOutlineRegular, StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { HoverCard, HoverCardGroup, IconQueueOutlineRegular, StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { defineStore, shallowEqual, type EngineStoreHandle, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -135,9 +135,10 @@ type SidechatRowProps = Pick<SidechatSectionProps, 'dismissOverlay' | 'useMenuOp
 
 /**
  * One side conversation: a button that opens it in the right Sidebar and closes the panel's overlay, its status dot
- * in the icon column while it has a status, as a sidebar row shows it, and its More button in the menu column. The
- * More button and a context-menu gesture on the row button open the plugin's `sidechat` menu under one opener id, so
- * keyboard focus returns to the row button on dismissal and the row's hover card stays closed while the menu is open.
+ * in the icon column while it has a status and the conversation glyph otherwise, as a sidebar row shows it, and its
+ * More button in the menu column. The More button and a context-menu gesture on the row button open the plugin's
+ * `sidechat` menu under one opener id, so keyboard focus returns to the row button on dismissal and the row's hover
+ * card stays closed while the menu is open.
  */
 function SidechatRow({ row, dismissOverlay, useMenuOpener, useContextMenu, open, renderFactorySlot, t }: SidechatRowProps) {
   const opener = useId()
@@ -159,7 +160,7 @@ function SidechatRow({ row, dismissOverlay, useMenuOpener, useContextMenu, open,
             onClick={() => { open(row.id); dismissOverlay() }}
           >
             <span data-row-part="icon" aria-hidden="true">
-              {row.state === 'idle' ? <IconCompareSplitOutlineRegular size={16} /> : <StateDot state={row.state} />}
+              {row.state === 'idle' ? <IconQueueOutlineRegular size={16} /> : <StateDot state={row.state} />}
             </span>
             <span data-row-part="content">{row.displayTitle}</span>
           </button>
@@ -175,9 +176,10 @@ function SidechatRow({ row, dismissOverlay, useMenuOpener, useContextMenu, open,
 
 /**
  * List the Session's side conversations, read from its `sideConversations` projection, each with its status dot in
- * the icon column while it runs or waits for the user. An archived side conversation leaves the list. Running ones and ones waiting
- * for the user come first, then the most recently updated; five rows show and then a fold control, once that holds
- * back two rows or more. A row opens its conversation in the right Sidebar and closes the panel's overlay; its More
+ * the icon column while it runs or waits for the user and the conversation glyph otherwise. An archived side
+ * conversation leaves the list. Running ones and ones waiting for the user come first, then the most recently
+ * updated; five rows show and then a fold control, once that holds back two rows or more. A row opens its
+ * conversation in the right Sidebar and closes the panel's overlay; its More
  * button, and a context-menu gesture on the row, open the `sidechat` context menu: rename, copy session ID, and archive.
  * The section renders nothing while the Session has no unarchived side conversation.
  * @param props - Session list, status, Workspace and menu seats, the panel owner values, the fold store, the open callback, and copy.

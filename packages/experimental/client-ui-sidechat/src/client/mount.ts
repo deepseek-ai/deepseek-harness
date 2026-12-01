@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
-import { IconCompareSplitOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconQueueOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -51,7 +51,7 @@ function registerUi(ctx: Context): void {
   // Always available: an unavailable command lets a typed `/side` reach the model as a message.
   // The Host refuses a source without a started Turn; the control reports that refusal.
   ctx.effect(() => ctx.commandUi.register({
-    name: 'side', label: () => t('command'), description: () => t('command.description'), icon: IconCompareSplitOutlineRegular,
+    name: 'side', label: () => t('command'), description: () => t('command.description'), icon: IconQueueOutlineRegular,
     available: () => true,
     ui: { kind: 'action', run: (session) => { control.fork(session.sessionId) } },
   }), 'sidechat: /side command')

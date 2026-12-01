@@ -7,6 +7,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { CommandContribution } from '@deepseek-ai/dsh-client-ui-commands/client'
 import type { MenuContribution } from '@deepseek-ai/dsh-client-ui-context-menu/client'
+import { IconQueueOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { inject, mountSidechat } from '../src/client/mount.ts'
@@ -109,6 +110,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(command!.name).toBe('side')
   expect(command!.label?.()).toBe('command')
   expect(command!.description?.()).toBe('command.description')
+  expect(command!.icon).toBe(IconQueueOutlineRegular)
   expect(command!.available({ sessionId: 'main' as SessionId })).toBe(true)
   expect(command!.ui.kind).toBe('action')
   if (command!.ui.kind === 'action') command!.ui.run({ sessionId: 'main' as SessionId })

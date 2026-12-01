@@ -106,7 +106,7 @@ it('renders nothing without side conversations of this Session, or without its p
   expect(renderSection([side('first', 1)], new Map(), 'unprojected').view.container.innerHTML).toBe('')
 })
 
-it('lists only the side conversations of this Session, skipping other groups and members without a row', () => {
+it('lists only the side conversations of this Session behind the chat bubble glyph, skipping other groups and members without a row', () => {
   const { view } = renderSection([
     side('first', 3),
     side('second', 2),
@@ -115,6 +115,8 @@ it('lists only the side conversations of this Session, skipping other groups and
     { id: 'unrecorded', displayTitle: 'Title unrecorded', origin: 'side', running: false, updatedAt: 6 },
   ], new Map(), 'main', ['first', 'missing', 'second'])
   expect(view.getAllByRole('button').map(row => row.textContent)).toEqual(['Title first', 'Title second'])
+  expect(view.getAllByRole('button').map(row => row.querySelector('[data-row-part="icon"] svg')!.getAttribute('data-icon')))
+    .toEqual(['dsw-icon-queue-outline-regular', 'dsw-icon-queue-outline-regular'])
 })
 
 it('lists running side conversations first, then the most recently updated, and opens one in the Sidebar', () => {

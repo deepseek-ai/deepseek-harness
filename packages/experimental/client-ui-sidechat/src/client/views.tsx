@@ -1,5 +1,5 @@
 /** The side tab: retained child reference, embedded Chat content, live title, notices and row dialogs. */
-import { IconCompareSplitOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconQueueOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConversationViewsProps, WorkspaceSelectedHandler } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -70,7 +70,7 @@ export function SidechatConversation({ useSession, renderFactorySlot }: PropsRun
 }
 
 /**
- * Live child title with the side glyph in docked and floating headers, matching the Session list's display title;
+ * Live child title with the conversation glyph in docked and floating headers, matching the Session list's display title;
  * an unlisted child shows the localized type title.
  * @param props - tab info, Session list selector, and translator.
  * @returns tab header icon and title text.
@@ -79,7 +79,7 @@ export function SidechatTitle({ useTabInfo, useSessions, t }: PropsRuntime<'side
   const { tab } = useTabInfo()
   const id = parseSidechatAddress(tab.contentId)
   const title = useSessions(value => (id === undefined ? undefined : value.byId[id]?.displayTitle)) ?? t('title')
-  return <><IconCompareSplitOutlineRegular size={16} className={css.titleIcon} />{title}</>
+  return <><IconQueueOutlineRegular size={16} className={css.titleIcon} />{title}</>
 }
 
 /**

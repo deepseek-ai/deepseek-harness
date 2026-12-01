@@ -71,13 +71,15 @@ it.each([
   { address: 'dsh-resource://sidechat/session/child', title: 'Live title', byId: { child: { displayTitle: 'Live title' } } },
   { address: 'dsh-resource://sidechat/session/child', title: en.title, byId: {} },
   { address: 'https://example.test', title: en.title, byId: {} },
-])('shows the child display title with the localized type title as fallback: $title', ({ address, title, byId }) => {
+])('shows the child display title behind the chat bubble glyph, with the localized type title as fallback: $title', ({ address, title, byId }) => {
   const props: Partial<Parameters<typeof SidechatTitle>[0]> = {
     t,
     useTabInfo: () => ({ tab: { contentId: address, title: 'Stored title' } }) as never,
     useSessions: selector => selector({ byId } as never),
   }
-  expect(render(<SidechatTitle {...props as Parameters<typeof SidechatTitle>[0]} />).container.textContent).toBe(title)
+  const view = render(<SidechatTitle {...props as Parameters<typeof SidechatTitle>[0]} />)
+  expect(view.container.textContent).toBe(title)
+  expect(view.container.querySelector('svg')!.getAttribute('data-icon')).toBe('dsw-icon-queue-outline-regular')
 })
 
 function overlayProps(overrides: {
