@@ -121,6 +121,8 @@ jobs:
           mkdir -p "$dest"
           unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"
           test -f "$dest/dsh-cua-windows.exe"
+          # Windows ZIP archives omit POSIX mode bits; in WSL, the Linux guest checks the execute bit before handing execution to Windows.
+          chmod 755 "$dest/dsh-cua-windows.exe"
 
       - name: Record CUA helper builds and publication retry instructions
         env:

@@ -292,6 +292,7 @@ it('downloads and extracts the Windows CUA helper into the provider before packi
   expect(stage.env).toBeUndefined()
   expect(stage.run).toContain('dest=packages/experimental/cua-windows/native/bin/win-x64')
   expect(stage.run).toContain('unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"')
+  expect(stage.run).toContain('chmod 755 "$dest/dsh-cua-windows.exe"')
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.findIndex(step => step.name === 'Build'))
   expect(pack.steps.indexOf(stage)).toBeLessThan(pack.steps.findIndex(step => step.name === 'Pack release tarballs'))
