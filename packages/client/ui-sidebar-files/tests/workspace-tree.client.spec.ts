@@ -80,6 +80,33 @@ describe('hidden entries', () => {
     expect(workspaceDirectories(tree, t, true)).toEqual({ '/r': {}, '/r/.git': {} })
   })
 
+  it('draws the folder a link opened through its hidden ancestors, and nothing else hidden', () => {
+    const levels: FilesTreeState['levels'] = {
+      '/r': {
+        kind: 'ready',
+        level: {
+          entries: [{ name: '.config', type: 'directory' }, { name: '.config2', type: 'directory' }, { name: '.env', type: 'file' }, { name: 'a.ts', type: 'file' }],
+          truncated: false,
+        },
+      },
+      '/r/.config': { kind: 'ready', level: { entries: [{ name: '.nested', type: 'directory' }, { name: 'config.json', type: 'file' }], truncated: false } },
+      '/r/.config/.nested': { kind: 'ready', level: { entries: [{ name: 'deep.json', type: 'file' }], truncated: false } },
+      '/r/.config2': { kind: 'ready', level: { entries: [{ name: 'other.json', type: 'file' }], truncated: false } },
+    }
+    // The link named the folder, so the way to it and what it holds are drawn; the
+    // hidden siblings beside it stay out.
+    expect(workspaceEntries(levels, false, '/r/.config/.nested').map(entry => entry.path)).toEqual([
+      '/r/.config', '/r/a.ts',
+      '/r/.config/.nested', '/r/.config/config.json', '/r/.config/.nested/deep.json',
+    ])
+    // A separator-spelled path names the same folder.
+    expect(workspaceEntries(levels, false, '/r/.config/').map(entry => entry.path)).toContain('/r/.config')
+    // No folder named: hidden entries stay out, as before.
+    expect(workspaceEntries(levels, false).map(entry => entry.path)).toEqual(['/r/a.ts'])
+    // Showing hidden entries draws them all, whether or not a folder was named.
+    expect(workspaceEntries(levels, true, '/r/.config')).toEqual(workspaceEntries(levels, true))
+  })
+
   it('leaves out the kept levels below a hidden directory once hidden entries are no longer shown', () => {
     const levels: FilesTreeState['levels'] = {
       '/r': { kind: 'ready', level: { entries: [{ name: '.config', type: 'directory' }, { name: 'src', type: 'directory' }], truncated: false } },

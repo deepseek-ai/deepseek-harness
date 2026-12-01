@@ -27,6 +27,7 @@ const PAGE = 'sidebar://files'
 const SRC_LEVEL: DirLevel = { entries: [{ name: 'a.ts', type: 'file', size: 1 }], truncated: false }
 const WITH_OTHER: DirLevel = { entries: [...ROOT_LEVEL.entries, { name: 'other', type: 'directory' }], truncated: false }
 const WITH_DEEP: DirLevel = { entries: [...SRC_LEVEL.entries, { name: 'deep', type: 'directory' }], truncated: false }
+const WITH_HIDDEN: DirLevel = { entries: [...ROOT_LEVEL.entries, { name: '.agents', type: 'directory' }], truncated: false }
 
 beforeEach(() => { Element.prototype.scrollIntoView = vi.fn() })
 afterEach(() => {
@@ -156,6 +157,45 @@ describe('FilesBody', () => {
     const deep = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src/deep"]`)!
     expect(within(src).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('true')
     expect(deep.querySelector('[aria-current="true"]')).not.toBeNull()
+  })
+
+  it('ends a search when a link names another directory, so the folder it names shows', async () => {
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: WITH_OTHER }))
+    await act(() => h.script.watches.ready(`${ROOT}/src`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    // The reader searches first; the results own the drawing until the field is cleared.
+    const toggle = h.view.getByRole('button', { name: zh['search.placeholder'] })
+    await act(async () => { fireEvent.click(toggle) })
+    const input = h.view.container.querySelector<HTMLInputElement>('[data-files-search]')!
+    h.searches.answerWith(answer(['src/a.ts']))
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'a' } })
+      await searchesSettled()
+    })
+    expect(h.view.container.querySelector('[data-files-body]')?.getAttribute('data-files-view')).toBe('search')
+    // A second directory link ends that search, as clearing the field does.
+    act(() => { h.shared.reveal(PANE, `${ROOT}/other`) })
+    await act(() => h.script.watches.ready(`${ROOT}/other`))
+    await act(() => h.script.settle({ ok: true, value: { entries: [], truncated: false } }))
+    expect(h.view.container.querySelector('[data-files-body]')?.getAttribute('data-files-view')).toBe('tree')
+    const other = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/other"]`)!
+    expect(other.querySelector('[aria-current="true"]')).not.toBeNull()
+    expect(h.instance.getSnapshot().byPane[PANE]?.search).toBeUndefined()
+  })
+
+  it('draws a hidden folder a link opens while hidden entries stay hidden', async () => {
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/.agents` } })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: WITH_HIDDEN }))
+    await act(() => h.script.watches.ready(`${ROOT}/.agents`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    // The folder the link named is drawn and marked; its hidden sibling stays out.
+    const agents = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/.agents"]`)!
+    expect(agents.querySelector('[aria-current="true"]')).not.toBeNull()
+    expect(within(agents).getByRole('button', { name: '.agents' }).getAttribute('aria-expanded')).toBe('true')
+    expect(h.view.container.querySelector(`[data-files-path="${ROOT}/.env"]`)).toBeNull()
   })
 
   it('scrolls the row of the directory named second, not the one marked before it', async () => {

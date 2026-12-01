@@ -98,6 +98,17 @@ describe('FileNavigator beside a preview', () => {
     expect(h.view.container.querySelector('[aria-current="true"]')).toBeNull()
   })
 
+  it('neither marks nor expands a directory its address names, which the Host refused as a file', async () => {
+    // A link through a symlink to a folder is listed as a directory and read as no regular file.
+    const h = mountNavigator(sessionFileAddress(SESSION, `${ROOT}/src`))
+    act(() => { fireEvent.click(h.view.getByRole('button', { name: zh['navigator.show'] })) })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
+    const src = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    expect(within(src).getByRole('button', { name: 'src' }).getAttribute('aria-expanded')).toBe('false')
+    expect(h.view.container.querySelector('[aria-current="true"]')).toBeNull()
+  })
+
   it('keeps the tree, its width and its scroll when another file\'s tab of the pane remounts it', async () => {
     const h = mountNavigator(A)
     await revealSrc(h)

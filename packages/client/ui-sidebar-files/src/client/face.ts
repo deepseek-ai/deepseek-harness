@@ -616,7 +616,11 @@ export function filesFace(
       const path = pane.revealingDirectory === undefined
         ? relativeFileOf(address, sessionId, tree.root)
         : relativeDirectoryUnder(tree.root, pane.revealingDirectory)
-      const location = path === undefined ? undefined : locateFile(tree, path, 'any')
+      // Only a directory walk lets its last segment name a directory; a tab's own
+      // file marks the file it shows, exactly as the baseline did.
+      const location = path === undefined
+        ? undefined
+        : locateFile(tree, path, pane.revealingDirectory === undefined ? 'file' : 'any')
       const next = location?.ancestors.find(ancestor => !tree.expanded.includes(ancestor.path))
       if (next !== undefined) {
         expand(paneId, next.parent, next.path, tree.expanded, false)
@@ -854,6 +858,11 @@ export function filesFace(
           pane.revealingDirectory = undefined
           return
         }
+        // A search owns the drawing while its results show, so the folder this
+        // link named would stay behind them: naming one ends it, as clearing the
+        // field does, and the tree it expands is the one the reader then sees.
+        if (store.getSnapshot().byPane[paneId]?.search !== undefined) actions.queried(paneId, '')
+        endSearch(pane)
         walkToDirectory(pane, path)
         step(paneId, pane)
       },

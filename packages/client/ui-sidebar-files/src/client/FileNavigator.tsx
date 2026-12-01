@@ -309,14 +309,21 @@ export function FileNavigator({
   const relativePath = tree === undefined
     ? undefined
     : page ? relativeDirectoryUnder(tree.root, revealPath) : relativeFileOf(tab.contentId, sessionId, tree.root)
+  // A page's mark is a directory, so its last segment may name one; a file tab
+  // marks the file it shows, and only a regular file is that.
+  const last = page ? 'any' : 'file'
   const location = useMemo(
-    () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath, 'any'),
-    [tree, relativePath],
+    () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath, last),
+    [tree, relativePath, last],
   )
   const root = tree?.root
   const levels = tree?.levels
   const expanded = tree?.expanded
-  const entries = useMemo(() => levels === undefined ? undefined : workspaceEntries(levels, showHidden), [levels, showHidden])
+  // The folder the page was opened at is drawn even while its name is hidden.
+  const entries = useMemo(
+    () => levels === undefined ? undefined : workspaceEntries(levels, showHidden, revealPath),
+    [levels, showHidden, revealPath],
+  )
   const directories = useMemo(
     () => root === undefined || levels === undefined || expanded === undefined
       ? undefined
@@ -325,8 +332,8 @@ export function FileNavigator({
   )
   const resultTree = found !== undefined && found.count > 0 ? found.tree : undefined
   const resultCurrent = useMemo(
-    () => resultTree === undefined || relativePath === undefined ? undefined : locateFile(resultTree, relativePath, 'any').current,
-    [resultTree, relativePath],
+    () => resultTree === undefined || relativePath === undefined ? undefined : locateFile(resultTree, relativePath, last).current,
+    [resultTree, relativePath, last],
   )
   const resultEntries = useMemo(
     () => resultTree === undefined ? undefined : workspaceEntries(resultTree.levels, showHidden),

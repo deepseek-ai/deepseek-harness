@@ -9,11 +9,17 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 import { expect, it, onTestFailed, onTestFinished } from 'vitest'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
 import { launchWebScaffold, seedSession, watchConsole, type WebScaffold } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
+
+/** The answer the directory case asks for, in a turn whose structure the seed already has. */
+const REPLY = { type: 'text', text: '[Source directory](src)' } as const
+
+/** The fields of one recorded event this case rewrites. */
+interface SeedEvent {
+  readonly type?: string
+  readonly data?: { readonly message?: { readonly content?: readonly unknown[] } }
+}
 
 /** A settled Session whose answer links `src/example.txt`, borrowed from the Markdown file links case. */
 const SEED = fileURLToPath(new URL('../../../snapshots/web/markdown-file-links/session.v3.jsonl', import.meta.url))
@@ -59,37 +65,19 @@ it('lists the workspace without the document preview, leaving files nothing can 
   expect(errors).toEqual({ warnings: [], pageErrors: [] })
 }, 120_000)
 
-/** One settled turn whose answer links `src/`, the folder the seed's file sits in. */
-function directoryLinkFixture(): string {
-  const session = Session.create(brandString<SessionId>('no-file-browser-directory-source'))
-  session.append('turn/start', { turn: 1 })
-  const user = session.append('user/message', createUserMessage({
-    content: [{ type: 'text', text: 'Link the source directory.' }], source: { kind: 'user' },
-  }), { surfaceOp: 'append' })
-  session.append('session/title', { title: 'Directory link', messageSeqs: [user.seq], source: { kind: 'fallback' } })
-  session.append('step/start', { turn: 1, step: 1 })
-  session.append('assistant/message', {
-    turn: 1, step: 1, stream: [],
-    message: createAssistantMessage({
-      content: [{ type: 'text', text: '[Source directory](src)' }],
-      source: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
-    }),
-  }, { surfaceOp: 'append' })
-  session.append('step/end', { turn: 1, step: 1 })
-  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-  return [
-    JSON.stringify({
-      type: 'session', version: SESSION_FORMAT_VERSION, id: '{{sessionId}}', createdAt: 0,
-      cwd: '{{cwd}}', isSeeded: false, delegationDepth: 0,
-    }),
-    ...session.snapshotEvents().map(event => JSON.stringify(event)),
-    '',
-  ].join('\n')
+/** The turn of a recorded seed whose answer links `src/`, the folder that seed's own file sits in. */
+function directoryLinkFixture(seed: string): string {
+  return seed.split('\n').map((line) => {
+    if (line === '') return line
+    const event = JSON.parse(line) as SeedEvent
+    if (event.type !== 'assistant/message' || event.data?.message === undefined) return line
+    return JSON.stringify({ ...event, data: { ...event.data, message: { ...event.data.message, content: [REPLY] } } })
+  }).join('\n')
 }
 
 it('keeps the failure line for a directory link without the file browser, rather than failing the pane', async () => {
   const { page, errors, column, scaffold } = await open('./no-sidebar-files.overlay.yml', 'composition-no-files-directory', false)
-  const id = await seedSession(scaffold, directoryLinkFixture(), 'no-file-browser-directory')
+  const id = await seedSession(scaffold, directoryLinkFixture(await readFile(SEED, 'utf8')), 'no-file-browser-directory')
   await page.reload({ waitUntil: 'load' })
   const workspace = page.getByRole('treeitem').first()
   await workspace.waitFor()
