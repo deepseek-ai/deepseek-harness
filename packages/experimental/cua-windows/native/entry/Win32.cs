@@ -1,6 +1,7 @@
 // Native desktop operations keep physical pixels and process identity at the Windows edge.
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.WindowsAPICodePack.Shell.PropertySystem;
 
 namespace DeepSeek.Cua.Windows;
 
@@ -128,7 +129,6 @@ internal static class Win32
     [DllImport("shell32.dll", PreserveSig = true)]
     internal static extern int SHGetPropertyStoreForWindow(nint window, ref Guid id,
         [MarshalAs(UnmanagedType.Interface)] out IPropertyStore? store);
-    [DllImport("ole32.dll")] internal static extern int PropVariantClear(ref PropVariant value);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     internal static extern int GetApplicationUserModelId(nint process, ref uint length, StringBuilder? value);
     [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
@@ -151,24 +151,4 @@ internal static class Win32
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
-
-    [StructLayout(LayoutKind.Sequential)] internal struct PropertyKey { internal Guid FormatId; internal uint PropertyId; }
-    // PROPVARIANT is 24 bytes on supported x64/arm64 targets; the trailing field reserves its union.
-    [StructLayout(LayoutKind.Sequential)] internal struct PropVariant
-    {
-        internal ushort ValueType;
-        internal ushort Reserved1, Reserved2, Reserved3;
-        internal nint Pointer;
-        internal nint Pointer2;
-    }
-
-    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IPropertyStore
-    {
-        [PreserveSig] int GetCount(out uint count);
-        [PreserveSig] int GetAt(uint index, out PropertyKey key);
-        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
-        [PreserveSig] int SetValue(ref PropertyKey key, ref PropVariant value);
-        [PreserveSig] int Commit();
-    }
 }

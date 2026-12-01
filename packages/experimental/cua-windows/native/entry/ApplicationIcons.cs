@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using Microsoft.WindowsAPICodePack.Shell;
 
 namespace DeepSeek.Cua.Windows;
 
@@ -67,22 +68,12 @@ internal static class ApplicationIcons
         }
     }
 
-    /// <summary>Shell's default executable artwork, for an installation whose own icon cannot be read.</summary>
+    /// <summary>Shell's stock application artwork, for an installation whose own icon cannot be read.</summary>
     private static Bitmap? GenericBitmap()
     {
-        var info = new ShellFileInfo();
-        var size = (uint)Marshal.SizeOf<ShellFileInfo>();
-        var flags = ShellUseFileAttributes | ShellIcon | ShellLargeIcon;
-        var sample = Path.Combine(Path.GetTempPath(), "generic-application.exe");
-        if (SHGetFileInfo(sample, FileAttributeNormal, ref info, size, flags) == 0 || info.Icon == 0)
-            return null;
-        try
-        {
-            using var icon = Icon.FromHandle(info.Icon);
-            using var source = icon.ToBitmap();
-            return Scaled(source, 64);
-        }
-        finally { DestroyIcon(info.Icon); }
+        using var icon = new StockIcon(StockIconIdentifier.Application);
+        using var source = icon.Bitmap;
+        return source is null ? null : Scaled(source, 64);
     }
 
     /// <summary>Renders artwork at the size the permission UI requests, matching native icons on every platform.</summary>
@@ -161,25 +152,6 @@ internal static class ApplicationIcons
         internal uint ColorsUsed, ColorsImportant, Color;
     }
 
-    private const uint FileAttributeNormal = 0x80;
-    private const uint ShellLargeIcon = 0x0;
-    private const uint ShellUseFileAttributes = 0x10;
-    private const uint ShellIcon = 0x100;
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct ShellFileInfo
-    {
-        internal nint Icon;
-        internal int IconIndex;
-        internal uint Attributes;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] internal string DisplayName;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)] internal string TypeName;
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    private static extern nint SHGetFileInfo(string path, uint attributes, ref ShellFileInfo info, uint size, uint flags);
-    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool DestroyIcon(nint icon);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
     private static extern int SHCreateItemFromParsingName(string path, nint bindContext, ref Guid id,
         [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory factory);

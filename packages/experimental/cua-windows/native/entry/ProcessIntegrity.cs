@@ -24,7 +24,7 @@ internal static class ProcessIntegrity
         try
         {
             Win32.GetTokenInformation(token, TokenIntegrityLevel, 0, 0, out var size);
-            if (Marshal.GetLastPInvokeError() != ErrorInsufficientBuffer) return null;
+            if (Marshal.GetLastWin32Error() != ErrorInsufficientBuffer) return null;
             var buffer = Marshal.AllocHGlobal(checked((int)size));
             try
             {

@@ -5,6 +5,8 @@ using DeepSeek.Cua.Windows;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.WindowsAPICodePack.Shell.PropertySystem;
+using MS.WindowsAPICodePack.Internal;
 
 internal sealed class FixtureForm : Form
 {
@@ -57,12 +59,15 @@ internal sealed class FixtureForm : Form
 
     internal void SetIdentity()
     {
-        var id = typeof(Win32.IPropertyStore).GUID;
+        var id = typeof(IPropertyStore).GUID;
         Marshal.ThrowExceptionForHR(Win32.SHGetPropertyStoreForWindow(Handle, ref id, out var store));
-        var key = new Win32.PropertyKey { FormatId = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), PropertyId = 5 };
-        var value = new Win32.PropVariant { ValueType = 31, Pointer = Marshal.StringToCoTaskMemUni("DSH.Fixture." + (long)Handle) };
-        try { Marshal.ThrowExceptionForHR(store!.SetValue(ref key, ref value)); }
-        finally { Win32.PropVariantClear(ref value); Marshal.FinalReleaseComObject(store!); }
+        try
+        {
+            var key = SystemProperties.System.AppUserModel.ID;
+            using var value = new PropVariant("DSH.Fixture." + (long)Handle);
+            Marshal.ThrowExceptionForHR((int)store!.SetValue(ref key, value));
+        }
+        finally { Marshal.FinalReleaseComObject(store!); }
     }
 
     internal void PointOutside()
