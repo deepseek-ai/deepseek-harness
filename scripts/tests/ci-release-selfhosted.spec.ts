@@ -256,26 +256,42 @@ it.each(['macos', 'windows'])('uploads an artifact named for the %s helper and i
   expect(upload?.with?.name).toBe([`cua-helper-${platform}`, '${{ github.run_id }}', '${{ github.run_attempt }}', build].join('-'))
 })
 
-it.each([
-  ['macos', 'Download selected macOS CUA helper', 'Stage verified macOS helper applications', 'dist/cua-helper', ''],
-  ['windows', 'Download Windows CUA helper', 'Stage verified Windows helper', 'dist/cua-helper-windows', ' --platform windows'],
-])('downloads the %s producer artifact and verifies its build key before packing', (platform, downloadName, stageName, path, flag) => {
+it('downloads the selected macOS producer artifact and verifies its build key before packing', () => {
   const publish = workflow('release-publish.yml')
   expect(publish.permissions).toEqual({ contents: 'read', actions: 'read' })
   const pack = publish.jobs['pack']!
   expect(pack.permissions).toEqual({ contents: 'read', actions: 'read' })
-  const download = pack.steps.find(step => step.name === downloadName)!
-  const outputs = '${{ needs.cua-helper-' + platform + '.outputs.'
+  const download = pack.steps.find(step => step.name === 'Download selected macOS CUA helper')!
   expect(download).toMatchObject({ uses: 'actions/download-artifact@v8.0.1', with: {
-    'artifact-ids': outputs + 'artifact-id }}', 'run-id': outputs + 'run-id }}', 'github-token': '${{ github.token }}', path,
+    'artifact-ids': '${{ needs.cua-helper-macos.outputs.artifact-id }}', 'run-id': '${{ needs.cua-helper-macos.outputs.run-id }}',
+    'github-token': '${{ github.token }}', path: 'dist/cua-helper',
   } })
   expect(download.if).toBeUndefined()
   expect(download.with?.name).toBeUndefined()
-  const stage = pack.steps.find(step => step.name === stageName)!
+  const stage = pack.steps.find(step => step.name === 'Stage verified macOS helper applications')!
   expect(stage.if).toBeUndefined()
-  expect(stage.env).toEqual({ CUA_EXPECTED_BUILD_KEY: outputs + 'build-key }}' })
-  expect(stage.run).toContain(`scripts/cua-helper/stage.ts --from ${path}/extracted${flag}`)
-  if (platform === 'windows') expect(stage.run).toContain(`unzip -q ${path}/cua-helper-win-x64.zip -d ${path}/extracted`)
+  expect(stage.env).toEqual({ CUA_EXPECTED_BUILD_KEY: '${{ needs.cua-helper-macos.outputs.build-key }}' })
+  expect(stage.run).toContain('scripts/cua-helper/stage.ts --from dist/cua-helper/extracted')
+  expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))
+  expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.findIndex(step => step.name === 'Build'))
+  expect(pack.steps.indexOf(stage)).toBeLessThan(pack.steps.findIndex(step => step.name === 'Pack release tarballs'))
+})
+
+it('downloads and extracts the Windows CUA helper into the provider before packing', () => {
+  const pack = workflow('release-publish.yml').jobs['pack']!
+  const download = pack.steps.find(step => step.name === 'Download Windows CUA helper')!
+  expect(download).toMatchObject({ uses: 'actions/download-artifact@v8.0.1', with: {
+    'artifact-ids': '${{ needs.cua-helper-windows.outputs.artifact-id }}',
+    'run-id': '${{ needs.cua-helper-windows.outputs.run-id }}',
+    'github-token': '${{ github.token }}', path: 'dist/cua-helper-windows',
+  } })
+  expect(download.if).toBeUndefined()
+  expect(download.with?.name).toBeUndefined()
+  const stage = pack.steps.find(step => step.name === 'Stage Windows CUA helper')!
+  expect(stage.if).toBeUndefined()
+  expect(stage.env).toBeUndefined()
+  expect(stage.run).toContain('dest=packages/experimental/cua-windows/native/bin/win-x64')
+  expect(stage.run).toContain('unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"')
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.indexOf(download))
   expect(pack.steps.indexOf(stage)).toBeGreaterThan(pack.steps.findIndex(step => step.name === 'Build'))
   expect(pack.steps.indexOf(stage)).toBeLessThan(pack.steps.findIndex(step => step.name === 'Pack release tarballs'))

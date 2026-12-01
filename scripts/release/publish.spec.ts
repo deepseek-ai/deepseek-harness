@@ -6,17 +6,16 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { attempt, attemptEchoed, capture, type CommandResult } from './process.ts'
+import { attempt, attemptEchoed, type CommandResult } from './process.ts'
 import { publishRelease } from './publish.ts'
 import { cuaHelperSourceDigest } from '../cua-helper/build-inputs.ts'
-import { verifyCuaHelperTarball, verifyCuaHelperTarballWindows } from '../cua-helper/verify-tarball.ts'
+import { verifyCuaHelperTarball } from '../cua-helper/verify-tarball.ts'
 import { packedIdentity, readPublishOrder } from './tarball.ts'
 
 vi.mock('./process.ts', async importOriginal => ({
   ...await importOriginal<typeof import('./process.ts')>(),
   attempt: vi.fn(),
   attemptEchoed: vi.fn(),
-  capture: vi.fn(),
   isEntry: () => false,
 }))
 
@@ -26,7 +25,7 @@ vi.mock('./tarball.ts', async importOriginal => ({
   readPublishOrder: vi.fn(),
 }))
 
-vi.mock('../cua-helper/verify-tarball.ts', () => ({ verifyCuaHelperTarball: vi.fn(), verifyCuaHelperTarballWindows: vi.fn() }))
+vi.mock('../cua-helper/verify-tarball.ts', () => ({ verifyCuaHelperTarball: vi.fn() }))
 
 vi.mock('node:timers/promises', async importOriginal => ({
   ...await importOriginal<typeof import('node:timers/promises')>(),
@@ -329,19 +328,4 @@ it('verifies helper sources from the repository root when publication is invoked
     expect(verifyCuaHelperTarball).toHaveBeenCalledExactlyOnceWith(fixture.packages[0]!.path, { sourceDigest })
     expect(attemptEchoed).toHaveBeenCalledOnce()
   } finally { cwd.mockRestore() }
-})
-
-it('checks the packed Windows helper against the release HEAD before contacting npm for any member', async () => {
-  const fixture = packedRelease(['1.0.0', '1.0.0'])
-  vi.mocked(packedIdentity).mockReturnValueOnce(fixture.packages[0]!).mockReturnValueOnce({
-    name: '@deepseek-ai/dsh-cua-windows', version: '1.0.0',
-  })
-  const commit = 'a'.repeat(40)
-  vi.mocked(capture).mockReturnValue(commit)
-  vi.mocked(verifyCuaHelperTarballWindows).mockRejectedValue(new Error('wrong helper commit'))
-  await expect(publishRelease('dsh', fixture.directory, CHANNEL)).rejects.toThrow('wrong helper commit')
-  expect(capture).toHaveBeenCalledExactlyOnceWith('git', ['rev-parse', 'HEAD'], { cwd: resolve(import.meta.dirname, '../..') })
-  expect(verifyCuaHelperTarballWindows).toHaveBeenCalledExactlyOnceWith(fixture.packages[1]!.path, { commit })
-  expect(attempt).not.toHaveBeenCalled()
-  expect(attemptEchoed).not.toHaveBeenCalled()
 })

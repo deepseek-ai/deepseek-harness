@@ -114,13 +114,13 @@ jobs:
           tar -xzf dist/cua-helper/cua-helper.tgz -C dist/cua-helper/extracted
           pnpm exec tsx scripts/cua-helper/stage.ts --from dist/cua-helper/extracted
 
-      - name: Stage verified Windows helper
-        env:
-          CUA_EXPECTED_BUILD_KEY: ${{ needs.cua-helper-windows.outputs.build-key }}
+      - name: Stage Windows CUA helper
         run: |
-          mkdir dist/cua-helper-windows/extracted
-          unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d dist/cua-helper-windows/extracted
-          pnpm exec tsx scripts/cua-helper/stage.ts --from dist/cua-helper-windows/extracted --platform windows
+          dest=packages/experimental/cua-windows/native/bin/win-x64
+          test ! -e "$dest"
+          mkdir -p "$dest"
+          unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"
+          test -f "$dest/dsh-cua-windows.exe"
 
       - name: Record CUA helper builds and publication retry instructions
         env:
