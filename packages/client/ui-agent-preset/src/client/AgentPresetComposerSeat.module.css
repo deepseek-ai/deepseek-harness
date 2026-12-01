@@ -55,10 +55,15 @@
   color: var(--dsw-alias-label-caption);
 }
 
-/* Narrow composer: the name collapses at the access-mode chip's cut, and the
-   glyph stays. The container is the composer row (InputBar .row), queried
-   anonymously because CSS modules hash container names per module. */
-@container (max-width: 460px) {
+/* The preset name is the first text the row gives up: the glyph stays, and the
+   trigger keeps its accessible name and title. Above the cut the row fits one
+   line even with both mode names at their 220px caps beside the compact model
+   seat (36 + 220 + 220 + 102 plus three 12px gaps = 614px); below it the name
+   is gone, and the row stays on one line through the access-mode chip's own
+   cut at 460px. A row that wraps changes the composer height, which restyles
+   the whole transcript. The container is the composer row (InputBar .row),
+   queried anonymously because CSS modules hash container names per module. */
+@container (max-width: 620px) {
   .seatLabel {
     display: none;
   }
