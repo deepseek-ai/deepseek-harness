@@ -237,14 +237,16 @@ internal static class Windows
             foregroundChanged = before == 0 || after == 0 ? (bool?)null : before != after };
     }
 
-    internal static void Activate(AppState app, WindowState target, RequestContext context)
+    internal static bool Activate(AppState app, WindowState target, RequestContext context)
     {
         target.Geometry(app, context);
         target.RequireControl();
         context.BeginDesktopEffect();
-        if (Win32.IsIconic(target.Handle)) Win32.ShowWindowAsync(target.Handle, 9);
-        if (Win32.GetForegroundWindow() != target.Handle && !Win32.SetForegroundWindow(target.Handle))
+        var restored = Win32.IsIconic(target.Handle) && Win32.ShowWindowAsync(target.Handle, 9);
+        if (Win32.GetForegroundWindow() == target.Handle) return restored;
+        if (!Win32.SetForegroundWindow(target.Handle))
             throw new NativeFailure("FOREGROUND_DENIED", "Windows refused foreground access; ask the user to focus the target window");
+        return true;
     }
 
     internal static void RequireForeground(AppState app, WindowState target, RequestContext context)

@@ -75,7 +75,6 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
         {
             AppState app;
             WindowState window;
-            string? receipt;
             await queue.WaitAsync(cancellation);
             try
             {
@@ -84,10 +83,9 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
                 // Screenshot is allowed for higher integrity windows. No check for access here.
                 app = state.App(String(request.Params, "appHandle"));
                 window = Windows.Resolve(app, ParseWindowId(request.Params.GetProperty("windowId")), context);
-                receipt = Observe(app, window);
             }
             finally { queue.Release(); }
-            return await capture.Capture(app, window, context, receipt);
+            return await capture.Capture(app, window, context, () => Observe(app, window));
         }
         await queue.WaitAsync(cancellation);
         try
@@ -322,13 +320,13 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
                     var showDiff = Flag(parameters, "showDiff");
                     if (showDiff) state.Notifications ??= new WindowNotifications(config.MaxDiffNotifications);
                     return await mta.Invoke(() => Accessibility.State(app, target.Id, parameters.GetProperty("maxElements").GetInt32(),
-                        parameters.GetProperty("maxDepth").GetInt32(), Flag(parameters, "includeMenus"), Flag(parameters, "details"), showDiff, state.Notifications, context, Observe(app, target)), cancellation);
+                        parameters.GetProperty("maxDepth").GetInt32(), Flag(parameters, "includeMenus"), Flag(parameters, "details"), showDiff, state.Notifications, context, () => Observe(app, target)), cancellation);
                 }
                 case "activate":
                 {
                     var target = Windows.ShowTarget(app, null, context);
-                    Windows.Activate(app, target, context);
-                    return Completed(target, foreground);
+                    if (Windows.Activate(app, target, context)) Record(target);
+                    return ActionResult(foreground);
                 }
                 case "show":
                 {
@@ -340,8 +338,10 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
                 case "typeText":
                 {
                     var target = Selected(app, parameters, context);
-                    await Input.Type(app, target, String(parameters, "text"), context);
-                    return Completed(target, foreground);
+                    var text = String(parameters, "text");
+                    await Input.Type(app, target, text, context);
+                    if (text.Length > 0) Record(target);
+                    return ActionResult(foreground);
                 }
                 case "paste":
                 {

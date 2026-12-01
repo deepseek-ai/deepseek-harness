@@ -70,7 +70,7 @@ internal sealed class StaDispatcher : IAsyncDisposable
     private readonly Thread thread;
     private ServiceControl? service;
 
-    internal StaDispatcher()
+    internal StaDispatcher(string threadName = "dsh-cua-clipboard")
     {
         thread = new Thread(() =>
         {
@@ -85,7 +85,7 @@ internal sealed class StaDispatcher : IAsyncDisposable
             }
             catch (Exception error) { ready.TrySetException(error); }
             finally { stopped.TrySetResult(null); }
-        }) { IsBackground = true, Name = "dsh-cua-clipboard" };
+        }) { IsBackground = true, Name = threadName };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
     }

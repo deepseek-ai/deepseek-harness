@@ -16,6 +16,7 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
     private readonly uint headerSize = (uint)Marshal.SizeOf<Header>();
     private long lastInput;
     private bool unreadable;
+    private readonly bool registered;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Device { internal ushort Page, Usage; internal uint Flags; internal nint Target; }
@@ -41,15 +42,21 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
 
     internal DesktopActivity()
     {
-        CreateHandle(new Forms.CreateParams { Parent = (nint)(-3) });
         try
         {
+            CreateHandle(new Forms.CreateParams { Parent = (nint)(-3) });
             Register(InputSink, Handle);
+            registered = true;
             var initial = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
             if (!GetLastInputInfo(ref initial)) throw new NativeFailure("INPUT_UNAVAILABLE", "Windows could not read the last desktop input time");
             lastInput = Expand(initial.Tick);
         }
-        catch { DestroyHandle(); throw; }
+        catch (Exception error) when (error is NativeFailure or System.ComponentModel.Win32Exception)
+        {
+            // Reads and release operations remain available when monitoring cannot start.
+            unreadable = true;
+            NativeServer.Report("INPUT_UNAVAILABLE", error);
+        }
     }
 
     private static void Register(uint flags, nint target)
@@ -75,7 +82,7 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
                 Volatile.Write(ref unreadable, true);
             else if (packet.Header.Type switch { 0 => packet.Header.Device != 0 || packet.Data.MouseExtra != AgentInputTag,
                 1 => packet.Header.Device != 0 || packet.Data.KeyboardExtra != AgentInputTag, _ => false })
-                Interlocked.Exchange(ref lastInput, Expand(GetMessageTime()));
+                Interlocked.Exchange(ref lastInput, Math.Max(lastInput, Expand(GetMessageTime())));
         }
         base.WndProc(ref message);
     }
@@ -88,7 +95,7 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
 
     public void Dispose()
     {
-        try { Register(RemoveDevice, 0); }
-        finally { DestroyHandle(); }
+        try { if (registered) Register(RemoveDevice, 0); }
+        finally { if (Handle != 0) DestroyHandle(); }
     }
 }
