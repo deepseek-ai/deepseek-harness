@@ -96,6 +96,6 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
     public void Dispose()
     {
         try { if (registered) Register(RemoveDevice, 0); }
-        finally { if (Handle != 0) DestroyHandle(); }
+        finally { if (Handle != IntPtr.Zero) DestroyHandle(); }
     }
 }
