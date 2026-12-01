@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Conversaciones laterales",
-    "description": "Escriba /side en el cuadro de entrada para crear una rama de la conversación desde su punto actual y continuarla en la barra lateral derecha. /side <mensaje> también envía el mensaje allí.",
+    "description": "Escriba /side en el cuadro de entrada para crear una rama de la conversación desde su punto actual y continuarla en la barra lateral derecha.",
     "detail": "docs/DETAIL.md"
   }
 }

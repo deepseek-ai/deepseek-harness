@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "侧栏对话",
-    "description": "在输入框中输入 /side，即可从当前对话位置创建分支对话，并在右侧栏中继续。输入 /side <消息> 还会将该消息发送到右侧栏。",
+    "description": "在输入框中输入 /side，即可从当前对话位置创建分支对话，并在右侧栏中继续。",
     "detail": "docs/DETAIL.zh.md"
   }
 }

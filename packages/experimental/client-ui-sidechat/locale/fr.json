@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Conversations latérales",
-    "description": "Saisissez /side dans la zone de saisie pour créer une branche de la conversation à partir de son point actuel et la poursuivre dans la barre latérale droite. /side <message> y envoie également le message.",
+    "description": "Saisissez /side dans la zone de saisie pour créer une branche de la conversation à partir de son point actuel et la poursuivre dans la barre latérale droite.",
     "detail": "docs/DETAIL.md"
   }
 }
