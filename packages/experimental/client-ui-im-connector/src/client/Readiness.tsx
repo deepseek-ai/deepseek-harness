@@ -62,15 +62,16 @@ export function Readiness({ check, t }: { readonly check: ReadinessCheck; readon
             <StateDot state={awaiting ? 'ongoing' : 'warning'} />{t(awaiting ? 'awaitingApproval' : 'issues')}
           </p>
           <ul className={css.issues} aria-label={t('issues')}>
-            {readiness.issues.map(issue => (
-              <li key={issue.code} className={css.issue}>
-                <span>{issueText(issue, t)}</span>
-                {issue.items !== undefined && issue.items.length > 0 ? <span className={css.issueItems}>{issue.items.join(', ')}</span> : null}
-                {issue.url === undefined ? null : <a className={css.issueLink} href={issue.url} target="_blank" rel="noreferrer">
-                  {t(isAwaitingIssue(issue) ? 'viewOnPlatform' : 'resolve')}
-                </a>}
-              </li>
-            ))}
+            {readiness.issues.map((issue) => {
+              const linkLabel = t(isAwaitingIssue(issue) ? 'viewOnPlatform' : 'resolve')
+              return (
+                <li key={issue.code} className={css.issue}>
+                  <span>{issueText(issue, t)}</span>
+                  {issue.items !== undefined && issue.items.length > 0 ? <span className={css.issueItems}>{issue.items.join(', ')}</span> : null}
+                  {issue.url === undefined ? null : <a className={css.issueLink} href={issue.url} target="_blank" rel="noreferrer">{linkLabel}</a>}
+                </li>
+              )
+            })}
           </ul>
         </div>
       )

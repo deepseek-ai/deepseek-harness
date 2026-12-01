@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { AddBotDialog } from '../src/client/AddBotDialog.tsx'
 import { en } from '../src/client/locales.ts'
-import type { ProvisionRun } from '../src/client/model.ts'
+import type { DispatchChoices, ProvisionRun } from '../src/client/model.ts'
 import type { ProvisionNotice } from '../src/client/actions.ts'
 import type { ImBotReadinessView, ImBotView, ImProvisionStart } from '../src/types.ts'
 import { bot } from './fixtures.client.ts'
@@ -29,6 +29,16 @@ function controlledRun(options: { cancelRejects?: boolean } = {}) {
   }
 }
 
+/** The provider list the fake dispatch choices offer: none, one without models, or two with one model each. */
+function providersOf(providers: boolean | 'empty' | undefined): DispatchChoices['providers'] {
+  if (providers === false) return undefined
+  if (providers === 'empty') return [{ id: 'none', name: 'None', models: [] }]
+  return [
+    { id: 'deepseek', name: 'DeepSeek', models: [{ id: 'v4', name: 'V4' }] },
+    { id: 'other', name: 'Other', models: [{ id: 'm', name: 'M' }] },
+  ]
+}
+
 function dialog(options: { platforms?: string[]; presets?: boolean; providers?: boolean | 'empty' } = {}) {
   const onClose = vi.fn()
   const check = vi.fn(async (): Promise<ImBotReadinessView> => ({ kind: 'ready' }))
@@ -36,10 +46,7 @@ function dialog(options: { platforms?: string[]; presets?: boolean; providers?: 
   const provision = vi.fn<(request: ImProvisionStart, onNotice: (notice: ProvisionNotice) => void) => ProvisionRun>()
   const dispatchChoices = vi.fn(async () => ({
     presets: options.presets === false ? undefined : [{ id: 'im', name: 'IM' }],
-    providers: options.providers === false ? undefined : options.providers === 'empty' ? [{ id: 'none', name: 'None', models: [] }] : [
-      { id: 'deepseek', name: 'DeepSeek', models: [{ id: 'v4', name: 'V4' }] },
-      { id: 'other', name: 'Other', models: [{ id: 'm', name: 'M' }] },
-    ],
+    providers: providersOf(options.providers),
   }))
   render(<AddBotDialog t={t} actions={{ create, provision, check, dispatchChoices }} platforms={options.platforms ?? ['lark', 'qq']}
     workspaces={[{ path: '/repo', title: 'Repo' }]} onClose={onClose} />)

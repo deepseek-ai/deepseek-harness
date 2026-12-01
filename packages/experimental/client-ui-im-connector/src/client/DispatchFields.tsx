@@ -120,6 +120,8 @@ export function DispatchFields({ t, draft, onChange, loadChoices, workspaces, sh
     id: provider.id, label: provider.name,
     options: provider.models.map(model => ({ id: `${provider.id}${MODEL_KEY_SEPARATOR}${model.id}`, label: model.name })),
   })))
+  let modelKey = ''
+  if (draft.provider !== '' || draft.model !== '') modelKey = `${draft.provider}${MODEL_KEY_SEPARATOR}${draft.model}`
   return (
     <section className={css.section} aria-label={t('agent')}>
       <h3 className={css.sectionTitle}>{t('agent')}</h3>
@@ -138,7 +140,7 @@ export function DispatchFields({ t, draft, onChange, loadChoices, workspaces, sh
           )
           : (
             <ChoiceField label={t('model')} groups={modelGroups} placeholder={t('choose')}
-              value={draft.provider === '' && draft.model === '' ? '' : `${draft.provider}${MODEL_KEY_SEPARATOR}${draft.model}`}
+              value={modelKey}
               onChange={(key) => {
                 const [provider = '', model = ''] = key.split(MODEL_KEY_SEPARATOR)
                 set({ provider, model })

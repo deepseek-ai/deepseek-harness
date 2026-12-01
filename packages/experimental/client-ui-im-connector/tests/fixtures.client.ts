@@ -2,7 +2,7 @@
  * Shared fixtures of the Client specs: one bot, its snapshot, a fake `imConnector` Remote, provisioning streams and a
  * fake Host behind the bots `watch` stream.
  */
-import { vi } from 'vitest'
+import { vi, type Mock } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -23,10 +23,18 @@ export const bot: ImBotView = {
 /** Both platforms registered and the bot above. */
 export const snapshot: ImConnectorSnapshot = { platforms: ['lark', 'qq'], bots: [bot] }
 
+/** A Remote stream handle over fixed frames whose `send`, `end` and `dispose` are mocks. */
+export interface FakeStream<T> {
+  [Symbol.asyncIterator]: () => AsyncGenerator<T>
+  send: Mock<(...args: unknown[]) => void>
+  end: Mock<() => void>
+  dispose: Mock<() => void>
+}
+
 /** A Remote stream handle over fixed frames, or one that waits until it is disposed. */
-export function streamOf<T>(frames: readonly T[], options: { hold?: boolean; fail?: unknown } = {}) {
+export function streamOf<T>(frames: readonly T[], options: { hold?: boolean; fail?: unknown } = {}): FakeStream<T> {
   let release: (() => void) | undefined
-  const dispose = vi.fn(() => { release?.() })
+  const dispose = vi.fn<() => void>(() => { release?.() })
   async function* items(): AsyncGenerator<T> {
     yield* frames
     if (options.fail !== undefined) throw options.fail
@@ -36,11 +44,28 @@ export function streamOf<T>(frames: readonly T[], options: { hold?: boolean; fai
     }
   }
   const iterable = items()
-  return { [Symbol.asyncIterator]: () => iterable, send: vi.fn(), end: vi.fn(), dispose }
+  return { [Symbol.asyncIterator]: () => iterable, send: vi.fn<(...args: unknown[]) => void>(), end: vi.fn<() => void>(), dispose }
+}
+
+type Ok<T> = Promise<RemoteResult<T>>
+
+/** The fake Remote's face, dispatch choice readers, and each method as a mock. */
+export interface FakeRemote {
+  face: ImConnectorRemote
+  choices: DispatchChoiceReaders
+  presets: Mock<DispatchChoiceReaders['presets']>
+  providers: Mock<DispatchChoiceReaders['providers']>
+  watch: Mock<(signal?: AbortSignal) => FakeStream<ImConnectorSnapshot>>
+  create: Mock<(request: unknown, signal?: AbortSignal) => Ok<ImBotView>>
+  update: Mock<(id: ImBotId, patch: unknown, signal?: AbortSignal) => Ok<ImBotView>>
+  setSecret: Mock<(id: ImBotId, secret: string, signal?: AbortSignal) => Ok<undefined>>
+  remove: Mock<(id: ImBotId, signal?: AbortSignal) => Ok<undefined>>
+  check: Mock<(id: ImBotId, signal?: AbortSignal) => Ok<ImBotReadinessView>>
+  provision: Mock<(request: ImProvisionStart, signal?: AbortSignal) => FakeStream<ImProvisionFrame>>
 }
 
 /** A fake Remote whose methods succeed; every method is a mock a spec may reprogram. */
-export function fakeRemote() {
+export function fakeRemote(): FakeRemote {
   const ok = <T>(value: T): Promise<RemoteResult<T>> => Promise.resolve({ ok: true, value })
   const watch = vi.fn((_signal?: AbortSignal) => streamOf<ImConnectorSnapshot>([snapshot]))
   const create = vi.fn((_request: unknown, _signal?: AbortSignal) => ok(bot))
