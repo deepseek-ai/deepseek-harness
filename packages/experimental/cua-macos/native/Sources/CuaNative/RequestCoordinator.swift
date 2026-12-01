@@ -131,13 +131,13 @@ struct AXReadDelivery {
             do {
                 let request = try NativeRequest(data: data)
                 requestID = .string(request.id)
+                let params = try RequestParameters(request)
                 if request.method == "screenshot" { try self.capture.requireAvailable() }
                 let result: JSONValue
                 if request.method == "takeDesktopActivity" {
                     result = desktopInput.take(lookbackMs: configuration.recentActivityWindowMs)
                 } else if request.method == "takeWindowActivity" || request.method == "clearWindowActivity" {
                     // This query reads in-memory history and must not wait for another client's desktop operation.
-                    let params = try RequestParameters(request)
                     if request.method == "takeWindowActivity" {
                         guard let values = params.values["observations"]?.object else { throw RequestParameters.invalid("Missing window observations") }
                         let observations = try values.mapValues { value in
@@ -151,12 +151,12 @@ struct AXReadDelivery {
                         result = .null
                     }
                 } else {
-                    let guarded = DesktopInputActivity.guards(request.method, params: try RequestParameters(request))
+                    let guarded = DesktopInputActivity.guards(request.method, params: params)
                     result = try await desktopInput.perform(request.method, guarded: guarded) { check in
                         try await self.scheduler.perform(cancellation: self.cancellation) {
                             try check()
                             control.startOperation()
-                            return try await self.execute(request, deadline: requestDeadline, trace: trace)
+                            return try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
                         }
                     }
                 }
@@ -216,8 +216,7 @@ struct AXReadDelivery {
             onFatal(NativeFailure(code: "NATIVE_UNRESPONSIVE", message: "Native operation did not stop after cancellation"), grace)
         }, blockedReply: { channel.shutdown() })
     }
-    private func execute(_ request: NativeRequest, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?) async throws -> JSONValue {
-        let params = try RequestParameters(request)
+    private func execute(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?) async throws -> JSONValue {
         try cancellation.check()
         if request.method == "getHeldInputs" {
             return try scheduler.heldInputs.held(connection: connectionID)

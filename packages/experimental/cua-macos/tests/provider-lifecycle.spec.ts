@@ -288,11 +288,15 @@ it('reports a skipped desktop action without a preceding window read', async () 
   await selectApplication(f)
   native.request.mockRejectedValueOnce(new NativeError('USER_ACTIVE', 'The requested action was not performed.'))
   expect((await f.execute('activate', { appHandle: 'app-one' })).isError).toBe(true)
-  native.request.mockResolvedValueOnce({ skipped: ['activate'] })
-  const step = () => f.ctx.waterfall('agent/pre-step', {
+  const controller = new AbortController()
+  native.request.mockImplementationOnce(() => { controller.abort(); return Promise.reject(new Error('cancelled query')) })
+
+  const step = (signal = new AbortController().signal) => f.ctx.waterfall('agent/pre-step', {
     agent: f.handle.agent, messages: [], turn: 1, step: 2,
-    modelSelection: { provider: 'test', model: 'test' }, signal: new AbortController().signal,
+    modelSelection: { provider: 'test', model: 'test' }, signal,
   }, async () => ({ kind: 'enter' as const, messages: [] }))
+  expect(await step(controller.signal)).toMatchObject({ messages: [] })
+  native.request.mockResolvedValueOnce({ skipped: ['activate'] })
   expect(JSON.stringify(await step())).toContain('The user is actively using this Mac. These actions were not performed: activate.')
   expect(await step()).toMatchObject({ messages: [] })
 })

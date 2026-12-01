@@ -15,8 +15,7 @@ declare module '@deepseek-ai/dsh-llm' {
 interface Watches {
   client: CuaWindowRead['client']
   pending: boolean
-  access?: CuaWindowRead['access']
-  apps: Map<CuaWindowRead['appHandle'], Map<string, string>>
+  apps: Map<CuaWindowRead['appHandle'], { access: CuaWindowRead['access']; windows: Map<string, string> }>
 }
 
 const Rows = z.array(z.object({
@@ -56,11 +55,10 @@ export function watchActivity(ctx: Context): Required<Pick<CuaBackend, 'nativeCa
     const watch = watches.get(agent.session)
     if (decision.kind === 'reject' || !watch || watch.client.disposed) return decision
     const lines: string[] = []
-    for (const [handle, windows] of watch.apps) {
-      if (!watch.access) continue
+    for (const [handle, { access, windows }] of watch.apps) {
       const observations = Object.fromEntries(windows)
       try {
-        const result = await watch.access.readCached(watch.client, handle, signal, authorized =>
+        const result = await access.readCached(watch.client, handle, signal, authorized =>
           watch.client.request('takeWindowActivity', { appHandle: handle, observations }, authorized))
         const rows = Rows.parse(result)
         if (rows.some(row => !windows.has(row.windowId))) throw new NativeError('NATIVE_PROTOCOL', 'Unrequested window activity')
@@ -102,16 +100,15 @@ export function watchActivity(ctx: Context): Required<Pick<CuaBackend, 'nativeCa
     nativeCall(agent, client) { forConnection(agent, client).pending = true },
     windowRead({ agent, client, access, appHandle, windowId }) {
       const watch = forConnection(agent, client)
-      watch.access = access
       return (reply) => {
         const receipt = z.object({ activityObservedAt: z.string().regex(/^[0-9]{1,20}$/) }).safeParse(reply)
         if (!receipt.success) return
-        const windows = watch.apps.get(appHandle)
+        const windows = watch.apps.get(appHandle)?.windows
         const since = receipt.data.activityObservedAt
         if (windows) {
           const previous = windows.get(windowId)
           if (!previous || BigInt(since) > BigInt(previous)) windows.set(windowId, since)
-        } else watch.apps.set(appHandle, new Map([[windowId, since]]))
+        } else watch.apps.set(appHandle, { access, windows: new Map([[windowId, since]]) })
       }
     },
   }

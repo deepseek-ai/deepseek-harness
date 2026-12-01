@@ -26,7 +26,6 @@ struct ActivityTarget: Hashable, Sendable {
         self.now = now
     }
     func connect(_ owner: UUID, lookbackMs: Int) { clients[owner] = Client(lookback: UInt64(lookbackMs) * 1_000_000) }
-    var hasInterests: Bool { clients.values.contains { $0.windows.values.contains(where: \.armed) } }
     func disconnect(_ owner: UUID) { clients.removeValue(forKey: owner) }
     func clear(_ owner: UUID) { clients[owner]?.windows.removeAll() }
     /// Arm before sampling the window so input during a slow read can invalidate its result.

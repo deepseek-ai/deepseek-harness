@@ -31,12 +31,10 @@ private let second: UInt64 = 1_000_000_000
     #expect(take() == [
         .object(["source": .string("agent"), "windowId": .string("10"), "ageSeconds": .number(2)]),
     ])
-    #expect(!history.hasInterests)
     history.record(target, owner: b)
     #expect(take().isEmpty)
     time += 1
     history.record(target, owner: a)
-    #expect(history.hasInterests)
     time += 1
     history.record(target, owner: b)
     #expect(take().count == 1)
@@ -77,7 +75,6 @@ private let second: UInt64 = 1_000_000_000
     #expect(take().isEmpty)
     observe()
     history.disconnect(owner)
-    #expect(!history.hasInterests)
     #expect(take().isEmpty)
 }
 
@@ -107,11 +104,9 @@ private let second: UInt64 = 1_000_000_000
         history.take(owner: owner, handle: "app", observations: ["10": receipt])
     }
     await #expect(throws: CancellationError.self) { try await fail() }
-    #expect(!history.hasInterests)
     let first = try await read()
     #expect(take(first) == [.object(["windowId": .string("10"), "source": .string("agent"), "ageSeconds": .number(1)])])
     await #expect(throws: CancellationError.self) { try await fail() }
-    #expect(!history.hasInterests)
     time += second
     let next = try await read()
     await #expect(throws: CancellationError.self) { try await fail() }
@@ -119,9 +114,10 @@ private let second: UInt64 = 1_000_000_000
 }
 
 @Test @MainActor func desktopGuardRechecksOnceBeforeDispatchAndReportsSkippedActionsEvenWhenHistoryIsOff() async throws {
-    var age = 0.1
+    @MainActor final class Clock { var age = 0.1 }
+    let clock = Clock()
     var waits = 0, dispatched = 0
-    let desktop = DesktopInputActivity(sample: { .init(type: .keyDown, count: 5, age: age) }, backoff: { waits += 1 })
+    let desktop = DesktopInputActivity(sample: { .init(type: .keyDown, count: 5, age: clock.age) }, backoff: { waits += 1 })
     func run(guarded: Bool) async throws {
         _ = try await desktop.perform("activate", guarded: guarded) { check in
             try check()
@@ -134,7 +130,7 @@ private let second: UInt64 = 1_000_000_000
     await #expect(throws: NativeFailure.self) { try await run(guarded: true) }
     #expect(waits == 1 && dispatched == 1)
     #expect(desktop.take(lookbackMs: nil) == .object(["skipped": .array([.string("activate")])]))
-    age = 0.3
+    clock.age = 0.3
     try await run(guarded: true)
     #expect(waits == 1 && dispatched == 2)
     #expect(desktop.take(lookbackMs: 60000)["ageSeconds"] == .number(0))
@@ -154,4 +150,38 @@ private let second: UInt64 = 1_000_000_000
         _ = try await cancelled.perform("show", guarded: true) { check in try check(); dispatched += 1; return .null }
     }
     #expect(dispatched == 1)
+}
+
+@Test @MainActor func foregroundActivityCheckCoversInputRoutesAndExemptsReleases() throws {
+    func guarded(_ method: String, _ params: [String: JSONValue] = [:]) throws -> Bool {
+        let data = try JSONEncoder().encode(JSONValue.object(["id": .string("test"), "method": .string(method), "params": .object(params)]))
+        return try DesktopInputActivity.guards(method, params: RequestParameters(NativeRequest(data: data)))
+    }
+    #expect(try guarded("activate"))
+    #expect(try guarded("show"))
+    for method in ["pressKey", "mouseMove", "click", "drag", "sendKeyEvent", "toggleMouse"] {
+        #expect(try guarded(method, ["useSystemInput": .bool(true)]))
+        #expect(try !guarded(method))
+    }
+    for method in ["sendKeyEvent", "toggleMouse"] {
+        #expect(try !guarded(method, ["direction": .string("up"), "useSystemInput": .bool(true)]))
+    }
+    for method in ["getState", "screenshot", "releaseHeldInputs"] { #expect(try !guarded(method)) }
+}
+
+@Test @MainActor func desktopHistoryRespectsLookbackAndReportsNewInputOfTheSameKind() {
+    @MainActor final class Pointer { var count: UInt32 = 1 }
+    let pointer = Pointer()
+    let desktop = DesktopInputActivity(sample: { .init(type: .leftMouseDown, count: pointer.count, age: 1) })
+    #expect(desktop.take(lookbackMs: 999)["ageSeconds"] == .null)
+    #expect(desktop.take(lookbackMs: 1000)["ageSeconds"] == .number(1))
+    pointer.count += 1
+    #expect(desktop.take(lookbackMs: 1000)["ageSeconds"] == .number(1))
+    let empty = DesktopInputActivity(sample: { nil })
+    #expect(empty.take(lookbackMs: 60000)["ageSeconds"] == .null)
+}
+
+@Test func syntheticPointerMovementUsesTheSessionSourceEvenWithoutAnExplicitSource() throws {
+    let event = try SystemPointerInput.event(.mouseMoved, source: nil, at: .zero, button: .left, group: 0)
+    #expect(CGEventSource(event: event)?.sourceStateID == .combinedSessionState)
 }
