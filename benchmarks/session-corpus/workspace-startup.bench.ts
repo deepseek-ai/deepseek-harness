@@ -11,8 +11,6 @@ import type { BootReport, ListReport, SeedReport, WorkspaceStartupReport } from 
 
 const WORKER = join(import.meta.dirname, '..', '.dsh-build', 'session-corpus', 'workspace-startup.worker.js')
 const WORKER_TIMEOUT_MS = 120_000
-/** Fresh processes per endpoint; medians are reported. */
-const ATTEMPTS = 3
 /**
  * Directory reads of one cold listing: the persistence root, each project directory, and each Session directory once.
  * Every Session has its own directory, and every project directory holds at least one Session.
@@ -27,10 +25,6 @@ const CASE = {
 } as const
 
 let root: string
-
-function median(values: readonly number[]): number {
-  return [...values].sort((left, right) => left - right)[Math.floor(values.length / 2)] as number
-}
 
 async function run<Report extends WorkspaceStartupReport>(mode: Report['mode']): Promise<Report> {
   const outcome = await runBuiltBenchmarkWorker<Report>({ worker: WORKER, args: [root, mode], timeoutMs: WORKER_TIMEOUT_MS })
@@ -52,38 +46,24 @@ afterAll(async () => {
   if (root !== undefined) await rm(root, { recursive: true, force: true })
 })
 
+// One fresh process per endpoint: the gate asserts deterministic call counts, and the timings carry no budget.
 it('lists and indexes the corpus with one directory read per directory and one realpath per cwd', async () => {
-  const lists: ListReport[] = []
-  const boots: BootReport[] = []
-  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
-    lists.push(await run<ListReport>('list'))
-    boots.push(await run<BootReport>('boot'))
-  }
-  const medians = {
-    listMs: median(lists.map(report => report.listMs)),
-    listCpuMs: median(lists.map(report => report.listCpuMs)),
-    bootMs: median(boots.map(report => report.bootMs)),
-    bootCpuMs: median(boots.map(report => report.bootCpuMs)),
-    peakRssMb: median(boots.map(report => report.peakRssMb)),
-  }
-  console.log(JSON.stringify({ benchmark: CASE.id, lists, boots, medians, limits: { LIST_READDIR_LIMIT, BOOT_REALPATH_LIMIT },
+  const list = await run<ListReport>('list')
+  const boot = await run<BootReport>('boot')
+  console.log(JSON.stringify({ benchmark: CASE.id, list, boot, limits: { LIST_READDIR_LIMIT, BOOT_REALPATH_LIMIT },
     environment: { node: process.version, platform: process.platform, arch: process.arch, cpu: cpus()[0]?.model, parallelism: availableParallelism() } }))
   recordTimings(CASE, {
-    coldListMs: { ms: medians.listMs, cpuMs: medians.listCpuMs },
-    registryStartupMs: { ms: medians.bootMs, cpuMs: medians.bootCpuMs },
+    coldListMs: { ms: list.listMs, cpuMs: list.listCpuMs },
+    registryStartupMs: { ms: boot.bootMs, cpuMs: boot.bootCpuMs },
   })
-  recordPeakMemory(CASE, { registryStartupPeakRssMb: medians.peakRssMb })
+  recordPeakMemory(CASE, { registryStartupPeakRssMb: boot.peakRssMb })
 
-  for (const report of lists) {
-    expect(report.sessions).toBe(SESSIONS)
-    expect(report.calls.readdir).toBeLessThanOrEqual(LIST_READDIR_LIMIT)
-  }
-  for (const report of boots) {
-    // Missing project directories keep their accounted Sessions.
-    expect(report).toMatchObject({ workspaces: PROJECTS, members: SESSIONS })
-    expect(report.calls.readdir).toBeLessThanOrEqual(LIST_READDIR_LIMIT)
-    expect(report.calls.realpath).toBeLessThanOrEqual(BOOT_REALPATH_LIMIT)
-    // Sequential resolution leaves startup waiting on one filesystem round trip per cwd.
-    expect(report.calls.maxRealpathInFlight).toBeGreaterThan(1)
-  }
-}, 2 * ATTEMPTS * WORKER_TIMEOUT_MS)
+  // Workload sanity: every Session is listed, and missing project directories keep their accounted Sessions.
+  expect(list.sessions).toBe(SESSIONS)
+  expect(boot).toMatchObject({ workspaces: PROJECTS, members: SESSIONS })
+  expect(list.calls.readdir).toBeLessThanOrEqual(LIST_READDIR_LIMIT)
+  expect(boot.calls.readdir).toBeLessThanOrEqual(LIST_READDIR_LIMIT)
+  expect(boot.calls.realpath).toBeLessThanOrEqual(BOOT_REALPATH_LIMIT)
+  // Sequential resolution leaves startup waiting on one filesystem round trip per cwd.
+  expect(boot.calls.maxRealpathInFlight).toBeGreaterThan(1)
+}, 2 * WORKER_TIMEOUT_MS)

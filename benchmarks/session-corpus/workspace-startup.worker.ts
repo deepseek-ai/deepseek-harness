@@ -2,7 +2,7 @@
 
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { createRequire, syncBuiltinESMExports } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -20,12 +20,13 @@ import { EXISTING_PROJECTS, PROJECTS, SESSIONS } from './workspace-corpus.ts'
 
 const TIME_ZERO = 1_700_000_000_000
 
-/** Filesystem calls of one interval, counted at `node:fs/promises`. */
+/** Corpus filesystem calls of one interval, counted at `node:fs/promises`. */
 export interface FsCalls {
+  /** `readdir` calls under the persistence root. */
   readonly readdir: number
+  /** `realpath` calls under the project directories. */
   readonly realpath: number
-  readonly stat: number
-  /** Largest number of `realpath` calls in flight at once. */
+  /** Largest number of those `realpath` calls in flight at once. */
   readonly maxRealpathInFlight: number
 }
 
@@ -60,18 +61,29 @@ export interface BootReport {
 /** Any worker report. */
 export type WorkspaceStartupReport = SeedReport | ListReport | BootReport
 
-const counted = { readdir: 0, realpath: 0, stat: 0, realpathInFlight: 0, maxRealpathInFlight: 0 }
+const counted = { readdir: 0, realpath: 0, realpathInFlight: 0, maxRealpathInFlight: 0 }
 
-/** Count calls through the built packages' live `node:fs/promises` bindings without changing their results. */
-function countFsCalls(): void {
+/** Whether `path` is `directory` or lies below it. */
+function within(directory: string, path: unknown): boolean {
+  return typeof path === 'string' && (path === directory || path.startsWith(directory + sep))
+}
+
+/**
+ * Count corpus calls through the built packages' live `node:fs/promises` bindings without changing their results:
+ * `readdir` under the persistence root and `realpath` under the project directories.
+ */
+function countFsCalls(root: string): void {
+  const sessions = join(root, 'sessions')
+  const projects = join(root, 'projects')
   const fsPromises = createRequire(import.meta.url)('node:fs/promises') as typeof import('node:fs/promises')
-  const { readdir, realpath, stat } = fsPromises
+  const { readdir, realpath } = fsPromises
   Object.assign(fsPromises, {
     readdir: (...args: Parameters<typeof readdir>) => {
-      counted.readdir++
+      if (within(sessions, args[0])) counted.readdir++
       return readdir(...args)
     },
     realpath: async (...args: Parameters<typeof realpath>) => {
+      if (!within(projects, args[0])) return await realpath(...args)
       counted.realpath++
       counted.maxRealpathInFlight = Math.max(counted.maxRealpathInFlight, ++counted.realpathInFlight)
       try {
@@ -80,22 +92,13 @@ function countFsCalls(): void {
         counted.realpathInFlight--
       }
     },
-    stat: (...args: Parameters<typeof stat>) => {
-      counted.stat++
-      return stat(...args)
-    },
   })
   syncBuiltinESMExports()
 }
 
 function takeCalls(): FsCalls {
-  const calls = {
-    readdir: counted.readdir,
-    realpath: counted.realpath,
-    stat: counted.stat,
-    maxRealpathInFlight: counted.maxRealpathInFlight,
-  }
-  Object.assign(counted, { readdir: 0, realpath: 0, stat: 0, maxRealpathInFlight: 0 })
+  const calls = { readdir: counted.readdir, realpath: counted.realpath, maxRealpathInFlight: counted.maxRealpathInFlight }
+  Object.assign(counted, { readdir: 0, realpath: 0, maxRealpathInFlight: 0 })
   return calls
 }
 
@@ -215,11 +218,11 @@ assertBuiltBenchmarkRuntime(import.meta.url, Object.fromEntries([
   '@deepseek-ai/dsh-session-persistence-jsonl',
   '@deepseek-ai/dsh-workspace',
 ].map(name => [name, import.meta.resolve(name)])))
-countFsCalls()
 
 const USAGE = 'usage: workspace-startup.worker.js <root> <seed|list|boot>'
 const [root, mode] = process.argv.slice(2)
 if (root === undefined) throw new Error(USAGE)
+countFsCalls(root)
 let report: WorkspaceStartupReport
 switch (mode) {
   case 'seed':
