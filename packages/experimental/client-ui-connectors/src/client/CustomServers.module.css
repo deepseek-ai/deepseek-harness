@@ -237,6 +237,12 @@
   border: 0;
 }
 
+/* A fieldset lays its legend out apart from its flex items, so the legend sets a field's label distance itself. */
+.rows > legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto auto;
