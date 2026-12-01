@@ -3827,6 +3827,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'remoteConfig',
+    summary: 'Background retrieval backed by a versioned storage domain.',
+    description: 'Background retrieval backed by a versioned storage domain.',
+    methods: [
+      {
+        signature: 'get(): RemoteConfigSnapshot',
+        description: 'Read without I/O; absent cache uses conservative defaults.',
+        parameters: [],
+        returns: 'Immutable current settings and last successful retrieval time.',
+      },
+    ],
+  },
+  {
     key: 'remoteConnection',
     summary: 'Owner-authorized browser login through QR codes, private links, or pairing requests.',
     description: 'Owner-authorized browser login through QR codes, private links, or pairing requests.',
@@ -7916,6 +7929,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ConfigInput = StdioConfigInput | StreamableHttpConfigInput;',
   },
   {
+    name: 'Configuration',
+    declaration: 'export type Configuration = z.infer<typeof configurationSchema>;',
+  },
+  {
     name: 'ConfigureCall',
     declaration: 'export type ConfigureCall = (controls: Readonly<LlmCallControls>, model: Readonly<LlmResolvedModelInfo>) => LlmCallControls;',
   },
@@ -11014,6 +11031,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RemoteAccessRole',
     declaration: 'export interface RemoteAccessRole<K extends RemoteAccessResourceKind> {\n    readonly name: string;\n    readonly resource: K;\n    readonly actions: readonly RemoteAccessAction[];\n}',
+  },
+  {
+    name: 'RemoteConfigSnapshot',
+    declaration: 'export interface RemoteConfigSnapshot {\n    readonly source: \'default\' | \'cache\' | \'remote\';\n    readonly configuration: Configuration | undefined;\n    readonly features: z.infer<typeof featuresSchema>;\n    readonly lastSuccessAt: number | undefined;\n}',
   },
   {
     name: 'RemoteConnectionStatus',

@@ -21,7 +21,7 @@ interface Manifest {
   dsh?: { bundle?: DshBundleManifest }
 }
 
-const bundles = new Map(globSync('packages/*/*/package.json', { cwd: root }).map((path) => {
+const bundles = new Map(globSync(['packages/*/*/package.json', 'apps/desktop-host/package.json'], { cwd: root }).map((path) => {
   const manifest = JSON.parse(readFileSync(resolve(root, path), 'utf8')) as Manifest
   return [manifest.name, { dir: dirname(resolve(root, path)), manifest }]
 }))
@@ -311,5 +311,29 @@ describe('optional bundles', () => {
       for (const language of ['en', 'zh']) expect((field as Record<string, string>)[language]).toMatch(/\S/)
     }
     expect(meta?.icon).toMatch(/^data:image\//)
+  })
+})
+
+describe('Desktop remote configuration delivery', () => {
+  it('offers the private row disabled and omits it from the Web profile', () => {
+    expect(composeEntries(profileLayers('desktop')).find(row => row.id === 'remote-config'))
+      .toMatchObject({ name: '@deepseek-ai/dsh-remote-config', disabled: true })
+    expect(composeEntries(profileLayers('web')).some(row => row.id === 'remote-config')).toBe(false)
+  })
+  it('keeps the remote configuration package out of the npm CLI dependency closure', () => {
+    const manifests = new Map(globSync(['packages/*/*/package.json', 'apps/*/package.json'], { cwd: root }).map((path) => {
+      const manifest = JSON.parse(readFileSync(resolve(root, path), 'utf8')) as { name: string; dependencies?: Record<string, string> }
+      return [manifest.name, manifest]
+    }))
+    const visited = new Set<string>()
+    const visit = (name: string): void => {
+      if (visited.has(name)) return
+      visited.add(name)
+      for (const dependency of Object.keys(manifests.get(name)?.dependencies ?? {})) visit(dependency)
+    }
+    visit('@deepseek-ai/dsh')
+    expect(visited.has('@deepseek-ai/dsh-remote-config')).toBe(false)
+    visit('@deepseek-ai/dsh-desktop-host')
+    expect(visited.has('@deepseek-ai/dsh-remote-config')).toBe(true)
   })
 })

@@ -632,6 +632,22 @@ Current profile facts; scheduling and mutation belong to their callers.
 
 Source: [`packages/boot/app-boot/src/profile-context.ts`](../../packages/boot/app-boot/src/profile-context.ts)
 
+<a id="ctxremoteconfig--remoteconfig"></a>
+
+### `ctx.remoteConfig` — `RemoteConfig`
+
+Background retrieval backed by a versioned storage domain.
+
+```ts cordis-catalog
+/**
+ * Read without I/O; absent cache uses conservative defaults.
+ * @returns Immutable current settings and last successful retrieval time.
+ */
+get(): RemoteConfigSnapshot
+```
+
+Source: [`packages/boot/remote-config/src/index.ts`](../../packages/boot/remote-config/src/index.ts)
+
 <a id="app-boot-events"></a>
 
 ### `app-boot/*` events
