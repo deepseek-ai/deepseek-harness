@@ -28,8 +28,10 @@ function fixture() {
     icons: { value: null, busy: true, error: null }, busy: true, changing: false, toast: null,
   })
   const refresh = vi.fn()
-  const props = { useCuaPermissions: bindSnapshotSelector(state), t: makeTranslate(en),
-    setSystemInputBlocked: vi.fn(async (_blocked: boolean) => {}),
+  const input = createSnapshotStore({ status: 'ready' as const, writable: true, value: { blockSystemInput: true },
+    base: {}, user: {}, revision: 0 })
+  const props = { useCuaPermissions: bindSnapshotSelector(state), useCuaInputPreference: bindSnapshotSelector(input), t: makeTranslate(en),
+    setSystemInputBlocked: vi.fn(async (_blocked: boolean) => true),
     refresh, request: vi.fn(), openSettings: vi.fn(), revoke: vi.fn(),
     retryApproval: vi.fn(), dismissToast: vi.fn(),
   } satisfies PermissionPanelProps
@@ -44,19 +46,22 @@ it('shows whether requests are allowed and saves the inverse block policy when t
   const control = screen.getByRole('switch', { name: en.allowInputTitle })
   expect(control.getAttribute('aria-checked')).toBe('false')
   expect(screen.getByText(en.allowInputBody)).toBeTruthy()
-  const write = Promise.withResolvers<undefined>()
+  const write = Promise.withResolvers<boolean>()
   f.props.setSystemInputBlocked.mockReturnValueOnce(write.promise)
   fireEvent.click(control)
   expect(control.hasAttribute('disabled')).toBe(true)
   await act(async () => { write.reject(new Error('read-only profile')); await Promise.allSettled([write.promise]) })
   expect(screen.getByRole('alert').textContent).toContain('read-only profile')
+  f.props.setSystemInputBlocked.mockResolvedValueOnce(false)
+  fireEvent.click(control)
+  await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain(en.inputNotSaved) })
   expect(control.getAttribute('aria-checked')).toBe('false')
   fireEvent.click(control)
   await waitFor(() => { expect(control.hasAttribute('disabled')).toBe(false) })
   f.publish({ systemInput: { value: { blocked: false, writable: true }, busy: false, error: null } })
   expect(control.getAttribute('aria-checked')).toBe('true')
   fireEvent.click(control)
-  await waitFor(() => { expect(f.props.setSystemInputBlocked.mock.calls).toEqual([[false], [false], [true]]) })
+  await waitFor(() => { expect(f.props.setSystemInputBlocked.mock.calls).toEqual([[false], [false], [false], [true]]) })
   f.publish({ systemInput: { value: { blocked: null, writable: false }, busy: false, error: null } })
   expect(screen.queryByRole('switch')).toBeNull()
 })

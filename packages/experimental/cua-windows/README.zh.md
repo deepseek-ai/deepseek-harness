@@ -76,7 +76,7 @@ kind: "package-reference"
 4. `dispatched` 只表示分派情况，不证明预期效果已经发生。继续操作前先观察结果。窗口变化、快照过期、超时或取消后，不要盲目重放输入，也不要自动切换目标窗口。
 5. 用户拒绝或撤销授权后，应停止访问该应用。重新连接后需要重新选择应用以取得新句柄。
 
-自动电脑操作插件详情页的「允许请求使用系统鼠标和键盘」默认关闭，后台窗口消息仍可使用。开启后，Windows 提供方保存 `blockSystemInput: false`，模型可以按当前 profile 的授权策略请求系统输入。
+自动电脑操作插件详情页的「允许请求使用系统鼠标和键盘」默认关闭，后台窗口消息仍可使用。开启后，模型可以按[当前 profile 的授权策略](../cua/README.zh.md#permission-controls)请求系统输入。
 
 `useSystemInput` 为一次 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 或 `sendKeyEvent` 选择投递方式。省略或传 false 通过窗口消息投递给所选窗口，不改变前台。传 true 使用系统键盘和鼠标队列，要求目标窗口位于前台；系统指针操作还会检查目标窗口。
 

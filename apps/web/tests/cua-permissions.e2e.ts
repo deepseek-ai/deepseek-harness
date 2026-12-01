@@ -170,6 +170,15 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await expect.poll(() => accessibility.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
   await expect.poll(() => panel.getAttribute('aria-busy')).toBe('false')
   await compareOrRefreshGolden(expected, await captureStableAria(page, '[data-cua-settings]', scaffold.workspaceCwd), webSnapshotMode())
+  const systemInput = panel.getByRole('switch', { name: 'Allow requests to use the system mouse and keyboard', exact: true })
+  for (const allowed of [true, false]) {
+    await systemInput.click()
+    await expect.poll(() => systemInput.getAttribute('aria-checked')).toBe(String(allowed))
+    expect(scaffold.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: !allowed, writable: true })
+    await expect.poll(() => panel.getAttribute('aria-busy')).toBe('false')
+    expect(await accessibility.getByRole('button', { name: 'Request permission', exact: true }).count()).toBe(1)
+    expect(await panel.getByRole('button', { name: 'Retry', exact: true }).count()).toBe(0)
+  }
   try {
     for (const width of [1680, 390]) {
       await page.setViewportSize({ width, height: 1000 })
