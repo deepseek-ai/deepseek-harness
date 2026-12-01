@@ -70,7 +70,8 @@ allowBuilds:
 minimumReleaseAgeExclude:
   # Native Codex and Claude tests qualify this exact release with its local patches.
   - '@botiverse/oar@0.67.0'
-  # Office engines and their API are qualified and released together by the kit repository.
+  # The kit repository qualifies the Office engines and their API; an API-only release
+  # reuses the engines qualified for the previous version.
   - '@deepseek-ai/libreoffice-kit@0.2.5'
   - '@deepseek-ai/libreoffice-kit-darwin-arm64@0.2.4'
   - '@deepseek-ai/libreoffice-kit-darwin-x64@0.2.4'
