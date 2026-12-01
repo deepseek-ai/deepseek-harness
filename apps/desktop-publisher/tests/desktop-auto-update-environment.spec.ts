@@ -149,3 +149,15 @@ it.each([['darwin', 'arm64', 'mac-arm64', 'stable-mac.yml'], ['darwin', 'x64', '
   expect(desktopUpdateMetadataFilename('1.0.0', platform, config.channel)).toBe(filename)
   expect(() => resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_UPDATE_CHANNEL: 'latest' }, platform, arch)).toThrow(/channel/u)
 })
+
+
+it.each(['stable', 'develop', 'nightly'] as const)('isolates %s binaries while preserving feed paths', (channel) => {
+  for (const [platform, arch, target] of [['darwin', 'arm64', 'mac-arm64'], ['win32', 'x64', 'win-x64']] as const) {
+    const config = resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
+      DSH_DESKTOP_UPDATE_CHANNEL: channel }, platform, arch)
+    expect(config.keyPrefix).toBe(`dsh-desk/feeds/${target}`)
+    expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}${channel === 'nightly' ? '' : `/${channel}`}`)
+    expect(desktopUpdateMetadataFilename('1.2.3-rc.5', platform, channel))
+      .toBe(`${channel}${platform === 'darwin' ? '-mac' : ''}.yml`)
+  }
+})

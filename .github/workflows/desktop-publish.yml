@@ -14,8 +14,13 @@ on:
         type: boolean
         default: false
         required: true
+      publish_develop:
+        description: '发布到 develop（开发版）自动更新渠道'
+        type: boolean
+        default: false
+        required: true
       publish_nightly:
-        description: '发布到 nightly（开发版）自动更新渠道'
+        description: '发布到 nightly（每日构建）自动更新渠道'
         type: boolean
         default: false
         required: true
@@ -87,6 +92,7 @@ jobs:
       label: ${{ steps.check.outputs.label }}
     env:
       DESKTOP_PUBLISH_STABLE: ${{ inputs.publish_stable }}
+      DESKTOP_PUBLISH_DEVELOP: ${{ inputs.publish_develop }}
       DESKTOP_PUBLISH_NIGHTLY: ${{ inputs.publish_nightly }}
       DESKTOP_STAGING_PERCENTAGE: ${{ inputs.staging_percentage }}
       DESKTOP_PACKAGE_SELECTION: ${{ needs.route.outputs.selection }}
@@ -135,6 +141,7 @@ jobs:
     timeout-minutes: 90
     env:
       DESKTOP_PUBLISH_STABLE: ${{ inputs.publish_stable }}
+      DESKTOP_PUBLISH_DEVELOP: ${{ inputs.publish_develop }}
       DESKTOP_PUBLISH_NIGHTLY: ${{ inputs.publish_nightly }}
       DESKTOP_STAGING_PERCENTAGE: ${{ inputs.staging_percentage }}
       DESKTOP_UPLOAD_WEBSITE: ${{ inputs.upload_website }}

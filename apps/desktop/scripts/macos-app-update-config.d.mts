@@ -1,14 +1,14 @@
 /** Resolved fields required to embed a macOS updater feed. */
 export interface MacOSAppUpdateFeed {
   readonly publicUrl: string
-  readonly channel?: 'nightly' | 'stable'
+  readonly channel?: 'nightly' | 'stable' | 'develop'
 }
 
 /** Packaged electron-updater configuration for macOS. */
 export interface MacOSAppUpdateConfig {
   readonly provider: 'generic'
   readonly url: string
-  readonly channel: 'nightly' | 'stable'
+  readonly channel: 'nightly' | 'stable' | 'develop'
   readonly updaterCacheDirName: string
 }
 
