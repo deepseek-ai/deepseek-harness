@@ -63,5 +63,29 @@
   en: eb3f42b5e9b91cb5
   zh: c8e994f5dfaba3d5
 /g-general/g-3-add-a-gate-with-every-new-rule-that-a-script-can-check/enforcement:
-  en: 043274c115537f0f
-  zh: 54c4958ab28a5743
+  en: c5cac5841b316c5d
+  zh: 4007a45f7e1172ae
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method:
+  en: 1b1fce748eb94dda
+  zh: e03d01ea2fd00ebe
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/reason:
+  en: 36416985b831120e
+  zh: f5ec8e7813a3b41e
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/example-bad:
+  en: a7988c69b30e54e9
+  zh: b8193dfd9d7a96b1
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/example:
+  en: e076810ff5122d05
+  zh: d3e06fd396d36bd3
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/alternative:
+  en: dca861881536c0ac
+  zh: 39a3c6608cd82270
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/exception:
+  en: b876a22de73ce3ad
+  zh: 40a3b02c7b521138
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/note:
+  en: 9ebc821e5b193f5c
+  zh: 88b654506d74e289
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/enforcement:
+  en: ee291e222da5ce30
+  zh: cf4186b211e1f90c
