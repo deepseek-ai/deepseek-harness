@@ -12,8 +12,8 @@ English | [中文](2026-12-01-session-definitions-and-session-store.zh.md)
 
 | What the file used | Files |
 |---|---|
-| Types only | 406 |
-| Brand constructors, constants, type guards, validators, or other pure functions, and nothing from the service | 57 |
+| Types only | 407 |
+| Brand constructors, constants, type guards, validators, or other pure functions, and nothing from the service | 56 |
 | `Session`, `SessionStore`, or logic that belongs to them | 24 |
 
 Three costs followed from one package holding both.
