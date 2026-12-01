@@ -16,9 +16,12 @@ const HOST_DEPENDENCY_PACKAGES: readonly string[] = [
   '@deepseek-ai/dsh-session-store',
 ]
 
-/** Required Cordis services whose Host imports are type-only. */
+/** Required peers whose Host imports are type-only: Cordis services, and packages whose types a published declaration exposes. */
 const REQUIRED_SERVICE_PEERS = {
   '@deepseek-ai/dsh-api-terminal-controller': ['@deepseek-ai/dsh-subprocess'],
+  // Not a service: the published Session event types are built from dsh-llm message types, which must resolve
+  // wherever dsh-session is installed.
+  '@deepseek-ai/dsh-session': ['@deepseek-ai/dsh-llm'],
 } as const satisfies Readonly<Record<string, readonly string[]>>
 
 /** Development-only package relationships not represented by source imports. */

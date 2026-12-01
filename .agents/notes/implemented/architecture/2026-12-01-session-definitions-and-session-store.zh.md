@@ -363,14 +363,14 @@ Session Store 导入定义包的以下运行时导出，以及它需要的所有
 
 ## 两个包之间的依赖
 
-[verify-package-dependencies](../../../../scripts/verify-package-dependencies.ts) 根据两个 manifest 各自的导入推导出它们的依赖字段并加以检查，因为 [package-dependency-policy.ts](../../../../scripts/package-dependency-policy.ts) 中的 `HOST_DEPENDENCY_PACKAGES` 把这两个包连同 `dsh-llm` 列为仅限 Host 的包。仅类型导入和来自测试的导入需要 `devDependencies`。Host 源码中的运行时导入，在 `PEER_REQUIRED_HOST_EXPORTS` 列出该导出时需要 `peerDependencies` 和 `devDependencies`，在 `SAFE_HOST_DEPENDENCY_EXPORTS` 列出该导出或 `DUPLICATE_SAFE_PACKAGES` 列出该包时需要 `dependencies`。下表列出两个 manifest 的全部依赖。
+[verify-package-dependencies](../../../../scripts/verify-package-dependencies.ts) 根据两个 manifest 各自的导入推导出它们的依赖字段并加以检查，因为 [package-dependency-policy.ts](../../../../scripts/package-dependency-policy.ts) 中的 `HOST_DEPENDENCY_PACKAGES` 把这两个包连同 `dsh-llm` 列为仅限 Host 的包。仅类型导入和来自测试的导入需要 `devDependencies`，除非 `REQUIRED_SERVICE_PEERS` 为导入方的包列出了被导入的包，此时需要 `peerDependencies` 和 `devDependencies`。Host 源码中的运行时导入，在 `PEER_REQUIRED_HOST_EXPORTS` 列出该导出时需要 `peerDependencies` 和 `devDependencies`，在 `SAFE_HOST_DEPENDENCY_EXPORTS` 列出该导出或 `DUPLICATE_SAFE_PACKAGES` 列出该包时需要 `dependencies`。下表列出两个 manifest 的全部依赖。
 
 | 包 | `@deepseek-ai/dsh-session` | `@deepseek-ai/dsh-session-store` | 原因 |
 |---|---|---|---|
 | 另一个包 | 未声明 | `peerDependencies`、`devDependencies` | 定义包从不导入 Session Store。Session Store 导入 [Session Store 导入的内容](#what-the-session-store-imports)中列出的运行时导出，`PEER_REQUIRED_HOST_EXPORTS` 列出了其中每一项，因为 Session Store 使用已安装的那份副本检查、折叠和 fork 日志。 |
 | `@deepseek-ai/cordis` | `peerDependencies`、`devDependencies` | `peerDependencies`、`devDependencies` | `verify-package-dependencies` 要求它检查的每个包都在这两个字段中声明 Cordis。定义包只在一个 `declare module` 中引用 Cordis；Session Store 继承 `Service`。 |
 | `@deepseek-ai/dsh-scope` | `devDependencies` | `peerDependencies`、`devDependencies` | 定义包导入 `Scoped` 类型。Session Store 调用 `scopeOf` 和 `scopeTarget`，`PEER_REQUIRED_HOST_EXPORTS` 列出了这两者。 |
-| `@deepseek-ai/dsh-llm` | `devDependencies` | `dependencies` | 定义包导入并重新导出消息类型，它的测试会创建消息。Session Store 调用 `callConfigEquals`，`SAFE_HOST_DEPENDENCY_EXPORTS` 列出了它，因为消息是普通数据。 |
+| `@deepseek-ai/dsh-llm` | `peerDependencies`、`devDependencies` | `dependencies` | 定义包导入并重新导出消息类型，它的测试会创建消息。它发布的 Session 事件类型由这些消息类型构成，因此 `REQUIRED_SERVICE_PEERS` 为定义包列出了 `dsh-llm`，定义包安装在哪里，这些类型就能在哪里解析。Session Store 调用 `callConfigEquals`，`SAFE_HOST_DEPENDENCY_EXPORTS` 列出了它，因为消息是普通数据。 |
 | `@deepseek-ai/dsh-brand` | `dependencies` | `dependencies` | 两者都在运行时调用 `brandString`，定义包还调用 `brandNumber`。`DUPLICATE_SAFE_PACKAGES` 列出了该包。 |
 | `@deepseek-ai/dsh-util-values` | `dependencies` | `dependencies` | 两者都在运行时调用 `deepFreeze` 和 `snapshotJsonValue`。`DUPLICATE_SAFE_PACKAGES` 列出了该包。 |
 | `@deepseek-ai/dsh-typert-protocol` | `devDependencies` | 未声明 | 定义包在其声明合并中引用 `TypertLookup` 和 `TypertResource`。Session Store 不导入该包。 |
