@@ -25,10 +25,9 @@ declare module '@deepseek-ai/dsh-session' {
      * `enter` + `announce` like `prepare`.
      * @param data - writable data; the caller still owns it when this throws.
      * @param options.mode - `create` for new data, `restore` for opened stored data.
-     * @param options.seeded - whether the creator supplied a seed, including an empty one; omitted means restored or non-empty data.
      * @returns the store-owned session, not yet entered and read-only until announced.
      * @throws if a session with the data's id already exists or surface replay fails.
      */
-    prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore'; readonly seeded?: boolean }): import('@deepseek-ai/dsh-session').Session
+    prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore' }): import('@deepseek-ai/dsh-session').Session
   }
 }

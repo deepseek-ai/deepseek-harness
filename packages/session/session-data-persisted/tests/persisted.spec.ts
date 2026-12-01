@@ -93,6 +93,7 @@ describe('create', () => {
     const created = await data.create(buildSessionHeader(id('memory-only')), { seed: turn(0) })
     expect(created).toBeInstanceOf(PersistedSessionData)
     expect(created.seq).toBe(2)
+    expect([created.isEmpty, created.readonlyView().isEmpty]).toEqual([false, false])
     await expect(created.flush()).resolves.toBeUndefined()
     created.append(turn(2))
     await expect(created.flush()).resolves.toBeUndefined()
@@ -236,6 +237,7 @@ describe('open for reading', () => {
     expect(opened.seq).toBe(repaired)
     expect(opened.readonlyView()).toBe(opened)
     expect(opened.readonlyView().seq).toBe(repaired)
+    expect(opened.isEmpty).toBe(false)
     // A reader owns no handle: flush and close leave storage untouched.
     await opened.flush()
     await opened.close()
@@ -472,6 +474,7 @@ describe('with the JSONL backend', () => {
     const { ctx, data } = await service()
     await ctx.plugin(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
     const created = await data.create(buildSessionHeader(id('never-written')))
+    expect([created.seq, created.isEmpty, created.readonlyView().isEmpty]).toEqual([0, true, true])
     await created.close()
     expect((await ctx.sessionPersistence.list()).map(entry => entry.header.id)).not.toContain('never-written')
   })

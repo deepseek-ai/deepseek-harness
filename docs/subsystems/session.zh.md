@@ -749,7 +749,6 @@ declare class Session implements SessionInterface {
      * @param data - writable data whose header, events, and inherited cut are validated.
      * @param options.mode - `create` for new data, `restore` for opened stored data.
      * @param options.projections - pure interpreters for plugin-owned message changes.
-     * @param options.seeded - whether the creator supplied a seed, including an empty one; omitted means restored or non-empty data.
      * @returns a detached session.
      * @throws when an event fails surface replay or requires a missing message interpreter.
      */
@@ -758,7 +757,6 @@ declare class Session implements SessionInterface {
       options: {
         readonly mode: 'create' | 'restore'
         readonly projections?: readonly SessionMessageProjection[]
-        readonly seeded?: boolean
       },
     ): Session;
   /**
@@ -888,6 +886,8 @@ interface ReadonlySessionData {
   readonly inheritedEventCount: SessionLogOffset
   /** Sequence number of the next event, equal to the current event count. */
   readonly seq: SessionLogOffset
+  /** Whether the data holds no event, that is, {@link seq} is 0. */
+  readonly isEmpty: boolean
   /** Events read from storage, excluding in-memory interrupted-turn closers; only data opened for reading has it. */
   readonly persistedEventCount?: SessionLogOffset
   /**
@@ -1068,7 +1068,7 @@ interface TurnEndReasonMap {
 
 ## 种子结束边界：`session/end-seed`
 
-`buildForkSeed` 在精确的 inherited-prefix cut 追加 `session/end-seed { inherited: true }`，然后添加合成的 fork 结束事件。`Session` constructor 保留该预先构造的 marker，或在 seed 仅含 inherited prefix 时追加 marker。restore 保留 tagged marker，并且只在完整 stored seed 尚未以 marker 结尾时追加普通 `session/end-seed {}`。两种形式都只进入 log 且不产生 message；只有 constructor 和 `buildForkSeed` 可以创建它们。
+`buildForkSeed` 在精确的 inherited-prefix cut 追加 `session/end-seed { inherited: true }`，然后添加合成的 fork 结束事件。`Session` constructor 保留该预先构造的 marker，或在 seed 仅含 inherited prefix 时追加 marker。restore 保留 tagged marker，并且只在完整 stored seed（可以为空）尚未以 marker 结尾时追加普通 `session/end-seed {}`。没有 fork lineage 的创建在同一条件下，于起始的 seed 或 data 含有事件时追加普通 marker；空的 seed 或空数据与省略 seed 一样不追加。两种形式都只进入 log 且不产生 message；只有 constructor 和 `buildForkSeed` 可以创建它们。
 
 对于 fork lineage，定位 payload 携带 `inherited: true` 的最后一个 marker；当前格式 decoding 只在 `SessionHeader.isSeeded` 为 true 时要求该 marker，并从其 seq 推导 `inheritedEventCount`。对于 lifecycle ownership，定位任一形式的最后一个 `session/end-seed`。重新打开已经以任一 marker 结尾的 seed 时，不会再追加普通 marker。
 
@@ -1593,11 +1593,10 @@ fork(source: SessionForkSource, boundary?: SessionSeq, childSessionId?: SessionI
  * `enter` + `announce` like `prepare`.
  * @param data - writable data; the caller still owns it when this throws.
  * @param options.mode - `create` for new data, `restore` for opened stored data.
- * @param options.seeded - whether the creator supplied a seed, including an empty one; omitted means restored or non-empty data.
  * @returns the store-owned session, not yet entered and read-only until announced.
  * @throws if a session with the data's id already exists or surface replay fails.
  */
-prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore'; readonly seeded?: boolean }): import('@deepseek-ai/dsh-session').Session
+prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore' }): import('@deepseek-ai/dsh-session').Session
 ```
 
 Types: [CreateSessionOptions](persistence.zh.md) · [PrepareSessionOptions](persistence.zh.md) · [SessionId](core.zh.md)

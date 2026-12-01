@@ -39,6 +39,10 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
     return SessionLogOffset(this.events.length)
   }
 
+  get isEmpty(): boolean {
+    return this.events.length === 0
+  }
+
   eventAt(seq: SessionSeq): SessionEvent | undefined {
     return this.events[seq]
   }
@@ -129,6 +133,10 @@ class ReadonlySessionDataView implements ReadonlySessionData {
 
   get seq(): SessionLogOffset {
     return this.source.seq
+  }
+
+  get isEmpty(): boolean {
+    return this.source.isEmpty
   }
 
   readEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): Promise<readonly SessionEvent[]> {

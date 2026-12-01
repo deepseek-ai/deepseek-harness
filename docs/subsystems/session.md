@@ -749,7 +749,6 @@ declare class Session implements SessionInterface {
      * @param data - writable data whose header, events, and inherited cut are validated.
      * @param options.mode - `create` for new data, `restore` for opened stored data.
      * @param options.projections - pure interpreters for plugin-owned message changes.
-     * @param options.seeded - whether the creator supplied a seed, including an empty one; omitted means restored or non-empty data.
      * @returns a detached session.
      * @throws when an event fails surface replay or requires a missing message interpreter.
      */
@@ -758,7 +757,6 @@ declare class Session implements SessionInterface {
       options: {
         readonly mode: 'create' | 'restore'
         readonly projections?: readonly SessionMessageProjection[]
-        readonly seeded?: boolean
       },
     ): Session;
   /**
@@ -888,6 +886,8 @@ interface ReadonlySessionData {
   readonly inheritedEventCount: SessionLogOffset
   /** Sequence number of the next event, equal to the current event count. */
   readonly seq: SessionLogOffset
+  /** Whether the data holds no event, that is, {@link seq} is 0. */
+  readonly isEmpty: boolean
   /** Events read from storage, excluding in-memory interrupted-turn closers; only data opened for reading has it. */
   readonly persistedEventCount?: SessionLogOffset
   /**
@@ -1068,7 +1068,7 @@ Merge-extensible event relations belong to the plugin that declares them, so cor
 
 ## The end-seed boundary: `session/end-seed`
 
-`buildForkSeed` appends `session/end-seed { inherited: true }` at the exact inherited-prefix cut before adding synthetic fork closers. The `Session` constructor retains that prepared marker or appends one when given only the inherited prefix. A restore retains the tagged marker and appends an ordinary `session/end-seed {}` only when its complete stored seed does not already end in a marker. Both forms are log-only and produce no message; only the constructor and `buildForkSeed` may create them.
+`buildForkSeed` appends `session/end-seed { inherited: true }` at the exact inherited-prefix cut before adding synthetic fork closers. The `Session` constructor retains that prepared marker or appends one when given only the inherited prefix. A restore retains the tagged marker and appends an ordinary `session/end-seed {}` only when its complete stored seed, which may be empty, does not already end in a marker. A creation without fork lineage appends the ordinary marker under the same condition when the seed or data it starts from holds events; an empty seed or empty data, like an omitted seed, adds none. Both forms are log-only and produce no message; only the constructor and `buildForkSeed` may create them.
 
 For fork lineage, locate the LAST marker whose payload carries `inherited: true`; current-format decoding requires it exactly when `SessionHeader.isSeeded` is true and derives `inheritedEventCount` from its seq. For lifecycle ownership, locate the last `session/end-seed` of either form. Reopening a seed that already ends in any marker does not append another ordinary marker.
 
@@ -1593,11 +1593,10 @@ fork(source: SessionForkSource, boundary?: SessionSeq, childSessionId?: SessionI
  * `enter` + `announce` like `prepare`.
  * @param data - writable data; the caller still owns it when this throws.
  * @param options.mode - `create` for new data, `restore` for opened stored data.
- * @param options.seeded - whether the creator supplied a seed, including an empty one; omitted means restored or non-empty data.
  * @returns the store-owned session, not yet entered and read-only until announced.
  * @throws if a session with the data's id already exists or surface replay fails.
  */
-prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore'; readonly seeded?: boolean }): import('@deepseek-ai/dsh-session').Session
+prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore' }): import('@deepseek-ai/dsh-session').Session
 ```
 
 Types: [CreateSessionOptions](persistence.md) · [PrepareSessionOptions](persistence.md) · [SessionId](core.md)

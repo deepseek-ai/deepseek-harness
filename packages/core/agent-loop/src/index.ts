@@ -668,7 +668,7 @@ export class AgentLoop extends Service implements AgentFactory {
     const data = await this.createStoredSession(buildSessionHeader(id, meta))
     let session: Session
     try {
-      session = this.runtime.ctx.sessions.prepareFromData(data, { mode: 'create', seeded: false })
+      session = this.runtime.ctx.sessions.prepareFromData(data, { mode: 'create' })
     } catch (error: unknown) {
       await data.close().catch(() => {})
       throw error
@@ -722,13 +722,15 @@ export class AgentLoop extends Service implements AgentFactory {
           (abandoned) => { void abandoned.close().catch(() => {}) },
         )
       let session: Session
+      /* jscpd:ignore-start -- Each creation entry closes the data it acquired and hands it to initializeAgent inline. */
       try {
-        session = this.runtime.ctx.sessions.prepareFromData(data, { mode: 'create', seeded: options.seed !== undefined })
+        session = this.runtime.ctx.sessions.prepareFromData(data, { mode: 'create' })
       } catch (error: unknown) {
         await data.close().catch(() => {})
         throw error
       }
       using preparation = SessionPreparation.create(session)
+      /* jscpd:ignore-end */
       return await this.initializeAgent(ownerCtx, {
         session: preparation.session,
         data,

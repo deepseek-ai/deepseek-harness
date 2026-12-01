@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { describe, expect, it, vi } from 'vitest'
 import { buildSessionHeader, checkSessionLog, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { CheckSessionLogResult, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import type { CheckSessionLogResult, Session as SessionInterface, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import {
   appendInheritedSeedMarker, ArraySessionData, buildForkCreation, ReadonlyArraySessionData, SESSION_DATA_READONLY,
   SESSION_DATA_SERVICE_UNAVAILABLE, SessionDataService,
@@ -54,9 +54,18 @@ describe('ArraySessionData', () => {
     expect(data.header).toBe(log.header)
     expect(data.inheritedEventCount).toBe(2)
     expect(data.seq).toBe(2)
+    expect(data.isEmpty).toBe(false)
     expect(data.eventAt(SessionSeq(1))).toBe(log.events[1])
     expect(data.eventAt(SessionSeq(2))).toBeUndefined()
     expect(data.persistedEventCount).toBeUndefined()
+  })
+
+  it('reports that it holds no event until the first append, also through its view', () => {
+    const data = detached('emptiness', [])
+    const view = data.readonlyView()
+    expect([data.seq, data.isEmpty, view.seq, view.isEmpty]).toEqual([0, true, 0, true])
+    data.append(turn(0))
+    expect([data.seq, data.isEmpty, view.seq, view.isEmpty]).toEqual([2, false, 2, false])
   })
 
   it('reuses the full-log snapshot until an append and slices ranges', () => {
@@ -136,7 +145,7 @@ describe('ArraySessionData', () => {
     expect(view).not.toBe(data)
     for (const method of ['append', 'flush', 'close', 'readonlyView']) expect(view).not.toHaveProperty(method)
     expect(view.header).toBe(data.header)
-    expect([view.inheritedEventCount, view.seq]).toEqual([0, 2])
+    expect([view.inheritedEventCount, view.seq, view.isEmpty]).toEqual([0, 2, false])
     expect(view.eventAt(SessionSeq(1))).toBe(data.eventAt(SessionSeq(1)))
     const full = view.snapshotEvents()
     expect(view.evaluateState(countEvents)).toBe(2)
@@ -255,16 +264,17 @@ describe('Session over SessionData', () => {
     await ctx.fiber.dispose()
   })
 
-  it('lets a legacy creator state whether a seed was supplied', async () => {
-    const empty = Session.fromData(detached('empty-seeded', []), { mode: 'create', seeded: true })
-    expect(empty.snapshotEvents().map(event => event.type)).toEqual(['session/end-seed'])
-    expect(Session.fromData(detached('empty-default', []), { mode: 'create' }).seq).toBe(0)
-    expect(Session.fromData(detached('seed-default'), { mode: 'create' }).seq).toBe(3)
-    const unseeded = Session.fromData(detached('unseeded'), { mode: 'create', seeded: false })
-    expect(unseeded.seq).toBe(2)
+  it('marks created data only when it holds events and marks restored data even when empty', async () => {
+    const marker = (seq: number) => ({ type: 'session/end-seed', seq, data: {} })
+    const logOf = (session: SessionInterface) => session.snapshotEvents().map(({ type, seq, data }) => ({ type, seq, data }))
+    expect(Session.fromData(detached('create-empty', []), { mode: 'create' }).snapshotEvents()).toEqual([])
+    expect(logOf(Session.fromData(detached('create-events'), { mode: 'create' })).slice(2)).toEqual([marker(2)])
+    expect(logOf(Session.fromData(detached('restore-empty', []), { mode: 'restore' }))).toEqual([marker(0)])
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    expect(ctx.sessions.prepareFromData(detached('store-seeded', []), { mode: 'create', seeded: true }).seq).toBe(1)
+    expect(ctx.sessions.prepareFromData(detached('store-create-empty', []), { mode: 'create' }).snapshotEvents()).toEqual([])
+    expect(logOf(ctx.sessions.prepareFromData(detached('store-create-events'), { mode: 'create' })).slice(2)).toEqual([marker(2)])
+    expect(logOf(ctx.sessions.prepareFromData(detached('store-restore-empty', []), { mode: 'restore' }))).toEqual([marker(0)])
     await ctx.fiber.dispose()
   })
 

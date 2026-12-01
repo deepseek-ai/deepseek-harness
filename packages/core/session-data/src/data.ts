@@ -58,6 +58,8 @@ export interface ReadonlySessionData {
   readonly inheritedEventCount: SessionLogOffset
   /** Sequence number of the next event, equal to the current event count. */
   readonly seq: SessionLogOffset
+  /** Whether the data holds no event, that is, {@link seq} is 0. */
+  readonly isEmpty: boolean
   /** Events read from storage, excluding in-memory interrupted-turn closers; only data opened for reading has it. */
   readonly persistedEventCount?: SessionLogOffset
   /**

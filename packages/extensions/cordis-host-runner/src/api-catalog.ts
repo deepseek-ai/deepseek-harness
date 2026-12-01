@@ -4355,9 +4355,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The created live child session.',
       },
       {
-        signature: 'prepareFromData(data: SessionData, options: { readonly mode: \'create\' | \'restore\'; readonly seeded?: boolean }): import(\'@deepseek-ai/dsh-session\').Session',
+        signature: 'prepareFromData(data: SessionData, options: { readonly mode: \'create\' | \'restore\' }): import(\'@deepseek-ai/dsh-session\').Session',
         description: 'Construct a store-owned, unentered Session from data that no other Session was constructed from, with the store\'s message interpreters. Pairs with `enter` + `announce` like `prepare`.',
-        parameters: [{ name: 'data', description: 'writable data; the caller still owns it when this throws.' }, { name: 'options', description: '.seeded - whether the creator supplied a seed, including an empty one; omitted means restored or non-empty data.' }],
+        parameters: [{ name: 'data', description: 'writable data; the caller still owns it when this throws.' }, { name: 'options', description: '.mode - `create` for new data, `restore` for opened stored data.' }],
         returns: 'the store-owned session, not yet entered and read-only until announced.',
         throws: ['if a session with the data\'s id already exists or surface replay fails.'],
       },
@@ -10462,7 +10462,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ReadonlySessionData',
-    declaration: 'export interface ReadonlySessionData {\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffset;\n    readonly seq: SessionLogOffset;\n    readonly persistedEventCount?: SessionLogOffset;\n    readEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): Promise<readonly SessionEvent[]>;\n    eventAt(seq: SessionSeq): SessionEvent | undefined;\n    snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[];\n    evaluateState<S>(definition: SessionStateDefinition<string, S>): S;\n    fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData>;\n}',
+    declaration: 'export interface ReadonlySessionData {\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffset;\n    readonly seq: SessionLogOffset;\n    readonly isEmpty: boolean;\n    readonly persistedEventCount?: SessionLogOffset;\n    readEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): Promise<readonly SessionEvent[]>;\n    eventAt(seq: SessionSeq): SessionEvent | undefined;\n    snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[];\n    evaluateState<S>(definition: SessionStateDefinition<string, S>): S;\n    fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData>;\n}',
   },
   {
     name: 'ReadResultView',

@@ -264,7 +264,6 @@ export class Session implements SessionInterface {
   ): Session {
     return Session.fromData(new ArraySessionData(checkSessionLog(id, header, seed, inheritedEventCount, 'snapshot')), {
       mode: 'create',
-      seeded: seed !== undefined,
       ...projections === undefined ? {} : { projections },
     })
   }
@@ -305,7 +304,6 @@ export class Session implements SessionInterface {
    * @param data - writable data whose header, events, and inherited cut are validated.
    * @param options.mode - `create` for new data, `restore` for opened stored data.
    * @param options.projections - pure interpreters for plugin-owned message changes.
-   * @param options.seeded - whether the creator supplied a seed, including an empty one; omitted means restored or non-empty data.
    * @returns a detached session.
    * @throws when an event fails surface replay or requires a missing message interpreter.
    */
@@ -314,16 +312,14 @@ export class Session implements SessionInterface {
     options: {
       readonly mode: 'create' | 'restore'
       readonly projections?: readonly SessionMessageProjection[]
-      readonly seeded?: boolean
     },
   ): Session {
-    return new Session(data, options.mode, options.seeded ?? (options.mode === 'restore' || data.seq > 0), options.projections)
+    return new Session(data, options.mode, options.projections)
   }
 
   private constructor(
     data: SessionData,
     mode: 'create' | 'restore',
-    hasSeed: boolean,
     projections: readonly SessionMessageProjection[] = [],
   ) {
     this.data = data
@@ -336,10 +332,13 @@ export class Session implements SessionInterface {
     this.firstLifecycleSeq = mode === 'create' && this.header.isSeeded ? inheritedEventCount : this.firstLiveSeq
     // A fresh seeded child always owns one tagged marker at its inherited cut,
     // even when the copied prefix already ends in an ancestor marker. Restore
-    // retains that durable marker and appends only the ordinary resume marker.
+    // retains that durable marker and appends only the ordinary resume marker,
+    // also to an empty stored log. A creation without fork lineage marks the
+    // end of non-empty data; empty data, from an empty seed or from none,
+    // stays empty.
     if (mode === 'create' && needsInheritedSeedMarker(this.header, this.log, inheritedEventCount)) {
       this.append('session/end-seed', { inherited: true })
-    } else if (hasSeed && !(mode === 'create' && this.header.isSeeded) && this.log.at(-1)?.type !== 'session/end-seed') {
+    } else if ((mode === 'restore' || (!this.header.isSeeded && !data.isEmpty)) && this.log.at(-1)?.type !== 'session/end-seed') {
       this.append('session/end-seed', {})
     }
   }
@@ -740,18 +739,13 @@ export class SessionStore extends Service implements SessionStoreInterface {
    * {@link enter} + {@link announce} like {@link prepare}.
    * @param data - writable data; the caller still owns it when this throws.
    * @param options.mode - `create` for new data, `restore` for opened stored data.
-   * @param options.seeded - whether the creator supplied a seed, including an empty one; see {@link Session.fromData}.
    * @returns the store-owned session, not yet entered and read-only until announced.
    * @throws if a session with the data's id already exists or surface replay fails.
    */
-  prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore'; readonly seeded?: boolean }): Session {
+  prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore' }): Session {
     const id = data.header.id
     if (this.store.has(id)) throw new Error(`session "${id}" already exists`)
-    const session = Session.fromData(data, {
-      mode: options.mode,
-      projections: this.projections,
-      ...options.seeded === undefined ? {} : { seeded: options.seeded },
-    })
+    const session = Session.fromData(data, { mode: options.mode, projections: this.projections })
     attachments.set(session, null)
     return session
   }

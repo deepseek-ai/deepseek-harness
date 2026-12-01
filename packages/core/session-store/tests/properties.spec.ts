@@ -119,9 +119,9 @@ describe('Session properties', () => {
       const original = build(events)
       const replayed = Session.create(brandString<SessionId>(`replay-${counter++}`), original.snapshotEvents())
       expect(replayed.deriveMessages()).toEqual(original.deriveMessages())
-      // Every explicit replay grows by exactly one log-only boundary.
+      // A replayed non-empty log grows by exactly one log-only boundary; an empty one stays empty.
       expect(replayed.snapshotEvents().slice(0, original.seq)).toEqual(original.snapshotEvents())
-      expect(replayed.seq).toBe(original.seq + 1)
+      expect(replayed.seq).toBe(original.seq === 0 ? 0 : original.seq + 1)
     }))
   })
 
