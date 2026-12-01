@@ -3030,8 +3030,9 @@ export interface PiAiCompatProfile {
    * When the request carries `prompt_cache_key`: `enabled` sends it whenever
    * caching is active, `disabled` never sends it, and `auto` keeps the
    * protocol's default, which on `openai-completions` sends it only to
-   * `api.openai.com` or under long cache retention. `openai-completions` and
-   * the three Responses protocols.
+   * `api.openai.com` or under long cache retention. `openai-completions`,
+   * `openai-responses`, and `azure-openai-responses`; Codex ignores this
+   * shared compat field and always sends the key.
    */
   promptCacheKeyMode?: PiAiPromptCacheKeyMode
   /**
