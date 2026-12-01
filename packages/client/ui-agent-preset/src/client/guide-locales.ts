@@ -26,7 +26,7 @@ export const guideEn = {
   guideChatIntro: 'Choose Chat mode when starting a new task that is a conversation: ask a question, talk through an idea, or have it look something up on the web.',
   guideChatExplanation: [
     '### What is included',
-    'A one-sentence system prompt, web search, and web page reading. With each message the model is told the date, weekday, and language. Older history is compacted automatically under context pressure; use /compact while the agent is idle to compact it manually. The built-in preset does not load Skills, planning, file tools, or a terminal.',
+    'A one-sentence system prompt, web search, and link reading. With each message the model is told the date, weekday, and language. Older history is compacted automatically under context pressure; use /compact while the agent is idle to compact it manually. The built-in preset does not load Skills, planning, file tools, or a terminal.',
     '### When to choose it',
     'Use it for conversation and for answers that need current information from the web. It cannot read or change files in the workspace or run commands; choose Standard mode for that work.',
   ].join('\n\n'),
@@ -120,7 +120,7 @@ export const guideZh: Record<PresetGuideKey, string> = {
   guideChatIntro: '新建任务时选择「聊天模式」，直接提问、讨论想法，或让它上网查资料。',
   guideChatExplanation: [
     '### 包含哪些能力',
-    '系统提示词只有一句，工具只有联网搜索和网页读取。每次发消息时会把日期、星期和语言告诉模型。上下文压力达到阈值时自动压缩较早历史；Agent 空闲时可输入 /compact 手动压缩。内置预设不加载 Skills、计划、文件工具和终端。',
+    '系统提示词只有一句，工具只有联网搜索和阅读链接。每次发消息时会把日期、星期和语言告诉模型。上下文压力达到阈值时自动压缩较早历史；Agent 空闲时可输入 /compact 手动压缩。内置预设不加载 Skills、计划、文件工具和终端。',
     '### 什么时候选',
     '适合对话，以及需要从网上获取最新信息的问题。它不能读取或修改工作区里的文件，也不能运行命令；这类工作请用标准模式。',
   ].join('\n\n'),
@@ -198,7 +198,7 @@ export const guideJa = {
   'guideChatIntro': '会話として進めたい新しいタスクにはチャットモードを選びます。質問する、アイデアを相談する、ウェブで調べてもらう、といった使い方ができます。',
   'guideChatExplanation': [
     '### 含まれるもの',
-    '1 文だけのシステムプロンプト、ウェブ検索、ウェブページの読み取り。メッセージごとに日付、曜日、言語がモデルに伝えられます。古い履歴はコンテキストの負荷に応じて自動的に圧縮されます。エージェントがアイドル状態のときに /compact を使うと手動で圧縮できます。この組み込みプリセットは、スキル、計画、ファイルツール、ターミナルを読み込みません。',
+    '1 文だけのシステムプロンプト、ウェブ検索、リンクの読み取り。メッセージごとに日付、曜日、言語がモデルに伝えられます。古い履歴はコンテキストの負荷に応じて自動的に圧縮されます。エージェントがアイドル状態のときに /compact を使うと手動で圧縮できます。この組み込みプリセットは、スキル、計画、ファイルツール、ターミナルを読み込みません。',
     '### 選ぶ場面',
     '会話や、ウェブ上の最新情報が必要な質問に使います。ワークスペース内のファイルの読み取りや変更、コマンドの実行はできません。そうした作業には標準モードを選んでください。',
   ].join('\n\n'),
@@ -248,7 +248,7 @@ export const guideEs = {
   guideChatIntro: 'Elija el modo chat cuando la nueva tarea sea una conversación: haga una pregunta, comente una idea o pida que busque algo en la web.',
   guideChatExplanation: [
     '### Qué incluye',
-    'Un prompt del sistema de una sola frase, búsqueda web y lectura de páginas web. Con cada mensaje se indica al modelo la fecha, el día de la semana y el idioma. El historial más antiguo se compacta automáticamente bajo presión de contexto; use /compact mientras el agente está inactivo para compactarlo manualmente. El preset integrado no carga Skills, planificación, herramientas de archivos ni terminal.',
+    'Un prompt del sistema de una sola frase, búsqueda web y lectura de enlaces. Con cada mensaje se indica al modelo la fecha, el día de la semana y el idioma. El historial más antiguo se compacta automáticamente bajo presión de contexto; use /compact mientras el agente está inactivo para compactarlo manualmente. El preset integrado no carga Skills, planificación, herramientas de archivos ni terminal.',
     '### Cuándo elegirlo',
     'Úselo para conversar y para respuestas que necesitan información actual de la web. No puede leer ni modificar archivos del espacio de trabajo ni ejecutar comandos; elija el modo estándar para ese trabajo.',
   ].join('\n\n\n\n'),
@@ -338,7 +338,7 @@ export const guideFr = {
   guideChatIntro: "Choisissez le mode discussion lorsque la nouvelle tâche est une conversation : posez une question, discutez d'une idée ou demandez une recherche sur le web.",
   guideChatExplanation: [
     '### Ce qui est inclus',
-    "Un prompt système d'une seule phrase, la recherche web et la lecture de pages web. À chaque message, le modèle reçoit la date, le jour de la semaine et la langue. L'historique plus ancien est compacté automatiquement sous la pression du contexte ; utilisez /compact lorsque l'agent est inactif pour le compacter manuellement. Le preset intégré ne charge ni Skills, ni planification, ni outils de fichiers, ni terminal.",
+    "Un prompt système d'une seule phrase, la recherche web et la lecture de liens. À chaque message, le modèle reçoit la date, le jour de la semaine et la langue. L'historique plus ancien est compacté automatiquement sous la pression du contexte ; utilisez /compact lorsque l'agent est inactif pour le compacter manuellement. Le preset intégré ne charge ni Skills, ni planification, ni outils de fichiers, ni terminal.",
     '### Quand le choisir',
     "Utilisez-le pour converser et pour les réponses qui nécessitent des informations récentes du web. Il ne peut ni lire ni modifier les fichiers de l'espace de travail, ni exécuter de commandes ; choisissez le mode standard pour ce travail.",
   ].join('\n\n\n\n'),
@@ -428,7 +428,7 @@ export const guideDe = {
   guideChatIntro: 'Wählen Sie den Chatmodus, wenn die neue Aufgabe ein Gespräch ist: Stellen Sie eine Frage, besprechen Sie eine Idee oder lassen Sie etwas im Web nachschlagen.',
   guideChatExplanation: [
     '### Was enthalten ist',
-    'Ein Systemprompt aus einem Satz, Websuche und das Lesen von Webseiten. Mit jeder Nachricht erfährt das Modell Datum, Wochentag und Sprache. Älterer Verlauf wird unter Kontextdruck automatisch komprimiert; verwenden Sie /compact, während der Agent inaktiv ist, um ihn manuell zu komprimieren. Das integrierte Preset lädt keine Skills, keine Planung, keine Dateiwerkzeuge und kein Terminal.',
+    'Ein Systemprompt aus einem Satz, Websuche und das Lesen von Links. Mit jeder Nachricht erfährt das Modell Datum, Wochentag und Sprache. Älterer Verlauf wird unter Kontextdruck automatisch komprimiert; verwenden Sie /compact, während der Agent inaktiv ist, um ihn manuell zu komprimieren. Das integrierte Preset lädt keine Skills, keine Planung, keine Dateiwerkzeuge und kein Terminal.',
     '### Wann Sie ihn wählen',
     'Verwenden Sie ihn für Gespräche und für Antworten, die aktuelle Informationen aus dem Web benötigen. Er kann keine Dateien im Arbeitsbereich lesen oder ändern und keine Befehle ausführen; wählen Sie dafür den Standardmodus.',
   ].join('\n\n\n\n'),
@@ -518,7 +518,7 @@ export const guideRu = {
   guideChatIntro: 'Выберите режим чата, если новая задача представляет собой разговор: задайте вопрос, обсудите идею или попросите найти что-нибудь в интернете.',
   guideChatExplanation: [
     '### Что включено',
-    'Системный промпт из одного предложения, веб-поиск и чтение веб-страниц. С каждым сообщением модели сообщаются дата, день недели и язык. Более старая история автоматически сжимается при нехватке контекста; используйте /compact, пока агент простаивает, чтобы сжать ее вручную. Встроенный пресет не загружает Skills, планирование, файловые инструменты и терминал.',
+    'Системный промпт из одного предложения, веб-поиск и чтение ссылок. С каждым сообщением модели сообщаются дата, день недели и язык. Более старая история автоматически сжимается при нехватке контекста; используйте /compact, пока агент простаивает, чтобы сжать ее вручную. Встроенный пресет не загружает Skills, планирование, файловые инструменты и терминал.',
     '### Когда его выбирать',
     'Используйте его для разговора и для ответов, которым нужна актуальная информация из интернета. Он не может читать или изменять файлы рабочей области и выполнять команды; для такой работы выберите стандартный режим.',
   ].join('\n\n\n\n'),
@@ -608,7 +608,7 @@ export const guidePt = {
   guideChatIntro: 'Escolha o modo de conversa quando a nova tarefa for uma conversa: faça uma pergunta, discuta uma ideia ou peça para pesquisar algo na web.',
   guideChatExplanation: [
     '### O que está incluído',
-    'Um prompt de sistema de uma única frase, pesquisa na web e leitura de páginas da web. A cada mensagem, o modelo é informado da data, do dia da semana e do idioma. O histórico mais antigo é compactado automaticamente sob pressão de contexto; use /compact enquanto o agente está ocioso para compactá-lo manualmente. O preset integrado não carrega Skills, planejamento, ferramentas de arquivos nem terminal.',
+    'Um prompt de sistema de uma única frase, pesquisa na web e leitura de links. A cada mensagem, o modelo é informado da data, do dia da semana e do idioma. O histórico mais antigo é compactado automaticamente sob pressão de contexto; use /compact enquanto o agente está ocioso para compactá-lo manualmente. O preset integrado não carrega Skills, planejamento, ferramentas de arquivos nem terminal.',
     '### Quando escolher',
     'Use-o para conversar e para respostas que precisam de informações atuais da web. Ele não pode ler nem alterar arquivos do espaço de trabalho nem executar comandos; escolha o modo padrão para esse trabalho.',
   ].join('\n\n\n\n'),
