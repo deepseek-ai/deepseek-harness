@@ -702,10 +702,34 @@
   white-space: nowrap;
 }
 
-/* In the narrowest views the file name needs the room more, so the badge shortens with the path as it did. */
+.badgeLetter {
+  display: none;
+}
+
+/*
+ * Where the viewed mark loses its label, the badge draws one letter and leaves its room to the file name. Its words
+ * stay in the document for assistive technology, cut to a point; being cut is also what makes the tooltip, which
+ * shows only for cut text, repeat them.
+ */
 @container forge-changes (max-width: 520px) {
   .badge {
-    flex: 0 1 auto;
+    position: relative;
+    max-width: none;
+    padding: 0 5px;
+    font-family: var(--ds-font-family-code);
+    cursor: default;
+  }
+
+  .badgeText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .badgeLetter {
+    display: inline;
   }
 }
 

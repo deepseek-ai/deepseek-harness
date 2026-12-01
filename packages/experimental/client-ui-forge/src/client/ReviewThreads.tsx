@@ -75,6 +75,12 @@ export interface LineThread {
   readonly place: Extract<ThreadPlace, { readonly kind: 'line' }>
 }
 
+/** A host thread shown in its file's outdated section. */
+export interface OutdatedThread {
+  readonly thread: ForgeReviewThread
+  readonly place: Extract<ThreadPlace, { readonly kind: 'outdated' }>
+}
+
 /** Host threads of one file and the actions their cards share. */
 export interface FileThreads {
   /** Threads on lines, which follow the row of their last line. */
@@ -82,16 +88,25 @@ export interface FileThreads {
   /** Threads on the whole file, shown above its lines. */
   readonly file: readonly ForgeReviewThread[]
   /** Threads no longer on the head's lines, shown after them. */
-  readonly outdated: readonly ForgeReviewThread[]
+  readonly outdated: readonly OutdatedThread[]
   /** Unresolved threads of the file in every place, including threads the chosen commits do not show. */
   readonly unresolved: number
   /** Reads, actions, and identities shared by the cards. */
   readonly actions: ThreadActions
 }
 
-/** The commit a thread was written on, abbreviated, or null for a file thread. */
+/** The commit a thread was written on, abbreviated, or null when the code host recorded none. */
 function writtenOn(thread: ForgeReviewThread): string | null {
   return thread.original === null ? null : thread.original.commit.slice(0, 7)
+}
+
+/**
+ * Render the tag of an outdated thread: lost when no view can show the lines it was written on, else outdated.
+ * @param props - whether the thread is lost, and copy.
+ * @returns the tag.
+ */
+export function OutdatedTag({ lost, t }: PropsLocale<typeof NS> & { readonly lost: boolean }): ReactNode {
+  return <Tag tone={lost ? 'neutral' : 'warning'}>{t(lost ? 'thread.lostTag' : 'thread.outdatedTag')}</Tag>
 }
 
 /**
@@ -354,6 +369,8 @@ export function ThreadCard({ thread, place, actions, t }: PropsLocale<typeof NS>
   const unfolded = open || !thread.resolved || focused || drafts.size > 0
   const side = place.kind === 'line' ? place.side : thread.side
   const original = place.kind === 'outdated' && thread.original !== null ? thread.original : null
+  // The file at a commit the code host no longer has cannot be read.
+  const lost = place.kind === 'outdated' && place.lost
   // The composer names an outdated thread by the lines it was written on, as its label does.
   const range = place.kind === 'line' ? anchorRange(place.side, place) : original !== null ? anchorRange(thread.side, original) : null
   const commit = writtenOn(thread)
@@ -367,22 +384,24 @@ export function ThreadCard({ thread, place, actions, t }: PropsLocale<typeof NS>
       <button type="button" className={css.link} aria-expanded={false} onClick={() => { setOpen(true) }}>{t('thread.expand')}</button>
     </div>
   }
-  const label = original !== null ? t('thread.originally', { range: anchorRange(thread.side, original) }) : range ?? t('thread.fileLevel')
+  // A line thread the code host recorded no commit for has no lines to name; its tag alone heads the card.
+  const label = original !== null ? t('thread.originally', { range: anchorRange(thread.side, original) })
+    : range ?? (thread.subject === 'file' ? t('thread.fileLevel') : null)
   return <section className={css.card} data-forge-thread={thread.id} data-side={side}
-    data-resolved={thread.resolved ? '' : undefined} aria-label={label} tabIndex={-1}>
+    data-resolved={thread.resolved ? '' : undefined} aria-label={label ?? t('thread.lostTag')} tabIndex={-1}>
     <div className={css.header}>
-      <span className={css.place}>
+      {label !== null && <span className={css.place}>
         {label}
         {commit !== null && <> · {t('thread.onCommit', { commit })}</>}
-      </span>
-      {place.kind === 'outdated' && <Tag tone="warning">{t('thread.outdatedTag')}</Tag>}
+      </span>}
+      {place.kind === 'outdated' && <OutdatedTag lost={place.lost} t={t} />}
       {thread.resolved && <Tag tone="success">{t('thread.filter.resolved')}</Tag>}
       <span className={css.spacer} />
       {thread.resolved && <button type="button" className={css.link} aria-expanded onClick={() => {
         setOpen(false)
         setFoldedAt(actions.focused?.revision ?? null)
       }}>{t('thread.collapse')}</button>}
-      {original !== null && thread.side === 'R' && <OriginalFile thread={thread} commit={original.commit} actions={actions} t={t} />}
+      {original !== null && thread.side === 'R' && !lost && <OriginalFile thread={thread} commit={original.commit} actions={actions} t={t} />}
     </div>
     {place.kind === 'outdated' && thread.diffHunk !== null && original !== null
       && <Excerpt hunk={thread.diffHunk} side={thread.side} lines={original.endLine - original.startLine + 1} />}
@@ -459,14 +478,14 @@ function OriginalFile({ thread, commit, actions, t }: PropsLocale<typeof NS> & {
  * @returns the section, or nothing without outdated threads.
  */
 export function OutdatedThreads({ threads, actions, t }: PropsLocale<typeof NS> & {
-  readonly threads: readonly ForgeReviewThread[]
+  readonly threads: readonly OutdatedThread[]
   readonly actions: ThreadActions
 }): ReactNode {
   // The section is folded after the jump with this revision, or -1 before any jump, or null while unfolded.
   const [folded, setFolded] = useState<number | null>(null)
   if (threads.length === 0) return null
   const jump = actions.focused
-  const open = folded === null || (jump !== null && jump.revision !== folded && threads.some(thread => thread.id === jump.id))
+  const open = folded === null || (jump !== null && jump.revision !== folded && threads.some(({ thread }) => thread.id === jump.id))
   return <section className={css.outdated} data-forge-outdated-threads="">
     <div className={css.outdatedHeader}>
       <span>{t('thread.outdatedSection', { count: threads.length })}</span>
@@ -476,6 +495,6 @@ export function OutdatedThreads({ threads, actions, t }: PropsLocale<typeof NS> 
         <IconChevronDownOutlineRegular size={12} className={clsx(!open && css.turned)} />
       </button>
     </div>
-    {open && threads.map(thread => <ThreadCard key={thread.id} thread={thread} place={{ kind: 'outdated' }} actions={actions} t={t} />)}
+    {open && threads.map(({ thread, place }) => <ThreadCard key={thread.id} thread={thread} place={place} actions={actions} t={t} />)}
   </section>
 }

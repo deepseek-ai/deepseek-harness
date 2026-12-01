@@ -27,6 +27,7 @@ import css from '../src/client/ChangesTab.module.css'
 import baseCss from '../src/client/BaseMenu.module.css'
 import treeCss from '../src/client/ChangedFiles.module.css'
 import threadCss from '../src/client/ReviewThreads.module.css'
+import listCss from '../src/client/ThreadList.module.css'
 import type {
   ForgeBaseBranch, ForgeBaseBranches, ForgeChangeRequestDiff, ForgeDiffFile, ForgeExtensionState, ForgeLensId, ForgeLocalDiff,
   ForgePanelChangeRequest, ForgePanelState,
@@ -92,6 +93,13 @@ function tooltipAfterHover(anchor: Element): { readonly early: string | null; re
     fireEvent.pointerLeave(anchor)
     vi.useRealTimers()
   }
+}
+
+/** The words and the letter of a file section's badge, or null without one. */
+function badgeOf(section: Element): readonly [string | null, string | null] | null {
+  const badge = section.querySelector(`.${css.badge}`)
+  return badge === null ? null
+    : [badge.querySelector(`.${css.badgeText}`)?.textContent ?? null, badge.querySelector(`.${css.badgeLetter}`)?.textContent ?? null]
 }
 
 function file(path: string, overrides: Partial<ForgeDiffFile> = {}): ForgeDiffFile {
@@ -583,6 +591,23 @@ describe('ChangesTab tooltips', () => {
     expect([name.hasAttribute('data-marquee'), name.style.getPropertyValue('--dsh-marquee-range')]).toEqual([false, ''])
   })
 
+  it('repeats a badge in a tooltip only where its words are cut, on hover or pinned by a press', async () => {
+    const m = mount()
+    await settle()
+    const badge = m.section('src/new.ts').querySelector(`.${css.badge}`)
+    const words = badge?.querySelector(`.${css.badgeText}`)
+    if (!(badge instanceof HTMLElement) || !(words instanceof HTMLElement)) throw new Error('no badge')
+    expect(badge.querySelector(`.${css.badgeLetter}`)?.getAttribute('aria-hidden')).toBe('true')
+    expect(tooltipAfterHover(badge)).toEqual({ early: null, at500: null })
+    // A narrow view cuts the words to a point beside their letter; a wide one cuts a badge past half the title.
+    Object.defineProperty(words, 'scrollWidth', { value: 88, configurable: true })
+    Object.defineProperty(words, 'clientWidth', { value: 1, configurable: true })
+    expect(tooltipAfterHover(badge)).toEqual({ early: null, at500: 'New file · Uncommitted' })
+    expect(within(document.body).queryByRole('tooltip')).toBeNull()
+    fireEvent.click(badge)
+    expect(within(document.body).getByRole('tooltip').textContent).toBe('New file · Uncommitted')
+  })
+
   it('shows toolbar and viewed hints after 500ms of hover and at once on keyboard focus, with no native titles', async () => {
     const m = mount()
     await settle()
@@ -626,12 +651,12 @@ describe('ChangesTab local reads', () => {
     expect(m.view.getByRole('status').textContent).toBe('2 more untracked files are not listed')
     expect(m.view.getByRole('button', { name: 'All 6 files' })).toBeTruthy()
     expect(m.view.container.querySelector(`.${css.totals}`)?.textContent).toBe('+4−3')
-    const badge = (path: string): string | null => m.section(path).querySelector(`.${css.badge}`)?.textContent ?? null
-    expect(badge('src/app.ts')).toBeNull()
-    expect(badge('src/new.ts')).toBe('New file · Uncommitted')
-    expect(badge('docs/gone.txt')).toBe('Deleted')
-    expect(badge('lib/b.txt')).toBe('Renamed from a.txt')
-    expect(badge('logs/big.log')).toBe('New file · Uncommitted')
+    // Each badge holds its words and the letter a narrow view draws in their place.
+    expect(badgeOf(m.section('src/app.ts'))).toBeNull()
+    expect(badgeOf(m.section('src/new.ts'))).toEqual(['New file · Uncommitted', 'U'])
+    expect(badgeOf(m.section('docs/gone.txt'))).toEqual(['Deleted', 'D'])
+    expect(badgeOf(m.section('lib/b.txt'))).toEqual(['Renamed from a.txt', 'R'])
+    expect(badgeOf(m.section('logs/big.log'))).toEqual(['New file · Uncommitted', 'U'])
     expect(hoverPath(m.section('src/app.ts'))).toBe('src/app.ts')
     expect(hoverPath(m.section('lib/b.txt'))).toBe('lib/a.txt → lib/b.txt')
     expect(within(m.section('assets/logo.png')).getByText(en['diff.binary'])).toBeTruthy()
@@ -644,7 +669,7 @@ describe('ChangesTab local reads', () => {
     const moved = file('src/b.txt', { status: 'renamed', previousPath: 'lib/b.txt' })
     const m = mount({ setup: (faces) => { faces.localDiff.mockResolvedValue(ok({ base: BASE, files: [moved], omitted: 0 })) } })
     await settle()
-    expect(m.section('src/b.txt').querySelector(`.${css.badge}`)?.textContent).toBe('Renamed from lib/b.txt')
+    expect(badgeOf(m.section('src/b.txt'))).toEqual(['Renamed from lib/b.txt', 'R'])
     expect(hoverPath(m.section('src/b.txt'))).toBe('lib/b.txt → src/b.txt')
   })
 
@@ -663,7 +688,7 @@ describe('ChangesTab local reads', () => {
     expect(m.view.getByText('The index compared with HEAD')).toBeTruthy()
     expect(m.faces.localDiff).toHaveBeenLastCalledWith({ kind: 'staged' }, expect.any(AbortSignal))
     await settle()
-    expect(m.section('src/new.ts').querySelector(`.${css.badge}`)?.textContent).toBe('New file')
+    expect(badgeOf(m.section('src/new.ts'))).toEqual(['New file', 'A'])
 
     fireEvent.click(m.view.getByRole('button', { name: 'Staged' }))
     fireEvent.click(m.view.getByRole('menuitem', { name: 'Unstaged' }))
@@ -2889,6 +2914,62 @@ describe('ChangesTab review threads', () => {
     expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
   })
 
+  it('returns to all commits when the host lacks a thread\'s commit, marks that commit\'s threads lost, and asks again after a refresh', async () => {
+    const threads = [
+      line('written-on-old', 'src/app.ts', 'R', 0, { current: null, original: { commit: OLD, startLine: 3, endLine: 3 } }),
+      line('same-commit', 'docs/notes.txt', 'R', 0, { current: null, original: { commit: OLD, startLine: 1, endLine: 1 } }),
+    ]
+    const m = mount({ source, state: ready({ changeRequests: [entry(7, snapshot(7, { baseSha: 'c'.repeat(40) }))] }), setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) => commits === null ? ok({ ...CHANGE, files: FILES })
+        : { ok: false, error: new RemoteError('forgePanel/commits-missing', 'Not Found', {}) })
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
+    } })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 2 in total' }))
+    const list = m.view.getByRole('complementary')
+    const item = (id: string): Element => list.querySelector(`[data-forge-thread-item="${id}"]`)!
+    const tags = (): (string | null | undefined)[] => ['written-on-old', 'same-commit'].flatMap(id => [
+      item(id).querySelector(`.${listCss.tags}`)?.textContent, card(m, id)?.querySelector(`.${threadCss.header}`)?.textContent])
+    const placeOf = (line: string): string => `${en['thread.originally'].replace('{range}', line)} · ${en['thread.onCommit'].replace('{commit}', OLD.slice(0, 7))}`
+    expect(tags()).toEqual([en['thread.outdatedTag'], `${placeOf('R3')}${en['thread.outdatedTag']}${en['thread.viewOriginal']}`,
+      en['thread.outdatedTag'], `${placeOf('R1')}${en['thread.outdatedTag']}${en['thread.viewOriginal']}`])
+
+    scrolled.mockClear()
+    fireEvent.click(item('written-on-old'))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ upTo: OLD })
+    await settle()
+    // The view is back on all commits with a notice, not on a failed read of that commit.
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    expect(m.faces.report).toHaveBeenLastCalledWith('toast.commitGone', { params: { commit: OLD.slice(0, 7) } })
+    expect([m.view.queryByText(en['commits.missing']), m.view.queryByText(en['diff.error'])]).toEqual([null, null])
+    expect(m.view.getByRole('button', { name: `Commits shown: ${en['commits.all']}` })).toBeDefined()
+    // Every thread written on that commit is lost: no view can show its lines, nor the file at that commit.
+    expect(tags()).toEqual([en['thread.lostTag'], `${placeOf('R3')}${en['thread.lostTag']}`, en['thread.lostTag'], `${placeOf('R1')}${en['thread.lostTag']}`])
+    // The jump the reader asked for ends at the thread's card in its file's outdated section.
+    expect(card(m, 'written-on-old')?.closest('[data-forge-outdated-threads]')).not.toBeNull()
+    expect(scrolled.mock.contexts).toContain(card(m, 'written-on-old'))
+
+    // A lost thread opens where it is; the host is not asked for the commit again.
+    const reads = m.faces.changeRequestDiff.mock.calls.length
+    scrolled.mockClear()
+    fireEvent.click(item('same-commit'))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    await settle()
+    expect(m.faces.changeRequestDiff.mock.calls.length).toBe(reads)
+    expect(scrolled.mock.contexts).toContain(card(m, 'same-commit'))
+
+    // A refresh forgets the answer, so the next opening asks the host again.
+    fireEvent.click(m.view.getByRole('button', { name: en['diff.refresh'] }))
+    await settle()
+    expect(item('written-on-old').querySelector(`.${listCss.tags}`)?.textContent).toBe(en['thread.outdatedTag'])
+    m.faces.report.mockClear()
+    fireEvent.click(item('written-on-old'))
+    expect(m.faces.changeRequestDiff).toHaveBeenLastCalledWith(URL7, { upTo: OLD }, expect.any(AbortSignal))
+    await settle()
+    expect(m.faces.report).toHaveBeenCalledExactlyOnceWith('toast.commitGone', { params: { commit: OLD.slice(0, 7) } })
+    expect(item('written-on-old').querySelector(`.${listCss.tags}`)?.textContent).toBe(en['thread.lostTag'])
+  })
+
   it('leaves an outdated thread in its section when the status names no base commit or the thread no commit', async () => {
     const threads = [line('written-on-old', 'src/app.ts', 'R', 0, { current: null, original: { commit: OLD, startLine: 3, endLine: 3 } })]
     const withoutBase = mount({ source, setup: (faces) => {
@@ -2907,9 +2988,16 @@ describe('ChangesTab review threads', () => {
       faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads: unplaced }))
     } })
     await settle()
+    // The thread is lost as soon as it is read: its card is headed by that tag alone, not as a file thread.
+    expect(card(m, 'no-commit')?.querySelector(`.${threadCss.header}`)?.textContent).toBe(en['thread.lostTag'])
     fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 1 in total' }))
-    fireEvent.click(m.view.getByRole('complementary').querySelector('[data-forge-thread-item="no-commit"]')!)
+    const item = m.view.getByRole('complementary').querySelector('[data-forge-thread-item="no-commit"]')!
+    expect(item.querySelector(`.${listCss.tags}`)?.textContent).toBe(en['thread.lostTag'])
+    scrolled.mockClear()
+    fireEvent.click(item)
     expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    expect(scrolled.mock.contexts).toContain(card(m, 'no-commit'))
+    expect(m.faces.changeRequestDiff).toHaveBeenCalledExactlyOnceWith(URL7, null, expect.any(AbortSignal))
   })
 
   it('chooses all commits for a thread on a file the chosen commits do not change, rather than opening it on the host', async () => {

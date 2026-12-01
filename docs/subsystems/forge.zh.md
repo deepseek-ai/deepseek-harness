@@ -2807,7 +2807,7 @@ Serves the forge panel. Following a Session inspects the checkout of its current
  * @returns the files, the commit they end at, each file's web page, and the commits the checkout has beyond the head.
  * @throws `forgePanel/not-bound` unless the URL is a visible binding of the Session that a provider serves;
  * `forgePanel/commits-missing` when chosen commits are not among the change request's commits in order, and for a
- * commit to go up to that is not a full object name;
+ * commit to go up to that is not a full object name or that the host does not have;
  * `forgePanel/commits-not-linear` when a chosen commit's first parent is not the commit listed before it;
  * `forgePanel/stale-head` without `commits` when the head moved past the latest status, which is then polled again;
  * `forgePanel/diff-too-large` when the host or its provider refuses the diff over a size limit;

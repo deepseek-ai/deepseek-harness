@@ -804,7 +804,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'forgePanel/checks-failed': Record<string, never>
     /** The code host did not provide the change request's diff or file, or its status has not been read yet; the message says why. */
     'forgePanel/diff-failed': Record<string, never>
-    /** A chosen commit is no longer among the listed commits of the branch or change request, or the commits are out of order. */
+    /**
+     * A chosen commit is no longer among the listed commits of the branch or change request, the commits are out of
+     * order, or the commit a change request's changes go up to is not a full object name or one the code host has.
+     */
     'forgePanel/commits-missing': Record<string, never>
     /** A chosen commit after the first lacks the commit listed before it as its first parent, so two ends cannot name the run. */
     'forgePanel/commits-not-linear': Record<string, never>

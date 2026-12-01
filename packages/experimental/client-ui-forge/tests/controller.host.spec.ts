@@ -923,9 +923,15 @@ describe('forgePanel change request diffs', () => {
     // The review page reads the same changes without a Session.
     await expect(opened.ctx.forgePanel.reviewDiff(pullUrl(7), { upTo: GONE }, signal)).resolves.toMatchObject({ headSha: GONE })
     await expect(read('4f0ed34')).rejects.toMatchObject({ code: 'forgePanel/commits-missing' })
-    await expect(read(sha(9))).rejects.toMatchObject({ code: 'forgePanel/diff-failed', message: `no comparison ${FORK}..${sha(9)}` })
+    // A host without the commit answers not found to the comparison, or already to the merge base read.
+    await expect(read(sha(9))).rejects.toMatchObject({ code: 'forgePanel/commits-missing', message: `no comparison ${FORK}..${sha(9)}` })
+    mergeBase.mockResolvedValueOnce({ code: 'not-found', message: 'no such commit' })
+    await expect(read(sha(9))).rejects.toMatchObject({ code: 'forgePanel/commits-missing', message: 'no such commit' })
+    // Any other refusal of either read may pass, so the commit is not reported missing.
     mergeBase.mockResolvedValueOnce({ code: 'unsupported', message: 'no merge bases' })
     await expect(read(GONE)).rejects.toMatchObject({ code: 'forgePanel/diff-failed', message: 'no merge bases' })
+    opened.provider.comparisons.set(`${FORK}..${sha(9)}`, { code: 'unavailable', message: 'down' })
+    await expect(read(sha(9))).rejects.toMatchObject({ code: 'forgePanel/diff-failed', message: 'down' })
     // A status without a base commit has nothing to compare the commit with.
     await expect(read(GONE, 8)).rejects.toMatchObject({
       code: 'forgePanel/diff-failed', message: 'The code host provider reports no base commit to compare from',

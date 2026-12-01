@@ -1004,7 +1004,7 @@ export class ForgePanelController extends TypertRemoteService {
    * @returns the files, the commit they end at, each file's web page, and the commits the checkout has beyond the head.
    * @throws `forgePanel/not-bound` unless the URL is a visible binding of the Session that a provider serves;
    * `forgePanel/commits-missing` when chosen commits are not among the change request's commits in order, and for a
-   * commit to go up to that is not a full object name;
+   * commit to go up to that is not a full object name or that the host does not have;
    * `forgePanel/commits-not-linear` when a chosen commit's first parent is not the commit listed before it;
    * `forgePanel/stale-head` without `commits` when the head moved past the latest status, which is then polled again;
    * `forgePanel/diff-too-large` when the host or its provider refuses the diff over a size limit;
@@ -1564,7 +1564,8 @@ export class ForgePanelController extends TypertRemoteService {
 
   /**
    * The files of a change request up to a commit, from the merge base of the status's base commit with it, which is
-   * returned too. The provider reads that commit by name, so it may have left the change request's listed commits.
+   * returned too. The provider reads that commit by name, so it may have left the change request's listed commits; a
+   * commit the host does not have is refused as `forgePanel/commits-missing`.
    */
   private async filesUpTo(
     ref: ChangeRequestRef, snapshot: ChangeRequestSnapshot, commit: string, signal: AbortSignal,
@@ -1574,10 +1575,12 @@ export class ForgePanelController extends TypertRemoteService {
       throw new RemoteError('forgePanel/diff-failed', 'The code host provider reports no base commit to compare from', {})
     }
     const base = await this.home.forge.mergeBase(ref, snapshot.baseSha, commit, signal)
-    if (typeof base !== 'string') throw readError(base)
-    const { patch, attributes } = await this.patchAt(
-      ref, commit, async operation => await this.home.forge.compare(ref, base, commit, operation), signal,
-    )
+    if (typeof base !== 'string') throw upToError(base)
+    const { patch, attributes } = await this.patchAt(ref, commit, async (operation) => {
+      const compared = await this.home.forge.compare(ref, base, commit, operation)
+      if (typeof compared !== 'string') throw upToError(compared)
+      return compared
+    }, signal)
     return { files: this.layers.classify(parseDiff(patch), attributes), parent: base }
   }
 
@@ -2090,6 +2093,15 @@ function readError(failure: ForgeFailure): RemoteError {
     /* v8 ignore next -- closed ForgeFailure code union exhaustiveness guard */
     default: return assertNever(failure.code, 'ForgeFailure.code')
   }
+}
+
+/**
+ * Report why the code host did not provide the merge base or the diff of the changes up to a commit.
+ * @param failure - the provider's failure.
+ * @returns `forgePanel/commits-missing` when the host does not have the commit, else what {@link readError} reports.
+ */
+function upToError(failure: ForgeFailure): RemoteError {
+  return failure.code === 'not-found' ? new RemoteError('forgePanel/commits-missing', failure.message, {}) : readError(failure)
 }
 
 /**

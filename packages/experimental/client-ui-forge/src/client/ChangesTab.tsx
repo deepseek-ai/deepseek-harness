@@ -275,6 +275,8 @@ const NO_FOLDS: ReadonlyMap<string, { readonly hunks: ReadonlySet<number>; reado
 
 const NO_PATHS: ReadonlySet<string> = new Set()
 
+const NO_COMMITS: ReadonlySet<string> = new Set()
+
 const NO_ANNOTATIONS: ViewAnnotations = new Map()
 
 /** The toolbar row's close action, which has no menu to close. */
@@ -446,14 +448,32 @@ function pathTooltipOf(file: ForgeDiffFile, t: Translate): string {
   return file.status === 'renamed' && file.previousPath !== null ? t('diff.renamedPath', { from: file.previousPath, path: file.path }) : file.path
 }
 
+/** The badge after a path and the letter a narrow view draws in its place. */
+interface FileBadge {
+  readonly text: string
+  /** Git's status letter for the change, or `U` for an untracked file as editors mark it; the same in every language. */
+  readonly letter: string
+}
+
 /** The badge after a path: how the file changed, and whether a branch view's file is untracked. */
-function badgeOf(file: ForgeDiffFile, data: ChangesData, t: Translate): string {
+function badgeOf(file: ForgeDiffFile, data: ChangesData, t: Translate): FileBadge {
   const parts: string[] = []
-  if (file.status === 'added') parts.push(t('diff.newFile'))
-  else if (file.status === 'deleted') parts.push(t('diff.deletedFile'))
-  else if (file.status === 'renamed' && file.previousPath !== null) parts.push(t('diff.renamed', { from: renamedFrom(file.previousPath, file.path) }))
-  if (file.untracked && data.kind === 'local' && data.scope.kind === 'branch') parts.push(t('diff.badgeUncommitted'))
-  return parts.join(' · ')
+  let letter = ''
+  if (file.status === 'added') {
+    parts.push(t('diff.newFile'))
+    letter = 'A'
+  } else if (file.status === 'deleted') {
+    parts.push(t('diff.deletedFile'))
+    letter = 'D'
+  } else if (file.status === 'renamed' && file.previousPath !== null) {
+    parts.push(t('diff.renamed', { from: renamedFrom(file.previousPath, file.path) }))
+    letter = 'R'
+  }
+  if (file.untracked && data.kind === 'local' && data.scope.kind === 'branch') {
+    parts.push(t('diff.badgeUncommitted'))
+    letter = 'U'
+  }
+  return { text: parts.join(' · '), letter }
 }
 
 /**
@@ -849,6 +869,11 @@ export function ChangesView({
   const dataKey = source.kind === 'local' ? JSON.stringify(localScope) : `change\n${JSON.stringify(changeCommits)}`
   const [loaded, setLoaded] = useState<{ readonly key: string; readonly data: ChangesData } | null>(null)
   const [failure, setFailure] = useState<{ readonly key: string; readonly code: string } | null>(null)
+  // Commits the code host answered it does not have when the reader opened a thread written on them. Threads written on
+  // them are lost and open in their file's outdated section; a refresh forgets the commits, so the host is asked again.
+  const [goneAt, setGoneAt] = useState<{ readonly attempt: number; readonly commits: ReadonlySet<string> }>(
+    { attempt, commits: NO_COMMITS })
+  const gone = goneAt.attempt === attempt ? goneAt.commits : NO_COMMITS
   // Names the read the inputs ask for; it is in flight until `finished` matches it.
   const read = version === null ? null : `${dataKey}\n${navigation.revision}\n${attempt}\n${version}`
   const [finished, setFinished] = useState<string | null>(null)
@@ -874,6 +899,15 @@ export function ChangesView({
         if (!result.ok && result.error.code === 'forgePanel/stale-head') {
           setRefused({ read, statusAt: readAt })
           setFailure(null)
+          return
+        }
+        // The code host does not have the commit the changes go up to, which a thread written on it named: the view
+        // returns to all commits, where that thread stays in its file's outdated section and the pending jump ends.
+        if (!result.ok && result.error.code === 'forgePanel/commits-missing' && changeCommits !== null && 'upTo' in changeCommits) {
+          const commit = changeCommits.upTo
+          setGoneAt(value => ({ attempt, commits: new Set([...value.attempt === attempt ? value.commits : [], commit]) }))
+          actions.committed(tab.id, null)
+          live.current.report('toast.commitGone', { params: { commit: commit.slice(0, 7) } })
           return
         }
         // The worktree that had the shown branch checked out is gone, so the tab falls back to the branch's commits,
@@ -913,7 +947,7 @@ export function ChangesView({
   const review = threadsOn?.kind === 'change' && threadRead.review !== null && threadRead.review.headSha === prHead
     && (threadsOn.commits !== null || threadsOn.headSha === prHead) ? threadRead.review : null
   const placed = usePlacedThreads(review,
-    threadsOn?.kind === 'change' ? { head: prHead ?? '', end: threadsOn.headSha, commits: threadsOn.commits } : null)
+    threadsOn?.kind === 'change' ? { head: prHead ?? '', end: threadsOn.headSha, commits: threadsOn.commits, gone } : null)
   const [threadList, setThreadList] = useState<{
     readonly open: boolean
     readonly filter: ThreadFilter
@@ -1270,10 +1304,10 @@ export function ChangesView({
    * position at the head, then its file, with the thread unfolded and centered; `focusCard` moves the focus to it. A
    * thread on a file the shown changes lack opens on the host. With `written`, an outdated thread shows in the changes
    * up to the commit it was written on, where its lines still are, while the status names the base commit those changes
-   * start from; without that commit it stays in its file's outdated section.
+   * start from; without that commit, and when it is lost, it stays in its file's outdated section.
    */
   const openThread = ({ thread, place }: PlacedThread, focusCard: boolean, written = false): void => {
-    const original = written && place.kind === 'outdated' && entry?.snapshot?.baseSha !== undefined ? thread.original : null
+    const original = written && place.kind === 'outdated' && !place.lost && entry?.snapshot?.baseSha !== undefined ? thread.original : null
     if (original !== null) actions.committed(tab.id, { upTo: original.commit })
     else if (place.kind === 'elsewhere') actions.committed(tab.id, null)
     else if (!allFiles.some(file => file.path === thread.path)) {
@@ -1482,6 +1516,7 @@ export function ChangesView({
         }}>
         {files.map((file) => {
           const path = file.path
+          const badge = badgeOf(file, data, t)
           return (
             <DiffFile
               key={path}
@@ -1495,7 +1530,8 @@ export function ChangesView({
               open={current.open[path] ?? NO_GAPS}
               split={split}
               wrap={wrap}
-              badge={badgeOf(file, data, t)}
+              badge={badge.text}
+              badgeLetter={badge.letter}
               tooltip={pathTooltipOf(file, t)}
               threads={fileThreads.get(path)}
               annotations={annotations.get(path)}

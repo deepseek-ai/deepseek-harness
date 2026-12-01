@@ -12,7 +12,7 @@ import type { ForgeDiffFile } from '../types.ts'
 import { FileLabel } from './FileLabel.tsx'
 import { ForgeGlyph } from './glyphs.tsx'
 import { SegmentedChoice } from './ReviewControls.tsx'
-import { Avatar } from './ReviewThreads.tsx'
+import { Avatar, OutdatedTag } from './ReviewThreads.tsx'
 import { anchorRange, inFileOrder, passesFilter, THREAD_FILTERS, type ThreadFilter, type ThreadPlace } from './review-threads.ts'
 import type { NS } from './locales.ts'
 import type { PlacedThread } from './thread-state.ts'
@@ -87,7 +87,7 @@ function Item({ entry, open, t }: {
       <span className={css.meta}>{meta(thread, place, t)}</span>
       <span className={css.excerpt}>{plainExcerpt(first?.body ?? '')}</span>
       <span className={css.tags}>
-        {place.kind === 'outdated' && <Tag tone="warning">{t('thread.outdatedTag')}</Tag>}
+        {place.kind === 'outdated' && <OutdatedTag lost={place.lost} t={t} />}
         {place.kind === 'elsewhere' && <Tag tone="neutral">{t('thread.elsewhereTag')}</Tag>}
         {thread.resolved && <Tag tone="success">{t('thread.filter.resolved')}</Tag>}
         {first?.author?.bot === true && <Tag tone="outline">{t('thread.bot')}</Tag>}

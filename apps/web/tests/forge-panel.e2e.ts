@@ -2632,6 +2632,15 @@ function threadNode(
   }
 }
 
+/** Whether the middle of a thread's card is inside the scrolling files region of its changes view. */
+async function threadCentered(panel: Locator, id: string): Promise<boolean> {
+  return await panel.locator(`[data-forge-thread="${id}"]`).evaluate((card) => {
+    const viewport = card.closest('[data-forge-changes-scroll]')!.getBoundingClientRect()
+    const box = card.getBoundingClientRect()
+    return box.top + box.height / 2 > viewport.top && box.top + box.height / 2 < viewport.bottom
+  })
+}
+
 /** Threads of pull request 7: on new line 2, on old line 15, resolved on new line 15, outdated, and on the whole of `docs/panel.md`. */
 const THREADS = [
   threadNode('on-line', { line: 2, originalLine: 2 }, ['Why **two**?', 'It reads better.']),
@@ -2671,11 +2680,7 @@ it.skipIf(MODE === 'record')('overlays the review threads of a change request an
     await captureStableAria(page, '[data-forge-diff-file="src/panel.ts"]', scaffold.workspaceCwd), MODE)
 
   // The count steps through the file's unresolved threads in display order: R2, L15, then the outdated one.
-  const centered = async (id: string): Promise<boolean> => await panel.locator(`[data-forge-thread="${id}"]`).evaluate((card) => {
-    const viewport = card.closest('[data-forge-changes-scroll]')!.getBoundingClientRect()
-    const box = card.getBoundingClientRect()
-    return box.top + box.height / 2 > viewport.top && box.top + box.height / 2 < viewport.bottom
-  })
+  const centered = async (id: string): Promise<boolean> => await threadCentered(panel, id)
   for (const id of ['on-line', 'old-side', 'outdated']) {
     await count.click()
     await expect.poll(() => centered(id)).toBe(true)
@@ -2751,6 +2756,49 @@ it.skipIf(MODE === 'record')('overlays the review threads of a change request an
   const reads = calls.filter(args => args.some(arg => arg.startsWith('query=') && arg.includes('viewer { login }')))
   expect(reads.length).toBeGreaterThan(0)
   expect(reads[0]).toEqual(expect.arrayContaining(['owner=octo', 'name=demo', 'number=7', 'first=100']))
+  expect(tripwire.pageErrors).toEqual([])
+})
+
+it.skipIf(MODE === 'record')('marks a thread lost when the host has no commit for it, and opens it in its file\'s outdated section', async () => {
+  const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-lost-threads')
+  // GitHub names a commit for the first thread that its compare API no longer finds, and recorded none for the second.
+  const unreadable = '9'.repeat(40)
+  await writeFile(join(root, 'threads.json'), JSON.stringify([
+    threadNode('unreadable', { isOutdated: true, originalLine: 9 }, ['This line moved.'], unreadable),
+    threadNode('unrecorded', { isOutdated: true }, ['Written before the branch was rewritten.']),
+  ]))
+  await page.clock.setFixedTime(Date.parse('2026-10-09T02:00:00Z'))
+  const { view } = await openReview(page, scaffold)
+  const panel = view.locator('[data-forge-diff-file="src/panel.ts"]')
+  const section = panel.locator('[data-forge-outdated-threads]')
+  await section.getByText('2 条讨论已过期：所在代码已被后续提交修改', { exact: true }).waitFor({ timeout: 20_000 })
+  const headers = (): Promise<string[]> => section.locator('[data-forge-thread]').evaluateAll(cards => cards.map(card => (card.firstElementChild as HTMLElement).innerText.replaceAll('\n', ' ')))
+  // A thread without a recorded commit is lost from the first read; it is a line thread, so its card is not headed as a file thread.
+  expect(await headers()).toEqual(['原在 R9 · 在 9999999 上 已过期 查看当时的文件', '已失效'])
+
+  await view.getByRole('button', { name: '讨论列表，共 2 个', exact: true }).click()
+  const list = view.getByRole('complementary', { name: '讨论列表，共 2 个' })
+  const item = (id: string): Locator => list.locator(`[data-forge-thread-item="${id}"]`)
+  expect([await item('unreadable').innerText(), await item('unrecorded').innerText()].map(text => text.split('\n').at(-1))).toEqual(['已过期', '已失效'])
+
+  // The host answers that it has no such commit: the view is back on all commits with a notice in place of a failed read,
+  // and the thread, now lost, is centered in the outdated section.
+  const commits = view.getByRole('button', { name: /^查看的提交：/ })
+  const compared = async (): Promise<number> => (await readFile(join(root, 'calls.jsonl'), 'utf8')).split('\n')
+    .filter(call => call.includes(`/compare/${'e'.repeat(40)}...${unreadable}`)).length
+  await item('unreadable').click()
+  await page.getByText('找不到这条讨论所在的提交 9999999', { exact: true }).waitFor()
+  await expect.poll(() => item('unreadable').innerText().then(text => text.split('\n').at(-1))).toBe('已失效')
+  expect([await commits.getAttribute('data-forge-commits'), await view.getByText('无法读取变更', { exact: true }).count()]).toEqual(['', 0])
+  expect(await headers()).toEqual(['原在 R9 · 在 9999999 上 已失效', '已失效'])
+  const centered = async (id: string): Promise<boolean> => await threadCentered(panel, id)
+  await expect.poll(() => centered('unreadable')).toBe(true)
+  // One merge base read and one comparison named the commit; opening either lost thread asks the host for nothing more.
+  expect(await compared()).toBe(2)
+  await item('unreadable').click()
+  await item('unrecorded').click()
+  await expect.poll(() => centered('unrecorded')).toBe(true)
+  expect([await commits.getAttribute('data-forge-commits'), await compared()]).toEqual(['', 2])
   expect(tripwire.pageErrors).toEqual([])
 })
 
@@ -2858,6 +2906,14 @@ it.skipIf(MODE === 'record')('keeps a narrow file header\'s viewed mark and menu
   expect(labelBox.width).toBeGreaterThan(40)
   await label.hover()
   await page.getByRole('tooltip').filter({ hasText: `${from} → ${to}` }).waitFor()
+  // At this width the rename badge draws as its letter, whole, and repeats its words under the pointer.
+  const badge = file.locator('[data-forge-file-badge]')
+  expect(await badge.evaluate((element) => {
+    const [words, letter] = Array.from(element.children) as HTMLElement[]
+    return { letter: letter!.innerText, wordsWidth: words!.getBoundingClientRect().width, cut: element.scrollWidth > element.clientWidth }
+  })).toEqual({ letter: 'R', wordsWidth: 1, cut: false })
+  await badge.hover()
+  await page.getByRole('tooltip').filter({ hasText: '由 original-review-module-with-a-long-name.ts 重命名' }).waitFor()
   await viewed.check()
   await expect.poll(() => file.getAttribute('data-viewed')).toBe('viewed')
   expect(tripwire.pageErrors).toEqual([])
@@ -3129,6 +3185,14 @@ it.skipIf(MODE === 'record')('keeps the changes toolbar and header on one line, 
   expect(await toolbar.getByRole('button', { name: '左右对比', exact: true }).isVisible()).toBe(false)
   expect(await toolbar.getByRole('switch', { name: '隐藏测试文件', exact: true }).isVisible()).toBe(false)
   expect(await toolbar.locator('[data-forge-progress="compact"]').innerText()).toBe('0/2')
+  // Where the viewed mark has no label, an untracked new file's badge is the letter editors mark it with; a press shows its words.
+  const badge = view.locator('[data-forge-diff-file="notes.md"] [data-forge-file-badge]')
+  const drawn = (): Promise<string[]> => badge.evaluate(element => Array.from(element.children, part =>
+    getComputedStyle(part).display === 'none' || part.getBoundingClientRect().width <= 1 ? '' : (part as HTMLElement).innerText))
+  expect(await drawn()).toEqual(['', 'U'])
+  await badge.click()
+  await page.getByRole('tooltip').filter({ hasText: '新文件 · 未提交' }).waitFor()
+  await page.keyboard.press('Escape')
   await more.click()
   const menu = page.getByRole('menu')
   expect(await menu.getByRole('menuitem').allTextContents()).toEqual(['全部折叠', '左右对比', '自动换行', '隐藏测试文件'])
@@ -3139,6 +3203,7 @@ it.skipIf(MODE === 'record')('keeps the changes toolbar and header on one line, 
   expect(await page.getByRole('menu').count()).toBe(0)
   await page.setViewportSize({ width: 1680, height: 800 })
   await expect.poll(() => toolbar.getAttribute('data-fold')).toBe('0')
+  expect(await drawn()).toEqual(['新文件 · 未提交', ''])
   expect(await more.isVisible()).toBe(false)
   expect(await toolbar.getByRole('button', { name: '左右对比', exact: true }).getAttribute('aria-pressed')).toBe('false')
   expect(tripwire.pageErrors).toEqual([])
