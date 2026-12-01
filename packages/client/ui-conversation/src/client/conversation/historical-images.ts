@@ -113,8 +113,7 @@ export class HistoricalImageCache {
         if (typeof URL.createObjectURL !== 'function') {
           url = `data:${result.value.attachment.mediaType};base64,${bytesToBase64(result.value.data)}`
         } else {
-          const bytes = Uint8Array.from(result.value.data)
-          url = URL.createObjectURL(new Blob([bytes.buffer], { type: result.value.attachment.mediaType }))
+          url = URL.createObjectURL(new Blob([result.value.data], { type: result.value.attachment.mediaType }))
         }
         this.assertLive(key, entry)
         this.urls.add(url)
