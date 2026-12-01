@@ -330,7 +330,7 @@ it.each(PTC_MODES)('holds a key across $mode programs in the same turn', async (
   expect(native.cleanup).not.toHaveBeenCalled()
   f.handle.agent.cancel({ kind: 'user' })
   await f.handle.agent.whenIdle()
-  expect(native.cleanup).not.toHaveBeenCalled()
+  expect(native.cleanup.mock.calls).toEqual([['clearWindowActivity', {}]])
 })
 
 it('rejects a relative helper path before publishing computer-use operations', async () => {

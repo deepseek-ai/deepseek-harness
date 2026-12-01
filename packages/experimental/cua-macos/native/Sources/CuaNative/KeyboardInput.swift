@@ -33,7 +33,7 @@ final class KeyboardInput {
     func keyDown(_ name: String, app: String, useSystemInput: Bool = false, recipient: () throws -> ProcessIdentity) throws {
         let owner = HeldInputs.Owner(connection: connection, app: app)
         let code = try Self.keyCode(name)
-        let source = try Self.source(system: useSystemInput)
+        let source = try CGEventSource.agentInput()
         let down = try Self.keyEvent(source: source, code: code, down: true, flags: [])
         try checkCancellation()
         if useSystemInput { try system.validateTarget(recipient().pid) }
@@ -69,7 +69,7 @@ final class KeyboardInput {
         var selected = Set(alreadyHeld.keys)
         var flags = alreadyHeld.values.reduce(useSystemInput ? system.currentFlags() : CGEventFlags()) { $0.union($1) }
         var events: [(down: CGEvent, up: CGEvent)] = []
-        let source = try Self.source(system: useSystemInput)
+        let source = try CGEventSource.agentInput()
         for key in chord {
             guard selected.insert(key.keyCode).inserted else { continue }
             let releasedFlags = flags
@@ -105,7 +105,7 @@ final class KeyboardInput {
     /// Send Unicode scalars as down/up pairs; line breaks and tabs use their physical keys.
     func typeText(_ text: String, to pid: Int32) throws {
         try checkCancellation()
-        let source = try Self.source()
+        let source = try CGEventSource.agentInput()
         let alreadyHeld = held.snapshot(pid: pid)
         let flags = alreadyHeld.values.reduce(CGEventFlags()) { $0.union($1) }
         for scalar in text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars {
@@ -148,13 +148,6 @@ final class KeyboardInput {
             }
         }
         try checkCancellation()
-    }
-
-    static func source(system: Bool = false) throws -> CGEventSource {
-        guard let source = CGEventSource(stateID: system ? .combinedSessionState : .hidSystemState) else {
-            throw NativeFailure(code: "NATIVE_ERROR", message: "Could not create keyboard event source")
-        }
-        return source
     }
 
     static func keyEvent(

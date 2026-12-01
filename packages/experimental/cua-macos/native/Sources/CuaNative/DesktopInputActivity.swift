@@ -13,12 +13,12 @@ import Foundation
         .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel, .mouseMoved,
         .leftMouseDragged, .rightMouseDragged, .otherMouseDragged,
     ]
-    private let sample: () -> Sample?
+    private let sample: @MainActor () -> Sample?
     private let backoff: () async throws -> Void
     private var reported: (CGEventType, UInt32)?
     private var skipped = Set<String>()
 
-    init(sample: @escaping () -> Sample? = DesktopInputActivity.latest,
+    init(sample: @escaping @MainActor () -> Sample? = DesktopInputActivity.latest,
          backoff: @escaping () async throws -> Void = { try await Task.sleep(for: .seconds(2)) }) {
         self.sample = sample
         self.backoff = backoff
@@ -50,7 +50,9 @@ import Foundation
         let check: @MainActor () throws -> Void = {
             if guarded, let input = self.sample(), input.age < 0.3 { throw Busy() }
         }
-        do { return try await submit(check) } catch is Busy {}
+        do { return try await submit(check) } catch is Busy {
+            // Release the desktop slot before waiting for the next check.
+        }
         try await backoff()
         try Task.checkCancellation()
         do { return try await submit(check) } catch is Busy {
@@ -72,4 +74,14 @@ import Foundation
     }
 
     func clear() { skipped.removeAll() }
+}
+
+extension CGEventSource {
+    /// Agent events update the login session's state. The HID state is reserved for physical input.
+    static func agentInput() throws -> CGEventSource {
+        guard let source = CGEventSource(stateID: .combinedSessionState) else {
+            throw NativeFailure(code: "NATIVE_ERROR", message: "Could not create an Agent input event source")
+        }
+        return source
+    }
 }

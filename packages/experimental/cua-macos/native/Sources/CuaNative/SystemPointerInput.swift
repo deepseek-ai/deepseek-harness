@@ -10,6 +10,7 @@ import Foundation
 
     nonisolated static func event(_ type: CGEventType, source: CGEventSource?, at screen: CGPoint, button: CGMouseButton,
                                   group: Int64, flags: CGEventFlags? = nil, clickState: Int64 = 1) throws -> CGEvent {
+        let source = try source ?? CGEventSource.agentInput()
         guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: screen, mouseButton: button) else {
             throw NativeFailure(code: "NATIVE_ERROR", message: "Could not create system mouse event")
         }
