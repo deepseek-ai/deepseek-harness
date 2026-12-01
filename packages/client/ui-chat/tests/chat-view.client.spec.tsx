@@ -500,8 +500,8 @@ function makeHarness(
   // The stub names the one owner type the view supplies; the generic seat type accepts it.
   const renderUserActions = ((key: string, owner: UserActionOwnerProps) => {
     if (key !== 'conversation.chat.user-actions') throw new Error(`Undeclared user action slot: ${key}`)
-    userActionOwners.push({ turnStartSeq: owner.turnStartSeq })
-    return <span data-user-action-probe={owner.turnStartSeq} />
+    userActionOwners.push({ messageId: owner.messageId })
+    return <span data-user-action-probe={owner.messageId} />
   }) as PropsRenderSlots<'conversation.chat.user-actions'>['renderSlot']
   const renderUserChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain'] = (key, owner, opts) => {
     if (key !== 'conversation.chat.user.before') throw new Error(`Undeclared user chain: ${key}`)
@@ -3902,19 +3902,17 @@ describe('ChatView', () => {
     expect(view.queryByRole('tooltip', { hidden: true })).toBeNull()
   })
 
-  it('offers user-message actions to the Turn-opening user message in either Turn placement, with its Turn start', () => {
+  it('offers user-message actions to each durable user message with its id, and none to steering or synthetic rows', () => {
     const base = chatSnapshotFixture({
       nodes: [user(1, 'question'), assistant(2, 'answer')],
       turnTimings: new Map([[1, { startTime: 0 }]]),
       turnEnds: new Map([[1, 4]]),
     })
     const turn = base.timeline.turns.get(1)!
-    // A prompt that follows the first step's start is placed in that step; one before it is placed in the Turn.
-    const step = { turn: 1, step: 1, start: undefined, end: undefined, status: 'closed' as const }
+    const messageId = brandString<MessageId>('m1')
     const prompt: ChatNode<'user'> = {
       key: 'fixture:user:1', id: '1', target: 'chat', kind: 'user',
-      anchorSeq: 1, visibility: 'visible', location: { kind: 'step', turn, step: step as never },
-      data: user(1, 'question'),
+      anchorSeq: 1, visibility: 'visible', location: { kind: 'turn', turn }, data: { ...user(1, 'question'), messageId },
     }
     const mid: ChatNode<'steering'> = {
       key: 'fixture:steering:3', id: '3', target: 'chat', kind: 'steering',
@@ -3925,17 +3923,18 @@ describe('ChatView', () => {
     })
     const h = makeHarness({}, {}, chat)
     const view = render(<h.ChatView {...h.props} />)
-    // The prompt that opened the Turn offers the actions; the steering message inside it does not.
+    // The durable prompt offers the actions; the steering message does not.
     expect(view.container.querySelectorAll('[data-user-action-probe]')).toHaveLength(1)
-    expect(h.userActionOwners).toEqual([{ turnStartSeq: turn.start!.seq }])
+    expect(h.userActionOwners).toEqual([{ messageId }])
     view.unmount()
-    h.userActionOwners.length = 0
-    const inTurn = new ChatSnapshotBuilder().replace({
-      nodes: [{ ...prompt, location: { kind: 'turn', turn } }, mid], timeline: base.timeline,
+    // A synthetic projection carries no messageId, so it addresses no durable message and offers no actions.
+    const synthetic = new ChatSnapshotBuilder().replace({
+      nodes: [{ ...prompt, data: user(1, 'question') }, mid], timeline: base.timeline,
     })
-    const again = makeHarness({}, {}, inTurn)
-    render(<again.ChatView {...again.props} />)
-    expect(again.userActionOwners).toEqual([{ turnStartSeq: turn.start!.seq }])
+    const none = makeHarness({}, {}, synthetic)
+    const syntheticView = render(<none.ChatView {...none.props} />)
+    expect(syntheticView.container.querySelectorAll('[data-user-action-probe]')).toHaveLength(0)
+    expect(none.userActionOwners).toEqual([])
   })
 
   it('keeps final content actions but disables branch when Tool and interrupted Think follow it', () => {

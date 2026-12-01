@@ -368,12 +368,10 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
   renderSlot: PropsRenderSlots<'conversation.chat.user-actions'>['renderSlot']
 }) {
   const data = node.data
-  // Only a user message inside a Turn can be retracted; a prompt sits in the Turn's first step when it follows
-  // the step's start, so both placements name the Turn.
-  const turnStartSeq = node.kind === 'user' && (node.location.kind === 'turn' || node.location.kind === 'step')
-    ? node.location.turn.start?.seq
-    : undefined
-  const userActions = turnStartSeq === undefined ? null : renderSlot('conversation.chat.user-actions', { turnStartSeq })
+  // A steering row shares the renderer without the action list; a synthetic projection names no durable message.
+  const userActions = node.kind === 'user' && data.messageId !== undefined
+    ? renderSlot('conversation.chat.user-actions', { messageId: data.messageId })
+    : null
   return (
     <UserStyleBubble
       node={node}

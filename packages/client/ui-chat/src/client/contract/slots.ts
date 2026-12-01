@@ -68,14 +68,10 @@ export interface AssistantActionOwnerProps {
   messageId: MessageId
 }
 
-/** Owner currency of user-message actions: the cut that retracts the message. */
+/** Owner currency of durable user-message actions. */
 export interface UserActionOwnerProps {
-  /**
-   * The Turn this message opened: its `turn/start` event seq. The event
-   * before it is the exact inclusive cut a Session fork accepts to continue
-   * from just before this message; `0` leaves no such event.
-   */
-  turnStartSeq: number
+  /** Durable identity of the message; a synthetic projection without one offers no actions. */
+  messageId: MessageId
 }
 
 /** Stable quota failure codes retained in the Session log; both raise the frame-wide notice. */
@@ -531,10 +527,9 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      */
     'conversation.chat.assistant-actions': { kind: 'list'; scope: 'session'; owner: AssistantActionOwnerProps }
     /**
-     * Ordered actions for one user message that opened a Turn. Each entry
-     * receives the Turn's start seq; a fresh `id` adds an action and reusing
-     * one replaces that entry. With no entries, the standard action row
-     * remains unchanged.
+     * Ordered actions for one durable user message. Each entry receives the
+     * message id; a fresh `id` adds an action and reusing one replaces that
+     * entry. With no entries, the standard action row remains unchanged.
      */
     'conversation.chat.user-actions': { kind: 'list'; scope: 'session'; owner: UserActionOwnerProps }
     /**
