@@ -8,6 +8,7 @@
  */
 
 import type { Readable, Writable } from 'node:stream'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SubagentResult } from '@deepseek-ai/dsh-subagent'
 import { JsonRpcLineTransport } from '@deepseek-ai/dsh-sdk-protocol'
@@ -164,7 +165,7 @@ function thrown(value: unknown): Error {
 function abortError(signal: AbortSignal): Error {
   return signal.reason instanceof Error
     ? signal.reason
-    : new Error(`subagent-codex: app-server request aborted: ${String(signal.reason)}`)
+    : new Error(`subagent-codex: app-server request aborted: ${errorMessage(signal.reason)}`)
 }
 
 async function raceAbort<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
