@@ -163,14 +163,7 @@ jobs:
           }
           "DSH_DESKTOP_PACKAGE_CACHE_DIR=$env:DSH_DESKTOP_PACKAGE_CACHE_DIR" >> $env:GITHUB_ENV
           "PNPM_CONFIG_STORE_DIR=$storeRoot" >> $env:GITHUB_ENV
-      # A source that publishes the Windows Computer Use helper while packaging needs the .NET SDK.
-      - name: Detect Computer Use helper publication
-        id: cua-helper
-        run: |
-          $publishes = Select-String -LiteralPath apps/desktop/scripts/package-target.ts -SimpleMatch 'windows:cua-helper' -Quiet
-          "publishes=$("$publishes".ToLowerInvariant())" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v5.4.0
-        if: steps.cua-helper.outputs.publishes == 'true'
         env:
           # The limited runner account cannot install under Program Files.
           DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
