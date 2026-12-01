@@ -63,7 +63,10 @@ async function setup(allow: boolean, history: number | 'off' = 60_000) {
       calls: [{ type: 'tool-call', id: brandString<ToolCallId>(`windows-input-${++sequence}`), name: 'cua', arguments: JSON.stringify(request) }] })
     return batch.results[0]!.result
   }
-  return { ctx, agent, fiber: entry.fiber, call }
+  const step = (signal = new AbortController().signal) => ctx.waterfall('agent/pre-step', {
+    agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal,
+  }, async () => ({ kind: 'enter' as const, messages: [] }))
+  return { ctx, agent, fiber: entry.fiber, call, step }
 }
 
 it.each([false, true])('shows and dispatches explicit Windows system input only when allowed=%s', async (allow) => {
@@ -166,10 +169,7 @@ it('rejects invalid input and forwards application searches with the Windows pro
 })
 
 it.each([60_000, 'off'] as const)('delivers desktop input and definite refusals at the next accepted step (history %s)', async (history) => {
-  const { ctx, agent, call } = await setup(false, history)
-  const step = () => ctx.waterfall('agent/pre-step', {
-    agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal: new AbortController().signal,
-  }, async () => ({ kind: 'enter' as const, messages: [] }))
+  const { ctx, call, step } = await setup(false, history)
   native.request.mockResolvedValueOnce({ sessionLocked: false })
   expect((await call({ method: 'getCapabilities', params: {} })).isError).toBe(false)
   if (history !== 'off') native.request.mockResolvedValueOnce({ ageSeconds: 4 })
@@ -223,4 +223,40 @@ it('retries an idle target once and stops a cancelled wait before reissuing it',
   const release = { appHandle: 'editor', windowId: '7', mouseButton: 'left', direction: 'up', useSystemInput: true } as const
   expect((await call({ method: 'toggleMouse', params: release })).isError).toBe(false)
   expect(native.request).toHaveBeenCalledExactlyOnceWith('toggleMouse', release, expect.any(AbortSignal), expect.any(String))
+})
+
+it('reports a Windows peer independently of the desktop query and discards stale or misattributed input', async () => {
+  const { ctx, agent, call, step } = await setup(false)
+  await ctx.plugin(UserQuestions)
+  ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
+  native.request.mockResolvedValueOnce({ appHandle: 'editor', name: 'Editor', running: true,
+    authorization: { id: 'a'.repeat(64), name: 'Editor' } })
+  await call({ method: 'getApp', params: { selector: 'Editor' } })
+  const read = async () => {
+    native.request.mockResolvedValueOnce({ appHandle: 'editor', windowId: '7', activityObservedAt: '1',
+      snapshotId: 's', tree: '', windows: [], truncated: false })
+    expect((await call({ method: 'getState', params: { appHandle: 'editor', windowId: '7' } })).isError).toBe(false)
+  }
+  await read()
+  const peer = { windowId: '7', source: 'agent', ageSeconds: 1 }
+  native.request.mockRejectedValueOnce(new Error('Desktop query failed')).mockResolvedValueOnce([peer])
+  expect(JSON.stringify(await step())).toContain('another agent was last detected on window 7, 1 second ago')
+  native.request.mockResolvedValueOnce([{ ...peer, source: 'external-input' }])
+  expect(await step()).toMatchObject({ messages: [] })
+
+  await read()
+  const stop = new AbortController()
+  native.request.mockImplementationOnce(async () => { stop.abort(); throw stop.signal.reason })
+  expect(await step(stop.signal)).toMatchObject({ messages: [] })
+  native.request.mockImplementationOnce(async () => {
+    agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    return { ageSeconds: 4 }
+  }).mockResolvedValueOnce([peer])
+  expect(await step()).toMatchObject({ messages: [] })
+  await read()
+  native.request.mockImplementationOnce(async function(this: NativeClient) {
+    await this.dispose()
+    return {}
+  })
+  expect(await step()).toMatchObject({ messages: [] })
 })
