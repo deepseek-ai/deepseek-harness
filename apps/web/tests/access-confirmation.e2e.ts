@@ -130,7 +130,7 @@ describe('web e2e: experimental Auto and Full access confirmation', () => {
     expect(await slashDialog.getByRole('button', { name: '前往设置' }).count()).toBe(1)
     // The opt-out is left unchecked here; auto-review-settings.e2e.ts covers it against a writable profile.
     expect(await slashDialog.getByRole('checkbox', { name: '下次不再提醒' }).isChecked()).toBe(false)
-    await slashDialog.getByRole('checkbox', { name: '我已了解并愿意继续' }).check()
+    await slashDialog.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }).check()
     await slashDialog.getByRole('button', { name: '启用自动模式' }).click()
     await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 })
       .toBe('访问模式，当前：自动')

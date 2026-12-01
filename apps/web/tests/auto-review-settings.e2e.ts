@@ -110,7 +110,7 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
     await dialog.waitFor({ timeout: 10_000 })
     await dialog.getByRole('checkbox', { name: 'Don’t remind me next time' }).check()
     await captureAutoReviewState(page, 'confirmation-dont-remind')
-    await dialog.getByRole('checkbox', { name: 'I understand and want to continue' }).check()
+    await dialog.getByRole('checkbox', { name: 'I understand these risks and want to continue' }).check()
     await dialog.getByRole('button', { name: 'Enable Auto' }).click()
     await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 }).toBe('Access mode, current: Auto')
     await expect.poll(configured).toMatchObject({ skipConfirmation: true })

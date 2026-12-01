@@ -254,7 +254,7 @@ describe('ui-permission browser plugin', () => {
         title: 'Enable Auto permission (experimental)?',
         description: accessEn['auto.confirm.description'],
         note: accessEn['auto.confirm.cost'],
-        acknowledgeLabel: 'I understand and want to continue',
+        acknowledgeLabel: 'I understand these risks and want to continue',
         cancelLabel: 'Cancel',
         confirmLabel: 'Enable Auto',
       },

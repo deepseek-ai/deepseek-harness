@@ -170,8 +170,8 @@ describe('PermissionSelect', () => {
     fireEvent.click(autoOption)
 
     const dialog = screen.getByRole('dialog', { name: '确认启用自动权限（实验）？' })
-    expect(dialog.textContent).toContain('自动审查并拦截危险操作')
-    expect(dialog.textContent).toContain('这能降低风险，但无法拦下所有不安全的操作。')
+    expect(dialog.textContent).toContain('自动模式不启用沙箱')
+    expect(dialog.textContent).toContain('但无法拦下所有不安全的操作。')
     expect(dialog.querySelector('strong')).toBeNull()
     expect(dialog.textContent).toContain('40%–80% 的 token 花销')
     // Without settings navigation, the review-model row and its action stay hidden.
@@ -192,7 +192,7 @@ describe('PermissionSelect', () => {
 
     fireEvent.click(trigger())
     fireEvent.click(screen.getByRole('menuitem', { name: '自动 EXP' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: '我已了解并愿意继续' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }))
     fireEvent.click(screen.getByRole('button', { name: '启用自动模式' }))
     expect(select).toHaveBeenCalledExactlyOnceWith('auto')
     act(() => { selection.set({ value: { currentValue: 'auto' } }) })
@@ -223,7 +223,7 @@ describe('PermissionSelect', () => {
     // Cancelling reset the opt-out.
     expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '下次不再提醒' }).checked).toBe(false)
     fireEvent.click(screen.getByRole('checkbox', { name: '下次不再提醒' }))
-    fireEvent.click(screen.getByRole('checkbox', { name: '我已了解并愿意继续' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }))
     fireEvent.click(screen.getByRole('button', { name: '启用自动模式' }))
     expect(dismissAutoConfirmation).toHaveBeenCalledOnce()
     expect(select).toHaveBeenCalledExactlyOnceWith('auto')
@@ -280,7 +280,7 @@ describe('PermissionSelect', () => {
     }
     try {
       chooseAuto()
-      fireEvent.click(screen.getByRole('checkbox', { name: '我已了解并愿意继续' }))
+      fireEvent.click(screen.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }))
       fireEvent.click(screen.getByRole('checkbox', { name: '下次不再提醒' }))
       act(() => { catalog.set({ value: withoutAuto }) })
       expect(screen.queryByRole('dialog')).toBeNull()
@@ -290,9 +290,9 @@ describe('PermissionSelect', () => {
       act(() => { catalog.set({ value: CATALOG }) })
       expect(screen.queryByRole('dialog')).toBeNull()
       chooseAuto()
-      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '我已了解并愿意继续' }).checked).toBe(false)
+      expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '我已了解这些风险，并愿意继续' }).checked).toBe(false)
       expect(screen.getByRole<HTMLInputElement>('checkbox', { name: '下次不再提醒' }).checked).toBe(false)
-      fireEvent.click(screen.getByRole('checkbox', { name: '我已了解并愿意继续' }))
+      fireEvent.click(screen.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }))
       fireEvent.click(screen.getByRole('button', { name: '启用自动模式' }))
       expect(select).toHaveBeenCalledExactlyOnceWith('auto')
       expect(trigger().textContent).toBe('自动')
