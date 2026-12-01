@@ -25,6 +25,7 @@ const messageOf = (error: unknown): string => error instanceof Error ? error.mes
 
 interface Evaluation {
   settled: boolean
+  controller: AbortController
   completion: Promise<ReturnType<typeof readProgramResult>> | undefined
   data: ProgramBootData
   spec: PtcRunSpec
@@ -134,6 +135,7 @@ export class ProgramWorker {
     }
     const evaluation: Evaluation = {
       settled: false,
+      controller: new AbortController(),
       completion: undefined,
       data: {
         code: '', programFormat: this.mode.format, retainsState: this.retainsState,
@@ -146,7 +148,7 @@ export class ProgramWorker {
         })),
       },
       spec, bindings, pending: 0, pendingBytes: 0,
-      invoke: AsyncLocalStorage.bind((binding, args) => invokeBinding(binding, args, image => this.registerImage(image))),
+      invoke: AsyncLocalStorage.bind((binding, args, signal) => invokeBinding(binding, args, signal, image => this.registerImage(image))),
       truncateOutput: () => {
         ledger.truncated = true
         const channel = this.channel
@@ -166,6 +168,7 @@ export class ProgramWorker {
         evaluation.settled = true
         clearTimeout(timer)
         spec.signal?.removeEventListener('abort', onAbort)
+        if (error !== undefined) evaluation.controller.abort(error.message)
         const initializationIncomplete = this.pendingInitialization !== undefined
         if (initializationIncomplete && error?.kind === 'exception') error = { ...error, message: this.message(error.message) }
         const cleanup = async (): Promise<PtcRunResult> => {
@@ -382,7 +385,7 @@ export class ProgramWorker {
         evaluation.pendingBytes += bytes
         let value
         try {
-          value = await evaluation.invoke(fn, args)
+          value = await evaluation.invoke(fn, args, evaluation.controller.signal)
         } catch (error) {
           // oxlint-disable-next-line typescript/no-unnecessary-condition -- The evaluation may settle while the binding is pending.
           if (evaluation.settled) throw new Error('PTC evaluation ended before the binding completed')
