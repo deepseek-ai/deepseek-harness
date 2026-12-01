@@ -2,7 +2,6 @@
   "name": "@deepseek-ai/dsh-client-ui-sidechat",
   "version": "0.2.3-alpha.3",
   "description": "Branch the conversation at its current point into a side conversation that opens in the right Sidebar",
-  "icon": "./icon.svg",
   "type": "module",
   "repository": {
     "type": "git",
@@ -35,9 +34,7 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "icon.svg",
     "locale/*.json",
-    "docs",
     "lib/index.js",
     "lib/client.js",
     "cordis.patch.yml",

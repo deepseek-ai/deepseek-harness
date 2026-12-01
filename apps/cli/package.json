@@ -118,8 +118,7 @@
     "@deepseek-ai/dsh-experimental-plugin-market-bundle": "workspace:*",
     "@deepseek-ai/dsh-experimental-forge-bundle": "workspace:*",
     "@deepseek-ai/dsh-client-ui-connectors": "workspace:*",
-    "@deepseek-ai/dsh-office-frame-forwarding-bundle": "workspace:*",
-    "@deepseek-ai/dsh-client-ui-sidechat": "workspace:*"
+    "@deepseek-ai/dsh-office-frame-forwarding-bundle": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",

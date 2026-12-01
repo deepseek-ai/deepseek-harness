@@ -38,9 +38,9 @@ interface ExpandedCopy {
 const NOTHING_EXPANDED: ExpandedCopy['copies'] = new Set()
 
 /**
- * Split the conventional recommendation suffix without changing the answer value.
- * @param label - Original option label returned if selected.
- * @returns Display label plus recommendation state.
+ * Split the conventional recommendation suffix from an option label.
+ * @param label - Original option label.
+ * @returns Label without the suffix, which is also the submitted answer value, plus recommendation state.
  */
 export function parseRecommendedLabel(label: string): { label: string; recommended: boolean } {
   const suffix = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i
@@ -57,6 +57,26 @@ function recommendedOptions(question: PendingQuestion['questions'][number]): str
   const labels = (question.options ?? []).map(option => option.label)
   const candidates = question.multiSelect === true ? labels : labels.slice(0, 1)
   return candidates.filter(label => parseRecommendedLabel(label).recommended)
+}
+
+/**
+ * Answer value of one selected option: its label without the recommendation
+ * suffix, unless another option of the question already uses that text.
+ */
+function submittedLabel(question: PendingQuestion['questions'][number], label: string): string {
+  const stripped = parseRecommendedLabel(label).label
+  return (question.options ?? []).some(option => option.label === stripped) ? label : stripped
+}
+
+/**
+ * Option label a recorded answer value names: an exact label, otherwise the
+ * label whose value without the recommendation suffix was submitted.
+ */
+function recordedOptionLabel(question: PendingQuestion['questions'][number], value: string): string {
+  const options = question.options ?? []
+  const option = options.find(item => item.label === value)
+    ?? options.find(item => parseRecommendedLabel(item.label).label === value)
+  return option?.label ?? value
 }
 
 /** Accept persisted progress only when it still describes this question batch. */
@@ -187,7 +207,9 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       const answer = recorded.get(item.id)
       const custom = answer?.custom ?? ''
       return {
-        selected: answer !== undefined ? [...answer.selected] : review === undefined ? recommendedOptions(item) : [],
+        selected: answer !== undefined
+          ? answer.selected.map(value => recordedOptionLabel(item, value))
+          : review === undefined ? recommendedOptions(item) : [],
         custom,
         // A recorded answer with no selection and no custom text was skipped.
         skipped: answer !== undefined && answer.selected.length === 0 && custom === '',
@@ -389,7 +411,9 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
         const custom = value.custom.trim()
         return {
           id: item.id,
-          selected: custom === '' || item.multiSelect === true ? value.selected : [],
+          selected: custom === '' || item.multiSelect === true
+            ? value.selected.map(label => submittedLabel(item, label))
+            : [],
           ...(custom === '' ? {} : { custom }),
         }
       }),

@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Conversas laterais",
-    "description": "Digite /side na caixa de entrada para criar uma ramificação da conversa a partir do ponto atual e continuá-la na barra lateral direita.",
-    "detail": "docs/DETAIL.md"
+    "description": "Crie uma ramificação da conversa a partir do ponto atual e continue na barra lateral direita."
   }
 }

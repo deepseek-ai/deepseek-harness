@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Side conversations",
-    "description": "Type /side in the composer to branch the conversation at its current point and continue it in the right sidebar.",
-    "detail": "docs/DETAIL.md"
+    "description": "Branch the conversation at its current point and continue it in the right sidebar."
   }
 }
