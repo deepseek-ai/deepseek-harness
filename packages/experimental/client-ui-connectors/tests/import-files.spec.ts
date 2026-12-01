@@ -51,10 +51,10 @@ it('reads the servers a Codex file and a Claude Code file hold', async () => {
   await writeFile(codex, '[mcp_servers.files]\ncommand = "npx"\n')
   await writeFile(claude, JSON.stringify({ mcpServers: { docs: { type: 'http', url: 'https://docs.example/mcp' } } }))
   expect(await readSource({ kind: 'codex', path: codex })).toMatchObject({
-    state: 'read', servers: [{ name: 'files', transport: 'stdio', target: 'npx' }],
+    state: 'read', servers: [{ name: 'files', draft: { transport: 'stdio', command: 'npx' } }],
   })
   expect(await readSource({ kind: 'claude-code', path: claude })).toMatchObject({
-    state: 'read', servers: [{ name: 'docs', transport: 'streamable-http', target: 'https://docs.example/mcp' }],
+    state: 'read', servers: [{ name: 'docs', draft: { transport: 'streamable-http', url: 'https://docs.example/mcp' } }],
   })
 })
 

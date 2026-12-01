@@ -19,7 +19,8 @@ export interface ImportPreview {
 
 /**
  * What the open import dialog shows. `failed` keeps the `stale` its scan would have given the preview, and a retry
- * scans with it; `done` holds the scanned sources with the outcome of each picked item.
+ * scans with it; `done` holds the scanned sources with the outcome of each picked item, of which at least one was not
+ * imported.
  */
 export type OpenImportState =
   | { readonly phase: 'scanning' }
@@ -47,8 +48,9 @@ export interface ImportServersFace {
 /**
  * Scans the configuration files through `connectors.scanImports` when the dialog opens, and imports the picked items
  * through `connectors.importServers`. A scan the dialog no longer waits for publishes nothing. An import whose picks
- * the Host skipped, all of them, scans again, because the preview no longer matches what the Host reads. The Host sends
- * the server list again after the import's writes, so the custom servers section shows them without a separate read.
+ * the Host skipped, all of them, scans again, because the preview no longer matches what the Host reads. An import that
+ * wrote every pick closes the dialog; any other import shows the outcome of each pick. The Host sends the server list
+ * again after the import's writes, so the custom servers section shows them without a separate read.
  */
 export class ImportServersController {
   /** The dialog's state. */
@@ -114,6 +116,8 @@ export class ImportServersController {
       await this.scan(true)
       return
     }
-    this.store.set({ phase: 'done', sources: preview.sources, results: answer.value })
+    this.store.set(answer.value.every(result => result.status === 'imported')
+      ? { phase: 'closed' }
+      : { phase: 'done', sources: preview.sources, results: answer.value })
   }
 }

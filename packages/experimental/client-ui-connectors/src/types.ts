@@ -83,33 +83,15 @@ export type ImportSourceKind = 'codex' | 'claude-code'
 
 /**
  * Why a found server cannot be imported; each kind has an `import.blocked.<kind>` dictionary entry. `detail` is the
- * unsupported `type` for `transport`, the configuration field for `helper` and `entry`, the `auth` value for `auth`,
- * the environment id for `environment`, the holder's name for `name-taken`, and the reference name for `foreign-ref`.
+ * unsupported `type` for `transport`, the environment id for `environment`, the configuration field for `entry`, and
+ * the holder's name for `name-taken`.
  */
 export type ImportBlock =
-  | { readonly kind: 'app-entry' | 'client-secret' | 'template' | 'directory' | 'schema' }
-  | {
-    readonly kind: 'transport' | 'helper' | 'auth' | 'environment' | 'entry' | 'name-taken' | 'foreign-ref'
-    readonly detail: string
-  }
+  | { readonly kind: 'app-entry' | 'template' | 'directory' }
+  | { readonly kind: 'transport' | 'environment' | 'entry' | 'name-taken'; readonly detail: string }
   | { readonly kind: 'draft'; readonly problems: readonly DraftProblem[] }
 
-/**
- * A fact the preview states about an importable server: the source tool has it switched off, the import probes it for
- * an authorization requirement, it signs in through OAuth, or its OAuth client is registered in advance.
- */
-export type ImportNote = 'disabled' | 'probe' | 'oauth' | 'client-id'
-
-/** A credential reference the imported row reads and the import does not store. */
-export interface ImportReference {
-  readonly name: string
-  /** Whether a value resolves now. */
-  readonly configured: boolean
-  /** Whether the server form shows a secret field that stores a value under this name. */
-  readonly fillable: boolean
-}
-
-/** One server a source file holds, as the preview lists it; header and environment values stay on the Host. */
+/** One server a source file holds, as the preview lists it; its URL stays on the Host. */
 export interface ImportItem {
   /** Names the item in an import request. */
   readonly id: string
@@ -118,15 +100,11 @@ export interface ImportItem {
   readonly name: string
   /** The project directory of a Claude Code local-scope server. */
   readonly project?: string | undefined
-  /** Absent when the source entry names no transport the import can read. */
-  readonly transport?: Transport | undefined
-  /** The command line or the URL as the import would write it, or an empty string when the entry holds neither. */
-  readonly target: string
-  /** The environment variable names of a command, or the header names of a remote server. */
-  readonly keys: readonly string[]
+  /** The command line the import would write, for a local command that can be imported. */
+  readonly command?: string | undefined
+  /** Whether the source tool has the server switched off. */
+  readonly disabled: boolean
   readonly blocked?: ImportBlock | undefined
-  readonly notes: readonly ImportNote[]
-  readonly references: readonly ImportReference[]
 }
 
 /**
@@ -145,16 +123,11 @@ export interface ImportPick {
 }
 
 /**
- * What became of one picked item. `skipped` wrote nothing: the item is gone, differs from its preview, or cannot be
- * imported. `failed` carries the first refused step: a refused row write leaves no row, and a secret the credentials
- * service refuses to store leaves the written row without that value. Every other status wrote the row and its
- * secrets: `sign-in` when it signs in through OAuth, `unconfirmed` when the probe did not answer whether it requires
- * authorization, `sign-in-unavailable` when the probe found the requirement and the row could not take OAuth, and
- * `missing-value` when the named references resolve to no value.
+ * What became of one picked item. `imported` wrote its row. `skipped` wrote nothing: the item is gone, differs from its
+ * preview, or cannot be imported. `failed` carries the refusal of the row write, which leaves no row.
  */
 export type ImportOutcome =
-  | { readonly status: 'imported' | 'sign-in' | 'unconfirmed' | 'sign-in-unavailable' | 'skipped' }
-  | { readonly status: 'missing-value'; readonly references: readonly string[] }
+  | { readonly status: 'imported' | 'skipped' }
   | { readonly status: 'failed'; readonly message: string }
 
 /** The outcome of the picked item `id`. */

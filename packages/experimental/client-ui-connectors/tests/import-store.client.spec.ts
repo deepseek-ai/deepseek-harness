@@ -1,6 +1,6 @@
 /**
  * The import controller scans the Codex and Claude Code configuration files when the dialog opens, imports the picked
- * servers as one call, and scans again when the Host skipped every pick.
+ * servers as one call, closes the dialog when the Host imported every pick, and scans again when it skipped every pick.
  */
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -28,7 +28,8 @@ const SECOND: readonly ImportSource[] = [
 ]
 const PICKS: readonly ImportPick[] = [{ id: 'docs', digest: 'd1' }, { id: 'files', digest: 'd2' }]
 const SKIPPED: readonly ImportResult[] = [{ id: 'docs', status: 'skipped' }, { id: 'files', status: 'skipped' }]
-const IMPORTED: readonly ImportResult[] = [{ id: 'docs', status: 'imported' }, { id: 'files', status: 'skipped' }]
+const MIXED: readonly ImportResult[] = [{ id: 'docs', status: 'imported' }, { id: 'files', status: 'skipped' }]
+const IMPORTED: readonly ImportResult[] = [{ id: 'docs', status: 'imported' }, { id: 'files', status: 'imported' }]
 
 /** Let every continuation that is already due run. */
 function settled(): Promise<void> {
@@ -38,7 +39,7 @@ function settled(): Promise<void> {
 function bench() {
   const ctx = new Context()
   const scanImports = vi.fn(async (): Promise<Scan> => ok(FIRST))
-  const importServers = vi.fn(async (_picks: readonly ImportPick[]): Promise<Outcomes> => ok(IMPORTED))
+  const importServers = vi.fn(async (_picks: readonly ImportPick[]): Promise<Outcomes> => ok(MIXED))
   new TestRemote(ctx, { connectors: { scanImports, importServers } })
   const controller = new ImportServersController(ctx)
   onTestFinished(async () => {
@@ -131,8 +132,8 @@ it('imports the picked servers as one call, stays open until the Host answers, a
   b.face.importPicked(PICKS)
   b.face.closeImport()
   expect(b.state()).toMatchObject({ phase: 'preview', importing: true })
-  outcomes.resolve(ok(IMPORTED))
-  await vi.waitFor(() => { expect(b.state()).toEqual({ phase: 'done', sources: FIRST, results: IMPORTED }) })
+  outcomes.resolve(ok(MIXED))
+  await vi.waitFor(() => { expect(b.state()).toEqual({ phase: 'done', sources: FIRST, results: MIXED }) })
   expect(b.importServers.mock.calls).toEqual([[PICKS]])
 
   b.face.importPicked(PICKS)
@@ -142,6 +143,18 @@ it('imports the picked servers as one call, stays open until the Host answers, a
   expect(b.scanImports).toHaveBeenCalledOnce()
   b.face.closeImport()
   expect(b.state()).toEqual({ phase: 'closed' })
+})
+
+it('closes the dialog when the Host imported every pick, and scans again at the next opening', async () => {
+  const b = bench()
+  await b.preview()
+  b.importServers.mockResolvedValueOnce(ok(IMPORTED))
+  b.face.importPicked(PICKS)
+  await vi.waitFor(() => { expect(b.state()).toEqual({ phase: 'closed' }) })
+  expect(b.scanImports).toHaveBeenCalledOnce()
+
+  await b.preview()
+  expect(b.state()).toMatchObject({ scan: 2, sources: FIRST, stale: false })
 })
 
 it('keeps the list of an import the Host refused, with its message until the next import', async () => {
@@ -157,7 +170,7 @@ it('keeps the list of an import the Host refused, with its message until the nex
   b.importServers.mockReturnValueOnce(outcomes.promise)
   b.face.importPicked(PICKS)
   expect(b.state()).toMatchObject({ phase: 'preview', importing: true, failure: undefined })
-  outcomes.resolve(ok(IMPORTED))
+  outcomes.resolve(ok(MIXED))
   await vi.waitFor(() => { expect(b.state().phase).toBe('done') })
 })
 
@@ -175,8 +188,8 @@ it('scans again when the Host skipped every pick, and says so on the new list un
   b.importServers.mockReturnValueOnce(outcomes.promise)
   b.face.importPicked(PICKS)
   expect(b.state()).toMatchObject({ phase: 'preview', stale: false, importing: true })
-  outcomes.resolve(ok(IMPORTED))
-  await vi.waitFor(() => { expect(b.state()).toEqual({ phase: 'done', sources: SECOND, results: IMPORTED }) })
+  outcomes.resolve(ok(MIXED))
+  await vi.waitFor(() => { expect(b.state()).toEqual({ phase: 'done', sources: SECOND, results: MIXED }) })
 })
 
 it('says that the list was read again also when the scan after the skipped picks succeeds only on a retry', async () => {

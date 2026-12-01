@@ -957,17 +957,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async scanImports(): Promise<readonly ImportSource[]>',
-        description: 'List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in its user scope and in each project\'s local scope, with whether an import can write each. `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. The scan writes nothing, and header and environment values stay on the Host.',
+        description: 'List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in its user scope and in each project\'s local scope, with whether an import can write each. `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. The scan writes nothing and connects to no server.',
         parameters: [],
         returns: 'the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds.',
-        throws: ['RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows or a credential reference cannot be read.'],
+        throws: ['RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be read.'],
       },
       {
-        signature: '@Remote async importServers(picks: readonly ImportPick[]): Promise<readonly ImportResult[]>',
-        description: 'Import previewed servers, each as a new row that is switched on. The files are read again, and an item is written only while its digest is the one its preview gave it and no server row or manager server refuses it. Each item is written as the form saves a new server: the row, then the literal credentials of the source entry as secrets. One item\'s refusal does not stop the others. After the writes, each written remote server whose source entry names no authentication is probed once; a server that answers that authorization is required takes OAuth, unless its row changed after the import wrote it.',
+        signature: '@Remote importServers(picks: readonly ImportPick[]): Promise<readonly ImportResult[]>',
+        description: 'Import previewed servers, each as a new row that is switched on. The files are read again, and an item is written only while its digest is the one its preview gave it and no server row or manager server holds its name. Each item is written as the form saves a new server that has only a name and a URL, or a name and a command with its arguments and working directory: a remote server without headers and without authentication, and a command without environment variables. One item\'s refusal does not stop the others.',
         parameters: [{ name: 'picks', description: 'the items, each with the digest its preview gave it.' }],
         returns: 'one outcome per pick, in the order of the picks.',
-        throws: ['RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows or a credential reference cannot be read.'],
+        throws: ['RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be read.'],
       },
     ],
   },
@@ -9561,27 +9561,19 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImportBlock',
-    declaration: 'export type ImportBlock = {\n    readonly kind: \'app-entry\' | \'client-secret\' | \'template\' | \'directory\' | \'schema\';\n} | {\n    readonly kind: \'transport\' | \'helper\' | \'auth\' | \'environment\' | \'entry\' | \'name-taken\' | \'foreign-ref\';\n    readonly detail: string;\n} | {\n    readonly kind: \'draft\';\n    readonly problems: readonly DraftProblem[];\n};',
+    declaration: 'export type ImportBlock = {\n    readonly kind: \'app-entry\' | \'template\' | \'directory\';\n} | {\n    readonly kind: \'transport\' | \'environment\' | \'entry\' | \'name-taken\';\n    readonly detail: string;\n} | {\n    readonly kind: \'draft\';\n    readonly problems: readonly DraftProblem[];\n};',
   },
   {
     name: 'ImportItem',
-    declaration: 'export interface ImportItem {\n    readonly id: string;\n    readonly digest: string;\n    readonly name: string;\n    readonly project?: string | undefined;\n    readonly transport?: Transport | undefined;\n    readonly target: string;\n    readonly keys: readonly string[];\n    readonly blocked?: ImportBlock | undefined;\n    readonly notes: readonly ImportNote[];\n    readonly references: readonly ImportReference[];\n}',
-  },
-  {
-    name: 'ImportNote',
-    declaration: 'export type ImportNote = \'disabled\' | \'probe\' | \'oauth\' | \'client-id\';',
+    declaration: 'export interface ImportItem {\n    readonly id: string;\n    readonly digest: string;\n    readonly name: string;\n    readonly project?: string | undefined;\n    readonly command?: string | undefined;\n    readonly disabled: boolean;\n    readonly blocked?: ImportBlock | undefined;\n}',
   },
   {
     name: 'ImportOutcome',
-    declaration: 'export type ImportOutcome = {\n    readonly status: \'imported\' | \'sign-in\' | \'unconfirmed\' | \'sign-in-unavailable\' | \'skipped\';\n} | {\n    readonly status: \'missing-value\';\n    readonly references: readonly string[];\n} | {\n    readonly status: \'failed\';\n    readonly message: string;\n};',
+    declaration: 'export type ImportOutcome = {\n    readonly status: \'imported\' | \'skipped\';\n} | {\n    readonly status: \'failed\';\n    readonly message: string;\n};',
   },
   {
     name: 'ImportPick',
     declaration: 'export interface ImportPick {\n    readonly id: string;\n    readonly digest: string;\n}',
-  },
-  {
-    name: 'ImportReference',
-    declaration: 'export interface ImportReference {\n    readonly name: string;\n    readonly configured: boolean;\n    readonly fillable: boolean;\n}',
   },
   {
     name: 'ImportResult',

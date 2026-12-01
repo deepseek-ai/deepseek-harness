@@ -1,77 +1,51 @@
 /**
- * The import dialog: the servers found in the Codex and Claude Code configuration files, the picks to import with the
- * acknowledgement of the local commands among them, and what became of each picked server.
+ * The import dialog: the servers found in the Codex and Claude Code configuration files, one tool's list at a time,
+ * with the picks to import, the confirmation of the local commands among the picks, and the outcome of each picked
+ * server when one of them was not imported.
  */
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { Button, Checkbox, Modal, StateDot, focusWithoutRing, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, Checkbox, Modal, RiskConfirmation, SegmentedControl, StateDot, Tag, Tooltip, focusWithoutRing, type StateDotState,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { OpenImportState } from './import-store.ts'
 import type { ConnectorsLocaleKey } from './locales.ts'
 import { credentialRef } from '../server-form.ts'
-import type { ImportBlock, ImportItem, ImportPick, ImportResult, ImportSource } from '../types.ts'
+import type { ImportBlock, ImportItem, ImportPick, ImportResult, ImportSource, ImportSourceKind } from '../types.ts'
 import shared from './CustomServers.module.css'
 import css from './ImportServers.module.css'
 
 type T = Translate<ConnectorsLocaleKey>
 
-/** One titled part of the list: the servers of a source file, or the local-scope servers of the Claude Code file. */
-interface Group {
-  readonly title: 'import.codex' | 'import.claudeUser' | 'import.claudeLocal'
-  /** The source file; the local-scope group leaves it to the user-scope group of the same file. */
-  readonly path: string | undefined
-  readonly note: ConnectorsLocaleKey | undefined
-  /** Why the group lists no server: the file is missing or unreadable, or holds none for this group. */
-  readonly state: ConnectorsLocaleKey | undefined
-  /** The servers, by project directory in the local scope and in one section without a project otherwise. */
-  readonly sections: readonly { readonly project: string | undefined; readonly items: readonly ImportItem[] }[]
-}
+/** Seeds the ids of the two tabs and of the panel each controls. */
+const TABS = 'connectors-import-source'
 
-/** The picks of one scan's list; the list of a later scan starts from its own. */
+/** The picks of one scan's lists; the lists of a later scan start from their own. */
 interface Choice {
   readonly scan: number
   readonly picked: ReadonlySet<string>
-  /** Whether the risk of the picked local commands is acknowledged. */
-  readonly acknowledged: boolean
+  /** While the import asks about the picked local commands, whether their risk is acknowledged. */
+  readonly risk: boolean | undefined
 }
 
-function fileState(source: ImportSource, empty: boolean): ConnectorsLocaleKey | undefined {
-  switch (source.state) {
-    case 'missing': return 'import.file.missing'
-    case 'unreadable': return `import.file.${source.reason}`
-    case 'read': return empty ? 'import.file.empty' : undefined
-    /* v8 ignore next -- ImportSource.state is a closed union */
-    default: return assertNever(source)
-  }
+/** One tag beside a server's name; a press, hover, or focus shows its `hint`. */
+interface RowTag {
+  readonly key: string
+  readonly text: string
+  readonly hint: string
 }
 
-function groupsOf(source: ImportSource): readonly Group[] {
-  const servers = source.state === 'read' ? source.servers : []
-  switch (source.kind) {
-    case 'codex':
-      return [{
-        title: 'import.codex', path: source.path, note: undefined, state: fileState(source, servers.length === 0),
-        sections: [{ project: undefined, items: servers }],
-      }]
-    case 'claude-code': {
-      const user = servers.filter(item => item.project === undefined)
-      const projects = new Map<string, ImportItem[]>()
-      for (const item of servers) {
-        if (item.project !== undefined) projects.set(item.project, [...projects.get(item.project) ?? [], item])
-      }
-      const scoped: Group = {
-        title: 'import.claudeUser', path: source.path, note: undefined, state: fileState(source, user.length === 0),
-        sections: [{ project: undefined, items: user }],
-      }
-      if (projects.size === 0) return [scoped]
-      return [scoped, {
-        title: 'import.claudeLocal', path: undefined, note: 'import.localNote', state: undefined,
-        sections: [...projects].map(([project, items]) => ({ project, items })),
-      }]
-    }
-    /* v8 ignore next -- ImportSourceKind is a closed union */
-    default: return assertNever(source.kind)
-  }
+/** The last segment of a directory path with either separator, or the path itself when it has none. */
+function folderOf(path: string): string {
+  return path.split(/[\\/]/).filter(part => part !== '').at(-1) ?? path
+}
+
+/** The servers of one file in the file's order: those outside the projects, then those of each Claude Code project. */
+function groupsOf(servers: readonly ImportItem[]): readonly (readonly [project: string | undefined, items: readonly ImportItem[]])[] {
+  const groups = new Map<string | undefined, ImportItem[]>()
+  for (const item of servers) groups.set(item.project, [...groups.get(item.project) ?? [], item])
+  return [...groups]
 }
 
 /** The key under which the Host treats two server names as one. */
@@ -80,24 +54,21 @@ function nameKey(item: ImportItem): string {
 }
 
 /**
- * The picks a list starts with: each importable server outside the local scope that its source has switched on, and
- * only the first of the servers with one name.
+ * The picks the lists start with: each importable server outside the Claude Code projects that its source has switched
+ * on, and only the first of the servers with one name.
  */
 function defaultPicks(items: readonly ImportItem[]): ReadonlySet<string> {
   const names = new Set<string>()
   const picked = new Set<string>()
   for (const item of items) {
-    if (item.blocked !== undefined || item.project !== undefined || item.notes.includes('disabled') || names.has(nameKey(item))) continue
+    if (item.blocked !== undefined || item.project !== undefined || item.disabled || names.has(nameKey(item))) continue
     names.add(nameKey(item))
     picked.add(item.id)
   }
   return picked
 }
 
-/**
- * Pick or drop one server. Picking it drops a picked server of the same name, and a picked local command asks for
- * the acknowledgement again.
- */
+/** Pick or drop one server. Picking it drops a picked server of the same name. */
 function toggled(choice: Choice, items: readonly ImportItem[], item: ImportItem, checked: boolean): Choice {
   const picked = new Set(choice.picked)
   if (checked) {
@@ -106,16 +77,26 @@ function toggled(choice: Choice, items: readonly ImportItem[], item: ImportItem,
   } else {
     picked.delete(item.id)
   }
-  return { ...choice, picked, acknowledged: choice.acknowledged && !(checked && item.transport === 'stdio') }
+  return { ...choice, picked }
+}
+
+function reasonOf(block: ImportBlock, t: T): string {
+  if (block.kind !== 'draft') return t(`import.blocked.${block.kind}`, 'detail' in block ? { detail: block.detail } : undefined)
+  return [t('import.blocked.draft'), ...block.problems.map(problem => t(`problem.${problem}`))].join('\n')
+}
+
+/** Why a server takes no pick, or why its pick does not start as the others do. */
+function tagsOf(item: ImportItem, clash: boolean, t: T): readonly RowTag[] {
+  if (item.blocked !== undefined) return [{ key: 'blocked', text: t('import.tag.blocked'), hint: reasonOf(item.blocked, t) }]
+  return [
+    ...item.disabled ? [{ key: 'disabled', text: t('import.tag.disabled'), hint: t('import.disabled') }] : [],
+    ...clash ? [{ key: 'same-name', text: t('import.tag.sameName'), hint: t('import.sameName') }] : [],
+  ]
 }
 
 function outcomeOf(result: ImportResult, t: T): { readonly mark: StateDotState; readonly text: string } {
   switch (result.status) {
     case 'imported': return { mark: 'done', text: t('import.outcome.imported') }
-    case 'sign-in':
-    case 'unconfirmed':
-    case 'sign-in-unavailable': return { mark: 'warning', text: t(`import.outcome.${result.status}`) }
-    case 'missing-value': return { mark: 'warning', text: t('import.outcome.missing-value', { references: result.references.join(', ') }) }
     case 'failed': return { mark: 'error', text: t('import.outcome.failed', { message: result.message }) }
     case 'skipped': return { mark: 'idle', text: t('import.outcome.skipped') }
     /* v8 ignore next -- ImportOutcome.status is a closed union */
@@ -123,91 +104,64 @@ function outcomeOf(result: ImportResult, t: T): { readonly mark: StateDotState; 
   }
 }
 
-function itemsOf(groups: readonly Group[]): readonly ImportItem[] {
-  return groups.flatMap(group => group.sections.flatMap(section => section.items))
-}
-
-function Blocked({ block, t }: { readonly block: ImportBlock; readonly t: T }): ReactNode {
-  if (block.kind !== 'draft') return <p>{t(`import.blocked.${block.kind}`, 'detail' in block ? { detail: block.detail } : undefined)}</p>
-  return (
-    <>
-      <p>{t('import.blocked.draft')}</p>
-      <ul className={css.problems}>
-        {block.problems.map(problem => <li key={problem}>{t(`problem.${problem}`)}</li>)}
-      </ul>
-    </>
-  )
-}
-
-function Item({ item, checked, clash, disabled, t, onToggle }: {
+function Row({ item, checked, clash, importing, t, onToggle }: {
   readonly item: ImportItem
   readonly checked: boolean
   /** Whether another importable server has the same name. */
   readonly clash: boolean
-  readonly disabled: boolean
+  readonly importing: boolean
   readonly t: T
   readonly onToggle: (checked: boolean) => void
 }): ReactNode {
+  const tags = tagsOf(item, clash, t)
   return (
     <li className={css.item}>
-      <Checkbox className={css.pick} label={item.name} checked={checked} disabled={disabled || item.blocked !== undefined}
+      <Checkbox className={css.pick} label={item.name} checked={checked} disabled={importing || item.blocked !== undefined}
         onChange={onToggle} />
-      <div className={css.detail}>
-        {item.target === '' ? null : <p className={css.target}>{item.target}</p>}
-        {item.keys.length === 0
-          ? null
-          : <p className={css.keys}>{t(item.transport === 'stdio' ? 'import.env' : 'import.headers', { names: item.keys.join(', ') })}</p>}
-        {item.blocked === undefined
-          ? (
-            <>
-              {item.notes.map(note => <p key={note}>{t(`import.note.${note}`)}</p>)}
-              {item.references.map(({ name, configured, fillable }) => configured
-                ? null
-                : <p key={name}>{t(fillable ? 'import.reference.fillable' : 'import.reference.environment', { name })}</p>)}
-              {clash ? <p>{t('import.sameName')}</p> : null}
-            </>
-          )
-          : <Blocked block={item.blocked} t={t} />}
-      </div>
+      {tags.length === 0
+        ? null
+        : (
+          <span className={css.tags}>
+            {tags.map(({ key, text, hint }) => (
+              <Tooltip key={key} label={hint} side="top" maxWidth={280} portal openOnClick>
+                <button type="button" className={css.hint}>
+                  <Tag tone="neutral" className={css.tag}><span className={css.tagText}>{text}</span></Tag>
+                </button>
+              </Tooltip>
+            ))}
+          </span>
+        )}
     </li>
   )
 }
 
-function Groups({ groups, picked, clashes, disabled, t, onToggle }: {
-  readonly groups: readonly Group[]
+function SourceList({ source, picked, clashes, importing, t, onToggle }: {
+  readonly source: ImportSource
   readonly picked: ReadonlySet<string>
   /** The name keys that more than one importable server has. */
   readonly clashes: ReadonlySet<string>
-  readonly disabled: boolean
+  readonly importing: boolean
   readonly t: T
   readonly onToggle: (item: ImportItem, checked: boolean) => void
 }): ReactNode {
-  return (
-    <div className={css.groups}>
-      {groups.map(group => (
-        <section key={group.title} className={css.group} aria-label={t(group.title)}>
-          <div className={css.groupHead}>
-            <h3 className={css.groupTitle}>{t(group.title)}</h3>
-            {group.path === undefined ? null : <p className={css.path}>{group.path}</p>}
-            {group.note === undefined ? null : <p className={css.groupNote}>{t(group.note)}</p>}
-          </div>
-          {group.state === undefined
-            ? group.sections.map(section => (
-              <div key={section.project ?? ''} className={css.project}>
-                {section.project === undefined ? null : <h4 className={css.projectPath}>{section.project}</h4>}
-                <ul className={css.list}>
-                  {section.items.map(item => (
-                    <Item key={item.id} item={item} checked={picked.has(item.id)} clash={clashes.has(nameKey(item))} disabled={disabled}
-                      t={t} onToggle={(checked) => { onToggle(item, checked) }} />
-                  ))}
-                </ul>
-              </div>
-            ))
-            : <p className={css.fileState}>{t(group.state)}</p>}
-        </section>
-      ))}
-    </div>
-  )
+  if (source.state !== 'read') {
+    return <p className={css.empty}>{t(source.state === 'missing' ? 'import.file.missing' : `import.file.${source.reason}`, { path: source.path })}</p>
+  }
+  if (source.servers.length === 0) return <p className={css.empty}>{t('import.file.empty')}</p>
+  return groupsOf(source.servers).map(([project, items]) => {
+    const rows = items.map(item => (
+      <Row key={item.id} item={item} checked={picked.has(item.id)} clash={clashes.has(nameKey(item))} importing={importing} t={t}
+        onToggle={(checked) => { onToggle(item, checked) }} />
+    ))
+    if (project === undefined) return <ul key="user" className={css.list}>{rows}</ul>
+    const title = t('import.project', { project: folderOf(project) })
+    return (
+      <section key={`project:${project}`} className={css.group} aria-label={title}>
+        <h3 className={css.groupTitle}>{title}</h3>
+        <ul className={css.list}>{rows}</ul>
+      </section>
+    )
+  })
 }
 
 function Results({ id, items, results, t }: {
@@ -238,12 +192,21 @@ function Results({ id, items, results, t }: {
   )
 }
 
+function serversOf(sources: readonly ImportSource[]): readonly ImportItem[] {
+  return sources.flatMap(source => source.state === 'read' ? source.servers : [])
+}
+
 /**
  * Show the import in one modal through its phases: the scan, a failed scan with a retry, the found servers with the
- * picks, and what became of each picked server. A list starts with the picks of {@link defaultPicks}, and servers of
- * one name take one pick. While a local command is picked, the import waits for the risk acknowledgement. While an
- * import runs, no pick changes. When a change of phase removes the focused control, focus returns into the dialog: to
- * the Done button, which the outcomes describe, or else to the dialog itself.
+ * picks, and the outcomes of an import that did not write every pick. The servers are listed by name, one tool's file
+ * at a time, and the dialog opens on the first file that holds a server. Both lists stay mounted, the one that does not
+ * show hidden and inert, so the dialog keeps one height. The lists start with the picks of
+ * {@link defaultPicks}, and servers of one name take one pick, in whichever list they are. A tag beside a name says
+ * that the server cannot be imported, that its source has it switched off, or that another server has its name, and
+ * explains on hover, on focus, and at a press. Import writes the picks of both lists; while a local command is among
+ * them, it first asks in a second dialog, which names the commands, for the risk acknowledgement. While an import
+ * runs, no pick and no list changes. When a change of phase or the closing second dialog leaves focus outside the
+ * dialog or on the dialog itself, focus moves to the Done button, which the outcomes describe, or else to the dialog.
  * @param props - the dialog's state, the translator, and the callbacks that scan again, import the picks, and close.
  * @returns the modal.
  */
@@ -255,20 +218,23 @@ export function ImportServersDialog({ state, t, onRetry, onImport, onClose }: {
   readonly onClose: () => void
 }): ReactNode {
   const [choice, setChoice] = useState<Choice | undefined>(undefined)
-  const footer = useRef<HTMLDivElement>(null)
+  const [tab, setTab] = useState<ImportSourceKind | undefined>(undefined)
+  const buttonRow = useRef<HTMLDivElement>(null)
   const done = useRef<HTMLButtonElement>(null)
   const outcomes = useId()
   const { phase } = state
+  const asking = state.phase === 'preview' && choice?.scan === state.scan && choice.risk !== undefined
   useLayoutEffect(() => {
-    const dialog = footer.current?.closest<HTMLElement>('[role="dialog"]')
-    /* v8 ignore next -- The footer and its dialog are mounted whenever the effect runs. */
+    const dialog = buttonRow.current?.closest<HTMLElement>('[role="dialog"]')
+    /* v8 ignore next -- The buttons and their dialog are mounted whenever the effect runs. */
     if (dialog == null) return
-    if (!dialog.contains(dialog.ownerDocument.activeElement)) focusWithoutRing(done.current ?? dialog, { preventScroll: true })
-  }, [phase])
-  const frame = (body: ReactNode, buttons: ReactNode, risk: ReactNode = null): ReactNode => (
-    <Modal open title={t('import.title')} closeLabel={t('close')} onClose={onClose} className={css.dialog as string}
-      contentClassName={css.content as string}
-      footer={<div ref={footer} className={css.footer}>{risk}<div className={css.buttons}>{buttons}</div></div>}>
+    const focused = dialog.ownerDocument.activeElement
+    if (!asking && (focused === dialog || !dialog.contains(focused))) focusWithoutRing(done.current ?? dialog, { preventScroll: true })
+  }, [phase, asking])
+  const frame = (body: ReactNode, buttons: ReactNode, description = ''): ReactNode => (
+    <Modal open title={t('import.action')} closeLabel={t('close')} description={description} onClose={onClose}
+      className={css.dialog as string} contentClassName={css.content as string}
+      footer={<div ref={buttonRow} className={css.buttons}>{buttons}</div>}>
       {body}
     </Modal>
   )
@@ -288,49 +254,69 @@ export function ImportServersDialog({ state, t, onRetry, onImport, onClose }: {
         close,
       )
     case 'preview': {
-      const groups = state.sources.flatMap(groupsOf)
-      const items = itemsOf(groups)
+      const items = serversOf(state.sources)
       const importable = items.filter(item => item.blocked === undefined)
       const names = importable.map(nameKey)
-      const current = choice?.scan === state.scan ? choice : { scan: state.scan, picked: defaultPicks(items), acknowledged: false }
+      const clashes = new Set(names.filter((name, index) => names.indexOf(name) !== index))
+      const current = choice?.scan === state.scan ? choice : { scan: state.scan, picked: defaultPicks(items), risk: undefined }
       const picks = importable.filter(item => current.picked.has(item.id))
-      const risky = picks.some(item => item.transport === 'stdio')
+      const commands = picks.flatMap(item => item.command ?? [])
+      const count = String(picks.length)
+      const shown = tab ?? state.sources.find(source => source.state === 'read' && source.servers.length > 0)?.kind ?? 'codex'
+      const run = (): void => { onImport(picks.map(({ id, digest }) => ({ id, digest }))) }
       return frame(
         <div className={css.preview}>
           {state.stale ? <p className={shared.notice} role="alert">{t('import.stale')}</p> : null}
           {state.failure === undefined
             ? null
             : <p className={shared.notice} role="alert">{t('import.refused', { message: state.failure })}</p>}
-          <Groups groups={groups} picked={current.picked} clashes={new Set(names.filter((name, index) => names.indexOf(name) !== index))}
-            disabled={state.importing} t={t} onToggle={(item, checked) => { setChoice(toggled(current, importable, item, checked)) }} />
+          <SegmentedControl<ImportSourceKind> id={TABS} className={css.tabs} label={t('import.sources')} value={shown}
+            options={[{ value: 'codex', label: t('import.codex') }, { value: 'claude-code', label: t('import.claudeCode') }]}
+            disabled={state.importing} onChange={setTab} />
+          <div className={css.panels}>
+            {state.sources.map((source) => {
+              const hidden = source.kind !== shown
+              return (
+                <div key={source.kind} id={`${TABS}-${source.kind}-panel`} role="tabpanel" aria-labelledby={`${TABS}-${source.kind}`}
+                  className={css.panel} aria-hidden={hidden ? true : undefined} inert={hidden}>
+                  <SourceList source={source} picked={current.picked} clashes={clashes} importing={state.importing} t={t}
+                    onToggle={(item, checked) => { setChoice(toggled(current, importable, item, checked)) }} />
+                </div>
+              )
+            })}
+          </div>
+          <RiskConfirmation open={current.risk !== undefined} title={t(commands.length === 1 ? 'stdio.title' : 'import.riskTitle')}
+            description={t('import.risk', { commands: commands.join(t('import.riskSeparator')) })}
+            acknowledgeLabel={t(commands.length === 1 ? 'stdio.acknowledge' : 'import.acknowledge')} cancelLabel={t('form.cancel')}
+            closeLabel={t('close')} confirmLabel={t('import.confirm', { count })} acknowledged={current.risk === true}
+            onAcknowledgedChange={(risk) => { setChoice({ ...current, risk }) }}
+            onCancel={() => { setChoice({ ...current, risk: undefined }) }}
+            onConfirm={() => {
+              setChoice({ ...current, risk: undefined })
+              run()
+            }} />
         </div>,
         importable.length === 0
           ? close
           : (
             <>
               <Button variant="outline" disabled={state.importing} onClick={onClose}>{t('form.cancel')}</Button>
-              <Button variant="primary" aria-busy={state.importing}
-                disabled={state.importing || picks.length === 0 || (risky && !current.acknowledged)}
-                onClick={() => { onImport(picks.map(({ id, digest }) => ({ id, digest }))) }}>
+              <Button variant="primary" aria-busy={state.importing} disabled={state.importing || picks.length === 0}
+                onClick={() => {
+                  if (commands.length === 0) run()
+                  else setChoice({ ...current, risk: false })
+                }}>
                 {state.importing ? <StateDot state="ongoing" /> : null}
-                {state.importing ? t('import.importing') : t('import.confirm', { count: String(picks.length) })}
+                {state.importing ? t('import.importing') : t('import.confirm', { count })}
               </Button>
             </>
           ),
-        risky
-          ? (
-            <div className={css.risk}>
-              <p>{t('import.risk')}</p>
-              <Checkbox className={css.acknowledgement} label={t('import.acknowledge')} checked={current.acknowledged}
-                disabled={state.importing} onChange={(acknowledged) => { setChoice({ ...current, acknowledged }) }} />
-            </div>
-          )
-          : null,
+        importable.length === 0 ? '' : t('import.intro'),
       )
     }
     case 'done':
       return frame(
-        <Results id={outcomes} items={itemsOf(state.sources.flatMap(groupsOf))} results={state.results} t={t} />,
+        <Results id={outcomes} items={serversOf(state.sources)} results={state.results} t={t} />,
         <Button ref={done} variant="primary" aria-describedby={outcomes} onClick={onClose}>{t('import.done')}</Button>,
       )
     /* v8 ignore next -- OpenImportState.phase is a closed union */

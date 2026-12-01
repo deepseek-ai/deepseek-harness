@@ -1,11 +1,9 @@
 /**
  * The Connectors tab imports the MCP servers of the Codex and Claude Code configuration files. The Host reads the files
- * that `CODEX_HOME` and `CLAUDE_CONFIG_DIR` locate, and the dialog lists each server under its source. A picked server
- * becomes a server row of the profile patch whose token stays in credentials. A remote server whose entry names no
- * authentication is connected once during the import, and the one that answers 401 takes OAuth.
+ * that `CODEX_HOME` and `CLAUDE_CONFIG_DIR` locate, and the dialog lists the servers of one tool at a time, by name. A
+ * picked server becomes a server row of the profile patch that carries its URL, and none of its headers.
  */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import yaml from 'js-yaml'
@@ -25,36 +23,14 @@ interface PatchItem {
   readonly insert?: readonly { readonly name: string }[]
 }
 
-/**
- * Start a server that answers every request with 401, as an MCP server that requires authorization answers a request
- * without a token.
- * @returns the server's MCP URL and its close.
- */
-async function startProtectedServer(): Promise<{ readonly url: string; close(): Promise<void> }> {
-  const server = createServer((_request, response) => {
-    response.writeHead(401, { 'www-authenticate': 'Bearer' }).end()
-  })
-  const listening: PromiseWithResolvers<void> = Promise.withResolvers()
-  server.listen(0, '127.0.0.1', listening.resolve)
-  await listening.promise
-  const address = server.address()
-  if (address === null || typeof address === 'string') throw new Error('the protected server has no TCP address')
-  return {
-    url: `http://127.0.0.1:${address.port}/mcp`,
-    close: () => new Promise((resolve, reject) => {
-      server.close((error) => { if (error === undefined) resolve(); else reject(error) })
-    }),
-  }
-}
-
-it('lists the servers of the Codex and Claude Code files under their sources, imports the picked ones as server rows with the token in credentials, and gives OAuth to the server that answers 401', async () => {
+it('lists the servers of the Codex and Claude Code files by name, one tool at a time, and imports the picked ones as server rows without their headers', async () => {
   const root = await mkdtemp(join(tmpdir(), 'connectors-import-web-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const docs = await startHttpMcpFixture()
   onTestFinished(() => docs.close())
   const search = await startHttpMcpFixture()
   onTestFinished(() => search.close())
-  const tracker = await startProtectedServer()
+  const tracker = await startHttpMcpFixture()
   onTestFinished(() => tracker.close())
 
   const codexHome = join(root, 'codex')
@@ -86,9 +62,9 @@ it('lists the servers of the Codex and Claude Code files under their sources, im
     ]),
   })
   onTestFinished(() => scaffold.close())
-  const home = (...path: string[]): Promise<string> => readFile(join(scaffold.harnessHome, ...path), 'utf8')
+  const patch = (): Promise<string> => readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
   /** What the profile patch holds for MCP servers: the rows it adds, then each override that names a server row. */
-  const serverItems = async (): Promise<unknown[]> => (yaml.load(await home('profiles', 'scaffold', 'cordis.patch.yml')) as PatchItem[])
+  const serverItems = async (): Promise<unknown[]> => (yaml.load(await patch()) as PatchItem[])
     .flatMap(entry => entry.insert?.filter(row => row.name === SERVER_ROW) ?? (entry.name === SERVER_ROW ? [entry] : []))
   const browser = await chromium.launch()
   onTestFinished(() => browser.close())
@@ -102,66 +78,57 @@ it('lists the servers of the Codex and Claude Code files under their sources, im
   await section.getByText('还没有自定义服务器。').waitFor()
 
   await panel.getByRole('button', { name: '导入 MCP 服务器', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: '从 Codex 和 Claude Code 导入' })
-  const codex = dialog.getByRole('region', { name: 'Codex', exact: true })
-  const user = dialog.getByRole('region', { name: 'Claude Code（用户作用域）', exact: true })
-  const local = dialog.getByRole('region', { name: 'Claude Code（本地作用域）', exact: true })
-  // Each source names the file the Host read.
-  await codex.getByText(join(codexHome, 'config.toml'), { exact: true }).waitFor()
-  await user.getByText(join(claudeConfigDir, '.claude.json'), { exact: true }).waitFor()
-  expect(await codex.getByRole('checkbox', { name: 'docs', exact: true }).isChecked()).toBe(true)
-  expect(await codex.getByText('请求头：Authorization', { exact: true }).count()).toBe(1)
-  expect(await codex.getByRole('checkbox', { name: 'search', exact: true }).isChecked()).toBe(true)
-  expect(await user.getByRole('checkbox', { name: 'tracker', exact: true }).isChecked()).toBe(true)
-  // A server whose connection DSH does not support is listed with the reason and takes no pick.
-  expect(await user.getByRole('checkbox', { name: 'events', exact: true }).isDisabled()).toBe(true)
-  expect(await user.getByText('不支持 sse 连接方式', { exact: true }).count()).toBe(1)
+  const dialog = page.getByRole('dialog', { name: '导入 MCP 服务器', exact: true })
+  await dialog.getByText('只导入名称和 URL 或命令；请求头、环境变量和认证请在导入后设置', { exact: true }).waitFor()
+  const tool = (name: string) => dialog.getByRole('tab', { name, exact: true })
+  const list = dialog.getByRole('tabpanel')
+  const server = (name: string) => list.getByRole('checkbox', { name, exact: true })
+  // The dialog opens on Codex, whose list names its servers and nothing else of them.
+  expect(await tool('Codex').getAttribute('aria-selected')).toBe('true')
+  expect(await server('docs').isChecked()).toBe(true)
+  expect(await server('search').isChecked()).toBe(true)
+  expect(await list.textContent()).toBe('docssearch')
 
-  // A local-scope server is listed under its project and starts without a pick. Picking its local command holds the
-  // import until the risk is acknowledged.
-  await local.getByRole('heading', { name: project, exact: true }).waitFor()
-  const files = local.getByRole('checkbox', { name: 'files', exact: true })
-  const acknowledgement = dialog.getByRole('checkbox', { name: '我了解这些命令会以我的权限运行', exact: true })
+  await tool('Claude Code').click()
+  expect(await server('tracker').isChecked()).toBe(true)
+  // A server whose connection DSH does not support takes no pick, and its tag gives the reason.
+  expect(await server('events').isDisabled()).toBe(true)
+  await list.getByRole('button', { name: '无法导入', exact: true }).hover()
+  await page.getByRole('tooltip').getByText('不支持 sse 连接方式', { exact: true }).waitFor()
+
+  // A project's server is listed under the project's folder and starts without a pick. With its local command picked,
+  // Import asks in a second dialog, which names the command, and the import waits there for the risk acknowledgement.
+  const files = list.getByRole('region', { name: '项目 project', exact: true }).getByRole('checkbox', { name: 'files', exact: true })
   const confirm = (count: number) => dialog.getByRole('button', { name: `导入 ${count} 个`, exact: true })
   expect(await files.isChecked()).toBe(false)
-  expect(await acknowledgement.count()).toBe(0)
   await files.check()
-  await acknowledgement.waitFor()
-  expect(await confirm(4).isDisabled()).toBe(true)
+  await confirm(4).click()
+  const question = page.getByRole('dialog', { name: '运行本地命令？', exact: true })
+  await question.getByText('导入后，DSH 会以你的用户权限在本机运行“node server.js”，不经过沙箱。只导入你信任的命令。', { exact: true }).waitFor()
+  const acknowledged = question.getByRole('button', { name: '导入 4 个', exact: true })
+  expect(await acknowledged.isDisabled()).toBe(true)
+  await question.getByRole('checkbox', { name: '我了解这个命令会以我的权限运行', exact: true }).check()
+  expect(await acknowledged.isDisabled()).toBe(false)
+  await question.getByRole('button', { name: '取消', exact: true }).click()
+  await question.waitFor({ state: 'detached' })
   await files.uncheck()
-  await acknowledgement.waitFor({ state: 'detached' })
 
+  // The import writes the picks of both lists, and the dialog closes once every pick is imported.
   await confirm(3).click()
-  const outcome = (name: string) => dialog.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
-  // The server that answered 401 to the import's connection took OAuth; the one that answered 200 did not.
-  await outcome('tracker').getByText('已导入，连接账号后可用', { exact: true }).waitFor({ timeout: 60_000 })
-  expect(await outcome('docs').getByText('已导入', { exact: true }).count()).toBe(1)
-  expect(await outcome('search').getByText('已导入', { exact: true }).count()).toBe(1)
-  await dialog.getByRole('button', { name: '完成', exact: true }).click()
-  await dialog.waitFor({ state: 'detached' })
+  await dialog.waitFor({ state: 'detached', timeout: 60_000 })
 
-  const item = (name: string, config: Record<string, unknown>) => ({
-    id: `mcp-server-${name}`, name: SERVER_ROW, config: { serverName: name, transport: 'streamable-http', ...config },
+  const item = (name: string, url: string) => ({
+    id: `mcp-server-${name}`, name: SERVER_ROW, config: { serverName: name, transport: 'streamable-http', url, headers: {} },
   })
-  // The rows name the token by its credential reference; the token itself is in credentials only. The server that
-  // answered 401 was added without authentication, and the override that follows gives its row OAuth.
-  expect(await serverItems()).toEqual([
-    item('docs', { url: docs.url, headers: { Authorization: 'Bearer ${credential:MCP_DOCS_TOKEN}' } }),
-    item('search', { url: search.url, headers: {} }),
-    item('tracker', { url: tracker.url, headers: {} }),
-    item('tracker', { url: tracker.url, headers: {}, oauth: { credentialKey: 'mcp-client/tracker' } }),
-  ])
-  expect(await home('.credentials.yaml')).toContain('MCP_DOCS_TOKEN: fixture-token')
-  // The imported row connects with the stored token.
-  await expect.poll(() => docs.authorization, { timeout: 20_000 }).toContain('Bearer fixture-token')
+  // Each row carries its URL alone: the header of the Codex entry is not imported.
+  expect(await serverItems()).toEqual([item('docs', docs.url), item('search', search.url), item('tracker', tracker.url)])
+  expect(await patch()).not.toContain('fixture-token')
 
   const row = (name: string) => section.locator(`[data-custom-server="${name}"]`)
   await row('docs').getByText(docs.url, { exact: true }).waitFor()
   await row('search').getByText(search.url, { exact: true }).waitFor()
-  // Only the server that took OAuth has an account, which no one has connected yet.
-  const account = row('tracker').locator('[data-connector-account]')
-  await expect.poll(() => account.getAttribute('data-connector-account'), { timeout: 20_000 }).toBe('disconnected')
-  expect(await account.textContent()).toBe('未连接')
-  expect(await row('docs').locator('[data-connector-account]').count()).toBe(0)
-  expect(await row('search').locator('[data-connector-account]').count()).toBe(0)
+  await row('tracker').getByText(tracker.url, { exact: true }).waitFor()
+  // The imported row connects without the token of its source entry.
+  await expect.poll(() => docs.authorization.length, { timeout: 20_000 }).toBeGreaterThan(0)
+  expect(docs.authorization.every(value => value === undefined)).toBe(true)
 })
