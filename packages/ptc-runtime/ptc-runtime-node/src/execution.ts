@@ -145,7 +145,7 @@ const RETAINED_STATE_INSTRUCTIONS = 'Timeout and cancellation results say whethe
 /** Scoped REPL guidance; its output sentence is shared with the other modes. */
 function scopedReplMode(outputInstructions: string, disableNodeApi: boolean): ExecutionMode {
   const environmentGuidance = disableNodeApi
-    ? 'Use await import(...) for non-Node modules; Node built-in modules, process, require, and module are unavailable. Relative import specifiers resolve from the working directory of this environment\'s first program.'
+    ? 'Module loading (import, require, and module), eval, new Function, WebAssembly, and Node APIs (including process and Buffer) are unavailable; use the supplied bindings for host operations.'
     : 'Use await import(...) for modules; require and module are unavailable. Relative import specifiers resolve from the working directory of this environment\'s first program, while process.cwd() and relative file paths follow each program\'s working directory. Direct filesystem access follows the environment\'s launch-time sandbox policy; process.env starts empty.'
   return {
     format: 'scoped-repl',
@@ -166,7 +166,7 @@ function resolveMode(config: ResolvedConfig): ExecutionMode {
       format: 'function-body',
       retainsState: false,
       executionInstructions: 'The program is the body of an async TypeScript function; only erasable syntax is accepted, with no enum or namespaces. Type annotations are advisory. Top-level await and return are supported. ' + outputInstructions + (disableNodeApi
-        ? ' Each call runs in a fresh JavaScript environment. Node APIs and process are unavailable; use the supplied bindings for host operations.'
+        ? ' Each call runs in a fresh JavaScript environment. Module loading (import, require, and module), eval, new Function, WebAssembly, and Node APIs (including process and Buffer) are unavailable; use the supplied bindings for host operations.'
         : ' Each call runs in a fresh Node process. Node APIs are available through await import(...). Relative paths use the supplied working directory; process.env starts empty. Direct filesystem access follows this execution\'s sandbox policy.'),
       stripTypes(program) {
         const stripped = stripTypeScript(STRIP_PREFIX + program + STRIP_SUFFIX)
@@ -177,7 +177,7 @@ function resolveMode(config: ResolvedConfig): ExecutionMode {
       format: 'repl',
       retainsState: true,
       executionInstructions: 'The program contains TypeScript REPL statements; only erasable syntax is accepted, with no enum or namespaces. Type annotations are advisory. Top-level declarations and await are supported; top-level return is not supported. ' + outputInstructions + ' Variables, functions, and imported modules remain in memory for this Agent across calls. ' + (disableNodeApi
-        ? 'Use await import(...) for non-Node modules; Node built-in modules, process, require, and module are unavailable. '
+        ? 'Module loading (import, require, and module) and Node APIs (including process and Buffer) are unavailable; use the supplied bindings for host operations. '
         : 'Use await import(...) for modules. Direct filesystem access follows the environment\'s launch-time sandbox policy; process.env starts empty. ') + RETAINED_STATE_INSTRUCTIONS,
       stripTypes: stripTypeScript,
     }
@@ -186,7 +186,7 @@ function resolveMode(config: ResolvedConfig): ExecutionMode {
         ? 'Variables, functions, and imported modules remain in memory for this Agent across calls.'
         : disableNodeApi ? 'Each call runs in a fresh JavaScript environment.' : 'Each call runs in a fresh Node process.'
       const environmentGuidance = disableNodeApi
-        ? 'Use await import(...) for non-Node modules; Node built-in modules, process, require, and module are unavailable. Relative import specifiers use the supplied working directory.'
+        ? 'Module loading (import, require, and module), eval, new Function, WebAssembly, and Node APIs (including process and Buffer) are unavailable; use the supplied bindings for host operations.'
         : 'Use await import(...) for modules. Relative paths use the supplied working directory. ' + (config.scriptPersistence
           ? 'Direct filesystem access follows the environment\'s launch-time sandbox policy; process.env starts empty.'
           : 'Direct filesystem access follows this execution\'s sandbox policy; process.env starts empty.')

@@ -8,11 +8,11 @@ import { createProgramEvaluator } from '../src/evaluators/index.ts'
 import { mountConfiguredRuntime, mountRuntime } from './setup.ts'
 
 const MODES = [
-  { label: 'per-call', config: { executionMode: 'per-call' as const }, returns: true },
-  { label: 'repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: false }, returns: false },
-  { label: 'scoped-repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: true }, returns: false },
-  { label: 'vm-script (fresh)', config: { executionMode: 'vm-script' as const, scriptPersistence: false }, returns: false },
-  { label: 'vm-script (persistent)', config: { executionMode: 'vm-script' as const, scriptPersistence: true }, returns: false },
+  { label: 'per-call', config: { executionMode: 'per-call' as const }, returns: true, blocksCodeGen: true },
+  { label: 'repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: false }, returns: false, blocksCodeGen: false },
+  { label: 'scoped-repl', config: { executionMode: 'persistent-in-memory' as const, replScoped: true }, returns: false, blocksCodeGen: true },
+  { label: 'vm-script (fresh)', config: { executionMode: 'vm-script' as const, scriptPersistence: false }, returns: false, blocksCodeGen: true },
+  { label: 'vm-script (persistent)', config: { executionMode: 'vm-script' as const, scriptPersistence: true }, returns: false, blocksCodeGen: true },
 ] as const
 
 describe('disableNodeApi', () => {
@@ -32,15 +32,16 @@ describe('disableNodeApi', () => {
     expect(runtime.executionInstructions).not.toContain('Direct filesystem access')
     expect(runtime.executionInstructions).not.toContain('process.env')
     expect(runtime.executionInstructions).not.toContain('Node APIs are available')
-    expect(runtime.executionInstructions).toMatch(/Node (APIs|built-in modules).*unavailable/)
+    expect(runtime.executionInstructions).toContain('Module loading (import, require, and module)')
   })
 
-  it.each(MODES)('hides Node globals and preserves JS/Web globals and bindings in $label', async ({ config, returns }) => {
+  it.each(MODES)('exposes only ECMAScript built-ins, timers, and bindings in $label', async ({ config, returns }) => {
     const { runtime } = await mountRuntime(new Context(), { ...config, disableNodeApi: true })
     const prefix = returns ? 'return ' : ''
     const result = await runtime.run(runtime.resolve({
       program: `${prefix}(await (async () => {
         const echoed = await tools.echo({ text: 'ok' });
+        await new Promise(resolve => setTimeout(resolve, 1));
         inspect('seen', echoed);
         return {
           process: typeof process,
@@ -52,9 +53,12 @@ describe('disableNodeApi', () => {
           global: typeof global,
           fs: typeof fs,
           childProcess: typeof child_process,
+          fetch: typeof fetch,
+          url: typeof URL,
+          textEncoder: typeof TextEncoder,
           promise: typeof Promise,
-          url: new URL('https://example.com/a').pathname,
-          encoded: new TextEncoder().encode('ab').length,
+          setTimeout: typeof setTimeout,
+          json: JSON.stringify([1, 2]),
           echoed,
         };
       })())`,
@@ -74,42 +78,45 @@ describe('disableNodeApi', () => {
       global: 'undefined',
       fs: 'undefined',
       childProcess: 'undefined',
+      fetch: 'undefined',
+      url: 'undefined',
+      textEncoder: 'undefined',
       promise: 'function',
-      url: '/a',
-      encoded: 2,
+      setTimeout: 'function',
+      json: '[1,2]',
       echoed: { text: 'ok' },
     })
     expect(result.output).toEqual([{ type: 'text', text: "seen { text: 'ok' }\n" }])
   })
 
-  it.each(MODES)('blocks direct Node built-in and data URL imports in $label', async ({ config }) => {
-    const { runtime } = await mountRuntime(new Context(), { ...config, disableNodeApi: true })
-    for (const specifier of ['node:fs', 'fs', 'node:process', 'data:text/javascript,export default 1']) {
+  it.each(MODES)('blocks module imports (Node built-ins, data URLs, and local files) in $label', async ({ config }) => {
+    const directory = await mkdtemp(join(tmpdir(), 'dsh-ptc-no-node-'))
+    onTestFinished(async () => { await rm(directory, { recursive: true, force: true }) })
+    const helperPath = join(directory, 'helper.mjs')
+    await writeFile(helperPath, 'export const env = process.env;\n')
+    const { runtime } = await mountRuntime(new Context(), { ...config, disableNodeApi: true }, { workspaceRoot: directory })
+    for (const specifier of ['node:fs', 'fs', 'node:process', 'data:text/javascript,export default 1', pathToFileURL(helperPath).href]) {
       const result = await runtime.run(runtime.resolve({
         program: `await import(${JSON.stringify(specifier)})`,
         bindings: [],
       }))
       expect(result.error?.kind).toBe('exception')
-      expect(result.error?.message).toContain(`Node API imports are disabled: ${specifier}`)
+      expect(result.error?.message).toContain(`Module loading (import) is disabled when disableNodeApi is enabled (${specifier})`)
     }
   })
 
-  it.each(MODES)('blocks transitive Node built-in imports from local ESM files in $label', async ({ config }) => {
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-ptc-no-node-'))
-    onTestFinished(async () => { await rm(directory, { recursive: true, force: true }) })
-    const helperPath = join(directory, 'helper.mjs')
-    await writeFile(helperPath, 'export const load = () => import("node:fs");\n')
-    const { runtime } = await mountRuntime(new Context(), { ...config, disableNodeApi: true }, { workspaceRoot: directory })
+  it.each(MODES.filter(mode => mode.blocksCodeGen))('disallows string code generation in $label when disableNodeApi is true', async ({ config }) => {
+    const { runtime } = await mountRuntime(new Context(), { ...config, disableNodeApi: true })
     const result = await runtime.run(runtime.resolve({
-      program: `const helper = await import(${JSON.stringify(pathToFileURL(helperPath).href)}); await helper.load()`,
+      program: 'new Function("return 1")()',
       bindings: [],
     }))
     expect(result.error?.kind).toBe('exception')
-    expect(result.error?.message).toContain('Node API imports are disabled: node:fs')
+    expect(result.error?.message).toContain('Code generation from strings disallowed for this context')
   })
 
-  it.each(['function-body', 'repl'] as const)('blocks redirected Node imports in %s evaluator', async (format) => {
-    const result = await new Promise<{ ok: boolean; error?: unknown }>((resolve) => {
+  it.each(['function-body', 'repl'] as const)('blocks redirected imports in %s evaluator while allowing runner modules', async (format) => {
+    const redirected = await new Promise<{ ok: boolean; error?: unknown }>((resolve) => {
       const evaluator = createProgramEvaluator(
         format,
         (message) => { resolve({ ok: false, error: message }) },
@@ -119,8 +126,20 @@ describe('disableNodeApi', () => {
       onTestFinished(() => { evaluator.close() })
       evaluator.evaluate(`${format === 'function-body' ? 'return ' : ''}await import('virtual:fs')`, resolve)
     })
-    expect(result.ok).toBe(false)
-    expect(String(result.error)).toContain('Node API imports are disabled: node:fs')
+    expect(redirected.ok).toBe(false)
+    expect(String(redirected.error)).toContain('Module loading (import) is disabled when disableNodeApi is enabled (node:fs)')
+
+    const provided = await new Promise<{ ok: boolean; value?: unknown }>((resolve) => {
+      const evaluator = createProgramEvaluator(
+        format,
+        () => {},
+        () => ({ type: 'module', exports: { answer: 42 } }),
+        true,
+      )
+      onTestFinished(() => { evaluator.close() })
+      evaluator.evaluate(`${format === 'function-body' ? 'return ' : ''}(await import('runner:answer')).answer`, resolve)
+    })
+    expect(provided).toEqual({ ok: true, value: 42 })
   })
 
   it('retains non-Node state across calls in scoped-repl when disableNodeApi is true', async () => {

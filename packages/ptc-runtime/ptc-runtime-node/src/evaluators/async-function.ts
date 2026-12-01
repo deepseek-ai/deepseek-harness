@@ -15,7 +15,7 @@ type AsyncProgram = (...args: unknown[]) => Promise<unknown>
 export function createAsyncFunctionEvaluator(options: ProgramEvaluatorOptions): ProgramEvaluator {
   const disableNodeApi = options.disableNodeApi === true
   const globals = Object.create(null) as Record<string, unknown>
-  const context = disableNodeApi ? createContext(globals) : undefined
+  const context = disableNodeApi ? createContext(globals, { codeGeneration: { strings: false, wasm: false } }) : undefined
   if (context !== undefined) {
     const realm = new Script('globalThis').runInContext(context) as object
     populateContextGlobals(globals, realm, true)

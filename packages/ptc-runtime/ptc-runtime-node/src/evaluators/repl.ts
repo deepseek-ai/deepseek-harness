@@ -3,7 +3,7 @@ import { start } from 'node:repl'
 import { resolve } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
 import { ModuleHooksImportLoader } from '../imports/module-hooks.ts'
-import { isNodeGlobalName } from '../node-api-policy.ts'
+import { stripReplNodeGlobals } from '../node-api-policy.ts'
 import type { ProgramEvaluator, ProgramEvaluatorOptions } from './types.ts'
 
 /**
@@ -23,11 +23,7 @@ export function createReplEvaluator(options: ProgramEvaluatorOptions): ProgramEv
     callback()
   } })
   const repl = start({ input, output, terminal: false, prompt: '', useGlobal: false, ignoreUndefined: true })
-  if (disableNodeApi) {
-    for (const key of Reflect.ownKeys(repl.context)) {
-      if (isNodeGlobalName(key)) Reflect.deleteProperty(repl.context, key)
-    }
-  }
+  if (disableNodeApi) stripReplNodeGlobals(repl.context)
   // Interactive result setters print notices; program assignments use ordinary retained globals.
   for (const name of ['_', '_error']) {
     Object.defineProperty(repl.context, name, { configurable: true, enumerable: true, writable: true, value: undefined })

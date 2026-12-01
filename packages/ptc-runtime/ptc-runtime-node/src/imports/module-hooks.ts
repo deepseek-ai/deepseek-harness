@@ -5,7 +5,7 @@ import * as module from 'node:module'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { ProgramImportHandler } from '../evaluators/types.ts'
-import { isForbiddenNodeImport } from '../node-api-policy.ts'
+import { disabledImportError } from '../node-api-policy.ts'
 import { ImportEvaluationEndedError } from './evaluation-ended.ts'
 
 /* v8 ignore next 4 -- Typed decisions exhaust this union; the standalone child cannot depend on built workspace packages. */
@@ -41,13 +41,8 @@ export class ModuleHooksImportLoader {
         const filename = this.programs.get(context.parentURL)
           ?? (this.scope.getStore() ? this.replPrograms.get(context.parentURL) : undefined)
         if (filename === undefined) {
-          if (this.disableNodeApi && this.scope.getStore() && isForbiddenNodeImport(specifier)) {
-            throw new Error(`Node API imports are disabled: ${specifier}`)
-          }
+          if (this.disableNodeApi && this.scope.getStore()) throw disabledImportError(specifier)
           return nextResolve(specifier, context)
-        }
-        if (this.disableNodeApi && isForbiddenNodeImport(specifier)) {
-          throw new Error(`Node API imports are disabled: ${specifier}`)
         }
         let result
         try {
@@ -67,11 +62,11 @@ export class ModuleHooksImportLoader {
           case 'module': return { url: this.moduleUrl(result.exports), importAttributes: {}, shortCircuit: true }
           case 'redirect':
             specifier = result.specifier
-            if (this.disableNodeApi && isForbiddenNodeImport(specifier)) {
-              throw new Error(`Node API imports are disabled: ${specifier}`)
-            }
+            if (this.disableNodeApi) throw disabledImportError(specifier)
             break
-          case 'default': break
+          case 'default':
+            if (this.disableNodeApi) throw disabledImportError(specifier)
+            break
           /* v8 ignore next -- The runner supplies the closed ProgramImportResult union. */
           default: return assertNever(result)
         }

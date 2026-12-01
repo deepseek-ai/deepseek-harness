@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { types } from 'node:util'
 import { registerHooks, type ImportAttributes, type ResolveFnOutput } from 'node:module'
 import type { ProgramImportHandler } from '../evaluators/types.ts'
-import { isForbiddenNodeImport } from '../node-api-policy.ts'
+import { disabledImportError } from '../node-api-policy.ts'
 import { ImportEvaluationEndedError } from './evaluation-ended.ts'
 
 /* v8 ignore next 4 -- Typed decisions exhaust this union; the standalone child cannot depend on built workspace packages. */
@@ -100,9 +100,6 @@ export class VmModuleImportLoader {
   ): Promise<ImportResult> {
     this.assertOpen()
     if (phase !== 'evaluation') throw new Error('PTC importHandler supports evaluation-phase imports only')
-    if (this.disableNodeApi && isForbiddenNodeImport(specifier)) {
-      throw new Error(`Node API imports are disabled: ${specifier}`)
-    }
     let result
     try {
       result = await this.handler({ specifier, referrer: fileURLToPath(referrer), attributes })
@@ -116,11 +113,11 @@ export class VmModuleImportLoader {
       case 'module': return this.module(result.exports)
       case 'redirect':
         specifier = result.specifier
-        if (this.disableNodeApi && isForbiddenNodeImport(specifier)) {
-          throw new Error(`Node API imports are disabled: ${specifier}`)
-        }
+        if (this.disableNodeApi) throw disabledImportError(specifier)
         break
-      case 'default': break
+      case 'default':
+        if (this.disableNodeApi) throw disabledImportError(specifier)
+        break
       /* v8 ignore next -- The runner supplies the closed ProgramImportResult union. */
       default: return assertNever(result)
     }

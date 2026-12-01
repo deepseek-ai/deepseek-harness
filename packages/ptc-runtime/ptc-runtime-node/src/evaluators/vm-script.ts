@@ -36,7 +36,7 @@ export function createVmScriptEvaluator(options: ProgramEvaluatorOptions): Progr
  */
 function createScriptContext(disableNodeApi: boolean): Context {
   const globals = Object.create(null) as Record<string, unknown>
-  const context = createContext(globals)
+  const context = createContext(globals, disableNodeApi ? { codeGeneration: { strings: false, wasm: false } } : {})
   const realm = new Script('globalThis').runInContext(context) as Record<string, unknown>
   populateContextGlobals(globals, realm, disableNodeApi)
   return context
