@@ -320,7 +320,7 @@ export class SessionProjectionCache extends Service {
     if (detached === undefined) {
       throw new TypeError('projection checkpoint is not losslessly JSON-serializable (a unit state violates the plain-JSON contract)')
     }
-    await this.requireTable().put(id, { identity, rows: detached })
+    await this.requireTable().put(id, { identity, rows: detached as CheckpointRecord['rows'] })
   }
 
   private requireTable(): KvTable<SessionId, CheckpointRecord> {

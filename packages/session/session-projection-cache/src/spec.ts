@@ -11,18 +11,22 @@
  */
 
 import { z } from 'zod'
+import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
-import type { SessionId } from '@deepseek-ai/dsh-session'
-import type { ProjectionCheckpoint, ProjectionCheckpointRow } from '@deepseek-ai/dsh-session-projection'
+import type { SessionId, SessionSeqCursor } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 
 /**
- * Whether a stored row has a non-negative integer `ver`, a `seq` cursor, and
- * a `val`. A row is never wrong, only possibly stale: `seq` says exactly how
- * stale, and a `ver` mismatch against the live unit's `stateVersion` discards
- * it at read time (never a migration).
+ * One persisted checkpoint row (the RFC's `(sessionId, key, ver, seq, val)`
+ * minus the two record keys). `val` is the unit's internal state — plain
+ * JSON by the unit contract. A row is never wrong, only possibly stale: `seq`
+ * says exactly how stale, and a `ver` mismatch against the live unit's
+ * `stateVersion` discards it at read time (never a migration).
  */
-function isCheckpointRow(value: unknown): value is ProjectionCheckpointRow {
+type CheckpointRow = { ver: number; seq: SessionSeqCursor; val: JsonValue }
+
+/** Whether a stored row has a non-negative integer `ver`, a `seq` cursor, and a `val`. */
+function isCheckpointRow(value: unknown): value is CheckpointRow {
   if (typeof value !== 'object' || value === null) return false
   const { ver, seq, val } = value as Record<string, unknown>
   return Number.isSafeInteger(ver) && (ver as number) >= 0
@@ -38,7 +42,7 @@ function isCheckpointRow(value: unknown): value is ProjectionCheckpointRow {
  * it with its own `stateSchema` before use, and checkpoint writes reject
  * state that is not lossless JSON.
  */
-function isCheckpointRows(value: unknown): value is ProjectionCheckpoint {
+function isCheckpointRows(value: unknown): value is Record<string, CheckpointRow> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     && Object.values(value).every(isCheckpointRow)
 }
@@ -78,7 +82,7 @@ export type CheckpointIdentity = z.infer<typeof checkpointIdentity>
  */
 export const checkpointRecord = z.object({
   identity: checkpointIdentity,
-  rows: z.custom<ProjectionCheckpoint>(isCheckpointRows, { message: 'checkpoint rows must map keys to {ver, seq, val} rows' }),
+  rows: z.custom<Record<string, CheckpointRow>>(isCheckpointRows, { message: 'checkpoint rows must map keys to {ver, seq, val} rows' }),
 })
 
 /** One stored per-session checkpoint record, inferred from {@link checkpointRecord}. */
