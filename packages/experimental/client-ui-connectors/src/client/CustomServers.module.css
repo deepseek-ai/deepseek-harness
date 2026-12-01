@@ -151,12 +151,12 @@
   line-height: 24px;
 }
 
-/* The trailing group moves below Delete once both no longer fit. */
+/* The footer keeps one line at every width: its buttons never shrink and the test's result truncates. */
 .footer {
+  container: custom-server-footer / inline-size;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 12px;
   padding-top: 12px;
   border-top: 0.5px solid var(--dsw-alias-border-l3);
 }
@@ -169,9 +169,28 @@
   margin-left: auto;
 }
 
-/* The buttons beside the test's result keep their labels on one line; the result truncates instead. */
 .footerAction {
   flex: none;
+}
+
+.footerShortLabel {
+  display: none;
+}
+
+/* Below the Plugins page bar's 600px, Delete shows only its icon in a square of the button's height, and the test its short label. */
+@container custom-server-footer (width < 600px) {
+  .footerLabel {
+    display: none;
+  }
+
+  .footerShortLabel {
+    display: inline;
+  }
+
+  .iconAction {
+    width: 36px;
+    padding-inline: 0;
+  }
 }
 
 /* The Plugins page's Uninstall colors. The outline variant takes its stroke and its hover background from the two custom properties. */

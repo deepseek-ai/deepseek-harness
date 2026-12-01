@@ -4,7 +4,7 @@
  */
 import { useCallback, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
-  Button, Checkbox, IconPlusOutlineRegular, IconTrashOutlineRegular, Input, Modal, RiskConfirmation, SegmentedControl,
+  Button, Checkbox, IconPlusOutlineRegular, IconTrashOutlineRegular, Input, Modal, RiskConfirmation, SegmentedControl, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -249,6 +249,7 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
   const isNew = status === undefined
   const problems = validateDraft(draft, taken, entry)
   const changed = JSON.stringify(draft) !== JSON.stringify(initial)
+  const result = probe === undefined ? undefined : probeText(probe, t)
   const set = useCallback((change: Partial<ServerDraft>): void => { setDraft({ ...draft, ...change }) }, [draft])
   const submit = useCallback((): void => {
     setSubmitted(true)
@@ -312,18 +313,28 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
         {onDelete === undefined
           ? null
           : (
-            <Button variant="outline" className={css.danger} icon={<IconTrashOutlineRegular size={14} />}
-              onClick={startRemoval}>
-              {t('custom.remove')}
-            </Button>
+            <Tooltip label={t('custom.remove')} side="top" delayMs={500} focusDelayMs={500} portal>
+              <Button variant="outline" className={`${css.footerAction} ${css.iconAction} ${css.danger}`} aria-label={t('custom.remove')}
+                icon={<IconTrashOutlineRegular size={14} />} onClick={startRemoval}>
+                <span className={css.footerLabel}>{t('custom.remove')}</span>
+              </Button>
+            </Tooltip>
           )}
         <div className={css.footerEnd}>
-          {probe === undefined ? null : <span className={css.probe}>{probeText(probe, t)}</span>}
+          {result === undefined
+            ? null
+            : (
+              <Tooltip label={result} side="top" delayMs={200} maxWidth={320} portal onlyWhenClipped openOnClick>
+                <span className={css.probe}>{result}</span>
+              </Tooltip>
+            )}
           {onProbe === undefined
             ? null
             : (
-              <Button variant="outline" className={css.footerAction} disabled={changed || probe?.status === 'running'} onClick={onProbe}>
-                {t('custom.probe')}
+              <Button variant="outline" className={css.footerAction} aria-label={t('custom.probe')}
+                disabled={changed || probe?.status === 'running'} onClick={onProbe}>
+                <span className={css.footerLabel}>{t('custom.probe')}</span>
+                <span className={css.footerShortLabel}>{t('custom.probeShort')}</span>
               </Button>
             )}
           <Button variant="primary" className={css.footerAction} disabled={saving} onClick={submit}>{t('form.save')}</Button>
