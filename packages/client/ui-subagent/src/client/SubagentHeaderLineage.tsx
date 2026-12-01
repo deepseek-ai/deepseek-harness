@@ -1,5 +1,5 @@
 /** Breadcrumb switcher for subagent Sessions: the current title opens its siblings' tree. */
-import { useCallback, useMemo, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useMemo, useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { MenuSurface } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { GlobalStandardProps, InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -119,11 +119,25 @@ function Switcher({
     if (shown) return
     hoverTimer.current = setTimeout(() => { setOpen('hover') }, 150)
   }
-  const hoverOut = (): void => {
+  const hoverOut = useCallback((): void => {
     cancelHover()
     if (open !== 'hover') return
     hoverTimer.current = setTimeout(() => { setOpen('closed') }, 120)
-  }
+  }, [cancelHover, open])
+  const menuKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>): void => {
+    // A pinned menu takes focus itself; the tree handles keys once a row has focus.
+    if (event.target !== event.currentTarget) return
+    const items = treeItems(event.currentTarget)
+    const row = event.key === 'ArrowDown' || event.key === 'Home' ? items[0]
+      : event.key === 'ArrowUp' || event.key === 'End' ? items.at(-1) : undefined
+    if (row === undefined) return
+    event.preventDefault()
+    row.focus()
+  }, [])
+  const menuPointerEnter = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (event.pointerType !== 'touch') cancelHover()
+  }, [cancelHover])
+  const handleOpened = useCallback((): void => { close() }, [close])
 
   return (
     <div className={`${css.root} ${css.switcherRoot}`} ref={rootRef} data-subagent-action onPointerLeave={hoverOut}>
@@ -172,17 +186,8 @@ function Switcher({
           tabIndex={-1}
           aria-label={t('tree.aria')}
           data-subagent-panel
-          onKeyDown={(event) => {
-            // A pinned menu takes focus itself; the tree handles keys once a row has focus.
-            if (event.target !== event.currentTarget) return
-            const items = treeItems(event.currentTarget)
-            const row = event.key === 'ArrowDown' || event.key === 'Home' ? items[0]
-              : event.key === 'ArrowUp' || event.key === 'End' ? items.at(-1) : undefined
-            if (row === undefined) return
-            event.preventDefault()
-            row.focus()
-          }}
-          onPointerEnter={(event) => { if (event.pointerType !== 'touch') cancelHover() }}
+          onKeyDown={menuKeyDown}
+          onPointerEnter={menuPointerEnter}
           onPointerLeave={hoverOut}
         >
           <div className={css.menuBody}>
@@ -195,7 +200,7 @@ function Switcher({
               openChild={openChild}
               openChildAside={openChildAside}
               prepareLevel={prepareLevel}
-              onOpened={() => { close() }}
+              onOpened={handleOpened}
               focusFirst={open === 'keyboard'}
               t={t}
             />

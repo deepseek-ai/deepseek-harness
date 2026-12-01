@@ -1,4 +1,5 @@
 /** Folded Conversation Views, plugin discovery while reachable, and creation. */
+import { useCallback } from 'react'
 import {
   Button, IconCheckOutlineRegular, IconPinOutlineRegular, IconPluginPinwheelOutlineRegular, IconPlusOutlineRegular, MenuItemButton, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -37,6 +38,8 @@ export function EntryMenuContent({
 }: EntryMenuContentProps) {
   const moreEntries = region === 'sidebar' ? entries.filter(entry => !entry.pinned) : region === 'conversation' ? entries : []
   const browsable = usePluginNavigation(present => present)
+  const install = useCallback((): void => { onDismiss(); browsePlugins() }, [browsePlugins, onDismiss])
+  const create = useCallback((): void => { onDismiss(); createPlugin() }, [createPlugin, onDismiss])
   return <>
     {moreEntries.map(entry => <div key={entry.id} className={region === 'sidebar' ? css.sidebarEntry : undefined}>
       <MenuItemButton current={entry.active === true} icon={region === 'sidebar' ? (
@@ -60,11 +63,11 @@ export function EntryMenuContent({
       </span>}
     </div>)}
     {browsable && <MenuItemButton separatorBefore={moreEntries.length > 0} icon={<IconPluginPinwheelOutlineRegular size={16} />}
-      onSelect={() => { onDismiss(); browsePlugins() }}>
+      onSelect={install}>
       {t('install')}
     </MenuItemButton>}
     <MenuItemButton icon={<IconPlusOutlineRegular size={16} />} separatorBefore={!browsable && moreEntries.length > 0}
-      onSelect={() => { onDismiss(); createPlugin() }}>
+      onSelect={create}>
       {t('create')}
     </MenuItemButton>
   </>

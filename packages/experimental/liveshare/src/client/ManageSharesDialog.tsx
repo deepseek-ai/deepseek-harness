@@ -1,6 +1,6 @@
 /** Global owner-side list of shares; each row opens that Session's share dialog. */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Modal, RiskConfirmation } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
@@ -35,9 +35,8 @@ function ReconnectAction({ share, shares, refreshRow, t }: {
     const timer = setTimeout(() => { setNow(Date.now()) }, Math.min(0x7fffffff, Math.max(0, deadline - Date.now())))
     return () => { clearTimeout(timer) }
   }, [deadline, now])
-  if (!(now < deadline)) return null
 
-  const reconnect = async (): Promise<void> => {
+  const reconnect = useCallback(async (): Promise<void> => {
     if (pending.current) return
     if (Date.now() >= deadline) { setNow(Date.now()); return }
     pending.current = true
@@ -61,10 +60,15 @@ function ReconnectAction({ share, shares, refreshRow, t }: {
       pending.current = false
       setBusy(false)
     }
-  }
+  }, [deadline, refreshRow, share.shareId, shares])
+
+  const onReconnect = useCallback((): void => { void reconnect() }, [reconnect])
+
+  if (!(now < deadline)) return null
+
   return <>
     {error !== 'viewer.reason.share-not-found' && error !== 'viewer.reason.share-expired' && (
-      <Button variant="outline" size="sm" disabled={busy} onClick={() => { void reconnect() }}>
+      <Button variant="outline" size="sm" disabled={busy} onClick={onReconnect}>
         {t(busy ? 'manage.reconnecting' : 'manage.reconnect')}
       </Button>
     )}
@@ -101,7 +105,7 @@ export function LiveshareManageSharesDialog({ shares, onOpenShare, onClose, t }:
     return () => { cancelled = true }
   }, [shares, t])
 
-  const refreshRow = async (shareId: string): Promise<void> => {
+  const refreshRow = useCallback(async (shareId: string): Promise<void> => {
     try {
       const listed = await shares.list()
       if (!listed.ok) { setError(t('manage.unavailable')); return }
@@ -111,9 +115,9 @@ export function LiveshareManageSharesDialog({ shares, onOpenShare, onClose, t }:
     } catch {
       setError(t('manage.unavailable'))
     }
-  }
+  }, [shares, t])
 
-  const stopShare = async (): Promise<void> => {
+  const stopShare = useCallback(async (): Promise<void> => {
     const target = stopTarget
     /* v8 ignore next -- the confirmation is only rendered while a share is selected */
     if (target === undefined) return
@@ -137,7 +141,11 @@ export function LiveshareManageSharesDialog({ shares, onOpenShare, onClose, t }:
     } finally {
       setStopping(false)
     }
-  }
+  }, [shares, stopTarget, t])
+
+  const cancelStop = useCallback((): void => { setStopAcknowledged(false); setStopTarget(undefined) }, [])
+
+  const confirmStop = useCallback((): void => { void stopShare() }, [stopShare])
 
   return (
     <Modal
@@ -203,8 +211,8 @@ export function LiveshareManageSharesDialog({ shares, onOpenShare, onClose, t }:
         acknowledged={stopAcknowledged}
         disabled={stopping}
         onAcknowledgedChange={setStopAcknowledged}
-        onCancel={() => { setStopAcknowledged(false); setStopTarget(undefined) }}
-        onConfirm={() => { void stopShare() }}
+        onCancel={cancelStop}
+        onConfirm={confirmStop}
       />
     </Modal>
   )

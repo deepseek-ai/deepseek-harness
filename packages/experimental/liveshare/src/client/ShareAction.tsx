@@ -1,6 +1,6 @@
 /** Session-header action that opens the Liveshare owner-side share dialog. */
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { IconShareOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -51,6 +51,22 @@ export function LiveshareShareAction({ sessionId, useSessions, shares, t }: Live
     return () => { cancelled = true }
   }, [defaultRelay, view, shares])
 
+  const openManager = useCallback((): void => { setView('manage') }, [])
+
+  const closeShareDialog = useCallback((): void => { setManagedShare(undefined); setView('closed') }, [])
+
+  const openShareFromManager = useCallback((target: string, title: string): void => {
+    const selected = { sessionId: target as SessionId, sessionTitle: title }
+    if (target !== sessionId) {
+      rememberManagedShare(target)
+      openManagedSession(target)
+    }
+    setManagedShare(selected)
+    setView('share')
+  }, [sessionId])
+
+  const closeManagerDialog = useCallback((): void => { setView('closed') }, [])
+
   return (
     <>
       <button
@@ -68,24 +84,16 @@ export function LiveshareShareAction({ sessionId, useSessions, shares, t }: Live
           sessionTitle={managedShare?.sessionTitle ?? sessionTitle}
           defaultRelay={defaultRelay}
           shares={shares}
-          onManage={() => { setView('manage') }}
-          onClose={() => { setManagedShare(undefined); setView('closed') }}
+          onManage={openManager}
+          onClose={closeShareDialog}
           t={t}
         />
       )}
       {view === 'manage' && (
         <LiveshareManageSharesDialog
           shares={shares}
-          onOpenShare={(target, title) => {
-            const selected = { sessionId: target as SessionId, sessionTitle: title }
-            if (target !== sessionId) {
-              rememberManagedShare(target)
-              openManagedSession(target)
-            }
-            setManagedShare(selected)
-            setView('share')
-          }}
-          onClose={() => { setView('closed') }}
+          onOpenShare={openShareFromManager}
+          onClose={closeManagerDialog}
           t={t}
         />
       )}

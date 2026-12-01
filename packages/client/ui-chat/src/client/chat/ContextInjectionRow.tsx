@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { DisclosureRow, IconBrowseOutlineRegular, IconContextInjectionOutlineRegular, ReferenceIconRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ContextMessageNode } from '../contract/snapshot.ts'
@@ -30,6 +30,7 @@ export interface ContextInjectionRowProps {
  */
 export function ContextInjectionRow({ content, source, producer, form, t }: ContextInjectionRowProps) {
   const [open, setOpen] = useState(false)
+  const toggleOpen = useCallback(() => { setOpen(value => !value) }, [])
   // Resolved rather than declared: a form whose fields are unreadable renders
   // the opaque body, and the marker must say what the row actually shows.
   const { rendered, summary, body } = contextBody(form, { content, source, t })
@@ -79,7 +80,7 @@ export function ContextInjectionRow({ content, source, producer, form, t }: Cont
       open={open && single === undefined}
       expandable={single === undefined}
       expandOnRowClick
-      onToggle={() => { setOpen(value => !value) }}
+      onToggle={toggleOpen}
     >
       <div className={css.body} data-context-injection-body data-context-form={rendered ?? undefined}>
         {toolBlocks === undefined ? body : (

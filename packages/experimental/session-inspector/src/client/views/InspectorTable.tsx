@@ -247,14 +247,14 @@ export function InspectorTable({ title, flash, reducedMotion, showTime, modeSele
   })
   virtualRef.current = virtual
   const viewportHeight = virtual.scrollRect?.height
-  const applyTypeFilter = (query: string): void => {
+  const applyTypeFilter = useCallback((query: string): void => {
     followMode.current = 'scroll'
     setTypeQuery(new InspectorTypeFilter(query).query)
     setDisclosures(new Map())
     resetSpacing(value => value + 1)
     setSelected(null); setObjectHistory(null); setReveal(null)
     virtual.scrollToOffset(0)
-  }
+  }, [resetSpacing, virtual])
   useLayoutEffect(() => {
     if (anchoredOffset !== undefined) virtual.scrollToOffset(anchoredOffset)
     else if (followMode.current === 'tail' && layout.bottomPadding === 0) virtual.scrollToEnd()
@@ -281,6 +281,7 @@ export function InspectorTable({ title, flash, reducedMotion, showTime, modeSele
   const breadcrumbs = [objectHistory?.rootLabel ?? rowLabel,
     ...(objectHistory?.references.map(reference => `${t(`object.${reference.kind}`)} · ${reference.identity}`) ?? [])]
   const columns = showTime ? 5 : 4
+  const closeDetails = useCallback((): void => { setSelected(null); setObjectHistory(null) }, [])
   return <section className={css.root} aria-label={title}>
     <div className={css.toolbar}>
       <span>{modeSelector ?? title} · {typeFilter.active ? `${filtered.matches.size} / ${allRows.length}` : allRows.length}</span>
@@ -332,7 +333,7 @@ export function InspectorTable({ title, flash, reducedMotion, showTime, modeSele
     </div>
     {selected !== null && <InspectorDetails failed={detail.failed}
       text={record === undefined ? t('table.removed') : detail.failed ? `${t('table.rawError')}\n${detail.text}` : detail.text}
-      close={() => { setSelected(null); setObjectHistory(null) }} t={t}>
+      close={closeDetails} t={t}>
       {objects === undefined ? record === undefined || detail.failed ? undefined
         : <InspectorJsonTree key={selected} text={detail.text} t={t} /> : <>
         <nav className={css.objectBreadcrumbs} aria-label={t('object.navigation')}><ol>

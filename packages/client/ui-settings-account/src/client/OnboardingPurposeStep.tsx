@@ -1,5 +1,5 @@
 /** Work-purpose selection with controlled, independently selectable cards. */
-import { useLayoutEffect, useRef, useState, type Ref } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { Button, FileTypeIcon, IconCheckOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { OnboardingPurpose } from '../onboarding-settings.ts'
 import type { DesktopOnboardingProps } from './onboarding-contract.ts'
@@ -22,6 +22,7 @@ export function OnboardingPurposeStep({ t, heading, busy, purpose, onSelect, onC
     const development = value === 'development' ? !selected('development') : selected('development')
     onSelect(office && development ? 'both' : office ? 'office' : development ? 'development' : null)
   }
+  const continueStep = useCallback((): void => { if (!busy) onContinue() }, [busy, onContinue])
   return <div className={`${css.content} ${css.purpose}`}>
     <div className={css.copy}>
       <h1 id="desktop-onboarding-title" ref={heading} tabIndex={-1}>{t('onboardingPurposePrefix')} <em className={css.brand}>{t('onboardingBrand')}</em> {t('onboardingPurposeSuffix')}</h1>
@@ -30,7 +31,7 @@ export function OnboardingPurposeStep({ t, heading, busy, purpose, onSelect, onC
     <div className={css.purposeCards}>
       {(['office', 'development'] as const).map(value => <PurposeCard key={value} purpose={value} checked={selected(value)} t={t} onToggle={() => { toggle(value) }} />)}
     </div>
-    <div className={css.primaryAction}>{purpose !== null && <Button className={css.action} variant="primary" aria-disabled={busy} onClick={() => { if (!busy) onContinue() }}>{t('onboardingContinue')}</Button>}</div>
+    <div className={css.primaryAction}>{purpose !== null && <Button className={css.action} variant="primary" aria-disabled={busy} onClick={continueStep}>{t('onboardingContinue')}</Button>}</div>
   </div>
 }
 

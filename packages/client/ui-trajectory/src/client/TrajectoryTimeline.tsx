@@ -1,7 +1,7 @@
 /** Chrome-Network-style overview timeline for focusing the trajectory ledger. */
 
 import {
-  memo, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent,
+  memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent,
   type PointerEvent,
 } from 'react'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -385,6 +385,8 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
     return () => { root.removeEventListener('wheel', onWheel) }
   }, [domainDuration, domainStart, fullDuration, mode, model])
 
+  const handleBoundaryHover = useCallback(() => { setHover(null) }, [])
+
   if (model === null) {
     return (
       <section ref={rootRef} className={css.root} aria-label={t('timeline.aria')}>
@@ -395,7 +397,7 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
             {hasEarlierRecords && (
               <EarlierHistoryBoundary
                 loading={loadingEarlier}
-                onHover={() => { setHover(null) }}
+                onHover={handleBoundaryHover}
                 onLoad={loadEarlier}
                 t={t}
               />
@@ -610,7 +612,7 @@ export const TrajectoryTimeline = memo(function TrajectoryTimeline({
           {showsEarlierBoundary && (
             <EarlierHistoryBoundary
               loading={loadingEarlier}
-              onHover={() => { setHover(null) }}
+              onHover={handleBoundaryHover}
               onLoad={loadEarlier}
               t={t}
             />

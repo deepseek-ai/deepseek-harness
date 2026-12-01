@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode, RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { useMenuSubmenu, menuHoverAllowed } from './useMenuSubmenu.ts'
@@ -263,7 +263,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
    * top of the page.
    * @param navigation - whether explicit keyboard traversal should retain its focus indicator.
    */
-  const refocusAnchor = (navigation = false): void => {
+  const refocusAnchor = useCallback((navigation = false): void => {
     const remembered = triggerRef.current
     const trigger = returnFocus?.() ?? (remembered?.isConnected ? remembered : anchorRef?.current) ?? null
     const target = trigger !== null && document.contains(trigger) && !(trigger as HTMLButtonElement).disabled
@@ -271,7 +271,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     if (target == null) return
     if (navigation) target.focus()
     else focusWithoutRing(target)
-  }
+  }, [anchorRef, returnFocus])
 
   /**
    * Post-selection focus, for the paths where the rows unmount with the list.
@@ -280,15 +280,15 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
    * preview button): only a keyboard left on the closing list (or on the body
    * its removal produced) comes back to the trigger.
    */
-  const refocusAfterSelection = (): void => {
+  const refocusAfterSelection = useCallback((): void => {
     const navigation = selectingWithTab.current
     queueMicrotask(() => {
       if (openRef.current && exitingRef.current === undefined) return
       const active = document.activeElement
       if (active === null || active === document.body || listRef.current?.contains(active) === true
-        || submenu.contains(active)) refocusAnchor(navigation)
+        || submenuEvents.current.contains(active)) refocusAnchor(navigation)
     })
-  }
+  }, [refocusAnchor])
   const exitingRef = useRef(exiting)
   exitingRef.current = exiting
   const openRef = useRef(open)
@@ -572,10 +572,26 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     positionAnchor: portal ? anchorName : undefined,
     ...(maxVisibleRows === undefined ? {} : { '--dsh-menu-visible-rows': maxVisibleRows }),
   }
-  const updateSearch = (value: string): void => {
+  const updateSearch = useCallback((value: string): void => {
     if (viewportRef.current !== null) viewportRef.current.scrollTop = 0
     search?.onChange(value)
-  }
+  }, [search])
+
+  const stopListClick = useCallback((event: ReactMouseEvent<HTMLDivElement>): void => {
+    event.stopPropagation()
+    const row = event.target instanceof Element ? event.target.closest('button[role="menuitem"]') : null
+    if (row !== null && row.getAttribute('aria-haspopup') !== 'menu') refocusAfterSelection()
+  }, [refocusAfterSelection])
+
+  const dismissFromContextMenu = useCallback((event: ReactMouseEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    onClose()
+  }, [onClose])
+
+  const collapseFromHover = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (menuHoverAllowed(event)) submenu.collapseFrom(event)
+  }, [submenu])
 
   const list = open && positioned && (
     <MenuSurface compact={compact} id={contextual ? menuId : undefined}
@@ -596,15 +612,9 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       // activation lands — data rows and component rows alike — so the
       // post-selection focus return is decided once here, after the row's
       // own handler ran; a submenu parent only opened its card.
-      onClick={(e) => {
-        e.stopPropagation()
-        const row = e.target instanceof Element ? e.target.closest('button[role="menuitem"]') : null
-        if (row !== null && row.getAttribute('aria-haspopup') !== 'menu') refocusAfterSelection()
-      }}
-      onContextMenu={contextual ? (event) => {
-        event.preventDefault(); event.stopPropagation(); onClose()
-      } : undefined}
-      onPointerOver={(event) => { if (menuHoverAllowed(event)) submenu.collapseFrom(event) }}
+      onClick={stopListClick}
+      onContextMenu={contextual ? dismissFromContextMenu : undefined}
+      onPointerOver={collapseFromHover}
       onFocus={submenu.collapseFrom}
     >
       {/* Child cards anchor to this unscrolled box, which matches the card itself. */}

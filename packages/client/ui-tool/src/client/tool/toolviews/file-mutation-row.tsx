@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { toolFileInject, type ToolFileInjected } from '../file-menu.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { IconEditOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -40,6 +41,9 @@ export function FileMutationRow({
   const diff = diffCardModel(block)
   const kilobytes = contentKilobytes(block)
   const size = kilobytes === null ? null : t('tool.preparing.content', { kilobytes })
+  const fileTargetContextMenuProps = useCallback((target: string) => getTriggerProps(() => ({
+    kind: 'file', value: { sessionId, path: resolveFilePath(target) },
+  })), [getTriggerProps, resolveFilePath, sessionId])
   return (
     <ToolRow
       fileContextMenuProps={getTriggerProps(path === undefined ? undefined : () => ({
@@ -59,9 +63,7 @@ export function FileMutationRow({
       state={model.state}
       filePath={model.filePath}
       fileTargets={model.fileTargets}
-      fileTargetContextMenuProps={target => getTriggerProps(() => ({
-        kind: 'file', value: { sessionId, path: resolveFilePath(target) },
-      }))}
+      fileTargetContextMenuProps={fileTargetContextMenuProps}
       onOpenFile={openFile}
       inspect={inspect}
     />

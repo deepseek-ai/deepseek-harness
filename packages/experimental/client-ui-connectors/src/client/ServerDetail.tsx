@@ -2,7 +2,7 @@
  * A custom MCP server's page: why it did not start, its account, form, connection test, and removal, with the risk
  * confirmation of a local command the save starts.
  */
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { Button, Checkbox, IconPlusOutlineRegular, Input, Modal, RiskConfirmation, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -32,12 +32,13 @@ function useRowKeys<Row>(rows: readonly Row[], onChange: (rows: readonly Row[]) 
   readonly remove: (index: number) => void
 } {
   const [state, setState] = useState(() => ({ next: rows.length, keys: rows.map((_, index) => index) }))
+  const add = useCallback((row: Row): void => {
+    setState(({ next, keys }) => ({ next: next + 1, keys: [...keys, next] }))
+    onChange([...rows, row])
+  }, [onChange, rows])
   return {
     keys: state.keys,
-    add: (row) => {
-      setState(({ next, keys }) => ({ next: next + 1, keys: [...keys, next] }))
-      onChange([...rows, row])
-    },
+    add,
     remove: (index) => {
       setState(({ next, keys }) => ({ next, keys: keys.filter((_, at) => at !== index) }))
       onChange(rows.filter((_, at) => at !== index))
@@ -56,6 +57,7 @@ function Rows({ label, addLabel, rows, t, onChange }: {
   const update = (index: number, change: Partial<DraftRow>): void => {
     onChange(rows.map((row, at) => at === index ? { ...row, ...change } : row))
   }
+  const addRow = useCallback((): void => { add({ key: '', value: '', secret: false }) }, [add])
   return (
     <fieldset className={css.rows}>
       <legend className={css.label}>{label}</legend>
@@ -71,7 +73,7 @@ function Rows({ label, addLabel, rows, t, onChange }: {
         </div>
       ))}
       <Button variant="ghost" size="sm" className={css.add} icon={<IconPlusOutlineRegular size={13} />}
-        onClick={() => { add({ key: '', value: '', secret: false }) }}>
+        onClick={addRow}>
         {addLabel}
       </Button>
     </fieldset>
@@ -84,6 +86,7 @@ function Args({ args, t, onChange }: {
   readonly onChange: (args: readonly string[]) => void
 }): ReactNode {
   const { keys, add, remove } = useRowKeys(args, onChange)
+  const addArg = useCallback((): void => { add('') }, [add])
   return (
     <fieldset className={css.rows}>
       <legend className={css.label}>{t('form.args')}</legend>
@@ -94,7 +97,7 @@ function Args({ args, t, onChange }: {
           <Button variant="ghost" size="sm" aria-label={t('form.removeRow')} onClick={() => { remove(index) }}>×</Button>
         </div>
       ))}
-      <Button variant="ghost" size="sm" className={css.add} icon={<IconPlusOutlineRegular size={13} />} onClick={() => { add('') }}>
+      <Button variant="ghost" size="sm" className={css.add} icon={<IconPlusOutlineRegular size={13} />} onClick={addArg}>
         {t('form.addArg')}
       </Button>
     </fieldset>
@@ -131,8 +134,8 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
   const isNew = status === undefined
   const problems = validateDraft(draft, taken, entry)
   const changed = JSON.stringify(draft) !== JSON.stringify(initial)
-  const set = (change: Partial<ServerDraft>): void => { setDraft({ ...draft, ...change }) }
-  const submit = (): void => {
+  const set = useCallback((change: Partial<ServerDraft>): void => { setDraft({ ...draft, ...change }) }, [draft])
+  const submit = useCallback((): void => {
     setSubmitted(true)
     if (problems.length > 0) return
     if (draft.transport === 'stdio' && status?.state !== 'off') {
@@ -141,7 +144,15 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
       return
     }
     onSave(draft)
-  }
+  }, [draft, onSave, problems, status])
+  const setTransport = useCallback((transport: Transport): void => { set({ transport }) }, [set])
+  const startRemoval = useCallback((): void => { setRemoving(true) }, [])
+  const cancelConfirm = useCallback((): void => { setConfirming(false) }, [])
+  const confirmSave = useCallback((): void => {
+    setConfirming(false)
+    onSave(draft)
+  }, [draft, onSave])
+  const dismissRemoval = useCallback((): void => { setRemoving(false) }, [])
   const field = (
     label: ConnectorsLocaleKey, value: string, onChange: (value: string) => void,
     extra: { disabled?: boolean; type?: string; placeholder?: string } = {},
@@ -162,7 +173,7 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
           <span className={css.label}>{t('form.transport')}</span>
           <SegmentedControl<Transport> id="connectors-server-transport" className={css.segments} label={t('form.transport')}
             value={draft.transport} options={[{ value: 'stdio', label: t('form.stdio') }, { value: 'streamable-http', label: t('form.remote') }]}
-            onChange={(transport) => { set({ transport }) }} />
+            onChange={setTransport} />
         </div>
         {draft.transport === 'stdio'
           ? (
@@ -202,7 +213,7 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
           : null}
       </div>
       <div className={css.footer}>
-        {onDelete === undefined ? null : <Button variant="ghost" onClick={() => { setRemoving(true) }}>{t('custom.remove')}</Button>}
+        {onDelete === undefined ? null : <Button variant="ghost" onClick={startRemoval}>{t('custom.remove')}</Button>}
         <div className={css.footerEnd}>
           {probe === undefined ? null : <span className={css.probe}>{probeText(probe, t)}</span>}
           {onProbe === undefined
@@ -213,14 +224,14 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
       </div>
       <RiskConfirmation open={confirming} title={t('stdio.title')} description={t('stdio.body', { command: draft.command.trim() })}
         acknowledgeLabel={t('stdio.acknowledge')} cancelLabel={t('form.cancel')} closeLabel={t('close')} confirmLabel={t('stdio.confirm')}
-        acknowledged={acknowledged} onAcknowledgedChange={setAcknowledged} onCancel={() => { setConfirming(false) }}
-        onConfirm={() => { setConfirming(false); onSave(draft) }} />
+        acknowledged={acknowledged} onAcknowledgedChange={setAcknowledged} onCancel={cancelConfirm}
+        onConfirm={confirmSave} />
       {onDelete === undefined || !removing
         ? null
         : (
-          <Modal open title={t('custom.removeTitle', { name: initial.name })} closeLabel={t('close')} onClose={() => { setRemoving(false) }}
+          <Modal open title={t('custom.removeTitle', { name: initial.name })} closeLabel={t('close')} onClose={dismissRemoval}
             footer={<>
-              <Button variant="ghost" onClick={() => { setRemoving(false) }}>{t('form.cancel')}</Button>
+              <Button variant="ghost" onClick={dismissRemoval}>{t('form.cancel')}</Button>
               <Button variant="primary" data-modal-autofocus onClick={() => { setRemoving(false); onDelete() }}>{t('custom.remove')}</Button>
             </>}>
             <p>{t('custom.removeBody')}</p>

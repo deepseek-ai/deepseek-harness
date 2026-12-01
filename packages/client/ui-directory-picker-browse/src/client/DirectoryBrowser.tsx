@@ -604,7 +604,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
   const targetName = selected?.name
     ?? (parent === null ? '' : (displayCrumbs(parent, t('browser.home')).at(-1)?.name ?? parent.path))
 
-  const confirmCreate = (): void => {
+  const confirmCreate = useCallback((): void => {
     /* v8 ignore next -- reentry fence: the nested dialog only renders with a target and disables while creating. */
     if (targetPath === null || folderDraft === null || creatingFolder) return
     // Trim only rejects an all-whitespace draft; the Host gets the original
@@ -646,7 +646,18 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
       setCreatingFolder(false)
       setCreateError(failureText(reason))
     })
-  }
+  }, [createDirectory, creatingFolder, folderDraft, launchListing, select, targetPath])
+  const dismissFlow = useCallback((): void => {
+    if (folderDraft === null && !busy) onClose()
+  }, [busy, folderDraft, onClose])
+  const startCreateFolder = useCallback((): void => {
+    setFolderDraft('')
+    setCreateError(null)
+  }, [])
+  const dismissCreateFolder = useCallback((): void => {
+    if (!creatingFolder) setFolderDraft(null)
+  }, [creatingFolder])
+  const cancelCreateFolder = useCallback((): void => { setFolderDraft(null) }, [])
 
   // The slow-scan gate for the loading indicator: each listing call restarts
   // the timer even when a superseding scan or a navigation's parent leg keeps
@@ -767,7 +778,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
       // (its own guard keeps an in-flight creation open), and an in-flight
       // adoption pins the flow — dismissing it would leave the owner's
       // createWorkspace to land after an apparent cancel.
-      onClose={() => { if (folderDraft === null && !busy) onClose() }}
+      onClose={dismissFlow}
       title={t('browser.title')}
       className={clsx(css.dialog)}
       headless
@@ -966,10 +977,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
             variant="outline"
             icon={<IconPlusOutlineRegular size={14} />}
             disabled={parent === null || loading || parentInert || draftPending}
-            onClick={() => {
-              setFolderDraft('')
-              setCreateError(null)
-            }}
+            onClick={startCreateFolder}
           >
             {t('browser.newFolder')}
           </Button>
@@ -1006,7 +1014,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
       {/* Nested create dialog (figma 813:23278): names one folder inside the target. */}
       <Modal
         open={folderDraft !== null}
-        onClose={() => { if (!creatingFolder) setFolderDraft(null) }}
+        onClose={dismissCreateFolder}
         title={t('browser.newFolder')}
         className={clsx(css.createDialog)}
         headless
@@ -1036,7 +1044,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
           />
           {createError !== null && <div className={css.error} role="alert">{createError}</div>}
           <div className={css.createActions}>
-            <Button variant="outline" disabled={creatingFolder} onClick={() => { setFolderDraft(null) }}>{t('browser.cancel')}</Button>
+            <Button variant="outline" disabled={creatingFolder} onClick={cancelCreateFolder}>{t('browser.cancel')}</Button>
             <Button
               variant="primary"
               disabled={creatingFolder || folderDraft === null || folderDraft.trim() === ''}
