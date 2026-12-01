@@ -200,10 +200,8 @@ export async function runNodeMain(
                 throw error
               }) : checkActive(result)
             }, data.disableNodeApi === true)
-            if (data.disableNodeApi !== true) {
-              // Context access must not reserve a function-body parameter named process.
-              Object.defineProperty(evaluator.globals, 'process', { configurable: true, writable: true, value: processState })
-            }
+            // Context access must not reserve a function-body parameter named process.
+            if (!data.disableNodeApi) Object.defineProperty(evaluator.globals, 'process', { configurable: true, writable: true, value: processState })
             Object.defineProperty(evaluator.globals, 'inspect', {
               configurable: true, enumerable: true, value: programInspect,
             })
