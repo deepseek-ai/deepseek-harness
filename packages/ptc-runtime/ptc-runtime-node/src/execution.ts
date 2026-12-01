@@ -145,7 +145,7 @@ const RETAINED_STATE_INSTRUCTIONS = 'Timeout and cancellation results say whethe
 /** Scoped REPL guidance; its output sentence is shared with the other modes. */
 function scopedReplMode(outputInstructions: string, disableNodeApi: boolean): ExecutionMode {
   const environmentGuidance = disableNodeApi
-    ? 'Module loading (import, require, and module), eval, new Function, WebAssembly, and Node APIs (including process and Buffer) are unavailable.'
+    ? 'Module loading (import, require, and module), WebAssembly, and Node APIs (including process and Buffer) are unavailable.'
     : 'Use await import(...) for modules; require and module are unavailable. Relative import specifiers resolve from the working directory of this environment\'s first program, while process.cwd() and relative file paths follow each program\'s working directory. Direct filesystem access follows the environment\'s launch-time sandbox policy; process.env starts empty.'
   return {
     format: 'scoped-repl',
