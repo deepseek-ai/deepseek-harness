@@ -30,10 +30,7 @@ struct AXReadDelivery {
     private let permissions: SystemPermissions
     private let connectionID: UUID
     private let activity: RecentActivity
-    private var inputWatch: SystemInputWatch?
-    private var inputPoll: Task<Void, Never>?
-    private var runningMethod: String?
-    private var interruptedHold: NativeFailure?
+    private let systemInput: SystemInputSession
     private let desktopInput: DesktopInputActivity
     private let clipboard = ClipboardPaste()
     private let input: JSONLInput
@@ -64,6 +61,9 @@ struct AXReadDelivery {
         self.connectionID = connectionID
         self.desktopInput = DesktopInputActivity(thresholdMs: configuration.userActiveThresholdMs, backoffMs: configuration.userActiveBackoffMs,
                                                  sample: scheduler.heldInputs.systemEvents.latest)
+        self.systemInput = SystemInputSession(connection: connectionID, held: scheduler.heldInputs, latch: cancellation,
+                                              pollMs: configuration.systemInputPollMs, sample: scheduler.heldInputs.systemEvents.latest,
+                                              report: desktopInput.reported)
         self.activity = activity
         if let lookback = configuration.recentActivityWindowMs { activity.connect(connectionID, lookbackMs: lookback) }
         self.cancellation = cancellation
@@ -157,12 +157,17 @@ struct AXReadDelivery {
                         result = .null
                     }
                 } else {
+                    let submittedAt = ProcessInfo.processInfo.systemUptime
                     let protection = DesktopInputActivity.protection(request.method, params: params)
                     result = try await desktopInput.perform(request.method, id: request.id, protection: protection) { check in
                         try await self.scheduler.perform(cancellation: self.cancellation) {
                             control.startOperation()
-                            return try await self.runDesktop(request, params: params, protection: protection, check: check,
-                                                             deadline: requestDeadline, trace: trace)
+                            return try await self.systemInput.run(method: request.method, protection: protection,
+                                releasing: ["sendKeyEvent", "toggleMouse"].contains(request.method) && params.values["direction"] == .string("up"),
+                                submittedAt: submittedAt,
+                                check: check, cancel: self.cancelRequest) {
+                                try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
+                            }
                         }
                     }
                 }
@@ -221,88 +226,6 @@ struct AXReadDelivery {
         requestControl?.cancel(failure, grace: grace, axTimeout: Double(configuration.axTimeoutSeconds), unresponsive: {
             onFatal(NativeFailure(code: "NATIVE_UNRESPONSIVE", message: "Native operation did not stop after cancellation"), grace)
         }, blockedReply: { channel.shutdown() })
-    }
-    private func runDesktop(_ request: NativeRequest, params: RequestParameters, protection: DesktopInputActivity.Protection,
-                            check: () throws -> Void, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?) async throws -> JSONValue {
-        let method = request.method
-        if method == "releaseHeldInputs" {
-            // Cleanup requests must acknowledge release even when an interruption is awaiting delivery.
-            let result = try await execute(request, params: params, deadline: deadline, trace: trace)
-            stopInputWatch()
-            interruptedHold = nil
-            return result
-        }
-        if let failure = interruptedHold {
-            interruptedHold = nil
-            throw failure
-        }
-        let began = ProcessInfo.processInfo.systemUptime
-        let releasing = ["toggleMouse", "sendKeyEvent"].contains(method) && params.values["direction"] == .string("up")
-        defer {
-            runningMethod = nil
-            cancellation.watch(nil)
-            if !scheduler.heldInputs.hasSystemInput(connection: connectionID) { stopInputWatch() }
-        }
-        do {
-            if !releasing, let interruption = inputWatch?.interruption() { throw interruption }
-            try check()
-            if protection == .system {
-                let events = scheduler.heldInputs.systemEvents
-                inputWatch = SystemInputWatch(method: method, since: inputWatch?.since ?? began, sample: events.latest)
-                startInputPoll()
-            }
-            if !releasing {
-                runningMethod = method
-                cancellation.watch(inputWatch)
-                try cancellation.check()
-            }
-            let result = try await execute(request, params: params, deadline: deadline, trace: trace)
-            if let failure = requestControl?.failure { throw failure }
-            if let interruption = inputWatch?.interruption() { throw interruption }
-            return result
-        } catch let interruption as SystemInputWatch.Interruption {
-            throw releaseInterruptedInput(interruption)
-        } catch {
-            if requestControl?.failure?.code == "USER_ACTIVE" {
-                try scheduler.heldInputs.release(connection: connectionID, systemOnly: true)
-            }
-            throw error
-        }
-    }
-
-    /// Long gestures and explicit downs retain the check until their last system input is released.
-    private func startInputPoll() {
-        guard inputPoll == nil else { return }
-        let interval = Duration.milliseconds(configuration.systemInputPollMs)
-        inputPoll = Task { [weak self] in
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: interval) } catch { return }
-                guard let self, let watch = self.inputWatch else { return }
-                if let interruption = watch.interruption() {
-                    if self.runningMethod != nil { self.operation?.cancel() }
-                    let failure = self.releaseInterruptedInput(interruption)
-                    if self.runningMethod != nil { self.cancelRequest(failure) }
-                    else { self.interruptedHold = failure }
-                    return
-                }
-            }
-        }
-    }
-
-    private func releaseInterruptedInput(_ interruption: SystemInputWatch.Interruption) -> NativeFailure {
-        desktopInput.reported(interruption)
-        stopInputWatch()
-        do { try scheduler.heldInputs.release(connection: connectionID, systemOnly: true) }
-        catch let error as NativeFailure { return error }
-        catch { return NativeFailure(code: "INPUT_CLEANUP_FAILED", message: error.localizedDescription) }
-        return interruption.failure
-    }
-
-    private func stopInputWatch() {
-        cancellation.watch(nil)
-        inputWatch = nil
-        inputPoll?.cancel()
-        inputPoll = nil
     }
     private func execute(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?) async throws -> JSONValue {
         try cancellation.check()
@@ -451,7 +374,7 @@ struct AXReadDelivery {
     private func shutdown() {
         guard !stopping else { return }
         stopping = true
-        stopInputWatch()
+        systemInput.stop()
         permissions.closeGuide(owner: connectionID)
         cancellation.cancel()
         deadline?.cancel()

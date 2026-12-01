@@ -72,7 +72,7 @@ function delayedLines(calls: z.infer<typeof Desktop>['dispatchedAfterWait'], par
 export function watchActivity(ctx: Context): Required<Pick<CuaBackend, 'nativeCall' | 'windowRead'>> {
   const watches = new WeakMap<CuaWindowRead['agent']['session'], Watches>()
   ctx.on('session/event', (session, event) => {
-    if (event.type === 'tool/ptc-dispatch' && event.data.name === 'cua' && !event.data.isError) {
+    if (event.type === 'tool/ptc-dispatch' && event.data.name === 'cua') {
       const args = event.data.arguments
       if (args && typeof args === 'object' && 'method' in args && (args.method === 'activate' || args.method === 'show')) {
         watches.get(session)?.parents.set(event.data.subCallId, event.data.parentCallId)

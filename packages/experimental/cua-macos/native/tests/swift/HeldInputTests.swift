@@ -138,3 +138,93 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     try held.release(connection: owner.connection)
     #expect(events == [.leftMouseDown, .rightMouseDown, .leftMouseUp, .rightMouseUp])
 }
+
+private final class UserInputClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var event: SystemInputEvents.Sample?
+    func read() -> SystemInputEvents.Sample? { lock.withLock { event } }
+    func move() { lock.withLock { event = .init(occurredAt: 11, observedThrough: 11) } }
+}
+
+@Test @MainActor func takeoverReleasesOnlyThisConnectionsSystemHoldsAndReportsOnceOnTheNextCall() async throws {
+    let held = HeldInputs(), owner = UUID(), peer = UUID()
+    let input = UserInputClock()
+    var notices = 0
+    let session = SystemInputSession(connection: owner, held: held, latch: CancellationLatch(), pollMs: 60000,
+                                    sample: input.read, report: { _ in notices += 1 })
+    defer { session.stop() }
+    let target = try NativePlatform.identity(getpid())
+    var ups: [CGKeyCode] = []
+    func down(_ code: CGKeyCode, _ connection: UUID, system: Bool) throws {
+        let press = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true))
+        let release = try #require(CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false))
+        try held.keyDown(owner: .init(connection: connection, app: "test"), recipient: target, name: String(code),
+                         code: code, flag: [], down: press, up: release, system: system,
+                         post: { event in if event.type == .keyUp { ups.append(code) } })
+    }
+    try down(1, peer, system: true)
+    try down(2, owner, system: false)
+    _ = try await session.run(method: "sendKeyEvent", protection: .system, releasing: false, submittedAt: 10,
+                              check: {}, cancel: { _ in Issue.record("Completed down was cancelled") }) {
+        try down(3, owner, system: true)
+        return .null
+    }
+    input.move()
+    #expect(session.checkForTakeover())
+    #expect(!session.checkForTakeover())
+    #expect(notices == 1 && ups == [3] && !held.hasSystemInput(connection: owner) && held.hasSystemInput(connection: peer))
+    func nextCall() async throws -> JSONValue {
+        try await session.run(method: "getHeldInputs", protection: .background, releasing: false,
+                              submittedAt: 12, check: {}, cancel: { _ in }) {
+            try held.held(connection: owner)
+        }
+    }
+    do { _ = try await nextCall(); Issue.record("Missed interruption of the previous hold") }
+    catch let error as NativeFailure { #expect(error.code == "USER_ACTIVE" && error.message.contains("sendKeyEvent")) }
+    let retained = try held.held(connection: owner)
+    #expect(try await nextCall() == retained)
+    try held.release(connection: owner)
+    try held.release(connection: peer)
+    #expect(ups == [3, 2, 1])
+}
+
+@Test @MainActor func aSingleUserInputDuringAHeldClickInterruptsTheWaitAndBalancesTheButton() async throws {
+    let input = UserInputClock()
+    let latch = CancellationLatch()
+    var down = 0, up = 0, reports = 0
+    let session = SystemInputSession(connection: UUID(), held: HeldInputs(), latch: latch, pollMs: 1,
+                                    sample: input.read, report: { _ in reports += 1 })
+    defer { session.stop() }
+    var task: Task<JSONValue, any Error>?
+    task = Task {
+        try await session.run(method: "click", protection: .system, releasing: false, submittedAt: 10,
+                              check: {}, cancel: { _ in task?.cancel() }) {
+            try await WindowPointerInput.postPair(downInterval: .seconds(2), checkCancellation: latch.check,
+                                                 down: { down += 1; input.move() }, up: { up += 1 })
+            Issue.record("Interrupted click ran to completion")
+            return .null
+        }
+    }
+    do { _ = try await task?.value; Issue.record("Expected interrupted click") }
+    catch let failure as NativeFailure {
+        #expect(failure.code == "USER_ACTIVE" && failure.message.contains("interrupted click"))
+    }
+    #expect(down == 1 && up == 1 && reports == 1)
+    #expect(!session.checkForTakeover())
+}
+
+@Test @MainActor func systemRequestQueuedBeforeUserActivityCannotRunEvenAfterTheThresholdExpires() async throws {
+    let input = UserInputClock()
+    input.move()
+    let session = SystemInputSession(connection: UUID(), held: HeldInputs(), latch: CancellationLatch(), pollMs: 50,
+                                    sample: input.read, report: { _ in })
+    defer { session.stop() }
+    do {
+        _ = try await session.run(method: "click", protection: .system, releasing: false, submittedAt: 10,
+                                  check: {}, cancel: { _ in }) {
+            Issue.record("Queued click dispatched despite an intervening user input")
+            return .null
+        }
+        Issue.record("Expected admission refusal")
+    } catch let failure as NativeFailure { #expect(failure.message.contains("click was not performed")) }
+}

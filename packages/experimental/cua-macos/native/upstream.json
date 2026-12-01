@@ -65,6 +65,7 @@
     "Sources/CuaNative/SharedHelperRuntime.swift",
     "Sources/CuaNative/SharedHelperServer.swift",
     "Sources/CuaNative/StripExpansion.swift",
+    "Sources/CuaNative/SystemInputSession.swift",
     "Sources/CuaNative/SystemKeyboardInput.swift",
     "Sources/CuaNative/TextSelection.swift",
     "Sources/CuaNative/WindowCapture.swift",

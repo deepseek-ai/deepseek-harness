@@ -54,26 +54,6 @@ final class SystemInputEvents: @unchecked Sendable {
     }
 }
 
-/// A takeover remains detectable if the user's single input is already older than the admission threshold.
-struct SystemInputWatch: Sendable {
-    let method: String
-    let since: Double
-    let sample: @Sendable () -> SystemInputEvents.Sample?
-
-    struct Interruption: Error {
-        let method: String
-        let observedThrough: Double
-        var failure: NativeFailure {
-            NativeFailure(code: "USER_ACTIVE", message: "User input interrupted \(method) on this Mac. Some input may already have been dispatched. Inspect the current state before retrying.")
-        }
-    }
-
-    func interruption() -> Interruption? {
-        guard let input = sample(), input.occurredAt > since else { return nil }
-        return Interruption(method: method, observedThrough: input.observedThrough)
-    }
-}
-
 @MainActor final class DesktopInputActivity {
     private let sample: @MainActor () -> SystemInputEvents.Sample?
     private let threshold: Double
