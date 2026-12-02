@@ -160,7 +160,7 @@ async function mountHost(root: string): Promise<{ readonly ctx: Context; readonl
   ctx.provide('agentDefaultModel', { currentSelection: () => BENCH_MODEL } as never)
   ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
   new RemoteAccessService(ctx)
-  const controller = await createBenchmarkSessionController(ctx, { nativeOpen: false })
+  const controller = await createBenchmarkSessionController(ctx, {})
   return { ctx, controller }
 }
 

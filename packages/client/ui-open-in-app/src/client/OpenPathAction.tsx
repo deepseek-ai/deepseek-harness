@@ -1,7 +1,7 @@
 /** File association adapter for the shared file/directory opening control. */
 import { useCallback, useEffect } from 'react'
 import type { ReactNode } from 'react'
-import type { SessionWorkspacePathApplication } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
@@ -18,7 +18,7 @@ export interface OpenPathInjected extends OpenTargetReporter {
   }
   loadDesktop: () => Promise<void>
   openPath: (path: string, action: OpenInAppPathAction, application?: string) => Promise<OpenInAppOutcome>
-  applications: (path: string, signal: AbortSignal) => Promise<readonly SessionWorkspacePathApplication[] | null>
+  applications: (path: string, signal: AbortSignal) => Promise<readonly NativeFileApplication[] | null>
 }
 
 /** Full props of the document-header contribution. */

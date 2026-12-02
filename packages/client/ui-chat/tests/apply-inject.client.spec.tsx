@@ -87,7 +87,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
   }
   if (withBrowserRegistry) runtime.ctx.provide('sidebarRightTabs', sidebarRightTabs as never)
   runtime.ctx.provide('resources', { register: vi.fn(() => () => {}) } as never)
-  const openWorkspacePath = vi.fn<ClientRemote['session']['openWorkspacePath']>(
+  const openWorkspacePath = vi.fn<ClientRemote['desktopFiles']['openWorkspacePath']>(
     () => Promise.resolve({ ok: true, value: { opened: true } }),
   )
   const events = vi.fn<ClientRemote['session']['events']>(async ({ throughSeq }) => ({
@@ -95,7 +95,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       type: 'compaction/summary', seq: throughSeq ?? 42, time: 0, data: { summary: [{ type: 'text', text: '# Summary' }] },
     } }] },
   }))
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath, events } })
+  runtime.remote.provideNamespaces({ desktopFiles: { openWorkspacePath }, session: { events } })
   const openSession = vi.fn<(id: SessionId) => void>()
   runtime.ctx.provide('uiWorkspace', {
     openWorkspace: vi.fn(async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => {

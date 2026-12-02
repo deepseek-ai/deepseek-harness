@@ -441,7 +441,7 @@ const FIXTURE_GLOBAL_READS = [
   'commands/list', 'llm/listConfigurableProviders', 'llm/listProviders',
   'productAnalytics/enabled', 'productAnalytics/report', 'productAnalytics/watchPolicy',
   'speech/cancelPreparation', 'speech/catalog', 'speech/follow', 'speech/prepare', 'speech/transcribe',
-  'session/canOpenWorkspacePath', 'session/control', 'session/list', 'models/catalog', 'pluginEvents/follow',
+  'desktopFiles/canOpenWorkspacePath', 'session/control', 'session/list', 'models/catalog', 'pluginEvents/follow',
   'workspace/follow',
 ] as const
 
@@ -4107,10 +4107,10 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
             ],
           })
         }
-        case 'session/openWorkspacePath': {
+        case 'desktopFiles/openWorkspacePath': {
           return sessionOk({ opened: true as const })
         }
-        case 'session/canOpenWorkspacePath': return Promise.resolve({ ok: true, value: true })
+        case 'desktopFiles/canOpenWorkspacePath': return Promise.resolve({ ok: true, value: true })
         case 'models/catalog': return Promise.resolve({
           ok: true,
           value: {

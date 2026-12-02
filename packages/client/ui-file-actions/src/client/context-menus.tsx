@@ -35,7 +35,7 @@ export function registerFileMenus(ctx: Context, actions: FileActions, t: (key: F
         failureLabel: t('path.revealError'),
         run: async () => {
           lifetime.signal.throwIfAborted()
-          const opened = await ctx.remote.session.openWorkspacePath({ path: result.path, action: 'reveal' }, lifetime.signal)
+          const opened = await ctx.remote.desktopFiles.openWorkspacePath({ path: result.path, action: 'reveal' }, lifetime.signal)
           if (!opened.ok) throw new Error('File location unavailable')
         },
       },

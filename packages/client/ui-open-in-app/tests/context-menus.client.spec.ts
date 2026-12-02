@@ -25,7 +25,7 @@ it('offers image actions on file targets, copies absolute paths, and keeps save 
   const writeText = vi.fn(async () => {})
   vi.stubGlobal('navigator', { clipboard: { writeText } })
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ apps: ['finder'] }))))
-  const remote = { session: {
+  const remote = { desktopFiles: {
     canOpenWorkspacePath: async () => ({ ok: true as const, value: true }),
     workspacePathApplications: async () => ({ ok: true as const, value: [] }),
     openWorkspacePath: async () => ({ ok: true as const, value: undefined }),

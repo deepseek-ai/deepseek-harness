@@ -1,15 +1,15 @@
-/** Path controller behavior: the once-per-page desktop read and the open/reveal outcomes over the Session Remote. */
+/** Path controller behavior: the once-per-page desktop read and the open/reveal outcomes over the desktopFiles Remote. */
 
 import { describe, expect, it, vi } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import type { SessionOpenWorkspacePathRequest } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { OpenWorkspacePathRequest } from '@deepseek-ai/dsh-api-remotes/client'
 import { OpenInAppPathController, type OpenInAppPathRemote } from '../src/client/open-path.ts'
 
-type SessionRemote = OpenInAppPathRemote['session']
+type DesktopFilesRemote = OpenInAppPathRemote['desktopFiles']
 
-function remoteOf(over: Partial<SessionRemote> = {}): OpenInAppPathRemote {
+function remoteOf(over: Partial<DesktopFilesRemote> = {}): OpenInAppPathRemote {
   return {
-    session: {
+    desktopFiles: {
       workspacePathApplications: async () => ({ ok: true, value: [] }),
       canOpenWorkspacePath: async () => ({ ok: true, value: true }),
       openWorkspacePath: async () => ({ ok: true, value: { opened: true } }),
@@ -48,7 +48,7 @@ describe('OpenInAppPathController desktop availability', () => {
 
 describe('OpenInAppPathController gestures', () => {
   it('sends the default-application open without an action and the reveal with one', async () => {
-    const openWorkspacePath = vi.fn(async (_request: SessionOpenWorkspacePathRequest, _signal?: AbortSignal) =>
+    const openWorkspacePath = vi.fn(async (_request: OpenWorkspacePathRequest, _signal?: AbortSignal) =>
       ({ ok: true as const, value: { opened: true as const } }))
     const controller = new OpenInAppPathController(remoteOf({ openWorkspacePath }))
     expect(await controller.openPath('/w/clip.mp4', 'open')).toEqual({ kind: 'opened' })
@@ -96,7 +96,7 @@ it('distinguishes failed association queries from an empty application list', as
 })
 
 describe('OpenInAppPathController association answers', () => {
-  type Answer = Awaited<ReturnType<SessionRemote['workspacePathApplications']>>
+  type Answer = Awaited<ReturnType<DesktopFilesRemote['workspacePathApplications']>>
   const app = (name: string, icon: string | null = null) => ({ id: `/Applications/${name}.app`, name, default: true, icon })
   const answered = (...apps: ReturnType<typeof app>[]): Answer => ({ ok: true, value: apps })
   /** A Remote whose association queries settle when the test answers them, and reject once cancelled. */
@@ -155,7 +155,7 @@ describe('OpenInAppPathController association answers', () => {
   })
 
   it('keeps the recorded answer through refused and rejected queries', async () => {
-    const workspacePathApplications = vi.fn<SessionRemote['workspacePathApplications']>()
+    const workspacePathApplications = vi.fn<DesktopFilesRemote['workspacePathApplications']>()
       .mockResolvedValueOnce(answered(app('Preview')))
       .mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'boom', {}) })
       .mockRejectedValueOnce(new Error('down'))

@@ -236,7 +236,7 @@ The table lists the endpoints #3854 viewers use and where their resources come f
 | `session/control` | `global` | no resource | yes: Sessions |
 | `session/list` | `global` (`_request` has no `sessionId`) | no resource | yes: Session rows |
 | `models/catalog` | `global` | no resource | no |
-| `session/canOpenWorkspacePath` | `global` | no resource | no |
+| `desktopFiles/canOpenWorkspacePath` | `global` | no resource | no |
 | `llm/listConfigurableProviders` | `global` | no resource | no |
 | `llm/listProviders` | `global` | no resource | no |
 | `commands/list` | session: `args.agentId` (the Agent lookup's wire field) | Agent lookup `resource: 'session'` | no |

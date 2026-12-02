@@ -17,12 +17,9 @@
  * A page is cut from `streamText`, which decodes and rejects non-UTF-8 as it
  * goes, so the file is read only up to the first character past the page and
  * never held whole in memory; the NUL scan runs on the page itself.
- *
- * This is NOT modelled on `session.openWorkspacePath`. That endpoint hands a
- * path to the local opener and leaves the effect on the machine; this one sends
- * file content across the wire, which is a different level of exposure.
  */
 
+import { DesktopFiles } from './desktop-files.ts'
 import { posix, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -102,6 +99,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 /** Deployment caps on one page, one listing, or one search. */
 export interface Config {
+  /** Override platform desktop-opener detection. */
+  readonly nativeOpen?: boolean
   /**
    * Inclusive byte cap on one page's text and on one byte window.
    *
@@ -220,6 +219,7 @@ export class WorkspaceFiles extends TypertRemoteService {
   static inject = ['fs', 'sandboxPolicy', 'sessions', 'typert']
 
   static Config: z<Config> = z.object({
+    nativeOpen: z.boolean(),
     maxBytes: z.number().step(1).min(1).default(2 * 1024 * 1024),
     maxFileBytes: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER - 1).default(32 * 1024 * 1024),
     maxLines: z.number().step(1).min(1).default(5000),
@@ -241,6 +241,7 @@ export class WorkspaceFiles extends TypertRemoteService {
    */
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'workspaceFiles')
+    ctx.plugin(DesktopFiles, config)
     this.feed = new WorkspaceChangeFeed(ctx)
     ctx.inject(['sessions', 'typert'], (scope) => {
       scope.typert.lookups.register('workspaceFileScope', {
@@ -569,3 +570,5 @@ function isNotTextRefusal(error: unknown): boolean {
 }
 
 export default WorkspaceFiles
+
+export { DesktopFiles, type DesktopFileIntegrations } from './desktop-files.ts'

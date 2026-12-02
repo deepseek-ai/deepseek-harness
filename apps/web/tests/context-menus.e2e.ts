@@ -418,7 +418,7 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
 
   it('offers completed Desktop destinations as toast text actions without enabling remote-image menu reveal', async () => {
     const native = await browser.newPage({ viewport: { width: 1291, height: 768 }, locale: 'en-US' })
-    const opened = vi.spyOn(scaffold.ctx.sessionController, 'openWorkspacePath').mockResolvedValue({ opened: true })
+    const opened = vi.spyOn(scaffold.ctx.desktopFiles, 'openWorkspacePath').mockResolvedValue({ opened: true })
     try {
       const destinations = { download: join(scaffold.workspaceCwd, 'downloaded.gif'), saveAs: join(scaffold.workspaceCwd, 'saved.txt') }
       await native.addInitScript(({ platform, destinations }) => {

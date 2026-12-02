@@ -467,11 +467,18 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Stores owner reading acknowledgements and manual unread marks outside Session history; its Client half follows committed changes over Remote, acknowledges loaded completions, and serves the Session status table.',
   },
   {
+    key: 'desktopFiles',
+    pkg: 'api-workspace-files',
+    title: 'Native desktop file actions',
+    mode: 'service',
+    note: 'Verifies Host paths before invoking the native opener or listing available applications.',
+  },
+  {
     key: 'sessionController',
     pkg: 'api-session-controller',
     title: 'Host Session Remote controller',
     mode: 'core',
-    note: 'Owns Session commands, cold reads, durable-event following, live control state, workspace opening, and Agent activation policy.',
+    note: 'Owns Session commands, cold reads, durable-event following, live control state, and Agent activation policy.',
   },
   {
     key: 'sessionSkillCatalog',

@@ -1,5 +1,4 @@
 /** Test-only direct Remote face over the Session Controller's internal controllers. */
-import type { SessionControllerInternals } from '../src/index.ts'
 
 import { buildSessionHeader, SessionLogOffset, checkSessionLog } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
@@ -51,9 +50,6 @@ import type {
   SessionFollowRequest,
   SessionListRequest,
   SessionListValue,
-  SessionOpenWorkspacePathRequest,
-  SessionOpenWorkspacePathValue,
-  SessionWorkspacePathApplication,
   SessionEventsPage,
   SessionPageRequest,
   SessionPromptRequest,
@@ -72,10 +68,6 @@ import type {
 
 /** Direct test face for the generated `ctx.remote.session` unary methods these tests exercise. */
 export interface TestSessionRemote {
-  workspacePathApplications(
-    request: { readonly path: string }, signal?: AbortSignal,
-  ): Promise<RemoteResult<readonly SessionWorkspacePathApplication[]>>
-  canOpenWorkspacePath(): Promise<RemoteResult<boolean>>
   list(request: SessionListRequest, signal?: AbortSignal): Promise<RemoteResult<SessionListValue>>
   search(request: SessionSearchRequest, signal?: AbortSignal): Promise<RemoteResult<SessionSearchValue>>
   create(request: SessionCreateRequest): Promise<RemoteResult<SessionCreateValue>>
@@ -86,10 +78,6 @@ export interface TestSessionRemote {
   attachment(request: SessionAttachmentRequest): Promise<RemoteResult<SessionAttachmentValue>>
   updateQueue(request: SessionUpdateQueueRequest): Promise<RemoteResult<SessionUpdateQueueValue>>
   cancel(request: SessionCancelRequest): Promise<RemoteResult<SessionCancelValue>>
-  openWorkspacePath(
-    request: SessionOpenWorkspacePathRequest,
-    signal?: AbortSignal,
-  ): Promise<RemoteResult<SessionOpenWorkspacePathValue>>
   page(request: SessionPageRequest, signal?: AbortSignal): Promise<RemoteResult<SessionEventsPage>>
   projections(request: SessionProjectionsRequest, signal?: AbortSignal): Promise<RemoteResult<SessionProjectionsValue>>
   follow(request: SessionFollowRequest, signal?: AbortSignal): AsyncIterable<SessionFollowFrame>
@@ -101,13 +89,7 @@ export interface TestSessionRemote {
 export interface TestSessionRemoteDefaults {
   readonly defaultModelSelection: () => AgentModelSelection
   readonly cwd: string
-  readonly nativeOpen?: boolean
   readonly saveDefaultModelSelection?: (selection: AgentModelSelection) => void | Promise<void>
-  readonly openPath?: (path: string, signal: AbortSignal) => Promise<void>
-  readonly fileApplications?: SessionControllerInternals['fileApplications']
-  readonly openFileApplication?: SessionControllerInternals['openFileApplication']
-  readonly revealPath?: (path: string, signal: AbortSignal) => Promise<void>
-  readonly canOpenPath?: () => boolean
   readonly listWorkSliceMs?: number
 }
 
@@ -349,15 +331,7 @@ async function installControllers(
     controller = new TestController(
       ctx,
       {
-        ...defaults.nativeOpen === undefined ? {} : { nativeOpen: defaults.nativeOpen },
         ...defaults.listWorkSliceMs === undefined ? {} : { listWorkSliceMs: defaults.listWorkSliceMs },
-      },
-      {
-        ...defaults.openPath === undefined ? {} : { openPath: defaults.openPath },
-        ...defaults.fileApplications === undefined ? {} : { fileApplications: defaults.fileApplications },
-        ...defaults.openFileApplication === undefined ? {} : { openFileApplication: defaults.openFileApplication },
-        ...defaults.revealPath === undefined ? {} : { revealPath: defaults.revealPath },
-        ...defaults.canOpenPath === undefined ? {} : { canOpenPath: defaults.canOpenPath },
       },
     )
     await controller.initialize()
@@ -403,10 +377,6 @@ export async function createSessionTestRemote(
 ): Promise<TestSessionRemote> {
   const direct = await createSessionTestController(ctx, defaults)
   return {
-    workspacePathApplications: (request, signal = new AbortController().signal) => remoteResult(
-      () => direct.workspacePathApplications(request, signal), signal,
-    ),
-    canOpenWorkspacePath: () => remoteResult(() => direct.canOpenWorkspacePath()),
     list: (request, signal = new AbortController().signal) => remoteResult(
       () => direct.list(request, signal),
       signal,
@@ -426,10 +396,6 @@ export async function createSessionTestRemote(
     attachment: request => remoteResult(() => direct.attachment(request)),
     updateQueue: request => remoteResult(() => direct.updateQueue(request)),
     cancel: request => remoteResult(() => direct.cancel(request)),
-    openWorkspacePath: (request, signal = new AbortController().signal) => remoteResult(
-      () => direct.openWorkspacePath(request, signal),
-      signal,
-    ),
     page: (request, signal = new AbortController().signal) => remoteResult(
       // oxlint-disable-next-line typescript/no-deprecated -- Test face keeps the legacy page entry covered.
       () => direct.page(request, signal),
