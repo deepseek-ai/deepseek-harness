@@ -1,6 +1,6 @@
 /** Reasoning-level declarations for a model on a pi-ai route. */
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { IconPlusOutlineRegular, IconTrashOutlineRegular, Switch, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
@@ -137,7 +137,7 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
   const label = `${t('modelReasoning')} ${String(position)}`
   const used = entries?.map(([level]) => level) ?? []
 
-  const write = (next: Entries | undefined): void => { onChange(withEfforts(model, next)) }
+  const write = useCallback((next: Entries | undefined): void => { onChange(withEfforts(model, next)) }, [model, onChange])
   const replaceAt = (current: Entries, index: number, entry: readonly [string, unknown]): Entries =>
     current.map((existing, at) => at === index ? entry : existing)
 
@@ -176,6 +176,7 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
     ...levels.filter(choice => choice === level || !used.includes(choice)),
   ]
   const initialEntries = INITIAL_LEVELS.filter(level => levels.includes(level)).map(level => [level, defaultValue(level)] as const)
+  const onReasoningChange = useCallback((on: boolean): void => { write(on ? initialEntries : undefined) }, [initialEntries, write])
 
   const refused = entries?.some(([level, wire]) => !acceptedValue(level, wire)) === true
   const missingLevel = entries !== undefined && !used.some(level => level !== 'off')
@@ -194,7 +195,7 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
           checked={entries !== undefined}
           label={label}
           disabled={disabled}
-          onChange={(on) => { write(on ? initialEntries : undefined) }}
+          onChange={onReasoningChange}
         />
       </div>
       {entries === undefined

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { SyntheticEvent, ReactNode } from 'react'
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -103,6 +103,23 @@ export function DiscussionHistory({
   open: boolean
   onToggle: (open: boolean) => void
 } & PropsLocale<'timeline'>): ReactNode {
+  const targetTitle = useCallback((target: AnnotationTarget): ReactNode => {
+    if (target.kind === 'report') {
+      const report = view.reports.find(item => item.id === target.report)
+      return report === undefined ? (
+        t('detailUnavailable')
+      ) : (
+        <>
+          {t('levelSummary', { level: report.level + 1, period: formatPeriod(savedPeriod(report) ?? report.end - report.start) })}
+          : {new Date(report.start).toLocaleString(locale)} – {new Date(report.end).toLocaleString(locale)}
+        </>
+      )
+    }
+    const tree = view.trees.find(item => item.id === target.tree)
+    return target.kind === 'tree'
+      ? `${t('tasks')}: ${tree?.title ?? t('detailUnavailable')}`
+      : `${tree?.title ?? ''} · ${tree?.tasks.find(item => item.id === target.task)?.title ?? t('detailUnavailable')}`
+  }, [locale, t, view.reports, view.trees])
   if (view.annotations.length === 0) return null
   return (
     <details
@@ -119,23 +136,7 @@ export function DiscussionHistory({
         <Annotations
           locale={locale}
           annotations={view.annotations.toReversed().sort((a, b) => b.createdAt - a.createdAt)}
-          targetTitle={(target) => {
-            if (target.kind === 'report') {
-              const report = view.reports.find(item => item.id === target.report)
-              return report === undefined ? (
-                t('detailUnavailable')
-              ) : (
-                <>
-                  {t('levelSummary', { level: report.level + 1, period: formatPeriod(savedPeriod(report) ?? report.end - report.start) })}
-                  : {new Date(report.start).toLocaleString(locale)} – {new Date(report.end).toLocaleString(locale)}
-                </>
-              )
-            }
-            const tree = view.trees.find(item => item.id === target.tree)
-            return target.kind === 'tree'
-              ? `${t('tasks')}: ${tree?.title ?? t('detailUnavailable')}`
-              : `${tree?.title ?? ''} · ${tree?.tasks.find(item => item.id === target.task)?.title ?? t('detailUnavailable')}`
-          }}
+          targetTitle={targetTitle}
           t={t}
         />
       ) : null}
@@ -175,6 +176,7 @@ export function AnnotationEditor({
       sending.current = false
     }
   }
+  const cancel = useCallback(() => { update(emptyDraft) }, [update])
   return (
     <>
       {open ? (
@@ -200,7 +202,7 @@ export function AnnotationEditor({
           />
           <div>
             <span className="timeline-annotation-count">{text.length} / 4,000</span>
-            <Button type="button" disabled={busy} onClick={() => { update(emptyDraft) }}>
+            <Button type="button" disabled={busy} onClick={cancel}>
               {t('cancelAnnotation')}
             </Button>
             <Button type="submit" disabled={busy || !text.trim()}>

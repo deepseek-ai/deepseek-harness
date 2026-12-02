@@ -115,11 +115,11 @@ Each validator checks the value it receives against the format and throws on the
 | `assertSourceEventReferences(event, shadowedSeqs)` | That `sourceEventSeqs` cites only earlier events and includes every node in `shadowedSeqs` |
 | `adoptSessionEvent(event)` | What `validateSessionEventData` and `validateSurfaceMetadata` check, and the message of a message event; it deeply freezes that message in place and returns the same object |
 | `snapshotSessionEvent(event)` | The same as `adoptSessionEvent`, on a `structuredClone` copy of the event |
-| `checkSessionLog(id, header, seed, inheritedEventCount, mode, events, surface)` | One header, its seed events, and the inherited cut, with a surface validator that the caller supplies |
+| `checkSessionLog(id, header, seed, inheritedEventCount, mode)` | One header, its seed events, and the inherited cut; returns the `CheckSessionLogResult` that the array-backed Session data takes ownership of |
 
 Append, seed/restore, and event adoption/snapshot reject any `header.system` and exactly empty optional request-header fields (`tools: []`, `adapterDefaults: {}`) instead of normalizing input. Tool-result `data.error` is allowed only when the first-class message has `isError === true`; failure identity remains optional. Adoption validates event-local metadata but not referenced history or replacement membership.
 
-`checkSessionLog` receives the surface validator it drives as a parameter. [`validateSessionLog`](../session-store/README.md#validate-a-log) in the Session Store supplies that validator, so a caller that validates a complete log uses `validateSessionLog`.
+`checkSessionLog` checks only event envelopes, sequences, and inherited cuts. Surface replay is a separate step: constructing a Session replays the accepted events through a surface validator, while [`validateSessionLog`](../session-store/README.md#validate-a-log) in the Session Store runs both checks over a complete log without constructing a Session.
 
 `buildSessionHeader(id, meta?)` builds the current-format header that `SessionStore.prepare()` uses from the caller-supplied `SessionHeaderMeta` fields; `createdAt` defaults to the current time and `isSeeded` to false. The result is neither validated nor frozen. `needsInheritedSeedMarker(header, events, inheritedEventCount)` reports whether a seeded log lacks `session/end-seed { inherited: true }` at its cut, the condition under which Session construction appends that marker to a borrowed seed; an earlier ancestor marker does not count.
 
@@ -185,7 +185,7 @@ Each model attempt that reaches settlement commits one event: `assistant/message
 | [`src/types.ts`](src/types.ts) | `SessionEventMap`, `SessionEvent`, `UserMessage`, `SessionHeader`, `TurnEndReasonMap`; the `/types` entry |
 | [`src/session.ts`](src/session.ts), [`src/store.ts`](src/store.ts) | `interface Session` and `interface SessionStore` |
 | [`src/surface.ts`](src/surface.ts) | Type guards, `deriveEventMessage`, event-data and surface-metadata validators, surface types |
-| [`src/validation.ts`](src/validation.ts) | Session log validation shared by Session construction and `validateSessionLog`; header construction |
+| [`src/validation.ts`](src/validation.ts) | Header, event-envelope, sequence, and inherited-cut validation shared by Session construction and `validateSessionLog`; header construction |
 | [`src/fork.ts`](src/fork.ts), [`src/fork-error.ts`](src/fork-error.ts) | `buildForkSeed`; `SessionForkError` and its codes |
 | [`src/repair.ts`](src/repair.ts) | Shared tool-result recovery for failed steps, interrupted logs, and fork seeds |
 | [`src/seq-ranges.ts`](src/seq-ranges.ts) | Range form of `sourceEventSeqs` lists |

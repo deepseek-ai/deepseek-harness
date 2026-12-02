@@ -152,12 +152,16 @@ const ONE_TIME_NOTE = 'The import runs once. Later chats on the DeepSeek website
 /** The note's second line: a repeated import duplicates the first. */
 const REPEAT_NOTE = 'Every import brings all conversations, so importing again creates duplicate sessions.'
 
+/** The level of one result line, read from its class. */
+function summaryLevel(line: Element): 'result' | 'failed' | 'note' {
+  if (line.className.includes('summaryFailed')) return 'failed'
+  if (line.className.includes('summaryNote')) return 'note'
+  return 'result'
+}
+
 /** The result view's lines in order, each with its level: the result, a failure, or a note. */
 function summaryLines(dialog: Dialog): Array<[string | null, 'result' | 'failed' | 'note']> {
-  return [...dialog.getByRole('status').querySelectorAll('p')].map(line => [
-    line.textContent,
-    line.className.includes('summaryFailed') ? 'failed' : line.className.includes('summaryNote') ? 'note' : 'result',
-  ])
+  return [...dialog.getByRole('status').querySelectorAll('p')].map(line => [line.textContent, summaryLevel(line)])
 }
 
 /** The drop zone before a file is chosen. */

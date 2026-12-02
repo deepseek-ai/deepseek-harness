@@ -10,6 +10,7 @@ import type { ConfinedArgv, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import { type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { Session } from '@deepseek-ai/dsh-session'
 import * as SessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -95,6 +96,7 @@ async function fixture(options: {
     ? { defaultDirectory: join(root, '.agents', 'worktrees', 'archive-me') }
     : {})
   await ctx.plugin(SessionPersistence, { root: join(temporary, 'sessions'), compression: 'none' })
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(ArchiveQueries)
   await ctx.plugin(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(new MemoryMediaPool()))

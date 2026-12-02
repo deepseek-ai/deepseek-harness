@@ -574,6 +574,7 @@ describe('Web session model selection', () => {
         return { agent, dispose: () => Promise.resolve() }
       },
       resume: () => Promise.reject(new Error('unexpected resume')),
+      createFromData: () => Promise.reject(new Error('unexpected createFromData')),
     })
     const first = expectValue(await remote.create({ cwd: '/tmp' }))
     const second = expectValue(await remote.create({ cwd: '/tmp' }))

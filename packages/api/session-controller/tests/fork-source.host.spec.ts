@@ -39,12 +39,13 @@ it('releases child storage when the creation setup fails', async () => {
   const failure = new Error('child setup failed')
   let childId: SessionIdType | undefined
   // oxlint-disable-next-line typescript/unbound-method -- Called with the consumer-traced registry below.
-  const create = AgentRegistry.prototype.create
-  const created = vi.spyOn(ctx.agents, 'create').mockImplementation(async function (this: AgentRegistry, options) {
-    childId = options.sessionId
-    expect(options.parentSource).toEqual({ sessionId: parent.id, endSeq: parent.session.seq })
-    expect(options.seed).toEqual([...parent.session.snapshotEvents(), expect.objectContaining({ type: 'session/end-seed', seq: parent.session.seq })])
-    return create.call(this, { ...options, setup: () => { throw failure } })
+  const createFromData = AgentRegistry.prototype.createFromData
+  const storedCreate = vi.spyOn(ctx.sessionPersistence, 'create')
+  const created = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(async function (this: AgentRegistry, data, options) {
+    childId = data.header.id
+    expect(storedCreate.mock.calls.at(-1)?.[1]?.parentSource).toMatchObject({ sessionId: parent.id, endSeq: parent.session.seq })
+    expect(await data.readEvents()).toEqual([...parent.session.snapshotEvents(), expect.objectContaining({ type: 'session/end-seed', seq: parent.session.seq })])
+    return createFromData.call(this, data, { ...options, setup: () => { throw failure } })
   })
   onTestFinished(() => { created.mockRestore() })
   const result = await remote.fork({ sessionId: parent.id })
@@ -59,13 +60,13 @@ it('releases child storage when the creation setup fails', async () => {
   await stored.close()
 })
 
-it('publishes the identity requested from the creation factory', async () => {
+it('publishes the identity of the Session data handed to the creation factory', async () => {
   const { ctx, parent, remote } = await fixture()
-  const created = vi.spyOn(ctx.agents, 'create')
+  const created = vi.spyOn(ctx.agents, 'createFromData')
   onTestFinished(() => { created.mockRestore() })
   const result = await remote.fork({ sessionId: parent.id })
   if (!result.ok) throw result.error
-  expect(result.value.sessionId).toBe(created.mock.calls[0]?.[0].sessionId)
+  expect(result.value.sessionId).toBe(created.mock.calls[0]?.[0].header.id)
   expect(ctx.agents.get(result.value.sessionId)?.id).toBe(result.value.sessionId)
   expect(created).toHaveBeenCalledOnce()
 })

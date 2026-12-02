@@ -1,5 +1,5 @@
 /** Shell launch menu owned by the terminal provider's guide entry. */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { PluginArtworkTerminal, ShortcutKeys, Button, IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -47,6 +47,24 @@ export function TerminalGuide({
     })
     return () => { lifetime.abort() }
   }, [open, attempt, loadShells])
+  const launchShell = useCallback(() => {
+    tab.actions.openTab('terminal', { replaceTab: true })
+  }, [tab.actions])
+  const closeShellMenu = useCallback(() => { setOpen(false) }, [])
+  const selectShellPath = useCallback((path: string) => {
+    if (state.phase === 'failed') {
+      setState({ phase: 'loading' })
+      setAttempt(value => value + 1)
+      return
+    }
+    selectShell(path)
+    setOpen(false)
+    tab.actions.openTab('terminal', { replaceTab: true, params: { shellPath: path } })
+  }, [selectShell, state.phase, tab.actions])
+  const toggleShellMenu = useCallback(() => {
+    setState({ phase: 'loading' })
+    setOpen(value => !value)
+  }, [])
   const items = state.phase === 'ready'
     ? state.choices.shells.map(shell => ({ id: shell.path, label: shell.name }))
     : state.phase === 'loading'
@@ -54,7 +72,7 @@ export function TerminalGuide({
       : [{ id: 'error', label: t('failed', { message: state.message }), disabled: true }, { id: 'retry', label: t('retry') }]
   return <div className={css.entry} data-sidebar-right-guide-entry={kind}>
     <Button variant="ghost" className={css.main} aria-label={description === undefined ? title : `${title} ${description}`} aria-keyshortcuts={shortcut?.aria}
-      onClick={() => { tab.actions.openTab('terminal', { replaceTab: true }) }} />
+      onClick={launchShell} />
     <span className={css.icon} aria-hidden="true"><PluginArtworkTerminal size={description === undefined ? 22 : 26} /></span>
     <span className={css.text}>
       <span className={css.titleRow}>
@@ -63,15 +81,10 @@ export function TerminalGuide({
           open={open} portal autoFocus align="end" className={css.menu}
           items={items.length === 0 ? [{ id: 'empty', label: t('shellEmpty'), disabled: true }] : items}
           selectedId={state.phase === 'ready' ? state.choices.selectedShell : undefined}
-          onClose={() => { setOpen(false) }}
-          onSelect={(path) => {
-            if (state.phase === 'failed') { setState({ phase: 'loading' }); setAttempt(value => value + 1); return }
-            selectShell(path)
-            setOpen(false)
-            tab.actions.openTab('terminal', { replaceTab: true, params: { shellPath: path } })
-          }}
+          onClose={closeShellMenu}
+          onSelect={selectShellPath}
           anchor={<Button variant="ghost" className={css.trigger} aria-label={t('shell')} aria-haspopup="menu" aria-expanded={open}
-            onClick={() => { setState({ phase: 'loading' }); setOpen(value => !value) }}>
+            onClick={toggleShellMenu}>
             <IconChevronDownOutlineRegular />
           </Button>}
         />

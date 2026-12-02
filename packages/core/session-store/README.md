@@ -27,6 +27,8 @@ English | [中文](README.zh.md)
 
 Mount `dsh-session-store` wherever a session must exist. It creates and holds event-sourced `Session` instances in memory; durable storage is layered on by a persistence plugin that subscribes to the `session/event` feed.
 
+Session Store builds `Session` and `SessionStore` on the data layer in [`dsh-session-data`](../session-data/README.md). `Session.readonlyView()` returns the read-only view of a Session's data, and `SessionStore.prepareFromData(data, { mode })` builds a store-owned Session over writable data that no Session was constructed from. Both members reach the definition interfaces through module augmentation in that package, so a program that calls them declares `@deepseek-ai/dsh-session-data` as a dependency.
+
 ### When to choose it
 
 This plugin is the only provider of `ctx.sessions` on the Host: a plugin that injects `sessions` stays pending until this plugin loads. A package that only reads, names, or checks Session data imports [`@deepseek-ai/dsh-session`](../session/README.md) and needs no row. A package that imports this package in production code declares it in `peerDependencies`, so that it uses the `Session` class and the validation of the installed store; a bundle whose patch lists the row declares it in `dependencies`.
@@ -64,8 +66,10 @@ The package has one entry, its root. Apart from `SessionPreparationOptions`, the
 | `SessionPreparation`, `SessionPreparationOptions` | Wraps one unpublished Session; disposing it calls the `release` callback from its options once |
 | `appendPluginRecord`, `pluginRecordOf` | [Write and read experimental plugin records](#write-experimental-plugin-records) |
 | `foldSurface` | Replays `surfaceOp` markers and message projections over a complete event log |
-| `canonicalHeader`, `headerEquals`, `foldRequestHeader` | Normalize, compare, and reconstruct the request header that `request/header` events record |
+| `canonicalHeader`, `headerEquals` | Normalize and compare request headers |
 | `validateSessionLog` | [Validates a header and its events](#validate-a-log) without constructing a Session |
+
+The package-internal `src/request-header.ts` also declares the request-header and route-metadata state definitions that `Session.requestHeader()` and `Session.requestContext()` evaluate; they are not root exports.
 
 ### Create and inspect sessions
 
@@ -99,7 +103,7 @@ export function sameLength(live: SessionInterface, id: SessionId): boolean {
 
 ### Validate a log
 
-`validateSessionLog(header, events?, inheritedEventCount?, eventState?, projections?)` runs every check that constructing a Session performs, in the same order and with the same errors, without constructing one. Without `eventState` it matches `Session.create()`, which copies the borrowed events and header before validating them; with `detached` or `shared-frozen` it matches `Session.fromRestore()`, which validates and deeply freezes the header in place and leaves the events uncopied. The Session identity comes from `header.id`, and no in-memory inherited marker is appended.
+`validateSessionLog(header, events?, inheritedEventCount?, eventState?, projections?)` runs every check that constructing a Session performs, in the same two-phase order and with the same errors as that construction, without constructing one. Without `eventState` it matches `Session.create()`, which copies the borrowed events and header before validating them; with `detached` or `shared-frozen` it matches `Session.fromRestore()`, which validates and deeply freezes the header in place and leaves the events uncopied. The Session identity comes from `header.id`, and no in-memory inherited marker is appended. `checkSessionLog` in `dsh-session` runs the header, event-envelope, sequence, and inherited-cut checks; surface replay runs afterwards, when the Session is constructed or inside `validateSessionLog`, so a log that is invalid in several places can report a different first error than an interleaved per-event check.
 
 <a id="append-and-derive"></a>
 
@@ -192,7 +196,7 @@ Every append uses the shared iterative `snapshotJsonValue()` pass, which reads, 
 
 ### The request header
 
-The loop logs a full canonical `request/header` snapshot (call config, adapter defaults, assembled tool schemas — the rendered system prompt is a `system/message` surface node, not header state) at each loop-instance boundary and on change; `foldRequestHeader(events)` reconstructs it by selecting the latest snapshot, making every conversation request a pure function of the log. Route metadata (`request/context`) is separate logged state appended only when the provider, model, capacity, or `systemPromptUpdate` mode differs; it records the actual prepared call's mode after prompt and user admission, rather than supplying that admission decision.
+The loop logs a full canonical `request/header` snapshot (call config, adapter defaults, assembled tool schemas — the rendered system prompt is a `system/message` surface node, not header state) at each loop-instance boundary and on change; `requestHeaderStateDefinition.apply` reconstructs it by selecting the latest snapshot, `session.requestHeader()` returns that state incrementally, and every conversation request is a pure function of the log. Route metadata (`request/context`) is separate logged state appended only when the provider, model, capacity, or `systemPromptUpdate` mode differs; it records the actual prepared call's mode after prompt and user admission, rather than supplying that admission decision.
 
 </details>
 

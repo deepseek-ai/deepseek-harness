@@ -4,7 +4,7 @@
  * it and supply their own trigger classes, label node, and menu side.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, IconWarningOutlineRegular, Menu, Toast,
@@ -83,13 +83,19 @@ export function PresetPicker({
     setOpen(false)
   }, [developerTools, options.length])
 
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+  const selectPreset = useCallback((id: string): void => {
+    setOpen(false)
+    void select(id)
+  }, [select])
+
   const ready = state.options.length > 0 && state.current !== ''
 
   return (
     <>
       {ready && <Menu
         open={open && options.length > 0}
-        onClose={() => { setOpen(false) }}
+        onClose={closeMenu}
         items={options.map((option) => {
           const text = presetDisplayText(option, t)
           return {
@@ -105,10 +111,7 @@ export function PresetPicker({
           }
         })}
         selectedId={state.current}
-        onSelect={(id) => {
-          setOpen(false)
-          void select(id)
-        }}
+        onSelect={selectPreset}
         align="start"
         {...side === undefined ? {} : { side }}
         portal

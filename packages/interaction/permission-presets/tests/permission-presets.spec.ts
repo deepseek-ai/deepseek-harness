@@ -3,6 +3,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import { Context } from '@deepseek-ai/cordis'
 import {
   SessionId,
+  SessionLogOffset,
 } from '@deepseek-ai/dsh-session'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
@@ -81,8 +82,9 @@ describe('permission preset fold', () => {
     session.append('sandbox/mode', { mode: 'read-only' })
     expect(presetOf()).toMatchObject({ preset: 'workspace-write' })
 
-    const seeded = Session.create(brandString<SessionId>('sess-fold-seeded'), [])
-    expect(ctx.sessionProjections.checkpoint(seeded).permissions?.val).toMatchObject({ seeded: true })
+    const stored = freshSession('sess-fold-restored')
+    const restored = Session.fromRestore(stored.id, [], stored.header, SessionLogOffset(0), 'detached')
+    expect(ctx.sessionProjections.checkpoint(restored).permissions?.val).toMatchObject({ seeded: true })
   })
 })
 
@@ -372,15 +374,15 @@ describe('new-session default', () => {
     ])
   })
 
-  it('preserves composition defaults when an empty stored session resumes', async () => {
+  it('treats an Agent created with an empty seed as a new session', async () => {
     const ctx = await mountedStore()
     await configurations.get(ctx)!.update({
       defaultPreset: 'danger-full-access',
     })
-    const resumed = (await ctx.agents.create({ sessionId: brandString<SessionId>('empty-resumed'), seed: [] })).agent.session
-    expect(ctx.permissionPresets.current(resumed)).toBe('workspace-write')
-    expect(resumed.snapshotEvents().map(event => event.type)).toEqual([
-      'session/end-seed', 'permission/preset', 'sandbox/mode', 'approval/policy',
+    const created = (await ctx.agents.create({ sessionId: brandString<SessionId>('empty-seed'), seed: [] })).agent.session
+    expect(ctx.permissionPresets.current(created)).toBe('danger-full-access')
+    expect(created.snapshotEvents().map(event => event.type)).toEqual([
+      'permission/preset', 'sandbox/mode', 'approval/policy',
     ])
   })
 

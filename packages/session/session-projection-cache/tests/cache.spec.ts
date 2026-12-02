@@ -809,7 +809,7 @@ describe('SessionProjectionCache cold-read seeding', () => {
     return events
   }
 
-  it('hydratePrepared seeds from a matching row and retries from the exact log on a malformed one', async () => {
+  it.each(['session', 'view'] as const)('hydratePrepared seeds a %s from matching rows and retries the exact log on malformed rows', async (source) => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-'))
     roots.push(root)
     // Records land on disk before the domain opens, so the in-memory table
@@ -820,13 +820,15 @@ describe('SessionProjectionCache cold-read seeding', () => {
     await seedRecord(root, 'prepared-fallback', {
       'cache-test/marks': { ver: 1, seq: SessionSeq(1), val: { marks: 'malformed' } },
     })
-    const { cache } = await harness({ root })
+    const { cache, ctx } = await harness({ root })
+    const hydrate = vi.spyOn(ctx.sessionProjections, 'hydrate')
     const events = storedLog([['fresh']])
+    const prepared = (session: Session) => source === 'session' ? session : session.readonlyView()
 
     // A matching row hydrates the prepared Session without a persistence read.
     const seeded = headerOf(brandString<SessionId>('prepared-seeded'))
     const seededSession = Session.create(seeded.id, events, seeded)
-    expect(cache.hydratePrepared(seededSession, events)).toEqual({
+    expect(cache.hydratePrepared(prepared(seededSession), events)).toEqual({
       asOfSeq: 2,
       values: { 'cache-test/marks': { marks: ['cached'] } },
     })
@@ -835,15 +837,20 @@ describe('SessionProjectionCache cold-read seeding', () => {
     // exact log so a valid Session stays readable.
     const fallback = headerOf(brandString<SessionId>('prepared-fallback'))
     const fallbackSession = Session.create(fallback.id, events, fallback)
-    expect(cache.hydratePrepared(fallbackSession, events)).toEqual({
+    hydrate.mockClear()
+    expect(cache.hydratePrepared(prepared(fallbackSession), events)).toEqual({
       asOfSeq: 2,
       values: { 'cache-test/marks': { marks: ['fresh'] } },
     })
+    expect(hydrate.mock.calls.map(call => call[1])).toEqual([
+      { 'cache-test/marks': { ver: 1, seq: 1, val: { marks: 'malformed' } } },
+      {},
+    ])
 
     // No row at all: hydrate from init over the exact log.
     const bare = headerOf(brandString<SessionId>('prepared-bare'))
     const bareSession = Session.create(bare.id, events, bare)
-    expect(cache.hydratePrepared(bareSession, events)).toEqual({
+    expect(cache.hydratePrepared(prepared(bareSession), events)).toEqual({
       asOfSeq: 2,
       values: { 'cache-test/marks': { marks: ['fresh'] } },
     })

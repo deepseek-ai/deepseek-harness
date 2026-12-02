@@ -169,6 +169,7 @@ async function harness(options: HarnessOptions = {}) {
       })
       return publish(session, resume.setup)
     },
+    createFromData: () => Promise.reject(new Error('unexpected createFromData')),
   }
   ctx.agents.setFactory(factory)
   const remote = await createSessionTestRemote(ctx, {

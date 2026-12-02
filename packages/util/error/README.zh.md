@@ -35,6 +35,18 @@ throw new ArchiveError('archive entry is missing', 'ARCHIVE_ENTRY_NOT_FOUND')
 
 打包工具可能重命名类时，在子类构造函数中把 `this.name` 赋为字符串字面量，因为 `name` 会被持久化。可以从 `@deepseek-ai/dsh-error` 导入该类，也可以使用 `@deepseek-ai/dsh-llm` 的重新导出；两者是同一个类，因此 `instanceof` 判断结果一致。[错误类与 code 指南](../../../.agents/skills/dsh-error-handling/references/error-codes.md)规定了类的选择、命名与 code 约定。
 
+用 `errorMessage` 渲染捕获到的值，而不是 `String(value)` 或本地的 `error instanceof Error ? … : …` 辅助函数，使抛出的对象、`AbortSignal.reason` 或被拒绝的 promise 值显示为它的字段，而不是 `[object Object]`：
+
+```ts
+import { errorMessage } from '@deepseek-ai/dsh-error'
+
+export function skipReason(error: unknown): string {
+  return `provider skipped: ${errorMessage(error)}`
+}
+```
+
+`Error` 取其 `message`，其他带字符串 `message` 的对象取该 message，其余值在 `JSON.stringify` 可表示时渲染为 JSON。该辅助函数始终是完备的：捕获强制转换或属性读取的值渲染为 `<unprintable thrown value>`，没有 JSON 文本的对象渲染为 `<unrepresentable thrown value>`，而不是 `[object Object]`。判断为取消的工具仍使用自己的中止消息，因为 signal reason 仍然携带取消身份。
+
 -----
 
 <a id="understand-the-implementation"></a>

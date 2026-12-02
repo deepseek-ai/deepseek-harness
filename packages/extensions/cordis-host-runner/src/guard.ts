@@ -17,9 +17,8 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Plugin } from '@deepseek-ai/cordis'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { assertSupportedJsonSchema, defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
-import { toolErrorMessage } from '@deepseek-ai/dsh-tools/pipeline'
 import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
-import { HarnessError } from '@deepseek-ai/dsh-error'
+import { errorMessage, HarnessError } from '@deepseek-ai/dsh-error'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
@@ -583,7 +582,7 @@ function keepsIdentity(error: unknown, signal: AbortSignal): boolean {
  * another realm, so their fields are read structurally rather than through `instanceof`.
  */
 function pluginToolFailure(error: unknown): PluginToolError {
-  const message = toolErrorMessage(error)
+  const message = errorMessage(error)
   let code: unknown
   try {
     code = typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : undefined
@@ -652,7 +651,7 @@ export function sandboxDefineTool(options: unknown): ToolDefinition {
         return cloneJson(result, 'harness.defineTool execute result') as JsonValue
       } catch (error) {
         // Getters and Proxy traps on the returned value run during the clone and may throw any value.
-        throw new PluginToolError(toolErrorMessage(error), 'PLUGIN_TOOL_INVALID_RESULT', { cause: error })
+        throw new PluginToolError(errorMessage(error), 'PLUGIN_TOOL_INVALID_RESULT', { cause: error })
       }
     },
   })

@@ -1,5 +1,5 @@
 /** Discover: search one plugin market index, read an entry's page, and install or update a version. */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   Button, IconChevronDownOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular,
   IconSlidersTwoOutlineRegular, IconTrashOutlineRegular, IconWarningOutlineRegular, Input, Menu, Modal, Pill,
@@ -318,6 +318,13 @@ function SourcesDialog({ state, t, face }: {
   readonly face: DiscoverActions
 }): ReactNode {
   const git = isGitMarketIndexSourceAddress(state.draft)
+  const editDraft = useCallback((event: ChangeEvent<HTMLInputElement>) => { face.editDraft(event.target.value) }, [face])
+  const editPath = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    face.editSourceOptions({ path: event.target.value })
+  }, [face])
+  const editRef = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    face.editSourceOptions({ ref: event.target.value })
+  }, [face])
   return (
     <Modal open={state.editing} onClose={face.toggleSources} title={t('sourcesTitle')} closeLabel={t('close')}
       description={t('sourcesDescription')} className={css.dialog as string}>
@@ -345,19 +352,19 @@ function SourcesDialog({ state, t, face }: {
             {t('sourceUrl')}
             <Input value={state.draft} placeholder={t(git ? 'sourceRepositoryPlaceholder' : 'sourcePlaceholder')}
               aria-invalid={state.sourceFailure !== null} disabled={state.saving} autoComplete="off" spellCheck={false} data-modal-autofocus
-              onChange={(event) => { face.editDraft(event.target.value) }} />
+              onChange={editDraft} />
           </label>
           {git ? (
             <>
               <label className={css.sourceField}>
                 {t('sourcePath')}
                 <Input value={state.sourceOptions.path} placeholder={t('sourcePathPlaceholder')} disabled={state.saving} spellCheck={false}
-                  onChange={(event) => { face.editSourceOptions({ path: event.target.value }) }} />
+                  onChange={editPath} />
               </label>
               <label className={css.sourceField}>
                 {t('sourceRef')}
                 <Input value={state.sourceOptions.ref} placeholder={t('sourceDefaultRef')} disabled={state.saving} spellCheck={false}
-                  onChange={(event) => { face.editSourceOptions({ ref: event.target.value }) }} />
+                  onChange={editRef} />
               </label>
             </>
           ) : null}
@@ -475,27 +482,10 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
   }), [value, face, language])
   // A reload keeps the opened plugin current while its page is loaded.
   const openEntry = opened === null ? undefined : value?.entries.find(entry => entry.name === opened.name) ?? opened
-  if (openEntry !== undefined && value !== null) {
-    return (
-      <EntryDetail entry={openEntry} listing={value} t={t} face={face} hooks={hooks} language={language} onBack={() => { setOpened(null) }}
-        onInstall={(version) => { onInstall({ entry: openEntry, version }) }}
-        onUpdate={(version) => { onUpdate({ entry: openEntry, version }) }}
-        onOpenInstalled={() => { openPackage(openEntry.name) }} />
-    )
-  }
-  const indexItems = indexMenuItems(state.indexes, face.resolveText)
-  const market = indexItems.find(item => item.id === listing.url)?.label ?? indexLabel({ url: listing.url }, face.resolveText)
   const { sort } = query
-  const sortOptions = [
-    ...query.text.trim() === '' ? [] : [{ id: 'relevance', label: t('sortRelevance') }],
-    { id: 'index', label: t('sortDefault') },
-    { id: 'published', label: t('sortPublished') },
-    ...declarations.sortKeys.map(item => ({ id: `key:${item.id}`, label: item.title })),
-  ]
-  // The Controller drops a sort key the index no longer declares, and relevance follows the text.
-  const sortName = (sortOptions.find(option => option.id === sortMenuId(sort)) as { label: string }).label
   const directed = sort.kind === 'published' || sort.kind === 'key'
-  const chooseSort = (id: string): void => {
+  const closeDetail = useCallback(() => { setOpened(null) }, [])
+  const chooseSort = useCallback((id: string): void => {
     setMenu(null)
     if (id === 'direction' && directed) {
       face.search({ ...query, sort: { ...sort, direction: sort.direction === 'asc' ? 'desc' : 'asc' } })
@@ -512,29 +502,59 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
     const key = declarations.sortKeys.find(item => `key:${item.id}` === id)
     /* v8 ignore next -- every other menu id names a declared sort key */
     if (key !== undefined) face.search({ ...query, sort: { kind: 'key', id: key.id, direction: key.declaration.order } })
+  }, [declarations.sortKeys, directed, face, query, sort])
+  const toggleMenu = useCallback((name: Exclude<OpenMenu, null>): void => {
+    setMenu(menu === name ? null : name)
+  }, [menu])
+  const closeMenu = useCallback((): void => { setMenu(null) }, [])
+  const editText = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setText(event.target.value)
+  }, [])
+  const chooseIndex = useCallback((id: string): void => {
+    setMenu(null)
+    if (id === 'manage') face.toggleSources()
+    else face.select(id)
+  }, [face])
+  const openMarketMenu = useCallback((): void => { toggleMenu('market') }, [toggleMenu])
+  const openSortMenu = useCallback((): void => { toggleMenu('sort') }, [toggleMenu])
+  const searchAllCategories = useCallback((): void => {
+    face.search({ ...query, category: null })
+  }, [face, query])
+  if (openEntry !== undefined && value !== null) {
+    return (
+      <EntryDetail entry={openEntry} listing={value} t={t} face={face} hooks={hooks} language={language} onBack={closeDetail}
+        onInstall={(version) => { onInstall({ entry: openEntry, version }) }}
+        onUpdate={(version) => { onUpdate({ entry: openEntry, version }) }}
+        onOpenInstalled={() => { openPackage(openEntry.name) }} />
+    )
   }
-  const toggleMenu = (name: Exclude<OpenMenu, null>): void => { setMenu(menu === name ? null : name) }
+  const indexItems = indexMenuItems(state.indexes, face.resolveText)
+  const market = indexItems.find(item => item.id === listing.url)?.label ?? indexLabel({ url: listing.url }, face.resolveText)
+  const sortOptions = [
+    ...query.text.trim() === '' ? [] : [{ id: 'relevance', label: t('sortRelevance') }],
+    { id: 'index', label: t('sortDefault') },
+    { id: 'published', label: t('sortPublished') },
+    ...declarations.sortKeys.map(item => ({ id: `key:${item.id}`, label: item.title })),
+  ]
+  // The Controller drops a sort key the index no longer declares, and relevance follows the text.
+  const sortName = (sortOptions.find(option => option.id === sortMenuId(sort)) as { label: string }).label
   const busy = listing.status === 'loading' && value !== null
   return (
     <>
       <div className={css.toolbar} data-discover-toolbar>
-        <Menu open={menu === 'market'} onClose={() => { setMenu(null) }} portal autoFocus selectedId={listing.url}
+        <Menu open={menu === 'market'} onClose={closeMenu} portal autoFocus selectedId={listing.url}
           items={indexItems.map(({ id, label }) => ({ id, label: <span className={css.indexMenuName}>{label}</span> }))}
           footer={[{ id: 'manage', label: t('manageSources'), icon: <IconSlidersTwoOutlineRegular size={14} /> }]}
-          onSelect={(id) => {
-            setMenu(null)
-            if (id === 'manage') face.toggleSources()
-            else face.select(id)
-          }}
+          onSelect={chooseIndex}
           anchor={(
             <Button variant="ghost" size="sm" className={css.marketButton} aria-haspopup="menu" aria-expanded={menu === 'market'}
-              aria-label={t('marketMenu', { market })} title={market} onClick={() => { toggleMenu('market') }}>
+              aria-label={t('marketMenu', { market })} title={market} onClick={openMarketMenu}>
               <span className={css.marketName}>{market}</span>
               <IconChevronDownOutlineRegular size={12} aria-hidden="true" />
             </Button>
           )} />
         <Input className={css.search as string} type="search" icon={<IconSearchOutlineRegular size={14} />} value={text}
-          placeholder={t('search')} aria-label={t('search')} onChange={(event) => { setText(event.target.value) }} />
+          placeholder={t('search')} aria-label={t('search')} onChange={editText} />
         {declarations.labels.length === 0 ? null : (
           <Menu open={menu === 'filter'} onClose={() => { setMenu(null) }} portal autoFocus align="end" selectedIds={query.labels}
             items={declarations.labels.map(item => ({ id: item.id, label: item.title }))}
@@ -549,14 +569,14 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
               </Button>
             )} />
         )}
-        <Menu open={menu === 'sort'} onClose={() => { setMenu(null) }} portal autoFocus align="end" selectedId={sortMenuId(sort)}
+        <Menu open={menu === 'sort'} onClose={closeMenu} portal autoFocus align="end" selectedId={sortMenuId(sort)}
           items={sortOptions}
           {...directed
             ? { footer: [{ id: 'direction', label: t(sort.direction === 'asc' ? 'switchToDescending' : 'switchToAscending') }] }
             : {}}
           onSelect={chooseSort}
           anchor={(
-            <Button variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={menu === 'sort'} onClick={() => { toggleMenu('sort') }}>
+            <Button variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={menu === 'sort'} onClick={openSortMenu}>
               {t('sortBy', { sort: sortName })}
               <IconChevronDownOutlineRegular size={12} aria-hidden="true" />
             </Button>
@@ -569,7 +589,7 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
       {declarations.categories.length === 0 ? null : (
         <div className={css.categories} role="group" aria-label={t('categoriesLabel')}>
           <Pill active={query.category === null} aria-pressed={query.category === null}
-            onClick={() => { face.search({ ...query, category: null }) }}>
+            onClick={searchAllCategories}>
             {t('allCategories')}
           </Pill>
           {declarations.categories.map(item => (
@@ -623,6 +643,16 @@ export function DiscoverSection(props: DiscoverSectionProps): ReactNode {
   const language = props.useLocale(snapshot => snapshot.active)
   const [confirming, setConfirming] = useState<InstallChoice | null>(null)
   useEffect(() => { props.ensure() }, [props.ensure])
+  const chooseInstall = useCallback((choice: InstallChoice) => { setConfirming(choice) }, [])
+  /* The Plugins page confirms an update in its own dialog, which names both versions. */
+  const updateChosen = useCallback(({ entry, version }: InstallChoice) => {
+    update({ packageName: entry.name, version: version.version, spec: version.install.spec })
+  }, [update])
+  const cancelInstall = useCallback(() => { setConfirming(null) }, [])
+  const confirmInstall = useCallback(({ entry, version }: InstallChoice) => {
+    setConfirming(null)
+    install({ ...version.install, title: entryTitle(entry, face), version: version.version })
+  }, [face, install])
   let body: ReactNode
   if (state.status === 'idle' || state.status === 'loading') {
     body = <ListSkeleton label={t('loading')} />
@@ -648,9 +678,8 @@ export function DiscoverSection(props: DiscoverSectionProps): ReactNode {
     body = (
       <Browser key={state.listing.url} state={state} listing={state.listing} t={t} face={face}
         hooks={{ useDetails: props.useDetails, useLocale: props.useLocale }} language={language}
-        onInstall={(choice) => { setConfirming(choice) }}
-        /* The Plugins page confirms an update in its own dialog, which names both versions. */
-        onUpdate={({ entry, version }) => { update({ packageName: entry.name, version: version.version, spec: version.install.spec }) }}
+        onInstall={chooseInstall}
+        onUpdate={updateChosen}
         openPackage={openPackage} />
     )
   }
@@ -658,11 +687,8 @@ export function DiscoverSection(props: DiscoverSectionProps): ReactNode {
     <div className={css.section} data-plugin-tab="discover">
       {body}
       <SourcesDialog state={state} t={t} face={face} />
-      <ConfirmDialog choice={confirming} t={t} face={face} onCancel={() => { setConfirming(null) }}
-        onConfirm={({ entry, version }) => {
-          setConfirming(null)
-          install({ ...version.install, title: entryTitle(entry, face), version: version.version })
-        }} />
+      <ConfirmDialog choice={confirming} t={t} face={face} onCancel={cancelInstall}
+        onConfirm={confirmInstall} />
     </div>
   )
 }

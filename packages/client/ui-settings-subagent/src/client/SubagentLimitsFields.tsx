@@ -1,5 +1,6 @@
 /** Delegation-limit fields inside the shared Subagent settings card. */
 
+import { useCallback } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SubagentLimitsCardFace, SubagentLimitsCardState } from './subagent-limits-card-controller.ts'
@@ -16,7 +17,11 @@ export type SubagentLimitsFieldsProps = PropsLocale<'settings.subagent'>
  * @returns Two responsive fields and their application rules.
  */
 export function SubagentLimitsFields(props: SubagentLimitsFieldsProps) {
-  const { t, state } = props
+  const { t, state, edit, resetField } = props
+  const editMaxDepth = useCallback((text: string): void => { edit('maxDepth', text) }, [edit])
+  const resetMaxDepth = useCallback((): void => { resetField('maxDepth') }, [resetField])
+  const editCapacity = useCallback((text: string): void => { edit('maxActiveSubagents', text) }, [edit])
+  const resetCapacity = useCallback((): void => { resetField('maxActiveSubagents') }, [resetField])
   return (
     <>
       <div className={css.limits}>
@@ -42,14 +47,14 @@ export function SubagentLimitsFields(props: SubagentLimitsFieldsProps) {
             ) }} overriddenLabel={t('overridden')}
             resetLabel={t('reset')} invalidLabel={t('subagentDepthInvalid')}
             numeric disabled={!state.writable || state.saving} {...state.maxDepth}
-            onEdit={(text) => { props.edit('maxDepth', text) }} onReset={() => { props.resetField('maxDepth') }} />
+            onEdit={editMaxDepth} onReset={resetMaxDepth} />
         </div>
         <div className={css.limit}>
           <SettingsValueField id="plugin-config-subagent-capacity" label={t('subagentMaxActive')}
             help={{ label: t('subagentCapacityHelpLabel'), content: <p>{t('subagentCapacityHelp')}</p> }} overriddenLabel={t('overridden')}
             resetLabel={t('reset')} invalidLabel={t('subagentCapacityInvalid')}
             numeric disabled={!state.writable || state.saving} {...state.maxActiveSubagents}
-            onEdit={(text) => { props.edit('maxActiveSubagents', text) }} onReset={() => { props.resetField('maxActiveSubagents') }} />
+            onEdit={editCapacity} onReset={resetCapacity} />
         </div>
       </div>
     </>

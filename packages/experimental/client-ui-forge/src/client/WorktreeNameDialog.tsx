@@ -1,6 +1,6 @@
 /** Dialog that names the new branch of a requested worktree, from the New Session option or after a failed attempt. */
 
-import { useId, useState, type ReactNode } from 'react'
+import { useCallback, useId, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -53,7 +53,7 @@ export function WorktreeNameDialog({ mode, initial, prefix, from, named, submit,
   const problem = blank ? null : branchNameProblem(value)
   const error = problem !== null ? t(`branchName.${problem}`) : refusal?.name === value ? refusal.text : null
   const retry = mode === 'retry'
-  const send = (name: string | null): void => {
+  const send = useCallback((name: string | null): void => {
     setBusy(true)
     void submit(name).then((result) => {
       setBusy(false)
@@ -61,18 +61,26 @@ export function WorktreeNameDialog({ mode, initial, prefix, from, named, submit,
       else if (name !== null && result === 'branch-exists') setRefusal({ name, text: t('branchName.exists', { name }) })
       else if (name !== null && result === 'invalid-name') setRefusal({ name, text: t('branchName.invalid') })
     })
-  }
+  }, [close, submit, t])
   const confirmable = !busy && error === null && !blank
   const base = from === null ? null : branchLabel(from)
   const hint = blank && prefix !== '' ? t('nameDialog.prefixOnly') : base === null ? t('nameDialog.hintHead') : t('nameDialog.hint', { branch: base })
+  const sendGenerated = useCallback((): void => { send(null) }, [send])
+  const sendValue = useCallback((): void => { send(value) }, [send, value])
+  const changeValue = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setValue(event.target.value) }, [])
+  const pressEnter = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    if (confirmable) send(value)
+  }, [confirmable, send, value])
   return (
     <Modal open onClose={close} title={t(retry ? 'nameDialog.retryTitle' : 'nameDialog.title')} closeLabel={t('nameDialog.close')}
       footer={<>
         {named && !retry && (
-          <Button variant="outline" className={css.auto} disabled={busy} onClick={() => { send(null) }}>{t('nameDialog.auto')}</Button>
+          <Button variant="outline" className={css.auto} disabled={busy} onClick={sendGenerated}>{t('nameDialog.auto')}</Button>
         )}
         <Button variant="outline" onClick={close}>{t('nameDialog.cancel')}</Button>
-        <Button variant="primary" disabled={!confirmable} onClick={() => { send(value) }}>
+        <Button variant="primary" disabled={!confirmable} onClick={sendValue}>
           {t(retry ? 'nameDialog.retry' : 'nameDialog.confirm')}
         </Button>
       </>}>
@@ -80,12 +88,8 @@ export function WorktreeNameDialog({ mode, initial, prefix, from, named, submit,
         <label className={css.label} htmlFor={fieldId}>{t('nameDialog.field')}</label>
         <Input id={fieldId} data-modal-autofocus className={clsx(css.field, error !== null && css.invalid)} value={value}
           spellCheck={false} autoCapitalize="off" autoComplete="off" aria-invalid={error !== null} aria-describedby={messageId}
-          onChange={(event) => { setValue(event.target.value) }}
-          onKeyDown={(event) => {
-            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-            event.preventDefault()
-            if (confirmable) send(value)
-          }} />
+          onChange={changeValue}
+          onKeyDown={pressEnter} />
         <p id={messageId} className={clsx(css.message, error !== null && css.error)} role={error === null ? undefined : 'alert'}>{error ?? hint}</p>
       </div>
     </Modal>

@@ -12,6 +12,7 @@ import { isPromise } from 'node:util/types'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { Session, SessionEvent, SessionId, SessionLogOffset, SessionOrigin } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { installTurnArchiveAdmission } from './archive-admission.ts'
 import type { Agent, TurnBoundaryProjection } from './types.ts'
@@ -155,6 +156,28 @@ export interface ResumeAgentOptions {
 }
 
 /**
+ * Options for creating an agent on already acquired Session data
+ * ({@link AgentRegistry.createFromData}).
+ */
+export interface CreateAgentFromDataOptions {
+  /**
+   * `create` for new data: construction markers are stored with the seed
+   * before publication and the Agent is announced as `startup`. `restore` for
+   * opened stored data: the resume marker is stored before initialization and
+   * the Agent is announced as `resume`. If the caller signal is already aborted,
+   * construction keeps the marker in memory without flushing; initialization
+   * closes the data and rejects with the cancellation reason.
+   */
+  readonly mode: 'create' | 'restore'
+  /** Route fallback and output controls; see {@link AgentOptions} for live accessor semantics. */
+  readonly agentOptions?: AgentOptions
+  /** Optional creation-only cancellation signal; detached before the returned handle becomes visible. */
+  readonly signal?: AbortSignal
+  /** Composition of the agent's scoped world, with the contract of {@link CreateAgentOptions.setup}. */
+  readonly setup?: AgentSetup
+}
+
+/**
  * An owned agent plus its disposer, returned by {@link AgentRegistry.create} /
  * {@link AgentRegistry.resume}. The disposer is a CAPABILITY: among consumers,
  * only the holder can tear this agent down. The registered factory provider is
@@ -214,6 +237,17 @@ export interface AgentFactory {
    * @returns the owned handle after setup, both announcements, and loop start complete.
    */
   resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle>
+  /**
+   * Take ownership of writable data that no Session was constructed from,
+   * construct its Session, and initialize an agent on it. The factory closes
+   * the data on every failure and at agent teardown. Publication timing
+   * matches {@link createAgent}.
+   * @param ownerCtx - caller-bound context that owns the transaction and live handle.
+   * @param data - writable Session data handed over by the caller.
+   * @param options - mode, configuration, setup, and cancellation.
+   * @returns the owned handle after setup and both creation announcements complete.
+   */
+  createFromData(ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>
 }
 
 /** Thrown when create/resume is called before an agent factory is registered. */
@@ -443,6 +477,30 @@ export class AgentRegistry extends Service {
     const receiver = getTraceable(ownerCtx, target)
     // oxlint-disable-next-line typescript/unbound-method -- Reflect.apply intentionally supplies the caller-traced receiver
     return Reflect.apply(target.resume, receiver, [ownerCtx, options])
+  }
+
+  /**
+   * Create an agent on already acquired Session data through the registered
+   * factory. The registry owns `data` from the call on and closes it when no
+   * factory is registered.
+   * @param data - writable Session data that no Session was constructed from.
+   * @param options - mode, configuration, setup, and cancellation.
+   * @returns the handle after setup, rollback-covered publication, and loop start complete.
+   */
+  async createFromData(data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> {
+    const ownerCtx = this.ctx
+    let factory: FactorySlot
+    try {
+      factory = this.requireFactory()
+    } catch (error: unknown) {
+      await data.close().catch((_closeError: unknown) => {
+        // The missing factory remains the primary failure.
+      })
+      throw error
+    }
+    const receiver = getTraceable(ownerCtx, factory.target)
+    // oxlint-disable-next-line typescript/unbound-method -- Reflect.apply intentionally supplies the caller-traced receiver
+    return Reflect.apply(factory.target.createFromData, receiver, [ownerCtx, data, options])
   }
 
   /**

@@ -16,7 +16,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { StateController } from '../src/state/controller.ts'
 import { StateListener } from '../src/state/listener.ts'
 import type { SessionState, SessionRequestId } from '../src/types.ts'
-import { installSessionReadTestServices } from './test-remote.ts'
+import { installSessionReadTestServices, observationData } from './test-remote.ts'
 
 const roots: Context[] = []
 const aborters: AbortController[] = []
@@ -115,6 +115,7 @@ describe('StateController', () => {
     const observation: SessionObservation = {
       source: 'prepared',
       header,
+      ...observationData(header),
       inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,

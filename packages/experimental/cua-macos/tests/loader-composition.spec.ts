@@ -17,6 +17,7 @@ import LlmRuntime, { LlmAdapter, type ToolCallId, createUserMessage } from '@dee
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -84,7 +85,7 @@ it.skipIf(process.platform === 'win32')('shares one application between retained
   await writeFile(join(root, 'observe-helper'), '')
   const readEvents = async () => (await readFile(join(root, 'helper-events.jsonl'), 'utf8')).trim().split('\n').map(line => AuditEvent.parse(JSON.parse(line)))
   const modules = {
-    llm: LlmRuntime, session: SessionStore, projection: SessionProjectionRegistry,
+    llm: LlmRuntime, session: SessionStore, sessionData: PersistedSessionDataService, projection: SessionProjectionRegistry,
     systemPrompt: SystemPrompt, tools: ToolRuntime, toolRegistry: NativeToolRegistry, agents: AgentRegistry, agentLoop: AgentLoop,
     attachments: LocalAttachmentStore, computerUse: ComputerUseRegistry, subprocess: SubprocessLocal,
     cua: NativeProvider,

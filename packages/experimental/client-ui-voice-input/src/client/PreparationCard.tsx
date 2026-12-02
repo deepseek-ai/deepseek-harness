@@ -1,5 +1,5 @@
 /** Provider-owned preparation steps and persisted recognition preferences. */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button, DisclosureRow, IconChevronDownOutlineRegular, StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SpeechPreparationState, SpeechProviderId, SpeechProviderView, SpeechSelectionPatch } from '@deepseek-ai/dsh-experimental-speech-to-text/types'
@@ -64,11 +64,16 @@ export function PreparationCard({ provider, connected, prepare, cancelPreparatio
     const timer = setInterval(() => { setNow(Date.now()) }, 1000)
     return () => { clearInterval(timer) }
   }, [preparing, startedAt])
-  const run = async (action: () => Promise<unknown>): Promise<void> => {
+  const run = useCallback(async (action: () => Promise<unknown>): Promise<void> => {
     setError(''); setSubmitting(true)
     try { await action() } catch (failure) { setError(failure instanceof Error ? failure.message : String(failure)) }
     finally { setSubmitting(false) }
-  }
+  }, [])
+  const toggleExpanded = useCallback(() => { setExpanded(value => !value) }, [])
+  const prepareProvider = useCallback(() => {
+    void run(() => selectedSource === '' ? prepare(provider.id) : prepare(provider.id, { downloadSource: selectedSource }))
+  }, [prepare, provider.id, run, selectedSource])
+  const cancelPrepare = useCallback(() => { void run(() => cancelPreparation(provider.id)) }, [cancelPreparation, provider.id, run])
   const metric = state.phase === 'downloading' ? byteText(state, t)
     : preparing && startedAt !== undefined ? t('elapsed', { seconds: String(Math.max(0, Math.floor((now - startedAt) / 1000))) }) : ''
   const summary = !connected ? t('reconnecting') : preparing && current ? t(`step.${current.kind}`, { name: provider.name })
@@ -96,7 +101,7 @@ export function PreparationCard({ provider, connected, prepare, cancelPreparatio
     </div>}
     <DisclosureRow icon={<StateDot state={preparationTone(state)} size={16} appearance="step" />}
       title={expanded ? t('preparationSteps') : summary} open={expanded} expandable={(state.steps?.length ?? 0) > 0} expandOnRowClick previewChevron={false}
-      onToggle={() => { setExpanded(value => !value) }} rowClassName={css.summaryRow} titleClassName={css.summaryTitle}
+      onToggle={toggleExpanded} rowClassName={css.summaryRow} titleClassName={css.summaryTitle}
       collapsedContent={<><span className={css.metric} role="status">{metric}</span>{state.steps && <IconChevronDownOutlineRegular />}</>}>
       <ol className={css.steps}>
         {state.steps?.map(step => <li key={step.kind} data-step={step.kind} data-step-state={step.status}
@@ -129,9 +134,9 @@ export function PreparationCard({ provider, connected, prepare, cancelPreparatio
       {state.phase === 'unavailable' && signIn !== undefined
         && <Button variant="outline" size="sm" disabled={!connected} onClick={signIn}>{t('signIn')}</Button>}
       {canPrepare && <Button variant="outline" size="sm" disabled={!connected || submitting}
-        onClick={() => { void run(() => selectedSource === '' ? prepare(provider.id) : prepare(provider.id, { downloadSource: selectedSource })) }}>{t(state.phase === 'unprepared' ? 'prepare' : 'retryPrepare')}</Button>}
+        onClick={prepareProvider}>{t(state.phase === 'unprepared' ? 'prepare' : 'retryPrepare')}</Button>}
       {preparing && state.phase !== 'waking' && <Button variant="ghost" size="sm" disabled={!connected || submitting || state.phase === 'cancelling'}
-        onClick={() => { void run(() => cancelPreparation(provider.id)) }}>{t('cancelPrepare')}</Button>}
+        onClick={cancelPrepare}>{t('cancelPrepare')}</Button>}
     </div>
     {error && <p className={css.preparationError} role="alert">{t('failed', { message: error })}</p>}
   </section>

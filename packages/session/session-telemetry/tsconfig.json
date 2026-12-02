@@ -22,6 +22,9 @@
     },
     {
       "path": "../../core/agent"
+    },
+    {
+      "path": "../../preset/agent-preset-registry"
     }
   ]
 }
