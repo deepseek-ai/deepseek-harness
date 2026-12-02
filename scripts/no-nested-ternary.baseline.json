@@ -2164,15 +2164,6 @@
   "packages/experimental/cua/tests/run-code-composition.spec.ts": {
     "081b4ec66eb7dcdbec649edbf9cd72f056012b2e603ae461eb3945ac043df549": 1
   },
-  "packages/experimental/deepseek-chat-import/src/client/ImportSessions.tsx": {
-    "a0e028f711e0d009befe89d0aa3cce31727a8826fb4471c1f54d7bf7b52a1418": 1
-  },
-  "packages/experimental/deepseek-chat-import/src/conversation.ts": {
-    "4543b0aaf31e9f057713d3c86d10efd73dd2b3ec015bda9eee17e93bf086f54c": 1
-  },
-  "packages/experimental/deepseek-chat-import/tests/resume.host.spec.ts": {
-    "daa6a8adbff4fdc13720db489c6b247fbae63a0b05d9e3d97b62f4526012d938": 1
-  },
   "packages/experimental/forge-github/src/graphql.ts": {
     "5d7d8ccb73ffa9951883182bb66e3565e579bba2a7e4c3feaf6c6ca757e43f33": 1,
     "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 1,
