@@ -5,7 +5,7 @@ import type { ContentBlock, ToolHistory, ToolSchema } from '@deepseek-ai/dsh-llm
 import { type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { Session } from '@deepseek-ai/dsh-session-store'
-import { snapshotToolHistory, toolHistoryStateDefinition } from '../src/tool-history.ts'
+import { snapshotToolHistory, toolHistoryStateDefinition, type ToolHistoryState } from '../src/tool-history.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const search: ToolSchema = { name: 'search', description: 'Search', parameters: {} }
@@ -526,5 +526,121 @@ describe('Session.toolHistory against the incremental projection algorithm', () 
     for (let trial = 0; trial < 200; trial += 1) replayRandomLog(trial, tally)
     // The generated logs reach every derivation this test exists to compare.
     for (const [kind, count] of Object.entries(tally)) expect(count, kind).toBeGreaterThan(0)
+  })
+})
+
+/** A seeded random log admitted through `Session.append`; returns the live Session so its events and history can both be read. */
+function admittedLog(trial: number): Session {
+  const rng = createRng(0x51ed270b ^ (trial * 2654435761))
+  const session = Session.create(brandString<SessionId>(`tool-history-persisted-${trial}`))
+  session.append('turn/start', { turn: 1 })
+  session.append('step/start', { turn: 1, step: 1 })
+  const headers: { seq: SessionSeq; tools: readonly ToolSchema[] }[] = []
+  let latest: readonly ToolSchema[] = []
+  const steps = 4 + rng.int(14)
+  for (let step = 0; step <= steps; step += 1) {
+    if (step === 0 || rng.chance(0.4)) {
+      const tools = step === 0 ? nextTools(rng, []) : nextTools(rng, latest)
+      let reason: 'initial' | 'series' | 'change' = 'initial'
+      if (step > 0) reason = rng.chance(0.2) ? 'series' : 'change'
+      const event = session.append('request/header', {
+        reason,
+        header: { config, ...tools.length === 0 ? {} : { tools } },
+      })
+      headers.push({ seq: event.seq, tools })
+      latest = tools
+    } else {
+      // Only the in-repo producer always references the latest header; admission accepts any earlier one.
+      const referenced = rng.chance(0.6) ? headers.at(-1)! : rng.pick(headers)
+      const content: ContentBlock[] = []
+      let headerSeq: SessionSeq | undefined
+      if (rng.chance(0.75) && referenced.tools.length > 0) {
+        headerSeq = referenced.seq
+        for (let count = rng.int(3) + 1; count > 0; count -= 1) content.push(add(rng.pick(referenced.tools).name))
+      }
+      if (rng.chance(0.5)) content.push(remove(rng.pick(['search', 'fetch', 'read', 'ghost'])))
+      if (rng.chance(0.3)) content.splice(rng.int(content.length + 1), 0, { type: 'text', text: 'note' })
+      const message = createDeveloperMessage({ source: { kind: 'test' }, content })
+      session.append('developer/message', { turn: 1, step: 1, message, ...headerSeq === undefined ? {} : { headerSeq } }, { surfaceOp: 'append' })
+    }
+  }
+  return session
+}
+
+function foldEvents(events: readonly SessionEvent[], state: ToolHistoryState = toolHistoryStateDefinition.init()): ToolHistoryState {
+  for (const event of events) state = toolHistoryStateDefinition.apply(state, event)
+  return state
+}
+
+/** Whether a value is built only from arrays, plain objects and JSON primitives. */
+function expectPlainData(value: unknown, path: string): void {
+  if (value === null || typeof value !== 'object') {
+    expect(['string', 'number', 'boolean', 'undefined'], path).toContain(typeof value)
+    return
+  }
+  expect([Object.prototype, Array.prototype, null], `${path} prototype`).toContain(Object.getPrototypeOf(value))
+  for (const [key, item] of Object.entries(value)) expectPlainData(item, `${path}.${key}`)
+}
+
+describe('toolHistoryStateDefinition as plain persisted data', () => {
+  it('keeps one pool entry per distinct definition and refers to it by index', () => {
+    const session = opened([search, fetch])
+    // A fresh object with the same JSON text is the same pooled definition.
+    header(session, [{ ...search }, fetch])
+    const state = session.readonlyView().evaluateState(toolHistoryStateDefinition)
+    expect(state.pool).toEqual([search, fetch])
+    expect(state.declared['search']).toBe(0)
+    expect(state.headers?.tools).toEqual([0, 1])
+    expect(state.headers?.prev?.tools).toEqual([0, 1])
+    expect(state.history.tools).toEqual([0, 1])
+    expect(snapshotToolHistory(state)).toEqual({ tools: [search, fetch], updates: [] })
+  })
+
+  it('holds only JSON values across seeded admitted logs', () => {
+    let statesWithUpdates = 0
+    for (let trial = 0; trial < 16; trial += 1) {
+      const events = admittedLog(trial).snapshotEvents()
+      const state = foldEvents(events)
+      expectPlainData(state, `trial ${trial}`)
+      const declaredTexts = new Set<string>()
+      for (const event of events) {
+        if (event.type === 'request/header') for (const tool of event.data.header.tools ?? []) declaredTexts.add(JSON.stringify(tool))
+      }
+      expect(state.pool.length, `trial ${trial}`).toBe(declaredTexts.size)
+      if (state.history.updates.length > 0) statesWithUpdates += 1
+      // The state survives a JSON round trip without any revival step.
+      const text = JSON.stringify(state)
+      expect(JSON.stringify(JSON.parse(text))).toBe(text)
+      expect(snapshotToolHistory(JSON.parse(text) as ToolHistoryState)).toEqual(snapshotToolHistory(state))
+    }
+    expect(statesWithUpdates).toBeGreaterThan(0)
+  })
+
+  it('continues identically after being written to JSON and read back at any cut', () => {
+    const tally = { cuts: 0, replayedSuffixEvents: 0, fallbackCuts: 0 }
+    for (let trial = 0; trial < 48; trial += 1) {
+      const session = admittedLog(trial)
+      const events = session.snapshotEvents()
+      const complete = foldEvents(events)
+      const expected = snapshotToolHistory(complete)
+      expect(expected, `trial ${trial}`).toEqual(session.toolHistory())
+      for (let cut = 0; cut <= events.length; cut += 1) {
+        const label = `trial ${trial}, cut ${cut}`
+        const prefix = foldEvents(events.slice(0, cut))
+        if (prefix.history.updates.length > 0 && snapshotToolHistory(prefix).updates.length === 0) tally.fallbackCuts += 1
+        const text = JSON.stringify(prefix)
+        const readBack = JSON.parse(text) as ToolHistoryState
+        expect(JSON.stringify(readBack), label).toBe(text)
+        expect(snapshotToolHistory(readBack), label).toEqual(snapshotToolHistory(prefix))
+        const advanced = foldEvents(events.slice(cut), readBack)
+        expect(snapshotToolHistory(advanced), label).toEqual(expected)
+        expect(JSON.stringify(advanced), label).toBe(JSON.stringify(complete))
+        tally.cuts += 1
+        tally.replayedSuffixEvents += events.length - cut
+      }
+    }
+    expect(tally.cuts).toBeGreaterThan(500)
+    expect(tally.replayedSuffixEvents).toBeGreaterThan(2000)
+    expect(tally.fallbackCuts).toBeGreaterThan(0)
   })
 })
