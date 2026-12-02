@@ -36,7 +36,7 @@ export class ModelCatalogDirectory {
   private inflight: Promise<ModelCatalog> | undefined
 
   /**
-   * @param ctx - the providing plugin's context, whose `remote.session`
+   * @param ctx - the providing plugin's context, whose `remote.models`
    * namespace carries the Host-generation catalog.
    */
   constructor(private readonly ctx: ClientContext) {}

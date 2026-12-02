@@ -7,6 +7,7 @@ import type {
   GenerateOptions, LlmModelInfo, LlmModelReasoningInfo, LlmProviderInfo, LlmResolvedModelInfo, StreamChunk,
 } from '@deepseek-ai/dsh-llm'
 import { ModelController } from '../src/models.ts'
+import { configurationFixture } from '../../../settings/settings/tests/configuration-fixture.ts'
 import type { ModelCatalogSelection } from '../src/types.ts'
 
 class CatalogAdapter extends LlmAdapter {
@@ -51,16 +52,15 @@ const REASONING: LlmModelReasoningInfo = {
 
 /**
  * Mount the model controller over the real LLM registry and an in-memory default.
- * @param options - initial default and the optional settings and credential providers.
- * @returns the context, its controller, and a reader for the saved default.
+ * @param options - the optional settings and credential providers.
+ * @returns the context and its controller.
  */
 async function boot(options: {
-  readonly selection?: ModelCatalogSelection
   readonly settings?: object
   readonly credentials?: object
 } = {}) {
   const ctx = new Context()
-  let selection = options.selection ?? { provider: 'deepseek-official', model: 'deepseek-chat' }
+  let selection: ModelCatalogSelection = { provider: 'deepseek-official', model: 'deepseek-chat' }
   await ctx.plugin(LlmRuntime)
   ctx.provide('agentDefaultModel', {
     currentSelection: () => selection,
@@ -69,7 +69,20 @@ async function boot(options: {
   if (options.settings !== undefined) ctx.provide('settings', options.settings as never)
   if (options.credentials !== undefined) ctx.provide('credentials', options.credentials as never)
   await ctx.plugin(ModelController)
-  return { ctx, models: ctx.modelController, saved: () => selection }
+  return { ctx, models: ctx.modelController }
+}
+
+/**
+ * Mount the model controller over the real settings document and Agent default-model service.
+ * @param credentials - credential provider stub inspected for configured API keys.
+ * @returns the configured context and its controller.
+ */
+async function bootConfigured(credentials: object) {
+  const { ctx } = await configurationFixture({ hmr: false })
+  await ctx.plugin(LlmRuntime)
+  ctx.provide('credentials', credentials as never)
+  await ctx.plugin(ModelController)
+  return { ctx, models: ctx.modelController }
 }
 
 describe('models catalog', () => {
@@ -191,21 +204,15 @@ describe('models initializeDefaultModel', () => {
     { outcome: 'keeps the default when another API key is configured', configuredKey: true, saved: { provider: 'removed', model: 'saved' }, replaced: false },
     {
       outcome: 'keeps a listed account model with its effort', configuredKey: false, replaced: false,
-      saved: { provider: 'deepseek-account', model: 'second-model', reasoningEffort: 'max' },
+      saved: { provider: 'deepseek-account', model: 'second-model', reasoningEffort: brandString<ReasoningEffortId>('max') },
     },
     {
       outcome: 'replaces an account model the account no longer lists', configuredKey: false, replaced: true,
-      saved: { provider: 'deepseek-account', model: 'delisted-model', reasoningEffort: 'max' },
+      saved: { provider: 'deepseek-account', model: 'delisted-model', reasoningEffort: brandString<ReasoningEffortId>('max') },
     },
   ])('account login $outcome', async ({ configuredKey, saved, replaced }) => {
     const describe = vi.fn(async () => ({ configured: configuredKey, writable: true }))
-    const { ctx, models, saved: current } = await boot({
-      selection: saved,
-      credentials: { describe },
-      settings: { describe: () => [{
-        ns: 'first', value: { providers: { custom: { apiKeyEnv: 'CUSTOM_API_KEY', models: [] } } },
-      }] },
-    })
+    const { ctx, models } = await bootConfigured({ describe })
     ctx.effect(() => ctx.llm.registerAdapter(['deepseek-account'], new CatalogAdapter('Account', [
       { provider: 'deepseek-account', id: 'first-model', name: 'First' },
       { provider: 'deepseek-account', id: 'second-model', name: 'Second' },
@@ -214,27 +221,28 @@ describe('models initializeDefaultModel', () => {
       { provider: 'deepseek-account', displayName: 'Account', settingsNs: 'account', settingsPath: [] },
       { provider: 'removed-model-provider', displayName: 'Custom', settingsNs: 'first', settingsPath: ['providers', 'custom'] },
     ]))
-    try {
-      await models.initializeDefaultModel()
-      expect(describe).toHaveBeenCalledWith('CUSTOM_API_KEY')
-      expect(current()).toEqual(replaced
-        ? { provider: 'deepseek-account', model: 'first-model', reasoningEffort: 'high' }
-        : saved)
-    } finally { await ctx.fiber.dispose() }
+    vi.spyOn(ctx.settings, 'describe').mockReturnValue([{
+      ns: 'first' as never, autoGenerate: false, schema: {}, revision: 0, applies: 'live',
+      value: { providers: { custom: { apiKeyEnv: 'CUSTOM_API_KEY', models: [] } } },
+    }])
+    await ctx.agentDefaultModel.saveSelection(saved)
+    await models.initializeDefaultModel()
+    expect(describe).toHaveBeenCalledWith('CUSTOM_API_KEY')
+    expect(ctx.agentDefaultModel.currentSelection()).toEqual(replaced
+      ? { provider: 'deepseek-account', model: 'first-model', reasoningEffort: 'high' }
+      : saved)
   })
 
   it('initializes the account model without reasoning metadata and rejects an empty account catalog', async () => {
-    const { ctx, models, saved } = await boot({ settings: { describe: () => [] }, credentials: { describe: vi.fn() } })
+    const { ctx, models } = await bootConfigured({ describe: vi.fn() })
     const dispose = ctx.llm.registerAdapter(['deepseek-account'], new CatalogAdapter('Account', [
       { provider: 'deepseek-account', id: 'basic', name: 'Basic' },
     ]))
-    try {
-      await models.initializeDefaultModel()
-      expect(saved()).toEqual({ provider: 'deepseek-account', model: 'basic' })
-      dispose()
-      await expect(models.initializeDefaultModel()).rejects.toMatchObject({
-        code: 'models/provider-models-unavailable', details: { provider: 'deepseek-account' },
-      })
-    } finally { await ctx.fiber.dispose() }
+    await models.initializeDefaultModel()
+    expect(ctx.agentDefaultModel.currentSelection()).toEqual({ provider: 'deepseek-account', model: 'basic' })
+    dispose()
+    await expect(models.initializeDefaultModel()).rejects.toMatchObject({
+      code: 'models/provider-models-unavailable', details: { provider: 'deepseek-account' },
+    })
   })
 })
