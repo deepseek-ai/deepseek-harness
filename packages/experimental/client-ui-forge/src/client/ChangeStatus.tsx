@@ -9,14 +9,17 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChangeRequestSnapshot } from '@deepseek-ai/dsh-experimental-forge/types'
 import { ChecksMark } from './ChangeRequestCard.tsx'
 import type { NS } from './locales.ts'
+import { useMinuteClock } from './minute-clock.ts'
 import { ReviewStatus, type StatusActions } from './review-page/ReviewStatus.tsx'
 import type { ChangeRequestEntry } from './status.ts'
 import css from './ChangeStatus.module.css'
 
-/** What the status blocks need beyond the change request: the language of numbers and the actions they run. */
+/** What the status blocks need beyond the change request: the language of numbers, the pointer, and the actions they run. */
 export interface ChangeStatusFacts {
   /** Active UI language for numeric formatting. */
   readonly locale: string
+  /** Whether the primary pointer is coarse, so the blocks' explanations open on a press. */
+  readonly coarsePointer: boolean
   /** The actions the blocks run on the change request. */
   readonly actions: StatusActions
 }
@@ -34,14 +37,24 @@ export interface ChangeStatusProps extends ChangeStatusFacts, PropsLocale<typeof
   readonly snapshot: ChangeRequestSnapshot
 }
 
+/** The status blocks of the open panel, whose relative times follow the minute while it shows. */
+function StatusBlocks({ entry, snapshot, locale, coarsePointer, actions, t }: ChangeStatusProps): ReactNode {
+  const now = useMinuteClock()
+  // Only the row of the changed lines names the change request, and this panel leaves that row out.
+  return <ReviewStatus frame={entry} snapshot={snapshot} name={snapshot.title} now={now} actions={actions} locale={locale}
+    coarsePointer={coarsePointer} lines={false} t={t} />
+}
+
 /**
  * Render the button and, while open, the panel. A press outside the panel, or Escape, closes it; a press or a key in
  * a menu that a block opens belongs to that menu. Opening hands the keyboard to the panel, and Escape hands it back to
- * the button. A folded header draws a button that has an outcome mark as the mark alone.
- * @param props - the change request, its snapshot, the number locale, the actions, and copy.
+ * the button. A folded header draws a button that has an outcome mark as the mark alone. The owner renders the control
+ * only while it has the change request's entry, which a hidden tab does not, so the panel and the menus of its blocks
+ * leave with a tab that hides.
+ * @param props - the change request, its snapshot, the number locale, the pointer, the actions, and copy.
  * @returns the button with its panel.
  */
-export function ChangeStatus({ entry, snapshot, locale, actions, t }: ChangeStatusProps): ReactNode {
+export function ChangeStatus({ entry, snapshot, locale, coarsePointer, actions, t }: ChangeStatusProps): ReactNode {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
@@ -83,9 +96,7 @@ export function ChangeStatus({ entry, snapshot, locale, actions, t }: ChangeStat
       {open && (
         <div ref={panel} id={id} className={css.panel} role="group" aria-label={label} tabIndex={-1}
           data-forge-change-status-menu="">
-          {/* Only the row of the changed lines names the change request, and this panel leaves that row out. */}
-          <ReviewStatus frame={entry} snapshot={snapshot} name={snapshot.title} now={Date.now()} actions={actions} locale={locale}
-            coarsePointer={window.matchMedia('(pointer: coarse)').matches} lines={false} t={t} />
+          <StatusBlocks entry={entry} snapshot={snapshot} locale={locale} coarsePointer={coarsePointer} actions={actions} t={t} />
         </div>
       )}
     </span>

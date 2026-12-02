@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import './fonts-dom.client.ts'
 import type { PaneId, SidebarRightTabActions, SidebarRightTabInfo, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { bindSnapshotSelector, makeTranslate, responsiveHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
@@ -269,6 +269,8 @@ interface MountOptions {
   readonly lenses?: readonly ForgeLensDescription[]
   /** Plugin annotations of the view by path, or null while the renderer has no source for the view. */
   readonly annotations?: ViewAnnotations | null
+  /** Whether the primary pointer is coarse, as a finger is. */
+  readonly coarsePointer?: boolean
 }
 
 /** One plugin slot the view drew: its name, the owner props, and the dispatch options. */
@@ -388,6 +390,7 @@ function mount(options: MountOptions = {}) {
     useExtensions: bindSnapshotSelector(extensions),
     useLenses: bindSnapshotSelector(lenses),
     useLocale: bindSnapshotSelector(createSnapshotStore('en')),
+    useMediaQuery: responsiveHooks({ matches: query => options.coarsePointer === true && query === '(pointer: coarse)' }).useMediaQuery,
     useAnnotations,
     renderSlot,
     ...faces,
@@ -1606,9 +1609,8 @@ describe('ChangesTab change requests', () => {
   })
 
   it('opens the status of a change request from its header, with the actions the Session offers and no changed lines', async () => {
-    vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })))
     const failing = snapshot(7, {
-      canRerunChecks: true, checksRollup: 'failure',
+      canRerunChecks: true, canRequestReviews: true, checksRollup: 'failure',
       checks: [check('lint', { state: 'failure', rerun: 'actions:7' as ForgeCheckId, url: 'https://github.com/octo/demo/runs/1' })],
     })
     const m = mount({ source, state: ready({ changeRequests: [entry(7, failing)] }) })
@@ -1625,7 +1627,28 @@ describe('ChangesTab change requests', () => {
     // A link in the panel opens through the view's own action.
     fireEvent.click(within(panel).getByRole('button', { name: /lint/ }))
     expect(m.faces.openLink).toHaveBeenLastCalledWith('https://github.com/octo/demo/runs/1')
-    vi.unstubAllGlobals()
+    // A hidden tab reads no panel state, so the control leaves with its open panel and the menu a block opened, and
+    // stops listening for presses; the tab comes back with the panel closed.
+    fireEvent.click(panel.querySelector('[data-forge-review-request]') as HTMLElement)
+    const search = within(document.body).getByRole('textbox', { name: en['reviewers.search'] })
+    const removed = vi.spyOn(document, 'removeEventListener')
+    act(() => { m.visibility.set(false) })
+    expect([m.view.queryByRole('button', { name: en['change.status'] }), panel.isConnected, search.isConnected]).toEqual([null, false, false])
+    expect(removed.mock.calls.map(([type]) => type)).toContain('pointerdown')
+    removed.mockRestore()
+    act(() => { m.visibility.set(true) })
+    expect(m.view.getByRole('button', { name: en['change.status'] }).getAttribute('aria-expanded')).toBe('false')
+    expect(m.view.queryByRole('group', { name: en['change.status'] })).toBeNull()
+  })
+
+  it.each([[true, false], [false, true]])('tells the status blocks whether the pointer is coarse (%s), which leaves the reviewer search unfocused', async (coarsePointer, focused) => {
+    const m = mount({ source, coarsePointer, state: ready({ changeRequests: [entry(7, snapshot(7, { canRequestReviews: true }))] }) })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: en['change.status'] }))
+    fireEvent.click(m.view.getByRole('group', { name: en['change.status'] }).querySelector('[data-forge-review-request]') as HTMLElement)
+    // The search takes the focus on the frame after it opens, under a fine pointer only.
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)) })
+    expect(document.activeElement === within(document.body).getByRole('textbox', { name: en['reviewers.search'] })).toBe(focused)
   })
 
   it('names a change request without a snapshot by its URL and the number the URL ends in', async () => {
@@ -2998,6 +3021,105 @@ describe('ChangesTab review threads', () => {
     expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
     expect(scrolled.mock.contexts).toContain(card(m, 'no-commit'))
     expect(m.faces.changeRequestDiff).toHaveBeenCalledExactlyOnceWith(URL7, null, expect.any(AbortSignal))
+  })
+
+  it('returns to all commits for a thread opened while other commits are read, without opening it on the host', async () => {
+    const threads = [
+      line('at-head', 'src/app.ts', 'R', 4),
+      line('written-on-old', 'src/app.ts', 'R', 0, { current: null, original: { commit: OLD, startLine: 3, endLine: 3 } }),
+      reviewThread({ id: 'file-thread' as ForgeThreadId, path: 'docs/notes.txt', subject: 'file', current: null, original: null, diffHunk: null,
+        comments: [reviewComment({ body: 'Comment file-thread' })] }),
+    ]
+    const upTo = Promise.withResolvers<ReturnType<typeof ok<ForgeChangeRequestDiff>>>()
+    const m = mount({ source, state: ready({ changeRequests: [entry(7, snapshot(7, { baseSha: 'c'.repeat(40) }))] }), setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) =>
+        commits === null ? ok({ ...CHANGE, files: FILES }) : await upTo.promise)
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
+    } })
+    await settle()
+    fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 3 in total' }))
+    const list = m.view.getByRole('complementary')
+    const item = (id: string): Element => list.querySelector(`[data-forge-thread-item="${id}"]`)!
+    fireEvent.click(item('written-on-old'))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toEqual({ upTo: OLD })
+    expect(reading(m.view)).toBe(true)
+    // The list still shows the places of all commits; while the others are read no file is loaded to hold a thread.
+    for (const id of ['at-head', 'file-thread']) {
+      act(() => { m.store.actions.committed(TAB, { upTo: OLD }) })
+      expect(reading(m.view)).toBe(true)
+      scrolled.mockClear()
+      fireEvent.click(item(id))
+      expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+      expect(scrolled.mock.contexts).toContain(card(m, id))
+    }
+    expect(m.faces.openLink).not.toHaveBeenCalled()
+    await act(async () => { upTo.resolve(ok({ ...CHANGE, headSha: OLD })); await Promise.resolve() })
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+  })
+
+  it('opens a thread on the host only once all commits are read and lack its file', async () => {
+    const two = '2'.repeat(40)
+    const threads = [
+      line('notes-lost', 'docs/notes.txt', 'R', 0, { current: null, original: null }),
+      line('missing', 'src/missing.ts', 'R', 0, { current: null, original: null }),
+      line('missing-no-url', 'src/missing.ts', 'R', 0, { current: null, original: null, comments: [reviewComment({ url: null })] }),
+    ]
+    let all = Promise.withResolvers<ReturnType<typeof ok<ForgeChangeRequestDiff>>>()
+    const m = mount({ source, setup: (faces) => {
+      faces.changeRequestDiff.mockImplementation(async (_url, commits) =>
+        commits === null ? await all.promise : ok({ ...CHANGE, headSha: two, files: [APP] }))
+      faces.changeRequestReview.mockImplementation(async () => ok({ ...REVIEW, threads }))
+    } })
+    const settleAll = async (): Promise<void> => {
+      await act(async () => { all.resolve(ok(CHANGE)); await Promise.resolve() })
+      all = Promise.withResolvers()
+      await settle()
+    }
+    /** Show the one commit that changes `src/app.ts` alone. */
+    const chooseOne = async (): Promise<void> => {
+      m.store.actions.committed(TAB, { from: two, to: two })
+      await settle()
+    }
+    await settleAll()
+    fireEvent.click(m.view.getByRole('button', { name: 'Review threads, 3 in total' }))
+    const list = m.view.getByRole('complementary')
+    const item = (id: string): Element => list.querySelector(`[data-forge-thread-item="${id}"]`)!
+    const url = threads[1]?.comments[0]?.url
+
+    // A lost thread on a file the chosen commit leaves alone shows in all commits, in that file's outdated section.
+    await chooseOne()
+    expect(m.view.container.querySelector('[data-forge-diff-file="docs/notes.txt"]')).toBeNull()
+    fireEvent.click(item('notes-lost'))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    scrolled.mockClear()
+    await settleAll()
+    expect(scrolled.mock.contexts).toContain(card(m, 'notes-lost'))
+    expect(m.faces.openLink).not.toHaveBeenCalled()
+
+    // A thread on a file no commit changes waits for all commits before it opens on the host, once.
+    await chooseOne()
+    fireEvent.click(item('missing'))
+    expect(m.store.getSnapshot().byTab[TAB]?.commits).toBeNull()
+    expect(m.faces.openLink).not.toHaveBeenCalled()
+    await settleAll()
+    expect(m.faces.openLink.mock.calls).toEqual([[url]])
+    // With all commits loaded it opens at once.
+    fireEvent.click(item('missing'))
+    expect(m.faces.openLink.mock.calls).toEqual([[url], [url]])
+
+    // The same holds while all commits are read after the reader chose them, and a thread without a page opens nothing.
+    m.faces.openLink.mockClear()
+    await chooseOne()
+    act(() => { m.store.actions.committed(TAB, null) })
+    fireEvent.click(item('missing-no-url'))
+    fireEvent.click(item('missing'))
+    expect(m.faces.openLink).not.toHaveBeenCalled()
+    await settleAll()
+    expect(m.faces.openLink.mock.calls).toEqual([[url]])
+    await chooseOne()
+    fireEvent.click(item('missing-no-url'))
+    await settleAll()
+    expect(m.faces.openLink.mock.calls).toEqual([[url]])
   })
 
   it('chooses all commits for a thread on a file the chosen commits do not change, rather than opening it on the host', async () => {

@@ -19,6 +19,7 @@ import type { ForgeLensDescription } from '../changes-service.ts'
 import { ChangesView, type ChangesTabInjected, type ChangesViewTab } from '../ChangesTab.tsx'
 import { useHostStream, type StreamRead } from './host-stream.ts'
 import type { NS } from '../locales.ts'
+import { useMinuteClock } from '../minute-clock.ts'
 import { ReviewChat, useReviewConversation, type ReviewChatFace } from './ReviewChat.tsx'
 import { ReviewDetail, type ReviewSummaryFace } from './ReviewDetail.tsx'
 import { ReviewList } from './ReviewList.tsx'
@@ -91,16 +92,6 @@ const NO_EXTENSIONS = fixedHook<StreamSnapshot<ForgeExtensionState | null>>({ st
 const NO_BINDING = (): (() => void) => () => {}
 /* v8 ignore next -- the changes view renders plugin slots only for a target, and the review page passes none */
 const NO_SLOT = (): null => null
-
-/** Refreshes relative times once a minute. */
-function useMinuteClock(): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => { setNow(Date.now()) }, 60_000)
-    return () => { clearInterval(timer) }
-  }, [])
-  return now
-}
 
 /** The changes view of one change request, kept while its URL stays shown. */
 function ReviewChanges({ frame, visible, changes, useStore, actions, t }: {

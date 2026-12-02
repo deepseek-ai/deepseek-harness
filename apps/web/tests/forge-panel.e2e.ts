@@ -2324,6 +2324,27 @@ it.skipIf(MODE === 'record').each(['darwin', 'win32'] as const)('closes diff men
   expect(tripwire.warnings).toEqual([])
 })
 
+it.skipIf(MODE === 'record')('takes the status panel of a change request away with its retained tab when a shortcut hides the tab', async () => {
+  const { page, scaffold, tripwire } = await launchPanel('web-e2e-forge-status-hidden', 'normal', { desktop: 'darwin' })
+  const { view, sessionId } = await openReview(page, scaffold)
+  const status = view.getByRole('button', { name: '状态', exact: true })
+  await status.click()
+  const panel = page.locator('[data-forge-change-status-menu]')
+  await panel.locator('[data-forge-review-merge]').waitFor()
+  // The shortcut starts a new Session without a press that the panel's own listener could close it on.
+  await page.evaluate(() => { window.forgeKeyboard.deliver({
+    kind: 'keyboard', frameName: '', revision: window.forgeKeyboard.revision, code: 'KeyN',
+    meta: true, control: false, alt: false, shift: false, repeat: false,
+  }) })
+  await expect.poll(() => view.isVisible()).toBe(false)
+  // The hidden tab stays mounted, but its panel is gone from the document, not only out of sight.
+  await expect.poll(() => panel.count()).toBe(0)
+  await page.locator(`[data-row-key="session:${sessionId}"]`).click()
+  await view.waitFor()
+  await expect.poll(() => status.getAttribute('aria-expanded')).toBe('false')
+  expect(await panel.count()).toBe(0)
+  expect(tripwire.pageErrors).toEqual([])
+})
 
 it.skipIf(MODE === 'record')('archives a clean UI worktree and restores its retained branch', async () => {
   const { scaffold, page, project, tripwire } = await requestReleaseWorktree('web-e2e-forge-archive')

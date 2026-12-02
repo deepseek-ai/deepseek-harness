@@ -22,7 +22,11 @@ import {
   Menu, Modal, Tooltip,
   type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {
+  GlobalStandardProps, HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
+} from '@deepseek-ai/dsh-client-ui-slots/client'
+// Type-only: the `useMediaQuery` standard prop merge.
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { SidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -84,10 +88,13 @@ type Translate = PropsLocale<typeof NS>['t']
 /** Kind of a local scope. */
 type ScopeKind = ForgeLocalScope['kind']
 
-/** A file the view scrolls to once, and the thread card it centers there with whether that card takes the focus. */
+/**
+ * A file the view scrolls to once, and the thread card it centers there with whether that card takes the focus. The
+ * thread's web page opens instead when the changes read by then lack the file; null without a page.
+ */
 interface Wanted {
   readonly path: string
-  readonly center: { readonly id: ForgeThreadId; readonly focus: boolean } | null
+  readonly center: { readonly id: ForgeThreadId; readonly focus: boolean; readonly url: string | null } | null
 }
 
 /** Business face of the changes tab body. */
@@ -182,6 +189,7 @@ export type ChangesTabProps =
   & PropsStore<ReturnType<typeof createChangesStore>>
   & InjectFace<ChangesTabInjected>
   & PropsLocale<typeof NS>
+  & Pick<GlobalStandardProps, 'useMediaQuery'>
 
 /** The tab facts the changes view reads: its sidebar tab's, or the review page's for one change request. */
 export interface ChangesViewTab extends Pick<SidebarRightTabInfo['tab'], 'visible' | 'navigation' | 'signal'> {
@@ -192,7 +200,7 @@ export interface ChangesViewTab extends Pick<SidebarRightTabInfo['tab'], 'visibl
 }
 
 /** The tab's props that it resolves itself before it draws the view. */
-type TabOnlyProps = 'useTabInfo' | 'sessionId' | 'usePanel' | 'useAnnotations' | 'useLocale' | 'changeActions'
+type TabOnlyProps = 'useTabInfo' | 'sessionId' | 'usePanel' | 'useAnnotations' | 'useLocale' | 'useMediaQuery' | 'changeActions'
 
 /** Props of the changes view, which the changes tab and the review page draw. */
 export type ChangesViewProps = Omit<ChangesTabProps, TabOnlyProps> & {
@@ -492,6 +500,7 @@ function useHeaderFold(): RefObject<HTMLDivElement | null> {
 
 function ChangeHeader({ url, entry, status, openLink, commitMenu, reviewCount, reviewDisabled, onReview, t }: {
   readonly url: string
+  /** The change request's panel entry; undefined before the panel names it and while the tab is hidden, which reads no panel state. */
   readonly entry: ChangeRequestEntry | undefined
   /** What the status control needs, or undefined for a view without one. */
   readonly status: ChangeStatusFacts | undefined
@@ -519,6 +528,7 @@ function ChangeHeader({ url, entry, status, openLink, commitMenu, reviewCount, r
         {number !== null && <span className={css.headerNumber}>{t('change.number', { number })}</span>}
       </span>
       <span className={css.headerEnd}>
+        {/* A hidden tab has no entry, so the control unmounts there with its open panel and the menus of its blocks. */}
         {status !== undefined && entry !== undefined && snapshot !== null && (
           <ChangeStatus entry={entry} snapshot={snapshot} {...status} t={t} />
         )}
@@ -679,12 +689,14 @@ function OrphanReviews({ path, actions, t }: PropsLocale<typeof NS> & {
  * @returns the view body.
  */
 export function ChangesTab({
-  useTabInfo, sessionId, usePanel, useAnnotations, useLocale, changeActions, ...props
+  useTabInfo, sessionId, usePanel, useAnnotations, useLocale, useMediaQuery, changeActions, ...props
 }: ChangesTabProps): ReactNode {
   const { tab } = useTabInfo()
   const locale = useLocale(value => value)
+  const coarsePointer = useMediaQuery('(pointer: coarse)')
   const { openLink } = props
-  const status = useMemo(() => ({ locale, actions: { ...changeActions, openLink } }), [locale, changeActions, openLink])
+  const status = useMemo(() => ({ locale, coarsePointer, actions: { ...changeActions, openLink } }),
+    [locale, coarsePointer, changeActions, openLink])
   const target = useMemo(() => parseChangesAddress(tab.contentId), [tab.contentId])
   if (target === undefined) throw new Error(`forge-panel: not a changes address "${tab.contentId}"`)
   const snapshot = usePanel(tab.visible ? 'visible' : 'inactive')
@@ -1083,12 +1095,18 @@ export function ChangesView({
       if (kept !== null && !Object.hasOwn(kept, hidden.path)) actions.filtered(tab.id, null)
       return
     }
+    const { center } = wanted
+    // A thread opened before these changes were read has no card in them when they lack its file, so it opens on the host.
+    if (center !== null && !allFiles.some(file => file.path === wanted.path)) {
+      if (center.url !== null) openLink(center.url)
+      setWanted(null)
+      return
+    }
     // The browser's scroll anchoring keeps the section in place while the sections above it draw their lines.
     const section = sections.current.get(wanted.path)
     section?.scrollIntoView({ block: 'start' })
     // A thread the reader opened from the thread list or a file's unresolved count centers inside its file, which the jump
     // expanded and revealed; the jump ends here, so a later jump to the file stops at its header.
-    const { center } = wanted
     if (center !== null) {
       /* v8 ignore next 4 -- a centered thread's file is drawn and its card unfolded, so both are found. */
       const card = [...section?.querySelectorAll<HTMLElement>('[data-forge-thread]') ?? []]
@@ -1098,7 +1116,7 @@ export function ChangesView({
     }
     if (scrollport.current !== null) jumpPosition.current = { data, top: scrollport.current.scrollTop }
     setWanted(null)
-  }, [tab.visible, wanted, data, allFiles, lens, hideTests, kept, actions, tab.id])
+  }, [tab.visible, wanted, data, allFiles, lens, hideTests, kept, actions, tab.id, openLink])
   const refresh = useCallback((): void => { setAttempt(value => value + 1) }, [])
   const writes = useLocalWrites({ localWrite, report, reread: refresh, rereading })
   // Staging and restoring act on the `unstaged` scope and unstaging on `staged`; in the other scopes a write could leave
@@ -1302,24 +1320,28 @@ export function ChangesView({
     threadsToggle.current?.focus()
   }, [])
   /**
-   * Show a thread: all commits for a thread the chosen ones do not hold, whose diff holds the file of every thread with a
-   * position at the head, then its file, with the thread unfolded and centered; `focusCard` moves the focus to it. A
-   * thread on a file the shown changes lack opens on the host. With `written`, an outdated thread shows in the changes
-   * up to the commit it was written on, where its lines still are, while the status names the base commit those changes
-   * start from; without that commit, and when it is lost, it stays in its file's outdated section.
+   * Show a thread in its file, unfolded and centered; `focusCard` moves the focus to it. With `written`, an outdated
+   * thread shows in the changes up to the commit it was written on, where its lines still are, while the status names
+   * the base commit those changes start from; without that commit, and when it is lost, it stays in its file's outdated
+   * section. Chosen commits that do not show the thread give way to all commits, whose diff holds the file of every
+   * thread with a position at the head: commits that do not hold its lines, and commits whose changes lack its file or
+   * are still being read, when the thread list shows the places of the changes read before. A thread on a file that
+   * all commits lack opens on the host, at once when they are loaded and else once they are.
    */
   const openThread = ({ thread, place }: PlacedThread, focusCard: boolean, written = false): void => {
     const original = written && place.kind === 'outdated' && !place.lost && entry?.snapshot?.baseSha !== undefined ? thread.original : null
+    // No file is held while other changes are read.
+    const held = allFiles.some(file => file.path === thread.path)
+    const url = thread.comments[0]?.url ?? null
     if (original !== null) actions.committed(tab.id, { upTo: original.commit })
-    else if (place.kind === 'elsewhere') actions.committed(tab.id, null)
-    else if (!allFiles.some(file => file.path === thread.path)) {
-      const url = thread.comments[0]?.url ?? null
+    else if (place.kind === 'elsewhere' || (!held && changeCommits !== null)) actions.committed(tab.id, null)
+    else if (!held && data !== null) {
       if (url !== null) openLink(url)
       return
     }
     setFocus(value => ({ id: thread.id, revision: (value?.revision ?? 0) + 1 }))
     setRevealed(value => new Set([...value, thread.path]))
-    jump(thread.path, { id: thread.id, focus: focusCard })
+    jump(thread.path, { id: thread.id, focus: focusCard, url })
   }
   const jump = (path: string, center: Wanted['center'] = null): void => {
     setTreeState(value => ({ ...value, selected: path }))

@@ -3,8 +3,8 @@
  * The status control of a change request's changes view: its button, the panel it opens with the status blocks, and
  * what closes the panel.
  */
-import { cleanup, fireEvent, render } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ChangeRequestSnapshot } from '@deepseek-ai/dsh-experimental-forge/types'
 import { ChangeStatus } from '../src/client/ChangeStatus.tsx'
@@ -13,13 +13,9 @@ import { check, entry, snapshot } from './client-fixtures.client.ts'
 
 const t = makeTranslate(en)
 
-beforeEach(() => {
-  vi.stubGlobal('matchMedia', vi.fn((query: string) => ({ matches: query === '(pointer: coarse)' })))
-})
-
 afterEach(() => {
   cleanup()
-  vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 /** Render the control of #7 beside a button that stands for the rest of the page. */
@@ -28,7 +24,7 @@ function renderControl(value: ChangeRequestSnapshot = snapshot(7)) {
   const view = render(
     <>
       <button type="button">elsewhere</button>
-      <ChangeStatus entry={entry(7, value)} snapshot={value} locale="en" actions={{ openLink }} t={t} />
+      <ChangeStatus entry={entry(7, value)} snapshot={value} locale="en" coarsePointer={false} actions={{ openLink }} t={t} />
     </>,
   )
   const button = view.getByRole('button', { name: en['change.status'] })
@@ -62,6 +58,23 @@ describe('ChangeStatus', () => {
     expect(c.button.querySelector('svg')).toBeNull()
     fireEvent.click(c.button)
     expect(c.panel()!.querySelector('[data-forge-review-finished]')?.textContent).toContain('Merged into')
+  })
+
+  it('counts how long ago a finished change request ended from the minute, while the panel shows', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(Date.parse('2026-10-09T00:10:00Z'))
+    const c = renderControl(snapshot(7, { state: 'merged', closedAt: '2026-10-09T00:00:00Z' }))
+    fireEvent.click(c.button)
+    const ended = (): string | null | undefined => c.panel()?.querySelector('[data-forge-review-finished]')?.textContent
+    expect(ended()).toBe('Merged into main · 10 min ago')
+    act(() => { vi.advanceTimersByTime(60_000) })
+    expect(ended()).toBe('Merged into main · 11 min ago')
+    // A closed panel reads no clock; the next opening starts from the time it opens at.
+    fireEvent.click(c.button)
+    expect(vi.getTimerCount()).toBe(0)
+    act(() => { vi.advanceTimersByTime(180_000) })
+    fireEvent.click(c.button)
+    expect(ended()).toBe('Merged into main · 14 min ago')
   })
 
   it('closes on the first press elsewhere after a pointer opened it', () => {
