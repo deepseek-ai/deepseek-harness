@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Connecteur de messagerie",
+    "description": "Crée des bots Feishu/Lark ou QQ à l’exécution, conserve leurs secrets dans le magasin d’identifiants et exécute chacun avec sa propre règle d’admission."
+  }
+}

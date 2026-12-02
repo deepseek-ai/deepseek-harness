@@ -2511,8 +2511,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
-        signature: 'readonly dispatcher: ImDispatcher | undefined',
-        description: 'The default dispatcher behind every other `im/message` listener; undefined when `config.defaultDispatch` is absent.',
+        signature: 'readonly dispatchers: ImDispatchers',
+        description: 'The dispatchers of the sources, behind every other `im/message` listener.',
+        parameters: [],
+      },
+      {
+        signature: 'readonly sources: ImSourceRegistry',
+        description: '`ctx.im.sources`: the admission rules plugins provide.',
         parameters: [],
       },
       {
@@ -2522,8 +2527,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'source(id: string): ImSourceConfig | undefined',
-        description: 'Configured admission rule by id.',
-        parameters: [{ name: 'id', description: 'the operator id of the source.' }],
+        description: 'Admission rule by id, among the rules plugins provide.',
+        parameters: [{ name: 'id', description: 'the id of the source.' }],
         returns: 'the source, or undefined when no source carries that id.',
       },
       {
@@ -2573,6 +2578,151 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'A snapshot of the deployment: bots, sources, sessions, pending work and recent messages.',
         parameters: [],
         returns: 'the current status.',
+      },
+    ],
+  },
+  {
+    key: 'imConnector',
+    summary: 'Run-time IM bots.',
+    description: 'Run-time IM bots.',
+    methods: [
+      {
+        signature: 'registerPlatform<O>(platform: ImConnectorPlatform<O>): () => Promise<void>',
+        description: 'Register one platform until the returned function withdraws it. Its enabled bots start in the caller\'s context; withdrawing the registration stops them.',
+        parameters: [{ name: 'platform', description: 'the platform; its id is unique among active registrations.' }],
+        returns: 'the function that withdraws the registration and resolves once its bots stopped.',
+        throws: ['ImConnectorError `conflict` when a registration with the same id is active.'],
+      },
+      {
+        signature: 'observe(listener: () => void): () => void',
+        description: 'Follow changes of the platforms, the stored bots and their run states.',
+        parameters: [{ name: 'listener', description: 'runs after each change; it reads the new state itself and must not throw.' }],
+        returns: 'the function that stops following.',
+      },
+      {
+        signature: 'platforms(): string[]',
+        description: 'Ids of the active platform registrations.',
+        parameters: [],
+        returns: 'the platform ids, in registration order.',
+      },
+      {
+        signature: 'list(): ImBot[]',
+        description: 'Every stored bot.',
+        parameters: [],
+        returns: 'the bots, in creation order.',
+      },
+      {
+        signature: 'get(id: ImBotId): ImBot | undefined',
+        description: 'One stored bot.',
+        parameters: [{ name: 'id', description: 'the bot id.' }],
+        returns: 'the bot, or undefined when none carries that id.',
+      },
+      {
+        signature: 'state(id: ImBotId): ImBotState',
+        description: 'Run state of one bot.',
+        parameters: [{ name: 'id', description: 'the bot id.' }],
+        returns: 'its state; a running bot reports the current Satori status of its adapter and its own user\'s avatar.',
+        throws: ['ImConnectorError `not-found` for an unknown bot.'],
+      },
+      {
+        signature: 'create(input: ImBotInput): Promise<ImBot>',
+        description: 'Create and store one bot, and start it when it is enabled and its platform is registered.',
+        parameters: [{ name: 'input', description: 'the bot\'s fields and secret.' }],
+        returns: 'the stored bot.',
+        throws: ['ImConnectorError `unavailable` when the platform is not registered, `configuration` for an empty label, application id or secret, options the platform refuses or access the IM host refuses as an admission rule, `conflict` when a bot of the same Satori id exists. Nothing is stored when it throws.'],
+      },
+      {
+        signature: 'async provision(request: ImProvisionRequest): Promise<ImBot>',
+        description: 'Create a platform application through the platform\'s provisioning conversation with the human, then store and start a bot for it as ImConnector.create does. Other operations are not held back while the human answers.',
+        parameters: [{ name: 'request', description: 'the bot\'s fields, the surface that talks to the human, and the cancellation signal.' }],
+        returns: 'the stored bot.',
+        throws: ['ImConnectorError `unavailable` when the platform is not registered, is withdrawn during the run or provisions no applications, `configuration` for an empty label, options the platform refuses or an owner to admit that the platform did not report, and every error of {@link ImConnector.create}; the platform\'s own failure, a declined prompt or the aborted signal\'s reason otherwise.'],
+      },
+      {
+        signature: 'userAvatar(id: ImBotId, userId: string): string | undefined',
+        description: 'Avatar of one platform user as a bot\'s application sees them.',
+        parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'userId', description: 'the user\'s platform id.' }],
+        returns: 'the platform\'s image URL, or undefined when the platform is not registered or offers none.',
+        throws: ['ImConnectorError `not-found` for an unknown bot.'],
+      },
+      {
+        signature: 'async check(id: ImBotId, signal?: AbortSignal): Promise<ImBotReadiness>',
+        description: 'Inspect whether one bot\'s platform application is set up to run it.',
+        parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'signal', description: 'aborts the inspection.' }],
+        returns: 'the platform\'s report, or `unknown` when the platform does not inspect applications.',
+        throws: ['ImConnectorError `not-found` for an unknown bot, `unavailable` when its platform is not registered, `configuration` when its options are refused or its secret is missing.'],
+      },
+      {
+        signature: 'update(id: ImBotId, patch: ImBotPatch): Promise<ImBot>',
+        description: 'Replace fields of one stored bot. New options restart its adapter; a new label or access does not.',
+        parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'patch', description: 'the fields to replace.' }],
+        returns: 'the stored bot.',
+        throws: ['ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label, options its registered platform refuses or access the IM host refuses; nothing is stored when it throws.'],
+      },
+      {
+        signature: 'setSecret(id: ImBotId, secret: string): Promise<void>',
+        description: 'Replace the secret of one bot and restart its adapter.',
+        parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'secret', description: 'the new application secret.' }],
+        throws: ['ImConnectorError `not-found` for an unknown bot, `configuration` for an empty secret.'],
+      },
+      {
+        signature: 'remove(id: ImBotId): Promise<void>',
+        description: 'Stop and delete one bot, its admission rule and its secret. The platform application is left as it is.',
+        parameters: [{ name: 'id', description: 'the bot id.' }],
+        throws: ['ImConnectorError `not-found` for an unknown bot.'],
+      },
+    ],
+  },
+  {
+    key: 'imConnectorController',
+    summary: 'Serves the IM bots page from `ctx.imConnector`.',
+    description: 'Serves the IM bots page from `ctx.imConnector`.',
+    methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) async* watch(signal: AbortSignal): AsyncIterable<ImConnectorSnapshot>',
+        description: 'Follow the registered platforms and every stored bot with its run state.',
+        parameters: [{ name: 'signal', description: 'the page\'s observation lifetime; withdrawing the Remote also ends the stream.' }],
+        returns: 'the current snapshot, then a new one after each change, coalescing changes that arrive before the next read.',
+      },
+      {
+        signature: '@Remote async create(request: ImBotCreateRequest, signal: AbortSignal): Promise<ImBotView>',
+        description: 'Store a bot from credentials the user already has, and start it when it is enabled.',
+        parameters: [{ name: 'request', description: 'the bot\'s fields and secret.' }, { name: 'signal', description: 'request cancellation before the bot is stored.' }],
+        returns: 'the stored bot.',
+        throws: ['`imConnector/configuration` for an empty field, a relative dispatcher directory or refused options, `imConnector/conflict` for a second bot of the same application, `imConnector/unavailable` for an unregistered platform.'],
+      },
+      {
+        signature: '@Remote async update(id: ImBotId, patch: ImBotUpdateRequest, signal: AbortSignal): Promise<ImBotView>',
+        description: 'Replace fields of one bot. New options restart its adapter; a new label, `enabled` or access does not restart it.',
+        parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'patch', description: 'the fields to replace.' }, { name: 'signal', description: 'request cancellation before the update starts.' }],
+        returns: 'the stored bot.',
+        throws: ['`imConnector/not-found` for an unknown bot, `imConnector/configuration` for an empty label, a relative dispatcher directory or refused options.'],
+      },
+      {
+        signature: '@Remote async setSecret(id: ImBotId, secret: string, signal: AbortSignal): Promise<void>',
+        description: 'Replace the secret of one bot and restart its adapter.',
+        parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'secret', description: 'the new application secret.' }, { name: 'signal', description: 'request cancellation before the secret is written.' }],
+        throws: ['`imConnector/not-found` for an unknown bot, `imConnector/configuration` for an empty secret.'],
+      },
+      {
+        signature: '@Remote async removeBot(id: ImBotId, signal: AbortSignal): Promise<void>',
+        description: 'Stop and delete one bot with its admission rule and secret; the platform application is left as it is.',
+        parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'signal', description: 'request cancellation before the removal starts.' }],
+        throws: ['`imConnector/not-found` for an unknown bot.'],
+      },
+      {
+        signature: '@Remote async check(id: ImBotId, signal: AbortSignal): Promise<ImBotReadinessView>',
+        description: 'Ask the platform whether one bot\'s application is set up to run it.',
+        parameters: [{ name: 'id', description: 'the bot id.' }, { name: 'signal', description: 'aborts the inspection.' }],
+        returns: '`ready`, `incomplete` with the platform\'s issues, or `unknown` with the reason.',
+        throws: ['`imConnector/not-found` for an unknown bot, `imConnector/unavailable` for an unregistered platform, `imConnector/configuration` for refused options or a missing secret.'],
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async* provision(request: ImProvisionStart, signal: AbortSignal): AsyncIterable<ImProvisionFrame>',
+        description: 'Create a platform application through the platform\'s QR code or link, then store and start a bot for it. Yields each notice the platform sends, where a later notice replaces an earlier one, then the stored bot. A question the platform asks is refused, which ends the run with `imConnector/provision-failed` (reason `prompt`).',
+        parameters: [{ name: 'request', description: 'the bot\'s fields and whether the scanning user is admitted.' }, { name: 'signal', description: 'ends the run; cancelling or leaving the stream aborts it before the bot is stored.' }],
+        returns: 'notices, then one `created` frame.',
+        throws: ['`imConnector/unavailable` for an unregistered platform or one that cannot create applications, `imConnector/configuration` for an empty label, a relative dispatcher directory or refused options, `imConnector/conflict` for an application that already has a bot, `imConnector/provision-failed` when the platform ends the run without an application.'],
       },
     ],
   },
@@ -8941,6 +9091,78 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ImBinding {\n    chat: ImChatKey;\n    writable: boolean;\n    home?: boolean;\n    thread?: string;\n}',
   },
   {
+    name: 'ImBindingQueue',
+    declaration: 'export class ImBindingQueue {\n    run<T>(update: () => Promise<T>): Promise<T>;\n}',
+  },
+  {
+    name: 'ImBot',
+    declaration: 'export interface ImBot {\n    id: ImBotId;\n    platform: string;\n    label: string;\n    appId: string;\n    satoriId: string;\n    options: Record<string, unknown>;\n    owner?: string | undefined;\n    enabled: boolean;\n    access: ImBotAccess;\n    createdAt: number;\n    updatedAt: number;\n}',
+  },
+  {
+    name: 'ImBotAccess',
+    declaration: 'export interface ImBotAccess {\n    chats: string[];\n    users: string[];\n    writable: boolean;\n    dispatch?: ImSourceDispatchInput | undefined;\n}',
+  },
+  {
+    name: 'ImBotAccessView',
+    declaration: 'export interface ImBotAccessView {\n    chats: string[];\n    users: string[];\n    writable: boolean;\n    dispatch?: ImBotDispatchView | undefined;\n}',
+  },
+  {
+    name: 'ImBotCreateRequest',
+    declaration: 'export interface ImBotCreateRequest {\n    platform: string;\n    label: string;\n    appId: string;\n    secret: string;\n    options?: ImBotOptions | undefined;\n    enabled?: boolean | undefined;\n    access: ImBotAccessView;\n}',
+  },
+  {
+    name: 'ImBotDispatchView',
+    declaration: 'export interface ImBotDispatchView {\n    agentPreset: string;\n    provider: string;\n    model: string;\n    cwd: string;\n}',
+  },
+  {
+    name: 'ImBotInput',
+    declaration: 'export interface ImBotInput {\n    platform: string;\n    label: string;\n    appId: string;\n    secret: string;\n    options?: Record<string, unknown> | undefined;\n    owner?: string | undefined;\n    enabled?: boolean | undefined;\n    access: ImBotAccess;\n}',
+  },
+  {
+    name: 'ImBotIssue',
+    declaration: 'export interface ImBotIssue {\n    code: string;\n    message: string;\n    items?: string[] | undefined;\n    url?: string | undefined;\n}',
+  },
+  {
+    name: 'ImBotIssueView',
+    declaration: 'export interface ImBotIssueView {\n    code: string;\n    message: string;\n    items?: string[] | undefined;\n    url?: string | undefined;\n}',
+  },
+  {
+    name: 'ImBotOptions',
+    declaration: 'export type ImBotOptions = {\n    [key: string]: string | number | boolean;\n};',
+  },
+  {
+    name: 'ImBotPatch',
+    declaration: 'export interface ImBotPatch {\n    label?: string | undefined;\n    options?: Record<string, unknown> | undefined;\n    enabled?: boolean | undefined;\n    access?: ImBotAccess | undefined;\n}',
+  },
+  {
+    name: 'ImBotReadiness',
+    declaration: 'export type ImBotReadiness = {\n    kind: \'ready\';\n} | {\n    kind: \'incomplete\';\n    issues: ImBotIssue[];\n} | {\n    kind: \'unknown\';\n    error: string;\n};',
+  },
+  {
+    name: 'ImBotReadinessView',
+    declaration: 'export type ImBotReadinessView = {\n    kind: \'ready\';\n} | {\n    kind: \'incomplete\';\n    issues: ImBotIssueView[];\n} | {\n    kind: \'unknown\';\n    error: string;\n};',
+  },
+  {
+    name: 'ImBotState',
+    declaration: 'export type ImBotState = {\n    kind: \'stopped\';\n} | {\n    kind: \'unavailable\';\n} | {\n    kind: \'conflict\';\n} | {\n    kind: \'starting\';\n} | {\n    kind: \'running\';\n    status: Status | undefined;\n    avatar?: string | undefined;\n} | {\n    kind: \'failed\';\n    error: string;\n};',
+  },
+  {
+    name: 'ImBotStateView',
+    declaration: 'export type ImBotStateView = {\n    kind: \'stopped\';\n} | {\n    kind: \'unavailable\';\n} | {\n    kind: \'conflict\';\n} | {\n    kind: \'starting\';\n} | {\n    kind: \'running\';\n    status: ImBotStatus;\n    avatar?: string | undefined;\n} | {\n    kind: \'failed\';\n    error: string;\n};',
+  },
+  {
+    name: 'ImBotStatus',
+    declaration: 'export type ImBotStatus = \'offline\' | \'online\' | \'connect\' | \'disconnect\' | \'reconnect\' | \'unknown\';',
+  },
+  {
+    name: 'ImBotUpdateRequest',
+    declaration: 'export interface ImBotUpdateRequest {\n    label?: string | undefined;\n    options?: ImBotOptions | undefined;\n    enabled?: boolean | undefined;\n    access?: ImBotAccessView | undefined;\n}',
+  },
+  {
+    name: 'ImBotView',
+    declaration: 'export interface ImBotView {\n    id: ImBotId;\n    platform: string;\n    label: string;\n    appId: string;\n    owner?: string | undefined;\n    ownerAvatar?: string | undefined;\n    enabled: boolean;\n    options: ImBotOptions;\n    access: ImBotAccessView;\n    state: ImBotStateView;\n    createdAt: number;\n    updatedAt: number;\n}',
+  },
+  {
     name: 'ImButtonEvent',
     declaration: 'export interface ImButtonEvent {\n    readonly id: string;\n    readonly data?: unknown;\n    readonly values?: ButtonEvent[\'values\'];\n    readonly chat: ImChat;\n    readonly user: UserRef;\n    readonly bot: Bot;\n    readonly message?: ImMessage;\n    readonly session?: SessionId;\n    readonly time: number;\n    readonly raw: ButtonEvent;\n}',
   },
@@ -8966,7 +9188,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImConfig',
-    declaration: 'export interface ImConfig {\n    sources: ImSourceConfig[];\n    retentionMs: number;\n    maxRecords: number;\n    maxInputBytes: number;\n    retryIntervalMs: number;\n    platformTimeoutMs: number;\n    compositionWarnMs: number;\n    media: {\n        download: boolean;\n        maxBytes: number;\n        maxItems: number;\n        timeoutMs: number;\n        source: {\n            file: boolean;\n            internal: boolean;\n        };\n    };\n    send: {\n        maxMediaBytes: number;\n        operationTimeoutMs: number;\n    };\n    tools: {\n        readOnly: boolean;\n        maxReadBytes: number;\n        maxHistoryItems: number;\n        maxMembers: number;\n        maxMemberPages: number;\n        fileDir: string;\n    };\n    defaultDispatch?: ImDispatcherConfig | undefined;\n}',
+    declaration: 'export interface ImConfig {\n    retentionMs: number;\n    maxRecords: number;\n    maxInputBytes: number;\n    retryIntervalMs: number;\n    platformTimeoutMs: number;\n    compositionWarnMs: number;\n    sourceWaitMs: number;\n    media: {\n        download: boolean;\n        maxBytes: number;\n        maxItems: number;\n        timeoutMs: number;\n        source: {\n            file: boolean;\n            internal: boolean;\n        };\n    };\n    send: {\n        maxMediaBytes: number;\n        operationTimeoutMs: number;\n    };\n    tools: {\n        readOnly: boolean;\n        maxReadBytes: number;\n        maxHistoryItems: number;\n        maxMembers: number;\n        maxMemberPages: number;\n        fileDir: string;\n    };\n}',
+  },
+  {
+    name: 'ImConnectorPlatform',
+    declaration: 'export interface ImConnectorPlatform<O = unknown> {\n    id: string;\n    options: z<Record<string, unknown>, O>;\n    adapter: Plugin;\n    satoriId(appId: string): string;\n    adapterConfig(bot: ImBot, options: O, secret: string): unknown;\n    provision?(session: ImProvisionSession<O>): Promise<ImProvisioned>;\n    check?(bot: ImBot, options: O, secret: string, signal: AbortSignal): Promise<ImBotReadiness>;\n    userAvatar?(bot: ImBot, userId: string): string | undefined;\n}',
+  },
+  {
+    name: 'ImConnectorSnapshot',
+    declaration: 'export interface ImConnectorSnapshot {\n    platforms: string[];\n    bots: ImBotView[];\n}',
   },
   {
     name: 'ImDelivery',
@@ -8978,11 +9208,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImDispatcher',
-    declaration: 'export class ImDispatcher {\n    constructor(readonly config: ImDispatcherConfig, readonly sessions: Pick<ImSessions, \'ensure\' | \'get\' | \'of\' | \'deliveredTo\'>);\n    async handle(event: ImMessageEvent): Promise<ImOutcome>;\n    guidance(agent: Agent | undefined): string;\n}',
+    declaration: 'export class ImDispatcher {\n    constructor(readonly key: string, readonly config: ImSourceDispatch, readonly sessions: ImDispatcherSessions, private readonly bindings: ImBindingQueue = new ImBindingQueue());\n    async handle(event: ImMessageEvent): Promise<ImOutcome>;\n}',
   },
   {
-    name: 'ImDispatcherConfig',
-    declaration: 'export interface ImDispatcherConfig {\n    agentPreset: string;\n    provider: string;\n    model: string;\n    cwd: string;\n    output: string;\n    delivery: ImDeliveryMode;\n    restrict?: {\n        allow?: string[];\n        deny?: string[];\n    } | undefined;\n    prompt: {\n        name: string;\n        order: number;\n        text: string;\n    };\n}',
+    name: 'ImDispatchers',
+    declaration: 'export class ImDispatchers {\n    constructor(private readonly sessions: ImDispatcherSessions);\n    build(source: ImSourceConfig): ImDispatcher | undefined;\n    update(source: ImSourceConfig, present: boolean): void;\n    handle(event: ImMessageEvent): Promise<ImOutcome>;\n    guidance(agent: Agent | undefined): string;\n}',
+  },
+  {
+    name: 'ImDispatcherSessions',
+    declaration: 'export type ImDispatcherSessions = Pick<ImSessions, \'ensure\' | \'get\' | \'of\' | \'deliveredTo\' | \'reset\'>;',
   },
   {
     name: 'ImDispatchState',
@@ -9014,7 +9248,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImIntakeHost',
-    declaration: 'export interface ImIntakeHost {\n    event(message: ImMessage, source: ImSourceConfig): ImMessageEvent;\n    readonly unhandled?: (event: ImMessageEvent) => Promise<ImOutcome>;\n}',
+    declaration: 'export interface ImIntakeHost {\n    readonly sources: Pick<ImSourceRegistry, \'get\' | \'list\' | \'waiting\'>;\n    event(message: ImMessage, source: ImSourceConfig): ImMessageEvent;\n    readonly unhandled?: (event: ImMessageEvent) => Promise<ImOutcome>;\n}',
   },
   {
     name: 'ImMediaFileItem',
@@ -9065,6 +9299,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ImOutgoing {\n    readonly chat: ImChatKey;\n    readonly options: Readonly<ImSendOptions>;\n    readonly original: Fragment;\n    content: Fragment;\n    drop?: string;\n}',
   },
   {
+    name: 'ImProvisioned',
+    declaration: 'export interface ImProvisioned {\n    appId: string;\n    secret: string;\n    owner?: string | undefined;\n    options?: Record<string, unknown> | undefined;\n}',
+  },
+  {
+    name: 'ImProvisionFrame',
+    declaration: 'export type ImProvisionFrame = {\n    kind: \'notice\';\n    message: string;\n    url?: string | undefined;\n    code?: string | undefined;\n} | {\n    kind: \'created\';\n    bot: ImBotView;\n};',
+  },
+  {
+    name: 'ImProvisionInteraction',
+    declaration: 'export interface ImProvisionInteraction {\n    notify(notice: AuthorizationNotice): void;\n    prompt(prompt: AuthorizationPrompt): Promise<string>;\n}',
+  },
+  {
+    name: 'ImProvisionRequest',
+    declaration: 'export interface ImProvisionRequest {\n    platform: string;\n    label: string;\n    options?: Record<string, unknown> | undefined;\n    enabled?: boolean | undefined;\n    access: ImBotAccess;\n    admitOwner?: boolean | undefined;\n    interaction: ImProvisionInteraction;\n    signal?: AbortSignal | undefined;\n}',
+  },
+  {
+    name: 'ImProvisionSession',
+    declaration: 'export interface ImProvisionSession<O = unknown> extends ImProvisionInteraction {\n    options: O;\n    label: string;\n    signal: AbortSignal;\n}',
+  },
+  {
+    name: 'ImProvisionStart',
+    declaration: 'export interface ImProvisionStart {\n    platform: string;\n    label: string;\n    options?: ImBotOptions | undefined;\n    enabled?: boolean | undefined;\n    access: ImBotAccessView;\n    admitOwner: boolean;\n}',
+  },
+  {
     name: 'ImReactionEvent',
     declaration: 'export interface ImReactionEvent {\n    readonly action: \'added\' | \'removed\';\n    readonly emoji: string;\n    readonly chat: ImChat;\n    readonly user: UserRef;\n    readonly bot: Bot;\n    readonly message: ImMessage;\n    readonly session?: SessionId;\n    readonly time: number;\n    readonly id?: string;\n}',
   },
@@ -9086,7 +9344,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImSenderDeps',
-    declaration: 'export interface ImSenderDeps {\n    store: ImStore;\n    sessions: Pick<ImSessions, \'of\' | \'get\' | \'trigger\'>;\n    announced?: (key: ImMessageKey) => Promise<ImMessage | undefined>;\n    onResult?: (bot: Bot, result: SendResult) => void;\n}',
+    declaration: 'export interface ImSenderDeps {\n    store: ImStore;\n    sessions: Pick<ImSessions, \'of\' | \'get\' | \'trigger\'>;\n    source: (id: string) => ImSourceConfig | undefined;\n    announced?: (key: ImMessageKey) => Promise<ImMessage | undefined>;\n    onResult?: (bot: Bot, result: SendResult) => void;\n}',
   },
   {
     name: 'ImSendOptions',
@@ -9122,11 +9380,35 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImSourceConfig',
-    declaration: 'export interface ImSourceConfig {\n    id: string;\n    bot: string;\n    chats?: string[];\n    users?: string[];\n    writable: boolean;\n    store: \'all\' | \'addressed\';\n}',
+    declaration: 'export interface ImSourceConfig {\n    id: string;\n    bot: string;\n    chats?: string[];\n    users?: string[];\n    writable: boolean;\n    store: \'all\' | \'addressed\';\n    dispatch?: ImSourceDispatch | undefined;\n}',
+  },
+  {
+    name: 'ImSourceDispatch',
+    declaration: 'export interface ImSourceDispatch {\n    agentPreset: string;\n    provider: string;\n    model: string;\n    cwd: string;\n    output: string;\n    delivery: ImDeliveryMode;\n    restrict?: {\n        allow?: string[];\n        deny?: string[];\n    } | undefined;\n    prompt: string;\n}',
+  },
+  {
+    name: 'ImSourceDispatchInput',
+    declaration: 'export type ImSourceDispatchInput = Pick<ImSourceDispatch, \'agentPreset\' | \'provider\' | \'model\' | \'cwd\' | \'restrict\'> & Partial<Pick<ImSourceDispatch, \'output\' | \'delivery\' | \'prompt\'>>;',
   },
   {
     name: 'ImSourceId',
     declaration: 'export type ImSourceId = Branded<\'ImSourceId\'>;',
+  },
+  {
+    name: 'ImSourceInput',
+    declaration: 'export type ImSourceInput = Pick<ImSourceConfig, \'id\' | \'bot\' | \'chats\' | \'users\'> & Partial<Pick<ImSourceConfig, \'writable\' | \'store\'>> & {\n    dispatch?: ImSourceDispatchInput | undefined;\n};',
+  },
+  {
+    name: 'ImSourceRegistry',
+    declaration: 'export class ImSourceRegistry implements ImSources {\n    constructor(private readonly config: Pick<ImConfig, \'sourceWaitMs\'>, private readonly host: ImSourceRegistryHost);\n    start(now: number): void;\n    waiting(now: number): boolean;\n    provide(input: ImSourceInput): () => void;\n    check(input: ImSourceInput): void;\n    get(id: string): ImSourceConfig | undefined;\n    list(): ImSourceConfig[];\n}',
+  },
+  {
+    name: 'ImSourceRegistryHost',
+    declaration: 'export interface ImSourceRegistryHost {\n    validate(source: ImSourceConfig): void;\n    changed(source: ImSourceConfig, present: boolean): void;\n}',
+  },
+  {
+    name: 'ImSources',
+    declaration: 'export interface ImSources {\n    provide(source: ImSourceInput): () => void;\n    check(source: ImSourceInput): void;\n    get(id: string): ImSourceConfig | undefined;\n    list(): ImSourceConfig[];\n}',
   },
   {
     name: 'ImStatus',

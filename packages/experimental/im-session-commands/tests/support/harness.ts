@@ -16,6 +16,7 @@ import {
 import { Config as ImConfigSchema } from '@deepseek-ai/dsh-im/src/config.ts'
 import { ImError } from '@deepseek-ai/dsh-im/src/error.ts'
 import { ImIntake } from '@deepseek-ai/dsh-im/src/intake.ts'
+import { ImSourceRegistry } from '@deepseek-ai/dsh-im/src/sources.ts'
 import { ImStore } from '@deepseek-ai/dsh-im/src/store.ts'
 import {
   boot, cleanRoots, type BootOptions, type SessionsHarness,
@@ -58,9 +59,7 @@ export async function bootCommands(
 ): Promise<CommandsHarness> {
   const base = await boot(options)
   const ctx = base.ctx
-  const imConfig: ImConfig = ImConfigSchema({
-    sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }], retryIntervalMs: 60_000,
-  })
+  const imConfig: ImConfig = ImConfigSchema({ retryIntervalMs: 60_000 })
   // Mount the fake platform onto the agent context: `bot.send`/`receive` stay the real core implementation.
   await ctx.plugin(Satori)
   await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
@@ -70,9 +69,13 @@ export async function bootCommands(
   await store.start()
   const replies: Reply[] = []
   const seenReplyOps = new Map<string, string>()
+  const sources = new ImSourceRegistry(imConfig, { validate: () => {}, changed: () => {} })
+  sources.start(Date.now())
   const intake = new ImIntake(ctx, imConfig, store, {
+    sources,
     event: (message, source) => event(bot, message, source, replies, seenReplyOps),
   })
+  sources.provide({ id: 'team', bot: 'fake:bot', writable: true })
   ctx.on('satori/receive', session => intake.receive(session))
   // The plugin only reads `ctx.im.sessions`; the send funnel has its own package tests.
   ctx.provide('im', { sessions: base.host })

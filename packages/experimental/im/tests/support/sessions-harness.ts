@@ -176,7 +176,7 @@ export async function boot(options: BootOptions = {}): Promise<SessionsHarness> 
     },
   }
 
-  const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }], retryIntervalMs: 60_000, ...options.config })
+  const config = Config({ retryIntervalMs: 60_000, ...options.config })
   const agents = new ImAgentHost(ctx)
   const host = new ImSessionHost(ctx, config, { agents, formatter })
   if (!options.withoutStart) await host.start()

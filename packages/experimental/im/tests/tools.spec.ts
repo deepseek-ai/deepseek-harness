@@ -261,7 +261,7 @@ async function mount(options: { config?: Partial<ImConfig>; fs?: ReturnType<type
   ctx.provide('fs', fs as never)
   ctx.provide('workingDirectory', { get: () => '/work', ensure: async () => '/work' } as never)
   const im = new FakeIm()
-  const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }], ...options.config })
+  const config = Config({ ...options.config })
   applyTools(ctx, im, config)
   // `ctx.inject` registers the file tool on the next tick, once its two services are visible.
   await new Promise((resolve) => { setTimeout(resolve, 5) })
@@ -841,7 +841,7 @@ describe('im_read_file', () => {
       await ctx.plugin(NativeToolRegistry)
       ctx.provide('workingDirectory', { get: () => workspace, ensure: async () => workspace } as never)
       const im = new FakeIm()
-      const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }] })
+      const config = Config({})
       applyTools(ctx, im, config)
       await new Promise((resolve) => { setTimeout(resolve, 5) })
 
@@ -888,7 +888,7 @@ describe('im_read_file', () => {
       await ctx.plugin(NativeToolRegistry)
       ctx.provide('workingDirectory', { get: () => sessionDir, ensure: async () => sessionDir } as never)
       const im = new FakeIm()
-      const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }] })
+      const config = Config({})
       applyTools(ctx, im, config)
       await new Promise((resolve) => { setTimeout(resolve, 5) })
 
@@ -939,7 +939,7 @@ describe('im_read_file', () => {
     ctx.provide('fs', { ...fakeFs(), sandboxMode: 'workspace-write' } as never)
     ctx.provide('workingDirectory', { get: () => '/work', ensure: async () => '/work' } as never)
     const im = new FakeIm()
-    const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }] })
+    const config = Config({})
     applyTools(ctx, im, config)
     await new Promise((resolve) => { setTimeout(resolve, 5) })
     expect(ctx.tools.get('im_read_file')).toBeUndefined()

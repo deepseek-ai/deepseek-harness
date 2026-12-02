@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "IM connector",
+    "description": "Create Feishu/Lark or QQ bots at run time, keep their secrets in the credential store, and run each one with its own admission rule."
+  }
+}

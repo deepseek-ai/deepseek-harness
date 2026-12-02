@@ -50,6 +50,15 @@
       // The IM plugin tier. Their npm names carry the `im-` infix while
       // their directories do not, so the generated region below cannot map them and
       // these hand-written aliases are the only source-level resolution they get.
+      "@deepseek-ai/dsh-im-connector": ["./packages/experimental/im-connector/src/index.ts"],
+      "@deepseek-ai/dsh-im-connector/src/*": ["./packages/experimental/im-connector/src/*"],
+      "@deepseek-ai/dsh-im-connector-lark": ["./packages/experimental/im-connector-lark/src/index.ts"],
+      "@deepseek-ai/dsh-im-connector-lark/src/*": ["./packages/experimental/im-connector-lark/src/*"],
+      "@deepseek-ai/dsh-im-connector-qq": ["./packages/experimental/im-connector-qq/src/index.ts"],
+      "@deepseek-ai/dsh-im-connector-qq/src/*": ["./packages/experimental/im-connector-qq/src/*"],
+      "@deepseek-ai/dsh-client-ui-im-connector": ["./packages/experimental/client-ui-im-connector/src/index.ts"],
+      "@deepseek-ai/dsh-client-ui-im-connector/types": ["./packages/experimental/client-ui-im-connector/src/types.ts"],
+      "@deepseek-ai/dsh-client-ui-im-connector/client": ["./packages/experimental/client-ui-im-connector/src/client/index.ts"],
       "@deepseek-ai/dsh-im-session-commands": ["./packages/experimental/im-session-commands/src/index.ts"],
       "@deepseek-ai/dsh-im-session-commands/src/*": ["./packages/experimental/im-session-commands/src/*"],
       "@deepseek-ai/dsh-im-telegram-store": ["./packages/experimental/im-telegram-store/src/index.ts"],

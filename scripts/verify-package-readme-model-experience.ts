@@ -300,6 +300,10 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/web/web': { kind: 'indirect', reason: 'The provider registry delegates model rendering to dsh-tool-web.' },
   'packages/web/web-fetch-http': { kind: 'indirect', reason: 'The provider backend delegates model rendering to dsh-tool-web.' },
   'packages/workflow/workflow': { kind: 'indirect', reason: 'The service delegates parent and child model rendering to its consumer and engine.' },
+  'packages/experimental/client-ui-im-connector': { kind: 'indirect', reason: 'The page edits a bot\'s dispatcher composition; the IM host owns the dispatcher session and its model requests.' },
+  'packages/experimental/im-connector': { kind: 'indirect', reason: 'A bot\'s access composes the dispatcher session of the IM host, which owns the model-visible content.' },
+  'packages/experimental/im-connector-lark': { kind: 'none', reason: 'The platform plugin runs adapters and application setup; message content reaches models through the IM host.' },
+  'packages/experimental/im-connector-qq': { kind: 'none', reason: 'The platform plugin runs adapters and bot binding; message content reaches models through the IM host.' },
   'packages/experimental/im-session-commands': { kind: 'indirect', reason: 'Built-in commands answer in chat without calling a model; passthrough commands (default /compact) delegate through ctx.commands to the owning plugin.' },
   'packages/experimental/im-telegram-store': { kind: 'none', reason: 'The store keeps chat platform session state that no model request reads.' },
 }

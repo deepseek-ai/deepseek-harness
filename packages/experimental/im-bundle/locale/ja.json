@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "IM ボット",
+    "description": "QR コードをスキャンして Feishu/Lark と QQ のボットを作成し、各ボットが受け取ったメッセージをそれぞれのエージェントセッションに渡します。",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -144,6 +144,9 @@
 | `internal/status` | - | [`agent`](../packages/core/agent), `claude-code-mods`, `inspector`, `modules`, `server`, `translator`, [`web`](../packages/web/web) |
 | `loader/volatile-update` | - | [`action-cards`](../packages/interaction/action-cards), [`cua`](../packages/experimental/cua), `forge-github`, [`forge-gitlab`](../packages/experimental/forge-gitlab), [`llm-deepseek`](../packages/llm/llm-deepseek), [`llm-deepseek-api-key`](../packages/llm/llm-deepseek-api-key), [`llm-pi-ai`](../packages/llm/llm-pi-ai), [`mcp-manager`](../packages/mcp/mcp-manager), `modules`, [`plugin-market`](../packages/boot/plugin-market), `product-analytics`, `speech-to-text`, [`text-to-speech`](../packages/experimental/text-to-speech), [`timeline`](../packages/experimental/timeline) |
 | `locale/change` | `locale` (`emit`) | `locale` |
+| `login-added` | - | [`im-connector`](../packages/experimental/im-connector) |
+| `login-removed` | - | [`im-connector`](../packages/experimental/im-connector) |
+| `login-updated` | - | [`im-connector`](../packages/experimental/im-connector) |
 | `reaction-added` | - | [`im`](../packages/experimental/im) |
 | `reaction-removed` | - | [`im`](../packages/experimental/im) |
 | `satori/receive` | - | [`im`](../packages/experimental/im) |

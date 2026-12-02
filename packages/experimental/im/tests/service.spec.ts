@@ -10,10 +10,11 @@ import type { InboundMessage } from '@deepseek-ai/cordis-plugin-im-core'
 import { createTextMode, FakeAdapter } from '@deepseek-ai/cordis-plugin-im-core/src/testing.ts'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import {
-  ImChatKey, ImMessageKey, ImSourceId, type ImChat, type ImConfig, type ImMessageEvent,
-  type ImOutcome,
+  ImChatKey, ImMessageKey, ImSourceId, type ImChat, type ImMessageEvent,
+  type ImOutcome, type ImSourceInput,
 } from '../src/api.ts'
-import { Config } from '../src/config.ts'
+import { Config, SourceConfig } from '../src/config.ts'
+import { ImSourceRegistry } from '../src/sources.ts'
 import { ImError } from '../src/error.ts'
 import { ImService } from '../src/index.ts'
 import { sessionIdOf } from '../src/hosting.ts'
@@ -24,8 +25,8 @@ import { boot, cleanRoots, COMPOSITION, type SessionsHarness } from './support/s
 
 /** The chat every facade test admits. */
 const CHAT = ImChatKey('fake:bot', 'chat')
-/** The admission rule every boot configures. */
-const SOURCES: ImConfig['sources'] = [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }]
+/** The admission rule every boot provides. */
+const SOURCE: ImSourceInput = { id: 'team', bot: 'fake:bot', writable: true }
 
 interface Harness {
   base: SessionsHarness
@@ -50,7 +51,6 @@ async function mount(options: {
 } = {}): Promise<Harness> {
   const retryIntervalMs = options.retryIntervalMs ?? 60_000
   const configPatch = {
-    sources: SOURCES,
     retryIntervalMs,
     ...options.compositionWarnMs === undefined ? {} : { compositionWarnMs: options.compositionWarnMs },
     ...options.maxInputBytes === undefined ? {} : { maxInputBytes: options.maxInputBytes },
@@ -65,6 +65,7 @@ async function mount(options: {
   ctx.provide('attachments', { saveImages: async () => [] } as never)
   await options.beforeMount?.(ctx)
   await ctx.plugin(ImService, Config(configPatch))
+  ctx.im.sources.provide(SOURCE)
   const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
   const harness: Harness = { base, service: ctx.im, bot }
   booted.push(harness)
@@ -108,26 +109,18 @@ afterEach(async () => {
 
 afterAll(cleanRoots)
 
-describe('ImService configuration', () => {
-  it('refuses a source with a blank id', () => {
-    const ctx = new Context()
-    expect(() => new ImService(ctx, Config({ sources: [{ id: '   ', bot: 'fake:bot' }] }))).toThrow(ImError)
-  })
-
-  it('refuses a source with a blank bot', () => {
-    const ctx = new Context()
-    expect(() => new ImService(ctx, Config({ sources: [{ id: 'team', bot: ' ' }] }))).toThrow(ImError)
-  })
-
-  it('refuses two sources claiming the same id', () => {
-    const ctx = new Context()
-    const sources = [{ id: 'team', bot: 'fake:bot' }, { id: 'team', bot: 'fake:other' }]
-    expect(() => new ImService(ctx, Config({ sources }))).toThrow(ImError)
+describe('ImService sources', () => {
+  it('refuses a source with a blank id or bot, or an id another source carries', async () => {
+    const { service } = await mount()
+    expect(() => service.sources.provide({ id: '   ', bot: 'fake:bot' })).toThrow(ImError)
+    expect(() => service.sources.provide({ id: 'other', bot: ' ' })).toThrow(ImError)
+    expect(() => service.sources.provide({ id: 'team', bot: 'fake:other' })).toThrow(ImError)
+    expect(service.sources.list().map(source => source.id)).toEqual(['team'])
   })
 })
 
 describe('ImService facade', () => {
-  it('reports its configured sources by id', async () => {
+  it('reports its provided sources by id', async () => {
     const { service } = await mount()
     expect(service.source('team')?.bot).toBe('fake:bot')
     expect(service.source('unknown')).toBeUndefined()
@@ -205,18 +198,13 @@ describe('ImService facade', () => {
   })
 
   it('enforces admission and adapter capability on readMessage and members', async () => {
-    const base = await boot({
-      withoutStart: true,
-      config: { sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all', users: ['allowed'] }] },
-    })
+    const base = await boot({ withoutStart: true })
     const ctx = base.ctx
     await ctx.plugin(Satori)
     await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
     ctx.provide('attachments', { saveImages: async () => [] } as never)
-    await ctx.plugin(ImService, Config({
-      sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all', users: ['allowed'] }],
-      retryIntervalMs: 60_000,
-    }))
+    await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000 }))
+    ctx.im.sources.provide({ id: 'team', bot: 'fake:bot', writable: true, users: ['allowed'] })
     const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
     const service = ctx.im
     booted.push({ base, service, bot })
@@ -451,7 +439,7 @@ describe('ImService facade', () => {
     const { base, service } = await mount({
       retryIntervalMs: 20,
       beforeMount: async (ctx) => {
-        const seeded = new ImStore(ctx, Config({ sources: SOURCES }))
+        const seeded = new ImStore(ctx, Config({}))
         await seeded.start()
         const chat: ImChat = {
           key: CHAT, bot: 'fake:bot', ref: { id: 'chat', type: 'group' }, source: ImSourceId('team'),
@@ -588,7 +576,7 @@ describe('ImService facade', () => {
   })
 
   it('gates satori/receive while storage domains are opening and rejects frames when startup fails', async () => {
-    const base = await boot({ withoutStart: true, config: { sources: SOURCES } })
+    const base = await boot({ withoutStart: true, config: {} })
     const ctx = base.ctx
     await ctx.plugin(Satori)
     await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
@@ -606,7 +594,11 @@ describe('ImService facade', () => {
       return realOpen(spec)
     })
 
-    const mounting = ctx.plugin(ImService, Config({ sources: SOURCES }))
+    // The frame reaches admission before any plugin could provide a rule, so the rule a connector bot would bring is
+    // read in place of the provided ones for this mount.
+    const rules = [SourceConfig(SOURCE)]
+    const listed = vi.spyOn(ImSourceRegistry.prototype, 'list').mockImplementation(() => rules)
+    const mounting = ctx.plugin(ImService, Config({}))
     await entered
 
     let acked = false
@@ -619,10 +611,11 @@ describe('ImService facade', () => {
     expect(acked).toBe(true)
     expect(ctx.im.store.get(ImMessageKey('fake:bot', 'm-during-open'))?.text).toBe('hello m-during-open')
     openSpy.mockRestore()
+    listed.mockRestore()
     await base.close()
 
     // When domain startup fails, any frame waiting on the receive gate rejects rather than acknowledging unstored input.
-    const failedBase = await boot({ withoutStart: true, config: { sources: SOURCES } })
+    const failedBase = await boot({ withoutStart: true, config: {} })
     const failedCtx = failedBase.ctx
     await failedCtx.plugin(Satori)
     await failedCtx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
@@ -637,7 +630,7 @@ describe('ImService facade', () => {
       return failGate
     })
 
-    const failingMount = failedCtx.plugin(ImService, Config({ sources: SOURCES }))
+    const failingMount = failedCtx.plugin(ImService, Config({}))
     await failEntered
     const failingReceive = deliver(failedBot, inbound('m-failed-open'))
     rejectOpen(new Error('disk offline'))
@@ -707,7 +700,7 @@ describe('ImService facade', () => {
   })
 
   it('releases the message domain when a later store cannot open', async () => {
-    const base = await boot({ withoutStart: true, config: { sources: SOURCES } })
+    const base = await boot({ withoutStart: true, config: {} })
     const ctx = base.ctx
     await ctx.plugin(Satori)
     await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
@@ -717,7 +710,7 @@ describe('ImService facade', () => {
     const released = vi.spyOn(ImStore.prototype, 'dispose')
 
     try {
-      await ctx.plugin(ImService, Config({ sources: SOURCES }))
+      await ctx.plugin(ImService, Config({}))
     } catch (_refusedLoad) {
       // A refused load is the scenario; what it leaves behind is what this test pins.
     }
@@ -730,12 +723,13 @@ describe('ImService facade', () => {
   })
 
   it('drains in-flight session admissions before disposing hosted agents on shutdown and warns on secondary release errors', async () => {
-    const base = await boot({ withoutStart: true, config: { sources: SOURCES } })
+    const base = await boot({ withoutStart: true, config: {} })
     const ctx = base.ctx
     await ctx.plugin(Satori)
     await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
     ctx.provide('attachments', { saveImages: async () => [] } as never)
-    const imFiber = await ctx.plugin(ImService, Config({ sources: SOURCES }))
+    const imFiber = await ctx.plugin(ImService, Config({}))
+    ctx.im.sources.provide(SOURCE)
     const service = ctx.im
     const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
 
@@ -780,7 +774,7 @@ describe('ImService facade', () => {
   })
 
   it('closes opened domains and rejects buffered satori/receive frames when unloaded while startup is still awaiting storage', async () => {
-    const base = await boot({ withoutStart: true, config: { sources: SOURCES } })
+    const base = await boot({ withoutStart: true, config: {} })
     const ctx = base.ctx
     await ctx.plugin(Satori)
     await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
@@ -803,7 +797,7 @@ describe('ImService facade', () => {
       return opened
     })
 
-    const sub = ctx.plugin(ImService, Config({ sources: SOURCES }))
+    const sub = ctx.plugin(ImService, Config({}))
     await receiptsOpenEntered
     const earlyReceive = deliver(bot, inbound('m-during-cancel'))
     const earlyRejected = expect(earlyReceive).rejects.toMatchObject({
@@ -815,7 +809,7 @@ describe('ImService facade', () => {
     await Promise.all([disposing, earlyRejected])
 
     // Every domain opened before cancellation (`im_messages`, `im_sessions`, `im_receipts`) was closed cleanly.
-    const remounted = await ctx.plugin(ImService, Config({ sources: SOURCES }))
+    const remounted = await ctx.plugin(ImService, Config({}))
     expect(ctx.im).toBeDefined()
     await remounted.dispose()
     await ctx.fiber.dispose()

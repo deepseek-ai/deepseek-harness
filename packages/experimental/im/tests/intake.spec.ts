@@ -11,13 +11,14 @@ import Storage from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import {
-  ImChatKey, ImMessageKey, ImSourceId, type ImConfig, type ImDelivery, type ImMessage, type ImSourceConfig,
+  ImChatKey, ImMessageKey, ImSourceId, type ImConfig, type ImDelivery, type ImMessage, type ImSourceConfig, type ImSourceInput,
 } from '../src/api.ts'
 import { Config } from '../src/config.ts'
 import { ImError } from '../src/error.ts'
-import { ImDispatcher } from '../src/dispatcher.ts'
+import { ImDispatcher, sourceDispatcherKey } from '../src/dispatcher.ts'
 import { admit, DELIVERY_ENVELOPE_BYTES, draftOf, ImIntake, parseCommand } from '../src/intake.ts'
 import { sessionIdOf } from '../src/hosting.ts'
+import { ImSourceRegistry } from '../src/sources.ts'
 import { ImStore, inputBytes } from '../src/store.ts'
 
 const contexts: Context[] = []
@@ -31,13 +32,16 @@ interface Harness {
   bot: FakeAdapter
   store: ImStore
   intake: ImIntake
+  sources: ImSourceRegistry
   /** Messages the pump built a waterfall event for, in dispatch order. */
   dispatched: ImMessage[]
   pool: MemoryMediaPool
 }
 
 /** A FakeAdapter bot plus a real store over an in-memory storage domain, wired like `ImService[Service.init]`. */
-async function boot(options: { config?: Partial<ImConfig>; pool?: MemoryMediaPool; bot?: string } = {}): Promise<Harness> {
+async function boot(
+  options: { config?: Partial<ImConfig>; source?: ImSourceInput; pool?: MemoryMediaPool; bot?: string } = {},
+): Promise<Harness> {
   const pool = options.pool ?? new MemoryMediaPool()
   const botId = options.bot ?? 'fake:bot'
   const { ctx, bot } = await mountFakeAdapter({ modes: { text: createTextMode() }, selfId: 'bot-user', id: botId })
@@ -47,11 +51,15 @@ async function boot(options: { config?: Partial<ImConfig>; pool?: MemoryMediaPoo
   const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', facility)
   ctx.provide('storageDomain', facility)
-  const config = Config({ sources: [{ id: 'team', bot: botId, writable: true, store: 'all' }], ...options.config })
+  const config = Config({ ...options.config })
   const store = new ImStore(ctx, config)
   await store.start()
   const dispatched: ImMessage[] = []
+  // `changed` runs only on a provide, after `intake` is initialized.
+  const sources = new ImSourceRegistry(config, { validate: () => {}, changed: () => { intake.pump() } })
+  sources.start(Date.now())
   const intake = new ImIntake(ctx, config, store, {
+    sources,
     event: (message, source) => {
       dispatched.push(message)
       // The pump only hands the event to the waterfall; this harness publishes nothing through it.
@@ -65,8 +73,9 @@ async function boot(options: { config?: Partial<ImConfig>; pool?: MemoryMediaPoo
       }
     },
   })
+  sources.provide(options.source ?? { id: 'team', bot: botId, writable: true })
   ctx.on('satori/receive', session => intake.receive(session))
-  return { ctx, bot, store, intake, dispatched, pool }
+  return { ctx, bot, store, intake, sources, dispatched, pool }
 }
 
 function inbound(patch: Partial<InboundMessage> = {}): InboundMessage {
@@ -387,7 +396,7 @@ describe('ImIntake admission', () => {
 
   it('neither stores nor emits a message from a chat no source admits', async () => {
     const { bot, store, intake, dispatched } = await boot({
-      config: { sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all', chats: ['elsewhere'] }] },
+      source: { id: 'team', bot: 'fake:bot', writable: true, store: 'all', chats: ['elsewhere'] },
     })
     await deliver(bot, 'evt-1', inbound())
     await intake.idle()
@@ -402,7 +411,7 @@ describe('ImIntake admission', () => {
 
   it('honours the sender allowlist of a source', async () => {
     const { bot, store, intake } = await boot({
-      config: { sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all', users: ['allowed'] }] },
+      source: { id: 'team', bot: 'fake:bot', writable: true, store: 'all', users: ['allowed'] },
     })
     await deliver(bot, 'evt-1', inbound())
     await intake.idle()
@@ -414,7 +423,7 @@ describe('ImIntake admission', () => {
 
   it('stores only addressed messages when the source asks for it', async () => {
     const { bot, store, intake } = await boot({
-      config: { sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'addressed' }] },
+      source: { id: 'team', bot: 'fake:bot', writable: true, store: 'addressed' },
     })
     await deliver(bot, 'evt-1', inbound())
     await deliver(bot, 'evt-2', inbound({ id: 'm2', mentions: { self: true, all: false, users: [] } }))
@@ -491,19 +500,19 @@ describe('ImIntake admission', () => {
     // envelope for the delivery intent, and this pins that the reserve covers the real `ImDispatcher.handle` intent.
     const maxInputBytes = 8192
     const larkBot = 'lark:cli_a5f1e2d3c4b5a697'
-    const defaultDispatch = {
-      agentPreset: 'im', cwd: process.cwd(), provider: 'mock', model: 'mock',
-      output: 'none', delivery: 'steer' as const, prompt: { name: 'im:dispatcher', order: 81, text: '' },
-    }
-    const { ctx, bot, store, intake, dispatched } = await boot({
-      config: { maxInputBytes, defaultDispatch },
+    const dispatch = { agentPreset: 'im', cwd: process.cwd(), provider: 'mock', model: 'mock', prompt: '' }
+    const { ctx, bot, store, intake, sources, dispatched } = await boot({
+      config: { maxInputBytes },
       bot: larkBot,
+      source: { id: 'team', bot: larkBot, writable: true, dispatch },
     })
+    const source = sources.get('team')!
     const captured: ImDelivery[] = []
     let hosted: ReturnType<typeof sessionIdOf> | undefined
-    const dispatcher = new ImDispatcher(intake.config.defaultDispatch!, {
+    const dispatcher = new ImDispatcher(sourceDispatcherKey(source.id), source.dispatch!, {
       get: () => undefined,
       of: () => undefined,
+      reset: () => Promise.resolve(undefined),
       deliveredTo: () => undefined,
       ensure: async (spec) => {
         hosted = sessionIdOf(spec.key, 0)
@@ -520,7 +529,6 @@ describe('ImIntake admission', () => {
         })
       },
     }))
-    const source = intake.config.sources[0]!
     const chat = { id: `oc_${'a1b2c3d4'.repeat(4)}`, type: 'group' as const }
     const shaped = (length: number) => inbound({
       id: `om_${'e5f6a7b8'.repeat(4)}`,
@@ -559,7 +567,7 @@ describe('ImIntake admission', () => {
 describe('ImIntake pump', () => {
   /** Store a pending record without the pump, so one pass sees every message at once. */
   async function record(harness: Harness, message: InboundMessage): Promise<ImMessage> {
-    const source = harness.intake.config.sources[0]!
+    const source = harness.sources.list()[0]!
     return harness.store.put(draftOf(harness.bot, message, source, 'platform'), 'pending')
   }
 
@@ -710,24 +718,37 @@ describe('ImIntake pump', () => {
     expect(dispatched.map(message => message.text)).toEqual(['a1', 'a1', 'a2'])
   })
 
-  it('settles a pending record whose admitting source was removed', async () => {
-    const harness = await boot()
-    const source = harness.intake.config.sources[0]!
-    const ghost = draftOf(harness.bot, inbound({ id: 'ghost' }), source, 'platform')
+  /** Store one pending record admitted by a source id the harness does not configure. */
+  async function ghost(harness: Harness, source: string): Promise<ImMessageKey> {
+    const draft = draftOf(harness.bot, inbound({ id: 'ghost' }), harness.sources.list()[0]!, 'platform')
     await harness.store.put({
-      ...ghost,
-      chat: {
-        ...ghost.chat,
-        key: ImChatKey('fake:bot', 'ghost'),
-        ref: { id: 'ghost', type: 'group' },
-        source: ImSourceId('gone'),
-      },
+      ...draft,
+      chat: { ...draft.chat, key: ImChatKey('fake:bot', 'ghost'), ref: { id: 'ghost', type: 'group' }, source: ImSourceId(source) },
     }, 'pending')
+    return draft.key
+  }
+
+  it('settles a pending record whose admitting source was removed once the start-up wait has passed', async () => {
+    const harness = await boot({ config: { sourceWaitMs: 0 } })
+    const key = await ghost(harness, 'gone')
     harness.intake.pump()
     await harness.intake.idle()
-    expect(harness.store.state(ImMessageKey('fake:bot', 'ghost'))?.outcome)
-      .toEqual({ kind: 'ignored', reason: 'source gone removed' })
+    expect(harness.store.state(key)?.outcome).toEqual({ kind: 'ignored', reason: 'source gone removed' })
     expect(harness.dispatched).toEqual([])
+  })
+
+  it('keeps a record of an unknown source pending during the start-up wait and dispatches it once provided', async () => {
+    const harness = await boot()
+    const key = await ghost(harness, 'late')
+    harness.intake.pump()
+    await harness.intake.idle()
+    expect(harness.store.state(key)?.dispatch).toBe('pending')
+    expect(harness.dispatched).toEqual([])
+
+    const withdraw = harness.sources.provide({ id: 'late', bot: 'fake:bot' })
+    await vi.waitFor(() => { expect(harness.store.state(key)?.dispatch).toBe('done') })
+    expect(harness.dispatched.map(message => message.chat.source)).toEqual(['late'])
+    withdraw()
   })
 
   it('re-dispatches records left pending by an earlier process', async () => {
@@ -915,7 +936,7 @@ describe('ImIntake outbound', () => {
 
   it('ignores chats no source admits and empty handles', async () => {
     const { bot, intake, store } = await boot({
-      config: { sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all', chats: ['chat'] }] },
+      source: { id: 'team', bot: 'fake:bot', writable: true, store: 'all', chats: ['chat'] },
     })
     const elsewhere = await bot.send({ chat: { id: 'elsewhere', type: 'group' } }, content)
     expect(await intake.outbound(bot, elsewhere)).toBeUndefined()

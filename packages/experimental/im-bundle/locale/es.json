@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Bots de IM",
+    "description": "Crea bots de Feishu/Lark y QQ escaneando un código QR; cada bot entrega los mensajes que recibe a su propia sesión de agente.",
+    "detail": "docs/DETAIL.md"
+  }
+}
