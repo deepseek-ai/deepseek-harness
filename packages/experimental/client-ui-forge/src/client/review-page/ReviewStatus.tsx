@@ -129,6 +129,33 @@ function Checks({ frame, snapshot, actions, t }: StatusProps): ReactNode {
   )
 }
 
+/** The rows of the reviewers menu: a search for someone to ask, or the reviewers to ask again beside the wider search. */
+function RequestReviewRows({ url, list, again, searching, coarsePointer, ask, frame, close, run, onSearch, t }: {
+  readonly url: string
+  readonly list: NonNullable<ChangeRequestActions['reviewerCandidates']>
+  readonly again: readonly ChangeRequestReviewer[]
+  readonly searching: boolean
+  readonly coarsePointer: boolean
+  readonly ask: NonNullable<ChangeRequestActions['requestReviews']>
+  readonly frame: ForgeReviewChangeRequest
+  readonly close: () => void
+  readonly run: (action: () => Promise<void>) => void
+  readonly onSearch: () => void
+  readonly t: Translate
+}) {
+  const choose = useCallback((login: string): void => {
+    close()
+    run(() => ask(frame, [{ kind: 'user', login }]))
+  }, [ask, close, frame, run])
+  const request = useCallback((reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>): void => {
+    close()
+    run(() => ask(frame, [reviewer]))
+  }, [ask, close, frame, run])
+  return searching || again.length === 0
+    ? <ReviewerSearch url={url} list={list} coarsePointer={coarsePointer} t={t} choose={choose} />
+    : <ReviewRequestItems again={again} separated={false} onSearch={onSearch} t={t} onRequest={request} />
+}
+
 /**
  * The reviewers block: the aggregate outcome of an open change request in its heading, then each reviewer with their
  * latest outcome or pending request. When the signed-in user may request reviews of an open change request, its last
@@ -182,20 +209,8 @@ function Reviewers({ frame, snapshot, actions, coarsePointer, t }: StatusProps &
                   {t('reviewPage.requestReview')}
                 </button>
               )}>
-              {searching || again.length === 0
-                ? (
-                  <ReviewerSearch url={snapshot.url} list={requesting.list} coarsePointer={coarsePointer} t={t} choose={(login) => {
-                    close()
-                    run(() => requesting.ask(frame, [{ kind: 'user', login }]))
-                  }} />
-                )
-                : (
-                  <ReviewRequestItems again={again} separated={false} onSearch={startSearch} t={t}
-                    onRequest={(reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>) => {
-                      close()
-                      run(() => requesting.ask(frame, [reviewer]))
-                    }} />
-                )}
+              <RequestReviewRows url={snapshot.url} list={requesting.list} again={again} searching={searching}
+                coarsePointer={coarsePointer} ask={requesting.ask} frame={frame} close={close} run={run} onSearch={startSearch} t={t} />
             </Menu>
           )}
         </div>

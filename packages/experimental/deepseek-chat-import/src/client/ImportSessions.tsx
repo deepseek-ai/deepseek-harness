@@ -124,6 +124,11 @@ function ImportDialog(
       setState({ phase: 'editing', error: t('error.unknown', { message: error instanceof Error ? error.message : String(error) }) })
     })
   }, [importArchive, t])
+  const startImport = useCallback((): void => {
+    /* v8 ignore next -- the button enables this handler only with a chosen file and Workspace */
+    if (running || file === null || workspace === undefined) return
+    submit(file, workspace)
+  }, [file, running, submit, workspace])
   const chooseFile = useCallback((): void => { fileInput.current?.click() }, [])
   if (state.phase === 'done') {
     const { result } = state
@@ -157,7 +162,7 @@ function ImportDialog(
           <Button
             variant="primary"
             disabled={running || file === null || workspace === undefined}
-            onClick={!running && file !== null && workspace !== undefined ? () => { submit(file, workspace) } : undefined}
+            onClick={!running && file !== null && workspace !== undefined ? startImport : undefined}
           >
             {progressText}
           </Button>

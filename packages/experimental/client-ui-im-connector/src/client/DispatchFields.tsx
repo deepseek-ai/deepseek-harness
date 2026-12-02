@@ -1,5 +1,5 @@
 /** The agent that answers a bot: its dispatcher's preset, model and working directory, or none until the user sets them. */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Button, IconFolderOpenOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ImBotDispatchView } from '../types.ts'
 import type { Translate } from './copy.ts'
@@ -112,7 +112,21 @@ export function DispatchFields({ t, draft, onChange, loadChoices, workspaces, sh
     void loadChoices().then((value) => { if (current) setChoices(value) })
     return () => { current = false }
   }, [loadChoices, choices])
-  const set = (patch: Partial<DispatchDraft>): void => { onChange({ ...draft, ...patch }) }
+  const set = useCallback((patch: Partial<DispatchDraft>): void => { onChange({ ...draft, ...patch }) }, [draft, onChange])
+  const setAgentPreset = useCallback((agentPreset: string): void => { set({ agentPreset }) }, [set])
+  const setProvider = useCallback((provider: string): void => { set({ provider }) }, [set])
+  const setModel = useCallback((model: string): void => { set({ model }) }, [set])
+  const setModelKey = useCallback((key: string): void => {
+    const [provider = '', model = ''] = key.split(MODEL_KEY_SEPARATOR)
+    set({ provider, model })
+  }, [set])
+  const setCwd = useCallback((cwd: string): void => { set({ cwd }) }, [set])
+  const closeWorkspaceMenu = useCallback((): void => { setWorkspaceMenu(false) }, [])
+  const selectWorkspace = useCallback((cwd: string): void => {
+    setWorkspaceMenu(false)
+    set({ cwd })
+  }, [set])
+  const toggleWorkspaceMenu = useCallback((): void => { setWorkspaceMenu(open => !open) }, [])
   const problem = dispatchProblem(draft)
   const presetGroups = offered(choices?.presets === undefined ? undefined
     : [{ id: 'presets', label: '', options: choices.presets.map(preset => ({ id: preset.id, label: preset.name })) }])
@@ -128,28 +142,25 @@ export function DispatchFields({ t, draft, onChange, loadChoices, workspaces, sh
       {isEmpty(draft) ? <p className={css.hint}>{t('dispatchLater')}</p> : null}
       <div className={css.group}>
         {presetGroups === undefined
-          ? <TextField label={t('agentPreset')} value={draft.agentPreset} onChange={(agentPreset) => { set({ agentPreset }) }} />
+          ? <TextField label={t('agentPreset')} value={draft.agentPreset} onChange={setAgentPreset} />
           : <ChoiceField label={t('agentPreset')} value={draft.agentPreset} groups={presetGroups} placeholder={t('choose')}
-            onChange={(agentPreset) => { set({ agentPreset }) }} />}
+            onChange={setAgentPreset} />}
         {modelGroups === undefined
           ? (
             <>
-              <TextField label={t('provider')} value={draft.provider} onChange={(provider) => { set({ provider }) }} />
-              <TextField label={t('model')} value={draft.model} onChange={(model) => { set({ model }) }} />
+              <TextField label={t('provider')} value={draft.provider} onChange={setProvider} />
+              <TextField label={t('model')} value={draft.model} onChange={setModel} />
             </>
           )
           : (
             <ChoiceField label={t('model')} groups={modelGroups} placeholder={t('choose')}
               value={modelKey}
-              onChange={(key) => {
-                const [provider = '', model = ''] = key.split(MODEL_KEY_SEPARATOR)
-                set({ provider, model })
-              }} />
+              onChange={setModelKey} />
           )}
-        <TextField label={t('cwd')} value={draft.cwd} placeholder={t('cwdPlaceholder')} onChange={(cwd) => { set({ cwd }) }}
+        <TextField label={t('cwd')} value={draft.cwd} placeholder={t('cwdPlaceholder')} onChange={setCwd}
           problem={showProblem && problem !== undefined ? t(problem) : undefined}
           end={workspaces.length === 0 ? undefined : (
-            <Menu open={workspaceMenu} onClose={() => { setWorkspaceMenu(false) }} align="end" portal autoFocus
+            <Menu open={workspaceMenu} onClose={closeWorkspaceMenu} align="end" portal autoFocus
               items={workspaces.map(workspace => ({
                 id: workspace.path,
                 label: (
@@ -159,11 +170,11 @@ export function DispatchFields({ t, draft, onChange, loadChoices, workspaces, sh
                   </span>
                 ),
               }))}
-              onSelect={(cwd) => { setWorkspaceMenu(false); set({ cwd }) }}
+              onSelect={selectWorkspace}
               anchor={(
                 <Tooltip label={t('cwdWorkspaces')} side="top" portal disabled={workspaceMenu}>
                   <Button variant="outline" className={css.pathButton} aria-label={t('cwdWorkspaces')} aria-haspopup="menu"
-                    aria-expanded={workspaceMenu} onClick={() => { setWorkspaceMenu(open => !open) }}>
+                    aria-expanded={workspaceMenu} onClick={toggleWorkspaceMenu}>
                     <IconFolderOpenOutlineRegular size={16} />
                   </Button>
                 </Tooltip>

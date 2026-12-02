@@ -19,6 +19,7 @@ const WRITE_TOKEN = 'legacy-write-installation-token'
 const DECISION_TOKEN = 'decision-check-installation-token'
 const DECISION_APP_SLUG = 'dsh-weighted-approval'
 const JOB_TOKEN = 'github-actions-job-token'
+const TOKEN_ROLES = new Map([[READ_TOKEN, 'read'], [WRITE_TOKEN, 'write'], [DECISION_TOKEN, 'check']])
 const REPO = 'example/test'
 const SHA = '1'.repeat(40)
 
@@ -105,7 +106,7 @@ async function startStub(t, state) {
     const method = req.method
     const authorization = req.headers.authorization
     const token = authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : undefined
-    const role = token === READ_TOKEN ? 'read' : token === WRITE_TOKEN ? 'write' : token === DECISION_TOKEN ? 'check' : 'anonymous'
+    const role = TOKEN_ROLES.get(token) ?? 'anonymous'
     const raw = await readBody(req)
     const body = raw ? JSON.parse(raw) : undefined
     const record = { role, method, path, body }

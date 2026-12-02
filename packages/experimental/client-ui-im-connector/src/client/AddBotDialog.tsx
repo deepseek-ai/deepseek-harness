@@ -2,7 +2,7 @@
  * The Add bot dialog: choose a platform, name the bot and its answering agent, connect it by scanning the platform's
  * QR code or with existing credentials, then see the created bot and its setup check.
  */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import {
   Button, Checkbox, IconCopyOutlineRegular, IconLoadingOutlineRegular, IconRightUpOutlineRegular,
   IconWarningOutlineRegular, SegmentedControl, StateDot, Tag, useClipboardCopy,
@@ -38,6 +38,30 @@ export interface AddBotDialogProps {
   readonly onClose: () => void
 }
 
+/** The creation options a platform takes: the Feishu / Lark product for `lark`, none otherwise. */
+function botOptions(platform: string, product: LarkProduct): ImBotOptions {
+  return platform === 'lark' ? { platform: product } : {}
+}
+
+/** The scanned link's Open link and Copy link actions. */
+function LinkActions({ t, url, copied, onCopy }: {
+  readonly t: Translate
+  readonly url: string
+  readonly copied: boolean
+  readonly onCopy: () => void
+}) {
+  const openLink = useCallback((): void => { window.open(url, '_blank', 'noopener,noreferrer') }, [url])
+  return (
+    <div className={css.linkActions}>
+      <Button variant="outline" size="sm" className={css.linkAction} icon={<IconRightUpOutlineRegular size={14} />}
+        onClick={openLink}>{t('openLink')}</Button>
+      <Button variant="outline" size="sm" className={css.linkAction} icon={<IconCopyOutlineRegular size={14} />} onClick={onCopy}>
+        {t(copied ? 'copied' : 'copyLink')}
+      </Button>
+    </div>
+  )
+}
+
 /** The scanning step's body: the QR code with its code, instruction, link actions and waiting line, or the failure. */
 function ScanBody({ t, platform, notice, error }: {
   readonly t: Translate
@@ -68,13 +92,7 @@ function ScanBody({ t, platform, notice, error }: {
       <div className={css.qrFrame}><QrCode value={url} label={t('qrCode')} /></div>
       {notice?.code === undefined ? null : <p className={css.code}>{t('userCode', { code: notice.code })}</p>}
       <p className={css.instruction}>{scanInstruction(platform, t)}</p>
-      <div className={css.linkActions}>
-        <Button variant="outline" size="sm" className={css.linkAction} icon={<IconRightUpOutlineRegular size={14} />}
-          onClick={() => { window.open(url, '_blank', 'noopener,noreferrer') }}>{t('openLink')}</Button>
-        <Button variant="outline" size="sm" className={css.linkAction} icon={<IconCopyOutlineRegular size={14} />} onClick={onCopy}>
-          {t(copied ? 'copied' : 'copyLink')}
-        </Button>
-      </div>
+      <LinkActions t={t} url={url} copied={copied} onCopy={onCopy} />
       <p className={css.waitLine} role="status"><IconLoadingOutlineRegular size={14} className={css.spinner} />{t('waitingConfirm')}</p>
     </div>
   )
@@ -105,27 +123,26 @@ export function AddBotDialog({ t, actions, platforms, workspaces, onClose }: Add
   const [created, setCreated] = useState<ImBotView | undefined>()
   const [check, startCheck] = useReadinessCheck(actions.check)
   const run = useRef<ProvisionRun | undefined>(undefined)
-  const stopScan = (): void => {
+  const stopScan = useCallback((): void => {
     const current = run.current
     run.current = undefined
     current?.cancel()
-  }
-  useEffect(() => stopScan, [])
+  }, [])
+  useEffect(() => stopScan, [stopScan])
 
   const platformLabel = platformName(platform, t)
-  const options: ImBotOptions = platform === 'lark' ? { platform: product } : {}
-  const finish = (bot: ImBotView): void => {
+  const finish = useCallback((bot: ImBotView): void => {
     setCreated(bot)
     setStep('done')
     startCheck(bot.id)
-  }
-  const startScan = (): void => {
+  }, [startCheck])
+  const startScan = useCallback((): void => {
     stopScan()
     setNotice(undefined)
     setScanError(undefined)
     setStep('scan')
     const started = actions.provision({
-      platform, label: name.trim(), options, admitOwner,
+      platform, label: name.trim(), options: botOptions(platform, product), admitOwner,
       access: { users: [], chats: [], writable: true, dispatch: dispatchOf(dispatch) },
     }, (next) => { if (run.current === started) setNotice(next) })
     run.current = started
@@ -138,13 +155,13 @@ export function AddBotDialog({ t, actions, platforms, workspaces, onClose }: Add
       run.current = undefined
       setScanError(error)
     })
-  }
-  const submitCredentials = async (): Promise<void> => {
+  }, [actions, admitOwner, dispatch, finish, name, platform, product, stopScan])
+  const submitCredentials = useCallback(async (): Promise<void> => {
     setCreating(true)
     setCreateError(undefined)
     try {
       finish(await actions.create({
-        platform, label: name.trim(), appId: appId.trim(), secret, options,
+        platform, label: name.trim(), appId: appId.trim(), secret, options: botOptions(platform, product),
         access: { users: [], chats: [], writable: true, dispatch: dispatchOf(dispatch) },
       }))
     } catch (error) {
@@ -152,11 +169,24 @@ export function AddBotDialog({ t, actions, platforms, workspaces, onClose }: Add
     } finally {
       setCreating(false)
     }
-  }
-  const close = (): void => {
+  }, [actions, appId, dispatch, finish, name, platform, product, secret])
+  const onSubmitCredentials = useCallback((): void => { void submitCredentials() }, [submitCredentials])
+  const close = useCallback((): void => {
     stopScan()
     onClose()
-  }
+  }, [onClose, stopScan])
+  const showPlatform = useCallback((): void => { setStep('platform') }, [])
+  const showBasics = useCallback((): void => { setStep('basics') }, [])
+  const continueBasics = useCallback((): void => {
+    setAttempted(true)
+    if (dispatchProblem(dispatch) !== undefined) return
+    if (method === 'scan') startScan()
+    else setStep('credentials')
+  }, [dispatch, method, startScan])
+  const leaveScan = useCallback((): void => {
+    stopScan()
+    setStep('basics')
+  }, [stopScan])
 
   switch (step) {
     case 'platform':
@@ -165,27 +195,23 @@ export function AddBotDialog({ t, actions, platforms, workspaces, onClose }: Add
           footer={(
             <>
               <SecondaryButton onClick={close}>{t('cancel')}</SecondaryButton>
-              <PrimaryButton disabled={platform === ''} onClick={() => { setStep('basics') }}>{t('next')}</PrimaryButton>
+              <PrimaryButton disabled={platform === ''} onClick={showBasics}>{t('next')}</PrimaryButton>
             </>
           )}>
           <ChoiceCards label={t('platform')} value={platform} onChange={setPlatform} autofocus
             cards={platforms.map(id => ({ value: id, title: platformName(id, t), icon: <PlatformMark platform={id} size={24} /> }))} />
         </DialogFrame>
       )
-    case 'basics': {
-      const problem = dispatchProblem(dispatch)
+    case 'basics':
       return (
         <DialogFrame title={t('basicsTitle', { platform: platformLabel })} description={t('basicsDescription')} closeLabel={t('close')}
           onClose={close}
           footer={(
             <>
-              <SecondaryButton onClick={() => { setStep('platform') }}>{t('back')}</SecondaryButton>
-              <PrimaryButton disabled={name.trim() === ''} onClick={() => {
-                setAttempted(true)
-                if (problem !== undefined) return
-                if (method === 'scan') startScan()
-                else setStep('credentials')
-              }}>{t(method === 'scan' ? 'showQr' : 'next')}</PrimaryButton>
+              <SecondaryButton onClick={showPlatform}>{t('back')}</SecondaryButton>
+              <PrimaryButton disabled={name.trim() === ''} onClick={continueBasics}>
+                {t(method === 'scan' ? 'showQr' : 'next')}
+              </PrimaryButton>
             </>
           )}>
           <TextField label={t('name')} value={name} onChange={setName} placeholder={t('namePlaceholder')} autofocus />
@@ -210,14 +236,13 @@ export function AddBotDialog({ t, actions, platforms, workspaces, onClose }: Add
           </section>
         </DialogFrame>
       )
-    }
     case 'scan': {
       const expired = provisionReason(scanError) === 'expired'
       return (
         <DialogFrame title={t('scanTitle')} closeLabel={t('close')} onClose={close}
           footer={(
             <>
-              <SecondaryButton onClick={() => { stopScan(); setStep('basics') }}>{t('back')}</SecondaryButton>
+              <SecondaryButton onClick={leaveScan}>{t('back')}</SecondaryButton>
               <PrimaryButton busy={scanError === undefined} busyLabel={t('waiting')} onClick={startScan}>
                 {t(expired ? 'newCode' : 'retry')}
               </PrimaryButton>
@@ -233,9 +258,9 @@ export function AddBotDialog({ t, actions, platforms, workspaces, onClose }: Add
           closeLabel={t('close')} onClose={close}
           footer={(
             <>
-              <SecondaryButton disabled={creating} onClick={() => { setStep('basics') }}>{t('back')}</SecondaryButton>
+              <SecondaryButton disabled={creating} onClick={showBasics}>{t('back')}</SecondaryButton>
               <PrimaryButton disabled={appId.trim() === '' || secret === ''} busy={creating} busyLabel={t('waiting')}
-                onClick={() => { void submitCredentials() }}>{t('addBot')}</PrimaryButton>
+                onClick={onSubmitCredentials}>{t('addBot')}</PrimaryButton>
             </>
           )}>
           <TextField label={t('appIdField')} value={appId} onChange={setAppId} disabled={creating} autofocus />

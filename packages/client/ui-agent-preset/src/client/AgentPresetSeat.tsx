@@ -75,6 +75,28 @@ export type AgentPresetSeatProps =
   & PropsLocale<'settings.agentPreset'>
   & InjectFace<AgentPresetSeatInjected>
 
+/** The toast of one refused selection, acknowledging it once it has been shown. */
+function RefusalToast({ error, t, dismiss }: {
+  readonly error: Exclude<AgentPresetSeatState['error'], string | null>
+  readonly t: AgentPresetSeatProps['t']
+  readonly dismiss: (error: AgentPresetSeatState['error']) => void
+}) {
+  const done = useCallback((): void => { dismiss(error) }, [dismiss, error])
+  return (
+    <Toast
+      text={t('switchRefused', { name: presetDisplayText(error.preset, t).name, reason: error.reason })}
+      icon={<IconWarningOutlineRegular />}
+      holdMs={REFUSAL_HOLD_MS}
+      // The composer card, which is the content column this chip sits
+      // above rather than inside — hence a page query, not `closest`.
+      // Absent, the banner centers on the window, which is off-center
+      // whenever the sidebar is open.
+      anchor={document.querySelector<HTMLElement>('[data-composer-card]')}
+      onDone={done}
+    />
+  )
+}
+
 /**
  * Render the new-session agent-preset chip.
  * @param props - composed slot props.
@@ -209,18 +231,7 @@ export function AgentPresetSeat({
         )}
       />}
       {toast !== null && (
-        <Toast
-          key={toast.seq}
-          text={t('switchRefused', { name: presetDisplayText(toast.error.preset, t).name, reason: toast.error.reason })}
-          icon={<IconWarningOutlineRegular />}
-          holdMs={REFUSAL_HOLD_MS}
-          // The composer card, which is the content column this chip sits
-          // above rather than inside — hence a page query, not `closest`.
-          // Absent, the banner centers on the window, which is off-center
-          // whenever the sidebar is open.
-          anchor={document.querySelector<HTMLElement>('[data-composer-card]')}
-          onDone={() => { dismissRefusal(toast.error) }}
-        />
+        <RefusalToast key={toast.seq} error={toast.error} t={t} dismiss={dismissRefusal} />
       )}
     </>
   )

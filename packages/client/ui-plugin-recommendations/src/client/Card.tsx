@@ -81,6 +81,33 @@ function primaryKey(installable: boolean, approving: boolean, pending: boolean, 
   return pending ? 'working' : phase === undefined ? 'enable' : 'retry'
 }
 
+/** The card's primary action, running the card's current primary verb. */
+function PrimaryAction({ verb, busy, loading, installable, pending, phase, run, t }: {
+  readonly verb: CardVerb
+  readonly busy: boolean
+  readonly loading: boolean
+  readonly installable: boolean
+  readonly pending: CardVerb | undefined
+  readonly phase: string | undefined
+  readonly run: (verb: CardVerb) => Promise<void>
+  readonly t: PluginCardProps['t']
+}) {
+  const act = useCallback((): void => { void run(verb) }, [run, verb])
+  return <Button variant="primary" size="sm" disabled={busy || loading} onClick={act}>
+    {t(primaryKey(installable, verb === 'approve', pending === verb, phase))}
+  </Button>
+}
+
+/** The account connection of an enabled official connector whose details page holds it. */
+function ConnectAction({ name, openDetails, t }: {
+  readonly name: string
+  readonly openDetails: PluginCardServices['openDetails']
+  readonly t: PluginCardProps['t']
+}) {
+  const open = useCallback((): void => { openDetails(name) }, [name, openDetails])
+  return <Button variant="primary" size="sm" onClick={open}>{t('connect')}</Button>
+}
+
 /**
  * Display one plugin card: its current catalog title and description, the user's choice and its outcome.
  * Until the plugin's first catalog lookup returns, a placeholder line and the disabled actions hold the final layout;
@@ -196,15 +223,14 @@ export function PluginCardBody({
           <Button variant="ghost" size="sm" disabled={busy || loading} onClick={dismissCard}>
             {t(pending === 'dismiss' ? 'working' : 'dismiss')}
           </Button>
-          {enable && <Button variant="primary" size="sm" disabled={busy || loading} onClick={() => { void run(primary) }}>
-            {t(primaryKey(installable, primary === 'approve', pending === primary, phase))}
-          </Button>}
+          {enable && <PrimaryAction verb={primary} busy={busy} loading={loading} installable={installable}
+            pending={pending} phase={phase} run={run} t={t} />}
         </div>
       </footer>}
       {connect && <footer className={css.footer}>
         {status !== undefined && <span role="status" className={css.scope}>{t(status)}</span>}
         <div className={css.actions}>
-          <Button variant="primary" size="sm" onClick={() => { openDetails(name) }}>{t('connect')}</Button>
+          <ConnectAction name={name} openDetails={openDetails} t={t} />
         </div>
       </footer>}
     </div>

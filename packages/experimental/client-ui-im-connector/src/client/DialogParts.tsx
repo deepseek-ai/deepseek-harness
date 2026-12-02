@@ -1,5 +1,5 @@
 /** Shared parts of the bot dialogs: the headless card chrome, footer buttons, fields, choice menus and cards. */
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconChevronDownOutlineRegular, IconCloseOutlineRegular, IconLoadingOutlineRegular, Menu, Modal,
@@ -199,11 +199,13 @@ export function ChoiceField({ label, value, groups, placeholder, onChange, disab
     ...labeled ? [{ type: 'label' as const, id: `label:${group.id}`, text: group.label }] : [],
     ...group.options.map(option => ({ id: option.id, label: option.label })),
   ])
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((next: string): void => { setOpen(false); onChange(next) }, [onChange])
   return (
     <div className={css.field}>
       <span className={css.label} id={`${id}-label`}>{label}</span>
-      <Menu open={open} onClose={() => { setOpen(false) }} portal autoFocus minWidthFromAnchor listClassName={css.selectMenu}
-        items={items} selectedId={value} onSelect={(next) => { setOpen(false); onChange(next) }}
+      <Menu open={open} onClose={close} portal autoFocus minWidthFromAnchor listClassName={css.selectMenu}
+        items={items} selectedId={value} onSelect={select}
         anchor={(
           <button type="button" className={css.select} disabled={disabled} aria-haspopup="menu" aria-expanded={open}
             aria-labelledby={`${id}-label ${id}-value`} onClick={() => { setOpen(current => !current) }}>

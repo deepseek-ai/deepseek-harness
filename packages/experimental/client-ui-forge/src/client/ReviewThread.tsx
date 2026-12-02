@@ -7,7 +7,7 @@ import type { ReviewActions } from './ReviewComposer.tsx'
 import { CardMenu, DeleteConfirm } from './ReviewThreads.tsx'
 import { EMPTY_FILE_REVIEW, type FileReviewState, type ReviewThread as Thread } from './review-queue.ts'
 import { INPUT_QUOTE_COPY, reviewRange, settleQuote } from './review.ts'
-import type { NS } from './locales.ts'
+import type { ForgePanelKey, NS } from './locales.ts'
 import css from './ReviewThreads.module.css'
 import composerCss from './ReviewComposer.module.css'
 
@@ -23,6 +23,40 @@ export function useFileReview(actions: ReviewActions | undefined, path: string):
   const read = useCallback(() => actions?.records?.fileComments(path, actions.source) ?? EMPTY_FILE_REVIEW,
     [actions?.records, actions?.source, path])
   return useSyncExternalStore(actions?.records?.subscribe ?? noSubscription, read)
+}
+
+/** Copy of the publish button: the draft's move into the pending review, or how to start one. */
+function publishKey(moving: boolean, started: boolean): ForgePanelKey {
+  if (moving) return 'review.publishing'
+  if (started) return 'review.queue'
+  return 'review.startReview'
+}
+
+/** The button that adds a saved comment draft to the pending review on the code host. */
+function PublishButton({ moving, started, waiting, queue, move, t }: {
+  readonly moving: boolean
+  readonly started: boolean
+  readonly waiting: boolean
+  readonly queue: NonNullable<ReviewActions['queue']>
+  readonly move: (add: NonNullable<ReviewActions['queue']>) => Promise<void>
+  readonly t: PropsLocale<typeof NS>['t']
+}) {
+  const publish = useCallback((): void => { void move(queue) }, [move, queue])
+  return (
+    <Button size="sm" disabled={waiting} onClick={publish}>
+      {t(publishKey(moving, started))}
+    </Button>
+  )
+}
+
+/** The button that opens a published comment again on the code host. */
+function RecheckButton({ url, openLink, t }: {
+  readonly url: string
+  readonly openLink: (url: string) => void
+  readonly t: PropsLocale<typeof NS>['t']
+}) {
+  const recheck = useCallback((): void => { openLink(url) }, [openLink, url])
+  return <Button size="sm" onClick={recheck}>{t('review.recheck')}</Button>
 }
 
 /**
@@ -118,11 +152,10 @@ export function ReviewThread({ thread, actions, locked, outdated, t }: PropsLoca
     <div className={css.actions}>
       <Button size="sm" disabled={quoted.comment.body.trim() === ''} onClick={addToInput}>{t(copy.add)}</Button>
       {editing && <Button size="sm" disabled={waiting || body.trim() === ''} onClick={finishEdit}>{t('review.done')}</Button>}
-      {thread.kind === 'pending' && queue !== undefined && mode === 'view' && !outdated && <Button size="sm" disabled={waiting}
-        onClick={() => { void move(queue) }}>
-        {t(moving ? 'review.publishing' : actions.reviewStarted === true ? 'review.queue' : 'review.startReview')}
-      </Button>}
-      {thread.kind === 'published' && actions.openLink !== undefined && <Button size="sm" onClick={() => { actions.openLink?.(thread.url) }}>{t('review.recheck')}</Button>}
+      {thread.kind === 'pending' && queue !== undefined && mode === 'view' && !outdated && <PublishButton moving={moving}
+        started={actions.reviewStarted === true} waiting={waiting} queue={queue} move={move} t={t} />}
+      {thread.kind === 'published' && actions.openLink !== undefined
+        && <RecheckButton url={thread.url} openLink={actions.openLink} t={t} />}
     </div>
   </section>
 }

@@ -222,6 +222,20 @@ export function DeleteConfirm({ question, confirmLabel, disabled, error, cancel,
 /** Tells the card which of its forms hold text the reader is writing, so it does not fold them away. */
 type Drafting = (form: string, active: boolean) => void
 
+/** The button that saves the text of a comment being edited, disabled until it differs from the stored one. */
+function SaveEdit({ text, blank, busy, stored, save, t }: PropsLocale<typeof NS> & {
+  readonly text: string
+  readonly blank: boolean
+  readonly busy: boolean
+  readonly stored: string
+  readonly save: (text: string) => void
+}) {
+  const submit = useCallback((): void => { save(text) }, [save, text])
+  return <Button size="sm" variant="primary" disabled={busy || blank || text === stored} onClick={submit}>
+    {t(busy ? 'thread.saving' : 'thread.save')}
+  </Button>
+}
+
 function Comment({ comment, last, actions, labels, now, drafting, t }: {
   readonly comment: ForgeReviewComment
   readonly drafting: Drafting
@@ -249,6 +263,9 @@ function Comment({ comment, last, actions, labels, now, drafting, t }: {
   const selectMode = useCallback((id: string): void => { setMode(id === 'edit' ? 'edit' : 'delete') }, [])
   const cancelDelete = useCallback((): void => { setMode('view') }, [])
   const confirmDelete = useCallback((): void => { void send({ kind: 'delete-comment', comment: comment.id }) }, [comment.id, send])
+  const saveEdit = useCallback((text: string): void => {
+    void send({ kind: 'edit-comment', comment: comment.id, body: text })
+  }, [comment.id, send])
   return <div className={css.comment} data-forge-thread-comment={comment.id}>
     <Avatar author={comment.author} />
     <div className={css.commentMain}>
@@ -269,10 +286,7 @@ function Comment({ comment, last, actions, labels, now, drafting, t }: {
       {mode === 'edit'
         ? <TextForm label={t('thread.editAria')} initial={comment.body} busy={writing.busy} error={writing.error}
           cancel={{ label: t('review.cancel'), run: () => { setMode('view') } }}>
-          {(text, blank) => <Button size="sm" variant="primary" disabled={writing.busy || blank || text === comment.body}
-            onClick={() => { void send({ kind: 'edit-comment', comment: comment.id, body: text }) }}>
-            {t(writing.busy ? 'thread.saving' : 'thread.save')}
-          </Button>}
+          {(text, blank) => <SaveEdit text={text} blank={blank} busy={writing.busy} stored={comment.body} save={saveEdit} t={t} />}
         </TextForm>
         // Raw HTML renders nothing, as GitHub hides comments and unknown tags, and never enters the DOM.
         : <div className={css.body}><MarkdownText text={comment.body} labels={labels} variant="body" omitHtml /></div>}
@@ -281,6 +295,52 @@ function Comment({ comment, last, actions, labels, now, drafting, t }: {
         cancel={cancelDelete} confirm={confirmDelete} t={t} />}
     </div>
   </div>
+}
+
+/** The reply action while a review is pending: it adds the reply to that review. */
+function QueueReply({ busy, blank, queue, t }: {
+  readonly busy: boolean
+  readonly blank: boolean
+  readonly queue: () => void
+  readonly t: Translate
+}) {
+  return (
+    <Button size="sm" variant="primary" disabled={busy || blank} onClick={queue}>
+      {t(busy ? 'review.publishing' : 'review.queue')}
+    </Button>
+  )
+}
+
+/** The reply action without a pending review: it replies at once, and its menu starts a review with the reply. */
+function ReplyNow({ busy, blank, canReview, reply, queue, t }: {
+  readonly busy: boolean
+  readonly blank: boolean
+  readonly canReview: boolean
+  readonly reply: () => void
+  readonly queue: () => void
+  readonly t: Translate
+}) {
+  return (
+    <SplitAction disabled={busy || blank} label={t(busy ? 'review.publishing' : 'thread.reply')}
+      run={reply} menuLabel={t('thread.replyActions')}
+      other={canReview ? t('review.startReview') : undefined} menu={queue} />
+  )
+}
+
+/** The sending actions of a reply: queue it into the pending review, or reply at once with an option to start one. */
+function ReplyActions({ text, blank, busy, reviewStarted, canReview, send, t }: PropsLocale<typeof NS> & {
+  readonly text: string
+  readonly blank: boolean
+  readonly busy: boolean
+  readonly reviewStarted: boolean
+  readonly canReview: boolean
+  readonly send: (text: string, pending: boolean) => Promise<void>
+}) {
+  const queue = useCallback((): void => { void send(text, true) }, [send, text])
+  const reply = useCallback((): void => { void send(text, false) }, [send, text])
+  return reviewStarted
+    ? <QueueReply busy={busy} blank={blank} queue={queue} t={t} />
+    : <ReplyNow busy={busy} blank={blank} canReview={canReview} reply={reply} queue={queue} t={t} />
 }
 
 /**
@@ -298,21 +358,16 @@ function Reply({ thread, writes, drafting, t }: PropsLocale<typeof NS> & {
     return () => { drafting('reply', false) }
   }, [drafting, open])
   const writing = useWriting(t)
+  const send = useCallback(async (text: string, pending: boolean): Promise<void> => {
+    if (await writing.run(() => writes.write({ kind: 'reply', thread: thread.id, body: text, pending }))) setOpen(false)
+  }, [thread.id, writes, writing])
   if (!open) {
     return <button type="button" className={css.replyPrompt} onClick={() => { setOpen(true) }}>{t('thread.replyPlaceholder')}</button>
   }
-  const send = async (text: string, pending: boolean): Promise<void> => {
-    if (await writing.run(() => writes.write({ kind: 'reply', thread: thread.id, body: text, pending }))) setOpen(false)
-  }
   return <TextForm label={t('thread.replyPlaceholder')} initial="" busy={writing.busy} error={writing.error}
     cancel={{ label: t('review.cancel'), run: () => { setOpen(false) } }}>
-    {(text, blank) => writes.reviewStarted
-      ? <Button size="sm" variant="primary" disabled={writing.busy || blank} onClick={() => { void send(text, true) }}>
-        {t(writing.busy ? 'review.publishing' : 'review.queue')}
-      </Button>
-      : <SplitAction disabled={writing.busy || blank} label={t(writing.busy ? 'review.publishing' : 'thread.reply')}
-        run={() => { void send(text, false) }} menuLabel={t('thread.replyActions')}
-        other={writes.canReview ? t('review.startReview') : undefined} menu={() => { void send(text, true) }} />}
+    {(text, blank) => <ReplyActions text={text} blank={blank} busy={writing.busy} reviewStarted={writes.reviewStarted}
+      canReview={writes.canReview} send={send} t={t} />}
   </TextForm>
 }
 
@@ -374,6 +429,10 @@ export function ThreadCard({ thread, place, actions, t }: PropsLocale<typeof NS>
   const quoteThread = useCallback((): void => {
     settleQuote(actions.addToInput(thread, range), (accepted) => { if (!accepted) actions.inputFailed() })
   }, [actions, range, thread])
+  const openOnHost = useCallback((): void => {
+    /* v8 ignore next -- the control renders only once the thread has a link */
+    if (url !== null) actions.openLink(url)
+  }, [actions, url])
   if (!unfolded) {
     return <div className={css.folded} data-forge-thread={thread.id} data-side={side}>
       <IconCheckOutlineRegular size={14} />
@@ -409,7 +468,7 @@ export function ThreadCard({ thread, place, actions, t }: PropsLocale<typeof NS>
       <Button size="sm" onClick={quoteThread}>
         {t((actions.quoteCopy ?? INPUT_QUOTE_COPY).add)}
       </Button>
-      {url !== null && <Button size="sm" onClick={() => { actions.openLink(url) }}>
+      {url !== null && <Button size="sm" onClick={openOnHost}>
         <ForgeGlyph forge={actions.forge} />{t('thread.openOnHost')}
       </Button>}
       {writes !== null && thread.viewerCanResolve && <Resolution thread={thread} writes={writes} t={t} />}

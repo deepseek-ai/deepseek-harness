@@ -1,4 +1,5 @@
 /** Root overlay showing one Session export at a time in initiation order. */
+import { useCallback } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -18,6 +19,31 @@ export type SessionLogDownloadDialogProps =
   PropsRuntime<'shell.overlay'>
   & PropsLocale<typeof NS>
   & InjectFace<SessionLogDownloadDialogInjected>
+
+/**
+ * Show one Session export, with its dismissal bound to the session that started it.
+ * @param props - the exporting session, its copy, and the owner dismissal.
+ * @returns the export modal.
+ */
+function DownloadDialog({ sessionId, title, description, dismiss, t }: {
+  readonly sessionId: SessionId
+  readonly title: string
+  readonly description: string
+  readonly dismiss: SessionLogDownloadDialogInjected['dismiss']
+  readonly t: SessionLogDownloadDialogProps['t']
+}) {
+  const close = useCallback((): void => { dismiss(sessionId) }, [dismiss, sessionId])
+  return (
+    <Modal
+      open
+      onClose={close}
+      title={title}
+      description={`${t('dialog.session', { sessionId })} ${description}`}
+      closeLabel={t('dialog.close')}
+      footer={<Button variant="primary" onClick={close}>{t('dialog.close')}</Button>}
+    />
+  )
+}
 
 /**
  * Show the earliest open export independently of the displayed conversation.
@@ -43,13 +69,6 @@ export function SessionLogDownloadDialog({
     : status === 'success' ? t('dialog.successDescription') : entry.error || t('dialog.commandFailed')
 
   return (
-    <Modal
-      open
-      onClose={() => { dismiss(sessionId) }}
-      title={title}
-      description={`${t('dialog.session', { sessionId })} ${description}`}
-      closeLabel={t('dialog.close')}
-      footer={<Button variant="primary" onClick={() => { dismiss(sessionId) }}>{t('dialog.close')}</Button>}
-    />
+    <DownloadDialog sessionId={sessionId} title={title} description={description} dismiss={dismiss} t={t} />
   )
 }

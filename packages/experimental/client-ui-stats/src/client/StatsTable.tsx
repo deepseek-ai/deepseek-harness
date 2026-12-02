@@ -1347,6 +1347,22 @@ function AnswerBody({ text, t }: { readonly text: string; readonly t: StatsTrans
   return <div className={css.answerBody}><MarkdownText text={text} labels={labels} variant="compact" /></div>
 }
 
+/** One tool-call block of a step, bound to the id its raw toggle flips. */
+function CallRow({ call, t, wrap, isRaw, rawRecord, onControl }: {
+  readonly call: StatsCall
+  readonly t: StatsTranslate
+  readonly wrap: boolean
+  readonly isRaw: boolean
+  /** Every call's raw toggle state, which one gesture replaces. */
+  readonly rawRecord: Readonly<Record<string, boolean>>
+  readonly onControl: (patch: Partial<StepViewState>) => void
+}): ReactElement {
+  const toggleRaw = useCallback((): void => {
+    onControl({ raw: { ...rawRecord, [call.callId]: rawRecord[call.callId] !== true } })
+  }, [call.callId, onControl, rawRecord])
+  return <CallBlock call={call} t={t} wrap={wrap} raw={isRaw} onToggleRaw={toggleRaw} />
+}
+
 function stepDetailRow(
   step: StatsStepMetrics,
   t: StatsTranslate,
@@ -1362,6 +1378,7 @@ function stepDetailRow(
     : calls.length
   const hidden = Math.max(0, allCalls - calls.length)
   const answerBody = step.answerBody ?? null
+  const chipClass = wrap ? css.chipOn : css.chip
   const hasCalls = calls.length > 0 || hidden > 0
   return (
     <tr key={`detail:${step.turn}:${step.step}`}>
@@ -1387,13 +1404,11 @@ function stepDetailRow(
             <>
               <div className={css.detailHead}>
                 <span className={css.detailTitle}>{t('detail.calls', { count: allCalls })}</span>
-                {total > 0
-                  ? <span className={css.blockMeta}>{` · ${t('detail.chars', { chars: formatTokens(total) })}`}</span>
-                  : null}
+                {total > 0 && <span className={css.blockMeta}>{` · ${t('detail.chars', { chars: formatTokens(total) })}`}</span>}
                 <span className={css.detailActions}>
                   <button
                     type="button"
-                    className={wrap ? css.chipOn : css.chip}
+                    className={chipClass}
                     title={t('detail.wrap.title')}
                     aria-pressed={wrap}
                     onClick={() => { onControl({ wrap: !wrap }) }}
@@ -1403,18 +1418,17 @@ function stepDetailRow(
                 </span>
               </div>
               {calls.map(call => (
-                <CallBlock
+                <CallRow
                   key={call.callId}
                   call={call}
                   t={t}
                   wrap={wrap}
-                  raw={raw[call.callId] === true}
-                  onToggleRaw={() => { onControl({ raw: { ...raw, [call.callId]: raw[call.callId] !== true } }) }}
+                  isRaw={raw[call.callId] === true}
+                  rawRecord={raw}
+                  onControl={onControl}
                 />
               ))}
-              {hidden > 0
-                ? <div className={css.blockEmpty}>{t('detail.hidden', { count: hidden, limit: CALL_LIMIT })}</div>
-                : null}
+              {hidden > 0 && <div className={css.blockEmpty}>{t('detail.hidden', { count: hidden, limit: CALL_LIMIT })}</div>}
             </>
           )
           : null}

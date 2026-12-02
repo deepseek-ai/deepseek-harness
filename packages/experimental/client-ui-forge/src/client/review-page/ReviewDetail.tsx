@@ -140,24 +140,36 @@ function useDescription(url: string, updatedAt: string | null, read: ReviewDetai
   return { description: current?.description ?? null, failure: current?.failure ?? null, retry: () => { setAttempt(value => value + 1) } }
 }
 
+/** The button that marks a draft ready for review. */
+function ReadyButton({ frame, markReady, t }: {
+  readonly frame: ForgeReviewChangeRequest
+  readonly markReady: NonNullable<ChangeRequestActions['markReady']>
+  readonly t: Translate
+}) {
+  // One request at a time: the action stays disabled until the previous one settles.
+  const [busy, setBusy] = useState(false)
+  const submit = useCallback((): void => {
+    setBusy(true)
+    void markReady(frame).finally(() => { setBusy(false) })
+  }, [frame, markReady])
+  return (
+    <Button size="sm" variant="outline" className={css.readyAction} disabled={busy} onClick={submit}>
+      {t('change.markReady')}
+    </Button>
+  )
+}
+
 /** The ready-for-review action of an open draft, when the surface offers it. */
 function MarkReady({ frame, actions, t }: {
   readonly frame: ForgeReviewChangeRequest
   readonly actions: ChangeRequestActions
   readonly t: Translate
 }): ReactNode {
-  // One request at a time: the action stays disabled until the previous one settles.
-  const [busy, setBusy] = useState(false)
   const { markReady } = actions
   if (markReady === undefined) return null
   return (
     <div className={css.primary}>
-      <Button size="sm" variant="outline" className={css.readyAction} disabled={busy} onClick={() => {
-        setBusy(true)
-        void markReady(frame).finally(() => { setBusy(false) })
-      }}>
-        {t('change.markReady')}
-      </Button>
+      <ReadyButton frame={frame} markReady={markReady} t={t} />
     </div>
   )
 }

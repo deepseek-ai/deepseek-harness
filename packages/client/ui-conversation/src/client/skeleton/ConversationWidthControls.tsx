@@ -152,6 +152,28 @@ function WidthHandle(props: {
   )
 }
 
+/** Both drag handles of an active Conversation body, each scaling by that body's layout. */
+function WidthHandles({ container, onStart, onDrag, onCommit, onEnd }: {
+  readonly container: HTMLDivElement
+  readonly onStart: () => number
+  readonly onDrag: (width: number) => void
+  readonly onCommit: (width: number) => void
+  readonly onEnd: () => void
+}) {
+  const scale = useCallback((): number => widthPerPixel(container), [container])
+  return (['left', 'right'] as const).map(side => (
+    <WidthHandle
+      key={side}
+      side={side}
+      onStart={onStart}
+      scale={scale}
+      onDrag={onDrag}
+      onCommit={onCommit}
+      onEnd={onEnd}
+    />
+  ))
+}
+
 /**
  * Install the main Conversation width axis and render its drag handles.
  * @param props - Mounted Conversation body and current presentation phase.
@@ -195,15 +217,5 @@ export function ConversationWidthControls({ container, phase }: ConversationWidt
   }, [container, publishWidths])
 
   if (container === null || phase !== 'active') return null
-  return (['left', 'right'] as const).map(side => (
-    <WidthHandle
-      key={side}
-      side={side}
-      onStart={onStart}
-      scale={() => widthPerPixel(container)}
-      onDrag={onDrag}
-      onCommit={onCommit}
-      onEnd={onEnd}
-    />
-  ))
+  return <WidthHandles container={container} onStart={onStart} onDrag={onDrag} onCommit={onCommit} onEnd={onEnd} />
 }

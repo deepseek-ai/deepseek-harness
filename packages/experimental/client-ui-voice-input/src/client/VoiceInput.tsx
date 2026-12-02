@@ -196,6 +196,16 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
     if (inputActions.insertText(pending, inputActions.captureInsertion())) { setPending(''); setPhase('idle') }
   }, [inputActions, pending])
   const retryRecording = useCallback((): void => { void start() }, [start])
+  const applyLocal = useCallback((): void => {
+    /* v8 ignore next -- the setup dialog offers this only while a local provider is installed */
+    if (local === undefined) return
+    applyLocalProvider(local)
+  }, [applyLocalProvider, local])
+  const applyActionProvider = useCallback((): void => {
+    /* v8 ignore next -- the button renders only for a feedback action that names a local provider */
+    if (action === undefined || action.kind === 'sign-in') return
+    applyLocalProvider(action.provider)
+  }, [action, applyLocalProvider])
   if (!expanded) return <>
     <Tooltip label={t(cloud ? 'dictateCloud' : 'dictate')} disabled={!usable} side="top" portal>
       <span className={css.triggerAnchor}><Button className={css.trigger} size="sm" disabled={locked}
@@ -207,7 +217,7 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
       onDismiss={dismissSetup}
       onOpenDetails={navigable ? openSetupDetails : undefined}
       onSignIn={signInPresent ? requestSignIn : undefined}
-      onUseLocal={local === undefined ? undefined : () => { applyLocalProvider(local) }} t={t} />
+      onUseLocal={local === undefined ? undefined : applyLocal} t={t} />
   </>
   return <div className={css.captureRow} data-voice-activity={phase}>
     <Button type="button" className={css.roundButton} size="sm" aria-label={t(pending ? 'discard' : 'cancel')}
@@ -220,7 +230,7 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
     {phase === 'recording' && <Button type="button" className={css.roundButton} size="sm" aria-label={t('stop')}
       onClick={stopRecording}><IconStopFillRegular size={14} /></Button>}
     {phase === 'feedback' && action !== undefined && <Button className={css.inlineAction} size="sm" type="button"
-      onClick={action.kind === 'sign-in' ? requestSignIn : () => { applyLocalProvider(action.provider) }}>
+      onClick={action.kind === 'sign-in' ? requestSignIn : applyActionProvider}>
       {t(action.kind === 'sign-in' ? 'signIn' : 'useLocal')}</Button>}
     {phase === 'feedback' && (pending
       ? <Button className={css.inlineAction} size="sm" type="button" onClick={insertPending}>{t('insert')}</Button>

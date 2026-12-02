@@ -8,7 +8,7 @@
  * empty fields keep the inherited values.
  */
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Checkbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
@@ -239,6 +239,49 @@ function withField(policy: Record<string, unknown>, path: readonly string[], val
 }
 
 /**
+ * Write one code selection into the drafted policy.
+ * @param policy - drafted policy object.
+ * @param path - the field's schema path.
+ * @param next - the codes to store.
+ * @param inherited - codes the inherited policy declares.
+ * @param onChange - replaces the drafted policy.
+ */
+function writeCodes(
+  policy: Record<string, unknown>,
+  path: readonly string[],
+  next: readonly string[],
+  inherited: readonly string[],
+  onChange: (value: Record<string, unknown> | undefined) => void,
+): void {
+  // Selecting exactly the inherited codes keeps the field inherited.
+  const inherits = next.length === inherited.length && next.every(value => inherited.includes(value))
+  onChange(withField(policy, path, inherits ? undefined : [...next]))
+}
+
+/**
+ * One retryable-code checkbox; its toggle rewrites the whole selected set.
+ * @param props - the code, its labels and state, and the draft it edits.
+ * @returns the checkbox for that code.
+ */
+function RetryCodeCheckbox({ code, labelText, checked, disabled, choices, selected, policy, path, inherited, onChange }: {
+  readonly code: string
+  readonly labelText: string
+  readonly checked: boolean
+  readonly disabled: boolean
+  readonly choices: readonly string[]
+  readonly selected: readonly string[]
+  readonly policy: Record<string, unknown>
+  readonly path: readonly string[]
+  readonly inherited: readonly string[]
+  readonly onChange: (value: Record<string, unknown> | undefined) => void
+}) {
+  const toggle = useCallback((next: boolean): void => {
+    writeCodes(policy, path, choices.filter(value => value === code ? next : selected.includes(value)), inherited, onChange)
+  }, [choices, code, inherited, onChange, path, policy, selected])
+  return <Checkbox label={labelText} checked={checked} disabled={disabled} onChange={toggle} />
+}
+
+/**
  * Render the retry mode and its policy fields.
  * @param props - drafted policy, inherited values, and the draft writer.
  * @returns the retry-policy field group.
@@ -293,17 +336,12 @@ export function RetryPolicyEditor(props: RetryPolicyEditorProps): ReactNode {
     // Codes added during this edit stay listed after they are unchecked.
     const choices = [...new Set([...choicesOf(node), ...inherited, ...selected, ...added[id] ?? []])]
     const invalid = invalidAt(path)
-    const select = (next: readonly string[]): void => {
-      // Selecting exactly the inherited codes keeps the field inherited.
-      const inherits = next.length === inherited.length && next.every(value => inherited.includes(value))
-      props.onChange(withField(current, path, inherits ? undefined : [...next]))
-    }
     const draftCode = (texts[id] ?? '').trim()
     const add = (): void => {
       if (draftCode.length === 0) return
       setAdded(previous => ({ ...previous, [id]: [...new Set([...previous[id] ?? [], draftCode])] }))
       setTexts(previous => ({ ...previous, [id]: '' }))
-      if (!selected.includes(draftCode)) select([...selected, draftCode])
+      if (!selected.includes(draftCode)) writeCodes(current, path, [...selected, draftCode], inherited, props.onChange)
     }
     return (
       <fieldset
@@ -317,15 +355,19 @@ export function RetryPolicyEditor(props: RetryPolicyEditorProps): ReactNode {
           {choices.map((code) => {
             const labelKey = CODE_LABELS.get(code)
             return (
-              <Checkbox
+              <RetryCodeCheckbox
                 key={code}
+                code={code}
                 // A code the list does not name shows verbatim.
-                label={labelKey === undefined ? code : t(labelKey)}
+                labelText={labelKey === undefined ? code : t(labelKey)}
                 checked={selected.includes(code)}
                 disabled={disabled || (selected.length === 1 && selected.includes(code))}
-                onChange={(checked) => {
-                  select(choices.filter(value => value === code ? checked : selected.includes(value)))
-                }}
+                choices={choices}
+                selected={selected}
+                policy={current}
+                path={path}
+                inherited={inherited}
+                onChange={props.onChange}
               />
             )
           })}

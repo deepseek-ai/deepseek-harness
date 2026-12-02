@@ -15,6 +15,39 @@ function reveal(button: HTMLElement, scroller: HTMLElement): void {
   else if (bounds.right > viewport.right) scroller.scrollLeft += bounds.right - viewport.right
 }
 
+/** One part tab; its click and key handlers bind that part's index and position. */
+function PartTab({ part, position, selected, panelId, onSelect, onKeyDown }: {
+  readonly part: Part
+  readonly position: number
+  readonly selected: number
+  readonly panelId: string
+  readonly onSelect: (part: number) => void
+  readonly onKeyDown: (event: KeyboardEvent<HTMLButtonElement>, position: number) => void
+}) {
+  const select = useCallback((): void => { onSelect(part.index) }, [onSelect, part.index])
+  const keyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>): void => { onKeyDown(event, position) }, [onKeyDown, position])
+  return (
+    <Tooltip label={part.name} side="top" portal delayMs={400}>
+      <span className={css.tabAnchor}>
+        <Button
+          id={`${panelId}-sheet-${part.index}`}
+          role="tab"
+          aria-selected={part.index === selected}
+          aria-controls={panelId}
+          tabIndex={part.index === selected ? 0 : -1}
+          className={css.tab}
+          size="sm"
+          variant="ghost"
+          onClick={select}
+          onKeyDown={keyDown}
+        >
+          <span className={css.name}>{part.name}</span>
+        </Button>
+      </span>
+    </Tooltip>
+  )
+}
+
 /**
  * Render name-only sheet or slide tabs and an overflow menu.
  * @param props.parts - native part indices and names in display order.
@@ -63,7 +96,7 @@ export function SheetTabs({ parts, selected, onSelect, label, listLabel, panelId
     return () => { observer.disconnect() }
   }, [parts, menuOpen, selected])
 
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, position: number) => {
+  const onKeyDown = useCallback((event: KeyboardEvent<HTMLButtonElement>, position: number): void => {
     let next: number
     switch (event.key) {
       case 'ArrowLeft': next = (position + parts.length - 1) % parts.length; break
@@ -79,31 +112,15 @@ export function SheetTabs({ parts, selected, onSelect, label, listLabel, panelId
     button.focus({ preventScroll: true })
     reveal(button, scroll)
     onSelect(part.index)
-  }
+  }, [onSelect, parts])
 
   return (
     <div className={css.navigation} ref={root}>
       <div className={css.scroller} ref={scroller}>
         <div className={css.tabs} role="tablist" aria-label={label} ref={tabs}>
           {parts.map((part, position) => (
-            <Tooltip key={part.index} label={part.name} side="top" portal delayMs={400}>
-              <span className={css.tabAnchor}>
-                <Button
-                  id={`${panelId}-sheet-${part.index}`}
-                  role="tab"
-                  aria-selected={part.index === selected}
-                  aria-controls={panelId}
-                  tabIndex={part.index === selected ? 0 : -1}
-                  className={css.tab}
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => { onSelect(part.index) }}
-                  onKeyDown={(event) => { onKeyDown(event, position) }}
-                >
-                  <span className={css.name}>{part.name}</span>
-                </Button>
-              </span>
-            </Tooltip>
+            <PartTab key={part.index} part={part} position={position} selected={selected} panelId={panelId}
+              onSelect={onSelect} onKeyDown={onKeyDown} />
           ))}
         </div>
       </div>

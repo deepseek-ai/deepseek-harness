@@ -232,6 +232,11 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
 
   const cancel = useCallback((): void => { onClose(committed) }, [committed, onClose])
 
+  const submit = useCallback((): void => {
+    if (ready) void create()
+    else setRefused({ attempt: refused.attempt + 1, unmet })
+  }, [create, ready, refused.attempt, unmet])
+
   return (
     <div ref={card} className={styles['editor']}>
       {/* The two names of the route sit side by side, as do the protocol and
@@ -350,10 +355,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         submitLabelKey="create"
         submitBusyLabelKey="creating"
         onCancel={cancel}
-        onSubmit={() => {
-          if (ready) void create()
-          else setRefused({ attempt: refused.attempt + 1, unmet })
-        }}
+        onSubmit={submit}
       >
         {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
       </EditorFooter>

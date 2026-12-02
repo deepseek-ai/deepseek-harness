@@ -109,6 +109,12 @@ function summaryOf(check: VersionCheck | undefined, t: Translate): Summary {
     }
 }
 
+/** How emphatically one version's update action is drawn: a plain release is the ordinary action, a superseded one is quieter. */
+function updateVariant(version: PluginVersion): 'outline' | 'ghost' {
+  if (version.deprecated === undefined && !version.prerelease) return 'outline'
+  return 'ghost'
+}
+
 /** One version row: its number and tags, why it cannot or should not be installed, its date, and its update action. */
 function VersionRow({ version, installed, t, busy, onUpdate }: {
   readonly version: PluginVersion | { readonly version: string; readonly installedRow: true }
@@ -117,6 +123,7 @@ function VersionRow({ version, installed, t, busy, onUpdate }: {
   readonly busy: boolean
   readonly onUpdate: (version: string) => void
 }): ReactNode {
+  const update = useCallback((): void => { onUpdate(version.version) }, [onUpdate, version.version])
   if ('installedRow' in version) {
     return (
       <li className={css.versionRow} data-plugin-version={version.version}>
@@ -148,11 +155,11 @@ function VersionRow({ version, installed, t, busy, onUpdate }: {
       <span className={css.versionAction}>
         {usable && version.version !== installed ? (
           <Button
-            variant={version.deprecated === undefined && !version.prerelease ? 'outline' : 'ghost'}
+            variant={updateVariant(version)}
             size="sm"
             disabled={busy}
             aria-label={t('versionsUpdateLabel', { version: version.version })}
-            onClick={() => { onUpdate(version.version) }}
+            onClick={update}
           >
             {t('update')}
           </Button>

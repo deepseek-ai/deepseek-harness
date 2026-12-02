@@ -1,5 +1,5 @@
 /** The IM bots page: the bot list with its states, switches and row actions, and the Add bot dialog. */
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   Button, IconChecklistOutlineRegular, IconEditOutlineRegular, IconEllipsisOutlineRegular, IconPaperPlaneOutlineRegular,
   IconPlusOutlineRegular, IconShieldOutlineRegular, IconTrashOutlineRegular, Menu, MenuItemButton, StateDot, Switch, Tag, Tooltip,
@@ -44,16 +44,37 @@ const ROW_ACTIONS: readonly RowActionItem[] = [
   { action: 'remove', labelKey: 'remove', icon: <IconTrashOutlineRegular size={14} /> },
 ]
 
+/** One overflow menu row, which reports its action when chosen. */
+function RowMenuItem({ t, item, onSelect }: {
+  readonly t: Translate
+  readonly item: RowActionItem
+  readonly onSelect: (action: RowAction) => void
+}) {
+  const { action, labelKey, icon } = item
+  const select = useCallback((): void => { onSelect(action) }, [action, onSelect])
+  return (
+    <MenuItemButton icon={icon} danger={action === 'remove'} separatorBefore={action === 'remove'}
+      onSelect={select}>{t(labelKey)}</MenuItemButton>
+  )
+}
+
 /** One stored bot as a list row: its avatar or platform mark, name, product, state and summary, switch and overflow menu. */
 function BotRow({ t, bot, onAction, setEnabled }: {
   readonly t: Translate
   readonly bot: ImBotView
-  readonly onAction: (action: RowAction) => void
-  readonly setEnabled: (enabled: boolean) => Promise<void>
+  readonly onAction: (action: RowAction, id: ImBotId) => void
+  readonly setEnabled: (id: ImBotId, enabled: boolean) => Promise<void>
 }) {
   const [menu, setMenu] = useState(false)
   const [pending, setPending] = useState<boolean | undefined>()
   const state = stateText(bot.state, t)
+  const toggleEnabled = useCallback((enabled: boolean): void => {
+    setPending(enabled)
+    void setEnabled(bot.id, enabled).finally(() => { setPending(undefined) })
+  }, [bot.id, setEnabled])
+  const closeMenu = useCallback((): void => { setMenu(false) }, [])
+  const toggleMenu = useCallback((): void => { setMenu(open => !open) }, [])
+  const selectAction = useCallback((action: RowAction): void => { setMenu(false); onAction(action, bot.id) }, [bot.id, onAction])
   return (
     <li className={css.card} data-bot-id={bot.id}>
       <div className={css.cardHead}>
@@ -64,7 +85,7 @@ function BotRow({ t, bot, onAction, setEnabled }: {
         <div className={css.cardMain}>
           <div className={css.titleRow}>
             <button type="button" className={css.cardOpen} aria-label={t('openEdit', { name: bot.label })}
-              onClick={() => { onAction('edit') }}>{bot.label}</button>
+              onClick={() => { onAction('edit', bot.id) }}>{bot.label}</button>
             <Tag tone="neutral" className={css.statusTag}>{botPlatformName(bot, t)}</Tag>
           </div>
           <span className={css.cardDesc}>
@@ -76,23 +97,17 @@ function BotRow({ t, bot, onAction, setEnabled }: {
         </div>
         <div className={css.cardEnd}>
           <Switch label={t('enableBot', { name: bot.label })} checked={pending ?? bot.enabled} disabled={pending !== undefined}
-            onChange={(enabled) => {
-              setPending(enabled)
-              void setEnabled(enabled).finally(() => { setPending(undefined) })
-            }} />
-          <Menu open={menu} onClose={() => { setMenu(false) }} align="end" portal autoFocus
+            onChange={toggleEnabled} />
+          <Menu open={menu} onClose={closeMenu} align="end" portal autoFocus
             anchor={(
               <Tooltip label={t('moreActions')} side="bottom" portal disabled={menu}>
                 <Button className={css.moreButton} aria-label={t('moreActionsFor', { name: bot.label })} aria-haspopup="menu"
-                  aria-expanded={menu} onClick={() => { setMenu(open => !open) }}>
+                  aria-expanded={menu} onClick={toggleMenu}>
                   <IconEllipsisOutlineRegular size={16} />
                 </Button>
               </Tooltip>
             )}>
-            {ROW_ACTIONS.map(({ action, labelKey, icon }) => (
-              <MenuItemButton key={action} icon={icon} danger={action === 'remove'} separatorBefore={action === 'remove'}
-                onSelect={() => { setMenu(false); onAction(action) }}>{t(labelKey)}</MenuItemButton>
-            ))}
+            {ROW_ACTIONS.map(item => <RowMenuItem key={item.action} t={t} item={item} onSelect={selectAction} />)}
           </Menu>
         </div>
       </div>
@@ -140,8 +155,23 @@ export function BotsPage(props: BotsPageProps) {
   const platforms = snapshot?.platforms ?? []
   const bots = snapshot?.bots ?? []
   const target = dialog === undefined || dialog.kind === 'add' ? undefined : bots.find(bot => bot.id === dialog.id)
-  const close = (): void => { setDialog(undefined) }
-  const addBot = (): void => { setDialog({ kind: 'add' }) }
+  const close = useCallback((): void => { setDialog(undefined) }, [])
+  const addBot = useCallback((): void => { setDialog({ kind: 'add' }) }, [])
+  const retryLoad = useCallback((): void => { void refresh() }, [refresh])
+  const openRowDialog = useCallback((action: RowAction, id: ImBotId): void => {
+    if (action === 'check') startCheck(id)
+    setDialog({ kind: action, id })
+  }, [startCheck])
+  const retryCheck = useCallback((): void => {
+    /* v8 ignore next -- the Check dialog renders only for a stored bot */
+    if (target === undefined) return
+    startCheck(target.id)
+  }, [startCheck, target])
+  const confirmRemove = useCallback((): void => {
+    /* v8 ignore next -- the Remove dialog renders only for a stored bot */
+    if (target === undefined) return
+    void remove(target.id)
+  }, [remove, target])
   const canAdd = platforms.length > 0
 
   const body = (() => {
@@ -150,7 +180,7 @@ export function BotsPage(props: BotsPageProps) {
       return (
         <div className={css.empty} role="alert">
           <h2>{t('loadFailed')}</h2>
-          <Button variant="outline" className={css.emptyAction} onClick={() => { void refresh() }}>{t('retry')}</Button>
+          <Button variant="outline" className={css.emptyAction} onClick={retryLoad}>{t('retry')}</Button>
         </div>
       )
     }
@@ -166,14 +196,7 @@ export function BotsPage(props: BotsPageProps) {
     }
     return (
       <ul className={css.cards} aria-label={t('list')}>
-        {bots.map(bot => (
-          <BotRow key={bot.id} t={t} bot={bot}
-            setEnabled={enabled => setEnabled(bot.id, enabled)}
-            onAction={(action) => {
-              if (action === 'check') startCheck(bot.id)
-              setDialog({ kind: action, id: bot.id })
-            }} />
-        ))}
+        {bots.map(bot => <BotRow key={bot.id} t={t} bot={bot} setEnabled={setEnabled} onAction={openRowDialog} />)}
       </ul>
     )
   })()
@@ -195,7 +218,7 @@ export function BotsPage(props: BotsPageProps) {
             ? (
               <div className={css.notice} role="alert">
                 <p>{t('loadFailed')}</p>
-                <Button variant="outline" size="sm" onClick={() => { void refresh() }}>{t('retry')}</Button>
+                <Button variant="outline" size="sm" onClick={retryLoad}>{t('retry')}</Button>
               </div>
             )
             : null}
@@ -211,13 +234,13 @@ export function BotsPage(props: BotsPageProps) {
           workspaces={workspaces} />
         : null}
       {target !== undefined && dialog?.kind === 'check' && readiness !== undefined
-        ? <CheckBotDialog t={t} bot={target} onClose={close} check={readiness} onRetry={() => { startCheck(target.id) }} />
+        ? <CheckBotDialog t={t} bot={target} onClose={close} check={readiness} onRetry={retryCheck} />
         : null}
       {target !== undefined && dialog?.kind === 'secret'
         ? <SecretDialog key={target.id} t={t} bot={target} onClose={close} replaceSecret={replaceSecret} />
         : null}
       {target !== undefined && dialog?.kind === 'remove'
-        ? <RemoveBotDialog t={t} bot={target} onClose={close} onConfirm={() => { void remove(target.id) }} />
+        ? <RemoveBotDialog t={t} bot={target} onClose={close} onConfirm={confirmRemove} />
         : null}
     </section>
   )

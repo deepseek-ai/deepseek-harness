@@ -1,5 +1,5 @@
 /** Shared rule controls taken from the existing task detail. */
-import type { CSSProperties, ReactNode } from 'react'
+import { useCallback, type CSSProperties, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, Pill } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -11,6 +11,25 @@ const WEEKDAY_LABELS = {
   1: 'frequency.weekday.1', 2: 'frequency.weekday.2', 3: 'frequency.weekday.3', 4: 'frequency.weekday.4',
   5: 'frequency.weekday.5', 6: 'frequency.weekday.6', 7: 'frequency.weekday.7',
 } as const
+
+/** One weekday toggle pill, named by the row's label and toggled in the rule being edited. */
+function WeekdayPill({ weekday, selected, disabled, t, onToggle }: {
+  readonly weekday: Weekday
+  readonly selected: boolean
+  readonly disabled: boolean
+  readonly t: PropsLocale<'schedule.manager'>['t']
+  readonly onToggle: (weekday: Weekday) => void
+}) {
+  const toggle = useCallback((): void => { onToggle(weekday) }, [onToggle, weekday])
+  return <Pill
+    className={css.ruleControl}
+    active={selected}
+    disabled={disabled}
+    aria-pressed={selected}
+    aria-label={t('rule.weekdayOption', { weekday: t(WEEKDAY_LABELS[weekday]) })}
+    onClick={toggle}
+  >{t(WEEKDAY_LABELS[weekday])}</Pill>
+}
 
 /**
  * Render the weekly rule's Weekday row: one pill per weekday, named by the row's
@@ -34,15 +53,14 @@ export function RuleWeekdayRow({ weekdays, disabled, t, rowId, onToggle }: {
     <div className={clsx(css.ruleWeekdays, css.ruleControl)} role="group" aria-labelledby={rowId('weekday')}>
       {WEEKDAYS.map((weekday) => {
         const selected = weekdays.includes(weekday)
-        return <Pill
+        return <WeekdayPill
           key={weekday}
-          className={css.ruleControl}
-          active={selected}
+          weekday={weekday}
+          selected={selected}
           disabled={disabled}
-          aria-pressed={selected}
-          aria-label={t('rule.weekdayOption', { weekday: t(WEEKDAY_LABELS[weekday]) })}
-          onClick={() => { onToggle(weekday) }}
-        >{t(WEEKDAY_LABELS[weekday])}</Pill>
+          t={t}
+          onToggle={onToggle}
+        />
       })}
     </div>
   </div>

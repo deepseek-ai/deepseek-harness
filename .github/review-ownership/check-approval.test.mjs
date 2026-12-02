@@ -25,6 +25,11 @@ import {
 const policySource = readFileSync(new URL('approval-policy.json', import.meta.url), 'utf8')
 const emptyCheckRuns = { total_count: 0, check_runs: [] }
 const isCheckRunsList = path => path.includes('/commits/') && path.includes('/check-runs?')
+const writeKind = (path) => {
+  if (path.includes('/statuses/')) return 'status'
+  if (path.endsWith('/dismissals')) return 'dismissal'
+  return path
+}
 const withoutChecks = api => (path, options) =>
   isCheckRunsList(path) ? emptyCheckRuns : path.includes('/check-runs') ? {} : api(path, options)
 const withoutComments = api => withoutChecks((path, options) => path.includes('/comments?') ? [] : api(path, options))
@@ -580,7 +585,7 @@ test('routes every repository read, legacy write, and decision check to its own 
   })
   assert.equal(result.state, 'success')
   assert.ok(reads.every(path => !path.includes('/statuses/') && !path.endsWith('/dismissals') && !path.includes('/check-runs')))
-  assert.deepEqual(writes.map(({ path, method }) => ({ method, kind: path.includes('/statuses/') ? 'status' : path.endsWith('/dismissals') ? 'dismissal' : path })), [
+  assert.deepEqual(writes.map(({ path, method }) => ({ method, kind: writeKind(path) })), [
     { method: 'POST', kind: 'status' },
     { method: 'PUT', kind: 'dismissal' },
     { method: 'POST', kind: 'status' },

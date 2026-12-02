@@ -17,6 +17,7 @@ const cli = fileURLToPath(new URL('publish-approval.mjs', import.meta.url))
 const READ_TOKEN = 'app-read-test-token'
 const COMMENT_TOKEN = 'approval-app-test-token'
 const REVIEW_TOKEN = 'machine-user-test-token'
+const TOKEN_ROLES = new Map([[READ_TOKEN, 'read'], [COMMENT_TOKEN, 'comment'], [REVIEW_TOKEN, 'review']])
 const APPROVAL_BOT = { id: 345_756_341, login: 'dsh-weighted-approval[bot]' }
 const ACTIONS_BOT = { id: 41_898_282, login: 'github-actions[bot]' }
 const MACHINE = { id: 359_032_549, login: 'deepseek-ai-harness' }
@@ -82,7 +83,7 @@ async function startStub(t, initialState = {}) {
     const method = req.method
     const authorization = req.headers.authorization
     const token = authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : undefined
-    const role = token === READ_TOKEN ? 'read' : token === COMMENT_TOKEN ? 'comment' : token === REVIEW_TOKEN ? 'review' : 'anonymous'
+    const role = TOKEN_ROLES.get(token) ?? 'anonymous'
     const raw = await readBody(req)
     const body = raw ? JSON.parse(raw) : undefined
     requests.push({ role, method, path, body })
