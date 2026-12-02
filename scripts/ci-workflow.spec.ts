@@ -327,7 +327,7 @@ describe('CI workflow', () => {
     }
   })
 
-  it('selects PR artifact compilation inside the Python executable builder', () => {
+  it('selects PR artifact compilation and serial Linux full builds', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/build-exe-for-python-sdk.yml'), 'build')
     if (!Array.isArray(job.steps)) throw new TypeError('Python runtime builder must define steps')
     const steps = job.steps.filter(isRecord)
@@ -339,13 +339,15 @@ describe('CI workflow', () => {
     if (typeof execute?.run !== 'string') throw new TypeError('Python executable builder must define a command')
     const expression = [...execute.run.matchAll(/\$\{\{ ([^{}]+) \}\}/g)]
       .map(match => match[1]).find(value => value?.startsWith('inputs.ci'))
-    expect(expression).toBe("inputs.ci && github.event_name == 'pull_request' && '--build-artifacts' || ''")
     if (expression === undefined) throw new TypeError('Python executable builder must select its build mode')
     for (const ci of [false, true]) {
       for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
-        const context = { inputs: { ci }, github: { event_name: event } }
-        const selected: unknown = runInNewContext(expression, context, { timeout: 1000 })
-        expect(selected).toBe(ci && event === 'pull_request' ? '--build-artifacts' : '')
+        const prArtifacts = ci && event === 'pull_request'
+        for (const [os, fullBuildFlag] of [['Linux', '--serial-build'], ['macOS', ''], ['Windows', '']]) {
+          const context = { inputs: { ci }, github: { event_name: event }, runner: { os } }
+          const selected: unknown = runInNewContext(expression, context, { timeout: 1000 })
+          expect(selected).toBe(prArtifacts ? '--build-artifacts' : fullBuildFlag)
+        }
       }
     }
   })

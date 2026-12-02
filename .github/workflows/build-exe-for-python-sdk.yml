@@ -272,7 +272,8 @@ jobs:
         # therefore not a workflow choice.
         run: >-
           pnpm exec tsx scripts/build-exe-for-python-sdk.ts --targets=${{ matrix.target }}
-          ${{ inputs.ci && github.event_name == 'pull_request' && '--build-artifacts' || '' }}
+          ${{ inputs.ci && github.event_name == 'pull_request' && '--build-artifacts'
+              || runner.os == 'Linux' && '--serial-build' || '' }}
 
       - name: Resolve platform outputs (POSIX)
         id: runtime-posix
