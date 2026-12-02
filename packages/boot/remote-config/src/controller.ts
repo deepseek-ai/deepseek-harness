@@ -147,7 +147,8 @@ export class ConfigController {
               if (this.cacheFailure !== undefined) this.log({ level: 'info', event: 'cache-recovered' })
               this.cacheFailure = undefined
             } catch (error) {
-              // Memory retains the fetched value; a later success retries persistence.
+              // A failed save may already have replaced the file.
+              this.persisted = undefined
               void error
               this.reportCacheFailure('write')
             }

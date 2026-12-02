@@ -225,3 +225,24 @@ it('isolates an asynchronous rejection without delaying other subscribers', asyn
   await settle()
   expect(records.filter(record => record.event === 'subscriber-failed')).toHaveLength(2)
 })
+
+it('restores a rollback offline after a previous save replaced the entry and then failed', async () => {
+  let stored: CacheEntry = { endpoint: config.endpoint, fetchedAt: 1, configuration }
+  const changed = { ...configuration, revision: 'two' }
+  const request = vi.fn<RequestConfiguration>().mockResolvedValueOnce({ kind: 'success', configuration: changed })
+    .mockResolvedValue({ kind: 'success', configuration })
+  const { controller, cache } = setup(request, stored)
+  cache.save.mockImplementation(async (entry) => {
+    stored = entry
+    if (entry.configuration.revision === changed.revision) throw new Error('directory sync failed')
+  })
+  await settle()
+  expect(stored.configuration).toEqual(changed)
+  expect(controller.get().configuration).toEqual(changed)
+  waits.shift()!.resolve()
+  await settle()
+  await controller.stop()
+  const restarted = setup(async () => ({ kind: 'failure', reason: 'network' }), stored)
+  await settle()
+  expect(restarted.controller.get()).toMatchObject({ source: 'cache', configuration })
+})

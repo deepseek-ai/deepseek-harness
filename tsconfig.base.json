@@ -28,8 +28,6 @@
     // not declaration path aliases, keep each package/vendor source compiled
     // under its own tsconfig boundary.
     "paths": {
-      "@deepseek-ai/dsh-remote-config": ["./packages/boot/remote-config/src/index.ts"],
-      "@deepseek-ai/dsh-remote-config/src/*": ["./packages/boot/remote-config/src/*"],
       "@deepseek-ai/dsh-desktop-publisher/*": ["./apps/desktop-publisher/src/*"],
       "@deepseek-ai/dsh-client-script-realm": ["./packages/client/script-realm/src/index.ts"],
       "@deepseek-ai/dsh-client-script-realm/client": ["./packages/client/script-realm/src/client/index.ts"],
@@ -645,6 +643,7 @@
       "@deepseek-ai/dsh-pwsh-sandbox": ["./packages/shell/pwsh-sandbox/src"],
       "@deepseek-ai/dsh-read-aloud": ["./packages/experimental/read-aloud/src"],
       "@deepseek-ai/dsh-read-aloud-bundle": ["./packages/experimental/read-aloud-bundle/src"],
+      "@deepseek-ai/dsh-remote-config": ["./packages/boot/remote-config/src"],
       "@deepseek-ai/dsh-remote-mock": ["./packages/test-support/remote-mock/src"],
       "@deepseek-ai/dsh-repeat-tool-reminder": ["./packages/guard/repeat-tool-reminder/src"],
       "@deepseek-ai/dsh-sandbox": ["./packages/sandbox/sandbox/src"],
