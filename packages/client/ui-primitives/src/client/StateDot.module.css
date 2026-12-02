@@ -31,66 +31,150 @@
   color: var(--dsw-alias-state-idle-primary);
 }
 
+/* The positioned box the absolutely placed ring layers resolve against. Its
+ * zero specificity lets a consumer's placement class on the same element, such
+ * as TerminalBlock's absolute `.runState`, win regardless of stylesheet
+ * installation order. */
+:where(.spinner) {
+  position: relative;
+}
+
 /* Ongoing is the sole non-dot state: a quiet full ring sits behind a centered
- * breathing arc while the complete glyph rotates continuously. Both animations
- * share one 1.5s period so pinning their start times aligns them together. */
+ * breathing arc while the complete glyph rotates continuously. All three
+ * animations share one 1.5s period and run as CSS transforms on their own
+ * elements, so the compositor advances them without repainting the document
+ * every frame. The arc's two ends breathe by rotating a half ring inside each
+ * half-width clip window rather than by animating SVG stroke dashes.
+ *
+ * `--dsh-state-dot-phase` is the delay the component writes when it creates the
+ * element and again whenever the engine restarts an animation; it must stay a
+ * negative offset inside the 1.5s period, which is the same period the
+ * component takes its modulo over. */
 .spinner {
+  display: inline-block;
   flex: none;
   color: var(--dsw-alias-label-tertiary);
 }
 
-.spinnerMotion {
-  transform-origin: center;
-  animation: dsh-state-dot-spin 1.5s linear infinite;
-}
-
+/* The ring keeps the spinner SVG's proportions: its stroke is 2 of 24 units and
+ * its outer edge 10.5 of 24, so both lengths derive from the glyph's size. */
 .spinnerTrack,
 .spinnerArc {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
+  position: absolute;
+  box-sizing: border-box;
+  border: var(--dsh-state-dot-stroke) solid currentColor;
+  border-radius: 50%;
+  corner-shape: round;
 }
 
 .spinnerTrack {
+  inset: var(--dsh-state-dot-inset);
   opacity: 0.25;
 }
 
-.spinnerArc {
-  stroke-dasharray: 12 150;
-  animation: dsh-state-dot-dash 1.5s ease-in-out infinite;
+.spinnerRotor {
+  position: absolute;
+  inset: 0;
+  animation: dsh-state-dot-rotate 1.5s linear infinite;
+  animation-delay: var(--dsh-state-dot-phase, 0ms);
+  will-change: transform;
 }
 
-@keyframes dsh-state-dot-spin {
+/* Each clip window shows one half of the ring past its own center line. The
+ * arcs below are full circles centered on the glyph, so the two half rings
+ * only have to rotate against each other to open and close one arc. */
+.spinnerClip {
+  position: absolute;
+  top: 0;
+  width: 50%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.spinnerClip[data-side='left'] { left: 0; }
+.spinnerClip[data-side='right'] { right: 0; }
+
+.spinnerArc {
+  top: var(--dsh-state-dot-inset);
+  width: calc(200% - 2 * var(--dsh-state-dot-inset));
+  height: calc(100% - 2 * var(--dsh-state-dot-inset));
+  /* Forced colors would otherwise repaint the two transparent borders of each
+   * arc and close both clip windows into full rings. Keep the author colours
+   * here; the block below supplies the system foreground they need instead. */
+  forced-color-adjust: none;
+  will-change: transform;
+}
+
+/* Two adjacent borders paint a half ring between two corner diagonals: top
+ * plus left runs from 7:30 through 9:00 and 12:00 to 1:30, and top plus right
+ * mirrors it from 10:30 to 4:30. Each clip window keeps only the part inside
+ * its own half, so the visible arc is cut at the twelve o'clock center line,
+ * where the two windows meet. With the 45 degrees outside each half clipped
+ * away, one window shows 135 degrees of its ring unrotated. */
+.spinnerClip[data-side='left'] .spinnerArc {
+  left: var(--dsh-state-dot-inset);
+  border-color: currentColor transparent transparent currentColor;
+  /* Resting orientation, also shown while a cancelled run is suspended and
+   * under reduced motion. Running keyframes override it. */
+  transform: rotate(81deg);
+  animation: dsh-state-dot-breathe-left 1.5s ease-in-out infinite;
+  animation-delay: var(--dsh-state-dot-phase, 0ms);
+}
+
+.spinnerClip[data-side='right'] .spinnerArc {
+  right: var(--dsh-state-dot-inset);
+  border-color: currentColor currentColor transparent transparent;
+  transform: rotate(-81deg);
+  animation: dsh-state-dot-breathe-right 1.5s ease-in-out infinite;
+  animation-delay: var(--dsh-state-dot-phase, 0ms);
+}
+
+/* The component sets this attribute when a start report proves that the
+ * running animations are out of alignment. Suspending all three lets the next
+ * anchoring frame restore them as a fresh run with the same phase convention. */
+.spinner[data-state-dot-restart] .spinnerRotor,
+.spinner[data-state-dot-restart] .spinnerArc {
+  animation-name: none;
+}
+
+@media (forced-colors: active) {
+  /* With forced colours the arc keeps its two painted borders in the system
+   * foreground and its two unpainted borders transparent, so the rotating,
+   * breathing arc stays visible in high-contrast palettes. The track keeps the
+   * browser's forced colour and its 0.25 opacity behind it. */
+  .spinnerClip[data-side='left'] .spinnerArc {
+    border-color: CanvasText transparent transparent CanvasText;
+  }
+
+  .spinnerClip[data-side='right'] .spinnerArc {
+    border-color: CanvasText CanvasText transparent transparent;
+  }
+}
+
+@keyframes dsh-state-dot-rotate {
   to { transform: rotate(360deg); }
 }
 
-@keyframes dsh-state-dot-dash {
-  0% {
-    stroke-dasharray: 12 150;
-    stroke-dashoffset: 0;
-  }
+/* A window shows 135deg of its ring unrotated; rotating it by 99deg leaves
+ * 36deg and by 62.5deg leaves 72.5deg, so the two windows together sweep 72deg
+ * of the ring at rest and 145deg at the peak, matching the 20%-40% dash range
+ * the SVG animation drew. */
+@keyframes dsh-state-dot-breathe-left {
+  0%, 100% { transform: rotate(99deg); }
+  50% { transform: rotate(62.5deg); }
+}
 
-  50% {
-    stroke-dasharray: 24 150;
-    stroke-dashoffset: -6;
-  }
-
-  100% {
-    stroke-dasharray: 12 150;
-    stroke-dashoffset: 0;
-  }
+@keyframes dsh-state-dot-breathe-right {
+  0%, 100% { transform: rotate(-99deg); }
+  50% { transform: rotate(-62.5deg); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spinnerMotion,
-  .spinnerArc {
+  .spinnerRotor,
+  .spinnerClip[data-side='left'] .spinnerArc,
+  .spinnerClip[data-side='right'] .spinnerArc {
     animation: none;
-  }
-
-  .spinnerArc {
-    stroke-dasharray: 18 150;
-    stroke-dashoffset: -3;
+    will-change: auto;
   }
 }
 

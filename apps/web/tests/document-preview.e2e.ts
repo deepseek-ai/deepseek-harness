@@ -43,8 +43,8 @@ async function expectDocumentLoading(preview: Locator): Promise<void> {
   await expect.poll(() => loading.textContent()).toBe('Rendering document...')
   await expect.poll(() => loading.evaluate((node) => {
     const body = node.closest('[data-textpreview-body]')!.getBoundingClientRect()
-    const spinner = node.querySelector('svg')!.getBoundingClientRect()
-    const label = node.querySelector('span')!.getBoundingClientRect()
+    const spinner = node.querySelector('[data-state="ongoing"]')!.getBoundingClientRect()
+    const label = node.querySelector('[data-document-loading] > span:last-child')!.getBoundingClientRect()
     return Math.max(Math.abs(spinner.width - 28), Math.abs(spinner.height - 28),
       Math.abs(spinner.x + spinner.width / 2 - body.x - body.width / 2),
       Math.abs((spinner.top + label.bottom) / 2 - body.y - body.height / 2))

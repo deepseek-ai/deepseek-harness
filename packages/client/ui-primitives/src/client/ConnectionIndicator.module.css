@@ -75,7 +75,10 @@
   height: 14px;
 }
 
-.icon > svg {
+/* Both the ongoing loader and the state glyphs draw with currentColor, so
+ * each icon takes the indicator's state color from this slot. */
+.icon > svg,
+.icon > [data-state='ongoing'] {
   color: inherit;
 }
 
