@@ -596,6 +596,33 @@ describe('toolHistoryStateDefinition as plain persisted data', () => {
     expect(snapshotToolHistory(state)).toEqual({ tools: [search, fetch], updates: [] })
   })
 
+  it.each(['constructor', 'toString', 'hasOwnProperty', 'valueOf', '__proto__'])(
+    'keeps the declaration series when a tool named %s is declared after a JSON round trip',
+    (name) => {
+      const shadowing: ToolSchema = { name, description: `Tool named ${name}`, parameters: {} }
+      const session = opened([search])
+      const baseline = session.snapshotEvents().find(event => event.type === 'request/header')!
+      const earlier = update(session, [add('search')], baseline.seq)
+      const committed = session.snapshotEvents()
+      const readBack = JSON.parse(JSON.stringify(foldEvents(committed))) as ToolHistoryState
+
+      const changed = header(session, [search, shadowing])
+      const added = update(session, [add(name)], changed)
+      const events = session.snapshotEvents()
+      const uninterrupted = foldEvents(events)
+      const continued = foldEvents(events.slice(committed.length), readBack)
+
+      // The new name has no earlier declaration, so the series continues from the first header and keeps both updates.
+      expect(snapshotToolHistory(uninterrupted)).toEqual({ tools: [search], updates: [
+        { messageId: earlier.id, additions: [search] },
+        { messageId: added.id, additions: [shadowing] },
+      ] })
+      expect(session.toolHistory()).toEqual(snapshotToolHistory(uninterrupted))
+      expect(snapshotToolHistory(continued)).toEqual(snapshotToolHistory(uninterrupted))
+      expect(JSON.stringify(continued)).toBe(JSON.stringify(uninterrupted))
+    },
+  )
+
   it('holds only JSON values across seeded admitted logs', () => {
     let statesWithUpdates = 0
     for (let trial = 0; trial < 16; trial += 1) {

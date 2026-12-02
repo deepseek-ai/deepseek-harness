@@ -7,9 +7,9 @@
  *
  * States are plain data that survives `JSON.stringify` and `JSON.parse`
  * unchanged. Each distinct tool definition is kept once in `pool`; every other
- * field refers to a definition by its index in that array. `transitions` runs
- * the original projection's two method bodies against a fresh copy of a state,
- * and freezing the snapshot belongs to the reader.
+ * field refers to a definition by its index in that array. `advanceToolHistory`
+ * forks a plain copy of a state and `transitions.apply` updates that copy in
+ * place; freezing the snapshot belongs to the reader.
  *
  * @module @deepseek-ai/dsh-session-store/tool-history
  */
@@ -211,7 +211,8 @@ const transitions = {
       // prefix reuse; an unchanged restored name is re-offered by its recorded addition.
       const pooled = indexOfPool(this.pool).texts
       const redeclared = tools.some((tool, position) => {
-        const before = this.declared[tool.name]
+        // A state read back from JSON has an ordinary prototype, so only own names record declarations.
+        const before = Object.hasOwn(this.declared, tool.name) ? this.declared[tool.name] : undefined
         return before !== undefined && pooled[before] !== interned.texts[position]
       })
       if (this.baselineSeq === undefined || event.data.reason === 'series' || event.data.startsSeries || redeclared) {
@@ -248,7 +249,7 @@ const transitions = {
   },
 
   /**
-   * Read an immutable snapshot; subsequent events do not mutate it.
+   * Read a snapshot; later transitions do not mutate the returned object.
    * @returns initial declarations and historically resolved additions for the current series.
    */
   snapshot(): ToolHistory {
