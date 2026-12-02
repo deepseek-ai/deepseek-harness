@@ -238,7 +238,7 @@ export class DesktopSharedTexturePresenter {
         return
       case 'error': {
         record.failed = new Error(`Shared-texture ingress failed: ${event.text}`)
-        // Sent textures still settle through Electron; their replies are dropped.
+        // Sent textures still settle through Electron and keep their imports until then; their replies are dropped.
         void this.track(this.closeRecord(record)).catch((closeError: unknown) => {
           console.error('Shared-texture ingress teardown failed', closeError)
         })

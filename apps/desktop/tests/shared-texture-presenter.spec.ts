@@ -380,29 +380,41 @@ describe('frames', () => {
     await capabilities()
     expect(openIngress).toHaveBeenCalledTimes(2)
   })
-  it('closes a failed ingress with its imports, drops replies for its frames, and reopens on the next capability query', async () => {
+  it('closes a failed ingress, drops replies for its frames, keeps the import of a frame in flight until the renderer releases it, and reopens on the next capability query', async () => {
     await capabilities()
     frame(1)
     ingressEvents!({ type: 'error', text: 'intruder' })
     await vi.waitFor(() => { expect(ingressClose).toHaveBeenCalledOnce() })
-    expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
+    // The renderer may still be importing the transfer, so Main's reference stays until the renderer's is gone.
+    expect(f.imported.release).not.toHaveBeenCalled()
+    expect(releaseHandle).not.toHaveBeenCalled()
+    presenter.rendererImported(receipt(), { syncToken: 'created' })
+    presenter.rendererReleased(receipt())
+    expect(f.imported.setReleaseSyncToken).toHaveBeenCalledExactlyOnceWith({ syncToken: 'created' })
     expect(f.imported.release).toHaveBeenCalledOnce()
-    // The renderer's late reports for the sent frame change nothing.
-    presenter.rendererImported(receipt(), { error: 'GPU is not available' })
+    expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
     await capabilities()
     expect(openIngress).toHaveBeenCalledTimes(2)
     expect(ingressClose).toHaveBeenCalledOnce()
     expect(replies).toEqual([])
   })
-  it('replacing the ingress for another Host drops the imports of the first', async () => {
+  it('replacing the ingress for another Host drops the idle imports of the first and keeps those of its frames in flight', async () => {
     await capabilities()
     frame(1)
     presenter.rendererImported(receipt(), { syncToken: 'created' })
     presenter.rendererReleased(receipt())
     await repliesFor(2)
+    frame(2, { handle: secondSurface })
     await capabilities(otherHost)
     expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
     expect(f.imported.release).toHaveBeenCalledOnce()
+    presenter.rendererImported(receipt(), { syncToken: 'second' })
+    presenter.rendererReleased(receipt())
+    expect(f.imported.setReleaseSyncToken).toHaveBeenLastCalledWith({ syncToken: 'second' })
+    expect(f.imported.release).toHaveBeenCalledTimes(2)
+    expect(releaseHandle).toHaveBeenLastCalledWith(secondSurface)
+    // The second frame's replies went with its ingress.
+    expect(replies).toHaveLength(2)
   })
 })
 

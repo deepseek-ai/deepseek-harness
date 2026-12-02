@@ -6,7 +6,7 @@
 import type { SharedTextureIngressBindings } from './ingress.ts'
 
 /** Main-local texture handle in Electron's platform form. */
-export type SharedTextureNativeHandle = { ioSurface: Buffer } | { ntHandle: Buffer }
+type SharedTextureNativeHandle = { ioSurface: Buffer } | { ntHandle: Buffer }
 
 /** Pixel description a frame declares for its texture. */
 export interface CachedTextureInfo {
@@ -44,8 +44,8 @@ interface Entry {
   lastUsed: number
   /** Newest renderer creation sync token for a transfer of this import. */
   token: Electron.SharedTextureSyncToken | undefined
-  /** The import was released; a lease settling later changes nothing. */
-  dropped: boolean
+  /** Left the cache at {@link SharedTextureImportCache.clear} with frames unsettled; dropped once the last settles. */
+  retired: boolean
 }
 
 /** Electron's handle form for a delivered Main-local handle. */
@@ -64,7 +64,7 @@ function sameTexture(entry: Entry, texture: CachedTextureInfo): boolean {
  * handle of a new texture stays with its entry until that entry is dropped, and a handle whose import fails is released
  * before the failure propagates. An entry is dropped once no frame of it is unsettled and {@link IMPORT_IDLE_MS} passed
  * since its last frame settled, when the least recently used idle entry makes room beyond
- * {@link IMPORT_CACHE_ENTRIES}, and at {@link clear}.
+ * {@link IMPORT_CACHE_ENTRIES}, and at {@link clear}, where an entry with unsettled frames waits for their settlement.
  */
 export class SharedTextureImportCache {
   private readonly entries: Entry[] = []
@@ -73,17 +73,13 @@ export class SharedTextureImportCache {
   /**
    * @param bindings - The ingress addon that compares and releases Main-local handles.
    * @param importTexture - Electron's import, which throws for a handle it cannot import.
-   * @param idleMs - Time an idle import stays, in milliseconds.
-   * @param maxEntries - Imports kept at once.
    */
   constructor(
     private readonly bindings: Pick<SharedTextureIngressBindings, 'sameTexture' | 'release'>,
     private readonly importTexture: (info: Electron.SharedTextureImportTextureInfo) => Electron.SharedTextureImportedSubtle,
-    private readonly idleMs = IMPORT_IDLE_MS,
-    private readonly maxEntries = IMPORT_CACHE_ENTRIES,
   ) {}
 
-  /** Textures imported now, idle or in use. */
+  /** Imports frames may reuse now, idle or in use. */
   get size(): number { return this.entries.length }
 
   /**
@@ -110,7 +106,7 @@ export class SharedTextureImportCache {
         throw error
       }
       this.evictBeyondLimit()
-      entry = { handle, texture, imported, leased: 0, lastUsed: 0, token: undefined, dropped: false }
+      entry = { handle, texture, imported, leased: 0, lastUsed: 0, token: undefined, retired: false }
       this.entries.push(entry)
     }
     const held = entry
@@ -125,23 +121,32 @@ export class SharedTextureImportCache {
         released = true
         held.leased--
         held.lastUsed = Date.now()
-        if (held.leased === 0 && !held.dropped) this.scheduleSweep(this.idleMs)
+        if (held.leased !== 0) return
+        if (held.retired) this.drop(held)
+        else this.scheduleSweep(IMPORT_IDLE_MS)
       },
     }
   }
 
-  /** Drop every import, including those of unsettled frames, whose renderer references are then unobservable. */
+  /**
+   * Drop every idle import at once and retire the rest: a retired import serves no later frame and is dropped once its
+   * last frame settles, so a renderer still importing a transfer of it never finds the texture destroyed. A caller whose
+   * renderer references are unobservable settles their frames first, so their imports drop here.
+   */
   clear(): void {
     if (this.sweep !== undefined) {
       clearTimeout(this.sweep)
       this.sweep = undefined
     }
-    for (const entry of this.entries.splice(0)) this.drop(entry)
+    for (const entry of this.entries.splice(0)) {
+      if (entry.leased === 0) this.drop(entry)
+      else entry.retired = true
+    }
   }
 
   /** Make room for one more entry by dropping the least recently used idle one; entries in use all stay. */
   private evictBeyondLimit(): void {
-    if (this.entries.length < this.maxEntries) return
+    if (this.entries.length < IMPORT_CACHE_ENTRIES) return
     let victim: Entry | undefined
     for (const entry of this.entries) {
       if (entry.leased === 0 && (victim === undefined || entry.lastUsed < victim.lastUsed)) victim = entry
@@ -160,13 +165,13 @@ export class SharedTextureImportCache {
     this.sweep.unref()
   }
 
-  /** Drop entries idle for {@link idleMs}; an entry idle for less keeps a sweep scheduled for its expiry. */
+  /** Drop entries idle for {@link IMPORT_IDLE_MS}; an entry idle for less keeps a sweep scheduled for its expiry. */
   private sweepIdle(): void {
     const now = Date.now()
     let soonest: number | undefined
     for (const entry of [...this.entries]) {
       if (entry.leased !== 0) continue
-      const remaining = entry.lastUsed + this.idleMs - now
+      const remaining = entry.lastUsed + IMPORT_IDLE_MS - now
       if (remaining <= 0) {
         this.entries.splice(this.entries.indexOf(entry), 1)
         this.drop(entry)
@@ -179,7 +184,6 @@ export class SharedTextureImportCache {
 
   /** Release Main's reference after the renderer's newest import of it is fulfilled, then the handle. */
   private drop(entry: Entry): void {
-    entry.dropped = true
     try {
       if (entry.token !== undefined) entry.imported.setReleaseSyncToken(entry.token)
     } catch (error) {

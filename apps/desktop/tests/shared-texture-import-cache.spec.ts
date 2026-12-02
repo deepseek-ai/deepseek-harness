@@ -1,6 +1,7 @@
 /**
  * Main imports each Host texture once and lends that import to every frame of it; an import goes once its frames
- * settled and it stayed idle, when the cache is full, or when the ingress is cleaned up.
+ * settled and it stayed idle, when the cache is full, or at a cleanup, where an import with unsettled frames waits for
+ * them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { IMPORT_CACHE_ENTRIES, IMPORT_IDLE_MS, SharedTextureImportCache } from '../src/shared-texture/import-cache.ts'
@@ -159,19 +160,28 @@ describe('bounds', () => {
 })
 
 describe('clear', () => {
-  it('drops every import at once, in use or idle, and cancels the sweep', () => {
-    const lease = cache.acquire(handle(1), texture)
-    lease.delivered({ syncToken: 'created' })
+  it('drops idle imports at once, cancels the sweep, and drops an import in use once its last frame settles', () => {
+    const first = cache.acquire(handle(1), texture)
+    const second = cache.acquire(handle(1, 1), texture)
+    first.delivered({ syncToken: 'first' })
     cache.acquire(handle(2), texture).release()
     cache.clear()
-    expect(imports[0]!.setReleaseSyncToken).toHaveBeenCalledExactlyOnceWith({ syncToken: 'created' })
-    expect(imports.map(imported => imported.release.mock.calls.length)).toEqual([1, 1])
-    expect(release.mock.calls).toEqual([[handle(1)], [handle(2)]])
+    expect(imports[1]!.release).toHaveBeenCalledOnce()
+    expect(imports[0]!.release).not.toHaveBeenCalled()
+    expect(release.mock.calls).toEqual([[handle(1, 1)], [handle(2)]])
     expect(cache.size).toBe(0)
     expect(vi.getTimerCount()).toBe(0)
-    // A lease released after the clear changes nothing.
-    lease.release()
-    expect(vi.getTimerCount()).toBe(0)
+    // The retired import serves no later frame of its texture.
+    const again = cache.acquire(handle(1, 2), texture)
+    expect(again.imported).not.toBe(first.imported)
+    first.release()
+    expect(imports[0]!.release).not.toHaveBeenCalled()
+    second.delivered({ syncToken: 'second' })
+    second.release()
+    expect(imports[0]!.setReleaseSyncToken).toHaveBeenCalledExactlyOnceWith({ syncToken: 'second' })
     expect(imports[0]!.release).toHaveBeenCalledOnce()
+    expect(release).toHaveBeenLastCalledWith(handle(1))
+    expect(vi.getTimerCount()).toBe(0)
+    again.release()
   })
 })
