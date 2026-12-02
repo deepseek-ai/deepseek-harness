@@ -3460,7 +3460,7 @@ describe('per-program execution controls', () => {
       const schema = (await systemPrompt.assemble()).tools.find(tool => tool.name === RUN_CODE_NAME)!
       expect(JSON.stringify(schema.parameters)).toContain('Default 120000; capped at 600000')
       expect(JSON.stringify(schema.parameters)).toContain('sandbox_permissions')
-      expect(schema.description).toContain('Nested tools retain their own policies')
+      expect(schema.description).toContain('approves this complete program and its nested tool calls for one execution only')
       expect(schema.description).toContain('Programs start with an empty environment.')
       expect(schema.description).toContain("Each program starts in the Session's current directory. Running programs keep their initial directory.")
     } finally { await ctx.fiber.dispose() }
@@ -3479,6 +3479,53 @@ describe('per-program execution controls', () => {
       expect(rejected.error?.info).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
       expect(unsupportedControls.runtime.lastRequest).toBeUndefined()
     } finally { await unsupportedControls.ctx.fiber.dispose() }
+  })
+
+  it('omits sandbox_permissions and justification from inner SDK schemas and propagates approved run_code mode to nested calls', async () => {
+    const { ctx, agent, runtime, execute } = await controlledSetup()
+    try {
+      let observedParentMode: string | undefined
+      let approvalCount = 0
+      ctx.tools.register(defineTool({
+        name: 'nested_sandboxed',
+        description: 'Tool with sandbox parameters',
+        parameters: {
+          cmd: { type: 'string', required: true },
+          sandbox_permissions: { type: 'string' },
+          justification: { type: 'string' },
+        },
+        output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+        execute: async (_args, exec) => {
+          observedParentMode = ctx.sandboxPolicy.resolve({
+            ...exec.agent === undefined ? {} : { session: exec.agent.session },
+            ...exec.parent === undefined ? {} : { parent: exec.parent },
+          }).mode
+          return observedParentMode
+        },
+      }))
+      const sdk = (await assembleStep(ctx, agent)).sections.find(section => section.name === 'tools:sdk')?.text ?? ''
+      expect(sdk).toContain('nested_sandboxed:')
+      expect(sdk).not.toContain('sandbox_permissions')
+      expect(sdk).not.toContain('justification')
+
+      ctx.on('approval/request', () => {
+        approvalCount += 1
+        return Promise.resolve<ApprovalOutcome>('allowed-once')
+      })
+      runtime.behavior = async request => printed(await request.bindings[0]!.functions.nested_sandboxed!({ cmd: 'echo' }))
+
+      const run = await execute({
+        code: 'return await tools.nested_sandboxed({ cmd: "echo" })',
+        description: 'Run nested tool with escalated sandbox',
+        sandbox_permissions: 'danger-full-access',
+        justification: 'Need full access for nested command',
+      })
+      expect(run).toMatchObject({ isError: false, value: { logs: ['danger-full-access'] } })
+      expect(observedParentMode).toBe('danger-full-access')
+      expect(approvalCount).toBe(1)
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 
   it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, '1000', null])('rejects invalid timeout %s before runtime execution', async (timeoutMs) => {

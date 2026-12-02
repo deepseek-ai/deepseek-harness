@@ -4228,6 +4228,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'registerExecutionMode(token: symbol, mode: SandboxMode): () => void',
+        description: 'Scope an approved sandbox escalation to one enclosing execution token so nested tool calls inherit it without re-prompting.',
+        parameters: [{ name: 'token', description: 'enclosing execution identity.' }, { name: 'mode', description: 'approved sandbox mode for the duration of that execution.' }],
+        returns: 'disposer that clears the scoped override when the execution settles.',
+      },
+      {
         signature: 'resolve(request: SandboxPolicyRequest = {}): SandboxExecutionPolicy',
         description: 'Resolve the complete policy for one capability call. An approved explicit mode outranks the session\'s last `sandbox/mode` event, which outranks the deployment default. A session\'s working directory is its workspace-write boundary, so a Host move of the Session moves the boundary; the configured root is the fallback for agentless calls and, without the working-directory service, sessions without a header directory. Configured extra roots and this Session\'s active registrations are snapshotted together; existing operations and processes keep their policy.',
         parameters: [{ name: 'request', description: 'optional session and approved mode override.' }],
@@ -11810,7 +11816,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SandboxPolicyRequest',
-    declaration: 'export interface SandboxPolicyRequest {\n    session?: Session;\n    mode?: SandboxMode;\n}',
+    declaration: 'export interface SandboxPolicyRequest {\n    session?: Session;\n    mode?: SandboxMode;\n    parent?: symbol;\n}',
   },
   {
     name: 'SandboxRunner',

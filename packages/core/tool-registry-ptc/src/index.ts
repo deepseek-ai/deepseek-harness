@@ -8,7 +8,7 @@ import type { ToolDefinition, ToolHostMode, ToolRegistry, ToolStep } from '@deep
 import { ToolEntries, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage } from './ptc.ts'
-import { renderToolsSdk } from './ts-types.ts'
+import { omitSandboxParameters, renderToolsSdk } from './ts-types.ts'
 import { Config } from './config.ts'
 import { PtcCalls } from './ptc-calls.ts'
 import { CodeResetFailedError } from './errors.ts'
@@ -138,10 +138,14 @@ export class PtcToolRegistry implements ToolRegistry {
    */
   renderSdk(toolStep: ToolStep): string {
     const runtime = this.options.runtime ?? requirePtcRuntime(this.ctx)
-    return renderToolsSdk(this.bindings(toolStep.agent, toolStep).map(definition => ({
-      ...projectToolSchema(definition, false),
-      output: definition.output.schema,
-    })), runtime.programFormat)
+    return renderToolsSdk(this.bindings(toolStep.agent, toolStep).map((definition) => {
+      const schema = projectToolSchema(definition, false)
+      return {
+        ...schema,
+        parameters: omitSandboxParameters(schema.parameters),
+        output: definition.output.schema,
+      }
+    }), runtime.programFormat)
   }
 
   /**

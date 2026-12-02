@@ -36,6 +36,7 @@ import { WorkspaceRootChanged, type PtcCalls } from './ptc-calls.ts'
 import { CodeRunFailedError, ToolCallLimitExceededError } from './errors.ts'
 import { substituteProgramImages } from './program-images.ts'
 import type { Config } from './config.ts'
+import { omitSandboxParameters } from './ts-types.ts'
 import type {
   ToolDefinition, ToolHostMode, ToolExecution, ToolExecutionFailure, ToolExecutionResult, ToolRunContext,
 } from '@deepseek-ai/dsh-tools'
@@ -126,7 +127,7 @@ function controlParameters(runtime: PtcRuntime) {
 
 function escalationGuidance(mode: PtcRuntime['sandboxMode']): string {
   return mode === undefined ? ''
-    : ' A sandbox escalation approves this complete program for one execution only. Nested tools retain their own policies and approvals. Request wider access only after evidence of a denial. Earlier effects may already have completed: inspect them before explicitly retrying. Programs are never replayed automatically.'
+    : ' A sandbox escalation approves this complete program and its nested tool calls for one execution only. Request wider access only after evidence of a denial. Earlier effects may already have completed: inspect them before explicitly retrying. Programs are never replayed automatically.'
 }
 
 /** Match schema text to the runtime program syntax. */
@@ -743,12 +744,18 @@ export function createRunCodeTransport(
         // binding names as own properties only.
         const functions: Record<string, PtcBindingFunction> = Object.create(null) as Record<string, PtcBindingFunction>
         // Bindings come from the owning registry, pinned to the call's model step when it has one.
-        const schemas = entry.bindings(exec).map(definition => projectToolSchema(definition, true))
+        const schemas = entry.bindings(exec).map((definition) => {
+          const projected = projectToolSchema(definition, true)
+          return { ...projected, parameters: omitSandboxParameters(projected.parameters) }
+        })
         for (const schema of schemas) {
           Object.defineProperty(functions, schema.name, { enumerable: true, value: binding(deepFreeze(schema)) })
         }
 
         let stateOwner: Agent | undefined
+        const releaseExecutionMode = policy !== undefined && policy.mode !== standingPolicy?.mode
+          ? ctx.get('sandboxPolicy')?.registerExecutionMode(exec.token, policy.mode)
+          : undefined
         try {
           let result: PtcRunResult
           try {
@@ -806,6 +813,7 @@ export function createRunCodeTransport(
             if (stateOwner !== undefined && callSignal.reason instanceof WorkspaceRootChanged) {
               await runtime.release(stateOwner)
             }
+            releaseExecutionMode?.()
           }
 
           const logs = result.output.flatMap(block => block.type === 'text' ? [block.text] : [])

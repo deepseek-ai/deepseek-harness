@@ -293,6 +293,32 @@ function renderBashExample(schemas: ToolSdkSchema[]): string {
   return ` When no separate \`bash\` schema is supplied, invoke a declared \`bash\` binding inside \`run_code\`:\n\n\`run_code({ code: "${program}", description: "Show current directory" })\``
 }
 
+/** Property names stripped from inner PTC tool schemas because nested calls inherit `run_code`'s sandbox policy. */
+const OMITTED_SANDBOX_PARAMETERS = new Set(['sandbox_permissions', 'justification'])
+
+/**
+ * Strip per-call sandbox escalation parameters from an inner PTC tool's object schema
+ * because nested tool calls inherit the outer `run_code` sandbox policy.
+ * @param parameters - Projected tool parameter schema.
+ * @returns Schema copy without `sandbox_permissions` or `justification` properties.
+ */
+export function omitSandboxParameters<T extends Record<string, unknown>>(parameters: T): T {
+  const properties = parameters.properties as Record<string, unknown> | undefined
+  if (parameters.type !== 'object' || properties === undefined) return parameters
+  const hasOmitted = [...OMITTED_SANDBOX_PARAMETERS].some(name => Object.hasOwn(properties, name))
+  const required = Array.isArray(parameters.required) ? parameters.required as string[] : undefined
+  const hasOmittedRequired = required?.some(name => OMITTED_SANDBOX_PARAMETERS.has(name)) ?? false
+  if (!hasOmitted && !hasOmittedRequired) return parameters
+  const nextProperties = Object.fromEntries(
+    Object.entries(properties).filter(([name]) => !OMITTED_SANDBOX_PARAMETERS.has(name)),
+  )
+  const nextRequired = required?.filter(name => !OMITTED_SANDBOX_PARAMETERS.has(name))
+  const next: Record<string, unknown> = { ...parameters, properties: nextProperties }
+  if (nextRequired !== undefined && nextRequired.length > 0) next.required = nextRequired
+  else delete next.required
+  return next as T
+}
+
 /**
  * Render the full `tools:sdk` prompt section: the fixed usage instructions
  * plus one `declare const tools` interface covering every given tool.

@@ -120,6 +120,18 @@ export interface SandboxPolicyRequest {
   session?: Session
   /** Explicit approved mode override, which outranks session policy. */
   mode?: SandboxMode
+  /** Enclosing execution token whose approved escalation widens this nested call. */
+  parent?: symbol
+}
+
+const SANDBOX_MODE_RANK: Record<SandboxMode, number> = {
+  'read-only': 0,
+  'workspace-write': 1,
+  'danger-full-access': 2,
+}
+
+function widestMode(a: SandboxMode, b: SandboxMode): SandboxMode {
+  return SANDBOX_MODE_RANK[a] >= SANDBOX_MODE_RANK[b] ? a : b
 }
 
 /** The sandbox-mode projection's state schema (state equals the public shape). */
@@ -155,6 +167,7 @@ export class SandboxPolicyService extends Service {
   readonly additionalWritableRoots: readonly string[] | undefined
   /** Independently owned grants for each live Session; never restored from its log. */
   private readonly writableRootRegistrations = new WeakMap<Session, Map<symbol, string>>()
+  private readonly executionModeOverrides = new Map<symbol, SandboxMode>()
   private sandboxModeProjectionHandle!: ProjectionHandle<SandboxMode | null>
 
   constructor(ctx: Context, config: Config) {
@@ -208,6 +221,18 @@ export class SandboxPolicyService extends Service {
   }
 
   /**
+   * Scope an approved sandbox escalation to one enclosing execution token so
+   * nested tool calls inherit it without re-prompting.
+   * @param token - enclosing execution identity.
+   * @param mode - approved sandbox mode for the duration of that execution.
+   * @returns disposer that clears the scoped override when the execution settles.
+   */
+  registerExecutionMode(token: symbol, mode: SandboxMode): () => void {
+    this.executionModeOverrides.set(token, mode)
+    return () => { this.executionModeOverrides.delete(token) }
+  }
+
+  /**
    * Resolve the complete policy for one capability call. An approved explicit
    * mode outranks the session's last `sandbox/mode` event, which outranks the
    * deployment default. A session's working directory is its workspace-write
@@ -227,8 +252,10 @@ export class SandboxPolicyService extends Service {
     const additionalWritableRoots = registrations === undefined
       ? this.additionalWritableRoots
       : resolveAdditionalWritableRoots([...(this.additionalWritableRoots ?? []), ...registrations.values()])
+    const standingMode = request.mode ?? (session === undefined ? undefined : this.overrideOf(session)) ?? this.defaultMode
+    const parentMode = request.parent === undefined ? undefined : this.executionModeOverrides.get(request.parent)
     return {
-      mode: request.mode ?? (session === undefined ? undefined : this.overrideOf(session)) ?? this.defaultMode,
+      mode: parentMode === undefined ? standingMode : widestMode(standingMode, parentMode),
       workspaceRoot: this.sessionWorkspaceRoot(session),
       ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots },
       ...session === undefined ? {} : { sessionId: session.id },

@@ -103,7 +103,10 @@ export class FsSandboxController {
       throw new ToolArgsError(['sandbox_permissions and justification are not available in this composition (no sandboxing filesystem to escalate)'])
     }
     const target = exec.host
-    const standingPolicy = this.policy?.resolve({ ...exec.agent ? { session: exec.agent.session } : {} })
+    const standingPolicy = this.policy?.resolve({
+      ...exec.agent ? { session: exec.agent.session } : {},
+      ...exec.parent ? { parent: exec.parent } : {},
+    })
     const mode = await this.approvedMode(toolName, args, exec, standingPolicy)
     const policy = mode === undefined ? standingPolicy : { ...standingPolicy as SandboxExecutionPolicy, mode }
     return target === undefined ? policy : await this.selection.sandbox(exec, target, policy)

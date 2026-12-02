@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { jsonSchemaToTs, renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
+import { jsonSchemaToTs, omitSandboxParameters, renderToolsSdk } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
 import type { ToolSdkSchema } from '@deepseek-ai/dsh-tool-registry-ptc/src/ts-types.ts'
 import type { JsonSchemaNode } from '@deepseek-ai/dsh-tools/src/json-schema.ts'
 import { parameterSchemaSpecToJsonSchema } from '@deepseek-ai/dsh-tools'
@@ -252,5 +252,49 @@ describe('renderToolsSdk', () => {
     const text = renderToolsSdk([])
     expect(text).toContain('interface ToolArgsMap {}')
     expect(text).toContain('interface ToolOutputMap {}')
+  })
+})
+
+describe('omitSandboxParameters', () => {
+  it('strips sandbox_permissions and justification from object properties and required', () => {
+    const input = {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        command: { type: 'string' },
+        sandbox_permissions: { type: 'string' },
+        justification: { type: 'string' },
+      },
+      required: ['command', 'sandbox_permissions', 'justification'],
+    }
+    expect(omitSandboxParameters(input)).toEqual({
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        command: { type: 'string' },
+      },
+      required: ['command'],
+    })
+  })
+
+  it('removes required entirely when only sandbox parameters were required and leaves unrelated schemas intact', () => {
+    const onlySandboxRequired = {
+      type: 'object',
+      properties: {
+        sandbox_permissions: { type: 'string' },
+      },
+      required: ['sandbox_permissions'],
+    }
+    expect(omitSandboxParameters(onlySandboxRequired)).toEqual({
+      type: 'object',
+      properties: {},
+    })
+
+    const untouched = {
+      type: 'object',
+      properties: { command: { type: 'string' } },
+      required: ['command'],
+    }
+    expect(omitSandboxParameters(untouched)).toBe(untouched)
   })
 })

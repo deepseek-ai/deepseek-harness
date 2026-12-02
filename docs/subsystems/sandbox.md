@@ -81,6 +81,8 @@ interface SandboxPolicyRequest {
   session?: Session
   /** Explicit approved mode override, which outranks session policy. */
   mode?: SandboxMode
+  /** Enclosing execution token whose approved escalation widens this nested call. */
+  parent?: symbol
 }
 ```
 
@@ -231,6 +233,15 @@ Source: [`packages/sandbox/sandbox/src/index.ts`](../../packages/sandbox/sandbox
 The sandbox-policy service (`ctx.sandboxPolicy`). Owns the deployment default mode, fallback workspace root, session-scoped directory grants, and request-time policy section. Tool layers call resolve for each execution so a session's mode and current workspace root travel together to every enforcing capability.
 
 ```ts cordis-catalog
+/**
+ * Scope an approved sandbox escalation to one enclosing execution token so
+ * nested tool calls inherit it without re-prompting.
+ * @param token - enclosing execution identity.
+ * @param mode - approved sandbox mode for the duration of that execution.
+ * @returns disposer that clears the scoped override when the execution settles.
+ */
+registerExecutionMode(token: symbol, mode: SandboxMode): () => void
+
 /**
  * Resolve the complete policy for one capability call. An approved explicit
  * mode outranks the session's last `sandbox/mode` event, which outranks the
