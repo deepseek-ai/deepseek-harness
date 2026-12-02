@@ -3705,6 +3705,29 @@ it('releases retained environments on idle and active workspace root changes bef
   expect(await step()).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
 })
 
+it('keeps the latest idle release tracked when a prior workspace-root release fails', async () => {
+  const { ctx, runtime } = await setup()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(true)
+  vi.spyOn(runtime, 'sandboxMode', 'get').mockReturnValue('read-only')
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
+  const { agent } = await mintAgentScope(ctx, 'workspace-release-overlap', ctx.sessions.create(brandString<SessionId>('workspace-release-overlap')))
+  const first = Promise.withResolvers<undefined>()
+  const release = vi.spyOn(runtime, 'release').mockImplementationOnce(() => first.promise)
+
+  expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
+  const base = await ctx.workingDirectory.ensure(agent, testToolSignal)
+  agent.session.append('workspace-root/change', { cwd: `${base}-first` })
+  agent.session.append('workspace-root/change', { cwd: `${base}-second` })
+  first.reject(new Error('release failed'))
+
+  expect(await ctx.waterfall('agent/pre-step', {
+    agent, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
+  }, async () => ({ kind: 'enter', messages: [] }))).toEqual({ kind: 'enter', messages: [] })
+  expect(release).toHaveBeenCalledTimes(1)
+})
+
 function admittedMessages(assembly: import('@deepseek-ai/dsh-system-prompt').PromptAssembly) {
   return assembly.systemUpdates(false).map(update => update.message)
 }
