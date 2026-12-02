@@ -42,8 +42,8 @@ function renderDialog(state: OpenImportState) {
   return { onRetry, onImport, onClose, show: (next: OpenImportState): void => { view.rerender(element(next)) } }
 }
 
-const CODEX = en['import.codex']
-const CLAUDE = en['import.claudeCode']
+const CODEX = en['import.source.codex']
+const CLAUDE = en['import.source.claude-code']
 const BLOCKED = en['import.tag.blocked']
 const project = (folder: string): string => t('import.project', { project: folder })
 
@@ -156,7 +156,7 @@ describe('ImportServersDialog', () => {
     expect(importButton(1)).toHaveProperty('disabled', false)
   })
 
-  it('opens on Codex while neither file holds a server, and only closes', () => {
+  it('opens on the first file while neither file holds a server, and only closes', () => {
     const { onImport, onClose } = renderDialog(preview([codex(), { kind: 'claude-code', path: CLAUDE_PATH, state: 'missing' }]))
     expect(shown()).toBe(CODEX)
     expect(panel().textContent).toBe(en['import.file.empty'])
@@ -168,6 +168,24 @@ describe('ImportServersDialog', () => {
     for (const close of within(dialog()).getAllByRole('button', { name: en.close })) fireEvent.click(close)
     expect(onClose).toHaveBeenCalledTimes(2)
     expect(onImport).not.toHaveBeenCalled()
+  })
+
+  it('shows one tab for each file of the scan, in the scan\'s order', () => {
+    renderDialog(preview([claude(), codex(remote('docs'))]))
+    const tablist = within(dialog()).getByRole('tablist', { name: en['import.sources'] })
+    expect(within(tablist).getAllByRole('tab').map(item => item.textContent)).toEqual([CLAUDE, CODEX])
+    expect(shown()).toBe(CODEX)
+    expect(names()).toEqual(['docs'])
+  })
+
+  it('says that there is no server while the scan names no file, and only closes', () => {
+    const { onClose } = renderDialog(preview([]))
+    expect(within(dialog()).getByText(en['import.file.empty'])).toBeTruthy()
+    expect(within(dialog()).queryByRole('tab')).toBeNull()
+    expect(within(dialog()).queryByText(en['import.intro'])).toBeNull()
+    expect(within(dialog()).queryByRole('button', { name: en['form.cancel'] })).toBeNull()
+    fireEvent.click(within(dialog()).getAllByRole('button', { name: en.close }).at(-1) as HTMLElement)
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it('starts with each importable server picked, except one of a project, one switched off in its source, and a later one of a taken name', () => {

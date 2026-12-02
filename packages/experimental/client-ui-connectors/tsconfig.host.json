@@ -6,9 +6,9 @@
     "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
   },
   "files": [
+    "src/import-adapter.ts",
     "src/import-claude-code.ts",
     "src/import-codex.ts",
-    "src/import-shared.ts",
     "src/import.ts",
     "src/index.ts",
     "src/server-copy.ts",

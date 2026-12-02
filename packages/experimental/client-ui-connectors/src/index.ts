@@ -20,8 +20,7 @@ import { Config as ServerRowConfig } from '@deepseek-ai/dsh-mcp-manager/server'
 import type { ChangeResult, PluginEntryId, PluginManager } from '@deepseek-ai/dsh-plugin-manager'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { ImportCandidate } from './import-shared.ts'
-import { directoriesAmong, importFiles, readSource } from './import.ts'
+import { directoriesAmong, readSources, type ImportCandidate } from './import.ts'
 import { serverCopy } from './server-copy.ts'
 import { credentialRef, entryFromDraft, entryRefs, holdsExpression, ownedRefs, validateDraft } from './server-form.ts'
 import type {
@@ -316,10 +315,9 @@ export class Connectors extends TypertRemoteService {
     return environment === undefined ? process.env[name] : environment.getFrom(name, ['process'])?.value
   }
 
-  /** Read both configuration files and decide, against the rows of `change`, what an import writes for each server. */
+  /** Read each tool's configuration file and decide, against the rows of `change`, what an import writes for each server. */
   private async scan(change: Change): Promise<{ readonly sources: readonly ImportSource[]; readonly found: ReadonlyMap<string, Found> }> {
-    const files = importFiles(this.inherited('CODEX_HOME'), this.inherited('CLAUDE_CONFIG_DIR'), homedir())
-    const readings = await Promise.all(files.map(async file => ({ file, reading: await readSource(file) })))
+    const readings = await readSources(name => this.inherited(name), homedir())
     const candidates = readings.flatMap(({ reading }) => reading.state === 'read' ? reading.servers : [])
     const directories = await directoriesAmong(candidates.flatMap(candidate => commandProject(candidate) ?? []))
     const found = new Map<string, Found>()

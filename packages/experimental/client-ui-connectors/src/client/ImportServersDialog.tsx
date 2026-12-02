@@ -18,7 +18,7 @@ import css from './ImportServers.module.css'
 
 type T = Translate<ConnectorsLocaleKey>
 
-/** Seeds the ids of the two tabs and of the panel each controls. */
+/** Seeds the ids of the tabs and of the panel each controls. */
 const TABS = 'connectors-import-source'
 
 /** The picks of one scan's lists; the lists of a later scan start from their own. */
@@ -198,15 +198,16 @@ function serversOf(sources: readonly ImportSource[]): readonly ImportItem[] {
 
 /**
  * Show the import in one modal through its phases: the scan, a failed scan with a retry, the found servers with the
- * picks, and the outcomes of an import that did not write every pick. The servers are listed by name, one tool's file
- * at a time, and the dialog opens on the first file that holds a server. Both lists stay mounted, the one that does not
- * show hidden and inert, so the dialog keeps one height. The lists start with the picks of
- * {@link defaultPicks}, and servers of one name take one pick, in whichever list they are. A tag beside a name says
- * that the server cannot be imported, that its source has it switched off, or that another server has its name, and
- * explains on hover, on focus, and at a press. Import writes the picks of both lists; while a local command is among
- * them, it first asks in a second dialog, which names the commands, for the risk acknowledgement. While an import
- * runs, no pick and no list changes. When a change of phase or the closing second dialog leaves focus outside the
- * dialog or on the dialog itself, focus moves to the Done button, which the outcomes describe, or else to the dialog.
+ * picks, and the outcomes of an import that did not write every pick. The servers are listed by name, one file of the
+ * scan at a time behind a tab for each file, and the dialog opens on the first file that holds a server, or else on the
+ * first file. Both lists stay mounted, the one that does not show hidden and inert, so the dialog keeps one height. A
+ * scan that names no file shows that there is no server. The lists start with the picks of {@link defaultPicks}, and
+ * servers of one name take one pick, in whichever list they are. A tag beside a name says that the server cannot be
+ * imported, that its source has it switched off, or that another server has its name, and explains on hover, on focus,
+ * and at a press. Import writes the picks of every list; while a local command is among them, it first asks in a second
+ * dialog, which names the commands, for the risk acknowledgement. While an import runs, no pick and no list changes.
+ * When a change of phase or the closing second dialog leaves focus outside the dialog or on the dialog itself, focus
+ * moves to the Done button, which the outcomes describe, or else to the dialog.
  * @param props - the dialog's state, the translator, and the callbacks that scan again, import the picks, and close.
  * @returns the modal.
  */
@@ -262,7 +263,9 @@ export function ImportServersDialog({ state, t, onRetry, onImport, onClose }: {
       const picks = importable.filter(item => current.picked.has(item.id))
       const commands = picks.flatMap(item => item.command ?? [])
       const count = String(picks.length)
-      const shown = tab ?? state.sources.find(source => source.state === 'read' && source.servers.length > 0)?.kind ?? 'codex'
+      const holder = state.sources.find(source => source.state === 'read' && source.servers.length > 0)
+      const shown = tab ?? (holder ?? state.sources[0])?.kind
+      if (shown === undefined) return frame(<p className={css.empty}>{t('import.file.empty')}</p>, close)
       const run = (): void => { onImport(picks.map(({ id, digest }) => ({ id, digest }))) }
       return frame(
         <div className={css.preview}>
@@ -271,7 +274,7 @@ export function ImportServersDialog({ state, t, onRetry, onImport, onClose }: {
             ? null
             : <p className={shared.notice} role="alert">{t('import.refused', { message: state.failure })}</p>}
           <SegmentedControl<ImportSourceKind> id={TABS} className={css.tabs} label={t('import.sources')} value={shown}
-            options={[{ value: 'codex', label: t('import.codex') }, { value: 'claude-code', label: t('import.claudeCode') }]}
+            options={state.sources.map(({ kind }) => ({ value: kind, label: t(`import.source.${kind}`) }))}
             disabled={state.importing} onChange={setTab} />
           <div className={css.panels}>
             {state.sources.map((source) => {

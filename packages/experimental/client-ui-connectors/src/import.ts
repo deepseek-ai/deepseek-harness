@@ -1,16 +1,22 @@
-/** Locates and reads the configuration files an import takes MCP servers from. */
+/**
+ * Reads the configuration files an import takes MCP servers from, each through its tool's adapter, and decides what the
+ * server form can hold of each server an adapter returns.
+ */
 import { readFile, stat } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
-import { readClaudeCodeServers } from './import-claude-code.ts'
-import { readCodexServers } from './import-codex.ts'
-import type { ImportCandidate } from './import-shared.ts'
-import type { ImportSourceKind } from './types.ts'
+import type { FoundEntry, FoundServer, ImportAdapter } from './import-adapter.ts'
+import { claudeCodeAdapter } from './import-claude-code.ts'
+import { codexAdapter } from './import-codex.ts'
+import { emptyDraft, validateDraft } from './server-form.ts'
+import type { ImportBlock, ImportSourceKind, ServerDraft } from './types.ts'
 
 /** One configuration file an import reads. */
 export interface ImportFile {
   readonly kind: ImportSourceKind
   readonly path: string
 }
+
+/** One server a source file holds: blocked, or the draft an import saves. */
+export type ImportCandidate = FoundEntry & ({ readonly blocked: ImportBlock } | { readonly draft: ServerDraft })
 
 /**
  * What reading one configuration file yields: absent, unreadable with the file system's failure (`access`), unreadable
@@ -22,52 +28,79 @@ export type ImportReading =
   | { readonly state: 'unreadable'; readonly reason: 'syntax' }
   | { readonly state: 'read'; readonly servers: readonly ImportCandidate[] }
 
-const READERS = {
-  'codex': readCodexServers,
-  'claude-code': readClaudeCodeServers,
-} satisfies Record<ImportSourceKind, (text: string) => ImportCandidate[]>
+/** One configuration file of a scan, with what reading it yielded. */
+export interface SourceReading {
+  readonly file: ImportFile
+  readonly reading: ImportReading
+}
 
-/** The directory a variable names, or undefined when the variable is unset or blank. */
-function directory(value: string | undefined): string | undefined {
-  return value === undefined || value.trim() === '' ? undefined : value
+// The adapter of each tool, in the order a scan answers the files.
+const ADAPTERS: { readonly [Kind in ImportSourceKind]: ImportAdapter<Kind> } = {
+  'codex': codexAdapter,
+  'claude-code': claudeCodeAdapter,
+}
+
+const EXPRESSION = /\$\{[^}]*\}/
+
+function blockOf(draft: ServerDraft): ImportBlock | undefined {
+  // The server form trims each argument and drops an empty one, so it cannot hold these.
+  if (draft.args.some(arg => arg === '' || arg !== arg.trim())) return { kind: 'entry', detail: 'args' }
+  // The MCP manager expands `${…}` in these texts as a credential reference, and an import writes none.
+  if ([draft.command, ...draft.args, draft.cwd, draft.url].some(text => EXPRESSION.test(text))) return { kind: 'template' }
+  const problems = validateDraft(draft, [])
+  return problems.length > 0 ? { kind: 'draft', problems } : undefined
 }
 
 /**
- * Locate the user-level configuration file of each tool, as the tool itself does.
- * @param codexHome - the value of `CODEX_HOME`, which replaces `<home>/.codex` unless it is unset or blank.
- * @param claudeConfigDir - the value of `CLAUDE_CONFIG_DIR`, which replaces `<home>` unless it is unset or blank.
- * @param home - the user's home directory.
- * @returns the Codex `config.toml`, then the Claude Code `.claude.json`, each with an absolute path.
+ * Decide what the server form can hold of one server an adapter returned.
+ * @param found - the server as its tool's file states it.
+ * @returns the candidate: blocked for the adapter's reason, or because the server form or the MCP manager cannot hold
+ * the server, otherwise the draft of a command without environment variables, or of a remote server without headers
+ * and without authentication.
  */
-export function importFiles(codexHome: string | undefined, claudeConfigDir: string | undefined, home: string): readonly ImportFile[] {
-  return [
-    { kind: 'codex', path: resolve(directory(codexHome) ?? join(home, '.codex'), 'config.toml') },
-    { kind: 'claude-code', path: resolve(directory(claudeConfigDir) ?? home, '.claude.json') },
-  ]
+export function candidateOf(found: FoundServer): ImportCandidate {
+  const { name, project, disabled } = found
+  if ('blocked' in found) return { name, project, disabled, blocked: found.blocked }
+  const draft: ServerDraft = found.transport === 'stdio'
+    ? { ...emptyDraft(), name, transport: 'stdio', command: found.command, args: found.args, cwd: found.cwd }
+    : { ...emptyDraft(), name, url: found.url }
+  const blocked = blockOf(draft)
+  return blocked === undefined ? { name, project, disabled, draft } : { name, project, disabled, blocked }
 }
 
 function isNotFound(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
 
-/**
- * Read the servers one configuration file holds.
- * @param file - the file.
- * @returns the reading; no failure rejects.
- */
-export async function readSource(file: ImportFile): Promise<ImportReading> {
+/** Read one configuration file through its tool's adapter; every server the adapter returns passes {@link candidateOf}. */
+async function readWith(adapter: ImportAdapter, path: string): Promise<ImportReading> {
   let text: string
   try {
-    text = await readFile(file.path, 'utf8')
+    text = await readFile(path, 'utf8')
   } catch (error) {
     return isNotFound(error) ? { state: 'missing' } : { state: 'unreadable', reason: 'access', error }
   }
+  let found: FoundServer[]
   try {
-    return { state: 'read', servers: READERS[file.kind](text) }
+    found = adapter.read(text)
   } catch {
     // A parser's message quotes the file's text, which can hold a credential, so the failure is not kept.
     return { state: 'unreadable', reason: 'syntax' }
   }
+  return { state: 'read', servers: found.map(candidateOf) }
+}
+
+/**
+ * Read the configuration file of each tool an import takes servers from.
+ * @param inherited - reads a variable of the environment the Host process inherited.
+ * @param home - the user's home directory.
+ * @returns each tool's file with what reading it yielded, in the order of the tools; no failure rejects.
+ */
+export function readSources(inherited: (name: string) => string | undefined, home: string): Promise<readonly SourceReading[]> {
+  return Promise.all(Object.values(ADAPTERS).map(async (adapter) => {
+    const file = { kind: adapter.kind, path: adapter.locate(inherited, home) }
+    return { file, reading: await readWith(adapter, file.path) }
+  }))
 }
 
 /**

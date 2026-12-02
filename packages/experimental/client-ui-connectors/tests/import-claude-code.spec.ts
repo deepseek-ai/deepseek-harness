@@ -1,16 +1,17 @@
 /**
- * `readClaudeCodeServers` reads the user-scope and local-scope servers of a Claude Code `.claude.json` as servers an
- * import writes, or as blocked.
+ * The Claude Code adapter locates the Claude Code `.claude.json` and reads its user-scope and local-scope servers as the
+ * file states them, or as entries that yield none.
  */
+import { join, resolve } from 'node:path'
 import { expect, it } from 'vitest'
-import { readClaudeCodeServers } from '../src/import-claude-code.ts'
-import { emptyDraft } from '../src/server-form.ts'
+import { claudeCodeAdapter } from '../src/import-claude-code.ts'
 
 const DOCS_URL = 'https://docs.example/mcp'
+const HOME = resolve('/home/user')
 
 /** The servers of a file whose user scope holds the given entries. */
 function user(servers: Readonly<Record<string, unknown>>) {
-  return readClaudeCodeServers(JSON.stringify({ mcpServers: servers }))
+  return claudeCodeAdapter.read(JSON.stringify({ mcpServers: servers }))
 }
 
 /** The one server of a file whose user scope holds a single entry. */
@@ -20,20 +21,26 @@ function only(entry: unknown, name = 'docs') {
   return servers[0]
 }
 
+it('locates `.claude.json` in the directory `CLAUDE_CONFIG_DIR` names, and otherwise in the home directory', () => {
+  const named = resolve('/data/claude')
+  const inherited: Record<string, string> = { CLAUDE_CONFIG_DIR: named, CODEX_HOME: resolve('/data/codex') }
+  expect(claudeCodeAdapter.locate(name => inherited[name], HOME)).toBe(join(named, '.claude.json'))
+  expect(claudeCodeAdapter.locate(() => undefined, HOME)).toBe(join(HOME, '.claude.json'))
+})
+
 it('reads a command with its arguments, and none of its environment or timeout', () => {
   const server = only({
     command: 'npx', args: ['-y', 'server-filesystem', '/tmp'], env: { MODE: 'fast', API_TOKEN: 'literal-token', KEY: '${GITHUB_TOKEN}' },
     timeout: 60_000,
   }, 'files')
   expect(server).toEqual({
-    name: 'files', disabled: false,
-    draft: { ...emptyDraft(), name: 'files', transport: 'stdio', command: 'npx', args: ['-y', 'server-filesystem', '/tmp'] },
+    name: 'files', disabled: false, transport: 'stdio', command: 'npx', args: ['-y', 'server-filesystem', '/tmp'], cwd: '',
   })
   expect(JSON.stringify(server)).not.toMatch(/literal-token|GITHUB_TOKEN|MODE/)
 })
 
 it('reads each project\'s local-scope servers after the user-scope ones, with the project directory as a command\'s working directory', () => {
-  const servers = readClaudeCodeServers(JSON.stringify({
+  const servers = claudeCodeAdapter.read(JSON.stringify({
     numStartups: 3,
     mcpServers: { files: { command: 'files-mcp' } },
     projects: {
@@ -54,16 +61,16 @@ it('reads each project\'s local-scope servers after the user-scope ones, with th
     ['/work/site', 'db', false],
     ['/work/flag', 'db', false],
   ])
-  expect(servers[0]).toMatchObject({ draft: { cwd: '' } })
-  expect(servers[1]).toMatchObject({ draft: { command: 'db-mcp', cwd: '/work/app' } })
-  expect(servers[2]).toMatchObject({ draft: { url: 'https://wiki.example/mcp', cwd: '' } })
+  expect(servers[0]).toMatchObject({ transport: 'stdio', cwd: '' })
+  expect(servers[1]).toMatchObject({ transport: 'stdio', command: 'db-mcp', cwd: '/work/app' })
+  expect(servers[2]).toEqual({ name: 'wiki', project: '/work/app', disabled: false, transport: 'streamable-http', url: 'https://wiki.example/mcp' })
   expect(servers[3]).toEqual({ name: 'odd', project: '/work/app', disabled: false, blocked: { kind: 'entry', detail: 'mcpServers.odd' } })
-  expect(servers[4]).toMatchObject({ draft: { cwd: '/work/site' } })
+  expect(servers[4]).toMatchObject({ transport: 'stdio', cwd: '/work/site' })
 })
 
-it('blocks a local-scope command whose project directory holds an expression the MCP manager would read', () => {
-  const [server] = readClaudeCodeServers(JSON.stringify({ projects: { '/work/${x}': { mcpServers: { db: { command: 'db-mcp' } } } } }))
-  expect(server).toEqual({ name: 'db', project: '/work/${x}', disabled: false, blocked: { kind: 'template' } })
+it('returns a local-scope command whose project directory holds an expression with that directory as written', () => {
+  const [server] = claudeCodeAdapter.read(JSON.stringify({ projects: { '/work/${x}': { mcpServers: { db: { command: 'db-mcp' } } } } }))
+  expect(server).toEqual({ name: 'db', project: '/work/${x}', disabled: false, transport: 'stdio', command: 'db-mcp', args: [], cwd: '/work/${x}' })
 })
 
 it.each(['http', 'streamable-http'])('reads the URL of a server of the type %s, and none of its headers or OAuth settings', (type) => {
@@ -71,8 +78,21 @@ it.each(['http', 'streamable-http'])('reads the URL of a server of the type %s, 
     type, url: DOCS_URL, headers: { 'Authorization': 'Bearer abc123', 'X-Key': '${DOCS_KEY}' }, headersHelper: './headers.sh',
     oauth: { clientId: 'abc', scopes: 'read write' },
   })
-  expect(server).toEqual({ name: 'docs', disabled: false, draft: { ...emptyDraft(), name: 'docs', url: DOCS_URL } })
+  expect(server).toEqual({ name: 'docs', disabled: false, transport: 'streamable-http', url: DOCS_URL })
   expect(JSON.stringify(server)).not.toMatch(/abc123|DOCS_KEY|headers\.sh|read write/)
+})
+
+it.each([
+  ['a command', { command: '${TOOLS}/bin/server' }, { command: '${TOOLS}/bin/server' }],
+  ['an argument', { command: 'npx', args: ['--root', '${ROOT:-/tmp}'] }, { args: ['--root', '${ROOT:-/tmp}'] }],
+  ['a URL', { type: 'http', url: `${DOCS_URL}?team=\${TEAM}` }, { url: `${DOCS_URL}?team=\${TEAM}` }],
+])('returns a variable that Claude Code expands in %s as the file writes it', (_case, entry, written) => {
+  expect(only(entry)).toMatchObject({ name: 'docs', disabled: false, ...written })
+})
+
+it('returns a server whose name or URL the server form refuses as the file writes it', () => {
+  expect(only({ command: 'npx' }, 'two words')).toMatchObject({ name: 'two words', transport: 'stdio', command: 'npx' })
+  expect(only({ type: 'http', url: 'ftp://docs.example/mcp' })).toMatchObject({ transport: 'streamable-http', url: 'ftp://docs.example/mcp' })
 })
 
 it.each([
@@ -106,27 +126,14 @@ it.each([
   expect(only(entry)).toEqual({ name: 'docs', disabled: false, blocked: { kind: 'entry', detail } })
 })
 
-it.each([
-  ['a command', { command: '${TOOLS}/bin/server' }],
-  ['an argument', { command: 'npx', args: ['--root', '${ROOT:-/tmp}'] }],
-  ['a URL', { type: 'http', url: `${DOCS_URL}?team=\${TEAM}` }],
-])('blocks a variable that Claude Code expands in %s', (_case, entry) => {
-  expect(only(entry)).toEqual({ name: 'docs', disabled: false, blocked: { kind: 'template' } })
-})
-
-it('blocks a server whose name or URL the server form refuses', () => {
-  expect(only({ command: 'npx' }, 'two words')).toMatchObject({ blocked: { kind: 'draft', problems: ['name-invalid'] } })
-  expect(only({ type: 'http', url: 'ftp://docs.example/mcp' })).toMatchObject({ blocked: { kind: 'draft', problems: ['url-invalid'] } })
-})
-
 it.each([['text', 'npx'], ['a list', ['npx']], ['null', null]])('blocks an entry that is %s', (_case, entry) => {
   expect(only(entry)).toEqual({ name: 'docs', disabled: false, blocked: { kind: 'entry', detail: 'mcpServers.docs' } })
 })
 
 it('reads no server from a file that holds none', () => {
-  expect(readClaudeCodeServers('{}')).toEqual([])
-  expect(readClaudeCodeServers('{"mcpServers":null,"projects":null}')).toEqual([])
-  expect(readClaudeCodeServers('{"mcpServers":{},"projects":{"/work":{}}}')).toEqual([])
+  expect(claudeCodeAdapter.read('{}')).toEqual([])
+  expect(claudeCodeAdapter.read('{"mcpServers":null,"projects":null}')).toEqual([])
+  expect(claudeCodeAdapter.read('{"mcpServers":{},"projects":{"/work":{}}}')).toEqual([])
 })
 
 it.each([
@@ -138,5 +145,5 @@ it.each([
   ['a project that is a list', '{"projects":{"/work":[]}}', new TypeError('/work is not an object')],
   ['a project whose servers are text', '{"projects":{"/work":{"mcpServers":"x"}}}', new TypeError('mcpServers is not an object')],
 ])('throws for %s', (_case, text, error) => {
-  expect(() => readClaudeCodeServers(text)).toThrow(error)
+  expect(() => claudeCodeAdapter.read(text)).toThrow(error)
 })
