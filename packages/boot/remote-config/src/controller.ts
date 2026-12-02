@@ -17,6 +17,7 @@ export class ConfigController {
   private state: RemoteConfigSnapshot = Object.freeze({
     source: 'default', configuration: undefined, features: DEFAULT_FEATURES, lastSuccessAt: undefined,
   })
+  private readonly listeners = new Set<(snapshot: RemoteConfigSnapshot) => void>()
   private persisted: Configuration | undefined
   private cacheFailure: 'read' | 'write' | 'close' | undefined
   private loggerFailed = false
@@ -48,10 +49,32 @@ export class ConfigController {
   get(): RemoteConfigSnapshot { return this.state }
 
   /**
+   * Observe the current snapshot and subsequent effective configuration changes.
+   * @param listener Receives the current snapshot immediately while the controller is active.
+   * @returns A disposer for this registration.
+   */
+  subscribe(listener: (snapshot: RemoteConfigSnapshot) => void): () => void {
+    const notify = (snapshot: RemoteConfigSnapshot) => {
+      try { listener(snapshot) }
+      catch (error) {
+        // A subscriber failure must not interrupt retrieval or other subscribers.
+        void error
+        this.log({ level: 'warn', event: 'subscriber-failed' })
+      }
+    }
+    if (!this.lifetime.signal.aborted) {
+      this.listeners.add(notify)
+      notify(this.state)
+    }
+    return () => { this.listeners.delete(notify) }
+  }
+
+  /**
    * Cancel and await owned work, then release storage.
    * @returns Resolves after teardown, including cache close failure reporting.
    */
   async stop(): Promise<void> {
+    this.listeners.clear()
     this.lifetime.abort()
     await this.task
   }
@@ -74,7 +97,13 @@ export class ConfigController {
   }
 
   private publish(configuration: Configuration, source: 'cache' | 'remote', time: number): void {
+    const changed = this.state.configuration === undefined || !isDeepStrictEqual(this.state.features, configuration.features)
     this.state = Object.freeze({ source, configuration, features: configuration.features, lastSuccessAt: time })
+    if (changed) {
+      for (const notify of [...this.listeners]) {
+        if (this.listeners.has(notify)) notify(this.state)
+      }
+    }
   }
 
   private async run(): Promise<void> {

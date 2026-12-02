@@ -640,10 +640,19 @@ Background retrieval backed by a versioned storage domain.
 
 ```ts cordis-catalog
 /**
- * Read without I/O; absent cache uses conservative defaults.
+ * Read without I/O. Later reads may return different values; existing snapshots remain immutable.
+ * @see [Reading and subscribing](../README.md#reading-and-subscribing)
  * @returns Immutable current settings and last successful retrieval time.
  */
 get(): RemoteConfigSnapshot
+
+/**
+ * Deliver the current snapshot immediately, then the first usable configuration and changes to known feature values.
+ * @param listener Synchronous callback receiving an immutable snapshot.
+ * @returns A disposer that stops delivery for this subscription.
+ * @see [Reading and subscribing](../README.md#reading-and-subscribing)
+ */
+subscribe(listener: (snapshot: RemoteConfigSnapshot) => void): () => void
 ```
 
 Source: [`packages/boot/remote-config/src/index.ts`](../../packages/boot/remote-config/src/index.ts)

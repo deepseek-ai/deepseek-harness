@@ -179,3 +179,36 @@ it('waits for cache loading during disposal without starting a request', async (
   expect(request).not.toHaveBeenCalled()
   expect(close).toHaveBeenCalledOnce()
 })
+
+it('delivers first usable values and feature changes independently of refresh metadata', async () => {
+  const request = vi.fn<RequestConfiguration>().mockResolvedValue({ kind: 'success', configuration })
+  const { controller, records } = setup(request, { endpoint: config.endpoint, fetchedAt: 1, configuration })
+  const seen: string[] = []
+  const cancel = controller.subscribe(snapshot => seen.push(snapshot.source))
+  const cancelBroken = controller.subscribe(() => { throw new Error('consumer failed') })
+  const skipped = vi.fn()
+  let removeSkipped = () => {}
+  controller.subscribe(() => removeSkipped())
+  removeSkipped = controller.subscribe(skipped)
+  await settle()
+  expect(skipped).toHaveBeenCalledTimes(1)
+  expect(seen).toEqual(['default', 'cache'])
+  expect(controller.get().source).toBe('remote')
+  expect(records.some(record => record.event === 'subscriber-failed')).toBe(true)
+  cancelBroken()
+  request.mockResolvedValue({ kind: 'success', configuration: { ...configuration, revision: 'two' } })
+  waits.shift()!.resolve(); await settle()
+  expect(seen).toEqual(['default', 'cache'])
+  request.mockResolvedValue({ kind: 'success', configuration: configurationSchema.parse({
+    ...configuration, revision: 'two', features: { recommended_update_channel: 'develop' },
+  }) })
+  waits.shift()!.resolve(); await settle()
+  expect(seen).toEqual(['default', 'cache', 'remote'])
+  cancel()
+  request.mockResolvedValue({ kind: 'success', configuration })
+  waits.shift()!.resolve(); await settle()
+  expect(seen).toHaveLength(3)
+  await controller.stop()
+  controller.subscribe(skipped)()
+  expect(skipped).toHaveBeenCalledTimes(1)
+})

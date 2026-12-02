@@ -45,6 +45,21 @@ kind: "package-reference"
 
 重定向、非 200 响应、不支持的 schema 版本和无效字段均视为失败。同一时刻只执行一个请求。关闭时取消请求，并等待进行中的存储操作结束。
 
+<a id="reading-and-subscribing"></a>
+### 读取与订阅配置
+
+不同客户端，以及同一客户端在不同时间，取得的配置都可能不同。每次调用 `get()` 都读取当时的不可变快照。建立订阅时立即收到当前快照，之后在首次取得有效配置或已识别的功能值变化时再次收到通知。仅修订号、来源或获取时间变化不会触发通知。刷新失败时保留最近可用的设置。
+
+例如，更新插件可以把推荐渠道传给自己的更新界面。示例中的 `recommendations.setTarget` 由消费者实现；渠道缺失时清除当前推荐。
+
+```typescript
+ctx.effect(() => ctx.remoteConfig.subscribe(({ features }) => {
+  recommendations.setTarget(features.recommended_update_channel)
+}))
+```
+
+消费者负责订阅生命周期和用户决定。重启后建立订阅会再次收到当前快照。更新界面可以按目标渠道保存用户的“不再提醒”选择，展示提示前先读取这一决定。
+
 <a id="understand-the-implementation"></a>
 ## 理解实现
 

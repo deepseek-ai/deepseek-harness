@@ -45,6 +45,21 @@ Read `ctx.remoteConfig.get()` after declaring a `remoteConfig` injection. Reads 
 
 Redirects, non-200 responses, unsupported schema versions and invalid fields count as failures. One request runs at a time. Shutdown cancels requests and waits for pending storage work.
 
+<a id="reading-and-subscribing"></a>
+### Reading and subscribing
+
+Different clients, or the same client at different times, may receive different settings. Each call to `get()` reads the current immutable snapshot. Each subscription immediately receives that snapshot, then receives the first usable configuration and changes to known feature values. Changes to revision, source or retrieval time alone do not trigger another callback. A failed refresh retains the last usable settings.
+
+For example, an update plugin can pass the current recommendation to its own update UI. Here `recommendations.setTarget` represents consumer code; an absent channel clears the target.
+
+```typescript
+ctx.effect(() => ctx.remoteConfig.subscribe(({ features }) => {
+  recommendations.setTarget(features.recommended_update_channel)
+}))
+```
+
+Consumers own the effect lifetime and user decisions. A new subscription after restart delivers the current snapshot again. An update UI can remember a dismissed target channel and consult that decision before showing another prompt.
+
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 

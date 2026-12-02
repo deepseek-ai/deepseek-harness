@@ -6,7 +6,7 @@ import type { RequestFailure } from './request.ts'
 export interface ConfigLogRecord {
   readonly time: number
   readonly level: 'info' | 'warn' | 'debug'
-  readonly event: 'loaded' | 'updated' | 'recovered' | 'request-failed' | 'cache-failed' | 'cache-recovered' | 'stopped'
+  readonly event: 'loaded' | 'updated' | 'recovered' | 'request-failed' | 'cache-failed' | 'cache-recovered' | 'subscriber-failed' | 'stopped'
   readonly source?: 'default' | 'cache'
   readonly revision?: string
   readonly reason?: RequestFailure | 'read' | 'write' | 'close'
