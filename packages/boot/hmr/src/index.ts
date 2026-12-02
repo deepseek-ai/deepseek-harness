@@ -1041,9 +1041,9 @@ const MODULE_EVALUATING = 3
 const MODULE_EVALUATED = 4
 
 /**
- * The namespace of a cached module job whose module is evaluating or evaluated, or `undefined` otherwise. A module
- * that failed to link, failed to evaluate, or was instantiated but not evaluated, as the modules after a failing one in
- * the same graph are, exports no running plugin, and reading its uninitialized bindings throws.
+ * The namespace of a cached module job whose module is evaluating or evaluated, or `undefined` otherwise. A module that
+ * failed to link or evaluate, or that was instantiated but never evaluated because another module in its graph failed
+ * to evaluate, exports no running plugin, and reading its uninitialized bindings throws.
  */
 function namespaceOf(job: ModuleJob | undefined): unknown {
   if (job?.module === undefined) return undefined
