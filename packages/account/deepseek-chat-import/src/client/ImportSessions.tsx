@@ -305,9 +305,8 @@ function ImportDialog({
   const { error } = state
   const accountName = profile?.name ?? t('dialog.accountFallback')
   const accountContact = profile?.contact ?? null
-  const origin: ImportOrigin | null = source === 'account'
-    ? account.signedIn ? { source: 'account', name: accountName, contact: accountContact } : null
-    : file === null ? null : { source: 'file', file }
+  const origin = importOrigin(source, account.signedIn, { name: accountName, contact: accountContact }, file)
+  const dropTitle = t(dragging ? 'dialog.dropActive' : 'dialog.drop')
   const tabId = (value: ImportSource) => `${ids}-source-${value}`
   const panel = account.offered ? { role: 'tabpanel', id: `${ids}-source`, 'aria-labelledby': tabId(source) } : {}
   return (
@@ -362,7 +361,7 @@ function ImportDialog({
                 {...dropTarget}
               >
                 <IconUploadOutlineMedium size={20} className={css.dropIcon} />
-                <span className={css.dropTitle}>{t(dragging ? 'dialog.dropActive' : 'dialog.drop')}</span>
+                <span className={css.dropTitle}>{dropTitle}</span>
                 <span className={css.dropHint} id={`${ids}-hint`}>{t('dialog.dropHint')}</span>
               </button>
             )
@@ -471,6 +470,25 @@ function AccountCard({ name, contact }: { name: string; contact: string | null }
 }
 
 /** Pick the `.one` or `.other` form of a summary line. */
+/**
+ * What the chosen source would import.
+ * @param source - the selected source.
+ * @param signedIn - whether a DeepSeek account is signed in.
+ * @param card - the account's name and contact as its card shows them.
+ * @param file - the chosen archive, or null before one is chosen.
+ * @returns the origin, or null while the account is signed out or no archive is chosen.
+ */
+function importOrigin(
+  source: ImportSource, signedIn: boolean, card: { name: string; contact: string | null }, file: File | null,
+): ImportOrigin | null {
+  if (source === 'account') {
+    if (!signedIn) return null
+    return { source: 'account', name: card.name, contact: card.contact }
+  }
+  if (file === null) return null
+  return { source: 'file', file }
+}
+
 function plural<K extends 'result.imported' | 'result.omitted' | 'result.skipped'>(key: K, count: number): `${K}.one` | `${K}.other` {
   return count === 1 ? `${key}.one` : `${key}.other`
 }

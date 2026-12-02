@@ -63,8 +63,9 @@ async function fixture() {
     })
     res.setHeader('content-type', 'application/json')
     // The exact path is the assertion: any other path falls through to the 404 below.
-    const answer = req.url === '/api/v0/chat_history/export' ? answers.export
-      : req.url === '/api/v0/chat_history/download' ? answers.download : undefined
+    let answer: Answer | undefined
+    if (req.url === '/api/v0/chat_history/export') answer = answers.export
+    else if (req.url === '/api/v0/chat_history/download') answer = answers.download
     if (answer === undefined) { res.writeHead(404).end('{}'); return }
     await answer.before?.()
     const code = answer.code ?? 0
