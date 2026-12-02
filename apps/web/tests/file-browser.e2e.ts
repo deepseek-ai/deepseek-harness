@@ -461,6 +461,8 @@ it('browses workspace files in tabs that share one pane tree', async () => {
   await column.locator('[data-textpreview-path]:visible', { hasText: 'b.txt' }).waitFor()
   // Past the column's slide, it stays open with the file's tab alone: no default page beside it.
   await expect.poll(() => column.evaluate(node => node.getAnimations({ subtree: true })
+    // Scroll-driven fades follow scroll position; the slide is a time-driven transition.
+    .filter(animation => animation.timeline instanceof DocumentTimeline)
     .filter(animation => animation.playState === 'running').length)).toBe(0)
   expect(await expand.count()).toBe(0)
   expect(await column.locator('[data-dockkit-pane]').count()).toBe(1)

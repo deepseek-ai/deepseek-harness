@@ -128,12 +128,14 @@ function firstRecallPulse(page: Page): Promise<boolean> {
 }
 
 /**
- * Wait until nothing under the page is animating, so a probe measures the settled
- * layout instead of a frame of a column slide.
+ * Wait until nothing time-driven under the page is animating, so a probe measures
+ * the settled layout instead of a frame of a column slide. Scroll-driven
+ * animations are excluded: they follow scroll position and never settle.
  * @param page - the page under test.
  */
 async function settled(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => document.getAnimations()
+    .filter(animation => animation.timeline instanceof DocumentTimeline)
     .every(animation => animation.playState === 'finished' || animation.playState === 'idle')),
   { timeout: 20_000 }).toBe(true)
 }
@@ -651,6 +653,7 @@ describe('web e2e: macOS window drag coverage', () => {
         const rect = element.getBoundingClientRect()
         return Math.round(innerWidth - rect.right) === 0
           && element.getAnimations({ subtree: true })
+            .filter(animation => animation.timeline instanceof DocumentTimeline)
             .every(animation => animation.playState === 'finished' || animation.playState === 'idle')
       }), { timeout: 15_000 }).toBe(true)
 

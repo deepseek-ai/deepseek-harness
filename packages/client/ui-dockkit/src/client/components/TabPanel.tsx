@@ -128,54 +128,6 @@ function selects(key: string): boolean {
 }
 
 /**
- * Which sides of the chip box hold chips scrolled out of view, as the
- * `data-dockkit-strip-scroll` value the stylesheet fades: `undefined` while
- * every chip is in view.
- */
-function hiddenSides(box: HTMLElement): 'start' | 'end' | 'start end' | undefined {
-  // Sub-pixel scroll positions: a side counts as hidden past one whole pixel.
-  const start = box.scrollLeft > 1
-  const end = box.scrollLeft + box.clientWidth < box.scrollWidth - 1
-  if (start && end) return 'start end'
-  if (start) return 'start'
-  if (end) return 'end'
-  return undefined
-}
-
-/**
- * Keep the chip box's `data-dockkit-strip-scroll` current: read after each
- * commit that can change the chips, on scroll, and on resize. Written to the
- * DOM directly rather than through state because a reading never changes
- * what renders, only how the stylesheet fades it.
- *
- * Known gap: a content-width change that alters neither `tabs` nor the box's
- * outer size — a live `renderTabTitle` growing a chip, or a drop-caret slot
- * mounting mid-drag — keeps the fade at its last reading until the next
- * scroll or resize. The fade is orientation chrome, so a stale edge fades a
- * few frames late rather than hiding anything.
- */
-function useStripScrollFades(box: RefObject<HTMLDivElement | null>, tabs: readonly TabId[]): void {
-  useLayoutEffect(() => {
-    const element = box.current
-    /* v8 ignore next -- the box is rendered unconditionally with the strip. */
-    if (element === null) return undefined
-    const apply = (): void => {
-      const sides = hiddenSides(element)
-      if (sides === undefined) delete element.dataset.dockkitStripScroll
-      else element.dataset.dockkitStripScroll = sides
-    }
-    apply()
-    element.addEventListener('scroll', apply, { passive: true })
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(apply)
-    observer?.observe(element)
-    return () => {
-      element.removeEventListener('scroll', apply)
-      observer?.disconnect()
-    }
-  }, [box, tabs])
-}
-
-/**
  * Move the chip box to `left` at once, overriding the stylesheet's smooth
  * `scroll-behavior` for this one assignment.
  */
@@ -186,19 +138,45 @@ function jumpTo(element: HTMLElement, left: number): void {
 }
 
 /**
+ * Bring `chip` into the chip box's padded scrollport with the browser's own
+ * nearest alignment: the box's `scroll-padding-inline` makes the chip stay
+ * clear of the stylesheet's fade band where the box is wide enough, and
+ * shrinks in a narrower box so that a chip still fits the region nearest
+ * alignment can bring into view. A chip already inside that region moves
+ * nothing. No rectangle is read, so aligning costs no layout read of our own
+ * inside the React commit.
+ */
+function alignChip(chip: HTMLElement, behavior: ScrollBehavior): void {
+  /* v8 ignore next -- jsdom lacks scrollIntoView; browsers always have it. */
+  if (typeof chip.scrollIntoView !== 'function') return
+  chip.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior })
+}
+
+/**
  * Bring the active chip into the chip box's view whenever the active tab or
  * the row of chips changes: a tab opened or selected past the box's edge, or
  * moved there by a close or a reorder, scrolls the box to it, with the fade
- * band (24px) cleared so the chip is not under it. A chip already in view
- * moves nothing. Direct DOM, like the fades above: the box's scroll position
- * renders nothing.
+ * band (24px) cleared so the chip is not under it. A chip already clear of
+ * that band moves nothing. Direct DOM: the box's scroll position renders
+ * nothing. The fades themselves are the stylesheet's business and cost no
+ * script.
+ *
+ * The move is the browser's nearest alignment of the chip, not a distance
+ * computed here; how far it travels, or that it does not travel at all, is
+ * decided by the scrollport and its `scroll-padding-inline`. Only a first
+ * placement with no recorded offset lands at once; every move after it asks
+ * for `auto` and leaves the pace to the stylesheet's smooth `scroll-behavior`.
  *
  * A box newly mounted, or newly showing another pane, first jumps to that
  * pane's offset in `offsets`, so a strip that replaces another for the same
  * pane continues from where that one stood and glides only the remaining
  * distance. With no recorded offset the first placement jumps rather than
  * glides from the row's start. The box records its offset in `offsets` when
- * it unmounts or leaves its pane.
+ * it unmounts or leaves its pane; a box that never scrolled records its
+ * start, which its successor then glides from like any other position.
+ *
+ * `tabs` is a dependency as the signal that the row of chips changed, not a
+ * value this hook reads.
  */
 function useActiveChipInView(
   box: RefObject<HTMLDivElement | null>,
@@ -227,19 +205,9 @@ function useActiveChipInView(
     placed.current = paneId
     const recorded = first ? offsets?.get(paneId) : undefined
     if (recorded !== undefined) jumpTo(element, recorded)
-    const bounds = element.getBoundingClientRect()
-    const rect = chip.getBoundingClientRect()
-    let delta = 0
-    if (rect.left < bounds.left) delta = rect.left - bounds.left - STRIP_FADE
-    else if (rect.right > bounds.right) delta = rect.right - bounds.right + STRIP_FADE
-    if (delta === 0) return
-    if (first && recorded === undefined) jumpTo(element, element.scrollLeft + delta)
-    else element.scrollLeft += delta
+    alignChip(chip, first && recorded === undefined ? 'instant' : 'auto')
   }, [box, chips, tabs, activeTabId, paneId, offsets])
 }
-
-/** Width of the chip box's fade at a hidden side; mirrors the stylesheet's 24px. */
-const STRIP_FADE = 24
 
 /** Why the split control cannot act right now. */
 function splitBlockedTitle(labels: PaneCallbacks['labels'], block: SplitBlock): string {
@@ -281,7 +249,6 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
   // The mounted chips by tab, for the keys that move focus between them.
   const [chips] = useState(() => new Map<TabId, HTMLElement>())
   const stripTabs = useRef<HTMLDivElement | null>(null)
-  useStripScrollFades(stripTabs, pane.tabs)
   useActiveChipInView(stripTabs, chips, pane.tabs, pane.activeTabId, pane.id, offsets)
   const block = callbacks.splitBlock(pane.id)
   const target = callbacks.dropTarget
