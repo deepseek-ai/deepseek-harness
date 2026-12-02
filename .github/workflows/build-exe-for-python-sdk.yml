@@ -273,7 +273,7 @@ jobs:
         run: >-
           pnpm exec tsx scripts/build-exe-for-python-sdk.ts --targets=${{ matrix.target }}
           ${{ inputs.ci && github.event_name == 'pull_request' && '--build-artifacts'
-              || matrix.target == 'node24-linux-arm64' && '--serial-build' || '' }}
+              || runner.os == 'Linux' && '--serial-build' || '' }}
 
       - name: Resolve platform outputs (POSIX)
         id: runtime-posix

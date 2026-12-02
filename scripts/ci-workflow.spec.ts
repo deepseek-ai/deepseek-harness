@@ -327,7 +327,7 @@ describe('CI workflow', () => {
     }
   })
 
-  it('selects PR artifact compilation and serial Linux ARM64 full builds', () => {
+  it('selects PR artifact compilation and serial Linux full builds', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/build-exe-for-python-sdk.yml'), 'build')
     if (!Array.isArray(job.steps)) throw new TypeError('Python runtime builder must define steps')
     const steps = job.steps.filter(isRecord)
@@ -343,8 +343,8 @@ describe('CI workflow', () => {
     for (const ci of [false, true]) {
       for (const event of ['pull_request', 'push', 'workflow_dispatch']) {
         const prArtifacts = ci && event === 'pull_request'
-        for (const [target, fullBuildFlag] of [['node24-linux-arm64', '--serial-build'], ['node24-linux-x64', '']]) {
-          const context = { inputs: { ci }, github: { event_name: event }, matrix: { target } }
+        for (const [os, fullBuildFlag] of [['Linux', '--serial-build'], ['macOS', ''], ['Windows', '']]) {
+          const context = { inputs: { ci }, github: { event_name: event }, runner: { os } }
           const selected: unknown = runInNewContext(expression, context, { timeout: 1000 })
           expect(selected).toBe(prArtifacts ? '--build-artifacts' : fullBuildFlag)
         }
