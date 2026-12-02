@@ -7,7 +7,7 @@
  */
 
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
-import type { ForgeBaseBranch, ForgeCommitRange, ForgeFileLayer, ForgeLocalScope } from '../types.ts'
+import type { ForgeBaseBranch, ForgeChangeCommits, ForgeFileLayer, ForgeLocalScope } from '../types.ts'
 
 /** The branch local changes show in place of the Session's checked-out one. */
 export interface ChangesHead {
@@ -33,8 +33,11 @@ export interface ChangesTabState {
   head: ChangesHead | null
   /** Branch the `branch` scope compares with, or null for the automatic fork point; other scopes keep it. */
   base: ForgeBaseBranch | null
-  /** Commits shown instead of the whole change request or `branch` scope, or null for all of them. */
-  commits: ForgeCommitRange | null
+  /**
+   * Commits shown instead of the whole change request or `branch` scope, or null for all of them. Only a change request
+   * view holds changes up to one commit.
+   */
+  commits: ForgeChangeCommits | null
   /** Review layer whose files show. */
   lens: ChangesLens
   /** Identity of the Host filter lens that keeps some of the shown files, or null for none. */
@@ -67,7 +70,7 @@ export type ChangesActions = {
   headed: (draft: ChangesState, tabId: string, head: ChangesHead | null) => void
   rooted: (draft: ChangesState, tabId: string, worktree: string | null) => void
   based: (draft: ChangesState, tabId: string, base: ForgeBaseBranch | null) => void
-  committed: (draft: ChangesState, tabId: string, commits: ForgeCommitRange | null) => void
+  committed: (draft: ChangesState, tabId: string, commits: ForgeChangeCommits | null) => void
   lensed: (draft: ChangesState, tabId: string, lens: ChangesLens) => void
   filtered: (draft: ChangesState, tabId: string, lens: string | null) => void
   toggledTests: (draft: ChangesState, tabId: string) => void
@@ -148,7 +151,7 @@ export const changesActions: ChangesActions = {
    * @param tabId - the tab being drawn.
    * @param commits - the commits, or null for all of them.
    */
-  committed: (d, tabId: string, commits: ForgeCommitRange | null) => { bucket(d, tabId).commits = commits },
+  committed: (d, tabId: string, commits: ForgeChangeCommits | null) => { bucket(d, tabId).commits = commits },
   /**
    * Show the files of another review layer.
    * @param d - draft state.

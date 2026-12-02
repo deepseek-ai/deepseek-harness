@@ -12,7 +12,7 @@
 
 import {
   useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent,
-  type ReactNode,
+  type ReactNode, type RefObject,
 } from 'react'
 import clsx from 'clsx'
 import {
@@ -22,14 +22,19 @@ import {
   Menu, Modal, Tooltip,
   type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {
+  GlobalStandardProps, HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
+} from '@deepseek-ai/dsh-client-ui-slots/client'
+// Type-only: the `useMediaQuery` standard prop merge.
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { SidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { fileAddressFor, pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type {
-  ForgeBaseBranch, ForgeBaseBranches, ForgeChangeRequestDiff, ForgeCommitRange, ForgeDiffFile, ForgeExtensionState, ForgeLensFrame,
-  ForgeLensKeep, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope, ForgeLocalWrite, ForgeLocalWriteResult,
+  ForgeBaseBranch, ForgeBaseBranches, ForgeChangeCommits, ForgeChangeRequestDiff, ForgeCommitRange, ForgeDiffFile, ForgeExtensionState,
+  ForgeLensFrame, ForgeLensKeep, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope, ForgeLocalWrite,
+  ForgeLocalWriteResult,
 } from '../types.ts'
 import { restorable } from '../restore.ts'
 import { lensVersion } from '../lens-version.ts'
@@ -46,6 +51,7 @@ import { BaseMenu } from './BaseMenu.tsx'
 import { HeadMenu } from './HeadMenu.tsx'
 import { parseChangesAddress, type ChangesSource, type ChangesTarget } from './changes-address.ts'
 import type { ChangesHead, ChangesLens, createChangesStore } from './changes-store.ts'
+import { ChangeStatus, type BoundStatusActions, type ChangeStatusFacts } from './ChangeStatus.tsx'
 import { CommitMenu } from './CommitMenu.tsx'
 import { HideTestsSwitch, LensControl, LensMenu, LENSES, ViewedProgress } from './ReviewControls.tsx'
 import { viewedStateOf, type ViewedFiles, type ViewedMarks } from './viewed-files.ts'
@@ -68,7 +74,7 @@ import type { SourcedAnnotation, ViewAnnotations } from './annotations.ts'
 import { foldedHunks, useLensRun } from './lens-filter.ts'
 import { LensFilterMenu, type LensChoice } from './LensFilter.tsx'
 import type {} from './slots.ts'
-import { observeToolbarFold } from './toolbar-fold.ts'
+import { observeHeaderFold, observeToolbarFold } from './toolbar-fold.ts'
 import type { FileThreads, ThreadActions, ThreadFocus, ThreadWrite } from './ReviewThreads.tsx'
 import { inFileOrder, type ThreadFilter } from './review-threads.ts'
 import { usePlacedThreads, useThreadRead, type PlacedThread } from './thread-state.ts'
@@ -82,10 +88,13 @@ type Translate = PropsLocale<typeof NS>['t']
 /** Kind of a local scope. */
 type ScopeKind = ForgeLocalScope['kind']
 
-/** A file the view scrolls to once, and the thread card it centers there with whether that card takes the focus. */
+/**
+ * A file the view scrolls to once, and the thread card it centers there with whether that card takes the focus. The
+ * thread's web page opens instead when the changes read by then lack the file; null without a page.
+ */
 interface Wanted {
   readonly path: string
-  readonly center: { readonly id: ForgeThreadId; readonly focus: boolean } | null
+  readonly center: { readonly id: ForgeThreadId; readonly focus: boolean; readonly url: string | null } | null
 }
 
 /** Business face of the changes tab body. */
@@ -104,11 +113,17 @@ export interface ChangesTabInjected {
     readonly panel: (visibility: string) => HostObservable<PanelSnapshot> | undefined
     readonly annotations: (address: string) => HostObservable<ViewAnnotations>
   }
-  /** Lens titles Client plugins describe and the Host's lenses and annotation limit; bound as `useLenses` and `useExtensions`. */
+  /**
+   * Lens titles Client plugins describe, the Host's lenses and annotation limit, and the active UI language; bound as
+   * `useLenses`, `useExtensions`, and `useLocale`.
+   */
   readonly hooks: {
     readonly lenses: HostObservable<readonly ForgeLensDescription[]>
     readonly extensions: HostObservable<StreamSnapshot<ForgeExtensionState | null>>
+    readonly locale: HostObservable<string>
   }
+  /** The actions the status blocks of a change request's view run on it, beyond opening a link. */
+  readonly changeActions: BoundStatusActions
   /** Classify the shown files with a Host lens; `signal` aborts the stream. */
   readonly changesLens: (request: ForgeLensRequest, signal: AbortSignal) => HostStream<ForgeLensFrame>
   /** Open the panel stream again after it ended. */
@@ -131,7 +146,7 @@ export interface ChangesTabInjected {
   readonly localCommits: (head: string | null, base: string | null, signal: AbortSignal) => Promise<RemoteResult<ForgeLocalCommits>>
   /** Read the changes of a change request, or of consecutive commits of it, by its binding URL; `signal` aborts the read. */
   readonly changeRequestDiff: (
-    url: string, commits: ForgeCommitRange | null, signal: AbortSignal,
+    url: string, commits: ForgeChangeCommits | null, signal: AbortSignal,
   ) => Promise<RemoteResult<ForgeChangeRequestDiff>>
   /** List the commits of a change request, or null when its provider does not read commits; `signal` aborts the read. */
   readonly changeRequestCommits: (url: string, signal: AbortSignal) => Promise<RemoteResult<ForgeCommitList | null>>
@@ -174,6 +189,7 @@ export type ChangesTabProps =
   & PropsStore<ReturnType<typeof createChangesStore>>
   & InjectFace<ChangesTabInjected>
   & PropsLocale<typeof NS>
+  & Pick<GlobalStandardProps, 'useMediaQuery'>
 
 /** The tab facts the changes view reads: its sidebar tab's, or the review page's for one change request. */
 export interface ChangesViewTab extends Pick<SidebarRightTabInfo['tab'], 'visible' | 'navigation' | 'signal'> {
@@ -183,8 +199,11 @@ export interface ChangesViewTab extends Pick<SidebarRightTabInfo['tab'], 'visibl
   readonly actions: Pick<SidebarRightTabInfo['tab']['actions'], 'bindCommands'>
 }
 
+/** The tab's props that it resolves itself before it draws the view. */
+type TabOnlyProps = 'useTabInfo' | 'sessionId' | 'usePanel' | 'useAnnotations' | 'useLocale' | 'useMediaQuery' | 'changeActions'
+
 /** Props of the changes view, which the changes tab and the review page draw. */
-export type ChangesViewProps = Omit<ChangesTabProps, 'useTabInfo' | 'sessionId' | 'usePanel' | 'useAnnotations'> & {
+export type ChangesViewProps = Omit<ChangesTabProps, TabOnlyProps> & {
   /** Tab facts. */
   readonly tab: ChangesViewTab
   /** What the view shows. */
@@ -199,6 +218,11 @@ export type ChangesViewProps = Omit<ChangesTabProps, 'useTabInfo' | 'sessionId' 
   readonly openFile: ((path: string) => void) | undefined
   /** Copy of the quote actions where they quote somewhere other than the Session's input. */
   readonly quoteCopy?: QuoteCopy | undefined
+  /**
+   * What the status control of a change request's view needs; undefined where the surroundings show the status, as on
+   * the review page, and the view then has no such control.
+   */
+  readonly status?: ChangeStatusFacts | undefined
 }
 
 /** Changes of either source as the view draws them. */
@@ -222,10 +246,10 @@ type ChangesData =
     readonly files: readonly ForgeDiffFile[]
     /** Binding URL of the change request. */
     readonly url: string
-    /** Commit the files end at, the head or the last chosen commit, which supplies unchanged lines. */
+    /** Commit the files end at: the head, the last chosen commit, or the commit they go up to; it supplies unchanged lines. */
     readonly headSha: string
     /** Commits the files cover, or null for the whole change request. */
-    readonly commits: ForgeCommitRange | null
+    readonly commits: ForgeChangeCommits | null
     /** Commits the checkout's branch has beyond the head, or null. */
     readonly localAhead: number | null
     /** Web page of each file at the head. */
@@ -258,6 +282,8 @@ const NO_GAPS: ReadonlyMap<number, GapReveal> = new Map()
 const NO_FOLDS: ReadonlyMap<string, { readonly hunks: ReadonlySet<number>; readonly lens: string }> = new Map()
 
 const NO_PATHS: ReadonlySet<string> = new Set()
+
+const NO_COMMITS: ReadonlySet<string> = new Set()
 
 const NO_ANNOTATIONS: ViewAnnotations = new Map()
 
@@ -325,7 +351,7 @@ async function readChanges(
   source: ChangesSource,
   scope: ForgeLocalScope,
   localHead: ChangesHead | null,
-  commits: ForgeCommitRange | null,
+  commits: ForgeChangeCommits | null,
   head: string | null,
   fresh: boolean,
   reads: Pick<ChangesTabInjected, 'localDiff' | 'changeRequestDiff' | 'changeRequestViewed'>,
@@ -358,6 +384,11 @@ function baseRefOf(scope: ForgeLocalScope): string | null {
   return scope.kind === 'branch' ? scope.base : null
 }
 
+/** The consecutive commits among a tab's chosen commits, or null for all commits and for changes up to one commit. */
+function rangeOf(commits: ForgeChangeCommits | null): ForgeCommitRange | null {
+  return commits !== null && 'from' in commits ? commits : null
+}
+
 /** The commits a local scope shows, or null for all of them and for scopes other than `branch`. */
 function commitsOf(scope: ForgeLocalScope): ForgeCommitRange | null {
   return scope.kind === 'branch' ? scope.commits : null
@@ -366,9 +397,10 @@ function commitsOf(scope: ForgeLocalScope): ForgeCommitRange | null {
 /**
  * The source review comments on loaded changes record: the change request head, or the local scope with its base and,
  * for another branch than the Session's checked-out one, that branch with the worktree the changes were read in.
+ * Changes up to a commit are the whole change request as that commit ended it, so they record that commit as the head.
  */
 function reviewSourceOf(data: ChangesData): ReviewSource {
-  if (data.kind === 'change') return { kind: 'change', url: data.url, headSha: data.headSha, commits: data.commits }
+  if (data.kind === 'change') return { kind: 'change', url: data.url, headSha: data.headSha, commits: rangeOf(data.commits) }
   const head: ReviewHead | undefined = data.head === null ? undefined : { key: data.head.ref, name: data.head.name, root: data.worktree }
   return {
     kind: 'local', scope: data.scope.kind, base: data.base, baseRef: baseRefOf(data.scope), commits: commitsOf(data.scope),
@@ -424,19 +456,54 @@ function pathTooltipOf(file: ForgeDiffFile, t: Translate): string {
   return file.status === 'renamed' && file.previousPath !== null ? t('diff.renamedPath', { from: file.previousPath, path: file.path }) : file.path
 }
 
-/** The badge after a path: how the file changed, and whether a branch view's file is untracked. */
-function badgeOf(file: ForgeDiffFile, data: ChangesData, t: Translate): string {
-  const parts: string[] = []
-  if (file.status === 'added') parts.push(t('diff.newFile'))
-  else if (file.status === 'deleted') parts.push(t('diff.deletedFile'))
-  else if (file.status === 'renamed' && file.previousPath !== null) parts.push(t('diff.renamed', { from: renamedFrom(file.previousPath, file.path) }))
-  if (file.untracked && data.kind === 'local' && data.scope.kind === 'branch') parts.push(t('diff.badgeUncommitted'))
-  return parts.join(' · ')
+/** The badge after a path and the letter a narrow view draws in its place. */
+interface FileBadge {
+  readonly text: string
+  /** Git's status letter for the change, or `U` for an untracked file as editors mark it; the same in every language. */
+  readonly letter: string
 }
 
-function ChangeHeader({ url, entry, openLink, commitMenu, reviewCount, reviewDisabled, onReview, t }: {
+/** The badge after a path: how the file changed, and whether a branch view's file is untracked. */
+function badgeOf(file: ForgeDiffFile, data: ChangesData, t: Translate): FileBadge {
+  const parts: string[] = []
+  let letter = ''
+  if (file.status === 'added') {
+    parts.push(t('diff.newFile'))
+    letter = 'A'
+  } else if (file.status === 'deleted') {
+    parts.push(t('diff.deletedFile'))
+    letter = 'D'
+  } else if (file.status === 'renamed' && file.previousPath !== null) {
+    parts.push(t('diff.renamed', { from: renamedFrom(file.previousPath, file.path) }))
+    letter = 'R'
+  }
+  if (file.untracked && data.kind === 'local' && data.scope.kind === 'branch') {
+    parts.push(t('diff.badgeUncommitted'))
+    letter = 'U'
+  }
+  return { text: parts.join(' · '), letter }
+}
+
+/**
+ * Fold a header row for as long as it shows: its names shorten first, then its controls take their compact forms.
+ * @returns the ref of the row.
+ */
+function useHeaderFold(): RefObject<HTMLDivElement | null> {
+  const row = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    /* v8 ignore next -- a header renders its row whenever it renders */
+    if (row.current === null) return
+    return observeHeaderFold(row.current)
+  }, [])
+  return row
+}
+
+function ChangeHeader({ url, entry, status, openLink, commitMenu, reviewCount, reviewDisabled, onReview, t }: {
   readonly url: string
+  /** The change request's panel entry; undefined before the panel names it and while the tab is hidden, which reads no panel state. */
   readonly entry: ChangeRequestEntry | undefined
+  /** What the status control needs, or undefined for a view without one. */
+  readonly status: ChangeStatusFacts | undefined
   /** Commit picker left of the review button. */
   readonly commitMenu: ReactNode
   readonly reviewCount: number
@@ -449,12 +516,22 @@ function ChangeHeader({ url, entry, openLink, commitMenu, reviewCount, reviewDis
   const number = numberOf(entry ?? { ref: null, url })
   const tone = toneOf(snapshot)
   const href = snapshot === null ? url : snapshot.url
+  const row = useHeaderFold()
+  const title = snapshot === null ? url : snapshot.title
   return (
-    <div className={css.header}>
+    <div ref={row} className={css.header}>
       <ChangeRequestGlyph tone={tone} label={t('change.stateAria', { state: t(TONE_LABEL[tone]) })} />
-      <span className={css.headerTitle}>{snapshot === null ? url : snapshot.title}</span>
-      {number !== null && <span className={css.headerNumber}>{t('change.number', { number })}</span>}
+      <span className={css.headerName}>
+        <Tooltip label={title} side="bottom" portal delayMs={500} maxWidth={360} onlyWhenClipped>
+          <span className={css.headerTitle} data-fold-floor="">{title}</span>
+        </Tooltip>
+        {number !== null && <span className={css.headerNumber}>{t('change.number', { number })}</span>}
+      </span>
       <span className={css.headerEnd}>
+        {/* A hidden tab has no entry, so the control unmounts there with its open panel and the menus of its blocks. */}
+        {status !== undefined && entry !== undefined && snapshot !== null && (
+          <ChangeStatus entry={entry} snapshot={snapshot} {...status} t={t} />
+        )}
         {commitMenu}
         <Button size="sm" variant="outline" className={css.headerAction} disabled={reviewDisabled} onClick={onReview}>
           {t('review.submit')}{reviewCount > 0 ? ` (${reviewCount})` : ''}
@@ -470,9 +547,9 @@ function ChangeHeader({ url, entry, openLink, commitMenu, reviewCount, reviewDis
 }
 
 /**
- * The local view's header: the head picker, then for the `branch` scope the base branch picker and, while a working
- * tree is read, a note that uncommitted changes count; for another scope, what it compares. Writes and the create
- * button belong to the Session's own checkout.
+ * The local view's header: the head picker, then for the `branch` scope the base branch picker, whose menu says
+ * whether uncommitted changes count; for another scope, what it compares. Writes and the create button belong to the
+ * Session's own checkout.
  */
 function LocalHeader({
   state, scope, head, headMissing, base, baseLabel, missing, visible, diffBases, chooseHead, choose, commitMenu, bulk, createChangeRequest,
@@ -508,24 +585,39 @@ function LocalHeader({
   const listHeads = useCallback((query: string, signal: AbortSignal) => diffBases(null, query, signal), [diffBases])
   // A branch that no worktree has checked out is read from its commits; a checkout's comparison counts its uncommitted changes.
   const committedOnly = head !== null && head.worktree === null
+  const baseNote = t(committedOnly ? 'diff.base.noteCommitted' : 'diff.base.note')
+  // The base the automatic choice compares with: the panel's for the Session's own checkout, else the one the diff was read with.
+  const automaticBase = head === null ? state?.local?.base : baseLabel
+  const row = useHeaderFold()
   return (
-    <div className={css.header}>
+    <div ref={row} className={css.header}>
       <span className={css.headerIcon}><IconBranchOutlineRegular size={15} /></span>
       <HeadMenu chosen={head} own={checkout?.branch ?? checkout?.commit ?? GIT_HEAD} missing={headMissing} visible={visible}
         list={listHeads} choose={chooseHead} t={t} />
       {scope === 'branch' ? <>
         <span className={css.headerArrow} aria-hidden="true">→</span>
-        <BaseMenu chosen={base} label={base?.name ?? (head === null ? state?.local?.base : baseLabel) ?? t('diff.base.automatic')}
-          missing={missing} note={t(committedOnly ? 'diff.base.noteCommitted' : 'diff.base.note')}
+        <BaseMenu chosen={base} label={base?.name ?? automaticBase ?? t('diff.base.automatic')}
+          missing={missing} note={baseNote}
           visible={visible} list={listBases} choose={choose} t={t} />
-        {!committedOnly && <span className={clsx(css.headerNote, css.headerSuffix)}>{t('diff.base.uncommitted')}</span>}
-      </> : <span className={css.headerNote}>{t(SCOPE_NOTE[scope])}</span>}
+      </> : (
+        <Tooltip label={t(SCOPE_NOTE[scope])} side="bottom" portal delayMs={500} onlyWhenClipped>
+          <span className={css.headerNote}>{t(SCOPE_NOTE[scope])}</span>
+        </Tooltip>
+      )}
       {(scope === 'branch' || creatable || bulk !== null) && <span className={css.headerEnd} data-forge-header-buttons={scope === 'branch' ? undefined : ''}>
         {scope === 'branch' && commitMenu}
         {bulk !== null && (
           <Button size="sm" variant="outline" className={css.headerAction} disabled={bulk.disabled} data-forge-write-all="" onClick={bulk.run}>{bulk.label}</Button>
         )}
-        {creatable && <Button size="sm" variant="outline" className={css.headerAction} onClick={createChangeRequest}>{t('changes.local.create')}</Button>}
+        {creatable && (
+          // The tooltip names the button only in its icon form, where the label is cut off.
+          <Tooltip label={t('changes.local.create')} side="bottom" align="end" portal delayMs={500} onlyWhenClipped>
+            <Button size="sm" variant="outline" className={clsx(css.headerAction, css.compactable)} onClick={createChangeRequest}>
+              <span className={css.compactIcon} aria-hidden="true"><ChangeRequestGlyph tone="open" tinted={false} size={15} /></span>
+              <span className={css.compactText}>{t('changes.local.create')}</span>
+            </Button>
+          </Tooltip>
+        )}
       </span>}
     </div>
   )
@@ -599,8 +691,15 @@ function OrphanReviews({ path, actions, t }: PropsLocale<typeof NS> & {
  * @param props - tab information, the tab's choices, the panel snapshot hook, reads and actions, and copy.
  * @returns the view body.
  */
-export function ChangesTab({ useTabInfo, sessionId, usePanel, useAnnotations, ...props }: ChangesTabProps): ReactNode {
+export function ChangesTab({
+  useTabInfo, sessionId, usePanel, useAnnotations, useLocale, useMediaQuery, changeActions, ...props
+}: ChangesTabProps): ReactNode {
   const { tab } = useTabInfo()
+  const locale = useLocale(value => value)
+  const coarsePointer = useMediaQuery('(pointer: coarse)')
+  const { openLink } = props
+  const status = useMemo(() => ({ locale, coarsePointer, actions: { ...changeActions, openLink } }),
+    [locale, coarsePointer, changeActions, openLink])
   const target = useMemo(() => parseChangesAddress(tab.contentId), [tab.contentId])
   if (target === undefined) throw new Error(`forge-panel: not a changes address "${tab.contentId}"`)
   const snapshot = usePanel(tab.visible ? 'visible' : 'inactive')
@@ -610,7 +709,7 @@ export function ChangesTab({ useTabInfo, sessionId, usePanel, useAnnotations, ..
     tabActions.openResource(fileAddressFor(sessionId, undefined, path))
   }, [tabActions, sessionId])
   return <ChangesView {...props} tab={tab} source={target.source} target={target} snapshot={snapshot} annotations={annotations}
-    openFile={openFile} />
+    openFile={openFile} status={status} />
 }
 
 /**
@@ -619,7 +718,8 @@ export function ChangesTab({ useTabInfo, sessionId, usePanel, useAnnotations, ..
  * @returns the view body.
  */
 export function ChangesView({
-  tab, source, target: viewTarget, snapshot, annotations: viewAnnotations, openFile, quoteCopy, useStore, actions, reconnect, localDiff,
+  tab, source, target: viewTarget, snapshot, annotations: viewAnnotations, openFile, quoteCopy, status, useStore, actions, reconnect,
+  localDiff,
   localWrite, diffBases, localText,
   localCommits, changeRequestDiff, changeRequestText, changeRequestCommits, changeRequestReview, changeRequestReviewWrite, viewedFiles,
   changeRequestViewed, setFileViewed, openLink, copyPath, createChangeRequest, addReviewToInput, addThreadToInput, reviewQueue,
@@ -755,7 +855,7 @@ export function ChangesView({
   // The Session's own checkout names no head, so its scopes keep the identity they had before heads.
   const localScope = useMemo((): ForgeLocalScope => {
     const shown = headRef === null ? {} : { head: headRef }
-    return scope === 'branch' ? { kind: 'branch', ...shown, base: base?.ref ?? null, commits: chosenCommits } : { kind: scope, ...shown }
+    return scope === 'branch' ? { kind: 'branch', ...shown, base: base?.ref ?? null, commits: rangeOf(chosenCommits) } : { kind: scope, ...shown }
   }, [scope, headRef, base, chosenCommits])
   // Other plugins contribute to the Session's own local changes; another head shows without their slots and annotations.
   const target = localHead === null ? viewTarget : null
@@ -786,6 +886,11 @@ export function ChangesView({
   const dataKey = source.kind === 'local' ? JSON.stringify(localScope) : `change\n${JSON.stringify(changeCommits)}`
   const [loaded, setLoaded] = useState<{ readonly key: string; readonly data: ChangesData } | null>(null)
   const [failure, setFailure] = useState<{ readonly key: string; readonly code: string } | null>(null)
+  // Commits the code host answered it does not have when the reader opened a thread written on them. Threads written on
+  // them are lost and open in their file's outdated section; a refresh forgets the commits, so the host is asked again.
+  const [goneAt, setGoneAt] = useState<{ readonly attempt: number; readonly commits: ReadonlySet<string> }>(
+    { attempt, commits: NO_COMMITS })
+  const gone = goneAt.attempt === attempt ? goneAt.commits : NO_COMMITS
   // Names the read the inputs ask for; it is in flight until `finished` matches it.
   const read = version === null ? null : `${dataKey}\n${navigation.revision}\n${attempt}\n${version}`
   const [finished, setFinished] = useState<string | null>(null)
@@ -811,6 +916,15 @@ export function ChangesView({
         if (!result.ok && result.error.code === 'forgePanel/stale-head') {
           setRefused({ read, statusAt: readAt })
           setFailure(null)
+          return
+        }
+        // The code host does not have the commit the changes go up to, which a thread written on it named: the view
+        // returns to all commits, where that thread stays in its file's outdated section and the pending jump ends.
+        if (!result.ok && result.error.code === 'forgePanel/commits-missing' && changeCommits !== null && 'upTo' in changeCommits) {
+          const commit = changeCommits.upTo
+          setGoneAt(value => ({ attempt, commits: new Set([...value.attempt === attempt ? value.commits : [], commit]) }))
+          actions.committed(tab.id, null)
+          live.current.report('toast.commitGone', { params: { commit: commit.slice(0, 7) } })
           return
         }
         // The worktree that had the shown branch checked out is gone, so the tab falls back to the branch's commits,
@@ -844,9 +958,13 @@ export function ChangesView({
   const prAuthor = entry?.snapshot?.author ?? null
   const threadRead = useThreadRead({ visible: tab.visible, url: source.kind === 'change' ? source.url : null, head: prHead,
     updatedAt: entry?.snapshot?.updatedAt ?? null, statusAt, attempt, revision: reviewRevision + hostRevision, read: changeRequestReview })
-  const review = data?.kind === 'change' && threadRead.review !== null && threadRead.review.headSha === prHead
-    && (data.commits !== null || data.headSha === prHead) ? threadRead.review : null
-  const placed = usePlacedThreads(review, data?.kind === 'change' ? { head: prHead ?? '', end: data.headSha, commits: data.commits } : null)
+  // While other commits of the change request load, its threads stay placed in the changes shown before, so the thread
+  // list and its toolbar button stay where they are, with the list's scroll position, instead of leaving and coming back.
+  const threadsOn = data ?? (loaded?.data.kind === 'change' && source.kind === 'change' && loaded.data.url === source.url ? loaded.data : null)
+  const review = threadsOn?.kind === 'change' && threadRead.review !== null && threadRead.review.headSha === prHead
+    && (threadsOn.commits !== null || threadsOn.headSha === prHead) ? threadRead.review : null
+  const placed = usePlacedThreads(review,
+    threadsOn?.kind === 'change' ? { head: prHead ?? '', end: threadsOn.headSha, commits: threadsOn.commits, gone } : null)
   const [threadList, setThreadList] = useState<{
     readonly open: boolean
     readonly filter: ThreadFilter
@@ -856,6 +974,9 @@ export function ChangesView({
   const threadsToggle = useRef<HTMLButtonElement>(null)
   const [focus, setFocus] = useState<ThreadFocus | null>(null)
   const allFiles = useMemo(() => filesInTreeOrder(changedFileTree(data?.files ?? [])), [data])
+  // The thread list orders its files as the changes its threads are placed in do.
+  const threadFiles = useMemo(() => data !== null || threadsOn === null ? allFiles : filesInTreeOrder(changedFileTree(threadsOn.files)),
+    [data, threadsOn, allFiles])
   // A Host filter lens keeps files only once its result for the shown files arrived; until then every file shows.
   const extensions = useExtensions(current => current.state)
   const descriptions = useLenses(current => current)
@@ -936,7 +1057,7 @@ export function ChangesView({
   const failed = failure !== null && failure.key === dataKey ? failure.code : null
   // Review marks can refresh while a file read is in flight. The commit supplies its text and the patch digests identify its gaps.
   const expansionSource = useMemo(() => data?.kind === 'change'
-    ? JSON.stringify([data.url, data.headSha, data.commits?.from, data.commits?.to, data.files.map(file => file.digest)])
+    ? JSON.stringify([data.url, data.headSha, data.commits, data.files.map(file => file.digest)])
     : data, [data])
   const [expansion, setExpansion] = useState<Expansion>({ source: null, texts: {}, open: {} })
   const current = expansion.source === expansionSource ? expansion : { source: expansionSource, texts: {}, open: {} }
@@ -977,12 +1098,18 @@ export function ChangesView({
       if (kept !== null && !Object.hasOwn(kept, hidden.path)) actions.filtered(tab.id, null)
       return
     }
+    const { center } = wanted
+    // A thread opened before these changes were read has no card in them when they lack its file, so it opens on the host.
+    if (center !== null && !allFiles.some(file => file.path === wanted.path)) {
+      if (center.url !== null) openLink(center.url)
+      setWanted(null)
+      return
+    }
     // The browser's scroll anchoring keeps the section in place while the sections above it draw their lines.
     const section = sections.current.get(wanted.path)
     section?.scrollIntoView({ block: 'start' })
     // A thread the reader opened from the thread list or a file's unresolved count centers inside its file, which the jump
     // expanded and revealed; the jump ends here, so a later jump to the file stops at its header.
-    const { center } = wanted
     if (center !== null) {
       /* v8 ignore next 4 -- a centered thread's file is drawn and its card unfolded, so both are found. */
       const card = [...section?.querySelectorAll<HTMLElement>('[data-forge-thread]') ?? []]
@@ -992,7 +1119,7 @@ export function ChangesView({
     }
     if (scrollport.current !== null) jumpPosition.current = { data, top: scrollport.current.scrollTop }
     setWanted(null)
-  }, [tab.visible, wanted, data, allFiles, lens, hideTests, kept, actions, tab.id])
+  }, [tab.visible, wanted, data, allFiles, lens, hideTests, kept, actions, tab.id, openLink])
   const refresh = useCallback((): void => { setAttempt(value => value + 1) }, [])
   const writes = useLocalWrites({ localWrite, report, reread: refresh, rereading })
   // Staging and restoring act on the `unstaged` scope and unstaging on `staged`; in the other scopes a write could leave
@@ -1098,9 +1225,11 @@ export function ChangesView({
     return list
   }
 
-  // A review addresses the head commit, so it is submitted from the view of the whole change request. A pending review on
-  // the code host is submitted or discarded there; without one, the summary and any comment drafts kept in the browser
-  // are published as one review.
+  // A review addresses the head commit whatever commits the view shows: the head the whole diff was read at, or the head
+  // of the latest status beside chosen commits. A pending review on the code host is submitted or discarded there;
+  // without one, the summary and any comment drafts kept in the browser are published as one review.
+  let reviewHead: string | null = null
+  if (data?.kind === 'change') reviewHead = data.commits === null ? data.headSha : prHead
   const pendingReview = review?.pendingReview ?? null
   const finishWrite = async (send: () => Promise<string | undefined>, done: ForgePanelKey): Promise<void> => {
     if (reviewRunning.current) return
@@ -1120,7 +1249,7 @@ export function ChangesView({
       setReviewBusy(false)
     }
   }
-  // The change request a review addresses, once its commits are read; another head or scope offers no review form.
+  // The change request a review addresses, at `reviewHead`; local changes offer no review form.
   const reviewData = data !== null && data.kind === 'change' ? data : null
   const closeReview = useCallback((): void => { setReviewOpen(false) }, [])
   const checkReview = useCallback((): void => {
@@ -1132,26 +1261,26 @@ export function ChangesView({
     setReviewError(null)
   }, [queue])
   const discardReview = useCallback((): void => {
-    /* v8 ignore next -- the discard control renders only with a change request and a pending review */
-    if (reviewData === null || pendingReview === null) return
-    void finishWrite(() => writeReview(reviewData.url, { kind: 'discard-pending', headSha: reviewData.headSha, review: pendingReview.id }), 'review.discarded')
-  }, [finishWrite, pendingReview, reviewData, writeReview])
+    /* v8 ignore next -- the discard control renders only with a change request, the head a review addresses, and a pending review */
+    if (reviewData === null || reviewHead === null || pendingReview === null) return
+    void finishWrite(() => writeReview(reviewData.url, { kind: 'discard-pending', headSha: reviewHead, review: pendingReview.id }), 'review.discarded')
+  }, [finishWrite, pendingReview, reviewData, reviewHead, writeReview])
   const submitReviewForm = useCallback((): void => {
-    /* v8 ignore next -- the review form renders only with a change request */
-    if (reviewData === null) return
+    /* v8 ignore next -- the review form renders only with a change request and the head a review addresses */
+    if (reviewData === null || reviewHead === null) return
     const latest = queue.getSnapshot()
     if (pendingReview === null) {
-      void publishReview(reviewData.url, { kind: 'review', headSha: reviewData.headSha, event: latest.event,
+      void publishReview(reviewData.url, { kind: 'review', headSha: reviewHead, event: latest.event,
         body: latest.body, comments: latest.comments.map(item => item.comment) }, url => queue.finish(true, url))
       return
     }
     // The submission is kept as the write to reconcile until the host answers, so an unknown outcome blocks another
     // submission, which would otherwise publish a second review once the pending review no longer reads.
     void finishWrite(async () => {
-      if (!queue.begin({ kind: 'review', headSha: reviewData.headSha, event: latest.event, body: latest.body, comments: [] })) {
+      if (!queue.begin({ kind: 'review', headSha: reviewHead, event: latest.event, body: latest.body, comments: [] })) {
         return t('review.saveFailed')
       }
-      const refusal = await sendWrite(reviewData.url, { kind: 'submit-pending', headSha: reviewData.headSha, review: pendingReview.id,
+      const refusal = await sendWrite(reviewData.url, { kind: 'submit-pending', headSha: reviewHead, review: pendingReview.id,
         event: latest.event, body: latest.body })
       if (refusal === undefined) {
         if (!queue.finish(true)) report('review.saveFailed')
@@ -1160,9 +1289,9 @@ export function ChangesView({
       if (!refusal.unknown) queue.finish(false)
       return refusal.message
     }, 'review.submitted')
-  }, [finishWrite, pendingReview, publishReview, queue, report, reviewData, sendWrite, t])
-  const reviewForm = tab.visible && reviewData !== null && reviewOpen && reviewData.commits === null && <SubmitReview queue={queue}
-    url={reviewData.url} headSha={reviewData.headSha} pending={pendingReview} events={review?.reviewEvents ?? null} busy={reviewBusy}
+  }, [finishWrite, pendingReview, publishReview, queue, report, reviewData, reviewHead, sendWrite, t])
+  const reviewForm = tab.visible && reviewData !== null && reviewOpen && reviewHead !== null && <SubmitReview queue={queue}
+    url={reviewData.url} headSha={reviewHead} pending={pendingReview} events={review?.reviewEvents ?? null} busy={reviewBusy}
     error={reviewError}
     close={closeReview}
     check={checkReview} reconcile={reconcileReview}
@@ -1183,7 +1312,7 @@ export function ChangesView({
   const recordActions: ReviewActions = {
     source: shownSource ?? (source.kind === 'local'
       ? reviewSourceOf({ kind: 'local', files: [], scope: localScope, head: localHead, worktree: localHead?.worktree ?? null, base: null, omitted: 0 })
-      : { kind: 'change', url: source.url, headSha: '', commits: changeCommits }),
+      : { kind: 'change', url: source.url, headSha: '', commits: rangeOf(changeCommits) }),
     records: queue, addToInput: addReviewToInput, openLink, quoteCopy, onRemoved: reportRemoved,
   }
   const absentPaths = [...new Set([...reviewState.comments, ...reviewState.records.map(item => item.selection)]
@@ -1226,20 +1355,28 @@ export function ChangesView({
     threadsToggle.current?.focus()
   }, [])
   /**
-   * Show a thread: all commits for a thread the chosen ones do not hold, whose diff holds the file of every thread with a
-   * position at the head, then its file, with the thread unfolded and centered; `focusCard` moves the focus to it. A
-   * thread on a file the shown changes lack opens on the host.
+   * Show a thread in its file, unfolded and centered; `focusCard` moves the focus to it. With `written`, an outdated
+   * thread shows in the changes up to the commit it was written on, where its lines still are, while the status names
+   * the base commit those changes start from; without that commit, and when it is lost, it stays in its file's outdated
+   * section. Chosen commits that do not show the thread give way to all commits, whose diff holds the file of every
+   * thread with a position at the head: commits that do not hold its lines, and commits whose changes lack its file or
+   * are still being read, when the thread list shows the places of the changes read before. A thread on a file that
+   * all commits lack opens on the host, at once when they are loaded and else once they are.
    */
-  const openThread = ({ thread, place }: PlacedThread, focusCard: boolean): void => {
-    if (place.kind === 'elsewhere') actions.committed(tab.id, null)
-    else if (!allFiles.some(file => file.path === thread.path)) {
-      const url = thread.comments[0]?.url ?? null
+  const openThread = ({ thread, place }: PlacedThread, focusCard: boolean, written = false): void => {
+    const original = written && place.kind === 'outdated' && !place.lost && entry?.snapshot?.baseSha !== undefined ? thread.original : null
+    // No file is held while other changes are read.
+    const held = allFiles.some(file => file.path === thread.path)
+    const url = thread.comments[0]?.url ?? null
+    if (original !== null) actions.committed(tab.id, { upTo: original.commit })
+    else if (place.kind === 'elsewhere' || (!held && changeCommits !== null)) actions.committed(tab.id, null)
+    else if (!held && data !== null) {
       if (url !== null) openLink(url)
       return
     }
     setFocus(value => ({ id: thread.id, revision: (value?.revision ?? 0) + 1 }))
     setRevealed(value => new Set([...value, thread.path]))
-    jump(thread.path, { id: thread.id, focus: focusCard })
+    jump(thread.path, { id: thread.id, focus: focusCard, url })
   }
   const jump = (path: string, center: Wanted['center'] = null): void => {
     setTreeState(value => ({ ...value, selected: path }))
@@ -1438,6 +1575,7 @@ export function ChangesView({
         }}>
         {files.map((file) => {
           const path = file.path
+          const badge = badgeOf(file, data, t)
           return (
             <DiffFile
               key={path}
@@ -1451,7 +1589,8 @@ export function ChangesView({
               open={current.open[path] ?? NO_GAPS}
               split={split}
               wrap={wrap}
-              badge={badgeOf(file, data, t)}
+              badge={badge.text}
+              badgeLetter={badge.letter}
               tooltip={pathTooltipOf(file, t)}
               threads={fileThreads.get(path)}
               annotations={annotations.get(path)}
@@ -1501,7 +1640,7 @@ export function ChangesView({
   const openListedThread = useCallback((entry: PlacedThread, covering: boolean): void => {
     // A list that covers the files closes and hands the focus to the thread it opens, which it would cover.
     if (covering) setThreadList(value => ({ ...value, open: false }))
-    openThread(entry, covering)
+    openThread(entry, covering, true)
   }, [openThread])
   const chooseCommit = useCallback((next: ForgeCommitRange | null): void => { actions.committed(tab.id, next) }, [actions, tab.id])
   const chooseLocalHead = useCallback((next: ChangesHead | null): void => { actions.headed(tab.id, next) }, [actions, tab.id])
@@ -1520,9 +1659,14 @@ export function ChangesView({
   const localSource = source.kind === 'local'
   const commitList = localSource ? listLocalCommits : listChangeCommits
   const commitKept = localSource ? 'newest' : 'oldest'
-  const commitMenu = localSource && scope !== 'branch' ? null : <CommitMenu chosen={chosenCommits} visible={tab.visible}
-    list={commitList} kept={commitKept} version={commitsVersion}
-    choose={chooseCommit} t={t} />
+  const commitMenu = localSource && scope !== 'branch' ? null : (
+    // The narrowest header leaves out a picker that shows every commit; chosen commits stay, to say what the files are of.
+    <span className={clsx(css.commitSlot, chosenCommits === null && css.foldCommits)}>
+      <CommitMenu chosen={chosenCommits} visible={tab.visible}
+        list={commitList} kept={commitKept} version={commitsVersion}
+        choose={chooseCommit} t={t} />
+    </span>
+  )
   const baseLabel = data?.kind === 'local' ? data.base : null
   const bulk = writeSide === undefined ? null : {
     label: t(writeSide === 'unstaged' ? 'diff.stageAll' : 'diff.unstageAll'),
@@ -1539,9 +1683,9 @@ export function ChangesView({
           choose={chooseBase} commitMenu={commitMenu}
           bulk={bulk}
           createChangeRequest={createChangeRequest} t={t} />
-        : <ChangeHeader url={source.url} entry={entry} openLink={openLink} commitMenu={commitMenu}
+        : <ChangeHeader url={source.url} entry={entry} status={status} openLink={openLink} commitMenu={commitMenu}
           reviewCount={(pendingReview?.comments ?? 0) + reviewState.comments.length}
-          reviewDisabled={data === null || changeCommits !== null} onReview={openReview} t={t} />}
+          reviewDisabled={reviewHead === null} onReview={openReview} t={t} />}
       {!reviewOpen && reviewState.error !== null && <Notice>{t(reviewState.error === 'load' ? 'review.loadFailed' : 'review.saveFailed')}</Notice>}
       {!reviewOpen && reviewState.uncertain !== null && !reviewBusy && source.kind === 'change' && <div className={css.reviewNotice} role="alert">
         <span>{t('review.unknown')}</span>
@@ -1667,8 +1811,8 @@ export function ChangesView({
         {allFiles.length > 0 && (
           <FileTreePane {...navigator} id={treeId} position={treePosition} least={lensWidth} onWidth={setTreeWidth} />
         )}
-        {review !== null && data?.kind === 'change' && threadList.open && (
-          <ThreadList entries={placed.entries} files={allFiles} truncated={review.truncated} url={data.url}
+        {review !== null && threadsOn?.kind === 'change' && threadList.open && (
+          <ThreadList entries={placed.entries} files={threadFiles} truncated={review.truncated} url={threadsOn.url}
             filter={threadList.filter} choose={chooseThreadFilter}
             claim={threadList.claim} claimed={claimThreadList}
             open={openListedThread}

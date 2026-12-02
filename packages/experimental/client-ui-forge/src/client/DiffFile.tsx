@@ -113,6 +113,8 @@ export interface DiffFileProps {
   readonly wrap: boolean
   /** Badge text after the path, or empty for none. */
   readonly badge: string
+  /** The letter a narrow view draws in place of the badge text, or empty without a badge. */
+  readonly badgeLetter: string
   /** Hover text of the path: both paths of a renamed file, else the path. */
   readonly tooltip: string
   /** Whether the reader marked this change viewed, or marked an earlier change of the file. */
@@ -843,7 +845,8 @@ function WriteTool({ kind, name, file, disabled, handlers, t }: {
  */
 function DiffFileSection(props: DiffFileProps): ReactNode {
   const {
-    file, expanded, large, revealed, badge, tooltip, viewed, viewedNote, viewedDisabled, writes, writing = false, threads, handlers, t,
+    file, expanded, large, revealed, badge, badgeLetter, tooltip, viewed, viewedNote, viewedDisabled, writes, writing = false,
+    threads, handlers, t,
   } = props
   const name = file.path.slice(file.path.lastIndexOf('/') + 1)
   const element = useRef<HTMLElement | null>(null)
@@ -892,7 +895,15 @@ function DiffFileSection(props: DiffFileProps): ReactNode {
             </Tooltip>
           )}
           <span className={css.fileSpacer} data-forge-path-spacer="" />
-          {badge !== '' && <span className={css.badge}>{badge}</span>}
+          {badge !== '' && (
+            // The tooltip repeats the badge's words where they are cut: past half the title, or to their letter in a narrow view.
+            <Tooltip label={badge} side="bottom" portal delayMs={500} openOnClick onlyWhenClipped>
+              <span className={css.badge} data-forge-file-badge="">
+                <span className={css.badgeText}>{badge}</span>
+                <span className={css.badgeLetter} aria-hidden="true">{badgeLetter}</span>
+              </span>
+            </Tooltip>
+          )}
         </span>
         {!file.binary && <Counts file={file} t={t} />}
         {writes !== undefined && (

@@ -54,6 +54,22 @@ async function wait(ms = 0): Promise<void> {
 }
 
 describe('ReviewStatus blocks', () => {
+  it('leaves the changed lines out for a surface that is the changes view itself, and keeps the linked issues', () => {
+    const issue = { repository: snapshot(7).ref.repository, number: 3, title: 'Bug', url: 'https://github.com/octo/demo/issues/3', state: 'open' as const }
+    const blocks = (value: ChangeRequestSnapshot): HTMLElement => render(
+      <ReviewStatus frame={reviewed(7, value)} snapshot={value} name="#7" now={NOW} actions={{ openLink: vi.fn() }} locale="en"
+        coarsePointer={false} lines={false} t={t} />,
+    ).container
+    // Without linked issues the last block would be empty, so it does not show.
+    expect(blocks(snapshot(7)).querySelector('[data-forge-review-changes]')).toBeNull()
+    const linked = blocks(snapshot(7, { closingIssues: [issue] })).querySelector('[data-forge-review-changes]')
+    expect(linked?.textContent).toContain('#3')
+    expect(linked?.textContent).not.toContain('+')
+    const finished = blocks(snapshot(7, { state: 'merged', closedAt: '2026-10-09T00:00:00Z' })).querySelector('[data-forge-review-finished]')
+    expect(finished?.textContent).toContain('Merged into')
+    expect(finished?.textContent).not.toContain('+')
+  })
+
   it('shows the merge state, the checks, the reviewers, and the changes of an open change request, in that order', () => {
     const b = renderStatus(snapshot(7, { closingIssues: [{ repository: snapshot(7).ref.repository, number: 3, title: 'Bug', url: 'https://github.com/octo/demo/issues/3', state: 'open' }] }))
     expect([...b.view.container.children].map(child => Object.keys((child as HTMLElement).dataset)[0])).toEqual([

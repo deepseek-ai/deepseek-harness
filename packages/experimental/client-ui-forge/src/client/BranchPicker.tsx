@@ -146,7 +146,7 @@ export function BranchPicker<T, L>({
           <button type="button" className={clsx(css.trigger, missing && css.missing)} aria-haspopup="menu" aria-expanded={state.shown}
             aria-label={label} {...triggerMark} onClick={state.toggle}>
             {missing && <IconWarningTriangleOutlineRegular size={12} className={css.warning} />}
-            <span className={css.triggerName}>{name}</span>
+            <span className={css.triggerName} data-fold-floor="">{name}</span>
             <IconChevronDownOutlineRegular size={12} />
           </button>
         </Tooltip>
