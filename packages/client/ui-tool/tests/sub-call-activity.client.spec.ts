@@ -26,6 +26,7 @@ describe('sharedSubCallActivity', () => {
     expect(sharedSubCallActivity([settled('run_code'), settled('bash')])).toBe('commands')
     expect(sharedSubCallActivity([settled('cua_run_code'), started('terminal_open')])).toBe('commands')
     expect(sharedSubCallActivity([settled('document_render'), settled('apply_patch')])).toBe('edit')
+    expect(sharedSubCallActivity([settled('office_render'), settled('office_convert'), settled('office_recalculate')])).toBe('edit')
     expect(sharedSubCallActivity([settled('schedule_create'), settled('job_list')])).toBe('tasks')
   })
 

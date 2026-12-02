@@ -26,6 +26,10 @@ const TOOL_ACTIVITIES: Record<string, SubCallActivity> = {
   document_render: 'edit',
   document_convert: 'edit',
   document_recalculate: 'edit',
+  // Earlier names of the document tools, in older Sessions.
+  office_render: 'edit',
+  office_convert: 'edit',
+  office_recalculate: 'edit',
   bash: 'commands',
   pwsh: 'commands',
   exec_command: 'commands',
