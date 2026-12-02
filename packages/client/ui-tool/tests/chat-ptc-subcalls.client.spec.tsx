@@ -530,7 +530,7 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(listedSubCalls()).toHaveLength(2)
 
     const bashTerminal = () => view.container.querySelector('[data-subcalls] [data-terminal]')
-    fireEvent.click(view.container.querySelector('[data-subcalls] [data-sample="bash"]')!)
+    fireEvent.click(view.container.querySelector('[data-subcalls] [data-sample="bash"] [data-disclosure-row]')!)
     expect(bashTerminal()).not.toBeNull()
     // Leaving Verbose closes a row the reader did not open, which unmounts its sub-call rows.
     showMode('detailed')
