@@ -1,17 +1,18 @@
 /**
  * Main-process presentation of Host-supplied textures in the product document. Frames arrive on the native ingress
  * with Main-local handles, and Main replies on the same channel; pixels never enter the Host IPC channel, which carries
- * only capability and adapter queries.
+ * only capability and adapter queries. Main imports each texture once per ingress and transfers that import for every
+ * frame of it.
  */
 import { app, sharedTexture, type BrowserWindow } from 'electron'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type {
   SharedTextureIngress, SharedTextureIngressBindings, SharedTextureIngressEvent, SharedTextureIngressReply,
 } from './ingress.ts'
+import { SharedTextureImportCache, type SharedTextureImportLease } from './import-cache.ts'
 import { probeSharedTexture } from './probe.ts'
 import {
-  sendSharedTexture, type SentSharedTexture, type SentSharedTextureSettlement, type SharedTextureNativeHandle,
-  type SharedTextureRendererImport,
+  sendSharedTexture, type SentSharedTexture, type SentSharedTextureSettlement, type SharedTextureRendererImport,
 } from './transfer.ts'
 import type { SharedTextureHostRequest, SharedTextureMainCapabilities } from '@deepseek-ai/dsh-desktop-host/types'
 
@@ -29,19 +30,13 @@ type PresentationWindow = {
   webContents: Pick<BrowserWindow['webContents'], 'isDestroyed' | 'mainFrame'>
 }
 type FrameEvent = Extract<SharedTextureIngressEvent, { type: 'frame' }>
-/** One admitted frame as a presentation backend receives it. */
-interface PresentedFrame {
-  width: number
-  height: number
-  pixelFormat: 'bgra' | 'rgba'
-  /** The Host's UTF-8 JSON metadata text, or `''` for none; Main forwards it unparsed. */
-  metadata: string
-}
 /** The ingress opened for one Host process. */
 interface OpenIngress {
   readonly pid: number
   readonly bindings: SharedTextureIngressBindings
   readonly ingress: SharedTextureIngress
+  /** Imports of the textures this Host presented; dropped with the ingress and at every cleanup. */
+  readonly imports: SharedTextureImportCache
   /** Terminal ingress error; the next capability query replaces this ingress. */
   failed: Error | undefined
   /** Set when closing starts; Main sends no reply afterwards. */
@@ -56,6 +51,12 @@ interface AdapterProbe {
 
 /** Matches the Host hop's limit of unsettled frames. */
 const MAX_PRESENTATIONS = 128
+
+/** One frame in flight to the renderer and the import it transfers. */
+interface Presentation {
+  readonly sent: SentSharedTexture
+  readonly lease: SharedTextureImportLease
+}
 
 function errorOf(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error))
@@ -72,10 +73,6 @@ function parseRendererImport(value: unknown): SharedTextureRendererImport {
   return { error: 'Invalid renderer import result' }
 }
 
-function nativeHandle(handle: Buffer): SharedTextureNativeHandle {
-  return process.platform === 'win32' ? { ntHandle: handle } : { ioSurface: handle }
-}
-
 /**
  * One window's shared-texture entry points for one Desktop Host at a time. The ingress opened for the Host lives as
  * long as that Host process: window-level events {@link reset} sent textures only, and a new Host process or
@@ -84,8 +81,8 @@ function nativeHandle(handle: Buffer): SharedTextureNativeHandle {
 export class DesktopSharedTexturePresenter {
   private bindings: { native: SharedTextureIngressBindings } | { error: Error } | undefined
   private ingress: OpenIngress | undefined
-  /** Textures sent to the product renderer whose references are not all released, by Main-assigned renderer receipt. */
-  private readonly sent = new Map<number, SentSharedTexture>()
+  /** Frames sent to the product renderer whose renderer references are not released, by Main-assigned renderer receipt. */
+  private readonly sent = new Map<number, Presentation>()
   private readonly operations = new Set<Promise<unknown>>()
   private resetting: Promise<void> | undefined
   /**
@@ -177,7 +174,8 @@ export class DesktopSharedTexturePresenter {
       } catch (error) {
         return { supported: false, reason: `ingress-unavailable: ${errorOf(error).message}`, pid }
       }
-      record = { pid: host.pid, bindings: support.bindings, ingress, failed: undefined, closing: undefined }
+      const imports = new SharedTextureImportCache(support.bindings, info => sharedTexture.subtle.importSharedTexture(info))
+      record = { pid: host.pid, bindings: support.bindings, ingress, imports, failed: undefined, closing: undefined }
       this.ingress = record
     }
     return { supported: true, pid, hop: { addon: this.hopAddon }, ingress: { endpoint: this.ingress.ingress.endpoint } }
@@ -240,7 +238,7 @@ export class DesktopSharedTexturePresenter {
         return
       case 'error': {
         record.failed = new Error(`Shared-texture ingress failed: ${event.text}`)
-        // Sent textures still settle through Electron; their replies are dropped.
+        // Sent textures still settle through Electron and keep their imports until then; their replies are dropped.
         void this.track(this.closeRecord(record)).catch((closeError: unknown) => {
           console.error('Shared-texture ingress teardown failed', closeError)
         })
@@ -257,12 +255,13 @@ export class DesktopSharedTexturePresenter {
 
   /**
    * Admit one frame or refuse it without keeping a reference. An admitted frame gets one delivery reply, then one
-   * settlement reply, and its handle is released at settlement.
+   * settlement reply; its handle belongs to the ingress's import cache, which releases it at once for a texture it
+   * already imported and with that texture's import otherwise.
    */
   private frame(record: OpenIngress, event: FrameEvent): void {
     const { requestId, handle, width, height, pixelFormat, metadata } = event
-    const refuse = (error: string): void => {
-      record.bindings.release(handle)
+    const refuse = (error: string, releaseHandle = true): void => {
+      if (releaseHandle) record.bindings.release(handle)
       this.reply(record, requestId, { kind: 'failed', error, referenceKept: false })
     }
     if (record !== this.ingress) { refuse('Shared-texture ingress closed'); return }
@@ -270,25 +269,25 @@ export class DesktopSharedTexturePresenter {
     if (this.presenting >= MAX_PRESENTATIONS) { refuse('Shared-texture presentation limit reached'); return }
     const window = this.window()
     if (window === undefined || window.isDestroyed() || window.webContents.isDestroyed()) { refuse('Shared-texture window is unavailable'); return }
+    let lease: SharedTextureImportLease
+    try {
+      lease = record.imports.acquire(handle, { width, height, pixelFormat })
+    } catch (error) {
+      // The cache released the handle before reporting Electron's refusal, so Main kept no reference.
+      refuse(errorOf(error).message, false)
+      return
+    }
     this.presenting++
     let delivery: Promise<void> | undefined = undefined
     let early: SentSharedTextureSettlement | undefined
     const settle = (settlement: SentSharedTextureSettlement): void => {
       this.presenting--
-      record.bindings.release(handle)
+      lease.release()
       if (delivery === undefined) { early = settlement; return }
-      // A backend settles its delivery no later than the texture, so the settlement reply follows the delivery reply.
+      // A transfer settles its delivery no later than the texture, so the settlement reply follows the delivery reply.
       void delivery.then(() => { this.reply(record, requestId, { kind: settlement }) })
     }
-    let delivered: Promise<void>
-    try {
-      delivered = this.deliver(window, { width, height, pixelFormat, metadata }, nativeHandle(handle), settle)
-    } catch (error) {
-      // A backend that throws settled the texture as released first, so Main kept no reference.
-      this.reply(record, requestId, { kind: 'failed', error: errorOf(error).message, referenceKept: false })
-      return
-    }
-    delivery = delivered.then(
+    delivery = this.deliver(window, metadata, lease, settle).then(
       () => { this.reply(record, requestId, { kind: 'delivered' }) },
       (error: unknown) => { this.reply(record, requestId, { kind: 'failed', error: errorOf(error).message, referenceKept: true }) },
     )
@@ -299,29 +298,27 @@ export class DesktopSharedTexturePresenter {
   }
 
   /**
-   * Hand one admitted frame to its presentation backend, the product renderer.
+   * Transfer one admitted frame's import to the product renderer.
    * @param window - Available product window.
-   * @param frame - Pixel description and metadata text.
-   * @param handle - Main-local handle; the caller keeps it until `settle` and releases it then.
-   * @param settle - Called exactly once when every backend reference is gone (`released`) or unobservable (`invalidated`).
-   * @returns Delivery: resolves once the backend holds the texture and rejects on delivery failure; it settles no later
-   *   than `settle` is called. Throws only after calling `settle('released')`, when no reference remains.
+   * @param metadata - The Host's metadata text, forwarded unparsed.
+   * @param lease - The import the frame transfers.
+   * @param settle - Called exactly once when the renderer's reference is gone (`released`) or unobservable (`invalidated`).
+   * @returns Delivery: resolves once the renderer holds the texture and rejects on delivery failure; it settles no later
+   *   than `settle` is called.
    */
   private deliver(
-    window: PresentationWindow, frame: PresentedFrame, handle: SharedTextureNativeHandle,
+    window: PresentationWindow, metadata: string, lease: SharedTextureImportLease,
     settle: (settlement: SentSharedTextureSettlement) => void,
   ): Promise<void> {
     const receipt = ++this.nextReceipt
     const state = { settled: false }
-    const { width, height, pixelFormat, metadata } = frame
-    const texture = { handle, width, height, pixelFormat }
-    const sent = sendSharedTexture(window.webContents.mainFrame, receipt, texture, metadata, (settlement) => {
+    const sent = sendSharedTexture(window.webContents.mainFrame, receipt, lease.imported, metadata, (settlement) => {
       state.settled = true
       this.sent.delete(receipt)
       settle(settlement)
     })
-    // Electron can release synchronously when sending fails.
-    if (!state.settled) this.sent.set(receipt, sent)
+    // A failed send settles synchronously.
+    if (!state.settled) this.sent.set(receipt, { sent, lease })
     return sent.delivered
   }
 
@@ -331,7 +328,11 @@ export class DesktopSharedTexturePresenter {
    * @param result - The renderer's report; anything but a sync token or an error message counts as a failed import.
    */
   rendererImported(id: number, result: unknown): void {
-    this.sent.get(id)?.imported(parseRendererImport(result))
+    const presentation = this.sent.get(id)
+    if (presentation === undefined) return
+    const parsed = parseRendererImport(result)
+    if ('syncToken' in parsed) presentation.lease.delivered(parsed)
+    presentation.sent.imported(parsed)
   }
 
   /**
@@ -339,14 +340,15 @@ export class DesktopSharedTexturePresenter {
    * @param id - Presentation identifier the renderer received with the texture.
    */
   rendererReleased(id: number): void {
-    this.sent.get(id)?.released()
+    this.sent.get(id)?.sent.released()
   }
 
   /**
    * Window-level cleanup after a committed cross-document navigation, renderer or GPU loss, or window closure: start a
-   * new document generation, cancel a pending adapter probe, and settle textures sent to the previous document as
-   * `invalidated`, since their renderer references are no longer observable. Frames that arrive meanwhile are refused.
-   * The ingress lives with the Host process and stays open, so the Host keeps its connection.
+   * new document generation, cancel a pending adapter probe, settle textures sent to the previous document as
+   * `invalidated`, since their renderer references are no longer observable, and drop every import, since a GPU
+   * process may have gone with them. Frames that arrive meanwhile are refused. The ingress lives with the Host process
+   * and stays open, so the Host keeps its connection.
    * @param options - What the cleanup follows; after a GPU process exit the compositor adapter is read again.
    * @returns Completion after pending operations settle.
    */
@@ -363,6 +365,7 @@ export class DesktopSharedTexturePresenter {
   }
 
   private closeRecord(record: OpenIngress): Promise<void> {
+    record.imports.clear()
     return record.closing ??= record.ingress.close()
   }
 
@@ -386,7 +389,8 @@ export class DesktopSharedTexturePresenter {
         // The previous caller receives its failure; this cleanup must still release its resources.
       })
       this.adapterProbe?.controller.abort()
-      for (const sent of [...this.sent.values()]) sent.abandon()
+      for (const { sent } of [...this.sent.values()]) sent.abandon()
+      this.ingress?.imports.clear()
       if (closeIngress) await this.closeIngress()
       await Promise.allSettled([...this.operations])
     })()

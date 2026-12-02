@@ -58,6 +58,12 @@ std::unique_ptr<Transport> open_transport(uint32_t peer_pid, std::string& error)
 /** Release a Main-local handle a frame carried: `CFRelease` or `CloseHandle`. */
 void release_handle(uint64_t handle);
 /**
+ * Whether two Main-local handles name one texture: the same IOSurface on macOS, the same kernel object on Windows.
+ * The caller keeps both handles.
+ * @returns false for two textures, and when the platform cannot compare the handles.
+ */
+bool same_texture(uint64_t first, uint64_t second);
+/**
  * Windows: identify the adapter on which the shared resource behind the Main-local NT `handle` was created, as the
  * adapter's LUID in lowercase hexadecimal without leading zeros, `HighPart` (read as unsigned) and `LowPart` joined by
  * a colon, such as `0:1234`. The caller keeps `handle`.

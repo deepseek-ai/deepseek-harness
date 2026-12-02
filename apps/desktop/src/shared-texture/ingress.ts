@@ -69,6 +69,14 @@ export interface SharedTextureIngressBindings {
   /** Return a delivered frame handle; each delivered handle is released exactly once. */
   release(handle: Buffer): void
   /**
+   * Whether two delivered handles name one texture: the same IOSurface on macOS, the same kernel object on Windows.
+   * The caller keeps both handles.
+   * @param first - Eight-byte handle of a delivered frame.
+   * @param second - Eight-byte handle of a delivered frame.
+   * @returns True for one texture; false for two textures, and when the platform cannot compare the handles.
+   */
+  sameTexture(first: Buffer, second: Buffer): boolean
+  /**
    * Windows: identify the adapter on which the shared resource behind a Main-local NT handle was created.
    * @param handle - Eight-byte NT handle, which the caller keeps.
    * @returns The adapter's LUID as `<HighPart>:<LowPart>`, each in lowercase hexadecimal without leading zeros and
@@ -86,6 +94,7 @@ interface Addon {
   release(handle: Buffer): void
   close(native: object): Promise<void>
   adapterLuid(handle: Buffer): string | null
+  sameTexture(first: Buffer, second: Buffer): boolean
 }
 
 /**
@@ -138,5 +147,6 @@ export function loadSharedTextureIngressBindings(path: string): SharedTextureIng
     },
     release(handle) { addon.release(handle) },
     adapterLuid: handle => addon.adapterLuid(handle),
+    sameTexture: (first, second) => addon.sameTexture(first, second),
   }
 }

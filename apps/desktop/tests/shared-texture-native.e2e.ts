@@ -297,6 +297,26 @@ describe.skipIf(!supported || !existsSync(ingressAddon) || !existsSync(hopAddon)
     expect(host.events(event => event.type === 'disconnected')).toEqual([])
   })
 
+  it('tells the handles of one texture from those of another, whichever request delivered them', async () => {
+    const { main, host, tag } = await startPair()
+    const other = await host.call<number>('texture')
+    await host.call('present', { tag, frames: [{ label: 'same-1' }, { label: 'same-2' }] })
+    await host.call('present', { tag: other, frames: [{ label: 'other' }] })
+    const [first, second, third] = await Promise.all([frameOf(main, 'same-1'), frameOf(main, 'same-2'), frameOf(main, 'other')])
+    expect(first.handleTag).toBe(second.handleTag)
+    expect(third.handleTag).not.toBe(first.handleTag)
+    expect(await main.call('sameTexture', { first: first.requestId, second: second.requestId })).toBe(true)
+    expect(await main.call('sameTexture', { first: first.requestId, second: first.requestId })).toBe(true)
+    expect(await main.call('sameTexture', { first: first.requestId, second: third.requestId })).toBe(false)
+    await expect(main.call('sameTexture', { first: first.requestId, second: 'zero' })).rejects.toThrow('Expected two nonzero eight-byte texture handles')
+    for (const frame of [first, second, third]) {
+      await main.call('reply', { requestId: frame.requestId, kind: 1 })
+      await main.call('reply', { requestId: frame.requestId, kind: 3 })
+      await main.call('release', { requestId: frame.requestId })
+    }
+    expect(main.events(event => event.type === 'error')).toEqual([])
+  })
+
   it('reports sink ABI version 2, which a consumer built for another version refuses', async () => {
     const { host } = await startPair()
     await expect(host.call('checkSink', { version: 2 })).resolves.toBeNull()
