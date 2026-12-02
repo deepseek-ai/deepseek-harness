@@ -37,7 +37,8 @@ export function useHasDisclosureAccessory(): boolean {
 
 /**
  * Seat that shows the accessory content of the nearest provider. `DisclosureRow` places one after its
- * header line. Content that renders nothing leaves the seat without width.
+ * header line. A seat whose content renders nothing, including a slot outlet with no item content,
+ * takes no space.
  * @returns the seat, or null outside a provider.
  */
 export function DisclosureAccessory(): ReactNode {

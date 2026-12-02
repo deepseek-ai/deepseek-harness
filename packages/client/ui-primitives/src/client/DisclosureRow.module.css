@@ -16,22 +16,14 @@
 .header {
   display: flex;
   align-items: center;
-  min-width: 0;
   -webkit-user-select: none;
   user-select: none;
-}
-
-.header[data-has-accessory] {
   gap: 8px;
+  min-width: 0;
 }
 
 .header[data-has-accessory] .row {
   flex: 0 1 auto;
-}
-
-/* The header gap already separates the seat of scoped accessory content from the title row before it. */
-.header[data-has-accessory] > [data-disclosure-accessory] {
-  margin-inline-start: 0;
 }
 
 .row {
@@ -77,8 +69,6 @@
 @media (hover: hover) {
   .row:hover {
     color: var(--dsw-alias-label-secondary);
-    --disclosure-icon-opacity: 0;
-    --disclosure-chevron-opacity: 1;
   }
 }
 
@@ -109,11 +99,9 @@ button.leading {
   cursor: pointer;
 }
 
-/* The hovered title row swaps the icon for the chevron through these two
-   properties. */
 .iconIdle {
   display: inline-flex;
-  opacity: var(--disclosure-icon-opacity, 1);
+  opacity: 1;
   transition: opacity 100ms ease;
 }
 
@@ -121,8 +109,18 @@ button.leading {
   position: absolute;
   inset: 0;
   margin: auto;
-  opacity: var(--disclosure-chevron-opacity, 0);
+  opacity: 0;
   transition: opacity 100ms ease;
+}
+
+@media (hover: hover) {
+  .row:hover .iconIdle {
+    opacity: 0;
+  }
+
+  .row:hover .chevronHover {
+    opacity: 1;
+  }
 }
 
 .title {

@@ -1,16 +1,24 @@
 /* Seat for accessory content beside a disclosure row's header line: outside
-   the line's click target and shimmer, 8px after its content. */
+   the line's click target and shimmer, separated from it by the header gap. */
 .seat {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-inline-start: 8px;
+}
+
+/* A seat that shows nothing leaves the header, together with its gap: an
+   empty seat, or one holding a slot outlet whose list items are all empty.
+   Slot anchors use display: contents and carry no content of their own. */
+.seat:empty,
+.seat:has(> [data-slot]:only-child):not(:has([data-slot-item]:not(:empty))) {
+  display: none;
 }
 
 /* The DisclosureRow header line before a seat stops growing and ends at its
-   own content, whether or not the seat shows something, so the seat follows
-   the summary and a long summary is cut first. */
+   own content, so the seat follows the summary and a long summary is cut
+   first. A selector cannot test the seat's content here, so the line also
+   ends at its content beside a hidden seat; no space is reserved for it. */
 [data-disclosure-row]:has(~ .seat) {
   flex: 0 1 auto;
 }
