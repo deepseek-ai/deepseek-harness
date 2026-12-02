@@ -148,25 +148,14 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          set -euo pipefail
-          expected="$(mktemp)"
-          actual="$(mktemp)"
-          printf '%s\n' \
-            "deepseek_harness_runtime_bin-$VERSION-py3-none-macosx_14_0_arm64.whl" \
-            "deepseek_harness_runtime_bin-$VERSION-py3-none-macosx_14_0_x86_64.whl" \
-            "deepseek_harness_runtime_bin-$VERSION-py3-none-manylinux_2_28_aarch64.whl" \
-            "deepseek_harness_runtime_bin-$VERSION-py3-none-manylinux_2_28_x86_64.whl" \
-            "deepseek_harness_runtime_bin-$VERSION-py3-none-win_amd64.whl" \
-            "deepseek_harness_sdk-$VERSION-py3-none-any.whl" > "$expected"
-          find dist -maxdepth 1 -type f -name '*.whl' -exec basename {} \; | sort > "$actual"
-          diff -u "$expected" "$actual"
-          while IFS= read -r wheel; do
-            size="$(stat -c '%s' "dist/$wheel")"
-            [ "$size" -lt 100000000 ] || {
-              echo "::error::$wheel is $size bytes; public PyPI accepts at most 100000000 bytes by default."
-              exit 1
-            }
-          done < "$actual"
+          python - <<'PY'
+          import os
+          import runpy
+          from pathlib import Path
+
+          release = runpy.run_path("scripts/build-python-release.py")
+          release["verify_release_contents"](Path("dist"), os.environ["VERSION"])
+          PY
 
       - name: Validate package metadata
         run: |
