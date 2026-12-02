@@ -21,8 +21,9 @@ const PROGRAM_ICON = <IconHubOutlineRegular size={14} />
 const GENERIC_ACTIVITY_ICON = <IconSparkleRegular size={14} />
 
 /**
- * Leading icon per activity: the glyph its tools' own rows show. The `im_*` rows render the generic
- * row, so the activity that only groups them keeps the generic tool glyph.
+ * Leading icon per activity: one representative glyph. Some tools' own rows show another glyph,
+ * such as `web_fetch`, `document_*`, `*_goal`, `job_*`, `team_task_*`, and `terminal_*`. The
+ * `im_*` rows render the generic row, so the activity that only groups them keeps the generic tool glyph.
  */
 const ACTIVITY_ICONS: Record<SubCallActivity, ReactNode> = {
   read: <IconBrowseOutlineRegular size={14} />,

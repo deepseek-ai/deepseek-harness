@@ -17,8 +17,7 @@
 
 /* The count stays a word of the activity title rather than a control: the row's own type one
    step down in tone, tabular so a counting program keeps one width. The 5px lead is just over
-   the 3.58px word space at 13px, which keeps "Edit files" and "×3" separate without the pause
-   the 6px badge lead had. */
+   the 3.58px word space at 13px, which keeps "Edit file" and "×3" separate. */
 .count {
   flex: none;
   margin-left: 5px;
