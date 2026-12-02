@@ -279,7 +279,9 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                     {
                         windows = Windows.Refresh(app, context);
                         if (!before.SetEquals(windows.Select(window => window.Handle))) break;
-                        var remaining = config.LaunchWaitMs - elapsed.ElapsedMilliseconds;
+
+                        // Wait for up to 3 seconds for a new window to appear
+                        var remaining = 3_000 - elapsed.ElapsedMilliseconds;
                         if (remaining <= 0) break;
                         await Task.Delay((int)Math.Min(config.PollIntervalMs, remaining), cancellation);
                     }

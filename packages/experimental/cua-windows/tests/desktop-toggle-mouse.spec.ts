@@ -94,7 +94,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect(focused.buttons).toBe('None')
 
     await ctx.plugin(LocalSubprocessRuntime)
-    const nativeRuntime = new WindowsNativeRuntime(ctx, 25, 1000, 'pipe')
+    const nativeRuntime = new WindowsNativeRuntime(ctx, 25, 'pipe')
     cleanups.push(() => nativeRuntime.dispose())
     const native = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
       (_owner, config) => nativeRuntime.connect(config))

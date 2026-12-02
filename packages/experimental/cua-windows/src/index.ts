@@ -89,7 +89,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }, 'cua-windows.native-preparation')
   const helperPath = await prepared
   controller.signal.throwIfAborted()
-  const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, config.timeoutMs, host === 'wsl' ? 'stdio' : 'pipe')
+  const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, host === 'wsl' ? 'stdio' : 'pipe')
   installCua(ctx, config, {
     helperPath, createChannel: (_owner, native) => runtime.connect({ ...native, maxDiffNotifications: config.maxDiffNotifications }),
     getGuidance: (_kind, systemInput) => windowsGuidance(systemInput), capabilities: CAPABILITIES,
