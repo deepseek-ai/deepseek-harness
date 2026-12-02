@@ -98,7 +98,11 @@ export class PtcCalls {
     }
   }
 
-  /** Whether the Session currently has an admitted or running call. */
+  /**
+   * Check whether a Session currently has an admitted or running call.
+   * @param sessionId - Session to inspect.
+   * @returns `true` when at least one call for `sessionId` is active.
+   */
   isActive(sessionId: SessionId): boolean {
     return (this.calls.get(sessionId)?.size ?? 0) > 0
   }
