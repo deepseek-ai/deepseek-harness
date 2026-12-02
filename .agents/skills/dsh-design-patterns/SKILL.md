@@ -7,11 +7,14 @@ description: Name the design pattern that a concrete condition in a change calls
 
 This skill names the design pattern that a condition in a change calls for and states what the pattern requires. The requirements and the owning rules are the standard; when this skill and an owning document disagree, the owning document wins. Repository code appears only to show how the Cordis mechanisms of this repository can express a pattern. Existing code can deviate from a pattern or from a rule, so an example is not a template.
 
+A condition is a property of the current code, such as a second external format or one lifecycle that two flags describe; an expected future case is not a condition. The table lists the conditions that this skill states requirements for. It is not the full set of structures a change may use: a condition that the table does not list can call for another established pattern.
+
 ## Table of Contents
 
 - [Use this skill](#use-this-skill)
 - [Existing code is not the standard](#existing-code-is-not-the-standard)
 - [Write direct code when no condition holds](#write-direct-code-when-no-condition-holds)
+- [A condition that the table does not list](#a-condition-that-the-table-does-not-list)
 - [Conditions and patterns](#conditions-and-patterns)
 - [Adapter](#adapter)
 - [Strategy: capability seam or constant table](#strategy-capability-seam-or-constant-table)
@@ -22,10 +25,12 @@ This skill names the design pattern that a condition in a change calls for and s
 
 ## Use this skill
 
-1. List the rows of [the table](#conditions-and-patterns) whose condition the change meets in the current code. When no row matches, this skill adds nothing to the design.
-2. For each listed row, apply the requirements in its section and its owning rules. Read an example only to see how the repository mechanisms express those requirements.
-3. Check the design against [Write direct code when no condition holds](#write-direct-code-when-no-condition-holds).
-4. When you review a change, flag both directions: code that meets a condition but does not meet the requirements of its pattern, and a pattern that no condition calls for. Accept a deviation that the change explains.
+1. Before you read the table, state the condition in the change: what varies, how many variants exist now, which places a new variant must edit, and what rejects an omitted edit: the compiler, a load-time error, a gate, or nothing.
+2. List the rows of [the table](#conditions-and-patterns) whose condition the change meets in the current code. A row applies only when its condition holds as written; do not fit the change to the nearest row.
+3. For each listed row, apply the requirements in its section and its owning rules. Read an example only to see how the repository mechanisms express those requirements.
+4. For a condition that no row lists, follow [A condition that the table does not list](#a-condition-that-the-table-does-not-list).
+5. Check the design against [Write direct code when no condition holds](#write-direct-code-when-no-condition-holds).
+6. When you review a change, flag both directions: code that meets a condition but does not meet the requirements of its pattern, and a pattern that no condition calls for. A structure that the table does not list is not a finding by itself; ask which cost from step 1 it removes. Accept a deviation that the change explains.
 
 ## Existing code is not the standard
 
@@ -41,6 +46,16 @@ A pattern adds an interface, a registration, an event, or a package. That cost i
 - A conditional, a function, or a constant table inside one module covers the variation.
 - The pattern would add an interface, a registry, or a package with exactly one implementation and one caller.
 - A new public service method would have one internal caller. Pass a private capability closure to that caller instead ([packages/AGENTS.md](../../../packages/AGENTS.md)).
+
+## A condition that the table does not list
+
+A condition can hold in the current code without a row in the table. A change that meets one may use a structure that the table does not list.
+
+- Choose a structure that lowers the cost stated in step 1 of [Use this skill](#use-this-skill): it reduces the places that a new variant must edit, or it makes the compiler, a load-time error, or a gate reject an omitted edit.
+- Any established pattern qualifies. Examples are a template method for a flow that several variants repeat with a few differing steps, and query functions that the declaring package exports for a closed union that many packages read.
+- Do not apply the nearest row in its place, and do not keep repeated code only because the table has no row for it.
+- State in the PR description which cost the structure removes.
+- Behavior that other packages attach to still goes on a documented extension point ([Where new behavior goes](../../../docs/architecture.md#where-new-behavior-goes)).
 
 ## Conditions and patterns
 
