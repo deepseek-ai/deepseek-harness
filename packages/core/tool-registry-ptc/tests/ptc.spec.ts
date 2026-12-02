@@ -3695,7 +3695,7 @@ it('releases retained environments on idle and active workspace root changes bef
   runtime.behavior = async (request) => {
     await request.bindings[0]!.functions.switch_root!({})
     await new Promise<void>((resolve) => {
-      request.signal?.addEventListener('abort', () => resolve(), { once: true })
+      request.signal?.addEventListener('abort', () => { resolve() }, { once: true })
     })
     return { output: [], error: { kind: 'abort', message: 'aborted' } }
   }
