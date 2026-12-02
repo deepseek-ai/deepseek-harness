@@ -184,7 +184,7 @@ it('delivers first usable values and feature changes independently of refresh me
   const request = vi.fn<RequestConfiguration>().mockResolvedValue({ kind: 'success', configuration })
   const { controller, records } = setup(request, { endpoint: config.endpoint, fetchedAt: 1, configuration })
   const seen: string[] = []
-  const cancel = controller.subscribe(snapshot => seen.push(snapshot.source))
+  const cancel = controller.subscribe((snapshot) => { seen.push(snapshot.source) })
   const cancelBroken = controller.subscribe(() => { throw new Error('consumer failed') })
   const skipped = vi.fn()
   let removeSkipped = () => {}
@@ -211,4 +211,17 @@ it('delivers first usable values and feature changes independently of refresh me
   await controller.stop()
   controller.subscribe(skipped)()
   expect(skipped).toHaveBeenCalledTimes(1)
+})
+
+it('isolates an asynchronous rejection without delaying other subscribers', async () => {
+  const { controller, records } = setup(async () => ({ kind: 'success', configuration }))
+  const pending = Promise.withResolvers<never>()
+  controller.subscribe(() => pending.promise)
+  const observer = vi.fn()
+  controller.subscribe(observer)
+  await settle()
+  expect(observer.mock.calls.map(([snapshot]) => snapshot.source)).toEqual(['default', 'remote'])
+  pending.reject(new Error('consumer write failed'))
+  await settle()
+  expect(records.filter(record => record.event === 'subscriber-failed')).toHaveLength(2)
 })

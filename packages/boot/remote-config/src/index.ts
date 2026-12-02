@@ -38,18 +38,18 @@ export class RemoteConfig extends Service {
 
   /**
    * Read without I/O. Later reads may return different values; existing snapshots remain immutable.
-   * @see [Reading and subscribing](../README.md#reading-and-subscribing)
+   * @see [Reading and subscribing](https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/packages/boot/remote-config/README.md#reading-and-subscribing)
    * @returns Immutable current settings and last successful retrieval time.
    */
   get(): RemoteConfigSnapshot { return this.controller.get() }
 
   /**
    * Deliver the current snapshot immediately, then the first usable configuration and changes to known feature values.
-   * @param listener Synchronous callback receiving an immutable snapshot.
+   * @param listener Receives an immutable snapshot. Delivery does not wait for asynchronous callbacks.
    * @returns A disposer that stops delivery for this subscription.
-   * @see [Reading and subscribing](../README.md#reading-and-subscribing)
+   * @see [Reading and subscribing](https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/packages/boot/remote-config/README.md#reading-and-subscribing)
    */
-  subscribe(listener: (snapshot: RemoteConfigSnapshot) => void): () => void {
+  subscribe(listener: (snapshot: RemoteConfigSnapshot) => void | Promise<void>): () => void {
     return this.controller.subscribe(listener)
   }
 }

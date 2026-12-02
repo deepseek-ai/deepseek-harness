@@ -53,13 +53,14 @@ export class ConfigController {
    * @param listener Receives the current snapshot immediately while the controller is active.
    * @returns A disposer for this registration.
    */
-  subscribe(listener: (snapshot: RemoteConfigSnapshot) => void): () => void {
+  subscribe(listener: (snapshot: RemoteConfigSnapshot) => void | Promise<void>): () => void {
+    const reportFailure = () => this.log({ level: 'warn', event: 'subscriber-failed' })
     const notify = (snapshot: RemoteConfigSnapshot) => {
-      try { listener(snapshot) }
+      try { void Promise.resolve(listener(snapshot)).catch(reportFailure) }
       catch (error) {
         // A subscriber failure must not interrupt retrieval or other subscribers.
         void error
-        this.log({ level: 'warn', event: 'subscriber-failed' })
+        reportFailure()
       }
     }
     if (!this.lifetime.signal.aborted) {

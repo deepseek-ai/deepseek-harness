@@ -3838,9 +3838,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Immutable current settings and last successful retrieval time.',
       },
       {
-        signature: 'subscribe(listener: (snapshot: RemoteConfigSnapshot) => void): () => void',
+        signature: 'subscribe(listener: (snapshot: RemoteConfigSnapshot) => void | Promise<void>): () => void',
         description: 'Deliver the current snapshot immediately, then the first usable configuration and changes to known feature values.',
-        parameters: [{ name: 'listener', description: 'Synchronous callback receiving an immutable snapshot.' }],
+        parameters: [{ name: 'listener', description: 'Receives an immutable snapshot. Delivery does not wait for asynchronous callbacks.' }],
         returns: 'A disposer that stops delivery for this subscription.',
       },
     ],
