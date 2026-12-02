@@ -1345,27 +1345,27 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Verified open, reveal, and file-association queries on the Host desktop.',
     methods: [
       {
-        signature: '@Remote canOpenWorkspacePath(): boolean',
-        description: 'Report whether this deployment can hand a Session workspace path to a native desktop.',
+        signature: '@Remote canOpen(): boolean',
+        description: 'Report whether this deployment can hand a Host path to a native desktop.',
         parameters: [],
         returns: 'true when the matching open operation is available.',
       },
       {
-        signature: 'workspaceDesktop(): { name: string; available: boolean; fileManager: \'finder\' | \'explorer\' | \'directory\' | null }',
+        signature: 'hostDesktop(): { name: string; available: boolean; fileManager: \'finder\' | \'explorer\' | \'directory\' | null }',
         description: 'Describe the serving desktop for authenticated file-action routes.',
         parameters: [],
         returns: 'Host name, configured availability, and platform-specific file-manager behavior.',
       },
       {
-        signature: '@Remote(\'openWorkspacePath\') async openWorkspacePath( request: OpenWorkspacePathRequest, signal: AbortSignal, ): Promise<OpenWorkspacePathValue>',
+        signature: '@Remote async open( request: DesktopFileOpenRequest, signal: AbortSignal, ): Promise<DesktopFileOpenValue>',
         description: 'Verify one path through the composed filesystem and open it on the Host desktop.',
-        parameters: [{ name: 'request', description: 'path after best-effort Session workspace resolution.' }, { name: 'signal', description: 'caller lifetime; abort terminates the native command.' }],
+        parameters: [{ name: 'request', description: 'Host path, already resolved by a Session-aware caller, and the requested action.' }, { name: 'signal', description: 'caller lifetime; abort terminates the native command.' }],
         returns: 'confirmation after the native opener accepts the path.',
         throws: ['RemoteError when the request is invalid, has no verified Host mapping, is cancelled, or the opener fails.'],
       },
       {
-        signature: '@Remote(\'workspacePathApplications\') async workspacePathApplications( request: { readonly path: string }, signal: AbortSignal, ): Promise<readonly NativeFileApplication[]>',
-        description: 'Query current file handlers on the serving desktop without activating an Agent.',
+        signature: '@Remote async applications( request: { readonly path: string }, signal: AbortSignal, ): Promise<readonly NativeFileApplication[]>',
+        description: 'Query current file handlers on the serving desktop.',
         parameters: [{ name: 'request', description: 'file path in Host filesystem syntax.' }, { name: 'signal', description: 'caller lifetime, propagated to filesystem and desktop queries.' }],
         returns: 'OS application names, icons, and default selection; empty when desktop opening is unavailable.',
         throws: ['RemoteError when the path is invalid, the query is cancelled, or native discovery fails.'],
@@ -8249,6 +8249,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeliveryRetentionBounds {\n    readonly days: number;\n    readonly records: number;\n}',
   },
   {
+    name: 'DesktopFileOpenRequest',
+    declaration: 'export interface DesktopFileOpenRequest {\n    readonly action?: \'reveal\';\n    readonly application?: string;\n    readonly path: string;\n}',
+  },
+  {
+    name: 'DesktopFileOpenValue',
+    declaration: 'export interface DesktopFileOpenValue {\n    readonly opened: true;\n}',
+  },
+  {
     name: 'DeveloperMessage',
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
   },
@@ -10247,14 +10255,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'OneShotScheduleRecord',
     declaration: 'export type OneShotScheduleRecord = AfterScheduleRecord | AtScheduleRecord;',
-  },
-  {
-    name: 'OpenWorkspacePathRequest',
-    declaration: 'export interface OpenWorkspacePathRequest {\n    readonly action?: \'reveal\';\n    readonly application?: string;\n    readonly path: string;\n}',
-  },
-  {
-    name: 'OpenWorkspacePathValue',
-    declaration: 'export interface OpenWorkspacePathValue {\n    readonly opened: true;\n}',
   },
   {
     name: 'OptionalSessionSeq',

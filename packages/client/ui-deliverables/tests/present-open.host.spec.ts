@@ -57,10 +57,10 @@ async function fixture() {
   // Every viewed Session is live with that header, so the workspace scope reads its original project without an Agent.
   const live = vi.fn((id: SessionId) => ({ id, header: session }))
   ctx.provide('sessions', { get: live } as never)
-  const opener = vi.spyOn(ctx.desktopFiles, 'openWorkspacePath').mockResolvedValue({ opened: true })
-  const applications = vi.spyOn(ctx.desktopFiles, 'workspacePathApplications')
+  const opener = vi.spyOn(ctx.desktopFiles, 'open').mockResolvedValue({ opened: true })
+  const applications = vi.spyOn(ctx.desktopFiles, 'applications')
     .mockResolvedValue([{ id: 'player', name: 'Player', default: true, icon: null }])
-  vi.spyOn(ctx.desktopFiles, 'workspaceDesktop').mockReturnValue({ name: 'desktop', available: true, fileManager: 'finder' })
+  vi.spyOn(ctx.desktopFiles, 'hostDesktop').mockReturnValue({ name: 'desktop', available: true, fileManager: 'finder' })
   new ConnectionAuthentication(ctx)
   const connection = new HostConnectionService(ctx, [])
   const fiber = ctx.plugin({ inject: ['connection', 'sessionQuery', 'desktopFiles', 'workspaceFiles', 'fs', 'sandboxPolicy'], apply: registerPresentOpen })
@@ -219,7 +219,7 @@ it('reports the serving desktop and reveals only an authorized declared source',
 
 it('refuses native actions when the configured Host desktop is unavailable', async () => {
   const { browserPeer, ctx, open, opener, handler } = await fixture()
-  vi.spyOn(ctx.desktopFiles, 'workspaceDesktop').mockReturnValue({ name: 'desktop', available: false, fileManager: 'finder' })
+  vi.spyOn(ctx.desktopFiles, 'hostDesktop').mockReturnValue({ name: 'desktop', available: false, fileManager: 'finder' })
   expect(await (await handler.fetch(new Request('http://localhost/api/present.host'), browserPeer)).json()).toMatchObject({ available: false })
   for (const action of ['open', 'reveal']) {
     expect((await open(`?sessionId=owner&seq=7&index=0&action=${action}`)).status).toBe(409)

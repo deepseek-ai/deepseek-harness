@@ -106,7 +106,7 @@ const VIEWER_GLOBAL_ROLE: RemoteAccessRole<'global'> = {
     'commands/list',
     'llm/listConfigurableProviders',
     'llm/listProviders',
-    'desktopFiles/canOpenWorkspacePath',
+    'desktopFiles/canOpen',
     'session/control',
     'session/list',
     'models/catalog',

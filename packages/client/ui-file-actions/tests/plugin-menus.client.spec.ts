@@ -27,7 +27,7 @@ it('contributes file and image operations without open-in-app and withdraws them
     stat: async () => ({ ok: true, value: { absolutePath: '/workspace/image.png' } }),
     readBytes,
   }
-  const desktopFiles = { openWorkspacePath: vi.fn() }
+  const desktopFiles = { open: vi.fn() }
   runtime.remote.provideNamespaces({ workspaceFiles, desktopFiles })
   const fiber = ctx.plugin({ apply })
   await fiber.await()

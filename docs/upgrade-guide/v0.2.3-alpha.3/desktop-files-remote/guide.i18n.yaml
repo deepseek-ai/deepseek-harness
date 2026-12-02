@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/desktop-files-remote/guide.md
 /:
-  en: 6233d3f7d5a9c9d0
-  zh: 53efcd120e3cf777
+  en: cf18cd412ca28dc0
+  zh: 0dbdc826954ae5a4
 /migrate-native-desktop-file-actions:
   en: c4d8f5da7dd47122
   zh: 092682621831dd96
 /migrate-native-desktop-file-actions/change:
-  en: 4ff27a7953cab4a4
-  zh: 57959907dc0c054a
+  en: 8e6cb66e1bab7e6e
+  zh: e6652ccbb39e2ea8
 /migrate-native-desktop-file-actions/migration:
-  en: b9be8b970bd4f894
-  zh: 6927e76e2e46ce2c
+  en: 650b0fc61bf5e68a
+  zh: 8a216cc7f2a08f0e

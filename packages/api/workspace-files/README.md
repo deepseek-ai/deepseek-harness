@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to preview files readable through a Session's filesystem from the web client. It reads UTF-8 text by page, reads bounded byte windows or complete files, resolves related files from a base file's directory, and reports file metadata. Follow changes to a file or a directory's direct entries. Search the workspace for entries by name or relative path. File reads and watches may target paths outside the workspace. Directory listings and watches start at the workspace root and follow workspace links that resolve outside it; search stays inside the root. The service exposes no mutation operation.
+Use this package to preview files readable through a Session's filesystem from the web client. `workspaceFiles` reads UTF-8 text by page, bounded byte windows, or complete files, resolves related files from a base file's directory, reports metadata, follows file and directory changes, and searches the workspace by name or relative path. Reads and watches may target paths outside the workspace; listings and directory watches start at its root, and search stays inside it. `workspaceFiles` never mutates files. `desktopFiles` opens or reveals a verified Host path in a native desktop application and lists that file's registered applications.
 
 ## Table of Contents
 
@@ -36,7 +36,7 @@ Mount the package beside `dsh-fs`, `dsh-sandbox-policy`, the Session store, and 
 | `search({ query, excludedPaths, includeHidden, respectGitignore })` | `WorkspaceFileSearchResult { matches, truncated, incomplete }` | Entries anywhere in the workspace whose name or relative path contains the query |
 | `changes(path)` | stream of `WorkspaceFileWatchFrame` | Subscription readiness, then invalidations of one file or a directory's direct entries |
 
-The Host’s `ctx.desktopFiles.workspaceDesktop()` reports desktop availability, name, and file-manager behavior. Clients check availability with `desktopFiles.canOpenWorkspacePath()` and query registered handlers through `desktopFiles.workspacePathApplications({ path })`. `desktopFiles.openWorkspacePath({ path, action: "reveal" })` delegates file-manager navigation to the native adapter; omitting `action` opens the file-type association, including HTML and SVG. Both operations require the composed filesystem to map the requested Host path to the same canonical process path; unmapped remote paths are refused before a native command runs.
+The Host’s `ctx.desktopFiles.hostDesktop()` reports desktop availability, name, and file-manager behavior. Clients check availability with `desktopFiles.canOpen()` and query registered handlers through `desktopFiles.applications({ path })`. `desktopFiles.open({ path, action: "reveal" })` delegates file-manager navigation to the native adapter; omitting `action` opens the file-type association, including HTML and SVG. Both operations require the composed filesystem to map the requested Host path to the same canonical process path; unmapped remote paths are refused before a native command runs.
 
 ### Addressing and paths
 

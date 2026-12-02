@@ -5,7 +5,7 @@
  */
 import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
-import type { OpenWorkspacePathRequest, NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
+import type { DesktopFileOpenRequest, NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
 import type { OpenInAppOutcome, OpenInAppPathFailure } from './outcome.ts'
 
 type Applications = readonly NativeFileApplication[]
@@ -40,13 +40,13 @@ export type OpenInAppPathAction = 'open' | 'reveal'
 export interface OpenInAppPathRemote {
   readonly desktopFiles: {
     /** Whether the Host can hand a workspace path to a native desktop. */
-    canOpenWorkspacePath(): Promise<RemoteResult<boolean>>
+    canOpen(): Promise<RemoteResult<boolean>>
     /** Current registered file handlers and their default selection. */
-    workspacePathApplications(
+    applications(
       request: { path: string }, signal?: AbortSignal,
     ): Promise<RemoteResult<readonly NativeFileApplication[]>>
     /** Open one Host path in its default application, or reveal it in the file manager. */
-    openWorkspacePath(request: OpenWorkspacePathRequest, signal?: AbortSignal): Promise<RemoteResult<unknown>>
+    open(request: DesktopFileOpenRequest, signal?: AbortSignal): Promise<RemoteResult<unknown>>
   }
 }
 
@@ -92,10 +92,10 @@ export class OpenInAppPathController {
    * @returns the acknowledged open or reveal, or the named failure to announce.
    */
   async openPath(path: string, action: OpenInAppPathAction, application?: string): Promise<OpenInAppOutcome> {
-    const request: OpenWorkspacePathRequest = action === 'reveal' ? { path, action } : { path, ...(application === undefined ? {} : { application }) }
+    const request: DesktopFileOpenRequest = action === 'reveal' ? { path, action } : { path, ...(application === undefined ? {} : { application }) }
     let ok = false
     try {
-      ok = (await this.remote.desktopFiles.openWorkspacePath(request)).ok
+      ok = (await this.remote.desktopFiles.open(request)).ok
     } catch (_hostUnreachable) {
       // Swallows carrier rejections: a Host that cannot be reached failed the
       // gesture like a Host that refused it, and the control announces that.
@@ -116,7 +116,7 @@ export class OpenInAppPathController {
     const order = ++this.queries
     let result: RemoteResult<Applications>
     try {
-      result = await this.remote.desktopFiles.workspacePathApplications({ path }, signal)
+      result = await this.remote.desktopFiles.applications({ path }, signal)
     } catch (_error) {
       // The control reports query failure and keeps file reveal available.
       return null
@@ -175,7 +175,7 @@ export class OpenInAppPathController {
   private async run(): Promise<void> {
     let result: RemoteResult<boolean> | undefined
     try {
-      result = await this.remote.desktopFiles.canOpenWorkspacePath()
+      result = await this.remote.desktopFiles.canOpen()
     } catch (_hostUnreachable) {
       // Swallows carrier rejections: an unreachable Host reads as no desktop,
       // so the preview shows no path control rather than a broken one.

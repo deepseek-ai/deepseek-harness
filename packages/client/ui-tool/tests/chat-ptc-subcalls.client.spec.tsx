@@ -147,12 +147,12 @@ async function bench(snapshot: ChatSnapshot, transcriptView?: TranscriptViewMode
   })
   await runtime.sessions.retainFor(runtime.ctx, SID, { source: 'mainView', facets: { conversation: true } }).ready
   const layout = { openDetails: vi.fn(), closeDetails: vi.fn() }
-  const openWorkspacePath = vi.fn(async () => ({ ok: true, value: { opened: true } }))
+  const open = vi.fn(async () => ({ ok: true, value: { opened: true } }))
   ctx.provide('layout', layout as never)
   const sidebarRight = { openResource: vi.fn<(address: string) => void>() }
   ctx.provide('sidebarRight', sidebarRight as never)
   ctx.provide('uiWorkspace', {} as never)
-  runtime.remote.provideNamespaces({ session: {}, desktopFiles: { openWorkspacePath } })
+  runtime.remote.provideNamespaces({ session: {}, desktopFiles: { open } })
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   locale.register(CONVERSATION_NS, { zh: conversationZh, en: conversationEn })
@@ -163,7 +163,7 @@ async function bench(snapshot: ChatSnapshot, transcriptView?: TranscriptViewMode
   await runtime.root.declare(ROOT_CHILDREN, AppRoot)
   await runtime.mount({ inject: [...injectChat], apply: applyChat })
   await runtime.mount({ inject: [...injectTool], apply: applyTool })
-  return { runtime, layout, openWorkspacePath, sidebarRight, chatSettings }
+  return { runtime, layout, open, sidebarRight, chatSettings }
 }
 
 function mountApp(runtime: SlotTestRuntime) {
@@ -430,7 +430,7 @@ describe('program sub-calls through the real chat machinery', () => {
     await vi.waitFor(() => {
       expect(b.sidebarRight.openResource).toHaveBeenCalledWith('dsh-resource://file/session/s1//w/notes/demo.txt')
     })
-    expect(b.openWorkspacePath).not.toHaveBeenCalled()
+    expect(b.open).not.toHaveBeenCalled()
     view.getByText('List notes').click()
     expect(b.sidebarRight.openResource).toHaveBeenCalledTimes(1)
   })

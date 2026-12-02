@@ -234,18 +234,18 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
 }
 
-/** Request to open one path prepared by a Session-aware caller on the Host desktop. */
-export interface OpenWorkspacePathRequest {
+/** Request to open or reveal one Host path on the Host desktop. */
+export interface DesktopFileOpenRequest {
   /** File-manager navigation when requested; omission uses the default application. */
   readonly action?: 'reveal'
   /** Registered application identifier; ignored for reveal. Omission preserves the operating system default. */
   readonly application?: string
-  /** Path after best-effort Session workspace resolution, in Host filesystem syntax. */
+  /** Host filesystem path; Session-aware callers resolve workspace-relative paths first. */
   readonly path: string
 }
 
-/** Confirmation that the Host handed a workspace path to its native opener. */
-export interface OpenWorkspacePathValue {
+/** Confirmation that the Host handed a path to its native opener. */
+export interface DesktopFileOpenValue {
   readonly opened: true
 }
 

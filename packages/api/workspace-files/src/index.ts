@@ -2,6 +2,8 @@
  * Workspace file service: read-only file previews, workspace directory
  * listings, workspace-wide name and path search, and the
  * filesystem-observation change feed, exposed as `workspaceFiles`.
+ * The plugin also mounts `desktopFiles`, which hands verified Host paths to
+ * native desktop applications; `workspaceFiles` itself exposes no mutations.
  *
  * File reads follow the composed filesystem's read access, including paths
  * outside the workspace. The selected Session's workspace root supplies the
@@ -12,14 +14,13 @@
  * from the root by child names, which admits a link in the workspace that
  * resolves outside it. Searches stay
  * inside the root and report workspace-relative paths. File-kind checks and
- * configured read caps apply to every preview; this service exposes no mutations.
+ * configured read caps apply to every preview.
  *
  * A page is cut from `streamText`, which decodes and rejects non-UTF-8 as it
  * goes, so the file is read only up to the first character past the page and
  * never held whole in memory; the NUL scan runs on the page itself.
  */
 
-import { DesktopFiles } from './desktop-files.ts'
 import { posix, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -33,6 +34,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Remote, RemoteError, TypertRemoteService, type TypertLookup } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { WorkspaceChangeFeed } from './changes.ts'
+import { DesktopFiles } from './desktop-files.ts'
 import { workspaceDescent } from './descent.ts'
 import { searchWorkspace, type SearchLimits } from './search.ts'
 import type {
@@ -97,9 +99,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   }
 }
 
-/** Deployment caps on one page, one listing, or one search. */
+/** Desktop-opener override and deployment caps on one page, one listing, or one search. */
 export interface Config {
-  /** Override platform desktop-opener detection. */
+  /** Override platform desktop-opener detection for `desktopFiles`. */
   readonly nativeOpen?: boolean
   /**
    * Inclusive byte cap on one page's text and on one byte window.
@@ -571,4 +573,4 @@ function isNotTextRefusal(error: unknown): boolean {
 
 export default WorkspaceFiles
 
-export { DesktopFiles, type DesktopFileIntegrations } from './desktop-files.ts'
+export { DesktopFiles } from './desktop-files.ts'

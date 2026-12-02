@@ -49,9 +49,9 @@ afterEach(() => {
 /** The desktop Remote the path controls call; answers a desktop and acknowledges every gesture. */
 const remote = {
   desktopFiles: {
-    workspacePathApplications: vi.fn(async (_request: { path: string }, _signal?: AbortSignal) => ({ ok: true as const, value: [] })),
-    canOpenWorkspacePath: vi.fn(async () => ({ ok: true as const, value: true })),
-    openWorkspacePath: vi.fn(async () => ({ ok: true as const, value: { opened: true as const } })),
+    applications: vi.fn(async (_request: { path: string }, _signal?: AbortSignal) => ({ ok: true as const, value: [] })),
+    canOpen: vi.fn(async () => ({ ok: true as const, value: true })),
+    open: vi.fn(async () => ({ ok: true as const, value: { opened: true as const } })),
   },
   workspaceFiles: {
     stat: vi.fn(async (_sessionId: SessionId, path: string) => ({ ok: true as const, value: { absolutePath: `/w/${path}` } })),
@@ -325,13 +325,13 @@ describe('open-in-app browser half', () => {
     expect(emptyFace.applications).toBe(face.applications)
     expect(face.hooks.openInAppDesktop.getSnapshot()).toBeNull()
     await Promise.all([face.loadDesktop(), emptyFace.loadDesktop()])
-    expect(remote.desktopFiles.canOpenWorkspacePath).toHaveBeenCalledOnce()
+    expect(remote.desktopFiles.canOpen).toHaveBeenCalledOnce()
     const signal = new AbortController().signal
     await expect(face.applications('/w/clip.mp4', signal)).resolves.toEqual([])
-    expect(remote.desktopFiles.workspacePathApplications).toHaveBeenCalledWith({ path: '/w/clip.mp4' }, signal)
+    expect(remote.desktopFiles.applications).toHaveBeenCalledWith({ path: '/w/clip.mp4' }, signal)
     expect(face.hooks.openInAppDesktop.getSnapshot()).toBe(true)
     expect(await face.openPath('/w/clip.mp4', 'reveal')).toEqual({ kind: 'revealed' })
-    expect(remote.desktopFiles.openWorkspacePath).toHaveBeenLastCalledWith({ path: '/w/clip.mp4', action: 'reveal' })
+    expect(remote.desktopFiles.open).toHaveBeenLastCalledWith({ path: '/w/clip.mp4', action: 'reveal' })
     await fiber.dispose()
     expect(ctx.slots.entries('sidebar.right.tab.document.actions').map(entry => entry.options.id)).not.toContain('open-in-app')
     expect(ctx.slots.entries('sidebar.right.tab.document.unpreviewable').map(entry => entry.options.id)).not.toContain('open-in-app')
@@ -342,14 +342,14 @@ describe('open-in-app browser half', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ apps: [] }), { status: 200 })))
     const { ctx, fiber } = await bench()
     let refresh: AbortSignal | undefined
-    remote.desktopFiles.workspacePathApplications.mockImplementationOnce((_request, signal) => {
+    remote.desktopFiles.applications.mockImplementationOnce((_request, signal) => {
       refresh = signal
       return new Promise<never>(() => {})
     })
     const menu = ctx.contextMenus.resolve({ kind: 'file', value: { sessionId: 'files' as SessionId, path: 'notes.txt' } })
     await menu.ready
     expect(remote.workspaceFiles.stat).toHaveBeenCalledWith('files', 'notes.txt', expect.any(AbortSignal))
-    expect(remote.desktopFiles.workspacePathApplications).toHaveBeenCalledWith({ path: '/w/notes.txt' }, refresh)
+    expect(remote.desktopFiles.applications).toHaveBeenCalledWith({ path: '/w/notes.txt' }, refresh)
     menu.dispose()
     expect(refresh?.aborted).toBe(false)
     await fiber.dispose()

@@ -160,8 +160,8 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
       'settings/openSettingsDocument': ok({ opened: true }),
       'terminal/list': ok([]),
       'skills/list': ok({ skills: [] }),
-      'desktopFiles/canOpenWorkspacePath': ok(true),
-      'desktopFiles/openWorkspacePath': ok({ opened: true }),
+      'desktopFiles/canOpen': ok(true),
+      'desktopFiles/open': ok({ opened: true }),
       'session/updateQueue': {
         ok: false,
         error: {

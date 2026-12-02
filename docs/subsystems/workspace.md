@@ -198,34 +198,34 @@ Verified open, reveal, and file-association queries on the Host desktop.
 
 ```ts cordis-catalog
 /**
- * Report whether this deployment can hand a Session workspace path to a native desktop.
+ * Report whether this deployment can hand a Host path to a native desktop.
  * @returns true when the matching open operation is available.
  */
-@Remote canOpenWorkspacePath(): boolean
+@Remote canOpen(): boolean
 
 /**
  * Describe the serving desktop for authenticated file-action routes.
  * @returns Host name, configured availability, and platform-specific file-manager behavior.
  */
-workspaceDesktop(): { name: string; available: boolean; fileManager: 'finder' | 'explorer' | 'directory' | null }
+hostDesktop(): { name: string; available: boolean; fileManager: 'finder' | 'explorer' | 'directory' | null }
 
 /**
  * Verify one path through the composed filesystem and open it on the Host desktop.
- * @param request - path after best-effort Session workspace resolution.
+ * @param request - Host path, already resolved by a Session-aware caller, and the requested action.
  * @param signal - caller lifetime; abort terminates the native command.
  * @returns confirmation after the native opener accepts the path.
  * @throws RemoteError when the request is invalid, has no verified Host mapping, is cancelled, or the opener fails.
  */
-@Remote('openWorkspacePath') async openWorkspacePath( request: OpenWorkspacePathRequest, signal: AbortSignal, ): Promise<OpenWorkspacePathValue>
+@Remote async open( request: DesktopFileOpenRequest, signal: AbortSignal, ): Promise<DesktopFileOpenValue>
 
 /**
- * Query current file handlers on the serving desktop without activating an Agent.
+ * Query current file handlers on the serving desktop.
  * @param request - file path in Host filesystem syntax.
  * @param signal - caller lifetime, propagated to filesystem and desktop queries.
  * @returns OS application names, icons, and default selection; empty when desktop opening is unavailable.
  * @throws RemoteError when the path is invalid, the query is cancelled, or native discovery fails.
  */
-@Remote('workspacePathApplications') async workspacePathApplications( request: { readonly path: string }, signal: AbortSignal, ): Promise<readonly NativeFileApplication[]>
+@Remote async applications( request: { readonly path: string }, signal: AbortSignal, ): Promise<readonly NativeFileApplication[]>
 ```
 
 Source: [`packages/api/workspace-files/src/desktop-files.ts`](../../packages/api/workspace-files/src/desktop-files.ts)

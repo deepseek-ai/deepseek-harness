@@ -68,10 +68,10 @@ async function fixture() {
   const diff = vi.fn(async (sessionId: SessionId, seq: number, index: number, _signal: AbortSignal) =>
     sessionId === 'owner' && seq === 9 && index === 0 ? comparison : undefined)
   ctx.provide('workspaceChanges', { summary, diff })
-  const opener = vi.spyOn(ctx.desktopFiles, 'openWorkspacePath').mockResolvedValue({ opened: true })
-  const applications = vi.spyOn(ctx.desktopFiles, 'workspacePathApplications')
+  const opener = vi.spyOn(ctx.desktopFiles, 'open').mockResolvedValue({ opened: true })
+  const applications = vi.spyOn(ctx.desktopFiles, 'applications')
     .mockResolvedValue([{ id: 'player', name: 'Player', default: true, icon: null }])
-  const desktop = vi.spyOn(ctx.desktopFiles, 'workspaceDesktop').mockReturnValue({ name: 'desktop', available: true, fileManager: 'finder' })
+  const desktop = vi.spyOn(ctx.desktopFiles, 'hostDesktop').mockReturnValue({ name: 'desktop', available: true, fileManager: 'finder' })
   new ConnectionAuthentication(ctx)
   const connection = new HostConnectionService(ctx, [])
   await ctx.plugin(deliverables)

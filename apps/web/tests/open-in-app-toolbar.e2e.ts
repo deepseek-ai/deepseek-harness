@@ -66,9 +66,9 @@ it.each([
     { source: 'process', values: { SSH_CONNECTION: '10.0.0.2 55000 10.0.0.9 22' } },
   ]) })
   onTestFinished(() => scaffold.close())
-  const capability = vi.spyOn(scaffold.ctx.desktopFiles, 'canOpenWorkspacePath').mockReturnValue(desktop)
+  const capability = vi.spyOn(scaffold.ctx.desktopFiles, 'canOpen').mockReturnValue(desktop)
   onTestFinished(() => { capability.mockRestore() })
-  const associations = vi.spyOn(scaffold.ctx.desktopFiles, 'workspacePathApplications').mockResolvedValue([
+  const associations = vi.spyOn(scaffold.ctx.desktopFiles, 'applications').mockResolvedValue([
     { id: 'test-editor', name: 'Test editor', default: true, icon: null },
   ])
   onTestFinished(() => { associations.mockRestore() })

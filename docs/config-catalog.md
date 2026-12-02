@@ -279,6 +279,8 @@ export interface Config {
 ```ts config-catalog
 /** Session Controller deployment policy. */
 export interface Config {
+  /** Moved to the `workspace-files` plugin; a value here fails configuration loading. */
+  readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
 }
@@ -377,12 +379,12 @@ export interface Config {
 ## `@deepseek-ai/dsh-api-workspace-files`
 
 - `inject`: `fs` · `sandboxPolicy` · `sessions` · `typert`
-- `source`: [`packages/api/workspace-files/src/index.ts:101`](../packages/api/workspace-files/src/index.ts)
+- `source`: [`packages/api/workspace-files/src/index.ts:103`](../packages/api/workspace-files/src/index.ts)
 
 ```ts config-catalog
-/** Deployment caps on one page, one listing, or one search. */
+/** Desktop-opener override and deployment caps on one page, one listing, or one search. */
 export interface Config {
-  /** Override platform desktop-opener detection. */
+  /** Override platform desktop-opener detection for `desktopFiles`. */
   readonly nativeOpen?: boolean
   /**
    * Inclusive byte cap on one page's text and on one byte window.

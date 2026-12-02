@@ -186,6 +186,11 @@ describe('Session-list work slices', () => {
     expect(SessionController.Config({ listWorkSliceMs: 32 })).toMatchObject({ listWorkSliceMs: 32 })
   })
 
+  it('rejects the nativeOpen field that moved to workspace-files', () => {
+    // @ts-expect-error -- a profile written for an earlier release can still carry the moved field.
+    expect(() => SessionController.Config({ nativeOpen: false })).toThrow('expected nullable')
+  })
+
   it('routes an overridden budget through the public Session Controller', async () => {
     const h = await harness([{ id: 'first', phase: 'cold' }, { id: 'middle', phase: 'cold' }, { id: 'last', phase: 'cold' }], 4)
     const dispose = (): void => {}

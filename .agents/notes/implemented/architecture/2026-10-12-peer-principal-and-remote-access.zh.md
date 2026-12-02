@@ -236,7 +236,7 @@ export function RemoteScope<This extends object, Args extends unknown[], Result>
 | `session/control` | `global` | 无资源 | 是：会话 |
 | `session/list` | `global`（`_request` 无 `sessionId`） | 无资源 | 是：会话行 |
 | `models/catalog` | `global` | 无资源 | 否 |
-| `desktopFiles/canOpenWorkspacePath` | `global` | 无资源 | 否 |
+| `desktopFiles/canOpen` | `global` | 无资源 | 否 |
 | `llm/listConfigurableProviders` | `global` | 无资源 | 否 |
 | `llm/listProviders` | `global` | 无资源 | 否 |
 | `commands/list` | session：`args.agentId`（Agent lookup 的 wire 字段） | Agent lookup `resource: 'session'` | 否 |
