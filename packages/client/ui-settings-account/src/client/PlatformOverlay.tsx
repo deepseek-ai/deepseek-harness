@@ -1,5 +1,5 @@
 /** Desktop Platform viewport; the native child owns remote content and credentials. */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Button, IconChevronLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { PlatformPage } from './platform-pages.ts'
@@ -80,6 +80,7 @@ function PlatformLayer({ bridge, page, backLabel, loadingLabel, failureLabel, re
       })
     }
   }, [bridge, page, attempt])
+  const retry = useCallback((): void => { setAttempt(value => value + 1) }, [])
   return <div ref={layer} className={css.overlay} role="dialog" aria-modal="true" aria-label={backLabel}
     data-shortcut-modal="platform">
     <header className={css.header} data-window-drag>
@@ -94,7 +95,7 @@ function PlatformLayer({ bridge, page, backLabel, loadingLabel, failureLabel, re
       {status !== 'loaded' && <div className={css.status} role="status" aria-label={status === 'loading' ? loadingLabel : undefined}>
         {status === 'failed' ? <>
           <span className={css.failure}>{failureLabel}</span>
-          <Button variant="outline" className={css.retry} onClick={() => { setAttempt(value => value + 1) }}>{retryLabel}</Button>
+          <Button variant="outline" className={css.retry} onClick={retry}>{retryLabel}</Button>
         </> : <span className={css.spinner} aria-hidden="true" />}
       </div>}
     </div>

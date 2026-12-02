@@ -5,7 +5,7 @@
  * and the branch update.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconChevronRightOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular,
@@ -14,7 +14,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  BranchUpdateMethod, BranchUpdateRequest, ChangeRequestCheck, ChangeRequestIssue, ChangeRequestReviewer, ChangeRequestSnapshot,
+  BranchUpdateRequest, ChangeRequestCheck, ChangeRequestIssue, ChangeRequestReviewer, ChangeRequestSnapshot,
   ForgeRerunRequest, ForgeReviewerCandidate, ReviewVerdict,
 } from '@deepseek-ai/dsh-experimental-forge/types'
 import { formatDuration } from './format.ts'
@@ -61,6 +61,32 @@ export function useBusy(): readonly [boolean, (action: () => Promise<void>) => v
     setBusy(true)
     void action().finally(() => { setBusy(false) })
   }]
+}
+
+/**
+ * A head-sensitive action menu: the head it confirms is the one that was open when the menu opened, and the
+ * method it runs is one the repository still offers after a poll may have dropped the chosen one.
+ * @param options - methods the repository currently offers, the chosen one being one of them when it still is.
+ * @param chosen - the method the user picked, which a poll may have dropped.
+ * @param usual - the method to fall back to.
+ * @param headSha - the head the confirmed choice applies to.
+ * @returns the effective method, the open and confirmed-head state, and the menu's close and toggle callbacks.
+ */
+export function useHeadChoiceMenu<Method extends string>(
+  options: readonly Method[],
+  chosen: string,
+  usual: Method,
+  headSha: string,
+): { method: Method; open: boolean; confirmedHead: string; close: () => void; toggle: () => void } {
+  const [open, setOpen] = useState(false)
+  const [confirmedHead, setConfirmedHead] = useState(headSha)
+  const method = options.find(entry => entry === chosen) ?? usual
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const toggle = useCallback((): void => {
+    if (!open) setConfirmedHead(headSha)
+    setOpen(!open)
+  }, [open, headSha])
+  return { method, open, confirmedHead, close, toggle }
 }
 
 /**
@@ -277,15 +303,15 @@ export function ChecksRow({ entry, snapshot, openLink, readChecks, rerunChecks, 
   const [busy, run] = useBusy()
   const { headSha } = snapshot
   const { displayed, read, retry } = useCompleteChecks(snapshot, open, readChecks)
-  if (displayed.checks.length === 0 && !displayed.checksTruncated) {
-    return <div className={css.row}><RowParts label={t('change.row.checks')} icon={<CheckGlyph state="neutral" />} value={t('change.ci.none')} opens={false} /></div>
-  }
   const counts = checkCounts(displayed.checks)
   const rerun = rerunOf(displayed, rerunChecks)
   const quietCount = counts.passed + counts.other
-  const close = (): void => {
+  const close = useCallback((): void => {
     setOpen(false)
     setQuiet(false)
+  }, [])
+  if (displayed.checks.length === 0 && !displayed.checksTruncated) {
+    return <div className={css.row}><RowParts label={t('change.row.checks')} icon={<CheckGlyph state="neutral" />} value={t('change.ci.none')} opens={false} /></div>
   }
   const rows = (kind: 'attention' | 'quiet'): ReactNode => checkGroups(displayed.checks, kind).map(({ group, label, checks }) => (
     <div key={group} role="group" aria-label={t(label)} data-forge-check-group={group}>
@@ -406,15 +432,20 @@ export function ReviewRow({
     <RowParts label={t('change.row.review')} icon={<IconUserOutlineRegular size={16} />} value={value} tone={tone} trailing={avatars}
       opens={opens} />
   )
-  if (!opens) return <div className={css.row}>{parts}</div>
-  const close = (): void => {
+  const close = useCallback((): void => {
     setOpen(false)
     setSearching(false)
-  }
+  }, [])
   const request = ask === undefined ? undefined : (reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>): void => {
     close()
     run(() => ask(entry, [reviewer]))
   }
+  const startSearch = useCallback((): void => { setSearching(true) }, [])
+  const askTruncated = useCallback((): void => {
+    close()
+    openLink(snapshot.url)
+  }, [close, openLink, snapshot.url])
+  if (!opens) return <div className={css.row}>{parts}</div>
   const again = reviewersToAskAgain(reviewers)
   return (
     <Menu open={open} onClose={close} portal dense align="end" className={overview.rowAnchor} listClassName={overview.menu}
@@ -436,15 +467,12 @@ export function ReviewRow({
               <ReviewerLine key={`${reviewer.kind}:${reviewer.login}`} reviewer={reviewer} headSha={snapshot.headSha} t={t} />
             ))}
             {snapshot.reviewersTruncated && (
-              <MenuItemButton onSelect={() => {
-                close()
-                openLink(snapshot.url)
-              }}>
+              <MenuItemButton onSelect={askTruncated}>
                 {t('reviewers.truncated')}
               </MenuItemButton>
             )}
             {request !== undefined && (
-              <ReviewRequestItems again={again} separated onRequest={request} onSearch={() => { setSearching(true) }} t={t} />
+              <ReviewRequestItems again={again} separated onRequest={request} onSearch={startSearch} t={t} />
             )}
           </>
         )}
@@ -569,6 +597,7 @@ export function ReviewerSearch({ url, list, choose, coarsePointer, t }: {
   // current query no longer names.
   const current = listing !== null && listing.query === query ? listing : null
   const candidates = current !== null && current.ok ? current.value : []
+  const retryListing = useCallback((): void => { setAttempt(value => value + 1) }, [])
   let body: ReactNode
   if (current === null) {
     body = <div className={overview.menuStatus} role="status"><StateDot state="ongoing" />{t('reviewers.loading')}</div>
@@ -576,7 +605,7 @@ export function ReviewerSearch({ url, list, choose, coarsePointer, t }: {
     body = (
       <div className={overview.menuStatus} role="status">
         <span>{t('reviewers.loadFailed')}</span>
-        <Button size="sm" variant="outline" onClick={() => { setAttempt(value => value + 1) }}>{t('retry')}</Button>
+        <Button size="sm" variant="outline" onClick={retryListing}>{t('retry')}</Button>
       </div>
     )
   } else if (candidates.length === 0) {
@@ -594,12 +623,16 @@ export function ReviewerSearch({ url, list, choose, coarsePointer, t }: {
     ))
   }
   const first = candidates[0]
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setQuery(event.target.value) }, [setQuery])
+  const pressKey = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    searchFieldKeyDown(event, first === undefined ? undefined : () => { choose(first.login) })
+  }, [choose, first])
   return (
     <>
       <div className={overview.menuSearch}>
         <Input ref={search} icon={<IconSearchOutlineRegular size={14} />} value={query} aria-label={t('reviewers.search')}
-          placeholder={t('reviewers.search')} onChange={(event) => { setQuery(event.target.value) }}
-          onKeyDown={(event) => { searchFieldKeyDown(event, first === undefined ? undefined : () => { choose(first.login) }) }} />
+          placeholder={t('reviewers.search')} onChange={changeQuery}
+          onKeyDown={pressKey} />
       </div>
       <div className={overview.menuRows}>{body}</div>
     </>
@@ -628,18 +661,16 @@ export interface MergeRowProps {
  * @returns the row, with its menu when the branch can be updated.
  */
 export function MergeRow({ entry, snapshot, icon, value, tone, updateBranch, t }: MergeRowProps): ReactNode {
-  const [open, setOpen] = useState(false)
-  const [confirmedHead, setConfirmedHead] = useState(snapshot.headSha)
   const [usual = 'merge'] = snapshot.branchUpdates
   const [chosen, setChosen] = useState<string>(usual)
   const [busy, run] = useBusy()
   const behind = snapshot.branchUpdates.length > 0
   const text = behind ? `${value} · ${t('branch.behind', { base: snapshot.baseBranch })}` : value
+  const { method, open, confirmedHead, close, toggle } = useHeadChoiceMenu(snapshot.branchUpdates, chosen, usual, snapshot.headSha)
   if (!behind || updateBranch === undefined) {
     return <div className={css.row}><RowParts label={t('change.row.merge')} icon={icon} value={text} tone={tone} opens={false} /></div>
   }
   const stale = confirmedHead !== snapshot.headSha
-  const method: BranchUpdateMethod = snapshot.branchUpdates.find(entry => entry === chosen) ?? usual
   const base = snapshot.baseBranch
   const items: MenuEntry[] = [
     { type: 'label', id: 'title', text: t('branch.updateTitle', { head: snapshot.headBranch, base }) },
@@ -654,20 +685,17 @@ export function MergeRow({ entry, snapshot, icon, value, tone, updateBranch, t }
     })),
   ]
   return (
-    <Menu open={open} onClose={() => { setOpen(false) }} portal align="end" className={overview.rowAnchor} items={items}
+    <Menu open={open} onClose={close} portal align="end" className={overview.rowAnchor} items={items}
       selectedId={method} onSelect={setChosen}
       anchor={(
         <button type="button" className={clsx(css.row, css.rowButton)} aria-haspopup="menu" aria-expanded={open} disabled={busy}
-          data-forge-update-branch="" onClick={() => {
-            if (!open) setConfirmedHead(snapshot.headSha)
-            setOpen(!open)
-          }}>
+          data-forge-update-branch="" onClick={toggle}>
           <RowParts label={t('change.row.merge')} icon={icon} value={text} tone={tone} opens
             trailing={<span className={overview.action}>{t('branch.update')}</span>} />
         </button>
       )}>
       <MenuItemButton separatorBefore disabled={stale} onSelect={() => {
-        setOpen(false)
+        close()
         run(() => updateBranch(entry, { method, headSha: confirmedHead }))
       }}>
         {t(stale ? 'branch.changed' : 'branch.confirm')}

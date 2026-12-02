@@ -4,7 +4,7 @@
  * accepted only when each of its commits has the one listed before it as its first parent.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconCheckOutlineRegular, IconChevronDownOutlineRegular, Menu, MenuItemButton, StateDot, Tooltip,
@@ -80,13 +80,12 @@ export function CommitMenu({ chosen, visible, list, kept, version, choose, t }: 
     })
     return () => { controller.abort() }
   }, [visible, key, list])
-  if (current?.ok === true && current.value === null) return null
   const commits = current?.ok === true && current.value !== null ? current.value : null
-  const close = (): void => {
+  const close = useCallback((): void => {
     setOpen(false)
     setRejected(false)
-  }
-  const pick = (sha: string | null): void => {
+  }, [])
+  const pick = useCallback((sha: string | null): void => {
     if (sha === null || commits === null) {
       close()
       anchor.current = null
@@ -106,7 +105,10 @@ export function CommitMenu({ chosen, visible, list, kept, version, choose, t }: 
     close()
     if (!shift.current || start === sha) anchor.current = sha
     if (from !== chosen?.from || to !== chosen.to) choose({ from, to })
-  }
+  }, [choose, chosen, close, commits])
+  const chooseAll = useCallback((): void => { pick(null) }, [pick])
+  const retryListing = useCallback((): void => { setAttempt(count => count + 1) }, [])
+  if (current?.ok === true && current.value === null) return null
   const inChosen = (index: number): boolean => {
     if (chosen === null || commits === null) return false
     const order = commits.commits.map(commit => commit.sha)
@@ -120,13 +122,13 @@ export function CommitMenu({ chosen, visible, list, kept, version, choose, t }: 
     body = (
       <div className={css.status} role="status">
         <span>{t('commits.failed')}</span>
-        <Button size="sm" variant="outline" onClick={() => { setAttempt(count => count + 1) }}>{t('retry')}</Button>
+        <Button size="sm" variant="outline" onClick={retryListing}>{t('retry')}</Button>
       </div>
     )
   } else {
     const now = Date.now()
     body = <>
-      <MenuItemButton current={chosen === null} onSelect={() => { pick(null) }}>
+      <MenuItemButton current={chosen === null} onSelect={chooseAll}>
         <span className={css.option}>
           <span className={css.allTitle}>{t('commits.all')}</span>
           <span className={css.meta}>{t('commits.count', { count: commits.commits.length })}</span>

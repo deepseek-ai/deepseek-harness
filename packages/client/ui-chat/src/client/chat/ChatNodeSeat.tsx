@@ -119,6 +119,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
   const revealProcess = useCallback(() => {
     if (processMember) setOpen(true)
   }, [processMember, setOpen])
+  const truncatedLabel = useCallback((total: number) => t('json.truncated', { total }), [t])
   const wrapperRef = useGroupAction(processHidden, revealProcess)
   const [disclosureReset] = useState(() => createSnapshotStore(0))
   const turnData = turnDataOf(routedNode)
@@ -178,7 +179,7 @@ export const ChatNodeSeat = memo(function ChatNodeSeat({
           <JsonBlock
             label={t('message.unknownSurface', { type: routedNode.kind })}
             payload={routedNode.data}
-            truncatedLabel={total => t('json.truncated', { total })}
+            truncatedLabel={truncatedLabel}
           />
         ),
       })}

@@ -19,6 +19,7 @@ import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -57,6 +58,7 @@ describe('worktree tool through real Loader composition', () => {
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-agent', AgentRegistry],
       ['@deepseek-ai/dsh-session-store', SessionStore],
+      ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionDataService],
       ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
 
       ['@deepseek-ai/dsh-system-prompt', SystemPrompt],

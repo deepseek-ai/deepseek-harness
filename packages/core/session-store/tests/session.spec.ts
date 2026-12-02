@@ -159,11 +159,20 @@ describe('Session', () => {
     expect(replayed.firstLiveSeq).toBe(original.seq)
   })
 
-  it('marks an explicitly empty seed without marking a fresh session', () => {
+  it('treats an empty seed without fork lineage as no seed and still marks an empty restore or fork', () => {
     const fresh = Session.create(brandString<SessionId>('fresh-empty'))
     expect(fresh.snapshotEvents()).toEqual([])
 
-    const resumed = Session.create(brandString<SessionId>('resumed-empty'), [])
+    const emptySeed = Session.create(brandString<SessionId>('empty-seed'), [])
+    expect(emptySeed.firstLiveSeq).toBe(0)
+    expect(emptySeed.snapshotEvents()).toEqual([])
+
+    const forked = Session.create(fresh.id, [], { ...fresh.header, isSeeded: true }, SessionLogOffset(0))
+    expect(forked.snapshotEvents()).toMatchObject([
+      { type: 'session/end-seed', seq: 0, data: { inherited: true } },
+    ])
+
+    const resumed = Session.fromRestore(fresh.id, [], fresh.header, SessionLogOffset(0), 'detached')
     expect(resumed.firstLiveSeq).toBe(0)
     expect(resumed.snapshotEvents()).toMatchObject([
       { type: 'session/end-seed', seq: 0, data: {} },

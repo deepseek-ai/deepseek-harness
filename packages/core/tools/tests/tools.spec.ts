@@ -7,6 +7,7 @@ import LlmRuntime, { createUserMessage, type ToolCallId, HarnessError, type Cont
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
@@ -884,6 +885,7 @@ describe('ToolRuntime', () => {
       const ctx = new Context()
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -1767,10 +1769,11 @@ describe('ToolRuntime', () => {
     })
   })
 
-  it.each([
-    ['the signal reason', (signal: AbortSignal): void => { signal.throwIfAborted() }, 'caller stopped'],
-    ['a dependency AbortError', (): void => { throw new DOMException('This operation was aborted', 'AbortError') }, 'This operation was aborted'],
-  ])('classifies %s thrown after cancellation as ABORTED', async (_label, fail, message) => {
+  it.each<[string, (signal: AbortSignal) => void, unknown, string]>([
+    ['the signal reason', (signal) => { signal.throwIfAborted() }, 'caller stopped', 'caller stopped'],
+    ['an object signal reason without a message', (signal) => { signal.throwIfAborted() }, { kind: 'user' }, 'tool call aborted'],
+    ['a dependency AbortError', () => { throw new DOMException('This operation was aborted', 'AbortError') }, 'caller stopped', 'This operation was aborted'],
+  ])('classifies %s thrown after cancellation as ABORTED', async (_label, fail, reason, message) => {
     const ctx = await setup()
     const entered = Promise.withResolvers<undefined>()
     ctx.tools.register({
@@ -1790,7 +1793,7 @@ describe('ToolRuntime', () => {
       callId: brandString<ToolCallId>('throws-on-abort'), name: 'throws-on-abort', arguments: {}, signal: controller.signal,
     })
     await entered.promise
-    controller.abort('caller stopped')
+    controller.abort(reason)
 
     await expect(pending).resolves.toMatchObject({
       content: [{ type: 'text', text: `Error: ${message}` }],
@@ -2218,6 +2221,27 @@ describe('ToolRuntime', () => {
     const result = await executeToolFixture(ctx, { signal: controller.signal, callId: brandString<ToolCallId>('c1'), name: 'echo', arguments: { text: 'hi' } })
     expect(result.isError).toBe(true)
     expect(result.error?.info).toEqual(info)
+  })
+
+  const unreadableReason = new Proxy({}, { getPrototypeOf() { throw new Error('unreadable') } })
+  it.each<[string, boolean, unknown, string]>([
+    ['after the body ran', true, { kind: 'user' }, 'tool call aborted'],
+    ['before the body ran', false, { kind: 'user' }, 'tool call aborted before dispatch'],
+    ['with a message', true, { message: 'stopped by policy' }, 'stopped by policy'],
+    ['with an unreadable reason', true, unreadableReason, '<unprintable thrown value>'],
+  ])('reports an object caller reason thrown by a tools/execute listener %s', async (_label, delegate, reason, message) => {
+    const ctx = await setup()
+    ctx.tools.register(echoTool)
+    const controller = new AbortController()
+    ctx.on('tools/execute', async (exec, next) => {
+      if (delegate) await next()
+      controller.abort(reason)
+      throw exec.signal.reason as Error
+    })
+
+    const result = await executeToolFixture(ctx, { signal: controller.signal, callId: brandString<ToolCallId>('c1'), name: 'echo', arguments: { text: 'hi' } })
+    expect(result.content).toEqual([{ type: 'text', text: `Error: ${message}` }])
+    expect(result.error).toEqual({ message, info: { name: 'AbortError', code: delegate ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH } })
   })
 
   it('keeps a plain tools/execute listener failure without info when the caller did not cancel', async () => {
@@ -2805,7 +2829,7 @@ describe('schema DSL optional and nested contracts', () => {
     const firstContent = result.content[0]!
     expect(firstContent.type).toBe('text')
     if (firstContent.type === 'text') {
-      expect(firstContent.text).toBe('Error: [object Object]')
+      expect(firstContent.text).toBe('Error: {"code":500}')
     }
   })
 })

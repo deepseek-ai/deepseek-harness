@@ -1,6 +1,6 @@
 /** The changes toolbar's filter lens menu: the Host's lenses with the files each keeps among the shown files. */
 
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { IconChevronDownOutlineRegular, IconLayersOutlineRegular, IconLoadingOutlineRegular, Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { LensRun } from './lens-filter.ts'
@@ -70,6 +70,14 @@ export function LensFilterMenu({ lenses, chosen, run, choose, visible, t }: Prop
   readonly visible: boolean
 }): ReactNode {
   const [open, setOpen] = useState(false)
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((row: string): void => {
+    setOpen(false)
+    const lens = lensOfRow(row)
+    /* v8 ignore next -- the menu offers only rows that choose a lens */
+    if (lens === undefined) return
+    choose(lens)
+  }, [choose])
   let status: ReactNode = null
   if (run.kind === 'running') {
     status = <>
@@ -82,14 +90,8 @@ export function LensFilterMenu({ lenses, chosen, run, choose, visible, t }: Prop
   return (
     <Menu open={visible && open} portal dense align="start" autoFocus items={lensEntries(lenses, t)}
       selectedId={chosen === null ? NO_LENS : lensRowId(chosen.id)}
-      onClose={() => { setOpen(false) }}
-      onSelect={(row) => {
-        setOpen(false)
-        const lens = lensOfRow(row)
-        /* v8 ignore next -- the menu offers only rows that choose a lens */
-        if (lens === undefined) return
-        choose(lens)
-      }}
+      onClose={close}
+      onSelect={select}
       anchor={(
         <button type="button" className={css.trigger} aria-haspopup="menu" aria-expanded={visible && open}
           aria-label={chosen === null ? t('filterLens.aria') : t('filterLens.chosenAria', { lens: chosen.title })}

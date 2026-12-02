@@ -1,5 +1,6 @@
 /** The shell executor's settings page: the limits every command the agent runs is bound by. */
 
+import { useCallback } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { SettingsForm, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -18,8 +19,12 @@ export type ShellCardProps =
  * @returns the one-liner, or the form.
  */
 export function ShellCard(props: ShellCardProps) {
-  const { t } = props
+  const { t, edit, resetField } = props
   const state = props.useShellCard(snapshot => snapshot)
+  const onEditTimeoutMs = useCallback((text: string): void => { edit('timeoutMs', text) }, [edit])
+  const onResetTimeoutMs = useCallback((): void => { resetField('timeoutMs') }, [resetField])
+  const onEditMaxOutputBytes = useCallback((text: string): void => { edit('maxOutputBytes', text) }, [edit])
+  const onResetMaxOutputBytes = useCallback((): void => { resetField('maxOutputBytes') }, [resetField])
   if (props.view === 'summary') return t('description')
   const disabled = !state.writable
   return (
@@ -34,8 +39,8 @@ export function ShellCard(props: ShellCardProps) {
         numeric
         disabled={disabled}
         {...state.timeoutMs}
-        onEdit={(text) => { props.edit('timeoutMs', text) }}
-        onReset={() => { props.resetField('timeoutMs') }}
+        onEdit={onEditTimeoutMs}
+        onReset={onResetTimeoutMs}
       />
       <SettingsValueField
         id="plugin-config-shell-output"
@@ -47,8 +52,8 @@ export function ShellCard(props: ShellCardProps) {
         numeric
         disabled={disabled}
         {...state.maxOutputBytes}
-        onEdit={(text) => { props.edit('maxOutputBytes', text) }}
-        onReset={() => { props.resetField('maxOutputBytes') }}
+        onEdit={onEditMaxOutputBytes}
+        onReset={onResetMaxOutputBytes}
       />
     </SettingsForm>
   )

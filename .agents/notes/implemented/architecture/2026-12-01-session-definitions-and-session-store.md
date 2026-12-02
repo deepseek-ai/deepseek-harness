@@ -329,6 +329,8 @@ The `exports` field of each manifest maps the specifiers to files:
 
 `interface Session` lists the public instance members of the class. `Session.create` and `Session.fromRestore` are static members of the class and are not part of the interface. `interface SessionStore` lists the public methods of the service. The documentation of each member is on the interface.
 
+The data-layer package `dsh-session-data` also contributes members to these two interfaces through module augmentation: `Session.readonlyView` and `SessionStore.prepareFromData`. The augmentation targets this package's entry point `@deepseek-ai/dsh-session`; a program that calls either member must load `@deepseek-ai/dsh-session-data` and declare the dependency.
+
 The class type is nominal: `class Session` has private members, so a value typed as the interface is not assignable to a parameter typed as the class. Four conventions follow.
 
 - **Signatures name the interface.** A function that accepts a Session accepts `Session` from the definition package. This holds inside the Session Store as well: `appendPluginRecord` and the methods of `SessionStore` take the interface.

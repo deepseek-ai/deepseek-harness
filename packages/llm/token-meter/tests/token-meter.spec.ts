@@ -53,7 +53,7 @@ const READ_TOOL = { name: 'read', description: 'read', parameters: { type: 'obje
 
 /** Inject malformed persisted history after the live append boundary for defensive replay tests. */
 function appendUnchecked(session: Session, event: SessionEvent): void {
-  const log = (session as unknown as { log: SessionEvent[] }).log
+  const log = Reflect.get(Reflect.get(session, 'data') as object, 'events') as SessionEvent[]
   log.push(event)
 }
 

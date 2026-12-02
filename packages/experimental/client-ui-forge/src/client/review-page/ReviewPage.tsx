@@ -23,11 +23,14 @@ import { ReviewChat, useReviewConversation, type ReviewChatFace } from './Review
 import { ReviewDetail, type ReviewSummaryFace } from './ReviewDetail.tsx'
 import { ReviewList } from './ReviewList.tsx'
 import type { QuoteCopy, ReviewSelection } from '../review.ts'
-import { reviewListsComplete, reviewRepositories, scopeRepository, type ReviewRepository } from './review-lists.ts'
-import { changesTabOf, type createReviewStore, type ReviewTab } from './review-store.ts'
+import {
+  reviewListsComplete, reviewRepositories, scopeRepository, type ReviewRepository, type ReviewScope,
+} from './review-lists.ts'
+import { changesTabOf, type createReviewStore, type ReviewTab, type ReviewView } from './review-store.ts'
 import type { HostStream, StreamSnapshot } from '../source.ts'
 import type { ChangesPanelState } from '../status.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { ForgeViewerFilter } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { ForgeExtensionState } from '../../types.ts'
 import css from './ReviewPage.module.css'
 
@@ -176,16 +179,27 @@ function DetailPane({
         await quote(sessionId => quoteThread(sessionId, thread, threadUrl, range)),
     }
   }, [changes, start, quoteReview, quoteThread, actions, url])
+  const tabbed = useCallback((value: ReviewTab): void => { actions.tabbed(value) }, [actions])
+  const openedCommit = useCallback((sha: string): void => { actions.openedCommit(url, sha) }, [actions, url])
+  const toggledList = useCallback((): void => { actions.toggledList() }, [actions])
+  const back = useCallback((): void => { actions.select(null) }, [actions])
+  const showChangesTab = useCallback((frame: ForgeReviewChangeRequest): ReactNode => (
+    <ReviewChanges frame={frame} visible={tab === 'changes'} changes={quoteChanges} useStore={useStore} actions={actions} t={t} />
+  ), [actions, quoteChanges, t, tab, useStore])
+  const showChatTab = useCallback((frame: ForgeReviewChangeRequest): ReactNode => (
+    <ReviewChat frame={frame} sessionId={conversationId} conversation={conversation} onConversation={onConversation} chat={chat}
+      renderSlot={renderSlot} SessionProvider={SessionProvider} t={t} />
+  ), [SessionProvider, chat, conversation, conversationId, onConversation, renderSlot, t])
   return (
     <ReviewDetail
       url={url}
       read={read}
       tab={tab}
-      onTab={(value: ReviewTab) => { actions.tabbed(value) }}
-      onOpenCommit={(sha: string) => { actions.openedCommit(url, sha) }}
+      onTab={tabbed}
+      onOpenCommit={openedCommit}
       listHidden={listHidden}
-      onToggleList={() => { actions.toggledList() }}
-      onBack={() => { actions.select(null) }}
+      onToggleList={toggledList}
+      onBack={back}
       now={now}
       locale={locale}
       actions={cardActions}
@@ -193,13 +207,8 @@ function DetailPane({
       readActivity={readActivity}
       addComment={addComment}
       onAddHost={hostSettings ? page.openHostSettings : undefined}
-      renderChanges={frame => (
-        <ReviewChanges frame={frame} visible={tab === 'changes'} changes={quoteChanges} useStore={useStore} actions={actions} t={t} />
-      )}
-      renderChat={frame => (
-        <ReviewChat frame={frame} sessionId={conversationId} conversation={conversation} onConversation={onConversation} chat={chat}
-          renderSlot={renderSlot} SessionProvider={SessionProvider} t={t} />
-      )}
+      renderChanges={showChangesTab}
+      renderChat={showChatTab}
       unseenQuotes={unseenQuotes}
       coarsePointer={coarsePointer}
       t={t}
@@ -244,11 +253,17 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
   }, [repository, listsFrame, actions])
   const detail = useHostStream(openChangeRequest, selected, subscribeReset)
   const [refreshing, setRefreshing] = useState(false)
-  const startRefresh = (): void => {
+  const startRefresh = useCallback((): void => {
     if (refreshing) return
     setRefreshing(true)
     void refresh().finally(() => { setRefreshing(false) })
-  }
+  }, [refresh, refreshing])
+  const selectUrl = useCallback((next: string): void => { actions.select(next) }, [actions])
+  const search = useCallback((value: string): void => { actions.searched(value) }, [actions])
+  const scopedTo = useCallback((value: ReviewScope | null): void => { actions.scopedTo(value) }, [actions])
+  const toggledDirect = useCallback((): void => { actions.toggledDirect() }, [actions])
+  const viewed = useCallback((value: ReviewView): void => { actions.viewed(value) }, [actions])
+  const foldedIn = useCallback((filter: ForgeViewerFilter): void => { actions.folded(filter) }, [actions])
   const showChanges = useCallback(() => { actions.tabbed('changes') }, [actions])
   const cardActions = useMemo(() => selected === null ? null : actionsFor(selected, showChanges), [actionsFor, selected, showChanges])
   return (
@@ -265,13 +280,13 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
           folded={folded}
           refreshing={refreshing}
           now={now}
-          onSelect={(url) => { actions.select(url) }}
-          onSearch={(value) => { actions.searched(value) }}
-          onScope={(value) => { actions.scopedTo(value) }}
-          onToggleDirect={() => { actions.toggledDirect() }}
+          onSelect={selectUrl}
+          onSearch={search}
+          onScope={scopedTo}
+          onToggleDirect={toggledDirect}
           view={view}
-          onView={(value) => { actions.viewed(value) }}
-          onFold={(filter) => { actions.folded(filter) }}
+          onView={viewed}
+          onFold={foldedIn}
           onRefresh={startRefresh}
           onRetry={lists.retry}
           copyText={copyText}

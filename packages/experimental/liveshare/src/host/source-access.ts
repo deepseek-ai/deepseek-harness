@@ -24,6 +24,7 @@ import {
   type SourceSessionAccessInstallation,
 } from './fork-enforcement.ts'
 import type { ForkToolExecution } from './fork-tool-guard.ts'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import { isExpired, type ViewerSessionMode } from './fork-policy.ts'
 import { describeSharedTool, sharedToolProfile } from './shared-tools.ts'
 import type { ForkRegistry } from './fork-registry.ts'
@@ -684,13 +685,4 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
     prepareSourceForReader,
     forkToolPaths,
   }
-}
-
-/**
- * Read one caught value's message for a diagnostic this host logs.
- * @param error - Value a dependency threw.
- * @returns The error's message, or the value's own string form.
- */
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

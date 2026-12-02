@@ -13,6 +13,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { createUserMessage, HarnessError, resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 
 import type { ContentBlock, MessageId, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { PtcImage, PtcInspectableValue } from '@deepseek-ai/dsh-ptc-runtime'
@@ -29,7 +30,6 @@ import {
   ToolContextUnavailableError,
 } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
-import { toolErrorMessage } from '@deepseek-ai/dsh-tools/pipeline'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { PtcCalls } from './ptc-calls.ts'
 import { CodeRunFailedError, ToolCallLimitExceededError } from './errors.ts'
@@ -298,7 +298,7 @@ export function createRunCodeTransport(
         () => Promise.resolve(dispatch.content),
       )
     } catch (error: unknown) {
-      logger.warn(`tools: ptc-dispatch-log listener failed for ${dispatch.name}: ${toolErrorMessage(error)}; logging the original settled content`)
+      logger.warn(`tools: ptc-dispatch-log listener failed for ${dispatch.name}: ${errorMessage(error)}; logging the original settled content`)
       return dispatch.content
     }
   }
@@ -648,7 +648,7 @@ export function createRunCodeTransport(
                   try {
                     programValue = substituteProgramImages(result.value, images, readableImage)
                   } catch (error: unknown) {
-                    logger.warn(`tools: ${name} result images stay in model context: ${toolErrorMessage(error)}`)
+                    logger.warn(`tools: ${name} result images stay in model context: ${errorMessage(error)}`)
                   }
                 }
                 if (!usesProgramImage && !result.isError && images.length > 0 && programValue === undefined) {
@@ -758,7 +758,7 @@ export function createRunCodeTransport(
             // Runtimes reject only contract misuse; a rejection without its own code becomes CODE_RUN_FAILED.
             // The cancellation itself passes through for the registry to classify as ABORTED.
             if (error instanceof HarnessError || isCancellation(error, callSignal)) throw error
-            throw new CodeRunFailedError(`code run failed: ${toolErrorMessage(error)}`, 'CODE_RUN_FAILED', { cause: error })
+            throw new CodeRunFailedError(`code run failed: ${errorMessage(error)}`, 'CODE_RUN_FAILED', { cause: error })
           } finally {
             // Abort sub-dispatches and drain every in-flight dispatch before
             // closing the turn (queued-unstarted ones are abandoned unlogged).

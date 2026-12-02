@@ -1,6 +1,6 @@
 /** New Session option: start the Session in a new worktree, on a chosen or generated branch, from a local or remote branch. */
 
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconEditOutlineRegular, IconPlusOutlineRegular,
@@ -116,14 +116,18 @@ function WorktreeMenu({ from, name, held, bases, choose, nameBranch, t }: {
   const [open, setOpen] = useState(false)
   const { query, setQuery, listing, retry, reset } = useBranchSearch(open, bases)
   const chosen = refOf(from)
-  const close = (): void => {
+  const close = useCallback((): void => {
     setOpen(false)
     reset()
-  }
-  const pick = (ref: string): void => {
+  }, [reset])
+  const pick = useCallback((ref: string): void => {
     close()
     if (ref !== chosen) choose(ref)
-  }
+  }, [choose, chosen, close])
+  const openNaming = useCallback((): void => {
+    close()
+    nameBranch()
+  }, [close, nameBranch])
   const value = listing?.ok === true ? listing.value : null
   const needle = query.trim().toLowerCase()
   const matches = (branch: ForgeBaseBranch): boolean => branch.name.toLowerCase().includes(needle)
@@ -180,7 +184,7 @@ function WorktreeMenu({ from, name, held, bases, choose, nameBranch, t }: {
           </span>
         ),
       }]}
-      onSelect={() => { close(); nameBranch() }}
+      onSelect={openNaming}
       anchor={
         <Tooltip label={label} side="bottom" portal delayMs={500}>
           <button type="button" className={clsx(css.base, name !== null && css.named)} aria-haspopup="menu" aria-expanded={open} aria-label={label}
@@ -231,15 +235,17 @@ export function WorktreeToggle({ usePanel, request, cancel, bases, t }: Worktree
   const [pending, setPending] = useState<boolean | null>(null)
   const [naming, setNaming] = useState(false)
   const option = optionOf(state)
+  const currentRef = option === undefined || option.current === null ? null : `${LOCAL_REF_PREFIX}${option.current}`
+  const from = state === null || state.worktree.request === null ? currentRef : state.worktree.request.from
+  const name = state?.worktree.request?.name ?? null
+  const submitName = useCallback((next: string | null): Promise<WorktreeRequestResult> => request(from, next), [from, request])
+  const closeNaming = useCallback((): void => { setNaming(false) }, [])
   if (state === null || option === undefined) return null
   const held = state.worktree.creation !== null
   const requested = pending ?? state.worktree.request !== null
   const usable = option.blocker === null
   const disabled = held || pending !== null || (!usable && !requested)
-  const currentRef = option.current === null ? null : `${LOCAL_REF_PREFIX}${option.current}`
   const current = option.current ?? (option.commit === null ? t('checkout.detached') : t('worktree.detachedTip', { commit: option.commit }))
-  const from = state.worktree.request === null ? currentRef : state.worktree.request.from
-  const name = state.worktree.request?.name ?? null
   const requestedText = name === null ? baseTextOf(from, t) : namedTipOf(name, from, t)
   const branchText = requested ? requestedText : current
   const branchTip = requested || option.current === null ? branchText : t('worktree.currentBranchTip', { branch: option.current })
@@ -275,7 +281,7 @@ export function WorktreeToggle({ usePanel, request, cancel, bases, t }: Worktree
       </Tooltip>
       {naming && requested && (
         <WorktreeNameDialog mode="name" initial={name ?? state.worktree.namePrefix} prefix={state.worktree.namePrefix} from={from}
-          named={name !== null} submit={next => request(from, next)} close={() => { setNaming(false) }} t={t} />
+          named={name !== null} submit={submitName} close={closeNaming} t={t} />
       )}
     </span>
   )

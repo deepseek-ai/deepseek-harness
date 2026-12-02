@@ -332,6 +332,8 @@ Session Store 只有一个入口，即它的根入口。它与服务包的惯例
 
 `interface Session` 列出该类的公共实例成员。`Session.create` 和 `Session.fromRestore` 是类的静态成员，不属于该接口。`interface SessionStore` 列出服务的公共方法。每个成员的文档写在接口上。
 
+数据层包 `dsh-session-data` 还通过模块增强为这两个接口贡献成员：`Session.readonlyView` 与 `SessionStore.prepareFromData`。增强的目标是本包的入口 `@deepseek-ai/dsh-session`；调用其中任一成员的程序必须加载 `@deepseek-ai/dsh-session-data` 并声明该依赖。
+
 类的类型是名义类型：`class Session` 有私有成员，因此以接口为类型的值不能赋给以类为类型的参数。由此形成四条惯例。
 
 - **签名引用接口。** 接受 Session 的函数接受定义包中的 `Session`。这一点在 Session Store 内部同样成立：`appendPluginRecord` 和 `SessionStore` 的方法接收的都是接口。

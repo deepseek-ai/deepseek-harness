@@ -83,6 +83,9 @@ export function GoalBar({ goal, activation, onEdit, onPause, onResume, onClear, 
     if (result?.ok) setClearedGoalId(clearedId)
   }, [onClear, runAction])
 
+  const saveEdit = useCallback((): void => { void handleEdit() }, [handleEdit])
+  const cancelEdit = useCallback((): void => { setEditing(false) }, [])
+
   // Loading, absent, and complete goals have no strip at all.
   if (goal === undefined || goal === null || goal.phase === 'complete' || goal.id === clearedGoalId) return null
 
@@ -94,8 +97,8 @@ export function GoalBar({ goal, activation, onEdit, onPause, onResume, onClear, 
             value={draft}
             label={t('objective.aria')}
             onChange={setDraft}
-            onSave={() => { void handleEdit() }}
-            onCancel={() => { setEditing(false) }}
+            onSave={saveEdit}
+            onCancel={cancelEdit}
           />
           {actionError !== null && <span className={css.error} role="alert">{actionError}</span>}
           <div className={css.actions}>

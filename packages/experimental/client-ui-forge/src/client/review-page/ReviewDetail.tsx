@@ -5,7 +5,7 @@
  * status column. While the change request is read, a skeleton of the same layout stands in for it.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconCheckOutlineRegular, IconChevronLeftOutlineRegular, IconCopyOutlineRegular, IconEllipsisOutlineRegular,
@@ -184,14 +184,21 @@ function LinkActions({ url, forge, actions, onRefresh, t }: {
     return () => { clearTimeout(timer) }
   }, [copied])
   const openLabel = openOnLabel(t, forge?.label ?? null)
-  const copy = (): void => {
+  const copy = useCallback((): void => {
     actions.copyLink(url)
     setCopied(true)
-  }
-  const refresh = (): void => {
+  }, [actions, url])
+  const refresh = useCallback((): void => {
     setRefreshing(true)
     void Promise.resolve(onRefresh()).finally(() => { setRefreshing(false) })
-  }
+  }, [onRefresh])
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((id: string): void => {
+    setOpen(false)
+    if (id === 'open') actions.openLink(url)
+    else if (id === 'copy') copy()
+    else refresh()
+  }, [actions, copy, refresh, url])
   const items: MenuEntry[] = [
     { id: 'open', label: openLabel },
     { id: 'copy', label: t('change.copy') },
@@ -219,7 +226,7 @@ function LinkActions({ url, forge, actions, onRefresh, t }: {
       <span className={css.moreAction}>
         <Menu
           open={open}
-          onClose={() => { setOpen(false) }}
+          onClose={close}
           portal
           align="end"
           anchor={(
@@ -231,12 +238,7 @@ function LinkActions({ url, forge, actions, onRefresh, t }: {
             </Tooltip>
           )}
           items={items}
-          onSelect={(id) => {
-            setOpen(false)
-            if (id === 'open') actions.openLink(url)
-            else if (id === 'copy') copy()
-            else refresh()
-          }}
+          onSelect={select}
         />
       </span>
     </>
@@ -328,6 +330,9 @@ export function ReviewDetail({
     </>
   )
   const forge = frame?.forge ?? null
+  const retryDetail = useCallback((): void => { void (read.stopped !== null ? read.retry : actions.retry)() }, [actions, read])
+  const openDetail = useCallback((): void => { actions.openLink(url) }, [actions, url])
+  const openChanges = useCallback((): void => { onTab('changes') }, [onTab])
   if (frame === undefined || snapshot === null) {
     const failure = frame?.update !== undefined && frame.update !== null && 'failure' in frame.update ? frame.update.failure : undefined
     const stopped = read.stopped !== null
@@ -382,8 +387,8 @@ export function ReviewDetail({
           <p className={css.emptyTitle}>{failure === undefined ? t('reviewPage.loadFailed') : t(FAILURE[failure.code])}</p>
           {failure !== undefined && failure.message !== '' && <p className={css.emptyHint}>{failure.message}</p>}
           <div className={css.actions}>
-            <Button size="sm" variant="outline" onClick={() => { void (stopped ? read.retry : actions.retry)() }}>{t('retry')}</Button>
-            <Button size="sm" variant="outline" onClick={() => { actions.openLink(url) }}>{openOnLabel(t, forge?.label ?? null)}</Button>
+            <Button size="sm" variant="outline" onClick={retryDetail}>{t('retry')}</Button>
+            <Button size="sm" variant="outline" onClick={openDetail}>{openOnLabel(t, forge?.label ?? null)}</Button>
           </div>
         </>
       )
@@ -457,7 +462,7 @@ export function ReviewDetail({
         aria-labelledby={`forge-review-tab-${tab}`}>
         {tab === 'summary' && (
           <Summary frame={frame} snapshot={snapshot} description={description} readActivity={readActivity} addComment={addComment}
-            onOpenChanges={() => { onTab('changes') }} onOpenCommit={onOpenCommit} now={now} locale={locale} actions={actions}
+            onOpenChanges={openChanges} onOpenCommit={onOpenCommit} now={now} locale={locale} actions={actions}
             coarsePointer={coarsePointer} t={t} />
         )}
         <div className={css.changes} hidden={tab !== 'changes'}>{renderChanges(frame)}</div>

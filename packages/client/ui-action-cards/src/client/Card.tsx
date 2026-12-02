@@ -58,10 +58,11 @@ export function FoldedText({ text, expandLabel, collapseLabel }: FoldedTextProps
     }
     return undefined
   }, [text])
+  const toggle = useCallback((): void => { setExpanded(value => !value) }, [])
   return <>
     <p id={id} className={css.text}>{expanded || preview === undefined ? text : preview}</p>
     {preview !== undefined && <Button variant="ghost" size="sm" className={css.toggle} aria-expanded={expanded} aria-controls={id}
-      onClick={() => { setExpanded(value => !value) }}>{expanded ? collapseLabel : expandLabel}</Button>}
+      onClick={toggle}>{expanded ? collapseLabel : expandLabel}</Button>}
   </>
 }
 
@@ -134,7 +135,7 @@ function FallbackBody({ summary, decision, act, t }: {
 } & PropsLocale<'actionCards'>) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<ActionCardKey>()
-  const dismiss = async () => {
+  const dismiss = useCallback(async (): Promise<void> => {
     setPending(true)
     setError(undefined)
     try {
@@ -145,13 +146,14 @@ function FallbackBody({ summary, decision, act, t }: {
       // A lost reply does not prove failure; replay supplies the durable decision.
       setError('transport')
     } finally { setPending(false) }
-  }
+  }, [act])
+  const dismissCard = useCallback((): void => { void dismiss() }, [dismiss])
   return <div className={css.body}>
     {summary}
     {decision?.phase === 'dismissed' && <p role="status" className={css.status}>{t('dismissed')}</p>}
     {error !== undefined && <p role="alert" className={css.status}>{t(error)}</p>}
     {decision === undefined && <footer className={css.footer}>
-      <Button variant="ghost" size="sm" disabled={pending} onClick={() => { void dismiss() }}>{t('dismiss')}</Button>
+      <Button variant="ghost" size="sm" disabled={pending} onClick={dismissCard}>{t('dismiss')}</Button>
     </footer>}
   </div>
 }

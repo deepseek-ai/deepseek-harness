@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import { toolErrorMessage } from '@deepseek-ai/dsh-tools/pipeline'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import { CodeRunFailedError } from './errors.ts'
 
 interface Call {
@@ -58,7 +58,7 @@ export class PtcCalls {
       const reset = this.resets.get(sessionId)
       if (reset !== undefined) {
         try { await reset.done } catch (error) {
-          throw new CodeRunFailedError(`Program environment unavailable: ${toolErrorMessage(error)}. Ask the host to reset it before running more code.`)
+          throw new CodeRunFailedError(`Program environment unavailable: ${errorMessage(error)}. Ask the host to reset it before running more code.`)
         }
         continue
       }

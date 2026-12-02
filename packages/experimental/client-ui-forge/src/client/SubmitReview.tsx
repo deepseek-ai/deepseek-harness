@@ -1,6 +1,6 @@
 /** Centered review submission with a summary, decision, and pending-comment count, and the discarding of a pending review. */
 
-import { useId, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useId, useState, useSyncExternalStore, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -56,11 +56,13 @@ export function SubmitReview({
     || (state.event === 'comment' && state.body.trim() === '' && count === 0)
   const notice = state.error !== null ? t(state.error === 'load' ? 'review.loadFailed' : 'review.saveFailed')
     : blocked ? t('review.browserDrafts', { count: state.comments.length }) : stale ? t('review.stale') : error
+  const startDiscard = useCallback((): void => { setConfirming(true) }, [])
+  const cancelDiscard = useCallback((): void => { setConfirming(false) }, [])
   return <Modal open onClose={close} title={t('review.submit')} closeLabel={t('review.close')}
     className={clsx(css.modal)} contentClassName={clsx(css.content)}
     footer={<>
       {discard !== undefined && <Button variant="outline" className={clsx(css.discard)} disabled={locked || confirming}
-        onClick={() => { setConfirming(true) }}>{t('review.discard')}</Button>}
+        onClick={startDiscard}>{t('review.discard')}</Button>}
       <Button variant="outline" onClick={close}>{t('review.cancel')}</Button>
       <Button variant="primary" disabled={locked || confirming || blocked || stale || empty || refused || state.error !== null} onClick={submit}>
         {t(busy && !confirming ? 'review.submitting' : 'review.submit')}
@@ -70,7 +72,7 @@ export function SubmitReview({
       <div className={css.count}>{t('review.drafts', { count })}</div>
       {discard !== undefined && confirming && <div className={css.confirm} role="group" aria-label={t('review.discard')}>
         <span className={css.confirmText}>{t('review.discardConfirm', { count })}</span>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => { setConfirming(false) }}>{t('review.cancel')}</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={cancelDiscard}>{t('review.cancel')}</Button>
         <Button size="sm" variant="primary" disabled={busy} onClick={discard}>{t(busy ? 'review.discarding' : 'review.discard')}</Button>
       </div>}
       <div className={css.summary}>

@@ -1,6 +1,6 @@
 /** Account settings renders safe Host state and explicit login actions. */
 import { Big } from 'big.js'
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
 import { Button, IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { AccountDetails, AccountView, SignInAttemptId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { PropsRuntime, PropsLocale, InjectFace, HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -106,18 +106,19 @@ export function AccountSection({ t, useAccount, useTheme, start, cancel, openPla
     releasePage.current?.()
     releasePage.current = open(page, () => { releasePage.current = undefined })
   }
-  const run = async (action: () => Promise<void>) => {
+  const run = useCallback(async (action: () => Promise<void>): Promise<void> => {
     setBusy(true)
     setFailed(false)
     try { await action() } catch { setFailed(true) } finally { setBusy(false) }
-  }
+  }, [])
   /**
    * @param event - click on a Platform destination link.
    * @returns nothing; on Desktop the embedded page replaces the pending navigation.
    */
-  const openUsage = (event: MouseEvent<HTMLAnchorElement>): void => {
+  const openUsage = useCallback((event: MouseEvent<HTMLAnchorElement>): void => {
     if (openPlatformPage !== undefined && signedIn) { event.preventDefault(); showPage(openPlatformPage, 'usage') }
-  }
+  }, [openPlatformPage, signedIn])
+  const openSignIn = useCallback((): void => { void run(start) }, [run, start])
   /**
    * The Platform entry the balance rows share with the Usage action: an embedded page on
    * Desktop, a new tab elsewhere. A wallet read that failed still reaches the same
@@ -145,7 +146,7 @@ export function AccountSection({ t, useAccount, useTheme, start, cancel, openPla
           </span>
         </div>
         <Button variant="primary" className={css.signInButton} disabled={busy || state === undefined}
-          onClick={() => { void run(start) }}>{t('signIn')}</Button>
+          onClick={openSignIn}>{t('signIn')}</Button>
       </div>
     </section>
   )

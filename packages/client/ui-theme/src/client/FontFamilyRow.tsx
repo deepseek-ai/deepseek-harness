@@ -5,6 +5,7 @@
  * an empty field restores the built-in stack. The field shows the persisted
  * list and resets whenever that list changes.
  */
+import { useCallback, type FocusEvent, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
 import { Input } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -35,10 +36,16 @@ export type FontFamilyRowComponentProps =
 export function FontFamilyRow({ t, role, setFontFamily, useStore }: FontFamilyRowComponentProps) {
   const value = useStore(s => s.fontFamilies[role])
   const title = t(`fontFamily.${role}.title`)
-  const commit = (input: HTMLInputElement): void => {
+  const commit = useCallback((input: HTMLInputElement): void => {
     input.value = normalizeFontFamily(input.value)
     setFontFamily(input.value)
-  }
+  }, [setFontFamily])
+  const blurCommit = useCallback((event: FocusEvent<HTMLInputElement>): void => { commit(event.currentTarget) }, [commit])
+  const commitOnEnter = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    // oxlint-disable-next-line typescript/no-deprecated -- Some IMEs report composition only through keyCode 229.
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+    if (event.key === 'Enter') event.currentTarget.blur()
+  }, [])
   return (
     <div className={clsx(rowCss.row, rowCss.stacked)}>
       <div className={rowCss.rowText}>
@@ -53,13 +60,9 @@ export function FontFamilyRow({ t, role, setFontFamily, useStore }: FontFamilyRo
         aria-label={title}
         spellCheck={false}
         autoComplete="off"
-        onBlur={(event) => { commit(event.currentTarget) }}
+        onBlur={blurCommit}
         maxLength={200}
-        onKeyDown={(event) => {
-          // oxlint-disable-next-line typescript/no-deprecated -- Some IMEs report composition only through keyCode 229.
-          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
-          if (event.key === 'Enter') event.currentTarget.blur()
-        }}
+        onKeyDown={commitOnEnter}
       />
     </div>
   )

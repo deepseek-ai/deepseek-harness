@@ -14,7 +14,7 @@
  *
  * The catalog read and deletion name only the task id, so neither activates a Session.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { IconClockOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -108,6 +108,8 @@ export function ScheduleTaskTab(props: ScheduleTaskTabProps): ReactNode {
     taskBindings.forget(sessionId, { id: tab.id, kind: tab.kind, contentId: tab.contentId })
   }, [taskBindings, sessionId, tab.id, tab.kind, tab.contentId, recovered, navigated, answered, catalogRecord])
 
+  const closeTab = useCallback((): void => { tab.actions.close() }, [tab.actions])
+
   if (task === undefined) {
     // A tab this window cannot name a task for has nothing left to load once a
     // read succeeds, so it states the task's absence rather than reporting a load
@@ -131,7 +133,7 @@ export function ScheduleTaskTab(props: ScheduleTaskTabProps): ReactNode {
       {...detail.props}
       task={task}
       authoritative={catalogRecord !== undefined}
-      onDeleted={() => { tab.actions.close() }}
+      onDeleted={closeTab}
     />
   </div>
 }

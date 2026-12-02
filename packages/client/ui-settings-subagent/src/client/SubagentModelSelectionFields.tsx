@@ -1,6 +1,6 @@
 /** User controls for the default subagent route and model-selectable delegation in every session. */
 
-import { useId, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import { IconChevronDownOutlineRegular, Menu, type MenuEntry, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
@@ -47,7 +47,7 @@ function groupCandidates(candidates: readonly SubagentModelCandidate[]) {
  * @returns the default model, model permission, and route choices inside the shared card.
  */
 export function SubagentModelSelectionFields(props: SubagentModelSelectionFieldsProps) {
-  const { t, state } = props
+  const { t, state, selectDefault } = props
   const defaultId = useId()
   const [open, setOpen] = useState(false)
   const disabled = !state.writable || state.saving
@@ -116,6 +116,11 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
         : null}
     </>
   )
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+  const selectDefaultRoute = useCallback((key: string): void => {
+    setOpen(false)
+    if (key !== defaultKey) selectDefault(key === '' ? undefined : key)
+  }, [defaultKey, selectDefault])
   return (
     <>
       <div className={css.toggleRow}>
@@ -126,12 +131,9 @@ export function SubagentModelSelectionFields(props: SubagentModelSelectionFields
         <Menu
           className={fieldCss.anchor}
           portal align="end" autoFocus minWidthFromAnchor
-          open={open} onClose={() => { setOpen(false) }}
+          open={open} onClose={closeMenu}
           items={items} selectedId={defaultKey}
-          onSelect={(key) => {
-            setOpen(false)
-            if (key !== defaultKey) props.selectDefault(key === '' ? undefined : key)
-          }}
+          onSelect={selectDefaultRoute}
           anchor={(
             <button type="button" id={defaultId} className={fieldCss.select} disabled={disabled}
               aria-haspopup="menu" aria-expanded={open}

@@ -49,11 +49,14 @@ export function WelcomeNotice(props: WelcomeNoticeProps): ReactNode {
     if (state.acknowledged) finish()
   }, [finish, state.acknowledged])
 
+  const acknowledge = useCallback(async (): Promise<void> => {
+    if (await controller.acknowledge()) finish()
+  }, [controller, finish])
+
+  const onAcknowledge = useCallback((): void => { void acknowledge() }, [acknowledge])
+
   if (state.status === 'idle' || state.status === 'loading' || state.acknowledged) return null
 
-  const acknowledge = async (): Promise<void> => {
-    if (await controller.acknowledge()) finish()
-  }
   const paragraphs = t('welcomeBody').split('\n\n')
 
   return (
@@ -67,7 +70,7 @@ export function WelcomeNotice(props: WelcomeNoticeProps): ReactNode {
           variant="primary"
           className={css.primary}
           disabled={state.status === 'saving'}
-          onClick={() => { void acknowledge() }}
+          onClick={onAcknowledge}
         >
           {t('welcomeContinue')}
         </Button>
