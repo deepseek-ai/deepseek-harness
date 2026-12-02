@@ -51,6 +51,12 @@ export function commitsLabel(chosen: ForgeChangeCommits | null, t: PropsLocale<t
   return t('commits.range', { from: chosen.from.slice(0, SHORT), to: chosen.to.slice(0, SHORT) })
 }
 
+/** Name the shown commits in the trigger's attribute: empty for all of them, `..sha` up to a commit, else `from..to`. */
+function commitsAttribute(chosen: ForgeChangeCommits | null): string {
+  if (chosen === null) return ''
+  return 'upTo' in chosen ? `..${chosen.upTo}` : `${chosen.from}..${chosen.to}`
+}
+
 /** One commit row of the picker: its short object name, its title, when it was authored, and the mark of the shown run. */
 function CommitRow({ commit, selected, ago, onPick }: {
   readonly commit: ForgeCommit
@@ -201,7 +207,7 @@ export function CommitMenu({ chosen, visible, list, kept, version, choose, t }: 
         <Tooltip label={t('commits.aria', { commits: label })} side="bottom" portal delayMs={500}>
           <button type="button" className={clsx(css.trigger, chosen !== null && css.chosen)} aria-haspopup="menu" aria-expanded={shown}
             aria-label={t('commits.aria', { commits: label })}
-            data-forge-commits={chosen === null ? '' : 'upTo' in chosen ? `..${chosen.upTo}` : `${chosen.from}..${chosen.to}`}
+            data-forge-commits={commitsAttribute(chosen)}
             onClick={() => { setOpen(value => !value); setRejected(false) }}>
             <span className={css.triggerName}>{label}</span>
             <IconChevronDownOutlineRegular size={12} />

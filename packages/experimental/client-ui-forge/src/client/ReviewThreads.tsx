@@ -458,8 +458,8 @@ export function ThreadCard({ thread, place, actions, t }: PropsLocale<typeof NS>
     </div>
   }
   // A line thread the code host recorded no commit for has no lines to name; its tag alone heads the card.
-  const label = original !== null ? t('thread.originally', { range: anchorRange(thread.side, original) })
-    : range ?? (thread.subject === 'file' ? t('thread.fileLevel') : null)
+  const unplaced = thread.subject === 'file' ? t('thread.fileLevel') : null
+  const label = original !== null ? t('thread.originally', { range: anchorRange(thread.side, original) }) : range ?? unplaced
   return <section className={css.card} data-forge-thread={thread.id} data-side={side}
     data-resolved={thread.resolved ? '' : undefined} aria-label={label ?? t('thread.lostTag')} tabIndex={-1}>
     <div className={css.header}>

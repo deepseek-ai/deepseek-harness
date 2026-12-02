@@ -585,6 +585,9 @@ function LocalHeader({
   const listHeads = useCallback((query: string, signal: AbortSignal) => diffBases(null, query, signal), [diffBases])
   // A branch that no worktree has checked out is read from its commits; a checkout's comparison counts its uncommitted changes.
   const committedOnly = head !== null && head.worktree === null
+  const baseNote = t(committedOnly ? 'diff.base.noteCommitted' : 'diff.base.note')
+  // The base the automatic choice compares with: the panel's for the Session's own checkout, else the one the diff was read with.
+  const automaticBase = head === null ? state?.local?.base : baseLabel
   const row = useHeaderFold()
   return (
     <div ref={row} className={css.header}>
@@ -593,8 +596,8 @@ function LocalHeader({
         list={listHeads} choose={chooseHead} t={t} />
       {scope === 'branch' ? <>
         <span className={css.headerArrow} aria-hidden="true">→</span>
-        <BaseMenu chosen={base} label={base?.name ?? (head === null ? state?.local?.base : baseLabel) ?? t('diff.base.automatic')}
-          missing={missing} note={t(committedOnly ? 'diff.base.noteCommitted' : 'diff.base.note')}
+        <BaseMenu chosen={base} label={base?.name ?? automaticBase ?? t('diff.base.automatic')}
+          missing={missing} note={baseNote}
           visible={visible} list={listBases} choose={choose} t={t} />
       </> : (
         <Tooltip label={t(SCOPE_NOTE[scope])} side="bottom" portal delayMs={500} onlyWhenClipped>
@@ -1225,7 +1228,8 @@ export function ChangesView({
   // A review addresses the head commit whatever commits the view shows: the head the whole diff was read at, or the head
   // of the latest status beside chosen commits. A pending review on the code host is submitted or discarded there;
   // without one, the summary and any comment drafts kept in the browser are published as one review.
-  const reviewHead = data?.kind !== 'change' ? null : data.commits === null ? data.headSha : prHead
+  let reviewHead: string | null = null
+  if (data?.kind === 'change') reviewHead = data.commits === null ? data.headSha : prHead
   const pendingReview = review?.pendingReview ?? null
   const finishWrite = async (send: () => Promise<string | undefined>, done: ForgePanelKey): Promise<void> => {
     if (reviewRunning.current) return
