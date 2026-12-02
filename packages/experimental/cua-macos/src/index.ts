@@ -35,10 +35,14 @@ export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'ag
 export interface Config extends CuaConfig {
   /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
   recentActivityWindowMs: number | 'off'
-  /** Maximum age of user input that defers a foreground action, in milliseconds. */
+  /** Quiet window for system input admission and the show recheck interval, in milliseconds. */
   userActiveThresholdMs: number
-  /** Delay before the single foreground-action retry, in milliseconds. */
+  /** Maximum time in milliseconds to wait for a quiet interval before showing a window. */
   userActiveBackoffMs: number
+  /** Quiet window and recheck interval for application activation, in milliseconds. */
+  activateThresholdMs: number
+  /** Maximum time in milliseconds to wait for a quiet interval before activation. */
+  activateBackoffMs: number
   /** Milliseconds between takeover checks while system input is in flight or remains held. */
   systemInputPollMs: number
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
@@ -54,9 +58,11 @@ export interface Config extends CuaConfig {
 export const Config = Schema.object({
   ...CuaConfigFields,
   recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(60_000),
-  userActiveThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(300),
+  userActiveThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(500),
   systemInputPollMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(50),
   userActiveBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(2000),
+  activateThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(1000),
+  activateBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(4000),
   maxElements: CuaConfigFields.maxElements.max(AX_TRAVERSAL_MAX.maxElements).default(5000),
   maxDepth: CuaConfigFields.maxDepth.max(AX_TRAVERSAL_MAX.maxDepth).default(50),
   permissionPollIntervalMs: Schema.number().step(1).min(100).max(2 ** 31 - 1).default(1000),

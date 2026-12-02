@@ -56,17 +56,18 @@ final class SystemInputEvents: @unchecked Sendable {
 
 @MainActor final class DesktopInputActivity {
     private let sample: @MainActor () -> SystemInputEvents.Sample?
-    private let threshold: Double
-    private let delay: Duration
+    private let configuration: HelperConfiguration
+    private let now: () -> ContinuousClock.Instant
     private let backoff: (Duration) async throws -> Void
     private var reportedThrough = -Double.infinity
     private var dispatchedAfterWait: [JSONValue] = []
 
-    init(thresholdMs: Int, backoffMs: Int, sample: @escaping @MainActor () -> SystemInputEvents.Sample?,
+    init(configuration: HelperConfiguration, sample: @escaping @MainActor () -> SystemInputEvents.Sample?,
+         now: @escaping () -> ContinuousClock.Instant = { .now },
          backoff: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
-        threshold = Double(thresholdMs) / 1000
-        delay = .milliseconds(backoffMs)
+        self.configuration = configuration
         self.sample = sample
+        self.now = now
         self.backoff = backoff
     }
 
@@ -82,8 +83,11 @@ final class SystemInputEvents: @unchecked Sendable {
     func perform(_ method: String, id: String, protection: Protection,
                  submit: (_ check: @escaping @MainActor () throws -> Void) async throws -> JSONValue) async throws -> JSONValue {
         struct Busy: Error { let observedThrough: Double }
+        let activation = method == "activate"
+        let quietMs = activation ? configuration.activateThresholdMs : configuration.userActiveThresholdMs
+        let threshold = Double(quietMs) / 1000
         let check: @MainActor () throws -> Void = {
-            if protection != .background, let input = self.sample(), input.age < self.threshold {
+            if protection != .background, let input = self.sample(), input.age < threshold {
                 if protection == .system {
                     self.reportedThrough = max(self.reportedThrough, input.observedThrough)
                     throw NativeFailure(code: "USER_ACTIVE", message: "The user is actively using this Mac. \(method) was not performed.")
@@ -91,22 +95,29 @@ final class SystemInputEvents: @unchecked Sendable {
                 throw Busy(observedThrough: input.observedThrough)
             }
         }
-        let initial: Busy
-        do { return try await submit(check) } catch let busy as Busy { initial = busy }
-        try await backoff(delay)
-        try Task.checkCancellation()
-        do {
-            let result = try await submit(check)
-            let dispatched = method == "activate" ? result["foreground"]["activationRequested"] : result["dispatched"]
-            if dispatched == .bool(true) {
-                dispatchedAfterWait.append(.object(["id": .string(id), "method": .string(method)]))
-                reportedThrough = max(reportedThrough, initial.observedThrough)
+        var lastBusy: Busy
+        do { return try await submit(check) } catch let busy as Busy { lastBusy = busy }
+        let budgetMs = activation ? configuration.activateBackoffMs : configuration.userActiveBackoffMs
+        let deadline = now() + .milliseconds(budgetMs)
+        for _ in 0..<4 {
+            let remaining = now().duration(to: deadline)
+            guard remaining > .zero else { break }
+            try await backoff(min(.milliseconds(quietMs), remaining))
+            try Task.checkCancellation()
+            do {
+                let result = try await submit(check)
+                let dispatched = activation ? result["foreground"]["activationRequested"] : result["dispatched"]
+                if dispatched == .bool(true) {
+                    dispatchedAfterWait.append(.object(["id": .string(id), "method": .string(method)]))
+                    reportedThrough = max(reportedThrough, lastBusy.observedThrough)
+                }
+                return result
+            } catch let busy as Busy {
+                lastBusy = busy
             }
-            return result
-        } catch let busy as Busy {
-            reportedThrough = max(reportedThrough, busy.observedThrough)
-            throw NativeFailure(code: "USER_ACTIVE", message: "The user is actively using this Mac. \(method) was not performed.")
         }
+        reportedThrough = max(reportedThrough, lastBusy.observedThrough)
+        throw NativeFailure(code: "USER_ACTIVE", message: "The user is actively using this Mac. \(method) was not performed.")
     }
 
     /// Report newly observed input and identify dispatched retries since the last model step.

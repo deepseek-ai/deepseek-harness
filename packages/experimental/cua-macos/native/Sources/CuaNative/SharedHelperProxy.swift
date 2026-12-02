@@ -18,6 +18,8 @@ import Darwin
             "maxClickHoldMs": .number(Double(configuration.maxClickHoldMs)),
             "screenshotTimeoutMs": .number(configuration.screenshotTimeoutSeconds * 1000), "timeoutMs": .number(configuration.timeoutSeconds * 1000),
             "graceMs": .number(configuration.shutdownGraceSeconds * 1000),
+            "activateThresholdMs": .number(Double(configuration.activateThresholdMs)),
+            "activateBackoffMs": .number(Double(configuration.activateBackoffMs)),
             "systemInputPollMs": .number(Double(configuration.systemInputPollMs)),
             "userActiveThresholdMs": .number(Double(configuration.userActiveThresholdMs)),
             "userActiveBackoffMs": .number(Double(configuration.userActiveBackoffMs)),

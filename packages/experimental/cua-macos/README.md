@@ -70,8 +70,10 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `buildTimeoutMs` | `300000` | Maximum native preparation time. |
 | `timeoutMs` | `30000` | Per-operation deadline; cancellation can leave partial input. |
 | `recentActivityWindowMs` | `60000` | Lookback in milliseconds. Set `recentActivityWindowMs: "off"` to disable activity tracking and notices for this connection. |
-| `userActiveThresholdMs` | `300` | Defer foreground actions when user input is younger than this many milliseconds. |
-| `userActiveBackoffMs` | `2000` | Milliseconds to wait before checking again. The request deadline still applies. |
+| `userActiveThresholdMs` | `500` | Required quiet time for system input and showing windows, also the `show` recheck interval, in milliseconds. |
+| `userActiveBackoffMs` | `2000` | Maximum time in milliseconds to wait for user input to pause before `show`. |
+| `activateThresholdMs` | `1000` | Required quiet time and recheck interval for `activate`, in milliseconds. |
+| `activateBackoffMs` | `4000` | Maximum time in milliseconds to wait for user input to pause before `activate`. |
 | `systemInputPollMs` | `50` | Interval between checks for user input during system gestures and while a system key or mouse button remains held. |
 | `connectTimeoutMs` | `5000` | Deadline for connecting to or starting the shared helper. |
 | `permissionPollIntervalMs` | `1000` | Interval in milliseconds between permission and position checks while the native guide is open. |
@@ -88,7 +90,7 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 
 After a CUA call, the next scheduled model step can receive a system reminder about recent user input anywhere on this Mac. After a window accessibility read or screenshot, the helper also reports other Agents that acted on that window. Each input is reported once within the configured lookback. The helper queries the time since any keyboard, mouse or tablet input with one Quartz call, without reading the event contents.
 
-Level 1 system input (`useSystemInput: true`) fails immediately on recent user input. During a gesture or while a system input remains held, one new user input interrupts delivery and releases the connection’s held system inputs. The tool error identifies the interruption; the gesture may already have started. Levels 2 and 3 (`activate` and `show`) wait `userActiveBackoffMs` once if user input is younger than `userActiveThresholdMs`, then dispatch or return `USER_ACTIVE`. Explicit releases and cleanup bypass the wait. These protections apply when activity history is off.
+By default, level 1 system input (`useSystemInput: true`) returns `USER_ACTIVE` immediately if the last user input was less than 0.5 seconds ago. A new user input during a gesture or a retained hold interrupts the operation and releases the connection’s system inputs. Level 2 `activate` requires one quiet second and level 3 `show` requires half a quiet second. Both check immediately and, if busy, recheck at their respective quiet intervals up to four times. The first quiet check dispatches the action. If input remains recent, the action returns `USER_ACTIVE`. Default wait budgets are four and two seconds respectively. Explicit releases and cleanup bypass the wait. These protections apply when activity history is off.
 
 For each program, the next model step lists the submission ordinal and method for up to three window actions dispatched after waiting. For four or more it gives counts by method. Ordinals include every submitted tool binding in that program. Refusals and interrupted gestures are reported through tool errors.
 

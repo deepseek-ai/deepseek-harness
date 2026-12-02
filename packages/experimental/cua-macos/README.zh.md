@@ -70,8 +70,10 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 | `buildTimeoutMs` | `300000` | 原生组件准备的最长时间。 |
 | `timeoutMs` | `30000` | 单次操作截止时间，取消后可能已发生部分输入。 |
 | `recentActivityWindowMs` | `60000` | 近期活动的回看时长，单位为毫秒。设置 `recentActivityWindowMs: "off"` 可关闭此连接的活动检测和提醒。 |
-| `userActiveThresholdMs` | `300` | 距离上次用户输入不足该毫秒数时暂缓前台操作。 |
-| `userActiveBackoffMs` | `2000` | 暂缓后再次检查前等待的毫秒数。请求仍受 `timeoutMs` 限制。 |
+| `userActiveThresholdMs` | `500` | 一级系统输入和三级显示窗口要求的空闲时长，也是 `show` 的复查间隔，单位为毫秒。 |
+| `userActiveBackoffMs` | `2000` | `show` 等待用户输入暂停的最长时间，单位为毫秒。 |
+| `activateThresholdMs` | `1000` | `activate` 要求的空闲时长及复查间隔，单位为毫秒。 |
+| `activateBackoffMs` | `4000` | `activate` 等待用户输入暂停的最长时间，单位为毫秒。 |
 | `systemInputPollMs` | `50` | 执行系统手势或仍按住系统键鼠时，检查用户输入的间隔，单位为毫秒。 |
 | `connectTimeoutMs` | `5000` | 连接或启动共享 helper 的截止时间。 |
 | `permissionPollIntervalMs` | `1000` | 原生引导打开期间检查权限和窗口位置的间隔，单位为毫秒。 |
@@ -88,7 +90,7 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 
 CUA 调用结束后，Agent 可在下一次模型请求中收到整台 Mac 最近一次用户输入的系统提醒。读取窗口辅助功能树或截图后，helper 还会报告其他 Agent 对该窗口的操作。每次输入在配置的回看时长内只提醒一次。helper 每次只调用一次 Quartz，查询距最近一次键盘、鼠标或数位板输入的时间，不读取事件内容。
 
-一级操作（`useSystemInput: true`）遇到近期用户输入会立即报错。手势进行中或仍持有系统按键、鼠标按钮时，检测到一次新的用户输入就中断，并释放该连接持有的系统输入。工具错误会说明中断情况，手势可能已经开始。二、三级操作（`activate` 和 `show`）遇到距今不足 `userActiveThresholdMs` 毫秒的输入，等待 `userActiveBackoffMs` 毫秒再检查一次，然后派发或返回 `USER_ACTIVE`。显式松开和清理立即执行。关闭活动历史时仍会避让用户。
+一级系统输入（`useSystemInput: true`）在最近 0.5 秒内有用户输入时立即返回 `USER_ACTIVE`。手势中或仍持有系统键鼠时，一次新输入就会中断操作并释放该连接的系统输入。二级 `activate` 要求连续空闲 1 秒，三级 `show` 要求连续空闲 0.5 秒。两者都先立即检查，繁忙时按各自所需的空闲时长复查，最多复查 4 次。首次满足条件就派发，仍忙则返回 `USER_ACTIVE`。默认最长等待时间分别是 4 秒和 2 秒。显式松开和清理立即执行，关闭活动历史时仍会避让用户。
 
 下一次模型调用前，每段程序单独汇总等待后实际派发的窗口操作。1 至 3 次列出提交序号和方法名，4 次及以上按方法统计次数。序号包含该程序提交的所有工具子调用。未执行或中途打断只通过工具错误报告。
 

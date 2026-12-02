@@ -91,7 +91,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 
 const config = {
   permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000,
-  userActiveThresholdMs: 300, userActiveBackoffMs: 2000, systemInputPollMs: 50,
+  userActiveThresholdMs: 500, userActiveBackoffMs: 2000, activateThresholdMs: 1000, activateBackoffMs: 4000, systemInputPollMs: 50,
   blockSystemInput: false, requireSystemInputApproval: true,
   agentPreset: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
@@ -102,8 +102,9 @@ const config = {
 const { helperPath: _helperPath, ...automaticConfig } = config
 
 it('keeps the activity lookback macOS-owned and validates integer milliseconds', () => {
-  expect(NativeProvider.Config({})).toMatchObject({ recentActivityWindowMs: 60_000, userActiveThresholdMs: 300, userActiveBackoffMs: 2000 })
-  for (const key of ['userActiveThresholdMs', 'userActiveBackoffMs', 'systemInputPollMs']) {
+  expect(NativeProvider.Config({})).toMatchObject({ recentActivityWindowMs: 60_000, userActiveThresholdMs: 500,
+    userActiveBackoffMs: 2000, activateThresholdMs: 1000, activateBackoffMs: 4000 })
+  for (const key of ['userActiveThresholdMs', 'userActiveBackoffMs', 'activateThresholdMs', 'activateBackoffMs', 'systemInputPollMs']) {
     for (const invalid of [0, -1, 0.5, 2 ** 31]) expect(() => NativeProvider.Config({ [key]: invalid })).toThrow()
   }
   expect(NativeProvider.Config({ recentActivityWindowMs: 1001 }).recentActivityWindowMs).toBe(1001)
