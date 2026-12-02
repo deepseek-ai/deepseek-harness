@@ -499,13 +499,13 @@ describe('PiAiAdapter provider routing', () => {
   })
 
   it.each([
-    ['openai-completions', (body: string) => `500: ${body}`],
-    ['openai-responses', (body: string) => `gateway API error (500): ${body}`],
-    ['google-generative-ai', (body: string) => JSON.stringify({ error: JSON.parse(body) as unknown })],
+    ['openai-completions', (error: string) => `500: ${error}`],
+    ['openai-responses', (error: string) => `gateway API error (500): ${error}`],
+    ['google-generative-ai', (error: string) => `{"error":${error}}`],
   ] as const)('classifies a gateway 500 that relays an upstream 401 as SERVER on %s', async (api, rendered) => {
     vi.stubEnv('PI_TEST_KEY', 'test-key')
-    const body = JSON.stringify({ message: 'upstream returned an error response: status 401', upstream: { status: 401 } })
-    const server = await mockServer([{ status: 500, body: JSON.stringify({ error: JSON.parse(body) as unknown }) }])
+    const error = JSON.stringify({ message: 'upstream returned an error response: status 401', upstream: { status: 401 } })
+    const server = await mockServer([{ status: 500, body: `{"error":${error}}` }])
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(LlmPiAi, {
@@ -513,7 +513,7 @@ describe('PiAiAdapter provider routing', () => {
     })
     // The Gemini implementation refuses an empty conversation before any request.
     const result = await assemble(ctx, { provider: 'gateway', model: 'gateway-model', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
-    expect(result.finish).toEqual({ kind: 'error', failure: { message: rendered(body), code: 'SERVER', status: 500 } })
+    expect(result.finish).toEqual({ kind: 'error', failure: { message: rendered(error), code: 'SERVER', status: 500 } })
   })
 
   it('reports the retry delay and request identifier of a rate-limited response', async () => {
