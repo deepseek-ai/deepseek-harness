@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Stockage des sessions Telegram",
+    "description": "Conserve les clés d'autorisation des comptes Telegram comme identifiants, et leurs curseurs de mise à jour et caches en stockage local, pour qu'un redémarrage ne reconnecte pas le compte."
+  }
+}

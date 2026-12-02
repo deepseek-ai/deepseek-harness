@@ -22,7 +22,10 @@ import type {
   StreamChunk,
   TokenUsage,
 } from '@deepseek-ai/dsh-llm'
-import SessionStore, { buildForkSeed, Session, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
@@ -138,7 +141,7 @@ async function seedHistory(harness: LoopHarness): Promise<void> {
 }
 
 /** Text of every derived model-visible message, in request order. */
-function derivedText(session: Session): string[] {
+function derivedText(session: SessionInterface): string[] {
   return session.deriveMessages().map((message: Message) => message.content
     .map(block => block.type === 'text' ? block.text : '')
     .join(''))
@@ -225,6 +228,7 @@ function detachedService(): { ctx: Context; compact: GatedCompactionEngine; flus
   const ctx = new Context()
   void new LlmRuntime(ctx)
   void new SessionStore(ctx)
+  new PersistedSessionDataService(ctx)
   new SessionProjectionRegistry(ctx)
   void new TokenMeter(ctx)
   ctx.llm.registerAdapter([MODEL], new TextAdapter())
@@ -236,7 +240,7 @@ function detachedService(): { ctx: Context; compact: GatedCompactionEngine; flus
   return { ctx, compact: new GatedCompactionEngine(ctx, { auto: false }), flushes: () => flushes }
 }
 
-function compactEvents(session: Session): SessionEvent[] {
+function compactEvents(session: SessionInterface): SessionEvent[] {
   return session.snapshotEvents().filter(event => event.type.startsWith('compaction/'))
 }
 

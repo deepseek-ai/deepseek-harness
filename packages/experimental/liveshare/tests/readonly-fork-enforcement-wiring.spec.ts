@@ -16,6 +16,7 @@ import { createScope } from '@deepseek-ai/dsh-scope'
 import type { FsTargetKey, FsVersion, FsEditOutcome, FsTarget, FsWriteOutcome } from '@deepseek-ai/dsh-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import ToolRuntime, { type PreToolDecision, type ToolDefinition, type ToolRegistry } from '@deepseek-ai/dsh-tools'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -416,6 +417,7 @@ describe('fork enforcement wiring', () => {
 
   it('refuses a shared session as tool-unavailable when its root offers only a program entry', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

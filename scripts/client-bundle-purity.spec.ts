@@ -462,7 +462,7 @@ describe('client bundle purity gate', () => {
   })
 
   it('lets inline-safe libraries inline', () => {
-    expect(resolveId('@deepseek-ai/dsh-session/surface')).toBeNull()
+    expect(resolveId('@deepseek-ai/dsh-session/types')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-brand')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-deque')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-util-time')).toBeNull()

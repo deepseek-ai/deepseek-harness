@@ -98,7 +98,12 @@ kind: "package-group"
 | [`inspector-profile`](inspector-profile/README.zh.md) | 用于 Session 日志与 Chat 节点检查的可选 Web 组合包 | — |
 | [`im`](im/README.zh.md) | IM 消息接纳、托管会话、共享默认会话与 `im_*` 工具 | `ctx.im` |
 | [`im-session-commands`](im-session-commands/README.zh.md) | IM 聊天斜杠命令 | — |
-| [`im-bundle`](im-bundle/README.zh.md) | 需显式安装的飞书/Lark IM 自动化层 | — |
+| [`im-telegram-store`](im-telegram-store/README.zh.md) | Telegram IM 会话持久化 | — |
+| [`im-connector`](im-connector/README.zh.md) | 运行时创建的 IM 机器人：平台注册、机器人密钥、适配器与接纳规则 | `ctx.imConnector` |
+| [`im-connector-lark`](im-connector-lark/README.zh.md) | IM 接入的飞书/Lark 平台：扫码注册应用与就绪检查 | — |
+| [`im-connector-qq`](im-connector-qq/README.zh.md) | IM 接入的 QQ 平台：扫码绑定机器人与凭据检查 | — |
+| [`client-ui-im-connector`](client-ui-im-connector/README.zh.md) | IM Bundle 的机器人页面：扫码或凭据创建、编辑准入与调度会话、检查就绪 | `ctx.imConnectorController` |
+| [`im-bundle`](im-bundle/README.zh.md) | 需显式安装的飞书/Lark 与 QQ IM 自动化层，机器人在运行时创建 | — |
 | [`tool-worktree`](tool-worktree/README.zh.md) | 创建并进入工作树的可选 bundle 与模型工具 | `ctx.tools` |
 | [`webworker-packer`](webworker-packer/README.zh.md) | 构建浏览器 worker 预览所消费的 gzip 压缩虚拟文件系统（VFS）镜像 | 库与 CLI（命令行界面），不使用 ctx key |
 | [`webworker-runtime`](webworker-runtime/README.zh.md) | 在专用浏览器 worker 中运行 harness 插件树 | 库与 worker 入口，不使用 ctx key |

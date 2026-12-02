@@ -1,5 +1,5 @@
 import {
-  useEffect, useId, useMemo, useRef, useState,
+  useCallback, useEffect, useId, useMemo, useRef, useState,
   type ChangeEvent, type FocusEvent, type KeyboardEvent,
 } from 'react'
 import clsx from 'clsx'
@@ -10,6 +10,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { planReviewOf, type QuestionAnswer, type QuestionCardSnapshot, type QuestionComposerProps } from './contract/slots.ts'
 import type { PendingQuestion } from './contract/slots.ts'
+import type { AskUserQuestionAnswerItem } from '@deepseek-ai/dsh-user-questions/types'
 import type { QuestionDraftAnswer, QuestionDraftProgress } from './draft-store.ts'
 import { PlanReviewPanel } from './PlanReviewPanel.tsx'
 import css from './QuestionComposer.module.css'
@@ -38,9 +39,9 @@ interface ExpandedCopy {
 const NOTHING_EXPANDED: ExpandedCopy['copies'] = new Set()
 
 /**
- * Split the conventional recommendation suffix without changing the answer value.
- * @param label - Original option label returned if selected.
- * @returns Display label plus recommendation state.
+ * Split the conventional recommendation suffix from an option label.
+ * @param label - Original option label.
+ * @returns Label without the suffix, which is also the submitted answer value, plus recommendation state.
  */
 export function parseRecommendedLabel(label: string): { label: string; recommended: boolean } {
   const suffix = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i
@@ -57,6 +58,43 @@ function recommendedOptions(question: PendingQuestion['questions'][number]): str
   const labels = (question.options ?? []).map(option => option.label)
   const candidates = question.multiSelect === true ? labels : labels.slice(0, 1)
   return candidates.filter(label => parseRecommendedLabel(label).recommended)
+}
+
+/**
+ * The selection a draft starts with: a recorded answer's own labels, otherwise
+ * the recommended options on a live card and nothing on a settled one.
+ * @param question - the question this draft answers.
+ * @param answer - the recorded answer for it, when the call settled.
+ * @param settled - whether the card shows recorded answers instead of asking.
+ * @returns the labels the draft starts selected with.
+ */
+function initialSelection(
+  question: PendingQuestion['questions'][number],
+  answer: AskUserQuestionAnswerItem | undefined,
+  settled: boolean,
+): string[] {
+  if (answer !== undefined) return answer.selected.map(value => recordedOptionLabel(question, value))
+  return settled ? [] : recommendedOptions(question)
+}
+
+/**
+ * Answer value of one selected option: its label without the recommendation
+ * suffix, unless another option of the question already uses that text.
+ */
+function submittedLabel(question: PendingQuestion['questions'][number], label: string): string {
+  const stripped = parseRecommendedLabel(label).label
+  return (question.options ?? []).some(option => option.label === stripped) ? label : stripped
+}
+
+/**
+ * Option label a recorded answer value names: an exact label, otherwise the
+ * label whose value without the recommendation suffix was submitted.
+ */
+function recordedOptionLabel(question: PendingQuestion['questions'][number], value: string): string {
+  const options = question.options ?? []
+  const option = options.find(item => item.label === value)
+    ?? options.find(item => parseRecommendedLabel(item.label).label === value)
+  return option?.label ?? value
 }
 
 /** Accept persisted progress only when it still describes this question batch. */
@@ -187,7 +225,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       const answer = recorded.get(item.id)
       const custom = answer?.custom ?? ''
       return {
-        selected: answer !== undefined ? [...answer.selected] : review === undefined ? recommendedOptions(item) : [],
+        selected: initialSelection(item, answer, review !== undefined),
         custom,
         // A recorded answer with no selection and no custom text was skipped.
         skipped: answer !== undefined && answer.selected.length === 0 && custom === '',
@@ -268,7 +306,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
     setExpandedCopy({ index, copies })
   }
 
-  const replaceProgress = (nextIndex: number, nextDrafts: QuestionDraftAnswer[]): void => {
+  const replaceProgress = useCallback((nextIndex: number, nextDrafts: QuestionDraftAnswer[]): void => {
     if (nextIndex !== index) {
       // Another question starts at its top with its long copy collapsed.
       if (answerSurface.current !== null) answerSurface.current.scrollTop = 0
@@ -279,19 +317,19 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       drafts: nextDrafts,
       ...(waitDisposition.current === undefined ? {} : { wait: waitDisposition.current }),
     })
-  }
+  }, [actions, index, pending.key])
 
-  const takeTime = (): void => {
+  const takeTime = useCallback((): void => {
     waitDisposition.current = 'waiting'
     pending.takeTime()
     replaceProgress(index, drafts)
-  }
+  }, [drafts, index, pending, replaceProgress])
 
-  const engage = (): void => {
+  const engage = useCallback((): void => {
     if (waitDisposition.current !== undefined) return
     waitDisposition.current = 'editing'
     pending.engage()
-  }
+  }, [pending])
 
   const focusAnswerSurface = (event: FocusEvent<HTMLDivElement>): void => {
     if (!event.currentTarget.contains(event.relatedTarget)) pending.holdFocus()
@@ -344,7 +382,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       })
   }
 
-  const updateDraft = (
+  const updateDraft = useCallback((
     update: (current: QuestionDraftAnswer) => QuestionDraftAnswer,
     nextIndex = index,
   ): void => {
@@ -352,7 +390,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
     const nextDrafts = drafts.map((item, itemIndex) => itemIndex === index ? update(item) : item)
     replaceProgress(nextIndex, nextDrafts)
     setError(null)
-  }
+  }, [drafts, engage, index, replaceProgress])
 
   const choose = (label: string): void => {
     updateDraft((current) => {
@@ -366,12 +404,14 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
     }, question.multiSelect !== true && index < questions.length - 1 ? index + 1 : index)
   }
 
-  const answered = (item: QuestionDraftAnswer): boolean =>
-    item.selected.length > 0 || item.custom.trim() !== ''
+  const answered = useCallback(
+    (item: QuestionDraftAnswer): boolean => item.selected.length > 0 || item.custom.trim() !== '',
+    [],
+  )
 
-  const completed = (item: QuestionDraftAnswer): boolean => answered(item) || item.skipped
+  const completed = useCallback((item: QuestionDraftAnswer): boolean => answered(item) || item.skipped, [answered])
 
-  const submitDrafts = (values: QuestionDraftAnswer[]): void => {
+  const submitDrafts = useCallback((values: QuestionDraftAnswer[]): void => {
     const missing = values.findIndex(item => !completed(item))
     if (missing >= 0) {
       replaceProgress(missing, values)
@@ -389,7 +429,9 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
         const custom = value.custom.trim()
         return {
           id: item.id,
-          selected: custom === '' || item.multiSelect === true ? value.selected : [],
+          selected: custom === '' || item.multiSelect === true
+            ? value.selected.map(label => submittedLabel(item, label))
+            : [],
           ...(custom === '' ? {} : { custom }),
         }
       }),
@@ -413,9 +455,9 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
         setBusy(null)
         setError({ text: cause instanceof Error ? cause.message : String(cause) })
       })
-  }
+  }, [canSubmit, completed, pending, questions, replaceProgress])
 
-  const continueFlow = (): void => {
+  const continueFlow = useCallback((): void => {
     if (!answered(draft)) {
       setError({ key: 'error.unanswered' })
       return
@@ -426,12 +468,12 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       return
     }
     submitDrafts(drafts)
-  }
+  }, [answered, draft, drafts, index, questions.length, replaceProgress, submitDrafts])
 
   // Shared by the inline custom field and the optionless one: a multi-select
   // draft retains checked labels, while a single-select custom answer replaces
   // its selection. Enter continues the flow, Shift+Enter breaks a line.
-  const draftCustom = (event: ChangeEvent<HTMLTextAreaElement>): void => {
+  const draftCustom = useCallback((event: ChangeEvent<HTMLTextAreaElement>): void => {
     const value = event.target.value
     updateDraft(current => ({
       ...current,
@@ -439,15 +481,15 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       custom: value,
       skipped: false,
     }))
-  }
+  }, [question.multiSelect, updateDraft])
 
-  const continueFromCustom = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+  const continueFromCustom = useCallback((event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== 'Enter' || event.shiftKey || isComposing(event)) return
     event.preventDefault()
     continueFlow()
-  }
+  }, [continueFlow])
 
-  const skipQuestion = (): void => {
+  const skipQuestion = useCallback((): void => {
     engage()
     const nextDrafts = drafts.map((item, itemIndex) => itemIndex === index
       ? { selected: [], custom: '', skipped: true }
@@ -458,7 +500,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       return
     }
     submitDrafts(nextDrafts)
-  }
+  }, [drafts, engage, index, questions.length, replaceProgress, submitDrafts])
 
   return (
     <div className={css.frame} data-question-key={pending.key}>

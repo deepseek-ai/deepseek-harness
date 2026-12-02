@@ -71,7 +71,7 @@ afterEach(async () => {
 })
 
 /** Mount the adapter with a fake gateway; the bot connects on plugin load. */
-async function mount(input: Record<string, unknown> = {}) {
+async function mount(input: Record<string, unknown> = {}, self: () => Response = () => Response.json({ id: 'bot-1', avatar: 'http://thirdqq.qlogo.cn/g?k=1' })) {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(Http)
@@ -87,6 +87,7 @@ async function mount(input: Record<string, unknown> = {}) {
   ctx.on('http/fetch', async (url) => {
     requests.push(url.pathname)
     if (url.pathname.endsWith('/gateway')) return Response.json({ url: 'wss://api.sgroup.qq.com/websocket' })
+    if (url.pathname.endsWith('/users/@me')) return self()
     if (url.pathname.endsWith('/app/getAppAccessToken')) return Response.json({ access_token: 'access-token', expires_in: 7200 })
     throw new Error(`Unexpected request: ${url.pathname}`)
   })
@@ -170,13 +171,35 @@ describe('QQ gateway handshake', () => {
 describe('QQ gateway session', () => {
   it('takes the bot online and publishes its identity from READY', async () => {
     const mounted = await mount()
+    const avatars: (string | undefined)[] = []
+    mounted.ctx.on('login-updated', (session) => { avatars.push(session.event.login?.user?.avatar) })
     const socket = await dial(mounted)
     socket.receive(ready())
     await vi.waitFor(() => { expect(mounted.bot.status).toBe(Status.ONLINE) })
     expect(mounted.bot.selfId).toBe('bot-1')
-    expect(mounted.bot.user).toEqual({ id: 'bot-1', name: 'QQ Bot', isBot: true })
     expect(mounted.adapter.sessionId).toBe('session-1')
     expect(mounted.adapter.seq).toBe(7)
+    // The profile read after READY adds the avatar, over https,
+    await vi.waitFor(() => { expect(mounted.bot.user).toEqual({ id: 'bot-1', name: 'QQ Bot', isBot: true, avatar: 'https://thirdqq.qlogo.cn/g?k=1' }) })
+    // and announces it as a login update.
+    await vi.waitFor(() => { expect(avatars.at(-1)).toBe('https://thirdqq.qlogo.cn/g?k=1') })
+    // A later READY of the same bot keeps it; one without a name still publishes the id.
+    socket.receive({ ...ready('session-2', 8), d: { session_id: 'session-2', user: { id: 'bot-1' } } })
+    await vi.waitFor(() => { expect(mounted.adapter.sessionId).toBe('session-2') })
+    expect(mounted.bot.user).toMatchObject({ id: 'bot-1', avatar: 'https://thirdqq.qlogo.cn/g?k=1' })
+  })
+
+  it('keeps the bot without an avatar when the profile has none, names another bot or fails', async () => {
+    const answers = [Response.json({ id: 'bot-1' }), Response.json({ id: 'other', avatar: 'http://x/a' })]
+    const mounted = await mount({}, () => answers.shift() ?? Response.json({ code: 500, message: 'down' }, { status: 500 }))
+    const warn = vi.spyOn(mounted.ctx.logger, 'warn')
+    const socket = await dial(mounted)
+    for (const session of ['s1', 's2', 's3']) {
+      socket.receive(ready(session))
+      await vi.waitFor(() => { expect(mounted.adapter.sessionId).toBe(session) })
+    }
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith('QQ bot profile could not be read: %s', expect.anything()) })
+    expect(mounted.bot.user?.avatar).toBeUndefined()
   })
 
   it('hands dispatches to the decoder and awaits the intake gate in arrival order', async () => {

@@ -1,6 +1,7 @@
 /** Complete-log continuation projection, including recovery and publication. */
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { type SessionId, SessionSeq, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'

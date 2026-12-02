@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "QQ bots",
+    "description": "Bind QQ official bots by scanning a QR code with mobile QQ, run each one through the IM connector, and check that its credentials are accepted."
+  }
+}

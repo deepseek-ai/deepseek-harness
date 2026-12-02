@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-01-ptc-process-wide-async-error-handling.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-01-ptc-process-wide-async-error-handling.md
+/agent-note-process-wide-ptc-async-error-handling:
+  en: 2c878fc8e8ec4a9c
+  zh: cc64a136530a9182
+/agent-note-process-wide-ptc-async-error-handling/problem:
+  en: 72e35034e5b5cc1e
+  zh: 4e428a7e9519c927
+/agent-note-process-wide-ptc-async-error-handling/decision:
+  en: c0503a4fe9c1f46b
+  zh: 364c562b5fb078e1
+/agent-note-process-wide-ptc-async-error-handling/alternatives-considered:
+  en: e4ca8d0fb47e444c
+  zh: fedc70108ee5c9e6
+/agent-note-process-wide-ptc-async-error-handling/consequences:
+  en: fad055f49cfa24d3
+  zh: afee11e29290449e

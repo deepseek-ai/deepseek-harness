@@ -260,6 +260,10 @@ export function standardKitMembers(files: readonly ScannedFile[], interfaceName:
  * documentation, while the shapes its fields reference belong to the subsystems
  * that own them and would otherwise drag the entire session model into a single
  * slot's report.
+ *
+ * Comment text, JSDoc included, mentions nothing. The TypeScript scanner removes
+ * comments before matching, so a `//` or `/*` inside a string or template
+ * literal is not taken for a comment.
  * @param seeds - declaration or signature texts to search.
  * @param index - the type index from {@link indexExportedTypes}.
  * @returns the mentioned names, sorted.
@@ -268,10 +272,11 @@ export function referencedTypeNames(
   seeds: readonly string[],
   index: ReadonlyMap<string, TypeDeclaration>,
 ): string[] {
+  const texts = seeds.map(withoutComments)
   const found: string[] = []
   for (const name of index.keys()) {
     const pattern = new RegExp(`\\b${name}\\b`)
-    if (seeds.some(text => pattern.test(text))) found.push(name)
+    if (texts.some(text => pattern.test(text))) found.push(name)
   }
   return found.sort()
 }
@@ -371,6 +376,27 @@ function dedent(text: string): string {
 /** Collapse a type text to one line so catalog rows stay one row. */
 function collapse(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * A seed text's tokens separated by spaces, without its comments. A `}` that
+ * closes a template-literal substitution is rescanned as the rest of the
+ * literal, so the literal's remaining text is not read as code.
+ */
+function withoutComments(text: string): string {
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard, text)
+  // One flag per open brace: whether a template-literal substitution opened it.
+  const substitutions: boolean[] = []
+  const tokens: string[] = []
+  for (let kind = scanner.scan(); kind !== ts.SyntaxKind.EndOfFileToken; kind = scanner.scan()) {
+    const token = kind === ts.SyntaxKind.CloseBraceToken && substitutions.pop() === true
+      ? scanner.reScanTemplateToken(false)
+      : kind
+    if (token === ts.SyntaxKind.OpenBraceToken) substitutions.push(false)
+    if (token === ts.SyntaxKind.TemplateHead || token === ts.SyntaxKind.TemplateMiddle) substitutions.push(true)
+    tokens.push(scanner.getTokenText())
+  }
+  return tokens.join(' ')
 }
 
 /** A type-literal member's string-literal type text, '' when absent or computed. */

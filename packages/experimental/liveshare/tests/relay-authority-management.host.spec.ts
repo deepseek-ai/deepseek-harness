@@ -1,4 +1,5 @@
 /** Owner choices and management reads constrain live external execution. */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import { Peer } from '@deepseek-ai/dsh-client-connection'
@@ -7,7 +8,8 @@ import type { FsTargetKey } from '@deepseek-ai/dsh-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
-import { Session, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ShareAccessStateFrame, TunnelRegistrationToken, TunnelRequestToken, TunnelWorkerEvent } from '@deepseek-ai/dsh-experimental-liveshare-protocol'
@@ -56,6 +58,7 @@ async function fixture(mode: 'view' | 'write') {
     shares: [{ relay: 'https://relay.test', shareId: 'share', sessionId: 'source',
       sessionTitle: 'Source', accessMode: 'selected', allowedSubjectIds: [identityKeyOf(alice), identityKeyOf(bob)],
       gatewayToken: 'token', createdAt: '2026-10-08T00:00:00Z', sessionMode: mode, allowsFork: mode !== 'view' }] }))
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

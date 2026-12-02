@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "IM-Anbindung",
+    "description": "Erstellt Feishu/Lark- oder QQ-Bots zur Laufzeit, speichert ihre Geheimnisse im Anmeldedatenspeicher und betreibt jeden mit eigener Zulassungsregel."
+  }
+}

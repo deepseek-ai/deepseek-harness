@@ -930,6 +930,11 @@ describe('mapStopReason / mapUsage', () => {
     }))).toMatchObject({ kind: 'error', failure: { code: 'INVALID_REQUEST' } })
     expect(mapStopReason(assistant({ stopReason: 'error', errorMessage: 'HTTP 413: Payload Too Large' })))
       .toMatchObject({ kind: 'error', failure: { code: 'INVALID_REQUEST' } })
+    // pi-ai treats a provider response whose own status is 413 as a request too large for the model.
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage: '413 {"error":{"message":"Request Entity Too Large"}}' })))
+      .toMatchObject({ kind: 'error', failure: { code: CONTEXT_WINDOW_EXCEEDED_CODE } })
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage: 'OpenAI API error (413): {"message":"failed to parse request"}' })))
+      .toMatchObject({ kind: 'error', failure: { code: CONTEXT_WINDOW_EXCEEDED_CODE } })
     expect(mapStopReason(assistant({
       stopReason: 'error',
       errorMessage: 'Failed to buffer the request body: length limit exceeded',

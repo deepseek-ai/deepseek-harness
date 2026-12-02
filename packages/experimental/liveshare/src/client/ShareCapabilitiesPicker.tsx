@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-experimental-liveshare/src/client/ShareCapabilitiesPicker
  */
 
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { Checkbox, SegmentedControl, type SegmentedControlOption } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
@@ -252,6 +252,11 @@ export interface ShareCapabilitiesPickerProps extends PropsLocale<typeof NS> {
 export function ShareCapabilitiesPicker({
   offered, access, selection, disabled, controlId, onAccessChange, onChange, t,
 }: ShareCapabilitiesPickerProps): ReactNode {
+  const pickAccess = useCallback((next: PluginAccess): void => {
+    if (next !== 'custom') onChange([])
+    onAccessChange(next)
+  }, [onAccessChange, onChange])
+
   const groups = offered.filter(group => group.endpoints.length > 0)
   if (groups.length === 0) return null
   const language = activeLanguage()
@@ -265,10 +270,6 @@ export function ShareCapabilitiesPicker({
     { value: 'all', label: t('dialog.capabilities.tier.all') },
     { value: 'partial', label: t('dialog.capabilities.partial') },
   ]
-  const pickAccess = (next: PluginAccess): void => {
-    if (next !== 'custom') onChange([])
-    onAccessChange(next)
-  }
   const pickPlugin = (plugin: string, next: PluginExposure): void => {
     const policies = setPluginExposure(offered, selection, plugin, next)
     onAccessChange(policies.length === 0 ? 'none' : 'custom')

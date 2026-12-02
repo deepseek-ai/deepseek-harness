@@ -12,14 +12,14 @@
   en: 7d8e9449618a1a9e
   zh: 666b9aa64640af5c
 /agent-note-im-architecture-in-v4/decision/the-host:
-  en: 23e9dbcc7062aefd
-  zh: 11e9e3a2cec281da
+  en: 8701eb21886de73f
+  zh: deda28b0c8539216
 /agent-note-im-architecture-in-v4/decision/message-routing-and-the-default-dispatcher:
-  en: 05e188c631db10aa
-  zh: d034e4f4102fe74e
+  en: 052a60b5f43d9f9b
+  zh: 6b7ef7bab01f498f
 /agent-note-im-architecture-in-v4/decision/session-strategies:
-  en: 397eb04ae8dcffe8
-  zh: 5c8469820765a83b
+  en: 434b17eeb184fb38
+  zh: 4b22b4ba936b532c
 /agent-note-im-architecture-in-v4/decision/output-renderers:
   en: 7db1986c5b25cb14
   zh: 623231c42979666a
@@ -30,5 +30,5 @@
   en: 58392b3805a29cd4
   zh: 9715f7c9c5b33e34
 /agent-note-im-architecture-in-v4/consequences:
-  en: 8c14d0a1c8fc9368
-  zh: f7bae48c08fae040
+  en: 66756e0eceb625ba
+  zh: b2d6020d7b017d57

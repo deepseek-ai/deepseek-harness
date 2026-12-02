@@ -33,6 +33,8 @@ Mount `dsh-agent` with `dsh-session-projection`: it provides `ctx.agents`, the `
 
 `seed` carries the complete constructor history. A fork additionally passes `parentSource: { sessionId, endSeq }`: the parent whose stored events the first `endSeq` seed events reproduce, as a live log or a persistence read returned them. The [loop's creation lifecycle](../agent-loop/README.md#understand-the-implementation) owns seed validation, storage, and cancellation.
 
+`ctx.agents.createFromData(data, { mode })` builds an agent on writable Session data that the caller acquired from `ctx.sessionData` and that no Session was constructed from. The registry owns `data` from the call on; the factory closes it on every failure and at agent teardown. `mode` decides three things. With `create`, for new data, the Session appends its construction markers, stores them with the seed immediately before publication, and the agent is announced as `startup`. With `restore`, for opened stored data, the Session appends the resume marker, stores it before initialization unless the caller's signal is already aborted, and the agent is announced as `resume`. With an already-aborted signal, the loop still constructs the Session and any required in-memory marker, skips flushing, and closes the data before rejecting cancellation.
+
 ```text
 const handle = await ctx.agents.create({
   sessionId,

@@ -2345,11 +2345,11 @@ export function TrajectoryTable({
     ? thinkingDisclosure.expanded
     : selected?.cell.kind === 'message'
       && Boolean(selected.cell.thinkingDetail?.trim())
-  const setThinkingExpanded = (expanded: boolean) => {
+  const setThinkingExpanded = useCallback((expanded: boolean) => {
     if (selectedRecordId !== null) {
       setThinkingDisclosure({ recordId: selectedRecordId, expanded })
     }
-  }
+  }, [selectedRecordId])
   const selectedIndex = selected?.cell.index ?? null
   useEffect(() => {
     onSelectedIndexChange?.(selectedIndex)
@@ -2554,12 +2554,16 @@ export function TrajectoryTable({
       '--trajectory-tool-request-width': `calc(58cqw - ${toolRequestOffset}px)`,
     }
 
-  const activateTab = (tab: DetailTab) => {
+  const activateTab = useCallback((tab: DetailTab) => {
     setCodeWrappingOnOpen(stringWrapping?.getDefault() ?? false)
     tabHistory.current.delete(tab)
     tabHistory.current.add(tab)
     setActiveTab(tab)
-  }
+  }, [stringWrapping])
+
+  const openOptionsTab = useCallback(() => { activateTab('options') }, [activateTab])
+  const openUsageTab = useCallback(() => { activateTab('usage') }, [activateTab])
+  const openTimingTab = useCallback(() => { activateTab('timing') }, [activateTab])
 
   const clearInspectorSelection = () => {
     setSelectedRecordId(null)
@@ -2604,16 +2608,16 @@ export function TrajectoryTable({
       : trajectoryRecordId(record.cell)
   }, [allRecords, recordFocus])
 
-  const selectRequest = (
+  const selectRequest = useCallback((
     request: SelectedRequest,
     tab: 'overview' | 'timing' = 'overview',
   ) => {
     setSelectedRecordId(null)
     setSelectedRequest(request)
     activateTab(tab)
-  }
+  }, [activateTab])
 
-  const openRecordSummary = (target: TableRecord) => {
+  const openRecordSummary = useCallback((target: TableRecord) => {
     const targetAt = allRecords.findIndex(record => record.cell.index === target.cell.index)
     if (target.turn !== null && collapsedTurns.has(target.turn)) onToggleTurn(target.turn)
     if (target.cell.kind === 'subtool') {
@@ -2640,12 +2644,18 @@ export function TrajectoryTable({
     setSelectedRequest(null)
     setSelectedRecordId(trajectoryRecordId(target.cell))
     activateTab('overview')
-  }
+  }, [activateTab, allRecords, collapsedAssistants, collapsedTools, collapsedTurns, onToggleAssistant, onToggleTool, onToggleTurn])
 
-  const openCallSummary = (callId: string) => {
+  const openCallSummary = useCallback((callId: string) => {
     const target = allRecords.find(record => record.cell.callId === callId)
     if (target !== undefined) openRecordSummary(target)
-  }
+  }, [allRecords, openRecordSummary])
+
+  const openRequestTiming = useCallback(() => {
+    if (selectedAssistantRequestInfo !== undefined) {
+      selectRequest({ identity: requestIdentity(selectedAssistantRequestInfo) }, 'timing')
+    }
+  }, [selectRequest, selectedAssistantRequestInfo])
 
   const expandSummary = (record: TableRecord, kind: NonNullable<TableRecord['collapsedSummaryKind']>) => {
     switch (kind) {
@@ -3458,14 +3468,14 @@ export function TrajectoryTable({
                 </dl>
                 <div className={css.overviewSections}>
                   {selectedRequestOptions !== undefined && (
-                    <OverviewSection label={t('tab.options')} onOpen={() => { activateTab('options') }}>
+                    <OverviewSection label={t('tab.options')} onOpen={openOptionsTab}>
                       <RequestOptions options={selectedRequestOptions} preview stringWrapping={stringWrapping} t={t} />
                     </OverviewSection>
                   )}
-                  <OverviewSection label={t('tab.usage')} onOpen={() => { activateTab('usage') }}>
+                  <OverviewSection label={t('tab.usage')} onOpen={openUsageTab}>
                     <UsageRows usage={selectedRequestUsage} t={t} />
                   </OverviewSection>
-                  <OverviewSection label={t('tab.timing')} onOpen={() => { activateTab('timing') }}>
+                  <OverviewSection label={t('tab.timing')} onOpen={openTimingTab}>
                     <RequestTiming
                       assistant={selectedRequestAssistant}
                       anchor={selectedRequestAnchor}
@@ -3710,15 +3720,13 @@ export function TrajectoryTable({
                   {selectedAssistantRequestTarget !== undefined && (
                     <OverviewSection
                       label={t('timing.request')}
-                      onOpen={() => {
-                        selectRequest(selectedAssistantRequestTarget, 'timing')
-                      }}
+                      onOpen={openRequestTiming}
                     >
                       <RecordTiming record={selected} preview t={t} />
                     </OverviewSection>
                   )}
                   {(selected.cell.kind === 'tool' || selected.cell.kind === 'subtool') && (
-                    <OverviewSection label={t('tab.timing')} onOpen={() => { activateTab('timing') }}>
+                    <OverviewSection label={t('tab.timing')} onOpen={openTimingTab}>
                       <RecordTiming record={selected} preview t={t} />
                     </OverviewSection>
                   )}

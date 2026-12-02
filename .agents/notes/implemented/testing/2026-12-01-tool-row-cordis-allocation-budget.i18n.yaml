@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-01-tool-row-cordis-allocation-budget.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-12-01-tool-row-cordis-allocation-budget.md
+/agent-note-tool-row-cordis-allocation-budget:
+  en: 05662bab63220e3c
+  zh: 97b84a499971078d
+/agent-note-tool-row-cordis-allocation-budget/problem:
+  en: ee679ab22de47d5a
+  zh: 9dd2968c15534355
+/agent-note-tool-row-cordis-allocation-budget/decision:
+  en: 093394f09a4fc989
+  zh: 0a9cfc19ea4711b1
+/agent-note-tool-row-cordis-allocation-budget/calibration:
+  en: db507bebe74b4193
+  zh: ad32b5dd954b365f
+/agent-note-tool-row-cordis-allocation-budget/alternatives-considered:
+  en: d62fac108dddbb3b
+  zh: 1da69619129a07ab
+/agent-note-tool-row-cordis-allocation-budget/consequences:
+  en: 877956cdd338acd8
+  zh: 3805f345b68fb3dc

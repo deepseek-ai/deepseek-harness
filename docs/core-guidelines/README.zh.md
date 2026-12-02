@@ -12,6 +12,8 @@
   - [G.1：每条规则都按标准格式编写](general.zh.md#g1)
   - [G.2：避免在公共接口参数中使用回调](general.zh.md#g2)
   - [G.3：新增规则如果能用脚本检查，同时加上门禁](general.zh.md#g3)
+  - [G.4：只存储状态，用函数或方法计算派生值](general.zh.md#g4)
+  - [G.5：不要嵌套条件表达式，操作数保持字面量级别](general.zh.md#g5)
 - [F：前端](frontend.zh.md)
 - [B：后端](backend.zh.md)
   - [B.1：用生命周期事件驱动插件工作，而不是用轮询 Agent 状态的循环](backend.zh.md#b1)

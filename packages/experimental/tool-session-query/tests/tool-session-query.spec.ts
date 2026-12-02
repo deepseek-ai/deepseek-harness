@@ -9,7 +9,7 @@ import { createUserMessage, type ToolCallId, HarnessError , createMessage } from
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { MAX_TIMER_DELAY_MS, TimeoutReason } from '@deepseek-ai/dsh-timeout'
 import * as TimeoutPolicy from '@deepseek-ai/dsh-tool-call-timeout-policy'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
   type SessionId,
   SessionSeq,
@@ -18,6 +18,8 @@ import SessionStore, {
   type SessionHeader,
   type SessionId as SessionIdValue,
 } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine, {
   SessionQueryError,
@@ -223,6 +225,7 @@ async function mount(
   const ctx = new Context()
   activeContexts.push(ctx)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await registerTurnBoundary(ctx)
   await ctx.plugin(SystemPrompt)
@@ -1662,6 +1665,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     const ctx = new Context()
     activeContexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

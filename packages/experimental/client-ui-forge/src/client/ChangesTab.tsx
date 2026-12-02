@@ -616,6 +616,11 @@ function ScopeMenu({ scope, choose, t }: {
   readonly t: Translate
 }): ReactNode {
   const [open, setOpen] = useState(false)
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((id: string): void => {
+    setOpen(false)
+    choose(id as ScopeKind)
+  }, [choose])
   const items: MenuEntry[] = [
     { id: 'uncommitted', label: t(SCOPE_LABEL.uncommitted) },
     { id: 'unstaged', label: t(SCOPE_LABEL.unstaged) },
@@ -632,11 +637,8 @@ function ScopeMenu({ scope, choose, t }: {
       autoFocus
       selectedId={scope}
       items={items}
-      onClose={() => { setOpen(false) }}
-      onSelect={(id) => {
-        setOpen(false)
-        choose(id as ScopeKind)
-      }}
+      onClose={close}
+      onSelect={select}
       anchor={(
         <button type="button" className={css.select} aria-haspopup="menu" aria-expanded={open} data-forge-scope={scope}
           onClick={() => { setOpen(value => !value) }}>
@@ -1001,7 +1003,7 @@ export function ChangesView({
     actions.filtered(tab.id, null)
     report('filterLens.removed', { params: { lens: live.current.lensTitle(withdrawn) } })
   }, [withdrawn, actions, tab.id, report])
-  const chooseLens = (next: string | null): void => { actions.filtered(tab.id, next) }
+  const chooseLens = useCallback((next: string | null): void => { actions.filtered(tab.id, next) }, [actions, tab.id])
   // The hunks each kept file folds stay folded until the reader shows them for that file; a new result folds again.
   const [unfolded, setUnfolded] = useState<{ readonly kept: typeof kept; readonly paths: ReadonlySet<string> }>(
     { kept: null, paths: new Set() })
@@ -1097,7 +1099,7 @@ export function ChangesView({
     if (scrollport.current !== null) jumpPosition.current = { data, top: scrollport.current.scrollTop }
     setWanted(null)
   }, [tab.visible, wanted, data, allFiles, lens, hideTests, kept, actions, tab.id])
-  const refresh = (): void => { setAttempt(value => value + 1) }
+  const refresh = useCallback((): void => { setAttempt(value => value + 1) }, [])
   const writes = useLocalWrites({ localWrite, report, reread: refresh, rereading })
   // Staging and restoring act on the `unstaged` scope and unstaging on `staged`; in the other scopes a write could leave
   // the shown diff unchanged. Writes reach the Session's own checkout only, so another head offers none.
@@ -1295,10 +1297,10 @@ export function ChangesView({
     if (next !== undefined) openThread(next, false)
   }
   /** Close the thread list at the reader's request and return the focus to its toggle. */
-  const closeThreadList = (): void => {
+  const closeThreadList = useCallback((): void => {
     setThreadList(value => ({ ...value, open: false }))
     threadsToggle.current?.focus()
-  }
+  }, [])
   /**
    * Show a thread: all commits for a thread the chosen ones do not hold, whose diff holds the file of every thread with a
    * position at the head, then its file, with the thread unfolded and centered; `focusCard` moves the focus to it. A
@@ -1566,7 +1568,18 @@ export function ChangesView({
   const toggleExpansion = (): void => { setChosen(Object.fromEntries(files.map(file => [file.path, !anyExpanded]))) }
   const toggleSplit = (): void => { actions.toggledSplit(tab.id) }
   const toggleWrap = (): void => { actions.toggledWrap(tab.id) }
-  const toggleTests = (): void => { actions.toggledTests(tab.id) }
+  const toggleTests = useCallback((): void => { actions.toggledTests(tab.id) }, [actions, tab.id])
+  const chooseScope = useCallback((next: ForgeLocalScope['kind']): void => { actions.scoped(tab.id, next) }, [actions, tab.id])
+  const dropUncertainReview = useCallback((): void => {
+    queue.finish(false)
+    setReviewError(null)
+  }, [queue])
+  const retryLens = useCallback((): void => { setLensAttempt(value => value + 1) }, [])
+  const clearLens = useCallback((): void => { chooseLens(null) }, [chooseLens])
+  const chooseThreadFilter = useCallback((filter: ThreadFilter): void => {
+    setThreadList(value => ({ ...value, filter }))
+  }, [])
+  const claimThreadList = useCallback((): void => { setThreadList(value => ({ ...value, claim: false })) }, [])
   const treeAction = t(treePosition === 'left' ? 'diff.moveFileTreeRight' : treePosition === 'right' ? 'diff.hideFileTree' : 'diff.showFileTreeLeft')
   let additions = 0
   let deletions = 0
@@ -1608,7 +1621,7 @@ export function ChangesView({
         <span>{t('review.unknown')}</span>
         {reviewState.uncertain.kind === 'comment' && <blockquote>{reviewState.uncertain.comment.body}</blockquote>}
         <Button size="sm" variant="outline" onClick={() => { openLink(source.url) }}>{t('review.recheck')}</Button>
-        <Button size="sm" variant="outline" onClick={() => { queue.finish(false); setReviewError(null) }}>{t('review.confirmRetry')}</Button>
+        <Button size="sm" variant="outline" onClick={dropUncertainReview}>{t('review.confirmRetry')}</Button>
       </div>}
       {!reviewOpen && reviewError !== null && reviewState.uncertain === null && <Notice>{reviewError}</Notice>}
       <div className={css.toolbar} data-tree={treeShown ? treePosition : 'hidden'} style={toolbarStyle}>
@@ -1617,7 +1630,7 @@ export function ChangesView({
         <div ref={toolbarRow} className={css.toolbarMain}>
           {/* A branch that no worktree has checked out has neither a working tree nor an index, so it has the `branch` scope alone. */}
           {tab.visible && source.kind === 'local' && (localHead === null || localHead.worktree !== null)
-            && <ScopeMenu scope={scope} choose={(next) => { actions.scoped(tab.id, next) }} t={t} />}
+            && <ScopeMenu scope={scope} choose={chooseScope} t={t} />}
           {tab.visible && (
             <span className={css.filesSlot}><ChangedFilesMenu {...navigator} loading={data === null && failed === null} visible /></span>
           )}
@@ -1704,8 +1717,8 @@ export function ChangesView({
         <Notice action={<span className={css.noticeAction}>
           {lensRun.run.code === 'forgePanel/lens-stale'
             ? <Button size="sm" variant="outline" onClick={refresh}>{t('diff.refresh')}</Button>
-            : <Button size="sm" variant="outline" onClick={() => { setLensAttempt(value => value + 1) }}>{t('retry')}</Button>}
-          <Button size="sm" variant="outline" onClick={() => { chooseLens(null) }}>{t('filterLens.clear')}</Button>
+            : <Button size="sm" variant="outline" onClick={retryLens}>{t('retry')}</Button>}
+          <Button size="sm" variant="outline" onClick={clearLens}>{t('filterLens.clear')}</Button>
         </span>}>
           {lensRun.run.code === 'forgePanel/lens-stale' ? t('filterLens.stale', { lens: chosenChoice.title })
             : lensRun.run.code === 'forgePanel/lens-interrupted' ? t('filterLens.interrupted', { lens: chosenChoice.title })
@@ -1730,8 +1743,8 @@ export function ChangesView({
         )}
         {review !== null && threadsOn?.kind === 'change' && threadList.open && (
           <ThreadList entries={placed.entries} files={threadFiles} truncated={review.truncated} url={threadsOn.url}
-            filter={threadList.filter} choose={(filter) => { setThreadList(value => ({ ...value, filter })) }}
-            claim={threadList.claim} claimed={() => { setThreadList(value => ({ ...value, claim: false })) }}
+            filter={threadList.filter} choose={chooseThreadFilter}
+            claim={threadList.claim} claimed={claimThreadList}
             open={(entry, covering) => {
               // A list that covers the files closes and hands the focus to the thread it opens, which it would cover.
               if (covering) setThreadList(value => ({ ...value, open: false }))

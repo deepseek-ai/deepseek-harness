@@ -12,7 +12,9 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import LlmRuntime, { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk, UserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import Storage from '@deepseek-ai/dsh-storage'
@@ -134,6 +136,7 @@ export async function boot(options: BootOptions = {}): Promise<SessionsHarness> 
   ctx.baseUrl = `${pathToFileURL(root).href}/`
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -173,7 +176,7 @@ export async function boot(options: BootOptions = {}): Promise<SessionsHarness> 
     },
   }
 
-  const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }], retryIntervalMs: 60_000, ...options.config })
+  const config = Config({ retryIntervalMs: 60_000, ...options.config })
   const agents = new ImAgentHost(ctx)
   const host = new ImSessionHost(ctx, config, { agents, formatter })
   if (!options.withoutStart) await host.start()

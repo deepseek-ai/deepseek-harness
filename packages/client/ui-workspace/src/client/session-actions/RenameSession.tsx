@@ -1,5 +1,5 @@
 /** Rename dialog shared by Session menus, shortcuts, and title double-clicks. */
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   SessionRenameDialogInjected, SessionRenameDialogProps, SessionRenameTarget,
@@ -43,11 +43,11 @@ function RenameForm({ request, renameSession, onSettle, t }: {
   const composingRef = useRef(false)
   const trimmed = draft.trim()
   const blocked = renaming || trimmed === ''
-  const close = () => {
+  const close = useCallback((): void => {
     if (renaming) return
     onSettle()
-  }
-  const confirm = () => {
+  }, [onSettle, renaming])
+  const confirm = useCallback((): void => {
     if (blocked) return
     setRenaming(true)
     setError(null)
@@ -58,7 +58,7 @@ function RenameForm({ request, renameSession, onSettle, t }: {
       setRenaming(false)
       setError(reason instanceof Error ? reason.message : String(reason))
     })
-  }
+  }, [blocked, onSettle, renameSession, request.sessionId, trimmed])
   return (
     <Modal
       open

@@ -1,5 +1,5 @@
 /** Present call status and expandable durable result text. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { DisclosureRow, IconDeliverDocRegular, InspectButton } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -46,11 +46,12 @@ function StartedPresentRow({ block, inspect, t }: Exclude<PresentRowProps, { pha
   const output = settled ? block.content.map(item => item.type === 'text' ? item.text : JSON.stringify(item)).join('\n') : ''
   const details = output || (settled && block.error ? `${block.error.name}: ${block.error.code}` : '')
   const [expanded, setExpanded] = useState(false)
+  const toggleExpanded = useCallback((): void => { setExpanded(value => !value) }, [])
   return <div data-tool="present" data-state={state} data-inspect-scope>
     <DisclosureRow title={t('row.title')}
       icon={<IconDeliverDocRegular size={14} />}
       open={expanded && details !== ''} expandable={details !== ''} expandOnRowClick keepContentWhenOpen
-      onToggle={() => { setExpanded(value => !value) }}
+      onToggle={toggleExpanded}
       collapsedContent={<span className={css.summary}><span>{t(`row.${state}`)}</span><span className={css.paths}>{fileNames(args)}</span></span>}>
       <pre className={css.output}>{details}</pre>
       {inspect && <InspectButton label={t('row.inspect')} onClick={inspect} />}

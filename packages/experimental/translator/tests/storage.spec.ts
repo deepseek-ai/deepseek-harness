@@ -1,5 +1,6 @@
 /** Successful Session translations survive remounts and restarts without another provider query. */
-import { pluginRecordOf, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { appendFile, readFile, writeFile } from 'node:fs/promises'
 import type { ServerResponse } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "IM-Bots",
+    "description": "Feishu/Lark- und QQ-Bots per QR-Code erstellen; jeder Bot übergibt empfangene Nachrichten an seine eigene Agentensitzung.",
+    "detail": "docs/DETAIL.md"
+  }
+}

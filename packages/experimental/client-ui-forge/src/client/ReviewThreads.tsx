@@ -200,8 +200,13 @@ export function CardMenu({ label, items, select, disabled = false }: {
   readonly disabled?: boolean
 }): ReactNode {
   const [open, setOpen] = useState(false)
-  return <Menu open={open && !disabled} portal dense align="end" autoFocus onClose={() => { setOpen(false) }} items={items}
-    onSelect={(id) => { setOpen(false); select(id) }}
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const choose = useCallback((id: string): void => {
+    setOpen(false)
+    select(id)
+  }, [select])
+  return <Menu open={open && !disabled} portal dense align="end" autoFocus onClose={close} items={items}
+    onSelect={choose}
     anchor={<span className={css.menuAnchor}><Tooltip label={label} side="bottom" delayMs={500}>
       <button type="button" className={css.icon} disabled={disabled} aria-label={label} aria-haspopup="menu" aria-expanded={open && !disabled}
         onClick={() => { setOpen(value => !value) }}><IconEllipsisOutlineRegular size={14} /></button>
@@ -253,9 +258,12 @@ function Comment({ comment, last, actions, labels, now, drafting, t }: {
   const editable = writes !== null && comment.viewerCanEdit
   const deletable = writes !== null && comment.viewerCanDelete
   const menuLabel = t('thread.commentActions', { author: login ?? t('thread.deletedAuthor') })
-  const send = async (write: ThreadWrite): Promise<void> => {
+  const send = useCallback(async (write: ThreadWrite): Promise<void> => {
     if (writes !== null && await writing.run(() => writes.write(write))) setMode('view')
-  }
+  }, [writes, writing])
+  const selectMode = useCallback((id: string): void => { setMode(id === 'edit' ? 'edit' : 'delete') }, [])
+  const cancelDelete = useCallback((): void => { setMode('view') }, [])
+  const confirmDelete = useCallback((): void => { void send({ kind: 'delete-comment', comment: comment.id }) }, [comment.id, send])
   return <div className={css.comment} data-forge-thread-comment={comment.id}>
     <Avatar author={comment.author} />
     <div className={css.commentMain}>
@@ -269,7 +277,7 @@ function Comment({ comment, last, actions, labels, now, drafting, t }: {
         {comment.pending && <Tag tone="warning">{t('review.pending')}</Tag>}
         {(editable || deletable) && mode === 'view' && <>
           <span className={css.spacer} />
-          <CardMenu label={menuLabel} select={(id) => { setMode(id === 'edit' ? 'edit' : 'delete') }}
+          <CardMenu label={menuLabel} select={selectMode}
             items={[...editable ? [{ id: 'edit', label: t('review.edit') }] : [], ...deletable ? [{ id: 'delete', label: t('review.remove') }] : []]} />
         </>}
       </div>
@@ -285,7 +293,7 @@ function Comment({ comment, last, actions, labels, now, drafting, t }: {
         : <div className={css.body}><MarkdownText text={comment.body} labels={labels} variant="body" omitHtml /></div>}
       {mode === 'delete' && <DeleteConfirm question={t(last ? 'thread.deleteLast' : 'thread.deleteConfirm')}
         confirmLabel={t(writing.busy ? 'thread.deleting' : 'review.remove')} disabled={writing.busy} error={writing.error}
-        cancel={() => { setMode('view') }} confirm={() => { void send({ kind: 'delete-comment', comment: comment.id }) }} t={t} />}
+        cancel={cancelDelete} confirm={confirmDelete} t={t} />}
     </div>
   </div>
 }
@@ -329,9 +337,12 @@ function Resolution({ thread, writes, t }: PropsLocale<typeof NS> & {
   readonly writes: ThreadWrites
 }): ReactNode {
   const writing = useWriting(t)
+  const resolve = useCallback((): void => {
+    void writing.run(() => writes.write({ kind: 'resolve', thread: thread.id, resolved: !thread.resolved }))
+  }, [thread.id, thread.resolved, writes, writing])
   return <>
     <Button size="sm" disabled={writing.busy}
-      onClick={() => { void writing.run(() => writes.write({ kind: 'resolve', thread: thread.id, resolved: !thread.resolved })) }}>
+      onClick={resolve}>
       {t(thread.resolved ? 'thread.unresolve' : 'thread.resolve')}
     </Button>
     {writing.error !== null && <div className={clsx(composerCss.error, css.actionError)} role="alert">{writing.error}</div>}
@@ -377,6 +388,9 @@ export function ThreadCard({ thread, place, actions, t }: PropsLocale<typeof NS>
   const first = thread.comments[0]
   const url = first?.url ?? null
   const writes = actions.writes
+  const quoteThread = useCallback((): void => {
+    settleQuote(actions.addToInput(thread, range), (accepted) => { if (!accepted) actions.inputFailed() })
+  }, [actions, range, thread])
   if (!unfolded) {
     return <div className={css.folded} data-forge-thread={thread.id} data-side={side}>
       <IconCheckOutlineRegular size={14} />
@@ -411,7 +425,7 @@ export function ThreadCard({ thread, place, actions, t }: PropsLocale<typeof NS>
     </div>
     {writes !== null && thread.viewerCanReply && <Reply thread={thread} writes={writes} drafting={drafting} t={t} />}
     <div className={css.actions}>
-      <Button size="sm" onClick={() => { settleQuote(actions.addToInput(thread, range), (accepted) => { if (!accepted) actions.inputFailed() }) }}>
+      <Button size="sm" onClick={quoteThread}>
         {t((actions.quoteCopy ?? INPUT_QUOTE_COPY).add)}
       </Button>
       {url !== null && <Button size="sm" onClick={() => { actions.openLink(url) }}>

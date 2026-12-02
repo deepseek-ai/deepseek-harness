@@ -1,6 +1,6 @@
 /** The changes toolbar's More menu, which holds the view controls a narrow toolbar folds out of its row. */
 
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { IconEllipsisOutlineRegular, Menu, Tooltip, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -56,7 +56,7 @@ export function ViewOptionsMenu({ options, visible, t }: PropsLocale<typeof NS> 
   }
   const selected = [options.split && 'split', options.wrap && 'wrap', options.hideTests === true && 'tests', options.lenses.length > 0 && NO_LENS]
     .filter(item => item !== false)
-  const run = (id: string): void => {
+  const run = useCallback((id: string): void => {
     const lens = lensOfRow(id)
     if (lens !== undefined) {
       options.chooseLens(lens)
@@ -71,14 +71,16 @@ export function ViewOptionsMenu({ options, visible, t }: PropsLocale<typeof NS> 
       /* v8 ignore next -- the menu offers only the rows above */
       default: break
     }
-  }
+  }, [options])
+  const close = useCallback((): void => { setFold(null) }, [])
+  const select = useCallback((id: string): void => {
+    setFold(null)
+    run(id)
+  }, [run])
   return (
     <Menu open={open} portal dense align="end" autoFocus items={entries} selectedIds={selected}
-      onClose={() => { setFold(null) }}
-      onSelect={(id) => {
-        setFold(null)
-        run(id)
-      }}
+      onClose={close}
+      onSelect={select}
       anchor={(
         <Tooltip label={t('diff.moreOptions')} side="bottom" delayMs={500}>
           <button type="button" className={clsx(css.tool, css.more)} aria-label={t('diff.moreOptions')}

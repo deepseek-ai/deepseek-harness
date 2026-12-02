@@ -12,8 +12,10 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -54,6 +56,7 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   cleared.set(ctx, clears)
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await new TestSessionQuery(ctx).initialize()
@@ -74,6 +77,7 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
       return { agent, dispose: () => Promise.resolve() }
     },
     resume: () => Promise.reject(new Error('fork test sources are live')),
+    createFromData: () => Promise.reject(new Error('unexpected createFromData')),
   })
   await ctx.plugin(SidechatController)
   return ctx

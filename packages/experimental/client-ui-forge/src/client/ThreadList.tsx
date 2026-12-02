@@ -4,7 +4,7 @@
  * a narrower one floats it over them, and the narrowest gives it their whole width.
  */
 
-import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { IconChevronLeftOutlineRegular, IconCloseOutlineRegular, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ForgeReviewThread } from '@deepseek-ai/dsh-experimental-forge/types'
@@ -102,7 +102,7 @@ function Item({ entry, open, t }: {
  * @returns the list pane and the scrim behind it where it floats over the files.
  */
 export function ThreadList(props: ThreadListProps): ReactNode {
-  const { entries, files, filter, t } = props
+  const { entries, files, filter, open: openThread, t } = props
   const threads = useMemo(() => entries.map(entry => entry.thread), [entries])
   const counts = useMemo(() => Object.fromEntries(THREAD_FILTERS.map(item => [item,
     threads.filter(thread => passesFilter(thread, item)).length])) as Record<ThreadFilter, number>, [threads])
@@ -131,7 +131,7 @@ export function ThreadList(props: ThreadListProps): ReactNode {
     event.stopPropagation()
     props.close()
   }
-  const open = (entry: PlacedThread): void => { props.open(entry, covers(pane.current)) }
+  const open = useCallback((entry: PlacedThread): void => { openThread(entry, covers(pane.current)) }, [openThread])
   return <>
     <div className={css.scrim} aria-hidden="true" onClick={props.close} />
     <aside ref={pane} className={css.pane} tabIndex={-1} aria-label={t('thread.listAria', { count: threads.length })} data-forge-thread-list=""

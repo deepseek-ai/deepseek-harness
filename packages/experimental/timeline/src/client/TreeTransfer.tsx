@@ -1,5 +1,5 @@
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -97,7 +97,7 @@ export function TreeTransfer({
         imported(result.tree, proceed && !result.notified)
       }
       : undefined
-  const perform = async (submit: () => Promise<void>) => {
+  const perform = useCallback(async (submit: () => Promise<void>) => {
     if (saving.current) return
     saving.current = true
     setBusy(true)
@@ -111,14 +111,15 @@ export function TreeTransfer({
       saving.current = false
       setBusy(false)
     }
-  }
+  }, [close, t])
+  const closeWhenIdle = useCallback(() => {
+    if (!busy) close()
+  }, [busy, close])
   const progress = file === null ? 0 : (measureAll(file.checkpoint.tasks).get(null)?.progress ?? 0)
   return (
     <Modal
       open={mode !== null}
-      onClose={() => {
-        if (!busy) close()
-      }}
+      onClose={closeWhenIdle}
       title={t(mode === 'remove' ? 'deleteTree' : 'importTree')}
       closeLabel={t('cancel')}
       className="timeline-transfer"

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { expect, it } from 'vitest'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { externalTestParent, startExternalActivation } from '../../../subagent/subagent/tests/external-activation-helpers.ts'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
@@ -24,6 +25,7 @@ it.skipIf(process.env.DSH_OAR_E2E !== '1').for(['codex', 'claude'])(
     })
     const nonce = `${randomUUID()}\n`
     await writeFile(join(root, 'input.txt'), nonce)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
     await ctx.plugin(SubagentRuntime)

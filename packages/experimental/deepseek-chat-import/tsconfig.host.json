@@ -21,6 +21,7 @@
     { "path": "../../attachment/attachment" },
     { "path": "../../client/connection/tsconfig.host.json" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-store" },
     { "path": "../../llm/llm" },
     { "path": "../../session/session-persistence" },
     { "path": "../../session/session-projection-cache" },

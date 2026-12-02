@@ -1,5 +1,5 @@
 /** Session header entry that shows or hides the Session panel. */
-import { useId, type ReactNode } from 'react'
+import { useCallback, useId, type ReactNode } from 'react'
 import { Button, IconFlatListOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { panelElementId, toggleElementId } from './element-ids.ts'
 import type { SessionPanelToggleProps } from './slots.ts'
@@ -24,6 +24,7 @@ export function SessionPanelToggle({
   const label = available ? t(open ? 'toggle.hide' : 'toggle.show') : t('toggle.unavailable')
   const nameId = useId()
   const indicatorsId = useId()
+  const onToggle = useCallback((): void => { toggle(sessionId) }, [sessionId, toggle])
   return (
     <Tooltip label={label} side="bottom" delayMs={500}>
       <Button
@@ -36,7 +37,7 @@ export function SessionPanelToggle({
         // The name and the indicators' text join with a space, as the referenced elements of a label do.
         aria-labelledby={`${nameId} ${indicatorsId}`}
         data-session-panel-toggle=""
-        onClick={() => { toggle(sessionId) }}
+        onClick={onToggle}
       >
         <IconFlatListOutlineRegular size={16} />
         <span id={nameId} className={css.name}>{t('panel.name')}</span>

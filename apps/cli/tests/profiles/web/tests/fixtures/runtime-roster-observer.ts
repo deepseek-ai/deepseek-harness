@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { runtimeRoster } from '../runtime-roster.ts'
 
 /** Services whose live state the observer reads. */
-export const inject = ['loader', 'clientModules']
+export const inject = ['loader', 'clientModules', 'typert']
 
 /**
  * Observe the shipped process and optionally mount the real negative-control plugin dynamically.

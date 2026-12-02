@@ -1,5 +1,5 @@
 import {
-  useLayoutEffect, useMemo, useRef, useState,
+  useCallback, useLayoutEffect, useMemo, useRef, useState,
   type FocusEvent, type MouseEvent, type ReactNode,
 } from 'react'
 import {
@@ -399,7 +399,7 @@ export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatu
     })
   }, [disclosures.run.open, phaseFacts, runFacts])
 
-  const toggleRun = (): void => {
+  const toggleRun = useCallback((): void => {
     setDisclosures(current => ({
       ...current,
       run: {
@@ -408,7 +408,7 @@ export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatu
         pendingCleanCollapse: false,
       },
     }))
-  }
+  }, [])
   const togglePhase = (key: string): void => {
     setDisclosures((current) => {
       const phases = new Map(current.phases)

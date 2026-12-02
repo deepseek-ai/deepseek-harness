@@ -29,6 +29,10 @@
     path: ':memory:'
     openAt: never
 
+- id: typert-loader
+  config:
+    packages: ['@deepseek-ai/dsh-file-reference']
+
 # ── web-only host rows, the transport layer, and the browser roster ─────────
 
 # `dsh.client` rows are the browser roster the modules node half scans into

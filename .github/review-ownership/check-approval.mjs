@@ -4,7 +4,7 @@ import { appendFileSync, readFileSync } from 'node:fs'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
-import { productionOwnership, LOGIN } from './blame-ownership.mjs'
+import { productionOwnership, LOGIN, purgeWriteCredentials } from './blame-ownership.mjs'
 import { FIXED_AUTHOR_POINTS, authorCreditPoints, countMergedAuthorPulls } from './author-weight.mjs'
 
 const API_VERSION = '2026-03-10'
@@ -15,6 +15,10 @@ const CHECK_NAME = 'weighted approval decision'
 const CHECK_RUN_MARKER = 'weighted-approval-decision'
 export const PUBLISHER_LOGIN = 'deepseek-ai-harness'
 export const PUBLISHER_USER_ID = 359_032_549
+/** Dedicated comment App account, excluded from scoring and delegation. */
+export const APPROVAL_BOT_USER_ID = 345_756_341
+/** Login used to reject delegation to the App when a command has no recipient ID. */
+export const APPROVAL_BOT_LOGIN = 'dsh-weighted-approval[bot]'
 const WRITABLE_PERMISSIONS = new Set(['admin', 'write'])
 const REVIEW_STATES = new Set(['APPROVED', 'CHANGES_REQUESTED', 'COMMENTED', 'DISMISSED', 'PENDING'])
 
@@ -86,7 +90,7 @@ export function effectiveReviewDecisions(reviews) {
  * @returns {(path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>} API caller.
  */
 export function createGitHubApi({ token, apiUrl = 'https://api.github.com', fetchImpl = globalThis.fetch }) {
-  if (!token) throw new Error('GITHUB_TOKEN is not set')
+  if (typeof token !== 'string' || token.length === 0) throw new Error('GitHub API token is not set')
   if (typeof fetchImpl !== 'function') throw new Error('fetch is unavailable')
   const root = apiUrl.replace(/\/+$/u, '')
   return async (path, { method = 'GET', body } = {}) => {
@@ -214,25 +218,24 @@ function timestamp(value, subject) {
 
 /**
  * Evaluate approval points from current reviews and repository permissions.
- * @param {{event: unknown, policySource: string, api: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, readApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls}} options Runtime inputs; readApi defaults to api for callers that use one token.
+ * @param {{event: unknown, policySource: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls}} options Runtime inputs; readApi performs every repository read with the read-only installation token.
  * @returns {Promise<{pull: {repository: string, number: number, headSha: string}, state: 'pending' | 'success', description: string, points: number, authorCredit: {mergedCount: number | null, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[]}>} Approval decision and status payload fields; approval login owns the points, delegatedTo supplies its decision, delegations contains eligible active commands and their superseded decision review IDs, null author credit means credit was not evaluated, and null mergedCount means fixed author points.
  */
-export async function evaluateApproval({ event, policySource, api, readApi = api, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls }) {
+export async function evaluateApproval({ event, policySource, readApi, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls }) {
   const pull = pullRequestFromEvent(event)
   const policy = parseApprovalPolicy(policySource)
   if (pull.draft) {
     return approvalResult(pull, policy.requiredPoints, [], [], [], 'pending', 'draft pull request')
   }
 
-  const reviews = await listPullRequestReviews(api, pull.repository, pull.number)
-  // The publisher's own review records the decision, and an unmarked machine review is still the
-  // publisher's. Counting it would let the machine account reach the threshold it evaluates.
-  const reviewerReviews = reviews.filter(review => !isPublisherAuthored(review))
+  const reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
+  // Neither publisher identity is a reviewer, regardless of marker text or repository permission.
+  const eligibleAuthor = record => !isPublisherAuthored(record) && record?.user?.id !== APPROVAL_BOT_USER_ID
+  const reviewerReviews = reviews.filter(eligibleAuthor)
   const decisions = effectiveReviewDecisions(reviewerReviews)
     .filter(({ login }) => login.toLowerCase() !== pull.author.toLowerCase())
-  const comments = await listRecords(api, `/repos/${pull.repository}/issues/${pull.number}/comments`, 'pull-request comments')
-  // Delegation is a reviewer action; machine-authored commands and machine recipients are not eligible.
-  const commands = await delegationCommands(api, comments.filter(comment => !isPublisherAuthored(comment)))
+  const comments = await listRecords(readApi, `/repos/${pull.repository}/issues/${pull.number}/comments`, 'pull-request comments')
+  const commands = await delegationCommands(readApi, comments.filter(eligibleAuthor))
   const participants = new Map(decisions.map(({ login }) => [login.toLowerCase(), login]))
   for (const { login, delegate } of commands) {
     participants.set(login.toLowerCase(), participants.get(login.toLowerCase()) ?? login)
@@ -240,10 +243,11 @@ export async function evaluateApproval({ event, policySource, api, readApi = api
   }
   participants.delete(pull.author.toLowerCase())
   participants.delete(PUBLISHER_LOGIN)
+  participants.delete(APPROVAL_BOT_LOGIN)
   const writers = new Set()
   const ignoredReviewers = []
   for (const [key, login] of participants) {
-    const permission = await reviewerPermission(api, pull.repository, login)
+    const permission = await reviewerPermission(readApi, pull.repository, login)
     if (WRITABLE_PERMISSIONS.has(permission)) writers.add(key)
     else ignoredReviewers.push(login)
   }
@@ -321,19 +325,23 @@ export async function evaluateApproval({ event, policySource, api, readApi = api
 
 /**
  * Evaluate and publish the required commit status, publishing an error status when evaluation fails.
- * @param {{event: unknown, policySource: string, api: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, checkApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, checkAppSlug?: string, runUrl: string, write?: (line: string) => void, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls}} options Runtime inputs; checkApi publishes the decision check run, defaulting to api, and checkAppSlug selects the runs that client can update.
+ * Every write uses the explicit client for its permission: the legacy installation token updates the
+ * status and delegated reviews, and the checks-only installation token maintains the decision check
+ * run. The check run is an advisory label; a missing or failed check credential is logged and never
+ * changes the required status or uses another token.
+ * @param {{event: unknown, policySource: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, writeApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, checkApi?: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, checkAppSlug?: string, runUrl: string, write?: (line: string) => void, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls}} options Runtime inputs; readApi performs repository reads, writeApi writes the legacy status, dismissal, and review-request calls, and checkApi publishes the decision check run to runs owned by checkAppSlug when both are configured.
  * @returns {Promise<Awaited<ReturnType<typeof evaluateApproval>>>} Published approval decision.
  */
-export async function runApprovalCheck({ event, policySource, api, checkApi = api, checkAppSlug = 'github-actions', runUrl, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, write = line => process.stdout.write(`${line}\n`) }) {
+export async function runApprovalCheck({ event, policySource, readApi, writeApi, checkApi, checkAppSlug, runUrl, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls, write = line => process.stdout.write(`${line}\n`) }) {
   const pull = pullRequestFromEvent(event)
-  await publishStatus(api, pull, 'pending', 'Evaluating approval points.', runUrl)
+  await publishStatus(writeApi, pull, 'pending', 'Evaluating approval points.', runUrl)
   let result
   let dismissedDelegation = false
   try {
-    result = await evaluateApproval({ event, policySource, api, getOwnership, getMergedCount })
+    result = await evaluateApproval({ event, policySource, readApi, getOwnership, getMergedCount })
     for (const delegation of result.delegations) {
       for (const reviewId of delegation.reviewIds) {
-        const dismissed = await api(`/repos/${pull.repository}/pulls/${pull.number}/reviews/${reviewId}/dismissals`, {
+        const dismissed = await writeApi(`/repos/${pull.repository}/pulls/${pull.number}/reviews/${reviewId}/dismissals`, {
           method: 'PUT',
           body: { message: `@${delegation.login} delegated approval to @${delegation.delegatedTo} via /delegate.`, event: 'DISMISS' },
         })
@@ -350,10 +358,10 @@ export async function runApprovalCheck({ event, policySource, api, checkApi = ap
       }
     }
     if (result.delegations.some(({ reviewIds }) => reviewIds.length)) {
-      result = await evaluateApproval({ event, policySource, api, getOwnership, getMergedCount })
+      result = await evaluateApproval({ event, policySource, readApi, getOwnership, getMergedCount })
     }
   } catch (error) {
-    await publishStatus(api, pull, 'error', 'Approval evaluation failed.', runUrl)
+    await publishStatus(writeApi, pull, 'error', 'Approval evaluation failed.', runUrl)
     await tryPublishCheck(checkApi, pull, 'failure', 'Approval evaluation failed.', runUrl, write, checkAppSlug)
     throw error
   }
@@ -365,11 +373,11 @@ export async function runApprovalCheck({ event, policySource, api, checkApi = ap
     `@${login}: ${points}${delegatedTo ? ` (delegated to @${delegatedTo})` : ''}${ownership ? ` (${ownership.ownedLines}/${ownership.totalLines} old production lines)` : ''}`))
   writeList(write, 'Blocking change requests', result.blockers.map(login => `@${login}`))
   writeList(write, 'Ignored reviewers without write access', result.ignoredReviewers.map(login => `@${login}`))
-  await publishStatus(api, pull, result.state, result.description, runUrl)
+  await publishStatus(writeApi, pull, result.state, result.description, runUrl)
   await tryPublishCheck(checkApi, pull, result.state === 'success' ? 'success' : 'action_required', result.description, runUrl, write, checkAppSlug)
   write(`Published ${JSON.stringify(STATUS_CONTEXT)} status ${JSON.stringify(result.state)}.`)
   try {
-    await requestDelegatedReviews(result, api, write)
+    await requestDelegatedReviews(result, readApi, writeApi, write)
   } catch (error) {
     write(`Review request failed; approval score is unchanged and the next evaluation will retry: ${JSON.stringify(error instanceof Error ? error.message : String(error))}`)
   }
@@ -378,13 +386,20 @@ export async function runApprovalCheck({ event, policySource, api, checkApi = ap
 
 /**
  * Revoke a previous success before dependency installation, or report its failure.
- * @param {{event: unknown, api: (path: string, options: object) => Promise<unknown>, checkApi?: (path: string, options: object) => Promise<unknown>, checkAppSlug?: string, runUrl: string, phase: string, write?: (line: string) => void}} options Publication inputs; checkApi publishes the decision check run and checkAppSlug selects the runs it can update.
+ * The pending status is written first, so a missing or failed decision token never prevents the
+ * required status from leaving an earlier success. A check revoke that cannot complete is logged
+ * after that status write and does not fail the phase.
+ * @param {{event: unknown, writeApi: (path: string, options: object) => Promise<unknown>, checkApi?: (path: string, options: object) => Promise<unknown>, checkAppSlug?: string, runUrl: string, phase: string, write?: (line: string) => void}} options Publication inputs; writeApi writes the legacy status, checkApi publishes the decision check run, and checkAppSlug selects the runs it can update.
  * @returns {Promise<void>} Completion of the status write and the corresponding check-run write.
  */
-export async function publishApprovalPhase({ event, api, checkApi = api, checkAppSlug = 'github-actions', runUrl, phase, write = line => process.stdout.write(`${line}\n`) }) {
+export async function publishApprovalPhase({ event, writeApi, checkApi, checkAppSlug, runUrl, phase, write = line => process.stdout.write(`${line}\n`) }) {
   const pull = pullRequestFromEvent(event)
   if (phase === 'pending') {
-    await publishStatus(api, pull, 'pending', 'Preparing approval evaluation.', runUrl)
+    await publishStatus(writeApi, pull, 'pending', 'Preparing approval evaluation.', runUrl)
+    if (!checkConfigured(checkApi, checkAppSlug)) {
+      write('Decision check run not revoked; DECISION_TOKEN and DECISION_APP_SLUG are not both set. The required status is pending.')
+      return
+    }
     try {
       await revokeApproval(checkApi, pull, runUrl, checkAppSlug)
     } catch (error) {
@@ -393,7 +408,7 @@ export async function publishApprovalPhase({ event, api, checkApi = api, checkAp
     return
   }
   if (phase === 'error') {
-    await publishStatus(api, pull, 'error', 'Approval setup or evaluation failed.', runUrl)
+    await publishStatus(writeApi, pull, 'error', 'Approval setup or evaluation failed.', runUrl)
     return tryPublishCheck(checkApi, pull, 'failure', 'Approval setup or evaluation failed.', runUrl, write, checkAppSlug)
   }
   throw new Error('invalid approval setup phase')
@@ -461,16 +476,16 @@ export async function approvalEventFromPullRequest({ event, api }) {
   return { ...event, pull_request: resolved.pull_request }
 }
 
-async function requestDelegatedReviews(result, api, write) {
+async function requestDelegatedReviews(result, readApi, writeApi, write) {
   const recipients = new Map(result.delegations.filter(({ approved }) => !approved)
     .map(({ delegatedTo }) => [delegatedTo.toLowerCase(), delegatedTo]))
   if (!recipients.size) return
   const path = `/repos/${result.pull.repository}/pulls/${result.pull.number}/requested_reviewers`
-  const requested = await api(path)
+  const requested = await readApi(path)
   if (!isRecord(requested) || !Array.isArray(requested.users)) throw new Error('requested reviewers response has no users array')
   for (const user of requested.users) recipients.delete(validateLogin(user?.login, 'requested reviewer').toLowerCase())
   if (!recipients.size) return
-  await api(path, { method: 'POST', body: { reviewers: [...recipients.values()] } })
+  await writeApi(path, { method: 'POST', body: { reviewers: [...recipients.values()] } })
   write(`Requested delegated reviews from ${[...recipients.values()].map(login => `@${login}`).join(', ')}.`)
 }
 
@@ -503,10 +518,18 @@ async function reviewerPermission(api, repository, login) {
   return response.permission.toLowerCase()
 }
 
+function checkConfigured(checkApi, checkAppSlug) {
+  return typeof checkApi === 'function' && typeof checkAppSlug === 'string' && checkAppSlug.length > 0
+}
+
 // The required gate is the commit status; this check run reports the same decision as a conclusion
-// label and is not required. A failed label write is reported and never changes the gate, including
-// for a replayed workflow whose token has no checks permission.
+// label and is not required. Missing or failed check credentials are logged and never change the
+// status, and no other token is used for the check.
 async function tryPublishCheck(checkApi, pull, conclusion, title, runUrl, write, appSlug) {
+  if (!checkConfigured(checkApi, appSlug)) {
+    write('Decision check run not published; DECISION_TOKEN and DECISION_APP_SLUG are not both set. The commit status is unchanged.')
+    return
+  }
   try {
     await publishCheck(checkApi, pull, conclusion, title, runUrl, appSlug)
   } catch (error) {
@@ -562,8 +585,8 @@ async function decisionRuns(checkApi, pull, appSlug) {
   if (!isRecord(listed) || !Array.isArray(listed.check_runs) || listed.total_count !== listed.check_runs.length) {
     throw new Error('check-run list response is invalid or incomplete')
   }
-  // Only runs created by the publishing token can be updated: the job token cannot patch an App run
-  // and the App token cannot patch an Actions run, so the slug selects the runs this token owns.
+  // The checks-only installation token can update only the runs its own App created, so the pinned
+  // slug selects the decision runs this token owns and excludes every other integration.
   return listed.check_runs.filter(run => isRecord(run) && isRecord(run.app) && run.app.slug === appSlug)
 }
 
@@ -674,48 +697,40 @@ function isRecord(value) {
 async function main() {
   const eventPath = process.env.GITHUB_EVENT_PATH
   if (!eventPath) throw new Error('GITHUB_EVENT_PATH is not set')
+  // Each installation token is read from its own variable. The job token is never a fallback for
+  // repository reads, legacy writes, or the decision check.
+  const readToken = process.env.READ_TOKEN
+  if (!readToken) throw new Error('READ_TOKEN is not set')
+  const writeToken = process.env.LEGACY_WRITE_TOKEN
+  if (!writeToken) throw new Error('LEGACY_WRITE_TOKEN is not set')
+  const decisionToken = process.env.DECISION_TOKEN
+  const decisionAppSlug = process.env.DECISION_APP_SLUG
+  const apiUrl = process.env.GITHUB_API_URL
   let event = JSON.parse(readFileSync(eventPath, 'utf8'))
   const policySource = readFileSync(new URL('approval-policy.json', import.meta.url), 'utf8')
-  const api = createGitHubApi({
-    token: process.env.GITHUB_TOKEN ?? '',
-    apiUrl: process.env.GITHUB_API_URL,
-  })
-  // The decision check run is published by the dedicated approval App so GitHub associates its check
-  // suite with the pull request instead of whichever Actions suite started first. Both the token and
-  // the App slug must be configured; otherwise the publisher keeps the job token, whose runs only
-  // show on the Checks page.
-  const appToken = process.env.DECISION_TOKEN
-  const appSlug = process.env.DECISION_APP_SLUG
-  const useApp = Boolean(appToken && appSlug)
-  const checkApi = useApp
-    ? createGitHubApi({ token: appToken, apiUrl: process.env.GITHUB_API_URL })
-    : api
-  const checkAppSlug = useApp ? appSlug : 'github-actions'
+  const readApi = createGitHubApi({ token: readToken, apiUrl })
+  const writeApi = createGitHubApi({ token: writeToken, apiUrl })
+  const checkApi = decisionToken ? createGitHubApi({ token: decisionToken, apiUrl }) : undefined
+  purgeWriteCredentials()
   if (isRecord(event) && isRecord(event.issue)) {
-    event = await approvalEventFromComment({ event, api })
+    event = await approvalEventFromComment({ event, api: readApi })
   } else if (isRecord(event) && isRecord(event.workflow_run)) {
-    event = await approvalEventFromWorkflowRun({ event, api })
+    event = await approvalEventFromWorkflowRun({ event, api: readApi })
   } else {
-    event = await approvalEventFromPullRequest({ event, api })
+    event = await approvalEventFromPullRequest({ event, api: readApi })
   }
   if (event === null) {
     process.stdout.write('Skipped an issue, closed pull request, or superseded pull-request head.\n')
     return
   }
   const phase = process.argv[2]
+  const runUrl = process.env.GITHUB_RUN_URL ?? ''
   if (phase) {
-    await publishApprovalPhase({ event, api, checkApi, checkAppSlug, runUrl: process.env.GITHUB_RUN_URL ?? '', phase })
+    await publishApprovalPhase({ event, writeApi, checkApi, checkAppSlug: decisionAppSlug, runUrl, phase })
     if (phase === 'pending' && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'active=true\n')
     return
   }
-  await runApprovalCheck({
-    event,
-    policySource,
-    api,
-    checkApi,
-    checkAppSlug,
-    runUrl: process.env.GITHUB_RUN_URL ?? '',
-  })
+  await runApprovalCheck({ event, policySource, readApi, writeApi, checkApi, checkAppSlug: decisionAppSlug, runUrl })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

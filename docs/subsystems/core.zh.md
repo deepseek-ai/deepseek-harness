@@ -572,6 +572,15 @@ async create(id: SessionId, options: AgentOptions = {}, meta: Pick<SessionHeader
 async createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle>
 
 /**
+ * Create an owned agent on writable data handed over by the caller.
+ * @param ownerCtx - caller context that structurally owns the lifecycle.
+ * @param data - writable data that no Session was constructed from; closed on failure and at teardown.
+ * @param options - mode, loop options, setup, and cancellation.
+ * @returns the published handle.
+ */
+async createFromData(ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>
+
+/**
  * Resume an owned agent from the configured persistence service.
  * @param ownerCtx - caller context that owns load, setup, and the live lifecycle.
  * @param options - persisted identity, optional live parent, loop options, setup, and cancellation.
@@ -580,7 +589,7 @@ async createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<Agent
 async resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle>
 ```
 
-Types: [SessionHeader](persistence.zh.md)
+Types: [SessionData](session.zh.md) · [SessionHeader](persistence.zh.md)
 
 Source: [`packages/core/agent-loop/src/index.ts`](../../packages/core/agent-loop/src/index.ts)
 
@@ -793,6 +802,16 @@ async create(options: CreateAgentOptions): Promise<AgentHandle>
 async resume(options: ResumeAgentOptions): Promise<AgentHandle>
 
 /**
+ * Create an agent on already acquired Session data through the registered
+ * factory. The registry owns `data` from the call on and closes it when no
+ * factory is registered.
+ * @param data - writable Session data that no Session was constructed from.
+ * @param options - mode, configuration, setup, and cancellation.
+ * @returns the handle after setup, rollback-covered publication, and loop start complete.
+ */
+async createFromData(data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>
+
+/**
  * Register a live agent with source `startup`. Rejects if the id is already registered or a
  * serial `agent/created` listener fails. Emits `agent/disposed`
  * when the calling fiber is disposed — both with the agent's scope carrier
@@ -852,7 +871,7 @@ get(id: SessionId): Agent | undefined
 list(): Agent[]
 ```
 
-Types: [Session](session.zh.md)
+Types: [Session](session.zh.md) · [SessionData](session.zh.md)
 
 Source: [`packages/core/agent/src/index.ts`](../../packages/core/agent/src/index.ts)
 

@@ -3,7 +3,7 @@
  * repositories, one foldable section per list with its items and empty state, and one notice per host that could not be read.
  */
 
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, HoverCard, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconFlatListOutlineRegular, IconFolderCloseRegular,
@@ -149,10 +149,11 @@ function FilterMenu({ frame, scope, repositories, directOnly, view, onScope, onT
     { id: 'requests:direct', label: t('reviewPage.filter.directOnly'), icon: <IconUserOutlineRegular /> },
   ]
   const active = scope !== null || directOnly
+  const close = useCallback((): void => { setOpen(false) }, [])
   return (
     <Menu
       open={open}
-      onClose={() => { setOpen(false) }}
+      onClose={close}
       portal
       dense
       align="end"
@@ -379,6 +380,11 @@ export function ReviewList(props: ReviewListProps): ReactNode {
     ({ section, index: new TextSearchIndex(section.items ?? [], reviewSearchKeys) })), [frame, directOnly, host])
   const failures = useMemo(() => reviewFailures(frame, host), [frame, host])
   const pasted = pastedUrl(query)
+  const changeSearch = useCallback((event: ChangeEvent<HTMLInputElement>): void => { onSearch(event.target.value) }, [onSearch])
+  const pressSearchKey = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter' && pasted !== undefined) onSelect(pasted)
+    if (event.key === 'Escape' && query !== '') onSearch('')
+  }, [onSearch, onSelect, pasted, query])
   const named = reviewRepositories(frame).filter(item => host === null || item.host === host)
   const qualified = named.length > 1
   const hosted = new Set(named.map(item => item.host)).size > 1
@@ -461,11 +467,8 @@ export function ReviewList(props: ReviewListProps): ReactNode {
       </div>
       <div className={css.search}>
         <Input icon={<IconSearchOutlineRegular size={16} />} value={query} placeholder={t('reviewPage.search')} aria-label={t('reviewPage.search')}
-          onChange={(event) => { onSearch(event.target.value) }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && pasted !== undefined) onSelect(pasted)
-            if (event.key === 'Escape' && query !== '') onSearch('')
-          }} />
+          onChange={changeSearch}
+          onKeyDown={pressSearchKey} />
       </div>
       <div className={css.listBody}>
         {pasted !== undefined && (

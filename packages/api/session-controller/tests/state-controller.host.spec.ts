@@ -6,7 +6,8 @@ import type AgentRegistry from '@deepseek-ai/dsh-agent'
 import type TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
 import type { PendingRemoteEventInfo } from '@deepseek-ai/dsh-api-gateway'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,7 +16,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { StateController } from '../src/state/controller.ts'
 import { StateListener } from '../src/state/listener.ts'
 import type { SessionState, SessionRequestId } from '../src/types.ts'
-import { installSessionReadTestServices } from './test-remote.ts'
+import { installSessionReadTestServices, observationData } from './test-remote.ts'
 
 const roots: Context[] = []
 const aborters: AbortController[] = []
@@ -114,6 +115,7 @@ describe('StateController', () => {
     const observation: SessionObservation = {
       source: 'prepared',
       header,
+      ...observationData(header),
       inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,

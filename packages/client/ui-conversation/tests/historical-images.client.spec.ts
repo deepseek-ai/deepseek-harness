@@ -52,8 +52,12 @@ describe('HistoricalImageCache', () => {
       expect(cache.peek(sessionId, attachment)).toBe('blob:seeded')
       expect(cache.seed(sessionId, attachment, 'blob:duplicate')).toBe(false)
       const canonical = cache.resolve(sessionId, attachment)
-      read.resolve({ ok: true, value: { attachment, data: Uint8Array.of(1) } })
+      read.resolve({ ok: true, value: { attachment, data: Uint8Array.of(9, 1, 2, 9).subarray(1, 3) } })
       await expect(canonical).resolves.toBe('blob:canonical')
+      const blob = created.mock.calls[0]?.[0]
+      if (!(blob instanceof Blob)) throw new Error('expected the canonical image Blob')
+      expect(blob.type).toBe('image/png')
+      expect(await blob.bytes()).toEqual(Uint8Array.of(1, 2))
       expect(cache.peek(sessionId, attachment)).toBe('blob:canonical')
       expect(revoked).toContain('blob:seeded')
 

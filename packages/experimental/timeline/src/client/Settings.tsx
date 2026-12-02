@@ -1,4 +1,4 @@
-import { useId, useRef } from 'react'
+import { useCallback, useId, useRef } from 'react'
 import type { ReactNode } from 'react'
 import {
   Button,
@@ -101,16 +101,19 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
   const level = Math.min(state.level, periods.length - 1)
   const selectedPeriod = periods[level]
   const summaryPrompt = (level < 0 ? value?.summaryPrompt : value?.levelPrompts[level]) ?? ''
-  const unitAt = (index: number, period: number): 'minute' | 'hour' =>
-    state.units[index] ?? (period >= 3600000 && period % 3600000 === 0 ? 'hour' : 'minute')
-  const edit = (value: EditableSettings, patch: Partial<EditableSettings>) => {
+  const unitAt = useCallback(
+    (index: number, period: number): 'minute' | 'hour' =>
+      state.units[index] ?? (period >= 3600000 && period % 3600000 === 0 ? 'hour' : 'minute'),
+    [state.units],
+  )
+  const edit = useCallback((value: EditableSettings, patch: Partial<EditableSettings>) => {
     actions.update({
       draft: { ...value, ...patch },
       revision: state.draft === null ? source.revision : state.revision,
       messageKey: null,
     })
-  }
-  const submit = async (draft: EditableSettings) => {
+  }, [actions, source.revision, state.draft, state.revision])
+  const submit = useCallback(async (draft: EditableSettings) => {
     if (pending.current) return
     pending.current = true
     actions.update({ saving: true, messageKey: null })
@@ -123,7 +126,8 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
       pending.current = false
       actions.update({ saving: false })
     }
-  }
+  }, [actions, save, state.revision])
+  const discardDraft = useCallback(() => { actions.update({ draft: null, messageKey: null }) }, [actions])
   const invalidReminder =
     value !== undefined && (!Number.isSafeInteger(value.reminderIterations) || value.reminderIterations < 1)
   const invalid =
@@ -155,7 +159,7 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                   : t(state.messageKey)}
             </span>
             {state.draft === null ? null : (
-              <Button disabled={state.saving} onClick={() => { actions.update({ draft: null, messageKey: null }) }}>
+              <Button disabled={state.saving} onClick={discardDraft}>
                 {t('discard')}
               </Button>
             )}

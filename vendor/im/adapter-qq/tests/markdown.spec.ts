@@ -110,7 +110,7 @@ describe('QQ markdown mode', () => {
     const bot = await mountQQ({ markdown: true })
     const { payloads } = await bot.render(group, [h('img', { src: 'https://example.com/a.png', alt: '示例' })])
     // Nothing to interleave, so the cheaper `text` mode wins the tie and the picture keeps its own message.
-    expect(payloads).toEqual([{ msg_type: 7, content: ' ', media: { file_info: 'dryrun:image:https://example.com/a.png' } }])
+    expect(payloads).toEqual([{ msg_type: 7, media: { file_info: 'dryrun:image:https://example.com/a.png' } }])
   })
 
   it('keeps a fence longer than any backtick run of the code and does not escape its body', () => {

@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for 2026-12-01-historical-image-base64-decoding.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-12-01-historical-image-base64-decoding.md
+/agent-note-base64-decoding-of-historical-images-and-its-performance-gate:
+  en: 66840ca8fa4155e9
+  zh: 91a36ea75c036a7c
+/agent-note-base64-decoding-of-historical-images-and-its-performance-gate/problem:
+  en: 8ca0c0a10bd45e2e
+  zh: 2855647afd299d21
+/agent-note-base64-decoding-of-historical-images-and-its-performance-gate/decision:
+  en: 63bb3e6ed562de39
+  zh: 003fa1bbec15a810
+/agent-note-base64-decoding-of-historical-images-and-its-performance-gate/decision/performance-gate:
+  en: 515ba7425056e959
+  zh: 2b08f5c3d2b7806f
+/agent-note-base64-decoding-of-historical-images-and-its-performance-gate/calibration:
+  en: f7a88eccca3bd521
+  zh: 82ebcd12006d0664
+/agent-note-base64-decoding-of-historical-images-and-its-performance-gate/alternatives-considered:
+  en: bb3dbd77f53b78aa
+  zh: cc2e744f9d67d81b
+/agent-note-base64-decoding-of-historical-images-and-its-performance-gate/consequences:
+  en: f663f9e4b25288a9
+  zh: 17769ef45fea850c

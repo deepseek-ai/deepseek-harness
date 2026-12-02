@@ -5,7 +5,7 @@
  * installation.
  */
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type {
   IncompatiblePlugin, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, Registry, RegistryAttempt,
 } from '@deepseek-ai/dsh-api-remotes/client'
@@ -403,10 +403,11 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput,
   const pendingBuilds = pendingUpdateBuilds(update)
   const target = update.phase === 'done' && update.result?.step === 'install' ? update.result.result : undefined
   const approvedBuilds = target !== undefined && !failedChange(target) ? target.approvedBuilds ?? [] : []
+  const closeDialog = useCallback((): void => { if (!running) onClose() }, [onClose, running])
   return (
     <Modal
       open
-      onClose={() => { if (!running) onClose() }}
+      onClose={closeDialog}
       title={t('updateTitle', { name: title })}
       closeLabel={t('close')}
       className={css.updateDialog as string}

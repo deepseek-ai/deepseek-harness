@@ -63,6 +63,10 @@ const state = todoProjectionHandle.stateOf(session)
 const { asOfSeq, values } = ctx.sessionProjections.snapshot(session)
 ```
 
+cell 以 Session 数据唯一的只读视图为键，因此 Session、其数据以及该视图对每个单元共享同一个 cell。单元按 key 登记与读取：`register(definition)` 返回句柄，由 `stateOf(session)` 读取单元；`snapshot(session)` 与 `snapshotData(view, keys?)` 为某个 Session 或任意只读数据读取已登记的客户端可见单元；`hydrate(sessionOrView, …)` 把恢复出的 cell 安装到该视图上。共享同一个 key 的登记共享该单元，直到最后一个登记方释放该 key 前都可读取。
+
+每个 `ReadonlySessionData` 还能不经注册表在自己的事件上对状态定义求值：`evaluateState(definition)` 从定义的 `init` 起步，只应用上次读取后新追加的事件（[Session 数据](../../core/session-data/README.zh.md#evaluate-state-by-definition)）。因此[持久化 SessionData 服务](../session-data-persisted/README.zh.md)直接从其数据提供状态读取。
+
 <a id="bind-several-states-to-one-session"></a>
 ### 将多个状态绑定到一个 Session
 
@@ -97,7 +101,7 @@ const todo = projections.todo()
 
 ### 持久检查点
 
-系统通过 `checkpoint(session)` 为每个单元的状态创建检查点，client-visible 与 host-only 一视同仁；同级包 [session-projection-cache](../session-projection-cache/README.zh.md) 持久化这些检查点，使冷读跳过全量日志加载。检查点水位使用 `SessionSeqCursor`（空日志为 `-1`），回放起点使用 `SessionLogOffset`；`restoreFloor` 与 `restore` 实现读取流程，且不会混淆已有事件与日志间隙。`restore` 只折叠在线单元，因此它刷新后的行不含已释放单元，用这些行回写会丢弃这些单元已存储的行。
+系统通过 `checkpoint(session)` 为每个单元的状态创建检查点，client-visible 与 host-only 一视同仁；同级包 [session-projection-cache](../session-projection-cache/README.zh.md) 持久化这些检查点，使冷折叠跳过已有检查点的前缀。检查点水位使用 `SessionSeqCursor`（空日志为 `-1`），回放起点使用 `SessionLogOffset`；`restoreFloor` 与 `restore` 实现读取流程，且不会混淆已有事件与日志间隙。`restore` 只折叠在线单元，因此它刷新后的行不含已释放单元，用这些行回写会丢弃这些单元已存储的行。`hydrate(sessionOrView, rows, events, baseSeq)` 同步恢复所有在线单元在给定事件截面处的状态，将 cell 安装到预备 `Session` 或 `ReadonlySessionData` 上。它使用可用的检查点行或各单元的 `init`；折叠失败时，在安装新 cell 前抛错。后续读取会继续推进构造阶段追加的后缀。
 
 ### Session 摘要
 
@@ -169,7 +173,7 @@ Session 摘要包含每个已注册客户端视图，但排除 `SessionProjectio
 - **单元表是进程级的，因此 key 是否存在不能当作逐会话的能力信号**——任何 agent preset 注册的 key 都会出现在每个会话的快照里；客户端必须读值，不能把 key 缺席当作功能缺席。
 - **主动驱动逐事件触达每个单元**——按构造开销很低（全量值规则与 state/view 引用闸门），但若出现热点路径，可加按单元的事件类型预过滤。
 - **已释放单元的检查点行停止推进**——最后一个注册方释放 key 后，`checkpoint(session)` 保留每个 Session 的最后一个 cell，直到该 key 再次注册。在正常关停之外，这期间追加的事件会让存储的行落后于日志，冷列表读到的是这个较旧的值。
-- **已释放的前任会继续引用其定义**——注册表持有已释放单元的定义闭包，直到同一 key 再次注册；因此重载后改名或不再注册的 key 会在进程生命周期内一直引用旧模块。cell 以 Session 为弱键，不会保留 Session。
+- **已释放的前任会继续引用其定义**——注册表持有已释放单元的定义闭包，直到同一 key 再次注册；因此重载后改名或不再注册的 key 会在进程生命周期内一直引用旧模块。cell 以 Session 数据视图为弱键，不会保留数据。
 - **注册表 cell 只活在内存里**——重启后首次触达时靠折叠日志重建；挂载了 `dsh-session-projection-cache` 的组合改由持久行播种该折叠。
 - **单元同步纪律只有部分可机械把关**——`wire.viewSchema.parse` 能拒绝返回 Promise 的 view，但阻塞的 `apply`、或读取撕裂的非会话状态的 `apply`，只能靠评审把关。
 

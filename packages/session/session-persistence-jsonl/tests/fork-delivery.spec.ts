@@ -1,6 +1,8 @@
 /** Fork history retains delivery ownership without requiring a source relationship. */
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { Session, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -18,7 +20,7 @@ async function fixture(compression: 'none' | 'zstd') {
   })
   await ctx.plugin(SessionStore)
   await ctx.plugin(JsonlSessionPersistence, { root, compression })
-  async function persist(session: Session) {
+  async function persist(session: SessionInterface) {
     const writer = await ctx.sessionPersistence.create(session.header, { inheritedEventCount: session.inheritedEventCount })
     try { await writer.append(session.snapshotEvents()) } finally { await writer.close() }
     return generationLogPath(root, undefined, session.id, 4, compression)
@@ -26,7 +28,7 @@ async function fixture(compression: 'none' | 'zstd') {
   return { ctx, persist }
 }
 
-function delivered(session: Session): void {
+function delivered(session: SessionInterface): void {
   const start = session.append('turn/start', { turn: 1 })
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   session.append('session-log-deepseek/delivery-accepted', {

@@ -1,6 +1,8 @@
 import { executeTool } from './execute-tool.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { pluginRecordOf, Session, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf, Session } from '@deepseek-ai/dsh-session-store'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { Peer, type ConnectionRpcHandler } from '@deepseek-ai/dsh-client-connection'
 import { reportId, taskId, treeId, treeSchema } from '../src/records.ts'
@@ -19,7 +21,7 @@ async function fixture() {
   fixtures.push(value)
   return value
 }
-function tree(session: Session, id = 'work'): TimelineRecordMap['plugin:timeline/tree'] {
+function tree(session: SessionInterface, id = 'work'): TimelineRecordMap['plugin:timeline/tree'] {
   return {
     version: 1,
     sessionId: session.id,

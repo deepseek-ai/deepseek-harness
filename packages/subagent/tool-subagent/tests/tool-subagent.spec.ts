@@ -30,7 +30,8 @@ import * as Brand from '@deepseek-ai/dsh-brand'
 import * as Subagent from '@deepseek-ai/dsh-subagent'
 import * as Tools from '@deepseek-ai/dsh-tools'
 import * as Schemastery from '@deepseek-ai/schemastery'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import {
   callSubagent,
   disposeSetupProvider,

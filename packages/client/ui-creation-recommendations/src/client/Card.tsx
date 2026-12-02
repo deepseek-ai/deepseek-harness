@@ -46,16 +46,19 @@ function LocationPicker({ value, disabled, onChange, t }: {
   onChange: (value: LocationChoice) => void
 } & PropsLocale<'creationRecommendations'>) {
   const [open, setOpen] = useState(false)
+  const closeMenu = useCallback(() => { setOpen(false) }, [])
+  const selectLocation = useCallback((id: string) => { onChange(id as LocationChoice); setOpen(false) }, [onChange])
+  const toggleMenu = useCallback(() => { setOpen(current => !current) }, [])
   return <Menu open={open && !disabled} portal autoFocus compact
     listClassName={css.locationMenu} selectedId={value}
-    onClose={() => { setOpen(false) }}
-    onSelect={(id) => { onChange(id as LocationChoice); setOpen(false) }}
+    onClose={closeMenu}
+    onSelect={selectLocation}
     items={(['sidebar-right', 'page', 'sidebar-left', 'custom'] as const).map(id => ({
       id, label: <span className={css.locationOption}><span>{t(id)}</span><span>{t(`${id}Hint`)}</span></span>,
     }))}
     anchor={<Button variant="outline" size="sm" disabled={disabled} className={css.locationButton}
       aria-label={`${t('location')}: ${t(value)}`} aria-haspopup="menu" aria-expanded={open && !disabled}
-      onClick={() => { setOpen(current => !current) }}>
+      onClick={toggleMenu}>
       {t(value)}<IconChevronDownOutlineRegular size={14} />
     </Button>} />
 }
@@ -80,13 +83,17 @@ export function PageCardBody({ proposal, decision, summary, fallback, Folded, ac
   const customId = useId()
   const [pending, setPending] = useState<CardVerb>()
   const [error, setError] = useState<RecommendationKey>()
+  const offer = decision === undefined || phase === 'cancelled' || phase === 'failed' || phase === 'interrupted' || phase === 'unconfirmed'
+  const infoOpen = info ?? (offer && !noticeDismissed)
+  const toggleInfo = useCallback(() => {
+    setInfo(!infoOpen)
+    if (infoOpen) infoDismissed.set(true)
+  }, [infoDismissed, infoOpen])
   if (!details.success) return fallback
   const busy = pending !== undefined
   const slot = selected !== undefined && selected !== 'custom' ? selected : data?.slot ?? details.data.slot
   const location = selected ?? (data?.customLocation === undefined ? slot : 'custom')
   const customLocation = custom ?? data?.customLocation ?? ''
-  const offer = decision === undefined || phase === 'cancelled' || phase === 'failed' || phase === 'interrupted' || phase === 'unconfirmed'
-  const infoOpen = info ?? (offer && !noticeDismissed)
   const installed = phase === 'installed' || phase === 'kept'
   const run = async (verb: CardVerb) => {
     setPending(verb)
@@ -106,10 +113,7 @@ export function PageCardBody({ proposal, decision, summary, fallback, Folded, ac
     <header className={css.header}><span className={css.heading}>{t('heading')}
       <Tooltip label={t('creationInfo')} side="top" portal disabled={infoOpen}>
         <Button variant="ghost" size="sm" className={css.infoButton} aria-label={t('creationInfo')}
-          aria-expanded={infoOpen} aria-controls={infoId} onClick={() => {
-            setInfo(!infoOpen)
-            if (infoOpen) infoDismissed.set(true)
-          }}>
+          aria-expanded={infoOpen} aria-controls={infoId} onClick={toggleInfo}>
           <IconWarningTriangleOutlineRegular size={14} />
         </Button>
       </Tooltip>

@@ -1,5 +1,5 @@
 /** General settings row for the switch that offers action cards. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Button, IconInfoOutlineRegular, Switch, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -31,6 +31,12 @@ export function SettingsRow({ useCardSettings, setEnabled, t }:
   const settings = useCardSettings(value => value)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
+  const changeEnabled = useCallback((enabled: boolean): void => {
+    setFailed(false)
+    setBusy(true)
+    void setEnabled(enabled).then((accepted) => { setFailed(!accepted) }, () => { setFailed(true) })
+      .finally(() => { setBusy(false) })
+  }, [setEnabled])
   return <div className={css.row}>
     <div>
       <div className={css.title}>{t('settings.title')}</div>
@@ -46,11 +52,6 @@ export function SettingsRow({ useCardSettings, setEnabled, t }:
     </div>
     <Switch checked={settings.value?.enabled === true} label={t('settings.title')}
       disabled={busy || settings.status !== 'ready' || !settings.writable}
-      onChange={(enabled) => {
-        setFailed(false)
-        setBusy(true)
-        void setEnabled(enabled).then((accepted) => { setFailed(!accepted) }, () => { setFailed(true) })
-          .finally(() => { setBusy(false) })
-      }} />
+      onChange={changeEnabled} />
   </div>
 }
