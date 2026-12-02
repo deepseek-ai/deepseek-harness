@@ -5,10 +5,13 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { AutoReviewView } from '../src/types.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { ReviewBadge, hoverText, markText, markTone, reviewFailed, type ReviewBadgeProps } from '../src/client/ReviewBadge.tsx'
-import { reviewedCalls } from '../src/client/review-model.ts'
-import { VIEW } from './review-fixtures.client.ts'
+import { reviewedCall } from '../src/client/review-model.ts'
+import { CALL_IDS, VIEW } from './review-fixtures.client.ts'
 
 const t = makeTranslate(en) as ReviewBadgeProps['t']
+
+/** The row of every call of the fixture Session, in log order. */
+const rows = CALL_IDS.map(callId => reviewedCall(VIEW, callId)!)
 
 /** A `useProjection` seat over a fixed `autoReview` value. */
 function projection(view: AutoReviewView | undefined) {
@@ -22,7 +25,6 @@ afterEach(cleanup)
 
 describe('Tool-card badge', () => {
   it('names the outcome with the reviewer\'s risk, or who decided when the reviewer did not', () => {
-    const rows = reviewedCalls(VIEW)
     expect(rows.map(row => hoverText(row, t))).toEqual([
       'Rejected: conflicts with instructions',
       'Stopped: another call was rejected',
@@ -41,7 +43,6 @@ describe('Tool-card badge', () => {
   })
 
   it('shows a word on the Tool row only for a call that was rejected, stopped, or not reviewed with nobody to ask', () => {
-    const rows = reviewedCalls(VIEW)
     // Rejected, stopped, medium risk, safe call, allowed by the user, rejected by the user,
     // cancelled, nobody to ask, waiting, unattended.
     expect(rows.map(row => markText(row, t))).toEqual([

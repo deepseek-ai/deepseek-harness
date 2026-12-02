@@ -5,60 +5,35 @@ import type {
 } from '../types.ts'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 
-/**
- * Who decided whether the call ran: the reviewer model, the user after the
- * review could not run, the safe-call shortcut, or nobody (the review could not
- * run and nobody could be asked, or the turn ended first).
- */
-export type ReviewDecider = 'reviewer' | 'user' | 'safe-call' | 'nobody'
-
-/**
- * What became of the call: it ran (`allowed`), was rejected by the reviewer or
- * the user (`rejected`), was allowed but held back because a sibling call was
- * rejected (`stopped`), did not run without a decision (`not-run`), or waits
- * for the user's answer (`waiting`).
- */
-export type ReviewOutcome = 'allowed' | 'rejected' | 'stopped' | 'not-run' | 'waiting'
-
-/** User approval as a display value; `null` from the projection becomes `not-mentioned`. */
-export type ReviewApproval = 'direct' | 'indirect' | 'forbidden' | 'not-mentioned'
-
-/** Identity shared by every call. */
-interface ReviewedCallBase {
-  /** Stable row identity: the response and the call. */
-  readonly key: string
-  readonly callId: string
-}
-
-/** A call the reviewer model decided. */
-export interface ReviewerDecidedCall extends ReviewedCallBase {
+/** A call the reviewer model decided; `stopped` when it was allowed but a sibling call was rejected. */
+export interface ReviewerDecidedCall {
   readonly decider: 'reviewer'
   readonly outcome: 'allowed' | 'rejected' | 'stopped'
   readonly risk: AutoReviewRisk
-  readonly approval: ReviewApproval
+  readonly approval: AutoReviewUserApproval
 }
 
 /** A call that skipped the review because every call of its response was safe. */
-export interface SafeCall extends ReviewedCallBase {
+export interface SafeCall {
   readonly decider: 'safe-call'
   readonly outcome: 'allowed'
 }
 
-/** A call whose review could not run; the user decided, or nobody did. */
-export interface UnreviewedCall extends ReviewedCallBase {
+/**
+ * A call whose review could not run. The user decided, or `nobody` did: nobody
+ * could be asked, or the turn ended first. `not-run` is a call that did not run
+ * without a decision, and `waiting` one that waits for the user's answer.
+ */
+export interface UnreviewedCall {
   readonly decider: 'user' | 'nobody'
   readonly outcome: 'allowed' | 'rejected' | 'not-run' | 'waiting'
 }
 
-/** One reviewed, exempt, or failed tool call. */
+/** What Auto mode decided about one tool call, and who decided it. */
 export type ReviewedCall = ReviewerDecidedCall | SafeCall | UnreviewedCall
 
 function hasVerdict(call: AutoReviewCallRef | AutoReviewCallVerdict): call is AutoReviewCallVerdict {
   return 'outcome' in call
-}
-
-function approvalOf(approval: AutoReviewUserApproval): ReviewApproval {
-  return approval ?? 'not-mentioned'
 }
 
 function failedOutcome(response: AutoReviewResponseView): Pick<UnreviewedCall, 'decider' | 'outcome'> {
@@ -77,20 +52,16 @@ function failedOutcome(response: AutoReviewResponseView): Pick<UnreviewedCall, '
 
 /** The row of one call of `response`; undefined for a reviewed call without a verdict. */
 function rowOf(response: AutoReviewResponseView, call: AutoReviewCallRef | AutoReviewCallVerdict): ReviewedCall | undefined {
-  const base = {
-    key: `${response.message}:${call.callId}`,
-    callId: call.callId,
-  }
   switch (response.kind) {
     case 'exempt':
-      return { ...base, decider: 'safe-call', outcome: 'allowed' }
+      return { decider: 'safe-call', outcome: 'allowed' }
     case 'failed':
-      return { ...base, ...failedOutcome(response) }
+      return failedOutcome(response)
     case 'reviewed': {
       if (!hasVerdict(call)) return undefined
       const rejected = response.calls.some(sibling => hasVerdict(sibling) && sibling.outcome === 'deny')
       const outcome: ReviewerDecidedCall['outcome'] = call.outcome === 'deny' ? 'rejected' : rejected ? 'stopped' : 'allowed'
-      return { ...base, decider: 'reviewer', outcome, risk: call.risk, approval: approvalOf(call.userApproval) }
+      return { decider: 'reviewer', outcome, risk: call.risk, approval: call.userApproval }
     }
     /* v8 ignore next -- unreachable: the switch covers the closed union. */
     default: return assertNever(response.kind, 'Auto mode response kind')
@@ -98,39 +69,38 @@ function rowOf(response: AutoReviewResponseView, call: AutoReviewCallRef | AutoR
 }
 
 /**
- * Flatten every response into per-call rows, keeping log order.
- * @param view - the `autoReview` projection value, or undefined while absent.
- * @returns one row per call; empty without a projection.
+ * Rows of one immutable projection value by call id, built in a single pass.
+ * Every mounted badge looks up its call on each projection update, so the scan
+ * is done once per view rather than once per badge; the view object is never
+ * mutated, which makes it the identity of its rows.
  */
-export function reviewedCalls(view: AutoReviewView | undefined): readonly ReviewedCall[] {
-  if (view === undefined) return []
-  return view.responses.flatMap(response => response.calls.flatMap((call) => {
-    const row = rowOf(response, call)
-    return row === undefined ? [] : [row]
-  }))
+const rowsByCall = new WeakMap<AutoReviewView, ReadonlyMap<string, ReviewedCall>>()
+
+/** The row index of one view, built on first use. */
+function indexOf(view: AutoReviewView): ReadonlyMap<string, ReviewedCall> {
+  const cached = rowsByCall.get(view)
+  if (cached !== undefined) return cached
+  const index = new Map<string, ReviewedCall>()
+  // Later responses overwrite earlier ones, so a call keeps its latest row.
+  for (const response of view.responses) {
+    for (const call of response.calls) {
+      const row = rowOf(response, call)
+      if (row !== undefined) index.set(call.callId, row)
+    }
+  }
+  rowsByCall.set(view, index)
+  return index
 }
 
 /**
- * Find the latest row for one call, scanning from the newest response and
- * building only the returned row, because every mounted badge runs this on each projection update.
+ * Find the latest row for one call.
  * @param view - the `autoReview` projection value.
  * @param callId - the Tool call to look up.
  * @returns the call's row, or undefined when Auto mode has no fact for it.
  */
 export function reviewedCall(view: AutoReviewView | undefined, callId: string): ReviewedCall | undefined {
   if (view === undefined) return undefined
-  for (let index = view.responses.length - 1; index >= 0; index--) {
-    const response = view.responses[index]
-    /* v8 ignore next -- the index stays within the array. */
-    if (response === undefined) continue
-    for (let at = response.calls.length - 1; at >= 0; at--) {
-      const call = response.calls[at]
-      if (call?.callId !== callId) continue
-      const row = rowOf(response, call)
-      if (row !== undefined) return row
-    }
-  }
-  return undefined
+  return indexOf(view).get(callId)
 }
 
 /**
@@ -141,6 +111,6 @@ export function reviewedCall(view: AutoReviewView | undefined, callId: string): 
  */
 export function sameReviewedCall(left: ReviewedCall | undefined, right: ReviewedCall | undefined): boolean {
   if (left === undefined || right === undefined) return left === right
-  return left.key === right.key && left.decider === right.decider && left.outcome === right.outcome
+  return left.decider === right.decider && left.outcome === right.outcome
     && (left.decider !== 'reviewer' || right.decider !== 'reviewer' || left.risk === right.risk && left.approval === right.approval)
 }

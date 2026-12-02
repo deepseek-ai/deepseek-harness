@@ -67,8 +67,8 @@ export function reviewFailed(row: ReviewedCall): boolean {
  * @returns the word, or undefined when the row shows the shield alone.
  */
 export function markText(row: ReviewedCall, t: Translate): string | undefined {
-  if (row.outcome === 'rejected') return t('value.outcome.rejected')
-  if (row.outcome === 'stopped') return t('value.outcome.stopped')
+  if (row.outcome === 'rejected') return t('mark.rejected')
+  if (row.outcome === 'stopped') return t('mark.stopped')
   return row.decider === 'nobody' ? t('mark.failed') : undefined
 }
 
@@ -125,7 +125,7 @@ export function ReviewMark({ row, t }: { row: ReviewedCall; t: Translate }): Rea
   // TODO: clicking the mark opens a detail view of the call's review.
   return (
     <Tooltip label={label} side="top" delayMs={200} portal>
-      <span className={css.mark} data-auto-review-badge={row.decider} data-outcome={row.outcome}>
+      <span className={css.mark} data-auto-review-badge={row.decider}>
         {hasCapsule(row) ? <Capsule row={row} t={t} /> : <span className={css.bare}><Shield row={row} /></span>}
         <span className={css.visuallyHidden} data-auto-review-label="">{label}</span>
       </span>

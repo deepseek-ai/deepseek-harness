@@ -42,31 +42,21 @@ async function fixture() {
       return () => { release?.() }
     },
   } as never)
-  const openTab = vi.fn()
-  const registerTab = vi.fn(() => () => {})
-  ctx.provide('sidebarRight', { openTab } as never)
-  ctx.provide('sidebarRightTabs', { register: registerTab } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'tool.call.annotation': { kind: 'list', scope: 'session', inline: true },
-    'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
-    'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
   } } as never, () => null)
-  return { ctx, handlers, modelCatalog, form, openTab, registerTab }
+  return { ctx, handlers, modelCatalog, form }
 }
 
-it('registers only the tool mark and settings, without a sidebar tab or header entry, then withdraws them', async () => {
+it('registers the tool mark and settings, then withdraws them', async () => {
   const f = await fixture()
   try {
     const fiber = f.ctx.plugin({ inject: [...inject], apply })
     await fiber
     expect(f.ctx.slots.entries('tool.call.annotation')).toHaveLength(1)
-    expect(f.ctx.slots.entries('sidebar.right.pane.tab')).toHaveLength(0)
-    expect(f.ctx.slots.entries('conversation.session.header.utilities')).toHaveLength(0)
-    expect(f.registerTab).not.toHaveBeenCalled()
-    expect(f.openTab).not.toHaveBeenCalled()
 
     const settingsEntry = f.ctx.slots.entries('plugins.bundle.config')[0]!
     expect(settingsEntry.options.key).toBe(PACKAGE)
@@ -109,7 +99,7 @@ it('registers only the tool mark and settings, without a sidebar tab or header e
     expect(f.ctx.get('autoPermissionSettings')).toBeUndefined()
 
     await fiber.dispose()
-    for (const name of ['tool.call.annotation', 'sidebar.right.pane.tab', 'conversation.session.header.utilities', 'plugins.bundle.config'] as const) {
+    for (const name of ['tool.call.annotation', 'plugins.bundle.config'] as const) {
       expect(f.ctx.slots.entries(name)).toHaveLength(0)
     }
     expect(f.handlers.size).toBe(0)

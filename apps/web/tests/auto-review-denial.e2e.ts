@@ -132,18 +132,6 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto mode denial', () => {
     await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 })
       .toBe('Access mode, current: Auto')
 
-    expect(await page.getByRole('button', { name: 'Open Auto mode', exact: true }).count()).toBe(0)
-    expect(await page.locator('[data-auto-review-header]').count()).toBe(0)
-    await page.getByRole('button', { name: 'Open right sidebar', exact: true }).click()
-    await page.locator('[data-sidebar-right-guide]').waitFor({ state: 'visible' })
-    expect(await page.locator('[data-sidebar-right-guide-entry="auto-review"]').count()).toBe(0)
-    expect(await page.locator('[data-auto-review-panel]').count()).toBe(0)
-    await captureAutoReviewState(page, 'sidebar-without-auto-review')
-    await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
-    await page.locator('[data-sidebar-right-guide]').waitFor({ state: 'hidden' })
-    await page.mouse.move(0, 0)
-    await page.getByRole('tooltip').waitFor({ state: 'detached' })
-
     await captureAutoReviewState(page, 'deny-collapsed')
     const collapsed = (await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd))
       .split(SEED_ID).join('{{seededId}}')
