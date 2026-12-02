@@ -1,6 +1,6 @@
 /** Fields shared by manual creation and editing inside the existing Rules view. */
-import type { ReactNode } from 'react'
-import { useId, useRef, useState } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
+import { useCallback, useId, useRef, useState } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -142,8 +142,8 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
   const id = useId()
   const dateAnchorName = `--dsh-schedule-date-${id.replace(/[^\w-]/g, '')}`
   const clockAnchorName = `--dsh-schedule-clock-${id.replace(/[^\w-]/g, '')}`
-  const rowId = (name: string): string => `${id}-${name}`
-  const change = (patch: Partial<TaskEditorDraft>): void => { onChange({ ...draft, ...patch }) }
+  const rowId = useCallback((name: string): string => `${id}-${name}`, [id])
+  const change = useCallback((patch: Partial<TaskEditorDraft>): void => { onChange({ ...draft, ...patch }) }, [draft, onChange])
   const clock = draft.frequency === 'daily' ? `${draft.dailyTime}:00` : draft.start.slice(11)
   const frequencyZone: FrequencyZone = { system: Intl.DateTimeFormat().resolvedOptions().timeZone, label: zone => zoneLabel(zone, t) }
   const targetLabel = (target: TaskEditorDraft['target']): string =>
@@ -162,6 +162,37 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
     id: choice.value, label: <span className={css.workspaceMenuItem}><span>{choice.label}</span>
       <PathLabel path={choice.value} className={css.workspaceMenuPath} /></span>,
   }))
+  const changeTitle = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    change({ title: event.target.value })
+  }, [change])
+  const changeTarget = useCallback((value: string): void => {
+    change({ target: value as TaskEditorDraft['target'],
+      sessionId: value === 'session' ? currentSessionId : draft.sessionId,
+      cwd: value === 'session' ? '' : draft.target === 'session' ? projects.defaultCwd : draft.cwd })
+  }, [change, currentSessionId, draft, projects.defaultCwd])
+  const changeCwd = useCallback((cwd: string): void => { change({ cwd }) }, [change])
+  const changeFrequency = useCallback((value: string): void => {
+    const frequency = value === 'weekdays' ? 'weekly' : value as FrequencyPreset
+    change({ frequency, ...(value === 'weekdays' ? { weekdays: [1, 2, 3, 4, 5] } : {}),
+      ...(frequency === 'advanced' ? { rrule: rruleFromDraft(draft, original === undefined) } : {}) })
+  }, [change, draft, original])
+  const changeInterval = useCallback((value: number): void => { change({ interval: String(value) }) }, [change])
+  const toggleWeekday = useCallback((day: number): void => {
+    change({ weekdays: draft.weekdays.includes(day)
+      ? draft.weekdays.filter(value => value !== day) : [...draft.weekdays, day].sort() })
+  }, [change, draft.weekdays])
+  const changeMonthDay = useCallback((value: number): void => { change({ monthDay: value }) }, [change])
+  const pickDate = useCallback((date: string): void => {
+    change({ start: `${date}T${clock}` })
+    setDateOpen(false)
+  }, [change, clock])
+  const closeDatePicker = useCallback((): void => { setDateOpen(false) }, [])
+  const pickTime = useCallback((time: string): void => {
+    change(draft.frequency === 'daily' ? { dailyTime: time.slice(0, 5) }
+      : { start: `${draft.start.slice(0, 10)}T${time}` })
+  }, [change, draft.frequency, draft.start])
+  const closeClockPicker = useCallback((): void => { setClockOpen(false) }, [])
+  const changeZone = useCallback((timeZone: string): void => { change({ timeZone }) }, [change])
   return <fieldset disabled={disabled} className={held ? `${css.taskEditor} ${css.editorHeld}` : css.taskEditor} onKeyDownCapture={(event) => {
     if (event.key !== 'Escape' || event.defaultPrevented || !dateOpen && !clockOpen) return
     event.preventDefault(); event.stopPropagation()
@@ -169,7 +200,7 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
     else { setClockOpen(false); clockAnchor.current?.focus() }
   }}>
     <label className={css.editorField}>{t('detail.name')}<Input value={draft.title} maxLength={120} aria-required placeholder={t('detail.namePlaceholder')}
-      onChange={(event) => { change({ title: event.target.value }) }} /></label>
+      onChange={changeTitle} /></label>
     <label className={css.editorField}>{t('detail.instruction')}<textarea className={css.instruction} aria-required placeholder={t('detail.instructionPlaceholder')}
       value={draft.prompt} onChange={(event) => { change({ prompt: event.target.value }) }} /></label>
     <div className={css.ruleRows}>
@@ -181,35 +212,28 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
               <span className={css.targetMenuDescription}>{t(value === 'new_once' ? 'host.targetNewOnceHelp' : 'host.targetNewHelp')}</span></span>,
           })),
         ]}
-        onChange={(value) => { change({ target: value as TaskEditorDraft['target'],
-          sessionId: value === 'session' ? currentSessionId : draft.sessionId,
-          cwd: value === 'session' ? '' : draft.target === 'session' ? projects.defaultCwd : draft.cwd }) }} />
+        onChange={changeTarget} />
       {draft.target !== 'session' && <RuleSelectRow label={t('host.project')} value={draft.cwd} disabled={disabled}
         current={projects.items.find(choice => choice.value === draft.cwd)?.label ?? (draft.cwd || t('host.ungrouped'))}
         listClassName={css.workspaceMenu} items={workspaceItems.length === 0 ? [{ id: '', label: t('host.ungrouped'), disabled: true }]
-          : workspaceItems} onChange={(cwd) => { change({ cwd }) }} />}
+          : workspaceItems} onChange={changeCwd} />}
     </div>
     <section className={css.editorField} aria-label={t('rule.title')}><h3>{t('rule.title')}</h3><div className={css.ruleRows}>
       <RuleSelectRow label={t('rule.repeat')} value={frequencyValue} disabled={disabled} items={frequencyItems}
-        current={(frequencyItems.find(item => item.id === frequencyValue) as { label: string }).label} onChange={(value) => {
-          const frequency = value === 'weekdays' ? 'weekly' : value as FrequencyPreset
-          change({ frequency, ...(value === 'weekdays' ? { weekdays: [1, 2, 3, 4, 5] } : {}),
-            ...(frequency === 'advanced' ? { rrule: rruleFromDraft(draft, original === undefined) } : {}) })
-        }} />
+        current={(frequencyItems.find(item => item.id === frequencyValue) as { label: string }).label} onChange={changeFrequency} />
       {draft.frequency !== 'once' && draft.frequency !== 'advanced' && <div className={css.ruleRow}>
         <label className={css.ruleLabel} htmlFor={rowId('interval')}>{t('host.interval')}</label>
         <RuleStepper id={rowId('interval')} min={1} max={Number.MAX_SAFE_INTEGER} value={Number(draft.interval)} disabled={disabled}
           increaseLabel={t('timing.intervalIncrease')} decreaseLabel={t('timing.intervalDecrease')}
-          onChange={(value) => { change({ interval: String(value) }) }} />
+          onChange={changeInterval} />
       </div>}
       {draft.frequency === 'weekly' && <RuleWeekdayRow weekdays={draft.weekdays} disabled={disabled} t={t} rowId={rowId}
-        onToggle={(day) => { change({ weekdays: draft.weekdays.includes(day)
-          ? draft.weekdays.filter(value => value !== day) : [...draft.weekdays, day].sort() }) }} />}
+        onToggle={toggleWeekday} />}
       {draft.frequency === 'monthly' && <div className={css.ruleRow}>
         <label className={css.ruleLabel} htmlFor={rowId('monthDay')}>{t('host.monthDay')}</label>
         <RuleStepper id={rowId('monthDay')} min={1} max={31} value={draft.monthDay} disabled={disabled}
           increaseLabel={t('timing.intervalIncrease')} decreaseLabel={t('timing.intervalDecrease')}
-          onChange={(value) => { change({ monthDay: value }) }} />
+          onChange={changeMonthDay} />
       </div>}
       {draft.frequency === 'once' && <div className={css.ruleRow}>
         <label className={css.ruleLabel} htmlFor={rowId('date')}>{t('timing.date')}</label>
@@ -219,8 +243,8 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
           <span>{draft.start.slice(0, 10).replaceAll('-', '/')}</span><IconCalendarOutlineRegular className={css.pickerIcon} />
         </button>
         <DatePicker open={dateOpen && !disabled} anchorRef={dateAnchor} anchorName={dateAnchorName} value={draft.start.slice(0, 10)}
-          onPick={(date) => { change({ start: `${date}T${clock}` }); setDateOpen(false) }}
-          onClose={() => { setDateOpen(false) }} t={t} />
+          onPick={pickDate}
+          onClose={closeDatePicker} t={t} />
       </div>}
       {draft.frequency !== 'advanced' && draft.frequency !== 'minutely' && draft.frequency !== 'hourly' && <div className={css.ruleRow}>
         <label className={css.ruleLabel} htmlFor={rowId('time')}>{t('timing.time')}</label>
@@ -230,11 +254,10 @@ export function TaskEditorFields({ draft, onChange, projects, disabled, held, or
           <span>{clock}</span><IconClockOutlineRegular className={css.pickerIcon} />
         </button>
         <ClockPicker open={clockOpen && !disabled} anchorRef={clockAnchor} anchorName={clockAnchorName} value={clock} seconds={draft.frequency !== 'daily'}
-          onPick={(time) => { change(draft.frequency === 'daily' ? { dailyTime: time.slice(0, 5) }
-            : { start: `${draft.start.slice(0, 10)}T${time}` }) }} onClose={() => { setClockOpen(false) }} t={t} />
+          onPick={pickTime} onClose={closeClockPicker} t={t} />
       </div>}
       {(draft.frequency !== 'advanced' || draft.rrule.trim() !== '' && !draft.rrule.trimStart().startsWith('DTSTART')) && <RuleZoneRow value={draft.timeZone} disabled={disabled} t={t}
-        onChange={(timeZone) => { change({ timeZone }) }} />}
+        onChange={changeZone} />}
     </div></section>
     {draft.frequency === 'advanced' && <div className={css.editorField}>
       {original !== undefined && original.kind !== 'rrule' && original.kind !== 'cron' && draft.rrule === ''

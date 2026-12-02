@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在任何应运行 agent 的组合中挂载 `dsh-agent-loop`。它提供 `ctx.agents` 背后的驱动器，并启动你在配置中声明的 agent；[`dsh-base`](../../bundle/base/README.zh.md) 与 [`dsh-sdk-minimal`](../../bundle/sdk-minimal/README.zh.md) 都将它作为显式配置行挂载。
+在任何应运行 agent 的组合中挂载 `dsh-agent-loop`。它提供 `ctx.agents` 背后的驱动器，并启动你在配置中声明的 agent；[`dsh-base`](../../bundle/base/README.zh.md) 与 [`dsh-sdk-minimal`](../../bundle/sdk-minimal/README.zh.md) 都将它作为显式配置行挂载。循环还需要 `ctx.sessionData` 提供方；两个 bundle 都为此挂载 `dsh-session-data-persisted`。
 
 ### 配置声明式 agent
 
@@ -58,7 +58,7 @@ kind: "package-reference"
 
 ### 以编程方式创建或恢复 agent
 
-插件与宿主通过 `ctx.agents.create()` 创建 agent，通过 `ctx.agents.resume()` 恢复持久化会话；两者都返回 `AgentHandle`，其 `dispose()`（资源释放）负责精确拆除对应的 agent。循环会把每个创建的 agent 运行到完成——只有调用方需要自行拆除 agent 时才需要句柄。
+插件与宿主通过 `ctx.agents.create()` 创建 agent，通过 `ctx.agents.resume()` 恢复持久化会话；两者都返回 `AgentHandle`，其 `dispose()`（资源释放）负责精确拆除对应的 agent。`ctx.agents.createFromData()` 在调用方从 `ctx.sessionData` 取得并移交给循环的 Session 数据上创建 agent。循环会把每个创建的 agent 运行到完成——只有调用方需要自行拆除 agent 时才需要句柄。
 
 ```text
 const handle = await ctx.agents.create({
@@ -109,13 +109,15 @@ const handle = await ctx.agents.create({
 
 fork 创建按与直接回放完全相同的方式准备调用方的 `seed`，不打开也不 flush 父会话；`parentSource` 只指定父会话和截点。共享已存储前缀的后端在引用前自行排空父写者。
 
-新建和恢复共用一个受回滚保护的初始化流程：围绕已取得的 Session 构造具象 agent 与带作用域上下文；存储构造历史、进入 SessionStore 并完成 `session/created`；等待可选 setup 及其 commit；进入 AgentRegistry；等待串行 `agent/created` 监听器；随后释放已排队输入。调用方 Context 拥有事务和存活句柄；委派服务在 setup 期间绑定自己的运行时关系。Setup、commit、监听器失败或所有者 dispose 都会回滚已准备的资源。setup 期间 Session 可写；每次移除都会发出 `session/disposed`，包括 Agent 创建宣告前的 setup 失败。初始化失败保留恢复出的收件箱输入及已存储事件，并在释放自身作用域及已取得的写句柄后才拒绝。持久化层仍在创建写句柄时发生取消，可以更早拒绝；该句柄在创建完成后关闭。已送达的宣告仍可被观察，并有配对的销毁通知。Teardown 停止并排空驱动器、撤销作用域、关闭会话写路径、detach agent，再 detach 会话。每次 detach 都绑定到确切进入的对象，因此陈旧 disposer 无法移除之后出现的同 id 替代项。
+新建和恢复共用一个受回滚保护的初始化流程：围绕已取得的 Session 构造具象 agent 与带作用域上下文；存储构造历史、进入 SessionStore 并完成 `session/created`；等待可选 setup 及其 commit；进入 AgentRegistry；等待串行 `agent/created` 监听器；随后释放已排队输入。调用方 Context 拥有事务和存活句柄；委派服务在 setup 期间绑定自己的运行时关系。Setup、commit、监听器失败或所有者 dispose 都会回滚已准备的资源。setup 期间 Session 可写；每次移除都会发出 `session/disposed`，包括 Agent 创建宣告前的 setup 失败。初始化失败保留恢复出的收件箱输入及已存储事件，并在释放自身作用域、关闭已取得的 Session 数据后才拒绝。`ctx.sessionData` 仍在创建数据时发生取消，可以更早拒绝；该数据在创建完成后关闭。已送达的宣告仍可被观察，并有配对的销毁通知。Teardown 停止并排空驱动器、撤销作用域、关闭会话写路径、detach agent，再 detach 会话。每次 detach 都绑定到确切进入的对象，因此陈旧 disposer 无法移除之后出现的同 id 替代项。
 
 loop 在发布工厂前等待必需的注册完成。它对模型选择和 inbox 句柄调用 `readerFor(session)`，将读取回调放入一个类型化对象传给驱动器；模型和 inbox 小组件接收各自的回调。工厂卸载时，全局注册可以先于 teardown 完成而消失；保留句柄在整个作用域清理期间仍可读取，包括作用域内 abort 监听器发起取消的时刻。调用方卸载、工厂卸载和句柄释放等待同一次 teardown。清队列错误不会跳过取消或等待已接纳工作，资源会保留到该工作结束。
 
 ### 持久化集成
 
-循环是 Session 写句柄在生产环境中的获取点。全新创建通过取得的句柄存储构造历史；fork 创建向 `persistence.create()` 传入父引用、截点和构造完成的 log，该方法存储这些历史后才返回。SQLite 负责前缀共享、父写者排空与 Segment 创建；JSONL 复制整个 log。随后 setup 通过实时事件流追加。恢复先取得写句柄再读取历史，并将中断尾部的修复作为普通事件追加。后端将已发布 Session 的事件、flush 屏障和退役路由到活跃句柄。驱动器提交收尾事件后，teardown 关闭句柄；close 排空已路由的缓冲并释放所有权。没有后端时，Session 只存在于内存中。
+循环通过 `ctx.sessionData` 取得可写 Session 数据，并据此构造每个 Session；有后端时，数据拥有该 Session 的写句柄。全新创建向 `sessionData.create()` 传入 header、seed 与 fork 的 `parentSource`；persisted 提供方向 `persistence.create()` 传入 fork 构造完成的完整 log，该方法存储这些历史后才返回。SQLite 负责前缀共享、父写者排空与 Segment 创建；JSONL 复制整个 log。其他构造历史在发布前紧邻的时刻通过数据存储，setup 通过实时事件流追加。恢复调用 `sessionData.open(id, { mode: 'write' })`，它先取得写句柄再读取历史，并在返回数据前将中断尾部的修复作为普通事件存储；`SessionPersistenceNotFoundError` 让配置了确切 `sessionId` 的 agent 回退到首次创建。后端将已发布 Session 的事件、flush 屏障和退役路由到活跃句柄。驱动器提交收尾事件后，teardown 关闭数据；close 排空已路由的缓冲并释放所有权。没有后端时，Session 只存在于内存中。
+
+普通恢复先构造 Session 并 flush 恢复标记，再检查所有者与工厂是否存活。`createFromData(data, { mode: 'restore' })` 同样先构造 Session，但调用方信号已中止时跳过该 flush：标记留在内存中，交接不改变存储，初始化在关闭数据后以取消错误拒绝。构造或标记写入失败时会关闭已取得的数据，并保留原始错误。
 
 ### 轮次与步骤流程
 

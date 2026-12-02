@@ -9,7 +9,7 @@
  * `sidebar.workspaces.session.row.action` list. Session and Workspace
  * hover cards are suppressed while their menu is open.
  */
-import { useEffect, useId, useRef } from 'react'
+import { useCallback, useEffect, useId, useRef, type MouseEvent } from 'react'
 import clsx from 'clsx'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -574,6 +574,18 @@ export function SessionNodeItem({
     rowRef.current?.scrollIntoView({ block: 'nearest' })
     onReveal()
   }, [onReveal])
+  const armRename = useCallback((e: MouseEvent<HTMLSpanElement>): void => {
+    if (e.detail !== 1) return
+    renameArmed.current = true
+    // One shared function and options: repeated presses add one listener.
+    window.addEventListener('blur', disarmRename, { once: true })
+  }, [disarmRename])
+  const requestRename = useCallback((e: MouseEvent<HTMLSpanElement>): void => {
+    e.stopPropagation()
+    if (!renameArmed.current) return
+    renameArmed.current = false
+    onRenameRequest(node.id, row.title)
+  }, [node.id, onRenameRequest, row.title])
   const ownRow = (
     <div
       ref={rowRef}
@@ -639,20 +651,8 @@ export function SessionNodeItem({
       <MarqueeText
         ref={titleRef}
         className={css.title}
-        onMouseDown={(e) => {
-          if (e.detail !== 1) return
-          renameArmed.current = true
-          // One shared function and options: repeated presses add one listener.
-          window.addEventListener('blur', disarmRename, { once: true })
-        }}
-        onDoubleClick={row.blank || !renamable
-          ? undefined
-          : (e) => {
-            e.stopPropagation()
-            if (!renameArmed.current) return
-            renameArmed.current = false
-            onRenameRequest(node.id, row.title)
-          }}
+        onMouseDown={armRename}
+        onDoubleClick={row.blank || !renamable ? undefined : requestRename}
       >
         {title}
       </MarqueeText>

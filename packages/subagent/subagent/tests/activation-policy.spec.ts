@@ -221,8 +221,9 @@ describe('in-process policy inheritance', () => {
 
       expect(child.session.header.isSeeded).toBe(true)
       expect(child.session.inheritedEventCount).toBe(1)
-      expect(child.session.firstLiveSeq).toBe(seed.length)
-      // seq 1 is the constructor's end-seed marker.
+      // seq 1 is the inherited end-seed marker, which the Session data service writes into the child log at creation.
+      expect(child.session.snapshotEvents()[seed.length]).toMatchObject({ type: 'session/end-seed', data: { inherited: true } })
+      expect(child.session.firstLiveSeq).toBe(seed.length + 1)
       expect(child.session.snapshotEvents().filter(event => event.type === 'sandbox/mode')).toMatchObject([
         { seq: 0, data: { mode: 'workspace-write' } },
         { seq: 4, data: { mode: 'read-only', source: 'delegation' } },

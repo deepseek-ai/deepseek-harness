@@ -184,6 +184,8 @@ export function DiffBlock({ diffs, labels, maxLines = DEFAULT_DIFF_MAX_LINES, cl
 
   const onToggle = useCallback(() => { setExpanded(value => !value) }, [])
 
+  const onWrap = useCallback(() => { setWrapped(value => !value) }, [])
+
   if (rows.length === 0) return null
 
   const hidden = rows.length - maxLines
@@ -198,7 +200,7 @@ export function DiffBlock({ diffs, labels, maxLines = DEFAULT_DIFF_MAX_LINES, cl
   return (
     <div className={clsx(cardCss.card, css.block, className)} data-diff="" data-code-wrap={wrapped}>
       <CodeToolbar lang={language} labels={labels} copyLabel={labels.copy} copiedLabel={labels.copied}
-        copied={copied} wrapped={wrapped} onCopy={onCopy} onWrap={() => { setWrapped(value => !value) }} />
+        copied={copied} wrapped={wrapped} onCopy={onCopy} onWrap={onWrap} />
       <div className={css.body}>
         {head.map((row, index) => (
           <div key={index} className={clsx(css.line, ROW_CLASS[row.kind])}>{row.text}</div>

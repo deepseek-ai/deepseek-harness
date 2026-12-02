@@ -1,5 +1,5 @@
 /** Session-targeted confirmation that outlives the model menu which opened it. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -43,10 +43,10 @@ function DisableConfirmationForm({ sessionId, cancelDisable, disableTeam, t }: {
 }) {
   const [state, setState] = useState<{ kind: 'ready' } | { kind: 'saving' } | { kind: 'failed'; message: string }>({ kind: 'ready' })
   const saving = state.kind === 'saving'
-  const cancel = (): void => {
+  const cancel = useCallback((): void => {
     if (!saving) cancelDisable(sessionId)
-  }
-  const confirm = (): void => {
+  }, [cancelDisable, saving, sessionId])
+  const confirm = useCallback((): void => {
     if (saving) return
     setState({ kind: 'saving' })
     void disableTeam(sessionId).then((failure) => {
@@ -55,7 +55,7 @@ function DisableConfirmationForm({ sessionId, cancelDisable, disableTeam, t }: {
     }, (error: unknown) => {
       setState({ kind: 'failed', message: error instanceof Error ? error.message : String(error) })
     })
-  }
+  }, [cancelDisable, disableTeam, saving, sessionId])
   return (
     <Modal open tone="warning" title={t('disable.title')} closeLabel={t('disable.close')} onClose={cancel}
       className={css.dialog ?? ''} contentClassName={css.content ?? ''}

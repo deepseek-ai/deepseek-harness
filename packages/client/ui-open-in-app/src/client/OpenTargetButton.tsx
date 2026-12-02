@@ -1,5 +1,5 @@
 /** Shared file and directory opener: one default action, application menu, and one reported outcome per gesture. */
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   IconChevronDownOutlineRegular, IconFolderOpenOutlineRegular, IconRightUpOutlineRegular, Menu, Tooltip,
@@ -97,7 +97,11 @@ export function OpenTargetButton(props: OpenTargetButtonProps): ReactNode {
   const hasMenu = props.loading === true || props.failed || applications.length + (kind === 'file' ? 1 : 0) > 1
   const revealDefault = kind === 'file' && preferred === undefined && props.loading !== true
   const primaryLabel = preferred === undefined ? t('path.reveal') : t('open.title', { app: preferred.name })
-  const run = (operation: OpenTargetOperation): void => { setMenuOpen(false); act(operation) }
+  const run = useCallback((operation: OpenTargetOperation): void => { setMenuOpen(false); act(operation) }, [act])
+  const onMenuClose = useCallback((): void => { setMenuOpen(false) }, [])
+  const onMenuSelect = useCallback((id: string): void => {
+    run(id === 'reveal' ? { kind: 'reveal' } : { kind: 'application', id: id.slice(4) })
+  }, [run])
   const primary = (): void => {
     if (revealDefault) { run({ kind: 'reveal' }); return }
     // The Host's default marker is best effort. With none, request the application
@@ -118,7 +122,7 @@ export function OpenTargetButton(props: OpenTargetButtonProps): ReactNode {
       portal
       dense
       align="end"
-      onClose={() => { setMenuOpen(false) }}
+      onClose={onMenuClose}
       items={[
         ...applications.map(app => ({
           id: `app:${app.id}`,
@@ -131,7 +135,7 @@ export function OpenTargetButton(props: OpenTargetButtonProps): ReactNode {
         id: 'reveal', icon: <IconFolderOpenOutlineRegular />,
         label: revealDefault ? t('path.appDefault', { app: t('path.reveal') }) : t('path.reveal'),
       }] : []}
-      onSelect={(id) => { run(id === 'reveal' ? { kind: 'reveal' } : { kind: 'application', id: id.slice(4) }) }}
+      onSelect={onMenuSelect}
       anchor={(
         <div className={css.split} data-open-target={kind} data-size={props.prominent ? 'large' : 'compact'}
           data-open-path={kind === 'file' && !props.prominent ? '' : undefined} data-state={disabled ? 'busy' : 'idle'}>

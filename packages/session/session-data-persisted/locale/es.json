@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Datos de sesión persistidos",
+    "description": "Mantenga los registros de sesión en memoria y guárdelos mediante el backend de persistencia montado para crear, reanudar y leer sesiones."
+  }
+}

@@ -1,4 +1,5 @@
 /** Shared Web renderer for Client menu contributions. */
+import { useCallback } from 'react'
 import { Menu, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsStore, PropsRenderSlots, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -46,6 +47,7 @@ type Props = PropsStore<ReturnType<typeof createMenuStore>>
 export function MenuOverlay({ useStore, actions, renderSlot, close, select, returnFocus, useCatalog, t }: Props) {
   const catalog = useCatalog(value => value)
   const { target, point, items, notice, occurrence, closing, replacing } = useStore(s => s)
+  const dismissNotice = useCallback(() => { actions.notify(null) }, [actions])
   return <>
     <Menu key={occurrence} open={target !== null} anchor={null} portal autoFocus contextual returnFocus={returnFocus}
       submenuBackLabel={t('back')} isExternalTrigger={isContextMenuTrigger}
@@ -57,6 +59,6 @@ export function MenuOverlay({ useStore, actions, renderSlot, close, select, retu
     </Menu>
     {notice !== null && <Toast key={notice.id} text={notice.text}
       {...notice.action === undefined ? {} : { actions: [notice.action] }}
-      {...notice.success ? { tone: 'success' as const } : {}} onDone={() => { actions.notify(null) }} />}
+      {...notice.success ? { tone: 'success' as const } : {}} onDone={dismissNotice} />}
   </>
 }

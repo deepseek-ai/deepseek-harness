@@ -1,6 +1,6 @@
 /** Complete image bytes rendered in a shared zoom viewport. */
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type SyntheticEvent } from 'react'
 import { DraggableImage } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { bindImagePan } from './pan.ts'
 import type { PropsLocale, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -145,6 +145,11 @@ function LoadedImage({
   }, [])
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [width, setWidth] = useState<number>()
+  const handleLoad = useCallback((event: SyntheticEvent<HTMLImageElement>): void => {
+    setWidth(event.currentTarget.naturalWidth)
+    setState('ready')
+  }, [])
+  const handleError = useCallback((): void => { setState('failed') }, [])
   return <ZoomViewport
     preference={preference}
     intrinsicWidth={width}
@@ -171,8 +176,8 @@ function LoadedImage({
           name={name}
           original={file}
           referrerPolicy="no-referrer"
-          onLoad={(event) => { setWidth(event.currentTarget.naturalWidth); setState('ready') }}
-          onError={() => { setState('failed') }}
+          onLoad={handleLoad}
+          onError={handleError}
         />
       </div>
     </div>

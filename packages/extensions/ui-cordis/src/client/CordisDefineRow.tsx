@@ -1,6 +1,6 @@
 /** Read-only `cordis_define` card with Host and Client source tabs. */
 
-import { useId, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import {
   CodeBlock, DisclosureRow, IconCodeOutlineRegular, InspectButton,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -52,6 +52,7 @@ function StartedCordisDefineRow({
   const [expanded, setExpanded] = useState(false)
   const [selectedSource, setSelectedSource] = useState<SourceTab>(card.clientCode !== null ? 'client' : 'host')
   const sourcePanelId = useId()
+  const onToggle = useCallback(() => { setExpanded(value => !value) }, [])
 
   const row = card.pluginId === null
     ? undefined
@@ -95,7 +96,7 @@ function StartedCordisDefineRow({
         expandable={expandable}
         expandOnRowClick
         keepContentWhenOpen
-        onToggle={() => { setExpanded(value => !value) }}
+        onToggle={onToggle}
         collapsedContent={(
           <>
             <span className={css.separator} aria-hidden />

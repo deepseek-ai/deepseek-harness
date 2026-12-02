@@ -260,9 +260,9 @@ class LogBuilder {
     const text = lines.join('\n')
     // A user message without any content keeps one empty text block: the row
     // renders, and the request assembly drops it like any empty user message.
-    const content: ContentBlock[] = text.trim().length > 0
-      ? [...attachments, { type: 'text', text }]
-      : attachments.length > 0 ? attachments : [{ type: 'text', text: '' }]
+    let content = attachments
+    if (text.trim().length > 0) content = [...attachments, { type: 'text', text }]
+    else if (attachments.length === 0) content = [{ type: 'text', text: '' }]
     return { id: brandString<MessageId>(this.id()), role: 'user', content, source: { kind: 'user' } }
   }
 

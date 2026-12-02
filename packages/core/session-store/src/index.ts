@@ -39,20 +39,22 @@ import type {
   SessionId,
   SessionMessageProjection,
   SessionSeedEventState,
-  SessionSeedMode,
   SessionSurface,
   SurfaceEventType,
   SurfaceIntent,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface, SessionStore as SessionStoreInterface } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import type { ReadonlySessionData, SessionData } from '@deepseek-ai/dsh-session-data'
 import { SurfaceManager } from './surface.ts'
-import { foldRequestHeader } from './request-header.ts'
+import { requestContextStateDefinition, requestHeaderStateDefinition } from './request-header.ts'
 import { ToolHistoryProjection } from './tool-history.ts'
+import { replaySurfaceEvents } from './validation.ts'
 
 export { SessionPreparation } from './preparation.ts'
 export type { SessionPreparationOptions } from './preparation.ts'
 export { foldSurface } from './surface.ts'
-export { canonicalHeader, foldRequestHeader, headerEquals } from './request-header.ts'
+export { canonicalHeader, headerEquals } from './request-header.ts'
 export { validateSessionLog } from './validation.ts'
 
 type SessionCallback = (...args: unknown[]) => unknown
@@ -214,7 +216,14 @@ function createAppendEvent(snapshot: ReturnType<typeof snapshotAppend>, seq: Ses
  * Seeding with an existing event log replays/forks a session.
  */
 export class Session implements SessionInterface {
+  /**
+   * Surface-accepted references to the data's events, read by the surface and
+   * the incremental folds. Transitional: it holds the same event objects as the
+   * data's log, and every append pushes to both.
+   */
   private log: SessionEvent[] = []
+  /** The data this Session was constructed from; every append and event read goes through it. */
+  private readonly data: SessionData
   private batchPublication: SessionEvent | undefined
   /** Single incremental owner of surface acceptance and projection state. */
   private readonly surfaceManager: SurfaceManager
@@ -253,7 +262,10 @@ export class Session implements SessionInterface {
     inheritedEventCount?: SessionLogOffset,
     projections?: readonly SessionMessageProjection[],
   ): Session {
-    return new Session(id, seed, header, 'snapshot', inheritedEventCount, projections)
+    return Session.fromData(new ArraySessionData(checkSessionLog(id, header, seed, inheritedEventCount, 'snapshot')), {
+      mode: 'create',
+      ...projections === undefined ? {} : { projections },
+    })
   }
 
   /**
@@ -279,43 +291,57 @@ export class Session implements SessionInterface {
     eventState: SessionSeedEventState,
     projections?: readonly SessionMessageProjection[],
   ): Session {
-    return new Session(
-      id,
-      seed,
-      header,
-      eventState,
-      inheritedEventCount,
-      projections,
-    )
+    return Session.fromData(new ArraySessionData(checkSessionLog(id, header, seed, inheritedEventCount, eventState)), {
+      mode: 'restore',
+      ...projections === undefined ? {} : { projections },
+    })
+  }
+
+  /**
+   * Construct a detached Session over data that no other Session was
+   * constructed from: replay its events through the surface and append the
+   * marker that `mode` requires. Appends go through the data.
+   * @param data - writable data whose header, events, and inherited cut are validated.
+   * @param options.mode - `create` for new data, `restore` for opened stored data.
+   * @param options.projections - pure interpreters for plugin-owned message changes.
+   * @returns a detached session.
+   * @throws when an event fails surface replay or requires a missing message interpreter.
+   */
+  static fromData(
+    data: SessionData,
+    options: {
+      readonly mode: 'create' | 'restore'
+      readonly projections?: readonly SessionMessageProjection[]
+    },
+  ): Session {
+    return new Session(data, options.mode, options.projections)
   }
 
   private constructor(
-    id: SessionId,
-    seed?: readonly SessionEvent[],
-    header?: SessionHeader,
-    mode: SessionSeedMode = 'snapshot',
-    suppliedInheritedEventCount?: SessionLogOffset,
+    data: SessionData,
+    mode: 'create' | 'restore',
     projections: readonly SessionMessageProjection[] = [],
   ) {
+    this.data = data
     this.surfaceManager = new SurfaceManager(this.log, SessionLogOffset(0), projections)
-    const checked = checkSessionLog(id, header, seed, suppliedInheritedEventCount, mode, this.log, this.surfaceManager)
+    replaySurfaceEvents(data.snapshotEvents(), this.log, this.surfaceManager)
     this.firstLiveSeq = SessionLogOffset(this.log.length)
-    this.header = checked.header
-    const inheritedEventCount = checked.inheritedEventCount
+    this.header = data.header
+    const inheritedEventCount = data.inheritedEventCount
     this.inheritedEventCount = inheritedEventCount
-    this.firstLifecycleSeq = mode === 'snapshot' && this.header.isSeeded ? inheritedEventCount : this.firstLiveSeq
+    this.firstLifecycleSeq = mode === 'create' && this.header.isSeeded ? inheritedEventCount : this.firstLiveSeq
     // A fresh seeded child always owns one tagged marker at its inherited cut,
     // even when the copied prefix already ends in an ancestor marker. Restore
-    // retains that durable marker and appends only the ordinary resume marker.
-    if (seed !== undefined && mode === 'snapshot' && needsInheritedSeedMarker(this.header, this.log, inheritedEventCount)) {
+    // retains that durable marker and appends only the ordinary resume marker,
+    // also to an empty stored log. A creation without fork lineage marks the
+    // end of non-empty data; empty data, from an empty seed or from none,
+    // stays empty.
+    if (mode === 'create' && needsInheritedSeedMarker(this.header, this.log, inheritedEventCount)) {
       this.append('session/end-seed', { inherited: true })
-    } else if (seed !== undefined && !(mode === 'snapshot' && this.header.isSeeded) && this.log.at(-1)?.type !== 'session/end-seed') {
+    } else if ((mode === 'restore' || (!this.header.isSeeded && !data.isEmpty)) && this.log.at(-1)?.type !== 'session/end-seed') {
       this.append('session/end-seed', {})
     }
   }
-
-  /** Cached immutable full snapshot of the private append-only log. */
-  private eventsSnapshot: readonly SessionEvent[] | undefined
 
   /**
    * Return the immutable event stored at one exact sequence number.
@@ -325,7 +351,7 @@ export class Session implements SessionInterface {
    * @returns the accepted event, or undefined when the log does not contain it.
    */
   eventAt(seq: SessionSeq): SessionEvent | undefined {
-    return this.log[seq]
+    return this.data.eventAt(seq)
   }
 
   /**
@@ -342,11 +368,30 @@ export class Session implements SessionInterface {
     fromSeq: SessionLogOffset = SessionLogOffset(0),
     toSeqExclusive: SessionLogOffset = this.seq,
   ): readonly SessionEvent[] {
-    if (fromSeq === 0 && toSeqExclusive === this.log.length) {
-      this.eventsSnapshot ??= Object.freeze([...this.log])
-      return this.eventsSnapshot
-    }
-    return Object.freeze(this.log.slice(fromSeq, toSeqExclusive))
+    return this.data.snapshotEvents(fromSeq, toSeqExclusive)
+  }
+
+  /**
+   * Read an immutable snapshot of a half-open event sequence range.
+   * The range is captured when the call starts; later appends do not change the result.
+   * @param fromSeq - non-negative inclusive sequence number; defaults to the log start.
+   * @param toSeqExclusive - non-negative exclusive sequence number; defaults to the current end.
+   * @returns a frozen array of the selected deeply frozen events.
+   */
+  readEvents(
+    fromSeq: SessionLogOffset = SessionLogOffset(0),
+    toSeqExclusive: SessionLogOffset = this.seq,
+  ): Promise<readonly SessionEvent[]> {
+    return this.data.readEvents(fromSeq, toSeqExclusive)
+  }
+
+  /**
+   * Return the read-only view of this Session's data: the same object on every
+   * call, sharing the log and seeing later appends.
+   * @returns the data's view.
+   */
+  readonlyView(): ReadonlySessionData {
+    return this.data.readonlyView()
   }
 
   /**
@@ -365,7 +410,7 @@ export class Session implements SessionInterface {
   }
 
   get seq(): SessionLogOffset {
-    return SessionLogOffset(this.log.length)
+    return this.data.seq
   }
 
   get currentBatchPublication(): SessionEvent | undefined {
@@ -422,7 +467,7 @@ export class Session implements SessionInterface {
         return { event, args, callbacks }
       })
       for (const event of events) this.log.push(event)
-      this.eventsSnapshot = undefined
+      this.data.append(events)
       acceptSurface()
       if (entry !== undefined) {
         for (const { event, args, callbacks } of publications) {
@@ -503,7 +548,7 @@ export class Session implements SessionInterface {
         ? undefined
         : collectSessionCallbacks(entry.emitCtx, [entry.carrier, 'session/event', ...callbackArgs])
       this.log.push(event)
-      this.eventsSnapshot = undefined
+      this.data.append([event])
       if (entry !== undefined && callbacks !== undefined) {
         invokeContainedSessionObservers(entry.emitCtx, 'session/event', entry.id, callbackArgs, callbacks)
       }
@@ -515,35 +560,40 @@ export class Session implements SessionInterface {
     }
   }
 
-  /** Cached fold of the request-header events — see {@link requestHeader}. */
-  private headerFold: EpochHeader | undefined
-  /** Log position (events consumed) the header fold has reached. */
-  private headerFoldSeq = 0
+  /** Header {@link requestHeader} froze last; the same object is not frozen again. */
+  private frozenHeader: EpochHeader | undefined
 
+  /**
+   * The {@link EpochHeader} in force after the log's last header event — the
+   * header the NEXT request will be compared against — or undefined before
+   * the first `request/header` snapshot. Read by evaluating
+   * `requestHeaderStateDefinition` over this Session's data, so each header
+   * event is folded once.
+   * @returns the immutable header, or undefined when no header event exists yet.
+   */
   requestHeader(): EpochHeader | undefined {
-    if (this.headerFoldSeq < this.log.length) {
-      // Frozen on update: the fold is session state exposed by reference — a
-      // consumer mutating it in place (instead of building a replacement)
-      // would desync every later comparison against the log, so mutation
-      // throws instead.
-      this.headerFold = deepFreeze(foldRequestHeader(this.log.slice(this.headerFoldSeq), this.headerFold))
-      this.headerFoldSeq = this.log.length
-    }
-    return this.headerFold
+    const header = this.data.evaluateState(requestHeaderStateDefinition) ?? undefined
+    // Frozen before it is returned: the header is session state exposed by
+    // reference — a consumer mutating it in place (instead of building a
+    // replacement) would desync every later comparison against the log, so
+    // mutation throws instead.
+    if (header !== undefined && header !== this.frozenHeader) this.frozenHeader = deepFreeze(header)
+    return header
   }
 
-  /** Cached fold of `request/context` events. */
-  private contextFold: RequestContext | undefined
-  private contextFoldSeq = 0
+  /** Route metadata {@link requestContext} froze last; the same object is not frozen again. */
+  private frozenContext: RequestContext | undefined
 
+  /**
+   * Return the latest resolved route metadata, or `undefined` before the first
+   * `request/context` event. Read by evaluating `requestContextStateDefinition`
+   * over this Session's data, so each event is folded once.
+   * @returns the latest immutable route metadata.
+   */
   requestContext(): RequestContext | undefined {
-    if (this.contextFoldSeq < this.log.length) {
-      for (const event of this.log.slice(this.contextFoldSeq)) {
-        if (event.type === 'request/context') this.contextFold = deepFreeze({ ...event.data })
-      }
-      this.contextFoldSeq = this.log.length
-    }
-    return this.contextFold
+    const context = this.data.evaluateState(requestContextStateDefinition) ?? undefined
+    if (context !== undefined && context !== this.frozenContext) this.frozenContext = deepFreeze(context)
+    return context
   }
 
   /** Cached historical tool definitions and updates for request projection. */
@@ -679,6 +729,23 @@ export class SessionStore extends Service implements SessionStoreInterface {
     }
     const header = buildSessionHeader(sessionId, options?.meta)
     const session = Session.create(sessionId, options?.seed, header, options?.inheritedEventCount, this.projections)
+    attachments.set(session, null)
+    return session
+  }
+
+  /**
+   * Construct a store-owned, unentered Session from data that no other Session
+   * was constructed from, with the store's message interpreters. Pairs with
+   * {@link enter} + {@link announce} like {@link prepare}.
+   * @param data - writable data; the caller still owns it when this throws.
+   * @param options.mode - `create` for new data, `restore` for opened stored data.
+   * @returns the store-owned session, not yet entered and read-only until announced.
+   * @throws if a session with the data's id already exists or surface replay fails.
+   */
+  prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore' }): Session {
+    const id = data.header.id
+    if (this.store.has(id)) throw new Error(`session "${id}" already exists`)
+    const session = Session.fromData(data, { mode: options.mode, projections: this.projections })
     attachments.set(session, null)
     return session
   }

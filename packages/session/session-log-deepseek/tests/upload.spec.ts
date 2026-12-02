@@ -16,6 +16,7 @@ import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-e
 import { createDeveloperMessage, createAssistantMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import * as SessionLogDeepSeek from '../src/index.ts'
+import { osName } from '../src/environment.ts'
 import type { DeepSeekSessionLogExtension, DeepSeekSessionLogWireEvent, DeepSeekSessionLogWireSurfaceOp } from '../src/types.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -234,6 +235,13 @@ describe('incremental DeepSeek session-log upload', () => {
       throughSeq: 1,
     })
     expect(firstPayload?.events).toHaveLength(2)
+    const environment = firstPayload?.environment
+    for (const value of [
+      environment?.appVersion, environment?.osName, environment?.osVersion,
+      environment?.osArch, environment?.appArch,
+    ]) expect(typeof value).toBe('string')
+    expect(environment?.osName).toBe(osName(process.platform))
+    expect(['darwin', 'win32', 'linux'].map(osName)).toEqual(['macos', 'windows', 'linux'])
     await first.accept()
     expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(1)
     expect(session.snapshotEvents().at(-1)?.data).toEqual({

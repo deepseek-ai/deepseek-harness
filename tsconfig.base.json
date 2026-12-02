@@ -41,6 +41,8 @@
       "@deepseek-ai/dsh-client-ui-entry-customization": ["./packages/client/ui-entry-customization/src/index.ts"],
       "@deepseek-ai/dsh-client-ui-entry-customization/client": ["./packages/client/ui-entry-customization/src/client/index.ts"],
       "@deepseek-ai/dsh-client-ui-entry-customization/src/*": ["./packages/client/ui-entry-customization/src/*"],
+      // The persisted data implementation classes live behind the package's ./src/* export; tests import them without widening the plugin root.
+      "@deepseek-ai/dsh-session-data-persisted/src/*": ["./packages/session/session-data-persisted/src/*"],
       "@deepseek-ai/dsh-im-bundle": ["./packages/experimental/im-bundle/src/index.ts"],
       "@deepseek-ai/dsh-im-bundle/src/*": ["./packages/experimental/im-bundle/src/*"],
       "@deepseek-ai/dsh-im": ["./packages/experimental/im/src/index.ts"],
@@ -639,6 +641,8 @@
       "@deepseek-ai/dsh-sdk-minimal": ["./packages/bundle/sdk-minimal/src"],
       "@deepseek-ai/dsh-session": ["./packages/core/session/src"],
       "@deepseek-ai/dsh-session-checkpoint-policy": ["./packages/session/session-checkpoint-policy/src"],
+      "@deepseek-ai/dsh-session-data": ["./packages/core/session-data/src"],
+      "@deepseek-ai/dsh-session-data-persisted": ["./packages/session/session-data-persisted/src"],
       "@deepseek-ai/dsh-session-format": ["./packages/session/session-format/src"],
       "@deepseek-ai/dsh-session-format-catalog": ["./packages/session/session-format-catalog/src"],
       "@deepseek-ai/dsh-session-format-v0-to-v1": ["./packages/session/session-format-v0-to-v1/src"],

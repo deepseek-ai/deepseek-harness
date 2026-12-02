@@ -1,6 +1,6 @@
 /** Liveshare owner-side share dialog. */
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Button, IconCloseOutlineRegular, IconQuestionOutlineRegular, Input, Modal,
   Tooltip, writeClipboard,
@@ -77,10 +77,10 @@ export function LiveshareShareDialog({
    * @param relayUrl - Address to put in force.
    * @returns Nothing; the hook states the outcome.
    */
-  const saveRelay = (relayUrl: string): Promise<void> => saveRelayAddress(relayUrl, {
+  const saveRelay = useCallback((relayUrl: string): Promise<void> => saveRelayAddress(relayUrl, {
     verified: ownerIdentity.state === 'verified',
     refresh: refreshIdentity,
-  })
+  }), [ownerIdentity, refreshIdentity, saveRelayAddress])
 
   /**
    * Adopt the record the host answered a create with.
@@ -101,25 +101,25 @@ export function LiveshareShareDialog({
   })
   const { busy, modeOutcome, create, isCreating } = createForm
 
-  const copy = async (): Promise<void> => {
+  const copy = useCallback(async (): Promise<void> => {
     const ok = await writeClipboard(link)
     setCopied(ok)
     setError(ok ? '' : t('dialog.copyFailed'))
-  }
+  }, [link, t])
 
   /** Copy the sign-in address the owner has to open by hand. */
-  const copyLoginLink = async (url: string): Promise<void> => {
+  const copyLoginLink = useCallback(async (url: string): Promise<void> => {
     const ok = await writeClipboard(url)
     setCopiedLoginLink(ok ? url : undefined)
     setError(ok ? '' : t('dialog.copyFailed'))
-  }
+  }, [t])
 
   /**
    * Close the dialog, warning once when the owner has picks that were never saved.
    *
    * A second close after the warning discards them: the warning states that before it happens.
    */
-  const requestClose = (): void => {
+  const requestClose = useCallback((): void => {
     if (isCreating()) return
     /* v8 ignore start -- the edit panel's dirty close is covered through its own surface. */
     if (edit.dirty && !edit.discardWarned) {
@@ -128,7 +128,7 @@ export function LiveshareShareDialog({
     }
     /* v8 ignore stop */
     onClose()
-  }
+  }, [edit, isCreating, onClose])
 
   /** Whether this dialog may configure and create the share: a verified owner is the only prerequisite. */
   const canConfigure = (): boolean => mayCreateShare(ownerIdentity)
@@ -204,6 +204,21 @@ export function LiveshareShareDialog({
   /** Whether the sign-in action may run: the address it would sign in at must be saved and answering. */
   const mayVerify = (): boolean => relayNamed && !relayDraftUnsaved() && connectivity === 'ok'
 
+  const onRelayChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    editDraft(event.target.value)
+  }, [editDraft])
+
+  const onRelayBlur = useCallback((): void => {
+    if (relayDraft.trim() !== '' && (!relayNamed || relayDraftUnsaved())) void saveRelay(relayDraft)
+  }, [relayDraft, relayDraftUnsaved, relayNamed, saveRelay])
+
+  const onRelayKeyDown = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      void saveRelay(relayDraft)
+    }
+  }, [relayDraft, saveRelay])
+
   // The permission check follows sign-in: once the Host reports a verified identity for an address
   // that answers, this host asks whether the Relay accepts its credential there without another click.
   useEffect(() => {
@@ -260,16 +275,9 @@ export function LiveshareShareDialog({
                   aria-label={t('dialog.relay')}
                   title={relayDraft}
                   placeholder={t('dialog.relayUnset')}
-                  onChange={(event) => { editDraft(event.target.value) }}
-                  onBlur={() => {
-                    if (relayDraft.trim() !== '' && (!relayNamed || relayDraftUnsaved())) void saveRelay(relayDraft)
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault()
-                      void saveRelay(relayDraft)
-                    }
-                  }}
+                  onChange={onRelayChange}
+                  onBlur={onRelayBlur}
+                  onKeyDown={onRelayKeyDown}
                 />
               </div>
               {relayDraftUnsaved() ? <span className={css.hint}>{t('dialog.relayUnsavedHint')}</span> : null}

@@ -371,7 +371,7 @@ export function validateSeedEvent(source: SessionEvent, index: number, mode: Ses
 }
 
 /**
- * The incremental surface validator that seed admission drives. It is
+ * The incremental surface validator that surface replay drives. It is
  * constructed over the log array the caller passes alongside it and reads each
  * accepted event from that array before it validates the next candidate.
  */
@@ -387,41 +387,20 @@ export interface SurfaceTransitionValidator {
 }
 
 /**
- * Admit one validated seed event through the surface transition.
- * @param event - validated event at `index`, not yet in the log `surface` reads.
- * @param index - position in the seed.
- * @param surface - incremental surface validator carrying the message interpreters.
- * @throws `invalid seed event at index <index>: …` when the surface rejects the event.
- */
-export function replaySurfaceEvent(event: SessionEvent, index: number, surface: SurfaceTransitionValidator): void {
-  // A seed is accepted incrementally through the same transition as a
-  // live append and a full-log fold. The candidate is planned before it
-  // enters `log`, so a failure cannot partially mutate the surface.
-  try {
-    surface.validateNext(event)
-  } catch (error: unknown) {
-    throw new Error(`invalid seed event at index ${index}: ${error instanceof Error ? error.message : 'invalid surface metadata'}`)
-  }
-}
-
-/**
- * Validate seed events in order and push each accepted event into `log`, which `surface` reads.
- * Each event passes {@link validateSeedEvent} and then {@link replaySurfaceEvent} before it enters `log`.
+ * Validate seed events in order and push each accepted event into `log`.
+ * Each event passes {@link validateSeedEvent} before it enters `log`.
  * @param seed - borrowed or adopted events.
  * @param mode - `snapshot` pushes deeply frozen copies; an event state pushes the adopted events.
- * @param log - empty log that `surface` was constructed over.
- * @param surface - incremental surface validator carrying the message interpreters.
+ * @param log - empty log that receives the accepted events.
  * @throws on the first invalid event; `log` then holds the accepted prefix.
  */
 export function acceptSeedEvents(
   seed: readonly SessionEvent[],
   mode: SessionSeedMode,
   log: SessionEvent[],
-  surface: SurfaceTransitionValidator,
 ): void {
   for (const [index, source] of seed.entries()) {
     const snapshot = validateSeedEvent(source, index, mode)
-    replaySurfaceEvent(snapshot, index, surface)
     log.push(mode === 'snapshot' ? deepFreeze(snapshot) : snapshot)
   }
 }
@@ -496,21 +475,23 @@ export interface CheckSessionLogResult {
   readonly header: SessionHeader
   /** Inherited event count validated against `header` and `events`. */
   readonly inheritedEventCount: SessionLogOffset
+  /** Accepted seed events, contiguous from seq 0, in a new array owned by the caller. */
+  readonly events: SessionEvent[]
 }
 
 /**
  * Validate a header, seed, and inherited cut in Session construction order.
  * An event-state `mode` validates the header first; `snapshot` validates the
- * events first. Each event passes the surface transition before the next is read.
+ * events first. Surface replay runs afterwards over the accepted events, so for
+ * a log with several invalid points the first reported error can differ from a
+ * per-event interleaved check.
  * @param id - Session identity the header must carry.
  * @param header - borrowed (`snapshot`) or adopted header; omitted synthesizes a minimal header in `snapshot` mode.
  * @param seed - borrowed or adopted events; omitted means no seed.
  * @param inheritedEventCount - exact fork-inherited prefix length; required when the header is seeded.
  * @param mode - construction mode.
- * @param events - empty log that `surface` was constructed over; receives the accepted events.
- * @param surface - incremental surface validator carrying the message interpreters.
- * @returns the validated header and inherited cut.
- * @throws on the first invalid header field, event envelope, sequence, surface transition, or inherited cut.
+ * @returns the validated header, inherited cut, and accepted events.
+ * @throws on the first invalid header field, event envelope, sequence, or inherited cut.
  */
 export function checkSessionLog(
   id: SessionId,
@@ -518,8 +499,6 @@ export function checkSessionLog(
   seed: readonly SessionEvent[] | undefined,
   inheritedEventCount: SessionLogOffset | undefined,
   mode: SessionSeedMode,
-  events: SessionEvent[],
-  surface: SurfaceTransitionValidator,
 ): CheckSessionLogResult {
   const restoredHeader = mode === 'snapshot' ? undefined : validateRestoredSessionHeader(id, header)
   // Validate the seed to the SAME invariants `append` enforces, so a
@@ -529,11 +508,13 @@ export function checkSessionLog(
   // `seq = log.length` contract the whole system relies on). Without this,
   // a bad seed would surface only later as a backend rejection or a silent
   // divergence between the live log and disk.
-  if (seed !== undefined) acceptSeedEvents(seed, mode, events, surface)
+  const events: SessionEvent[] = []
+  if (seed !== undefined) acceptSeedEvents(seed, mode, events)
   const checkedHeader = restoredHeader ?? snapshotSessionHeader(id, header)
   return {
     header: checkedHeader,
     inheritedEventCount: validateInheritedCut(checkedHeader, seed !== undefined, inheritedEventCount, events, mode),
+    events,
   }
 }
 

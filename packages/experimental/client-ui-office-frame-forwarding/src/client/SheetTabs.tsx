@@ -1,5 +1,5 @@
 /** Scrollable Office part navigation; the native document remains the selection owner. */
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Button, IconFlatListOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './SheetTabs.module.css'
 
@@ -38,6 +38,9 @@ export function SheetTabs({ parts, selected, onSelect, label, listLabel, panelId
   const tabs = useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const closeMenu = useCallback((): void => { setMenuOpen(false) }, [])
+  const selectFromMenu = useCallback((id: string): void => { setMenuOpen(false); onSelect(Number(id)) }, [onSelect])
+  const toggleMenu = useCallback((): void => { setMenuOpen(value => !value) }, [])
 
   useLayoutEffect(() => {
     const container = root.current as HTMLDivElement, list = tabs.current as HTMLDivElement, scroll = scroller.current as HTMLDivElement
@@ -107,8 +110,8 @@ export function SheetTabs({ parts, selected, onSelect, label, listLabel, panelId
       {overflow && (
         <Menu
           open={menuOpen}
-          onClose={() => { setMenuOpen(false) }}
-          onSelect={(id) => { setMenuOpen(false); onSelect(Number(id)) }}
+          onClose={closeMenu}
+          onSelect={selectFromMenu}
           selectedId={String(selected)}
           items={parts.map(part => ({ id: String(part.index), label: part.name }))}
           portal
@@ -127,7 +130,7 @@ export function SheetTabs({ parts, selected, onSelect, label, listLabel, panelId
                   aria-label={listLabel}
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
-                  onClick={() => { setMenuOpen(value => !value) }}
+                  onClick={toggleMenu}
                 />
               </span>
             </Tooltip>

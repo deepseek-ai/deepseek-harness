@@ -103,6 +103,8 @@ export function ReadBlock({
 
   const onToggle = useCallback(() => { setExpanded(value => !value) }, [])
 
+  const onWrap = useCallback(() => { setWrapped(value => !value) }, [])
+
   const hidden = lines.length - maxLines
   const capped = hidden > 0 && !expanded
   const headLines = Math.ceil(maxLines / 2)
@@ -131,7 +133,7 @@ export function ReadBlock({
         lang={lang} title={label} status={windowed ? labels.window(lines.length, totalLines) : undefined}
         labels={labels} copyLabel={labels.copy} copiedLabel={labels.copied} copied={copied} wrapped={wrapped}
         // Empty files must not replace the clipboard with empty text.
-        onCopy={lines.length > 0 ? onCopy : undefined} onWrap={() => { setWrapped(value => !value) }}
+        onCopy={lines.length > 0 ? onCopy : undefined} onWrap={onWrap}
       />
       <div className={cardCss.body}>
         {rows(capped ? paired.slice(0, headLines) : paired)}

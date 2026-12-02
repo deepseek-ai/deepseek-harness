@@ -5,7 +5,7 @@
  * Session panel's change request card.
  */
 
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, Menu,
@@ -93,6 +93,7 @@ function Checks({ frame, snapshot, actions, t }: StatusProps): ReactNode {
   // The list is replaced as a whole with each snapshot, and check names can repeat, so lines are keyed by position.
   const lines = (checks: readonly ChangeRequestCheck[]): ReactNode =>
     checks.map((check, index) => <CheckLine key={index} check={check} openLink={actions.openLink} t={t} />)
+  const toggleAll = useCallback((): void => { setAll(!all) }, [all])
   return (
     <section className={css.statusSection} aria-label={label} data-forge-review-checks="">
       <h3 className={css.statusHead}>
@@ -113,7 +114,7 @@ function Checks({ frame, snapshot, actions, t }: StatusProps): ReactNode {
             : lines(listed)}
           <ChecksReadStatus read={read} retry={retry} t={t} />
           {displayed.checks.length > listed.length && (
-            <Fold expanded={all} total={displayed.checks.length} onToggle={() => { setAll(!all) }} t={t} />
+            <Fold expanded={all} total={displayed.checks.length} onToggle={toggleAll} t={t} />
           )}
           {rerun !== undefined && (
             <button type="button" className={clsx(css.statusLine, css.statusLineButton, css.statusAction)} disabled={busy}
@@ -147,10 +148,12 @@ function Reviewers({ frame, snapshot, actions, coarsePointer, t }: StatusProps &
     ? { ask: requestReviews, list: reviewerCandidates }
     : undefined
   const again = reviewersToAskAgain(reviewers)
-  const close = (): void => {
+  const close = useCallback((): void => {
     setOpen(false)
     setSearching(false)
-  }
+  }, [])
+  const toggleAll = useCallback((): void => { setAll(!all) }, [all])
+  const startSearch = useCallback((): void => { setSearching(true) }, [])
   const lined = reviewers.length > 0 || snapshot.reviewersTruncated || requesting !== undefined
   return (
     <section className={css.statusSection} aria-label={label} data-forge-review-reviewers="">
@@ -163,7 +166,7 @@ function Reviewers({ frame, snapshot, actions, coarsePointer, t }: StatusProps &
           {(all ? reviewers : reviewers.slice(0, LISTED)).map(reviewer => (
             <ReviewerLine key={`${reviewer.kind}:${reviewer.login}`} reviewer={reviewer} headSha={snapshot.headSha} t={t} />
           ))}
-          {reviewers.length > LISTED && <Fold expanded={all} total={reviewers.length} onToggle={() => { setAll(!all) }} t={t} />}
+          {reviewers.length > LISTED && <Fold expanded={all} total={reviewers.length} onToggle={toggleAll} t={t} />}
           {snapshot.reviewersTruncated && (
             <button type="button" className={clsx(css.statusLine, css.statusLineButton, css.statusFold)}
               onClick={() => { actions.openLink(snapshot.url) }}>
@@ -187,7 +190,7 @@ function Reviewers({ frame, snapshot, actions, coarsePointer, t }: StatusProps &
                   }} />
                 )
                 : (
-                  <ReviewRequestItems again={again} separated={false} onSearch={() => { setSearching(true) }} t={t}
+                  <ReviewRequestItems again={again} separated={false} onSearch={startSearch} t={t}
                     onRequest={(reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>) => {
                       close()
                       run(() => requesting.ask(frame, [reviewer]))

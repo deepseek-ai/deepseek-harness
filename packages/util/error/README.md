@@ -35,6 +35,18 @@ throw new ArchiveError('archive entry is missing', 'ARCHIVE_ENTRY_NOT_FOUND')
 
 Assign `this.name` a string literal in a subclass constructor when a bundler could rename the class, because `name` is persisted. Import the class from `@deepseek-ai/dsh-error` or from its `@deepseek-ai/dsh-llm` re-export; both name the same class, so `instanceof` checks agree. The [error class and code guide](../../../.agents/skills/dsh-error-handling/references/error-codes.md) defines class choice, naming, and code conventions.
 
+Render a caught value with `errorMessage` instead of `String(value)` or a local `error instanceof Error ? … : …` helper, so a thrown object, an `AbortSignal.reason`, or a rejected promise value reads as its fields rather than `[object Object]`:
+
+```ts
+import { errorMessage } from '@deepseek-ai/dsh-error'
+
+export function skipReason(error: unknown): string {
+  return `provider skipped: ${errorMessage(error)}`
+}
+```
+
+An `Error` contributes its `message`, another object with a string `message` contributes that message, and every other value renders as JSON when `JSON.stringify` can represent it. The helper stays total: a value that traps coercion or property reads renders as `<unprintable thrown value>`, and an object with no JSON text renders as `<unrepresentable thrown value>` instead of `[object Object]`. A tool that classifies cancellation keeps its own abort message, because the signal reason still carries the cancellation identity.
+
 -----
 
 <a id="understand-the-implementation"></a>

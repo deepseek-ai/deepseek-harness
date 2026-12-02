@@ -745,6 +745,7 @@ function FileMenu({ name, file, handlers, t }: {
   readonly t: Translate
 }): ReactNode {
   const [menuOpen, setMenuOpen] = useState(false)
+  const close = useCallback((): void => { setMenuOpen(false) }, [])
   return (
     <Menu
       open={menuOpen}
@@ -752,7 +753,7 @@ function FileMenu({ name, file, handlers, t }: {
       align="end"
       dense
       autoFocus
-      onClose={() => { setMenuOpen(false) }}
+      onClose={close}
       anchor={(
         <button
           type="button"

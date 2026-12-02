@@ -14,7 +14,7 @@ import z from '@deepseek-ai/schemastery'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-command-feedback'
 import type {} from '@deepseek-ai/dsh-message-feedback'
-import type { Session as SessionInterface, SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface, SessionEvent, SessionOrigin } from '@deepseek-ai/dsh-session'
 import { Session } from '@deepseek-ai/dsh-session-store'
 import {
   SessionTelemetryBackend,
@@ -25,6 +25,7 @@ import {
   type SessionTelemetrySharingStatus,
 } from '@deepseek-ai/dsh-session-telemetry'
 import { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
+import { sessionLogEnvironment } from './environment.ts'
 import { getOrCreateAnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
 import type { LogExporterOptions, SessionLogProcessorOptions, SessionLogReporter } from '@deepseek-ai/dsh-otel'
 import { DEFAULT_RECORD_FORMAT, type SessionLogRecordFormat } from './record-format.ts'
@@ -89,14 +90,33 @@ function sessionDimensionsOf(attributes: Record<string, string | number>): {
   cwd?: string
   parentSessionId?: string
   seedLength?: number
+  createdAt?: number
+  origin?: SessionOrigin
+  delegationDepth?: number
+  agentPreset?: string
+  modelName?: string
+  thinkingEffort?: string
 } {
   const cwd = attributes['session.cwd']
   const parentSessionId = attributes['session.parent_id']
   const seedLength = attributes['session.seed_length']
+  const createdAt = attributes['session.created_at']
+  const origin = attributes['session.origin']
+  const delegationDepth = attributes['session.delegation_depth']
+  const agentPreset = attributes['session.agent_preset']
+  const modelName = attributes['model_name']
+  const thinkingEffort = attributes['thinking_effort']
   return {
     ...typeof cwd === 'string' ? { cwd } : {},
     ...typeof parentSessionId === 'string' ? { parentSessionId } : {},
     ...typeof seedLength === 'number' ? { seedLength } : {},
+    /* v8 ignore next -- the coordinator stamps session.created_at on every ledger record. */
+    ...typeof createdAt === 'number' ? { createdAt } : {},
+    ...origin === 'subagent' || origin === 'side' ? { origin } : {},
+    ...typeof delegationDepth === 'number' ? { delegationDepth } : {},
+    ...typeof agentPreset === 'string' ? { agentPreset } : {},
+    ...typeof modelName === 'string' ? { modelName } : {},
+    ...typeof thinkingEffort === 'string' ? { thinkingEffort } : {},
   }
 }
 
@@ -327,6 +347,7 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
         (message) => { ctx.logger.warn(message) },
       )
     this.batcher = batcher
+    const environment = sessionLogEnvironment()
     const enqueue: SessionTelemetrySink['emit'] = (record) => {
       if (record.sourceEvent === undefined) {
         ctx.logger.warn('Session log record withheld: redaction removed sourceEvent')
@@ -338,6 +359,7 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
           sessionId: record.sourceEvent.sessionId,
           formatVersion: formatVersionOf(record.attributes),
           ...sessionDimensionsOf(record.attributes),
+          environment,
           event,
           severityNumber: SEVERITY[record.severity],
         })
@@ -347,7 +369,7 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
         sessionId: record.sourceEvent.sessionId,
         event,
         severityNumber: SEVERITY[record.severity],
-        attributes: record.attributes,
+        attributes: { ...record.attributes, ...environment },
       })
     }
     const backend: SessionTelemetrySink = {

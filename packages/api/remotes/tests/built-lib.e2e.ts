@@ -100,7 +100,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
       host.typert.register(TYPERT)
 
       const makeAgent = rawId => {
-        const session = new Session(brandString(rawId))
+        const session = Session.create(brandString(rawId))
         return {
           id: session.id,
           options: {},

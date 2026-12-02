@@ -20,6 +20,11 @@
       config:
         root: !!js dshHomePath('sessions')
 
+    # Session data for the Agent factory: in-memory Session logs stored through
+    # the persistence backend above.
+    - id: session-data-persisted
+      name: '@deepseek-ai/dsh-session-data-persisted'
+
     - id: session-projection
       name: '@deepseek-ai/dsh-session-projection'
 
