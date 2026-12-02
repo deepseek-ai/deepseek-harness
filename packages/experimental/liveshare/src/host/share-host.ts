@@ -48,6 +48,7 @@ import {
   preflightForkChild,
 } from './fork-enforcement.ts'
 import { readViewerAsset } from './viewer-assets.ts'
+import { createViewerImageReader } from './viewer-image.ts'
 import type { ForkShareState } from './fork-policy.ts'
 import type { ForkToolExecution } from './fork-tool-guard.ts'
 import type { ShareRpcActor } from '@deepseek-ai/dsh-experimental-liveshare-protocol'
@@ -437,6 +438,7 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
     sourceConfined,
     refreshAdmission: (shareId, signal) => relay.refreshRelayAccess(shareId, signal),
     readAsset: (path, peer) => readViewerAsset(ctx, path, peer),
+    readImage: createViewerImageReader(ctx),
     writeRefusal: (viewer, action, sessionId, concrete) => readerWriteRefusal(accessFacts, viewer, action, sessionId, concrete),
     accessChanged,
     // The same record the confinement answer reads, so a refusal can say why the layer is missing.

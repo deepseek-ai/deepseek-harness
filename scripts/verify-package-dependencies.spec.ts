@@ -53,6 +53,7 @@ function policy(fields: Partial<PackageDependencyPolicy> = {}): PackageDependenc
     clientFaceExclude: [],
     hostPackages: [],
     configurationOnlyDevDependencies: {},
+    bundledHostImports: {},
     safeHostDependencyExports: {},
     peerRequiredHostExports: {},
     ...fields,
@@ -89,6 +90,7 @@ function facts(manifest: PackageDependencyManifest): PackageDependencyFacts {
     }],
     peerRequiredHostDependencies: new Set(),
     configurationOnlyDevDependencies: new Set(),
+    bundledHostImports: new Set(),
     clientInject: new Set(),
   }
 }
@@ -178,6 +180,7 @@ function hostRuntimeFixture(): {
     }],
     peerRequiredHostDependencies: new Set(),
     configurationOnlyDevDependencies: new Set(),
+    bundledHostImports: new Set(),
     clientInject: new Set(),
   }
   return { provider, workspaceNames, consumerFacts }
@@ -1023,27 +1026,36 @@ describe('dependency sections', () => {
     })).toEqual([])
   })
 
-  it('requires non-workspace Host runtime imports in dependencies', () => {
+  /** A probe whose Host entry imports `external`, declared in devDependencies; `bundled` records it as bundled. */
+  function externalHostImportFixture(bundled: boolean) {
     const manifest: PackageDependencyManifest = {
       name: '@deepseek-ai/dsh-probe',
       dependencies: { '@deepseek-ai/dsh-runtime': 'workspace:*' },
       devDependencies: { [CORDIS]: 'workspace:~', '@deepseek-ai/dsh-types': 'workspace:*', external: '^1.0.0' },
       peerDependencies: { [CORDIS]: 'workspace:~' },
     }
+    const base = facts(manifest)
     const subject: PackageDependencyFacts = {
-      ...facts(manifest),
+      ...base,
       hostRuntimeSourceUses: new Map([
         ['@deepseek-ai/dsh-runtime', ['packages/core/probe/src/index.ts']],
         ['external', ['packages/core/probe/src/index.ts']],
       ]),
       allSourceUses: new Map([
-        ...facts(manifest).allSourceUses,
+        ...base.allSourceUses,
         ['external', ['packages/core/probe/src/client/index.ts']],
       ]),
+      bundledHostImports: new Set(bundled ? ['external'] : []),
     }
-    const state = {
-      facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames,
+    return {
+      manifest,
+      subject,
+      state: { facts: [subject], packages: [], policyViolations: [], workspaceNames: subject.workspaceNames },
     }
+  }
+
+  it('requires non-workspace Host runtime imports in dependencies', () => {
+    const { manifest, subject, state } = externalHostImportFixture(false)
 
     expect(collectPackageDependencyViolations(state)).toContain(
       'packages/core/probe/package.json: external (packages/core/probe/src/client/index.ts, packages/core/probe/src/index.ts) '
@@ -1060,6 +1072,19 @@ describe('dependency sections', () => {
     expect(collectPackageDependencyViolations(state)).toContain(
       'packages/core/probe/package.json: external (packages/core/probe/src/client/index.ts, packages/core/probe/src/index.ts) '
       + 'must be dependencies-only; found no dependency section',
+    )
+  })
+
+  it('accepts a Host runtime import the package build bundles', () => {
+    const { subject, state } = externalHostImportFixture(true)
+
+    expect(collectPackageDependencyViolations(state)).toEqual([])
+
+    subject.manifest.dependencies = { ...subject.manifest.dependencies, external: '^1.0.0' }
+    delete subject.manifest.devDependencies?.external
+    expect(collectPackageDependencyViolations(state)).toContain(
+      'packages/core/probe/package.json: external (packages/core/probe/src/client/index.ts, packages/core/probe/src/index.ts) '
+      + 'must be devDependencies-only; found dependencies',
     )
   })
 

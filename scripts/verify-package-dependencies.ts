@@ -95,6 +95,7 @@ export interface PackageDependencyFacts {
   readonly hostRuntimeExportUses: readonly HostRuntimeExportUse[]
   readonly peerRequiredHostDependencies: ReadonlySet<string>
   readonly configurationOnlyDevDependencies: ReadonlySet<string>
+  readonly bundledHostImports: ReadonlySet<string>
   readonly clientInject: ReadonlySet<string>
 }
 
@@ -573,6 +574,7 @@ export async function readPackageDependencyFacts(
     configurationOnlyDevDependencies: new Set(
       policy.configurationOnlyDevDependencies[pkg.manifest.name ?? ''] ?? [],
     ),
+    bundledHostImports: new Set(policy.bundledHostImports[pkg.manifest.name ?? ''] ?? []),
     clientInject: new Set(inject.map(packageNameOf).filter(name => name !== undefined)),
   }
 }
@@ -786,6 +788,13 @@ export function sliceSizes(tasks: number, workers: number): number[] {
   return Array.from({ length: slices }, (_, index) => base + (index < remainder ? 1 : 0))
 }
 
+/** Required npm section for one Host runtime import: inlined by the build, a required service peer, or installed. */
+function hostImportSection(facts: PackageDependencyFacts, name: string): ExpectedPackageDependency['section'] {
+  if (facts.bundledHostImports.has(name)) return 'devDependencies'
+  if (facts.workspaceNames.has(name) && facts.peerRequiredHostDependencies.has(name)) return 'peer-dev'
+  return 'dependencies'
+}
+
 /** Derive the required npm section for each relationship owned by the policy. */
 export function expectedPackageDependencies(
   facts: PackageDependencyFacts,
@@ -823,9 +832,7 @@ export function expectedPackageDependencies(
     if (name !== CORDIS) add(name, 'devDependencies', 'existing non-Cordis peer')
   }
   for (const [name, paths] of facts.hostRuntimeSourceUses) {
-    const expectedSection = facts.workspaceNames.has(name) && facts.peerRequiredHostDependencies.has(name)
-      ? 'peer-dev'
-      : 'dependencies'
+    const expectedSection = hostImportSection(facts, name)
     for (const path of paths) add(name, expectedSection, path)
   }
   for (const name of facts.peerRequiredHostDependencies) {

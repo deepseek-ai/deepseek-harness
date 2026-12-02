@@ -38,6 +38,21 @@ const CONFIGURATION_ONLY_DEV_DEPENDENCIES = {
   '@deepseek-ai/dsh-client-ui-tool': ['@deepseek-ai/dsh-api-remotes'],
 } as const satisfies Readonly<Record<string, readonly string[]>>
 
+/**
+ * Host imports each package's build inlines into its published library. Neither npm consumers nor the
+ * Python runtime deploy resolve them from node_modules, so they stay in devDependencies; an entry
+ * presumes the package's tsdown configuration keeps inlining it.
+ */
+const BUNDLED_HOST_IMPORTS = {
+  '@deepseek-ai/dsh-experimental-liveshare': [
+    'mdast-util-from-markdown',
+    'mdast-util-gfm',
+    'mdast-util-math',
+    'micromark-extension-gfm',
+    'micromark-extension-math',
+  ],
+} as const satisfies Readonly<Record<string, readonly string[]>>
+
 /** Workspace packages whose complete runtime surface is safe across duplicate installations. */
 const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
   '@deepseek-ai/dsh-brand',
@@ -150,6 +165,7 @@ export interface PackageDependencyPolicy {
   readonly hostPackages: readonly string[]
   readonly requiredServicePeers?: Readonly<Record<string, readonly string[]>>
   readonly configurationOnlyDevDependencies: Readonly<Record<string, readonly string[]>>
+  readonly bundledHostImports: Readonly<Record<string, readonly string[]>>
   readonly duplicateSafePackages?: readonly string[]
   readonly safeHostDependencyExports: HostDependencyExports
   readonly peerRequiredHostExports: HostDependencyExports
@@ -162,6 +178,7 @@ export const PACKAGE_DEPENDENCY_POLICY: PackageDependencyPolicy = {
   hostPackages: HOST_DEPENDENCY_PACKAGES,
   requiredServicePeers: REQUIRED_SERVICE_PEERS,
   configurationOnlyDevDependencies: CONFIGURATION_ONLY_DEV_DEPENDENCIES,
+  bundledHostImports: BUNDLED_HOST_IMPORTS,
   duplicateSafePackages: DUPLICATE_SAFE_PACKAGES,
   safeHostDependencyExports: SAFE_HOST_DEPENDENCY_EXPORTS,
   peerRequiredHostExports: PEER_REQUIRED_HOST_EXPORTS,

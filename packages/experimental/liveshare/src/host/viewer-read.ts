@@ -13,6 +13,7 @@ import type { TypertGatewayWireStream } from '@deepseek-ai/dsh-api-gateway/types
 import type { HostConnectionHandle } from '@deepseek-ai/dsh-client-connection'
 import type { PeerScope } from '@deepseek-ai/dsh-typert-protocol'
 import type { ViewerAnswer, ViewerRequest } from '../viewer-channel.ts'
+import type { ViewerImageReader } from './viewer-image.ts'
 import type { ForkRegistry } from './fork-registry.ts'
 import type { ForkShareState } from './fork-policy.ts'
 import type { ReaderWriteAction } from './viewer-access-policy.ts'
@@ -166,6 +167,11 @@ export interface ViewerReadDeps {
    * @returns The answer the page reads for that path; absent when this Host serves no page.
    */
   readonly readAsset?: (path: string, peer: PeerScope) => Promise<ViewerAnswer>
+  /**
+   * Read one local image a Session the reader can see shows, for the `liveshareViewer/image` call.
+   * Absent, every image read is refused as unavailable.
+   */
+  readonly readImage?: ViewerImageReader
 }
 
 /** Owner-side reader answering one share's forwarded viewer requests. */
