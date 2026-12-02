@@ -495,7 +495,40 @@ describe('PiAiAdapter provider routing', () => {
       },
     })
     const result = await assemble(ctx, { provider: 'gateway', model: 'gateway-model', messages: [] })
-    expect(result.finish).toEqual({ kind: 'error', failure: { message: `500 ${body}`, code: 'SERVER' } })
+    expect(result.finish).toEqual({ kind: 'error', failure: { message: `500 ${body}`, code: 'SERVER', status: 500 } })
+  })
+
+  it.each([
+    ['openai-completions', (body: string) => `500: ${body}`],
+    ['openai-responses', (body: string) => `gateway API error (500): ${body}`],
+    ['google-generative-ai', (body: string) => JSON.stringify({ error: JSON.parse(body) as unknown })],
+  ] as const)('classifies a gateway 500 that relays an upstream 401 as SERVER on %s', async (api, rendered) => {
+    vi.stubEnv('PI_TEST_KEY', 'test-key')
+    const body = JSON.stringify({ message: 'upstream returned an error response: status 401', upstream: { status: 401 } })
+    const server = await mockServer([{ status: 500, body: JSON.stringify({ error: JSON.parse(body) as unknown }) }])
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, {
+      providers: { gateway: { apiKeyEnv: 'PI_TEST_KEY', api, baseURL: server.url, models: [{ id: 'gateway-model' }] } },
+    })
+    // The Gemini implementation refuses an empty conversation before any request.
+    const result = await assemble(ctx, { provider: 'gateway', model: 'gateway-model', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
+    expect(result.finish).toEqual({ kind: 'error', failure: { message: rendered(body), code: 'SERVER', status: 500 } })
+  })
+
+  it('reports the retry delay and request identifier of a rate-limited response', async () => {
+    const server = await mockServer([{
+      status: 429,
+      headers: { 'retry-after': '7', 'x-request-id': 'req_limited' },
+      body: JSON.stringify({ error: { message: 'slow down' } }),
+    }])
+    const ctx = await harness(server.url)
+    const result = await assemble(ctx, { model: 'deepseek-flash', messages: [] })
+    expect(result.finish).toMatchObject({
+      kind: 'error',
+      failure: { code: 'RATE_LIMIT', status: 429, providerRetryAfterMs: 7000, requestId: 'req_limited' },
+    })
+    expect(server.paths).toEqual(['/chat/completions'])
   })
 
   it('uses the resolved catalog context window for usage-based overflow detection', async () => {
