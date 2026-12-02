@@ -22,7 +22,7 @@ Keep the latest validated remote settings available across requests and restarts
 <a id="use-this-package"></a>
 ## Use this package
 
-The private Desktop Host bundle enables `remote-config` by default. Set `disabled: true` in a profile patch to stop retrieval. The npm CLI composition does not include this plugin. A custom composition requires `storageDomain` with a configured backend.
+The private Desktop Host bundle is hidden from the plugin manager and enables `remote-config` by default. Set `disabled: true` in a profile patch to stop retrieval. The npm CLI composition does not include this plugin. A custom composition requires `storageDomain` with a configured backend.
 
 ```yaml
 - id: remote-config
@@ -81,7 +81,6 @@ This package changes no model request tokens or reusable prefixes.
 
 - Consumers for channel recommendations and experimental plugin preferences are not implemented here.
 - A cached configuration can remain stale indefinitely while retrieval fails. Applications requiring expiration must define that policy before consuming it.
-- The historical service repository is `dsh-internal-preview-server`; configuration delivery is now owned by the configured API endpoint.
 
 <a id="dev-note"></a>
 ### Dev Note
