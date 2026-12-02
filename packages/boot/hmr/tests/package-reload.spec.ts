@@ -538,6 +538,29 @@ export default class Addon {
   expect(f.trace).toEqual(['start:service'])
 })
 
+// The failed evaluation of `dep.mjs` leaves `service.mjs` instantiated, its default export uninitialized.
+it('replaces a changed module that a failed evaluation left unevaluated', async () => {
+  const f = await fixture(['addon'], async (_home, dir) => {
+    file(join(dir, 'node_modules', 'addon', 'dep.mjs'), "throw new Error('dep fails')\n")
+    file(join(dir, 'node_modules', 'addon', 'service.mjs'), service(1))
+    file(join(dir, 'node_modules', 'addon', 'index.mjs'), "import './dep.mjs'\nexport { default } from './service.mjs'\n")
+  })
+  quiet(f.ctx)
+  const warn = vi.spyOn(f.ctx.logger, 'warn')
+  file(join(f.dir, 'node_modules', 'addon', 'dep.mjs'), 'export {}\n')
+  file(join(f.dir, 'node_modules', 'addon', 'service.mjs'), service(2))
+  await expect(f.reconcile()).resolves.toEqual({ warnings: [], pending: [] })
+  expect(warn).not.toHaveBeenCalled()
+  expect(f.trace).toEqual(['start:service:2'])
+
+  function service(version: number): string {
+    return `export default class Addon {
+  constructor(ctx) { ctx.get('reloadTrace').push('start:service:${String(version)}') }
+}
+`
+  }
+})
+
 it.each(['link', 'missing'] as const)('finds the host module graph through a process entry given as a %s path', async (kind) => {
   const argv = process.argv
   onTestFinished(() => { process.argv = argv })
