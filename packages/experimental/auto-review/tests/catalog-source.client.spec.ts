@@ -52,16 +52,23 @@ describe('model catalog source', () => {
     expect(source.getSnapshot().status).toBe('idle')
   })
 
-  it('reloads only while a surface shows the catalog', async () => {
-    const answers = [deferred()]
-    const read = vi.fn(() => answers[0]!.promise)
+  it('reloads only while a surface shows the catalog, and ignores repeated unsubscribes', async () => {
+    const answers = [deferred(), deferred()]
+    const read = vi.fn(() => answers[read.mock.calls.length - 1]!.promise)
     const source = createCatalogSource(read)
-    const off = source.subscribe(() => {})
+    const first = source.subscribe(() => {})
+    const second = source.subscribe(() => {})
     answers[0]!.resolve({ ok: true, value: CATALOG })
     await vi.waitFor(() => { expect(source.getSnapshot().status).toBe('ready') })
-    off()
+    first()
+    first()
     source.reload()
-    expect(read).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledTimes(2)
+    answers[1]!.resolve({ ok: true, value: CATALOG })
+    await vi.waitFor(() => { expect(source.getSnapshot().status).toBe('ready') })
+    second()
+    source.reload()
+    expect(read).toHaveBeenCalledTimes(2)
   })
 
   it('ignores superseded failures', async () => {

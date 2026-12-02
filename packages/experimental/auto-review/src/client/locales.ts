@@ -79,7 +79,7 @@ export const zh: Record<AutoReviewLocaleKey, string> = {
   'settings.skipConfirmation.label': '切换到自动模式时不再提醒',
   'settings.skipConfirmation.hint': '将会话切换到自动模式时不再弹出确认框。',
   'settings.unstable': '不稳定',
-  'settings.unavailable': '自动模式设置不可用。启用该插件后即可编辑',
+  'settings.unavailable': '自动模式设置不可用。启用该插件后即可编辑。',
   'settings.readOnly': '此部署中的设置为只读',
   'settings.saveFailed': '设置未保存',
 }

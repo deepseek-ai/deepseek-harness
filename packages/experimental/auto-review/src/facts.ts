@@ -137,10 +137,10 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
   } else if (kind === 'agent-message') {
     const sender = (source as { readonly senderSessionId?: unknown }).senderSessionId
     const fromParent = state.child && sender === state.parentSession
-    if (awaitingCreationPrompt && fromParent) {
+    if (awaitingCreationPrompt && (fromParent || !own)) {
       // The subagent manager submits a local child's creation prompt as an agent message from the parent.
       awaitingCreationPrompt = false
-      ownCreationSeen = true
+      if (own) ownCreationSeen = true
     }
     speaker = fromParent ? 'parent' : 'other'
   } else if (kind === 'skill-invocation') {

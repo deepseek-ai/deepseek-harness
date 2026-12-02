@@ -7,7 +7,7 @@ import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-ses
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
-import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { reviewPolicy, type JudgingRules } from '../src/policy.ts'
 import { STREAK_NOTE } from '../src/texts.ts'
@@ -192,6 +192,29 @@ describe('Auto mode gate', () => {
       expect(JSON.stringify(tooLong!.messages)).toContain('probe ran')
       expect(retry!.system).toBe(reviewPolicy(STANDARD, true))
       expect(JSON.stringify(retry!.messages)).not.toContain('probe ran')
+      expect(reviewRecords(events(agent)).map(record => record.kind)).toEqual(['reviewed', 'reviewed'])
+    })
+
+    it('retries without tool results before sending when the pre-flight estimate exceeds the context window', async () => {
+      const h = await mount({ model: { provider: PROVIDER, model: 'tight' } })
+      h.ctx.tools.register(defineContentToolFixture({
+        name: 'big',
+        description: 'Returns a large tool output.',
+        parameters: {},
+        async execute() { return [{ type: 'text', text: 'x'.repeat(24_000) }] },
+      }))
+      // Fits the policy, verdict tool, output budget, and transcript without tool results,
+      // but not the 24 KB tool result from the first step.
+      h.adapter.windows.set('tight', 20_000)
+      const agent = await h.agent('preflight-retry', { never: true })
+      h.adapter.main.push(callChunks([{ id: 'c1', name: 'big', args: {} }]), callChunks([{ id: 'c2', name: 'other', args: {} }]), textChunks('Done.'))
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 2, ...ALLOW }))
+      await h.turn(agent, 'Run big, then other.')
+      expect(h.runs.get('other')).toBe(1)
+      // Only two provider requests were sent: the first step, and the second step already without tool results.
+      expect(h.adapter.reviewRequests).toHaveLength(2)
+      expect(h.adapter.reviewRequests[1]!.system).toBe(reviewPolicy(STANDARD, true))
+      expect(JSON.stringify(h.adapter.reviewRequests[1]!.messages)).not.toContain('xxxx')
       expect(reviewRecords(events(agent)).map(record => record.kind)).toEqual(['reviewed', 'reviewed'])
     })
 

@@ -132,6 +132,9 @@ describe('settings section', () => {
     expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
     act(() => { settings.set(ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'reasoner' } })) })
     expect(view.getByRole('button', { name: 'Reasoning effort' }).textContent).toBe('Model default')
+    // A persisted effort absent from the catalog renders its stored id rather than "Model default".
+    act(() => { settings.set(ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'reasoner', reasoningEffort: 'xhigh' } })) })
+    expect(view.getByRole('button', { name: 'Reasoning effort' }).textContent).toBe('xhigh')
     act(() => { settings.set(ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'chat' } })) })
     expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
   })
@@ -235,6 +238,16 @@ describe('settings section', () => {
     fireEvent.click(effort)
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
     expect(effort.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('closes an open menu if settings become read-only', () => {
+    const { view, settings } = setup({ settings: ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'reasoner' } }) })
+    const model = view.getByRole('button', { name: 'Review model' })
+    fireEvent.click(model)
+    expect(model.getAttribute('aria-expanded')).toBe('true')
+    act(() => { settings.set(ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'reasoner' } }, false)) })
+    expect(model.getAttribute('aria-expanded')).toBe('false')
+    expect(view.queryByRole('menuitem')).toBeNull()
   })
 
   it('explains read-only, unavailable, and loading configurations', () => {

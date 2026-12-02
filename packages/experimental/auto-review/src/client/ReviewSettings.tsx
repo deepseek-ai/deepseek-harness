@@ -5,7 +5,7 @@
  * switch. Each control saves its field to the `auto-review` row
  * configuration as soon as it changes.
  */
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { Button, IconChevronDownOutlineRegular, Menu, Switch, Tag, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -145,6 +145,7 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
   disabled: boolean
   t: Translate
 }): ReactNode {
+  const modelLabelId = useId()
   const [menu, setMenu] = useState<'model' | 'effort' | null>(null)
   const stored = settings.model ?? null
   const saveModel = useCallback((value: AutoReviewRoute | null) => save({ field: 'model', value }), [save])
@@ -169,22 +170,29 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
     pick(id === '' ? { provider, model } : { provider, model, reasoningEffort: id })
   }, [pick, route])
   const locked = disabled || pending !== undefined
+  const activeMenu = locked ? null : menu
+  useEffect(() => {
+    if (locked) setMenu(null)
+  }, [locked])
   const modelTrigger = (
     <button
       type="button"
       className={css.selector}
       disabled={locked}
       aria-haspopup="menu"
-      aria-expanded={menu === 'model'}
-      aria-labelledby="auto-review-model-label"
+      aria-expanded={activeMenu === 'model'}
+      aria-labelledby={modelLabelId}
       title={route === null ? undefined : `${route.provider}/${route.model}`}
-      onClick={() => { setMenu(menu === 'model' ? null : 'model') }}
+      onClick={() => { setMenu(activeMenu === 'model' ? null : 'model') }}
     >
       <span className={css.value}>{route === null ? t('settings.model.session') : routeName(catalog.value, route)}</span>
       <IconChevronDownOutlineRegular className={css.chevron} />
     </button>
   )
-  const effortName = efforts.find(effort => effort.id === route?.reasoningEffort)?.name ?? t('settings.effort.default')
+  const effortId = route?.reasoningEffort
+  const effortName = effortId === undefined
+    ? t('settings.effort.default')
+    : (efforts.find(effort => effort.id === effortId)?.name ?? effortId)
   // Effort is chosen only for a fixed model whose catalog entry offers efforts.
   const effortRoute = efforts.length > 0 ? route : null
   const effortTrigger = (
@@ -193,9 +201,9 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
       className={css.selector}
       disabled={locked}
       aria-haspopup="menu"
-      aria-expanded={menu === 'effort'}
+      aria-expanded={activeMenu === 'effort'}
       aria-label={t('settings.effort.label')}
-      onClick={() => { setMenu(menu === 'effort' ? null : 'effort') }}
+      onClick={() => { setMenu(activeMenu === 'effort' ? null : 'effort') }}
     >
       <span className={css.value}>{effortName}</span>
       <IconChevronDownOutlineRegular className={css.chevron} />
@@ -205,7 +213,7 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
   return (
     <div className={css.row}>
       <div className={css.text}>
-        <div className={css.label} id="auto-review-model-label">{t('settings.model.label')}</div>
+        <div className={css.label} id={modelLabelId}>{t('settings.model.label')}</div>
         <p className={css.desc}>{t('settings.model.hint')}</p>
         {catalog.status === 'loading' && catalog.value === null && (
           <p className={css.hint} role="status">{t('settings.catalog.loading')}</p>
@@ -229,7 +237,7 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
       </div>
       <div className={css.controls}>
         <Menu
-          open={menu === 'model'}
+          open={activeMenu === 'model'}
           anchor={modelTrigger}
           items={modelMenuItems(catalog.value, t)}
           portal
@@ -241,7 +249,7 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
         />
         {effortRoute !== null && (
           <Menu
-            open={menu === 'effort'}
+            open={activeMenu === 'effort'}
             anchor={effortTrigger}
             items={[{ id: '', label: t('settings.effort.default') }, ...efforts.map(effort => ({ id: effort.id, label: effort.name }))]}
             portal

@@ -195,8 +195,8 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register('settings.permission', { zh, en, ja, es, fr, de, ru, pt }), 'ui-permission: settings row dictionaries')
 
   // The shared ConfigForm mirror updates after document commits and reconnects.
-  const controller = new PermissionPresetSettingsController(
-    ctx.configForms.describe(), ctx, catalog)
+  const describe = ctx.configForms.describe()
+  const controller = new PermissionPresetSettingsController(describe, ctx, catalog)
   const load = (): Promise<void> => controller.load()
   const select = (preset: string): Promise<void> => controller.select(preset)
   const injected = (): PermissionRowInjected => ({
@@ -237,8 +237,11 @@ export function apply(ctx: ClientContext): void {
       options: async (session) => {
         const selection = selectionOf(sessionFor(session))
         if (selection === undefined) throw new Error('permission presets are not available on this host')
-        const presets = await catalog.load()
-        // Read the Auto settings after the load: their mirror may arrive while it is in flight.
+        const [presets] = await Promise.all([
+          catalog.load(),
+          autoSettings.getSnapshot() === undefined ? undefined : describe.ensure(),
+        ])
+        // Read the Auto settings after both loads settle so a cold open sees the settings mirror.
         const service = autoSettings.getSnapshot()
         const auto: AutoConfirmationOptions = service === undefined
           ? {}

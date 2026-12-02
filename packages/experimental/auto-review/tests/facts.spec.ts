@@ -250,12 +250,21 @@ describe('speaker facts', () => {
     const child = fork(ctx, parent, 'child')
     descriptor(child)
     const ids = {
+      peer: say(child, 'Peer noise before creation.', { kind: 'agent-message', form: 'relay', senderSessionId: 'peer' }),
       creation: say(child, 'Delegated task.', { kind: 'agent-message', form: 'relay', senderSessionId: parent.id }),
       later: say(child, 'A later prompt.', { kind: 'user' }),
     }
     const state = facts.stateOf(child)
-    expect(speakers(state, ids)).toEqual({ creation: 'parent', later: 'user' })
+    expect(speakers(state, ids)).toEqual({ peer: 'other', creation: 'parent', later: 'user' })
     expect(state).toMatchObject({ awaitingCreationPrompt: false, ownCreationSeen: true })
+
+    // Forking a local subagent into a plain Session clears the inherited creation wait on its agent message.
+    const plain = fork(ctx, child, 'plain', {})
+    const forkPrompt = say(plain, 'Continue in plain session.', { kind: 'user' })
+    const plainState = facts.stateOf(plain)
+    expect(speakers(plainState, { ...ids, forkPrompt })).toEqual({ peer: 'other', creation: 'other', later: 'user', forkPrompt: 'user' })
+    expect(plainState).toMatchObject({ awaitingCreationPrompt: false, ownCreationSeen: false })
+    expect(plainState.authority.map(entry => entry.id)).toEqual([ids.later, forkPrompt])
   })
 
   it('gives the source of a side conversation no parent authority', async () => {
