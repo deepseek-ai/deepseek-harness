@@ -1,6 +1,6 @@
 /**
- * Browser-safe failure vocabulary of the configuration surfaces this package
- * serves. The redacted views themselves live with their seam in
+ * Browser-safe failure vocabulary and model catalog values of the configuration
+ * surfaces this package serves. The redacted views live with their seam in
  * `@deepseek-ai/dsh-settings/types`, whose Cordis event declarations already
  * register that file for the Client compilation face.
  *
@@ -27,8 +27,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
      * never the value.
      */
     'credential/rejected': { readonly ref: string }
-    'session/provider-credentials-unavailable': Record<string, never>
-    'session/provider-models-unavailable': { readonly provider: string }
+    /** Default-model initialization cannot inspect configured provider API keys. */
+    'models/provider-credentials-unavailable': Record<string, never>
+    /** The account provider lists no model to save as the default. */
+    'models/provider-models-unavailable': { readonly provider: string }
   }
 }
 
@@ -74,9 +76,16 @@ export interface ModelCatalogFailure {
   readonly message: string
 }
 
+/** Exact model route saved as the deployment default. */
+export interface ModelCatalogSelection {
+  readonly provider: string
+  readonly model: string
+  readonly reasoningEffort?: string
+}
+
 /** Host-generation model catalog and the default used by unconfigured Sessions. */
 export interface ModelCatalog {
-  readonly default: { readonly provider: string; readonly model: string; readonly reasoningEffort?: string }
+  readonly default: ModelCatalogSelection
   /** Provider routes with at least one currently available catalog model. */
   readonly routableProviders: readonly string[]
   readonly groups: readonly ModelProviderGroup[]

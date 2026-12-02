@@ -78,9 +78,11 @@ export class SettingsController extends TypertRemoteService {
   private readonly openTextFile: (path: string, signal: AbortSignal) => Promise<void>
 
   /**
-   * Register the settings namespace and mount the credentials namespace beside
-   * it. Both namespaces stay registered when a provider is absent so calls can
-   * return the configuration API's actionable missing-provider diagnostic.
+   * Register the settings namespace and mount the credentials and models
+   * namespaces beside it. Settings and credentials stay registered when a
+   * provider is absent so calls can return the configuration API's actionable
+   * missing-provider diagnostic; models is registered only while the LLM
+   * registry and the Agent default-model service are present.
    * @param ctx - Host context where settings and credential providers may be mounted.
    */
   constructor(ctx: Context, internals: SettingsControllerInternals = {}) {

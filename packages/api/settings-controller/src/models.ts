@@ -80,7 +80,7 @@ async function hasProviderApiKey(ctx: Context): Promise<boolean> {
   const settings = ctx.get('settings')
   const credentials = ctx.get('credentials')
   if (settings === undefined || credentials === undefined) {
-    throw new RemoteError('session/provider-credentials-unavailable', 'provider credentials are unavailable', {})
+    throw new RemoteError('models/provider-credentials-unavailable', 'provider credentials are unavailable', {})
   }
   const namespaces = settings.describe({ redactSecrets: true })
   for (const provider of ctx.llm.listConfigurableProviders()) {
@@ -125,7 +125,7 @@ export class ModelController extends TypertRemoteService {
     const catalog = await buildModelCatalog(this.ctx)
     const models = catalog.groups.find(group => group.id === provider)?.models ?? []
     const model = models[0]
-    if (model === undefined) throw new RemoteError('session/provider-models-unavailable',
+    if (model === undefined) throw new RemoteError('models/provider-models-unavailable',
       `provider "${provider}" has no available models`, { provider })
     const saved = this.ctx.agentDefaultModel.currentSelection()
     if (saved.provider === provider && models.some(listed => listed.id === saved.model)) return
