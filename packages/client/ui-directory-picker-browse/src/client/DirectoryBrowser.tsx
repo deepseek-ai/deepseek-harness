@@ -601,6 +601,12 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
 
   /** The folder a create or Open acts on: the selection, else the listed level. */
   const targetPath = selected?.path ?? parent?.path ?? null
+
+  const openTarget = useCallback((): void => {
+    /* v8 ignore next -- narrowing guard: Open disables while no target exists. */
+    if (targetPath === null) return
+    onOpen(targetPath)
+  }, [onOpen, targetPath])
   const targetName = selected?.name
     ?? (parent === null ? '' : (displayCrumbs(parent, t('browser.home')).at(-1)?.name ?? parent.path))
 
@@ -1004,8 +1010,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
             variant="primary"
             className={clsx(css.footerAction)}
             disabled={targetPath === null || loading || parentInert || draftPending}
-            /* v8 ignore next -- narrowing guard: Open disables while no target exists. */
-            onClick={() => { if (targetPath !== null) onOpen(targetPath) }}
+            onClick={openTarget}
           >
             {t('browser.open')}
           </Button>

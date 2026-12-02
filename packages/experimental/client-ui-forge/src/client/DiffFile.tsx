@@ -6,7 +6,7 @@
  * it redraws only when its own props change.
  */
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import clsx from 'clsx'
 import { flushSync } from 'react-dom'
 import {
@@ -309,6 +309,21 @@ function pairKind(pair: SplitRow): 'context' | 'change' {
   return pair.left !== null && pair.left.kind === 'context' ? 'context' : 'change'
 }
 
+/** An open comment editor for one range, which closes itself out of the ranges being written. */
+function RangeEditor({ item, actions, visible, setEditors, t }: {
+  readonly item: ReviewSelection
+  readonly actions: ReviewActions
+  readonly visible: boolean
+  readonly setEditors: Dispatch<SetStateAction<readonly ReviewSelection[]>>
+  readonly t: Translate
+}) {
+  const comment = item.comment
+  const close = useCallback((): void => {
+    setEditors(list => list.filter(open => !sameRange(open.comment, comment)))
+  }, [comment, setEditors])
+  return <ReviewComposer selection={item} visible={visible} actions={actions} close={close} t={t} />
+}
+
 /** The hunks of one file with their collapsed and expanded unchanged lines. */
 function Lines({ file, text, open, handlers, split, wrap, review, visible, comments, threads, folded, annotations, t }: Pick<DiffFileProps,
   'file' | 'text' | 'open' | 'handlers' | 'split' | 'wrap' | 'review' | 'visible' | 'threads' | 'folded' | 't'> & LinesNotes): ReactNode {
@@ -563,8 +578,7 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
     return nodes
   }
   const editorOf = (item: ReviewSelection, actions: ReviewActions): ReactNode =>
-    <ReviewComposer key={`comment-${rangeKey(item)}`} selection={item} visible={visible} actions={actions}
-      close={() => { setEditors(list => list.filter(open => !sameRange(open.comment, item.comment))) }} t={t} />
+    <RangeEditor key={`comment-${rangeKey(item)}`} item={item} actions={actions} visible={visible} setEditors={setEditors} t={t} />
   // Side by side, a row's comments sit in a row of two cells under its columns, each continuing its line's background.
   const notes = (key: string, pair: SplitRow): void => {
     const left = commentsAt('L', pair.left?.no ?? null)
@@ -739,6 +753,27 @@ function Body(props: DiffFileProps): ReactNode {
   </>
 }
 
+/** One row of a file's menu: it closes the menu, then runs the action. */
+function FileMenuAction({ action, close, t }: {
+  readonly action: DiffFileAction
+  readonly close: () => void
+  readonly t: Translate
+}) {
+  const run = useCallback((): void => {
+    close()
+    action.run()
+  }, [action, close])
+  return (
+    <MenuItemButton
+      separatorBefore={action.separated === true}
+      disabled={action.disabled === true}
+      onSelect={run}
+    >
+      {t(action.label)}
+    </MenuItemButton>
+  )
+}
+
 /** File actions live only while their owning tab is visible. */
 function FileMenu({ name, file, handlers, t }: {
   readonly name: string
@@ -770,17 +805,7 @@ function FileMenu({ name, file, handlers, t }: {
       )}
     >
       {handlers.actions(file).map(action => (
-        <MenuItemButton
-          key={action.label}
-          separatorBefore={action.separated === true}
-          disabled={action.disabled === true}
-          onSelect={() => {
-            setMenuOpen(false)
-            action.run()
-          }}
-        >
-          {t(action.label)}
-        </MenuItemButton>
+        <FileMenuAction key={action.label} action={action} close={close} t={t} />
       ))}
       {menuOpen && <div className={css.menuPlugins}>{handlers.fileMenu(file, () => { setMenuOpen(false) })}</div>}
     </Menu>

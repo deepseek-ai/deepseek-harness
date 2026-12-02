@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -253,6 +253,23 @@ export function Schedule({ view, cadence, state, now, update, openReport, t, loc
         <time>{tickLabel(Number(tick))}</time>
       </div>
     ))
+  const returnToNow = useCallback((): void => {
+    scroll.current?.focus({ preventScroll: true })
+    update({ anchor: null, historyReport: undefined, scrollMs: 0, zoom })
+  }, [update, zoom])
+  const jumpToLatest = useCallback((): void => {
+    /* v8 ignore next -- the jump button renders only when a report exists */
+    if (latest === undefined) return
+    update({
+      level: latest.level,
+      anchor: Math.max(latest.end, latest.start + 1),
+      historyReport,
+      scrollMs: 0,
+      zoom: null,
+    })
+    scroll.current?.focus({ preventScroll: true })
+  }, [historyReport, latest, update])
+  const returnLabel = t(newReports ? 'returnNowNewReports' : 'returnNow')
   return (
     <section className="timeline-schedule" aria-label={t('reports')}>
       <p className="timeline-muted timeline-scroll-hint">{t('scrollHint')}</p>
@@ -410,35 +427,23 @@ export function Schedule({ view, cadence, state, now, update, openReport, t, loc
         {state.anchor === null && offset <= 0 ? null : (
           <Button
             className="timeline-return-now"
-            onClick={() => {
-              scroll.current?.focus({ preventScroll: true })
-              update({ anchor: null, historyReport: undefined, scrollMs: 0, zoom })
-            }}
+            onClick={returnToNow}
           >
             <span aria-hidden="true">↑</span>
-            {t(newReports ? 'returnNowNewReports' : 'returnNow')}
+            {returnLabel}
           </Button>
         )}
       </div>
-      {available.length === 0 ? (
+      {available.length === 0 && (
         <div className="timeline-empty">
           <p className="timeline-muted" role="status">{t('emptyReports')}</p>
           {latest === undefined ? null : (
-            <Button onClick={() => {
-              update({
-                level: latest.level,
-                anchor: Math.max(latest.end, latest.start + 1),
-                historyReport,
-                scrollMs: 0,
-                zoom: null,
-              })
-              scroll.current?.focus({ preventScroll: true })
-            }}>
+            <Button onClick={jumpToLatest}>
               {t('jumpToLastReport')}
             </Button>
           )}
         </div>
-      ) : null}
+      )}
     </section>
   )
 }

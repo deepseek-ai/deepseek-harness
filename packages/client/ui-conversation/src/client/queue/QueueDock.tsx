@@ -1,6 +1,6 @@
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { Context } from '@deepseek-ai/cordis'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -94,6 +94,19 @@ function QueueThumb({ attachment, loadImage, label }: {
     : <img className={css.thumb} src={url} alt={label} />
 }
 
+/** The inline editor of the row being edited; its change handler binds that row's id. */
+function QueueRowEditor({ rowId, value, label, setEditing, onSave, onCancel }: {
+  readonly rowId: MessageId
+  readonly value: string
+  readonly label: string
+  readonly setEditing: (update: { id: MessageId; text: string } | null) => void
+  readonly onSave: () => void
+  readonly onCancel: () => void
+}) {
+  const change = useCallback((text: string): void => { setEditing({ id: rowId, text }) }, [rowId, setEditing])
+  return <InlineEditor value={value} label={label} onChange={change} onSave={onSave} onCancel={onCancel} />
+}
+
 /** Full props of a dock entry: InputZone owner share + session standard kit + global seat + the locale seat. */
 export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDockInjected & PropsLocale<'conversation'>
   & PropsRenderFactories
@@ -128,19 +141,14 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
   const [busy, setBusy] = useState<MessageId | null>(null)
   const [collapsed, setCollapsed] = useState(true)
   const listId = useId()
+  const cancelEdit = useCallback((): void => { setEditing(null) }, [])
 
   useEffect(() => {
     if (rowCount === 0 && !collapsed) setCollapsed(true)
     if (editing !== null && (!queueMutable || !queue.some(row => row.id === editing.id))) setEditing(null)
   }, [collapsed, editing, queue, queueMutable, rowCount])
 
-  if (rowCount === 0) return null
-
-  const interactionActive = queueMutable && (editing !== null || busy !== null)
-  const expanded = !collapsed || interactionActive
-  const listVisible = rowCount === 1 || expanded
-
-  const applyAction = async (
+  const applyAction = useCallback(async (
     itemId: MessageId,
     action: QueueAction,
     failure: string,
@@ -155,16 +163,24 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
     } finally {
       setBusy(current => current === itemId ? null : current)
     }
-  }
+  }, [notify, updateQueue])
 
-  const saveEdit = async (): Promise<void> => {
+  const saveEdit = useCallback(async (): Promise<void> => {
     if (editing === null || editing.text.trim() === '') return
     if (await applyAction(
       editing.id,
       { kind: 'edit', content: [{ type: 'text', text: editing.text }] },
       t('queue.editFailed'),
     )) setEditing(null)
-  }
+  }, [applyAction, editing, t])
+  // Control clicks discard the reply, so the click handler itself returns nothing.
+  const commitEdit = useCallback((): void => { void saveEdit() }, [saveEdit])
+
+  if (rowCount === 0) return null
+
+  const interactionActive = queueMutable && (editing !== null || busy !== null)
+  const expanded = !collapsed || interactionActive
+  const listVisible = rowCount === 1 || expanded
 
   return (
     <div className={css.dock} data-queue-dock="">
@@ -198,12 +214,13 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
                 {rowCount === 1 && <span className={css.lead} aria-hidden><IconQueueOutlineRegular /></span>}
                 {editing?.id === row.id
                   ? (
-                    <InlineEditor
+                    <QueueRowEditor
+                      rowId={row.id}
                       value={editing.text}
                       label={t('queue.edit')}
-                      onChange={(text) => { setEditing({ id: row.id, text }) }}
-                      onSave={() => { void saveEdit() }}
-                      onCancel={() => { setEditing(null) }}
+                      setEditing={setEditing}
+                      onSave={commitEdit}
+                      onCancel={cancelEdit}
                     />
                   )
                   : (

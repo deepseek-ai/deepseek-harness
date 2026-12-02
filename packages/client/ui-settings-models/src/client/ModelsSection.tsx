@@ -150,6 +150,39 @@ function renderProviderEditor({ target, row, ...props }: ProviderEditorRenderPro
   )
 }
 
+/** The add card's catalog editor, whose close reports back to the draft it was opened for. */
+function DraftProviderEditor({ draft, credentialChecks, schema, operations, t, readOnly, onClose, onBusyChange }: {
+  readonly draft: CatalogDraft
+  readonly credentialChecks: ProviderEditorProps['credentialChecks']
+  readonly schema: SettingsSchemaOperations
+  readonly operations: ModelsOperations
+  readonly t: (key: keyof typeof en) => string
+  readonly readOnly: boolean
+  readonly onClose: (changed: boolean, target: ProviderIdentity) => void
+  readonly onBusyChange: (busy: boolean) => void
+}) {
+  const close = useCallback((changed: boolean): void => { onClose(changed, draft.target) }, [draft.target, onClose])
+  return (
+    <ProviderEditor
+      provider={draft.target.provider}
+      displayName={draft.target.displayName}
+      hideTitle
+      namespace={draft.namespace}
+      schema={schema}
+      settingsPath={draft.target.settingsPath}
+      operations={operations}
+      {...draft.target.defaultBaseURL === undefined ? {} : { defaultBaseURL: draft.target.defaultBaseURL }}
+      {...draft.target.baseURLEnv === undefined ? {} : { baseURLEnv: draft.target.baseURLEnv }}
+      {...draft.target.nativeAuth === undefined ? {} : { nativeAuth: draft.target.nativeAuth }}
+      {...credentialChecks === undefined ? {} : { credentialChecks }}
+      t={t}
+      readOnly={readOnly}
+      onClose={close}
+      onBusyChange={onBusyChange}
+    />
+  )
+}
+
 /**
  * Remove one user-added provider and its page-managed credential. Credential
  * removal comes first so a second-step failure leaves the provider row visible
@@ -308,6 +341,16 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     closeAdd()
     if (changed) announceSaved(target)
   }, [announceSaved, closeAdd])
+
+  const closeCustomAdd = useCallback((changed: boolean): void => {
+    closeAdd()
+    if (changed) void controller.load()
+  }, [closeAdd, controller])
+
+  const changeAddMode = useCallback((next: AddMode): void => {
+    setAddMode(next)
+    setVisited(previous => new Set([...previous, next]))
+  }, [])
 
   /**
    * Close a setup card, which owns none of the state above: the row-editor
@@ -595,49 +638,45 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
       </ul>
       <div className={styles['addBlock']}>
         {addOpen
-          ? (
+          && (
             <div className={styles['addCard']}>
               <div className={styles['addModes']}>
-                {bothOffered
-                  ? (
-                    <SegmentedControl
-                      id={addId}
-                      label={t('addMode')}
-                      value={mode}
-                      disabled={switchLocked}
-                      options={[
-                        {
-                          value: 'catalog',
-                          label: t('addCatalog'),
-                          disabled: !catalogEnabled,
-                          ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
-                        },
-                        {
-                          value: 'custom',
-                          label: t('addCustom'),
-                          disabled: !customEnabled,
-                          ...customEnabled ? {} : { title: t('addCustomUnavailable') },
-                        },
-                      ]}
-                      onChange={(next) => {
-                        setAddMode(next)
-                        setVisited(previous => new Set([...previous, next]))
-                      }}
-                    />
-                  )
-                  : (
-                    // One mode alone has no switch to name it, so the card
-                    // carries the mode as its title instead.
-                    <div className={styles['editorHeader']}>
-                      <span className={styles['editorTitle']}>{t(mode === 'catalog' ? 'addCatalog' : 'addCustom')}</span>
-                    </div>
-                  )}
+                {bothOffered && (
+                  <SegmentedControl
+                    id={addId}
+                    label={t('addMode')}
+                    value={mode}
+                    disabled={switchLocked}
+                    options={[
+                      {
+                        value: 'catalog',
+                        label: t('addCatalog'),
+                        disabled: !catalogEnabled,
+                        ...catalogEnabled ? {} : { title: t('addCatalogExhausted') },
+                      },
+                      {
+                        value: 'custom',
+                        label: t('addCustom'),
+                        disabled: !customEnabled,
+                        ...customEnabled ? {} : { title: t('addCustomUnavailable') },
+                      },
+                    ]}
+                    onChange={changeAddMode}
+                  />
+                )}
+                {!bothOffered && (
+                  // One mode alone has no switch to name it, so the card
+                  // carries the mode as its title instead.
+                  <div className={styles['editorHeader']}>
+                    <span className={styles['editorTitle']}>{t(mode === 'catalog' ? 'addCatalog' : 'addCustom')}</span>
+                  </div>
+                )}
                 <p className={styles['advancedHint']}>
                   {t(mode === 'catalog' ? 'addCatalogHint' : 'addCustomHint')}
                 </p>
               </div>
               {mounted('catalog') && draft !== undefined
-                ? (
+                && (
                   <div
                     id={`${addId}-catalog-panel`}
                     {...bothOffered ? { role: 'tabpanel', 'aria-labelledby': `${addId}-catalog` } : {}}
@@ -670,29 +709,21 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                         { provider: addRow.entry, configured: addRow.configured, keyConfigured: keyConfiguredOf(addRow) },
                         { entryKey: addRow.adapterNs },
                       )}
-                    <ProviderEditor
+                    <DraftProviderEditor
                       key={draft.target.provider}
-                      provider={draft.target.provider}
-                      displayName={draft.target.displayName}
-                      hideTitle
-                      namespace={draft.namespace}
+                      draft={draft}
+                      credentialChecks={addRow?.credentialChecks}
                       schema={schema}
-                      settingsPath={draft.target.settingsPath}
                       operations={operations}
-                      {...draft.target.defaultBaseURL === undefined ? {} : { defaultBaseURL: draft.target.defaultBaseURL }}
-                      {...draft.target.baseURLEnv === undefined ? {} : { baseURLEnv: draft.target.baseURLEnv }}
-                      {...draft.target.nativeAuth === undefined ? {} : { nativeAuth: draft.target.nativeAuth }}
-                      {...addRow?.credentialChecks === undefined ? {} : { credentialChecks: addRow.credentialChecks }}
                       t={t}
                       readOnly={!state.writable}
-                      onClose={(changed) => { closeEditor(changed, draft.target) }}
+                      onClose={closeEditor}
                       onBusyChange={setCatalogBusy}
                     />
                   </div>
-                )
-                : null}
+                )}
               {mounted('custom') && piAi !== undefined
-                ? (
+                && (
                   <div
                     id={`${addId}-custom-panel`}
                     {...bothOffered ? { role: 'tabpanel', 'aria-labelledby': `${addId}-custom` } : {}}
@@ -707,43 +738,37 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                       operations={operations}
                       t={t}
                       readOnly={!state.writable}
-                      onClose={(changed) => {
-                        closeAdd()
-                        if (changed) void controller.load()
-                      }}
+                      onClose={closeCustomAdd}
                       onBusyChange={setCustomBusy}
                     />
                   </div>
-                )
-                : null}
+                )}
             </div>
-          )
-          : catalogOffered || customOffered
-            ? (
-              // One entry for both ways to gain a provider; the card behind it
-              // splits them. Full width, so it lines up with the rows above.
-              <div className={styles['addActions']}>
-                <button
-                  type="button"
-                  className={styles['addButton']}
-                  disabled={!state.writable || state.status !== 'ready' || (!catalogEnabled && !customEnabled)}
-                  onClick={() => {
-                    if (controller.store.getSnapshot().status !== 'ready') return
-                    const first = addable[0]
-                    const initial: AddMode = catalogEnabled ? 'catalog' : 'custom'
-                    setSavedTarget(undefined)
-                    setEditing(first === undefined ? undefined : targetOf(first.row))
-                    setAddMode(initial)
-                    setVisited(new Set([initial]))
-                    setAddOpen(true)
-                  }}
-                >
-                  <IconPlusOutlineRegular size={14} />
-                  {t('add')}
-                </button>
-              </div>
-            )
-            : null}
+          )}
+        {!addOpen && (catalogOffered || customOffered) && (
+          // One entry for both ways to gain a provider; the card behind it
+          // splits them. Full width, so it lines up with the rows above.
+          <div className={styles['addActions']}>
+            <button
+              type="button"
+              className={styles['addButton']}
+              disabled={!state.writable || state.status !== 'ready' || (!catalogEnabled && !customEnabled)}
+              onClick={() => {
+                if (controller.store.getSnapshot().status !== 'ready') return
+                const first = addable[0]
+                const initial: AddMode = catalogEnabled ? 'catalog' : 'custom'
+                setSavedTarget(undefined)
+                setEditing(first === undefined ? undefined : targetOf(first.row))
+                setAddMode(initial)
+                setVisited(new Set([initial]))
+                setAddOpen(true)
+              }}
+            >
+              <IconPlusOutlineRegular size={14} />
+              {t('add')}
+            </button>
+          </div>
+        )}
       </div>
       {renderSlot('settings.models.footer', {})}
       <Modal

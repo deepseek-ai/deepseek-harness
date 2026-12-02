@@ -8,6 +8,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ForgePanelKey, NS } from './locales.ts'
+import { CopyCommandButton } from './CopyCommandButton.tsx'
 import type { HostFormActions, HostFormState, HostProblem } from './host-settings-form.ts'
 import type { HostSignIn } from './host-sign-in.ts'
 import { rowFormLabels } from './row-form-labels.ts'
@@ -111,7 +112,8 @@ function HostRow({ host, signIn, removable, disabled, onRemove, onCopy, t }: {
       {command !== undefined && (
         <div className={css.command}>
           <code className={css.commandText}>{command}</code>
-          <Button size="sm" aria-label={t('signin.copy')} onClick={() => { onCopy(command) }}>{t('signin.copyShort')}</Button>
+          <CopyCommandButton command={command} copyText={onCopy} label={t('signin.copyShort')}
+            ariaLabel={t('signin.copy')} variant="ghost" />
         </div>
       )}
       {reason !== null && reason !== '' && <p className={css.reason}>{reason}</p>}

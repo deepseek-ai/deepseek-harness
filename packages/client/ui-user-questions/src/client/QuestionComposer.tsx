@@ -1,6 +1,6 @@
 import {
   useCallback, useEffect, useId, useMemo, useRef, useState,
-  type ChangeEvent, type FocusEvent, type KeyboardEvent,
+  type ChangeEvent, type FocusEvent, type KeyboardEvent, type RefObject,
 } from 'react'
 import clsx from 'clsx'
 import {
@@ -140,6 +140,19 @@ interface AnswerFieldProps {
 }
 
 /**
+ * The custom answer field of one question, bound to the index its focus marker records.
+ * @param props - the question index, the answered-question marker, and the field's own inputs.
+ * @returns The mirrored field of that question.
+ */
+function CustomAnswerField({ index, answered, ...field }: Omit<AnswerFieldProps, 'onFocus'> & {
+  readonly index: number
+  readonly answered: RefObject<Set<number>>
+}) {
+  const markAnswered = useCallback((): void => { answered.current.add(index) }, [answered, index])
+  return <AnswerField {...field} onFocus={markAnswered} />
+}
+
+/**
  * Auto-growing free-text answer: a textarea, so a long answer soft-wraps and
  * Shift+Enter breaks a line, over a hidden mirror that owns the height.
  *
@@ -169,6 +182,50 @@ function AnswerField(props: AnswerFieldProps) {
         onFocus={props.onFocus}
         onChange={props.onChange}
         onKeyDown={props.onKeyDown}
+      />
+    </div>
+  )
+}
+
+/** The custom answer row of a question with options: its selection marker beside the free-text field. */
+function InlineAnswerRow({ custom, selectedCount, multiSelect, locked, onChange, onKeyDown, t }: {
+  readonly custom: string
+  readonly selectedCount: number
+  readonly multiSelect: boolean
+  readonly locked: boolean
+  readonly onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void
+  readonly onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
+  readonly t: QuestionFlowProps['t']
+}) {
+  return (
+    <div
+      className={clsx(
+        css.customRow,
+        custom !== '' && css.customRowActive,
+        !multiSelect && selectedCount > 0 && css.customRowYielded,
+      )}
+    >
+      {multiSelect
+        ? (
+          <span
+            className={clsx(css.checkbox, custom !== '' && css.checkboxChecked)}
+            aria-hidden="true"
+          >
+            {custom !== '' && <IconCheckOutlineRegular size={12} />}
+          </span>
+        )
+        : (
+          <span className={css.number} aria-hidden="true">
+            <IconEditOutlineRegular size={12} />
+          </span>
+        )}
+      <AnswerField
+        variant="inline"
+        value={custom}
+        disabled={locked}
+        placeholder={t('custom.placeholder')}
+        onChange={onChange}
+        onKeyDown={onKeyDown}
       />
     </div>
   )
@@ -675,48 +732,20 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
                     recorded answer used it; an empty disabled box with a
                     placeholder would read as somewhere to type. */}
                 {(review === undefined || draft.custom !== '') && (hasOptions
-                  ? (
-                    <div
-                      className={clsx(
-                        css.customRow,
-                        draft.custom !== '' && css.customRowActive,
-                        question.multiSelect !== true && draft.selected.length > 0 && css.customRowYielded,
-                      )}
-                    >
-                      {question.multiSelect === true
-                        ? (
-                          <span
-                            className={clsx(css.checkbox, draft.custom !== '' && css.checkboxChecked)}
-                            aria-hidden="true"
-                          >
-                            {draft.custom !== '' && <IconCheckOutlineRegular size={12} />}
-                          </span>
-                        )
-                        : (
-                          <span className={css.number} aria-hidden="true">
-                            <IconEditOutlineRegular size={12} />
-                          </span>
-                        )}
-                      <AnswerField
-                        variant="inline"
-                        value={draft.custom}
-                        disabled={locked}
-                        placeholder={t('custom.placeholder')}
-                        onChange={draftCustom}
-                        onKeyDown={continueFromCustom}
-                      />
-                    </div>
-                  )
+                  ? <InlineAnswerRow custom={draft.custom} selectedCount={draft.selected.length}
+                    multiSelect={question.multiSelect === true} locked={locked} onChange={draftCustom}
+                    onKeyDown={continueFromCustom} t={t} />
                   : (
-                    <AnswerField
+                    <CustomAnswerField
                       // A missing countdown does not imply an indefinite request:
                       // a timed request can still be awaiting its claim's first frame.
                       autoFocus={canSubmit && countdown === undefined && !locked && !focusedQuestions.current.has(index)}
+                      index={index}
+                      answered={focusedQuestions}
                       variant="block"
                       value={draft.custom}
                       disabled={locked}
                       placeholder={t('custom.placeholder')}
-                      onFocus={() => { focusedQuestions.current.add(index) }}
                       onChange={draftCustom}
                       onKeyDown={continueFromCustom}
                     />

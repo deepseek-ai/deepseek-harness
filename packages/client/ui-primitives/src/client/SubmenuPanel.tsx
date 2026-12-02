@@ -6,12 +6,26 @@ import clsx from 'clsx'
 import { menuHoverAllowed, type useMenuSubmenu } from './useMenuSubmenu.ts'
 import { menuIconColumns, MenuRow, renderMenuDecoration } from './MenuRow.tsx'
 import { IconChevronLeftOutlineRegular } from './icons/index.tsx'
+import type { MenuItem } from './Menu.tsx'
 import { MenuSurface } from './MenuSurface.tsx'
 import css from './Menu.module.css'
 
 /** Name the parent card anchor, and hide the child card until its layout is known. */
 function anchors(submenu: ReturnType<typeof useMenuSubmenu>, hidden: boolean): CSSProperties & Record<`--dsh-submenu-${string}`, string> {
   return { '--dsh-submenu-parent': submenu.parentAnchor, ...hidden ? { visibility: 'hidden' } : {} }
+}
+
+/** One child entry row, with its own click handler bound to that entry's id. */
+function SubmenuEntryRow({ item, reserveIcon, onSelect }: {
+  readonly item: MenuItem
+  readonly reserveIcon: boolean
+  readonly onSelect: ((id: string) => void) | undefined
+}) {
+  const select = useCallback((): void => { onSelect?.(item.id) }, [item.id, onSelect])
+  return (
+    <MenuRow icon={item.icon} reserveIcon={reserveIcon} disabled={item.disabled}
+      danger={item.danger} shortcut={item.shortcut} onClick={select}>{item.label}</MenuRow>
+  )
 }
 
 /** Render one child list with a non-selecting back row in single-page placement.
@@ -57,8 +71,7 @@ export function SubmenuPanel({ entry, submenu, compact, dense, contextual, backL
     </>}
     <div className={css.viewport} role="presentation">
       {entry.submenu.map(sub => 'type' in sub ? renderMenuDecoration(sub)
-        : <MenuRow key={sub.id} icon={sub.icon} reserveIcon={columns.has(sub)} disabled={sub.disabled}
-          danger={sub.danger} shortcut={sub.shortcut} onClick={() => { onSelect?.(sub.id) }}>{sub.label}</MenuRow>)}
+        : <SubmenuEntryRow key={sub.id} item={sub} reserveIcon={columns.has(sub)} onSelect={onSelect} />)}
     </div>
   </MenuSurface>, document.body)
 }

@@ -1,5 +1,5 @@
 /** The dialogs one stored bot opens from its row: Edit, Check setup, Replace secret and Remove. */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { IconUsersOutlineRegular, IconUserOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ImBotAccessView, ImBotId, ImBotUpdateRequest, ImBotView } from '../types.ts'
 import type { BotsActions } from './actions.ts'
@@ -77,7 +77,8 @@ export function EditBotDialog({ t, bot, onClose, save, loadChoices, workspaces }
   const [dispatch, setDispatch] = useState<DispatchDraft>(() => dispatchDraft(bot.access.dispatch))
   const [attempted, setAttempted] = useState(false)
   const [saving, setSaving] = useState(false)
-  const submit = async (): Promise<void> => {
+  const closeUnlessSaving = useCallback((): void => { if (!saving) onClose() }, [onClose, saving])
+  const submit = useCallback(async (): Promise<void> => {
     setAttempted(true)
     if (dispatchProblem(dispatch) !== undefined) return
     setSaving(true)
@@ -87,13 +88,14 @@ export function EditBotDialog({ t, bot, onClose, save, loadChoices, workspaces }
     })
     setSaving(false)
     if (saved) onClose()
-  }
+  }, [access, bot, dispatch, name, onClose, save])
+  const saveEdit = useCallback((): void => { void submit() }, [submit])
   return (
-    <DialogFrame title={t('editTitle')} closeLabel={t('close')} onClose={() => { if (!saving) onClose() }}
+    <DialogFrame title={t('editTitle')} closeLabel={t('close')} onClose={closeUnlessSaving}
       footer={(
         <>
           <SecondaryButton disabled={saving} onClick={onClose}>{t('cancel')}</SecondaryButton>
-          <PrimaryButton disabled={name.trim() === ''} busy={saving} busyLabel={t('waiting')} onClick={() => { void submit() }}>
+          <PrimaryButton disabled={name.trim() === ''} busy={saving} busyLabel={t('waiting')} onClick={saveEdit}>
             {t('save')}
           </PrimaryButton>
         </>
@@ -139,19 +141,21 @@ export function CheckBotDialog({ t, bot, onClose, check, onRetry }: RowDialogPro
 export function SecretDialog({ t, bot, onClose, replaceSecret }: RowDialogProps & { readonly replaceSecret: BotsActions['replaceSecret'] }) {
   const [secret, setSecret] = useState('')
   const [saving, setSaving] = useState(false)
+  const closeUnlessSaving = useCallback((): void => { if (!saving) onClose() }, [onClose, saving])
+  const submit = useCallback((): void => {
+    setSaving(true)
+    void replaceSecret(bot.id, secret).then((saved) => {
+      setSaving(false)
+      if (saved) onClose()
+    })
+  }, [bot.id, onClose, replaceSecret, secret])
   return (
     <DialogFrame title={t('secretTitle')} description={t('secretDescription')} closeLabel={t('close')}
-      onClose={() => { if (!saving) onClose() }}
+      onClose={closeUnlessSaving}
       footer={(
         <>
           <SecondaryButton disabled={saving} onClick={onClose}>{t('cancel')}</SecondaryButton>
-          <PrimaryButton disabled={secret === ''} busy={saving} busyLabel={t('waiting')} onClick={() => {
-            setSaving(true)
-            void replaceSecret(bot.id, secret).then((saved) => {
-              setSaving(false)
-              if (saved) onClose()
-            })
-          }}>{t('save')}</PrimaryButton>
+          <PrimaryButton disabled={secret === ''} busy={saving} busyLabel={t('waiting')} onClick={submit}>{t('save')}</PrimaryButton>
         </>
       )}>
       <TextField label={t('secretField')} value={secret} onChange={setSecret} secret autofocus />
@@ -165,13 +169,14 @@ export function SecretDialog({ t, bot, onClose, replaceSecret }: RowDialogProps 
  * @returns the open dialog.
  */
 export function RemoveBotDialog({ t, bot, onClose, onConfirm }: RowDialogProps & { readonly onConfirm: () => void }) {
+  const confirm = useCallback((): void => { onClose(); onConfirm() }, [onClose, onConfirm])
   return (
     <DialogFrame title={t('removeTitle', { name: bot.label })} description={t('removeDescription')} closeLabel={t('close')}
       onClose={onClose}
       footer={(
         <>
           <SecondaryButton onClick={onClose}>{t('cancel')}</SecondaryButton>
-          <PrimaryButton danger onClick={() => { onClose(); onConfirm() }}>{t('remove')}</PrimaryButton>
+          <PrimaryButton danger onClick={confirm}>{t('remove')}</PrimaryButton>
         </>
       )} />
   )

@@ -57,6 +57,25 @@ function CardDescription({ text }: { text: string }): ReactNode {
   )
 }
 
+/** The mode-help buttons of one card, each opening the guide on its own page. */
+function PresetHelpButtons({ help, name, t, showGuide }: {
+  readonly help: NonNullable<ReturnType<typeof presetGuide>>
+  readonly name: string
+  readonly t: AgentPresetSectionProps['t']
+  readonly showGuide: (content: NonNullable<ReturnType<typeof presetGuide>>, page: PresetGuidePage) => void
+}) {
+  const explain = useCallback((): void => { showGuide(help, 'explanation') }, [help, showGuide])
+  const howTo = useCallback((): void => { showGuide(help, 'usage') }, [help, showGuide])
+  return (
+    <div className={css.cardHelp}>
+      <Button variant="ghost" className={css.helpButton} aria-label={`${t('modeExplanation')}: ${name}`}
+        onClick={explain}>{t('modeExplanation')}</Button>
+      <Button variant="ghost" className={css.helpButton} aria-label={`${t('howToUse')}: ${name}`}
+        onClick={howTo}>{t('howToUse')}</Button>
+    </div>
+  )
+}
+
 /** Render the roster with its default, mode help, composition viewer, and the guidance to Creator mode.
  * @param props Settings actions, snapshot hooks and localized text.
  * @returns The preset settings section.
@@ -78,6 +97,9 @@ export function AgentPresetSection({
   useEffect(() => () => { closeViewOnUnmount.current() }, [])
   const closeViewer = useCallback((): void => { closeView(); viewTrigger.current?.focus() }, [closeView])
   const closeGuide = useCallback((): void => { setGuide(null) }, [])
+  const showGuide = useCallback((content: NonNullable<ReturnType<typeof presetGuide>>, page: PresetGuidePage): void => {
+    setGuide({ content, page })
+  }, [])
   const viewKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Escape') {
       event.preventDefault()
@@ -149,12 +171,9 @@ export function AgentPresetSection({
                 {row.broken === undefined ? null : <span className={css.cardBrokenReason} role="alert">{row.broken}</span>}
               </button>
               <div className={css.cardFoot}>
-                {help === undefined ? null : <div className={css.cardHelp}>
-                  <Button variant="ghost" className={css.helpButton} aria-label={`${t('modeExplanation')}: ${display.name}`}
-                    onClick={() => { setGuide({ content: help, page: 'explanation' }) }}>{t('modeExplanation')}</Button>
-                  <Button variant="ghost" className={css.helpButton} aria-label={`${t('howToUse')}: ${display.name}`}
-                    onClick={() => { setGuide({ content: help, page: 'usage' }) }}>{t('howToUse')}</Button>
-                </div>}
+                {help === undefined ? null : (
+                  <PresetHelpButtons help={help} name={display.name} t={t} showGuide={showGuide} />
+                )}
                 {/* Reading the declaration is the one thing this page offers
                   beyond choosing: a broken preset's YAML is also where its
                   diagnostic points, so the viewer stays available for it. */}

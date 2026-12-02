@@ -10,7 +10,7 @@ import {
   Button, IconCheckOutlineRegular, IconChevronDownOutlineRegular, Menu, MenuItemButton, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { ForgeCommitList } from '@deepseek-ai/dsh-experimental-forge/types'
+import type { ForgeCommit, ForgeCommitList } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { rangeStart } from '../commit-range.ts'
 import type { ForgeChangeCommits, ForgeCommitRange, ForgeLocalCommits } from '../types.ts'
@@ -49,6 +49,27 @@ export function commitsLabel(chosen: ForgeChangeCommits | null, t: PropsLocale<t
   if ('upTo' in chosen) return chosen.upTo.slice(0, SHORT)
   if (chosen.from === chosen.to) return chosen.from.slice(0, SHORT)
   return t('commits.range', { from: chosen.from.slice(0, SHORT), to: chosen.to.slice(0, SHORT) })
+}
+
+/** One commit row of the picker: its short object name, its title, when it was authored, and the mark of the shown run. */
+function CommitRow({ commit, selected, ago, onPick }: {
+  readonly commit: ForgeCommit
+  readonly selected: boolean
+  readonly ago: string
+  readonly onPick: (sha: string) => void
+}) {
+  const sha = commit.sha
+  const pick = useCallback((): void => { onPick(sha) }, [onPick, sha])
+  return (
+    <MenuItemButton current={selected} onSelect={pick}>
+      <span className={css.option} data-forge-commit={sha}>
+        <span className={css.sha}>{sha.slice(0, SHORT)}</span>
+        <span className={css.title}>{commit.title}</span>
+        <span className={css.meta}>{ago}</span>
+        <span className={clsx(css.check, !selected && css.unchecked)}><IconCheckOutlineRegular size={14} /></span>
+      </span>
+    </MenuItemButton>
+  )
 }
 
 /**
@@ -154,19 +175,10 @@ export function CommitMenu({ chosen, visible, list, kept, version, choose, t }: 
         </MenuItemButton>
       )}
       {rows.length > 0 && <div className={css.label} role="presentation">{t('commits.shiftHint')}</div>}
-      {rows.map((commit, index) => {
-        const selected = inChosen(index)
-        return (
-          <MenuItemButton key={commit.sha} current={selected} onSelect={() => { pick(commit.sha) }}>
-            <span className={css.option} data-forge-commit={commit.sha}>
-              <span className={css.sha}>{commit.sha.slice(0, SHORT)}</span>
-              <span className={css.title}>{commit.title}</span>
-              <span className={css.meta}>{formatAgo(commit.authoredAt, now, t) ?? ''}</span>
-              <span className={clsx(css.check, !selected && css.unchecked)}><IconCheckOutlineRegular size={14} /></span>
-            </span>
-          </MenuItemButton>
-        )
-      })}
+      {rows.map((commit, index) => (
+        <CommitRow key={commit.sha} commit={commit} selected={inChosen(index)}
+          ago={formatAgo(commit.authoredAt, now, t) ?? ''} onPick={pick} />
+      ))}
       {commits?.truncated === true && (
         <div className={css.note}>
           {t(kept === 'oldest' ? 'commits.truncatedOldest' : 'commits.truncatedNewest', { count: rows.length })}

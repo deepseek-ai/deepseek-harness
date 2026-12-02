@@ -83,6 +83,27 @@ function PromptCount({ length, locale }: { length: number; locale: string }) {
   )
 }
 
+/** The delete button of one level row; its own component binds that row to the shared handler. */
+function RemoveLevelButton({ index, label, disabled, onRemove }: {
+  readonly index: number
+  readonly label: string
+  readonly disabled: boolean
+  readonly onRemove: (index: number) => void
+}) {
+  const remove = useCallback((): void => { onRemove(index) }, [index, onRemove])
+  return (
+    <Button
+      className="timeline-icon-button timeline-delete"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={remove}
+    >
+      <IconTrashOutlineRegular size={17} />
+    </Button>
+  )
+}
+
 /**
  * Edit Timeline settings from its plugin detail page.
  * @param props Localized settings, draft store and save action.
@@ -128,6 +149,55 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
     }
   }, [actions, save, state.revision])
   const discardDraft = useCallback(() => { actions.update({ draft: null, messageKey: null }) }, [actions])
+  const submitDraft = useCallback((): void => {
+    /* v8 ignore next -- the save button wires this handler only while a draft exists */
+    if (draft === null) return
+    void submit(draft)
+  }, [draft, submit])
+  const editSegmentedProgress = useCallback((segmentedProgress: boolean): void => {
+    /* v8 ignore next -- the controls render only after the settings load */
+    if (value === undefined) return
+    edit(value, { segmentedProgress })
+  }, [edit, value])
+  const editAllowTodo = useCallback((replaceTodo: boolean): void => {
+    /* v8 ignore next -- the controls render only after the settings load */
+    if (value === undefined) return
+    edit(value, { allowTodo: !replaceTodo })
+  }, [edit, value])
+  const editAutoOpenSidebar = useCallback((autoOpenSidebar: boolean): void => {
+    /* v8 ignore next -- the controls render only after the settings load */
+    if (value === undefined) return
+    edit(value, { autoOpenSidebar })
+  }, [edit, value])
+  const editReportsEnabled = useCallback((reportsEnabled: boolean): void => {
+    /* v8 ignore next -- the controls render only after the settings load */
+    if (value === undefined) return
+    edit(value, { reportsEnabled })
+  }, [edit, value])
+  const resetPrompt = useCallback((): void => {
+    /* v8 ignore next -- the prompt editor renders only after the settings load */
+    if (value === undefined) return
+    edit(value, level < 0
+      ? { summaryPrompt: defaults.summaryPrompt }
+      : { levelPrompts: value.levelPrompts.map((prompt, index) => index === level ? '' : prompt) })
+  }, [edit, level, value])
+  const resetTaskPrompt = useCallback((): void => {
+    /* v8 ignore next -- the task prompt editor renders only after the settings load */
+    if (value === undefined) return
+    edit(value, { taskPrompt: defaults.taskPrompt })
+  }, [edit, value])
+  const removeLevel = useCallback((index: number): void => {
+    /* v8 ignore next -- the level rows render only after the settings load */
+    if (value === undefined) return
+    edit(value, {
+      periods: periods.filter((_, position) => position !== index),
+      levelPrompts: value.levelPrompts.filter((_, position) => position !== index),
+    })
+    actions.update({
+      level: level === index ? -1 : level > index ? level - 1 : level,
+      units: periods.map((period, position) => unitAt(position, period)).filter((_, position) => position !== index),
+    })
+  }, [actions, edit, level, periods, unitAt, value])
   const invalidReminder =
     value !== undefined && (!Number.isSafeInteger(value.reminderIterations) || value.reminderIterations < 1)
   const invalid =
@@ -166,16 +236,17 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
             <Button
               className="timeline-primary"
               disabled={state.draft === null || state.saving || invalid || !source.writable}
-              onClick={draft === null ? undefined : () => { void submit(draft) }}
+              onClick={draft === null ? undefined : submitDraft}
             >
               {t(state.saving ? 'saving' : 'save')}
             </Button>
           </div>
         </div>
       </header>
-      {value === undefined ? (
+      {value === undefined && (
         <p role="status">{t(source.status === 'loading' ? 'loading' : 'settingsUnavailable')}</p>
-      ) : (
+      )}
+      {value !== undefined && (
         <>
           <section className="timeline-settings-section" aria-label={t('general')}>
             <h2>{t('general')}</h2>
@@ -236,7 +307,7 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                     checked={value.segmentedProgress}
                     label={t('segmentedProgress')}
                     disabled={state.saving || !source.writable}
-                    onChange={(segmentedProgress) => { edit(value, { segmentedProgress }) }}
+                    onChange={editSegmentedProgress}
                   />
                 </div>
               </div>
@@ -255,7 +326,7 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                     checked={!value.allowTodo}
                     label={t('replaceTodo')}
                     disabled={state.saving || !source.writable}
-                    onChange={(replaceTodo) => { edit(value, { allowTodo: !replaceTodo }) }}
+                    onChange={editAllowTodo}
                   />
                 </div>
               </div>
@@ -269,7 +340,7 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                     checked={value.autoOpenSidebar}
                     label={t('autoOpenSidebar')}
                     disabled={state.saving || !source.writable}
-                    onChange={(autoOpenSidebar) => { edit(value, { autoOpenSidebar }) }}
+                    onChange={editAutoOpenSidebar}
                   />
                 </div>
               </div>
@@ -317,7 +388,7 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                   checked={value.reportsEnabled}
                   label={t('reportsEnabled')}
                   disabled={state.saving || !source.writable}
-                  onChange={(reportsEnabled) => { edit(value, { reportsEnabled }) }}
+                  onChange={editReportsEnabled}
                 />
               </div>
             </div>
@@ -391,26 +462,12 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                           <option value="hour">{t('hours')}</option>
                         </select>
                       </div>
-                      <Button
-                        className="timeline-icon-button timeline-delete"
-                        aria-label={`${t('removeLevel')} ${index + 1}`}
-                        title={`${t('removeLevel')} ${index + 1}`}
+                      <RemoveLevelButton
+                        index={index}
+                        label={`${t('removeLevel')} ${index + 1}`}
                         disabled={periods.length <= 1 || state.saving || !source.writable}
-                        onClick={() => {
-                          edit(value, {
-                            periods: periods.filter((_, position) => position !== index),
-                            levelPrompts: value.levelPrompts.filter((_, position) => position !== index),
-                          })
-                          actions.update({
-                            level: level === index ? -1 : level > index ? level - 1 : level,
-                            units: periods
-                              .map((period, position) => unitAt(position, period))
-                              .filter((_, position) => position !== index),
-                          })
-                        }}
-                      >
-                        <IconTrashOutlineRegular size={17} />
-                      </Button>
+                        onRemove={removeLevel}
+                      />
                     </div>
                   ))}
                   <button
@@ -448,18 +505,7 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
                   <Button
                     disabled={state.saving || !source.writable}
                     title={level < 0 ? t('resetPrompt') : t('resetLevelHint')}
-                    onClick={() => {
-                      edit(
-                        value,
-                        level < 0
-                          ? { summaryPrompt: defaults.summaryPrompt }
-                          : {
-                            levelPrompts: value.levelPrompts.map((prompt, index) =>
-                              index === level ? '' : prompt,
-                            ),
-                          },
-                      ) }
-                    }
+                    onClick={resetPrompt}
                   >
                     {t('resetPrompt')}
                   </Button>
@@ -495,7 +541,7 @@ export function Settings({ useSettings, useLocale, useStore, actions, save, t }:
               <Button
                 aria-label={`${t('resetPrompt')}: ${t('taskPrompt')}`}
                 disabled={state.saving || !source.writable}
-                onClick={() => { edit(value, { taskPrompt: defaults.taskPrompt }) }}
+                onClick={resetTaskPrompt}
               >
                 {t('resetPrompt')}
               </Button>

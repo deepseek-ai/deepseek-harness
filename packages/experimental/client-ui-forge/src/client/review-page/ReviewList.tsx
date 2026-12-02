@@ -18,6 +18,7 @@ import { formatAgo, formatShortAgo } from '../format.ts'
 import { ChangeRequestGlyph } from '../glyphs.tsx'
 import type { ForgePanelKey, NS } from '../locales.ts'
 import { RefreshGlyph } from '../RefreshGlyph.tsx'
+import { CopyCommandButton } from '../CopyCommandButton.tsx'
 import {
   mergeRepositories, pastedUrl, reviewFailures, reviewHint, reviewRepositories, reviewSearchKeys, reviewSections, sameScope,
   scopeRepository, summaryTone, type ReviewHostFailure, type ReviewItem, type ReviewRepository, type ReviewScope, type ReviewSection,
@@ -150,6 +151,16 @@ function FilterMenu({ frame, scope, repositories, directOnly, view, onScope, onT
   ]
   const active = scope !== null || directOnly
   const close = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((id: string): void => {
+    setOpen(false)
+    if (id === 'view:detailed' || id === 'view:compact') onView(id === 'view:compact' ? 'compact' : 'detailed')
+    else if (id === 'requests:all' || id === 'requests:direct') {
+      if ((id === 'requests:direct') !== directOnly) onToggleDirect()
+    } else {
+      // Menu never selects a submenu parent, so every remaining row is a `scope:` row.
+      onScope(choices[Number(id.slice('scope:'.length) || NaN)] ?? null)
+    }
+  }, [choices, directOnly, onScope, onToggleDirect, onView])
   return (
     <Menu
       open={open}
@@ -168,16 +179,7 @@ function FilterMenu({ frame, scope, repositories, directOnly, view, onScope, onT
       )}
       items={items}
       selectedIds={[`view:${view}`, directOnly ? 'requests:direct' : 'requests:all']}
-      onSelect={(id) => {
-        setOpen(false)
-        if (id === 'view:detailed' || id === 'view:compact') onView(id === 'view:compact' ? 'compact' : 'detailed')
-        else if (id === 'requests:all' || id === 'requests:direct') {
-          if ((id === 'requests:direct') !== directOnly) onToggleDirect()
-        } else {
-          // Menu never selects a submenu parent, so every remaining row is a `scope:` row.
-          onScope(choices[Number(id.slice('scope:'.length) || NaN)] ?? null)
-        }
-      }}
+      onSelect={select}
     />
   )
 }
@@ -310,7 +312,7 @@ function HostFailures({ failures, copyText, onOpenSettings, t }: {
             {command !== null && <span className={css.noticeCommand}><code>{command}</code></span>}
             {(command !== null || onOpenSettings !== undefined) && (
               <span className={css.noticeActions}>
-                {command !== null && <Button size="sm" variant="outline" onClick={() => { copyText(command) }}>{t('signin.copy')}</Button>}
+                {command !== null && <CopyCommandButton command={command} copyText={copyText} label={t('signin.copy')} />}
                 {onOpenSettings !== undefined && <Button size="sm" variant="outline" onClick={onOpenSettings}>{t('reviewPage.hostSettings')}</Button>}
               </span>
             )}

@@ -371,6 +371,22 @@ function BlockedMerge({ snapshot, t }: { readonly snapshot: ChangeRequestSnapsho
   )
 }
 
+/** The host's automatic merge while it is on, with the cancellation when the host lets the signed-in user turn it off. */
+function AutoMergeOffered({ snapshot, autoMerge, busy, entry, disable, run, t }: {
+  readonly snapshot: ChangeRequestSnapshot
+  readonly autoMerge: ChangeRequestAutoMerge
+  readonly busy: boolean
+  readonly entry: ChangeRequestEntry
+  readonly disable: NonNullable<ChangeRequestActions['autoMerge']>
+  readonly run: (action: () => Promise<void>) => void
+  readonly t: Translate
+}) {
+  const cancel = useCallback((): void => {
+    run(() => disable(entry, { enabled: false }))
+  }, [disable, entry, run])
+  return <AutoMergeStatus snapshot={snapshot} autoMerge={autoMerge} busy={busy} onCancel={cancel} t={t} />
+}
+
 /**
  * Render the merge action of an open change request that is not a draft: the merge when the host would merge now; the
  * state of its automatic merge with the cancellation when that is on; the button that turns the automatic merge on
@@ -400,23 +416,29 @@ export function ChangeRequestPrimary({ entry, snapshot, name, actions, className
     void action().finally(() => { setBusy(false) })
   }, [])
   const { merge, autoMerge: setAutoMerge } = actions
+  // The merge menu keeps its own method and confirmation, so both branches below must render that same element.
+  const mergeNow = useCallback((method: MergeMethod, headSha: string): void => {
+    /* v8 ignore next -- the merge menu renders only while the host offers a merge */
+    if (merge === undefined) return
+    run(() => merge(entry, { method, headSha }))
+  }, [entry, merge, run])
+  const mergeAutomatically = useCallback((method: MergeMethod, headSha: string): void => {
+    /* v8 ignore next -- the enabling menu renders only while the signed-in user may turn automatic merge on */
+    if (setAutoMerge === undefined) return
+    run(() => setAutoMerge(entry, { enabled: true, method, headSha }))
+  }, [entry, run, setAutoMerge])
   if (snapshot.state !== 'open' || snapshot.draft) return null
   const [usual] = snapshot.mergeMethods
   const auto = snapshot.autoMerge
   let action: ReactNode
   if (snapshot.mergeReady && usual !== undefined && merge !== undefined) {
-    action = (
-      <MergeMenu snapshot={snapshot} name={name} usual={usual} busy={busy} t={t}
-        onMerge={(method, headSha) => { run(() => merge(entry, { method, headSha })) }} />
-    )
+    action = <MergeMenu snapshot={snapshot} name={name} usual={usual} busy={busy} t={t} onMerge={mergeNow} />
   } else if (auto?.enabled === true) {
-    const cancel = auto.canDisable && setAutoMerge !== undefined ? () => { run(() => setAutoMerge(entry, { enabled: false })) } : undefined
-    action = <AutoMergeStatus snapshot={snapshot} autoMerge={auto} busy={busy} onCancel={cancel} t={t} />
+    action = auto.canDisable && setAutoMerge !== undefined
+      ? <AutoMergeOffered snapshot={snapshot} autoMerge={auto} busy={busy} entry={entry} disable={setAutoMerge} run={run} t={t} />
+      : <AutoMergeStatus snapshot={snapshot} autoMerge={auto} busy={busy} onCancel={undefined} t={t} />
   } else if (auto?.canEnable === true && usual !== undefined && setAutoMerge !== undefined) {
-    action = (
-      <MergeMenu auto snapshot={snapshot} name={name} usual={usual} busy={busy} t={t}
-        onMerge={(method, headSha) => { run(() => setAutoMerge(entry, { enabled: true, method, headSha })) }} />
-    )
+    action = <MergeMenu auto snapshot={snapshot} name={name} usual={usual} busy={busy} t={t} onMerge={mergeAutomatically} />
   } else if (blocked) {
     action = <BlockedMerge snapshot={snapshot} t={t} />
   } else {
@@ -470,10 +492,10 @@ function CardMenu({ entry, snapshot, name, url, actions, t }: {
   // Removing sits apart from the other actions.
   const items: MenuEntry[] = choices.flatMap(({ item }) => item.id === 'remove'
     ? [{ type: 'separator' as const, id: 'remove-separator' }, item] : [item])
-  const select = (id: string): void => {
+  const select = useCallback((id: string): void => {
     setOpen(false)
     for (const choice of choices) if (choice.item.id === id) choice.run()
-  }
+  }, [choices])
   const close = useCallback((): void => { setOpen(false) }, [])
   const toggle = useCallback((): void => { setOpen(value => !value) }, [])
   return (
