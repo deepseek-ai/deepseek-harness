@@ -100,6 +100,11 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // Agent notifications must use the installed Agent and scope dispatch implementation; a side conversation's
   // setup installs model selection into the installed Agent scope.
   '@deepseek-ai/dsh-agent': ['emitAgentEvent', 'installModelSelection'],
+  // File queries and launches use the Host's installed desktop integration.
+  '@deepseek-ai/dsh-native-command': [
+    'canOpenNativePath', 'nativeFileManager', 'nativeFileApplications', 'openNativeFileApplication',
+    'openNativeAssociatedPath', 'revealNativePath',
+  ],
   // Profile settings must match the installed Node provider's configuration schema.
   '@deepseek-ai/dsh-ptc-runtime-node/configuration': ['resolvePersistentExecution'],
   // CUA mounts the installed provider and shares registry error classes with PTC.
