@@ -73,6 +73,10 @@ const mainHandlers = {
     addon.release(frames.get(requestId))
     frames.delete(requestId)
   },
+  /** Whether the delivered handles of two requests name one texture; `zero` compares against a zero handle. */
+  sameTexture({ first, second }) {
+    return addon.sameTexture(frames.get(first), second === 'zero' ? Buffer.alloc(8) : frames.get(second))
+  },
   block({ ms }, id) {
     send({ id, result: 'blocking' })
     const end = Date.now() + ms
