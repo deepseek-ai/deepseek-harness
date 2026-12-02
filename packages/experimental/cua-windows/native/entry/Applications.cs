@@ -18,9 +18,25 @@ internal sealed class AppState(string handle, string appId, string name, Applica
     internal ApplicationAuthorization Authorization { get; } = authorization;
     internal Dictionary<nint, WindowState> Windows { get; } = [];
     internal Dictionary<nint, Snapshot> Snapshots { get; } = [];
+    private readonly List<LaunchedProcess> launchedProcesses = [];
+
+    internal void AddLaunch(LaunchedProcess process)
+    {
+        for (var index = launchedProcesses.Count - 1; index >= 0; index--)
+        {
+            if (launchedProcesses[index].IsRunning) continue;
+            launchedProcesses[index].Dispose();
+            launchedProcesses.RemoveAt(index);
+        }
+        launchedProcesses.Add(process);
+    }
+    internal bool Owns(ResolvedWindow window) => string.Equals(window.AppId, AppId, StringComparison.Ordinal)
+        || launchedProcesses.Any(process => process.Matches(window.AppId, window.ProcessId));
 
     public void Dispose()
     {
+        foreach (var process in launchedProcesses) process.Dispose();
+        launchedProcesses.Clear();
         Snapshots.Clear();
         Windows.Clear();
     }

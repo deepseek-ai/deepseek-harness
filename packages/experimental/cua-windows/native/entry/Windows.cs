@@ -136,7 +136,7 @@ internal static class Windows
         foreach (var window in observation.Windows)
         {
             context.Check();
-            if (!string.Equals(window.AppId, app.AppId, StringComparison.Ordinal)) continue;
+            if (!app.Owns(window)) continue;
             app.Snapshots.Remove(window.Handle);
             if (app.Windows.TryGetValue(window.Handle, out var current)) current.InvalidateObservation();
             else app.Windows[window.Handle] = new WindowState(window);
@@ -156,7 +156,7 @@ internal static class Windows
         if (!DesktopWindows.Eligible(id))
             throw new NativeFailure("WINDOW_CHANGED", "Select a current window from getWindows");
         var observed = DesktopWindows.ResolveWindow(id, context);
-        if (observed is null || !string.Equals(observed.AppId, app.AppId, StringComparison.Ordinal))
+        if (observed is null || !app.Owns(observed))
             throw new NativeFailure("WINDOW_CHANGED", "The window does not belong to the authorized application; read fresh application state");
         // A newly appeared explicit window may join the application; no default target is inferred.
         app.Snapshots.Remove(id);

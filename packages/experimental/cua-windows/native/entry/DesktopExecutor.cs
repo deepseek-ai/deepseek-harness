@@ -258,7 +258,21 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                 {
                     var before = Windows.Refresh(app, context)
                         .Select(window => window.Handle).ToHashSet();
-                    await sta.Invoke(() => ShellBroker.Launch(app.LaunchTarget), cancellation);
+                    await sta.Invoke(() =>
+                    {
+                        var process = ShellLaunch.Launch(app.LaunchTarget);
+                        if (process is null) return;
+                        try
+                        {
+                            var identity = DesktopWindows.ReadProcessIdentity(process.DangerousGetHandle(), context);
+                            app.AddLaunch(new LaunchedProcess(process, identity));
+                        }
+                        catch
+                        {
+                            process.Dispose();
+                            throw;
+                        }
+                    }, cancellation);
                     var elapsed = Stopwatch.StartNew();
                     WindowState[] windows;
                     while (true)

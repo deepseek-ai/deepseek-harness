@@ -17,7 +17,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Reference Include="Microsoft.CSharp" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="Polyfill" Version="12.0.0" PrivateAssets="all" />
     <PackageReference Include="System.CommandLine" Version="2.0.14" />

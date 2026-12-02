@@ -1,4 +1,3 @@
-// A managed Host connector leases an Explorer-launched service outside the Host's kill-on-close Job.
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
@@ -27,10 +26,16 @@ internal static class SharedRuntime
         try { pipe.Connect(0); }
         catch (TimeoutException)
         {
-            await using var sta = new StaDispatcher();
+            deadline.Token.ThrowIfCancellationRequested();
             var executable = Environment.ProcessPath!;
-            await sta.Invoke(() => ShellBroker.Launch(executable,
-                $"--shared-server --runtime-key {runtime} --connect-timeout-ms {timeoutMs} --grace-ms {graceMs}", 0), deadline.Token);
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = executable,
+                Arguments = $"--shared-server --runtime-key {runtime} --connect-timeout-ms {timeoutMs} --grace-ms {graceMs}",
+                WorkingDirectory = Path.GetDirectoryName(executable)!,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            }) ?? throw new NativeFailure("NATIVE_STARTUP", "The Windows desktop service could not be started");
             await pipe.ConnectAsync(deadline.Token);
         }
         var pid = VerifyServer(pipe, runtime);
