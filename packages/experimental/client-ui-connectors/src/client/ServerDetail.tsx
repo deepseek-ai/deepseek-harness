@@ -3,7 +3,9 @@
  * confirmation of a local command the save starts.
  */
 import { useCallback, useState, type ChangeEvent, type ReactNode } from 'react'
-import { Button, Checkbox, IconPlusOutlineRegular, Input, Modal, RiskConfirmation, SegmentedControl } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, Checkbox, IconPlusOutlineRegular, IconTrashOutlineRegular, Input, Modal, RiskConfirmation, SegmentedControl, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Translate } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ProbeState } from './custom-servers-store.ts'
@@ -247,6 +249,7 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
   const isNew = status === undefined
   const problems = validateDraft(draft, taken, entry)
   const changed = JSON.stringify(draft) !== JSON.stringify(initial)
+  const result = probe === undefined ? undefined : probeText(probe, t)
   const set = useCallback((change: Partial<ServerDraft>): void => { setDraft({ ...draft, ...change }) }, [draft])
   const submit = useCallback((): void => {
     setSubmitted(true)
@@ -307,13 +310,34 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
           : null}
       </div>
       <div className={css.footer}>
-        {onDelete === undefined ? null : <Button variant="ghost" onClick={startRemoval}>{t('custom.remove')}</Button>}
+        {onDelete === undefined
+          ? null
+          : (
+            <Tooltip label={t('custom.remove')} side="top" delayMs={500} focusDelayMs={500} portal>
+              <Button variant="outline" className={`${css.footerAction} ${css.iconAction} ${css.danger}`} aria-label={t('custom.remove')}
+                icon={<IconTrashOutlineRegular size={14} />} onClick={startRemoval}>
+                <span className={css.footerLabel}>{t('custom.remove')}</span>
+              </Button>
+            </Tooltip>
+          )}
         <div className={css.footerEnd}>
-          {probe === undefined ? null : <span className={css.probe}>{probeText(probe, t)}</span>}
+          {result === undefined
+            ? null
+            : (
+              <Tooltip label={result} side="top" delayMs={200} maxWidth={320} portal onlyWhenClipped openOnClick>
+                <span className={css.probe}>{result}</span>
+              </Tooltip>
+            )}
           {onProbe === undefined
             ? null
-            : <Button variant="outline" disabled={changed || probe?.status === 'running'} onClick={onProbe}>{t('custom.probe')}</Button>}
-          <Button variant="primary" disabled={saving} onClick={submit}>{t('form.save')}</Button>
+            : (
+              <Button variant="outline" className={css.footerAction} aria-label={t('custom.probe')}
+                disabled={changed || probe?.status === 'running'} onClick={onProbe}>
+                <span className={css.footerLabel}>{t('custom.probe')}</span>
+                <span className={css.footerShortLabel}>{t('custom.probeShort')}</span>
+              </Button>
+            )}
+          <Button variant="primary" className={css.footerAction} disabled={saving} onClick={submit}>{t('form.save')}</Button>
         </div>
       </div>
       <RiskConfirmation open={confirming} title={t('stdio.title')} description={t('stdio.body', { command: draft.command.trim() })}
@@ -326,7 +350,10 @@ export function ServerDetail({ initial, status, entry, taken, saving, t, account
           <Modal open title={t('custom.removeTitle', { name: initial.name })} closeLabel={t('close')} onClose={dismissRemoval}
             footer={<>
               <Button variant="ghost" onClick={dismissRemoval}>{t('form.cancel')}</Button>
-              <Button variant="primary" data-modal-autofocus onClick={confirmRemoval}>{t('custom.remove')}</Button>
+              <Button variant="primary" className={css.dangerButton} data-modal-autofocus
+                onClick={confirmRemoval}>
+                {t('custom.remove')}
+              </Button>
             </>}>
             <p>{t('custom.removeBody')}</p>
           </Modal>
