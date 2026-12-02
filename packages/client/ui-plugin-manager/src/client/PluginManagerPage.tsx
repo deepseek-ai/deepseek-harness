@@ -1190,7 +1190,7 @@ function InstallDialog({
     onToggleRegistry()
   }, [onToggleRegistry])
   const anotherWay = githubRecoveryRegistry(install) !== undefined && asksMirror(install)
-  const useMirror = useCallback((): void => {
+  const switchToMirror = useCallback((): void => {
     // The mirror is already asked, so the form opens with the package-name guide.
     if (anotherWay) setGuideOpen(true)
     onUseGithubMirror()
@@ -1209,7 +1209,7 @@ function InstallDialog({
             <Button
               variant="primary"
               autoFocus
-              onClick={useMirror}
+              onClick={switchToMirror}
             >
               {t(anotherWay ? 'installTryAnotherWay' : 'installUseGithubMirror')}
             </Button>

@@ -46,7 +46,6 @@ export function CustomServersSection(props: CustomServersSectionProps): ReactNod
   const [acknowledged, setAcknowledged] = useState(false)
   useEffect(() => { ensure() }, [ensure])
   const open = view.kind === 'server' ? state.servers.find(server => server.id === view.id) : undefined
-  // The page's handlers live here so their hooks run on every render, not only on the page's branch.
   const onSave = useCallback((draft: ServerDraft): void => {
     void save(draft, open?.id).then((saved) => { if (saved) setView({ kind: 'list' }) })
   }, [open, save, setView])

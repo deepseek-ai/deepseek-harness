@@ -1,6 +1,6 @@
 /** Inline comment records and the editing of comment drafts kept in the browser at their captured code location. */
 
-import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ReviewActions } from './ReviewComposer.tsx'
@@ -81,7 +81,10 @@ export function ReviewThread({ thread, actions, locked, outdated, t }: PropsLoca
   // A draft published while its form is open becomes a receipt, which has neither form.
   const editing = mode === 'edit' && thread.kind === 'pending'
   const confirming = mode === 'delete' && thread.kind === 'pending'
-  const quoted = editing ? { ...thread.selection, comment: { ...comment, body } } : thread.selection
+  const quoted = useMemo(
+    () => editing ? { ...thread.selection, comment: { ...comment, body } } : thread.selection,
+    [body, comment, editing, thread.selection],
+  )
   const range = reviewRange(comment)
   const copy = actions.quoteCopy ?? INPUT_QUOTE_COPY
   const status = thread.kind === 'pending' ? 'review.browserDraft' : thread.kind === 'published' ? 'review.published' : copy.added
@@ -118,9 +121,8 @@ export function ReviewThread({ thread, actions, locked, outdated, t }: PropsLoca
     if (actions.records?.editThread(thread.key, null) !== true) setError(t('review.saveFailed'))
   }, [actions, t, thread.key])
   const addToInput = useCallback((): void => {
-    const selection = editing ? { ...thread.selection, comment: { ...comment, body } } : thread.selection
-    settleQuote(actions.addToInput(selection), (accepted) => { if (!accepted) setError(t(copy.failed)) })
-  }, [actions, body, comment, copy.failed, editing, t, thread.selection])
+    settleQuote(actions.addToInput(quoted), (accepted) => { if (!accepted) setError(t(copy.failed)) })
+  }, [actions, copy.failed, quoted, t])
   const finishEdit = useCallback((): void => {
     if (save()) { setMode('view'); setError(null) } else setError(t('review.saveFailed'))
   }, [save, t])

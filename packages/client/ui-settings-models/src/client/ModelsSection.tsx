@@ -445,8 +445,6 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
     ? undefined
     : state.rows.find(row => row.entry.provider === draft.target.provider)
 
-  if (state.status === 'ready' && !hasReadySnapshot) setHasReadySnapshot(true)
-  if (state.status === 'error' && hasReadySnapshot) setHasReadySnapshot(false)
   if (state.status === 'idle') void controller.load()
   if (state.status === 'error') {
     /* v8 ignore next -- an error status always carries text; the fallback satisfies the nullable type */
