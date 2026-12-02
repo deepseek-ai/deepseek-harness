@@ -3283,6 +3283,95 @@ describe('per-program execution controls', () => {
     return { ...state, agent, session, execute }
   }
 
+  it('reports a structured run failure when directory recovery changes the workspace before dispatch', async () => {
+    const { ctx, runtime, session, execute } = await controlledSetup()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    vi.spyOn(ctx.workingDirectory, 'ensure').mockImplementationOnce(async () => {
+      session.append('workspace-root/change', { cwd: '/restored' })
+      return '/restored'
+    })
+    const result = await execute({})
+    expect(result.error).toEqual({
+      message: 'The workspace root changed to "/restored". The current program was stopped.',
+      info: { name: 'CodeRunFailedError', code: 'CODE_RUN_FAILED' },
+    })
+    expect(runtime.lastRequest).toBeUndefined()
+  })
+
+  it('delivers the tool that committed a workspace switch and cancels its concurrent sibling', async () => {
+    const { ctx, runtime, session, execute } = await controlledSetup()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    const switched = Promise.withResolvers<undefined>()
+    let siblingCancelled = false
+    ctx.tools.register(defineTool({
+      name: 'workspace', description: 'Observe or move the workspace.', isConcurrencySafe: () => true,
+      parameters: { move: { type: 'boolean', required: true } },
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+      async execute({ move }, exec) {
+        if (move) {
+          session.append('workspace-root/change', { cwd: '/checkout' })
+          switched.resolve(undefined)
+          exec.signal.throwIfAborted()
+          return 'entered checkout'
+        }
+        await switched.promise
+        siblingCancelled = exec.signal.aborted
+        return 'sibling'
+      },
+    }))
+    runtime.behavior = async ({ bindings }) => {
+      const workspace = bindings[0]!.functions.workspace!
+      await Promise.allSettled([workspace({ move: false }), workspace({ move: true })])
+      return { output: [], error: { kind: 'abort', message: 'execution canceled' } }
+    }
+    const result = await execute({})
+    expect(siblingCancelled).toBe(true)
+    expect(result.error?.message).toContain('The workspace root changed to "/checkout"')
+    expect(result.additionalContexts).toMatchObject([{ content: [{ text: 'entered checkout' }] }])
+  })
+
+  it.each(['reset', 'unload', 'mode change'] as const)('cancels the switching tool on a subsequent %s', async (action) => {
+    const { ctx, runtime, session, agent, execute } = await controlledSetup()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(true)
+    agent.inject = vi.fn()
+    let registry!: PtcToolRegistry
+    const owner = ctx.plugin(Object.assign((inner: Context) => {
+      registry = new PtcToolRegistry(createScope(inner, agent).ctx, { name: RUN_CODE_NAME })
+      registry.mountRoot()
+    }, { inject: ['tools', 'systemPrompt'] }))
+    await owner
+    const switched = Promise.withResolvers<AbortSignal>()
+    const finish = Promise.withResolvers<undefined>()
+    ctx.tools.register(defineTool({
+      name: 'workspace', description: 'Switch workspaces and wait for cleanup.', parameters: {},
+      output: { schema: { type: 'null' }, render: () => [] },
+      async execute(_args, exec) {
+        session.append('workspace-root/change', { cwd: '/checkout' })
+        switched.resolve(exec.signal)
+        await finish.promise
+        return null
+      },
+    }))
+    runtime.behavior = async ({ bindings }) => {
+      await Promise.allSettled([bindings[0]!.functions.workspace!({})])
+      return { output: [], error: { kind: 'abort', message: 'execution canceled' } }
+    }
+    const running = execute({})
+    let stopping: Promise<void> | undefined
+    try {
+      const signal = await switched.promise
+      expect(signal.aborted).toBe(false)
+      if (action === 'reset') stopping = registry.reset(agent)
+      else if (action === 'unload') stopping = owner.dispose()
+      else setSandboxMode(session, 'workspace-write')
+      await vi.waitFor(() => { expect(signal.aborted).toBe(true) })
+    } finally {
+      finish.resolve(undefined)
+      await Promise.all([running, stopping])
+    }
+  })
+
   it('executes an agentless confined program without a Session execution scope', async () => {
     const { ctx, runtime } = await controlledSetup()
     try {
@@ -3569,6 +3658,74 @@ it.each([
     await Promise.allSettled([pending])
     await ctx.fiber.dispose()
   }
+})
+
+it('releases retained environments on idle and active workspace root changes before the next step', async () => {
+  const { ctx, runtime } = await setup()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(true)
+  vi.spyOn(runtime, 'sandboxMode', 'get').mockReturnValue('read-only')
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
+  const { agent } = await mintAgentScope(ctx, 'workspace-release', ctx.sessions.create(brandString<SessionId>('workspace-release')))
+  const release = vi.spyOn(runtime, 'release').mockImplementation(async (owner) => {
+    runtime.loseState(owner)
+  })
+  const step = () => ctx.waterfall('agent/pre-step', {
+    agent, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
+  }, async () => ({ kind: 'enter', messages: [] }))
+
+  expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
+  const base = await ctx.workingDirectory.ensure(agent, testToolSignal)
+  agent.session.append('workspace-root/change', { cwd: `${base}-next` })
+  const proposal = await step()
+  expect(release).toHaveBeenCalledTimes(1)
+  expect(proposal).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
+  if (proposal.kind !== 'enter') throw new Error('Expected a model step')
+  agent.session.append('user/message', proposal.messages[0]!, { surfaceOp: 'append' })
+
+  ctx.tools.register(defineTool({
+    name: 'switch_root', description: 'Switch workspace root.', parameters: {},
+    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+    execute: async () => {
+      agent.session.append('workspace-root/change', { cwd: `${base}-third` })
+      return 'switched'
+    },
+  }))
+  runtime.behavior = async (request) => {
+    await request.bindings[0]!.functions.switch_root!({})
+    await new Promise<void>((resolve) => {
+      request.signal?.addEventListener('abort', () => { resolve() }, { once: true })
+    })
+    return { output: [], error: { kind: 'abort', message: 'aborted' } }
+  }
+  const active = await runCode(ctx, 'await tools.switch_root({})', { agent })
+  expect(active.isError).toBe(true)
+  expect(release).toHaveBeenCalledTimes(2)
+  expect(await step()).toMatchObject({ kind: 'enter', messages: [{ source: { kind: 'ptc-mode' } }] })
+})
+
+it('keeps the latest idle release tracked when a prior workspace-root release fails', async () => {
+  const { ctx, runtime } = await setup()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
+  vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(true)
+  vi.spyOn(runtime, 'sandboxMode', 'get').mockReturnValue('read-only')
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
+  const { agent } = await mintAgentScope(ctx, 'workspace-release-overlap', ctx.sessions.create(brandString<SessionId>('workspace-release-overlap')))
+  const first = Promise.withResolvers<undefined>()
+  const release = vi.spyOn(runtime, 'release').mockImplementationOnce(() => first.promise)
+
+  expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
+  const base = await ctx.workingDirectory.ensure(agent, testToolSignal)
+  agent.session.append('workspace-root/change', { cwd: `${base}-first` })
+  agent.session.append('workspace-root/change', { cwd: `${base}-second` })
+  first.reject(new Error('release failed'))
+
+  expect(await ctx.waterfall('agent/pre-step', {
+    agent, messages: [], turn: 1, step: 1, signal: testToolSignal, modelSelection: { provider: 'mock', model: 'mock' },
+  }, async () => ({ kind: 'enter', messages: [] }))).toEqual({ kind: 'enter', messages: [] })
+  expect(release).toHaveBeenCalledTimes(1)
 })
 
 function admittedMessages(assembly: import('@deepseek-ai/dsh-system-prompt').PromptAssembly) {
