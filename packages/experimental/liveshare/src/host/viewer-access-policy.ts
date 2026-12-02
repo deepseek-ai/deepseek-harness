@@ -109,7 +109,7 @@ const VIEWER_GLOBAL_ROLE: RemoteAccessRole<'global'> = {
     'session/canOpenWorkspacePath',
     'session/control',
     'session/list',
-    'session/modelCatalog',
+    'models/catalog',
     'pluginEvents/follow',
     'productAnalytics/enabled',
     'productAnalytics/report',

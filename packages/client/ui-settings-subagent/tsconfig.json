@@ -12,6 +12,9 @@
       "path": "../locale/tsconfig.client.json"
     },
     {
+      "path": "../../api/settings-controller"
+    },
+    {
       "path": "../../../vendor/cordis"
     },
     {

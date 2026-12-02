@@ -3207,6 +3207,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'modelController',
+    summary: 'Global model selection API over the LLM registry and the configured Agent default.',
+    description: 'Global model selection API over the LLM registry and the configured Agent default.',
+    methods: [
+      {
+        signature: '@Remote async initializeDefaultModel(): Promise<void>',
+        description: 'Make the default an account model after login when no provider API key is configured. A saved default naming a listed account model is retained with its reasoning effort.',
+        parameters: [],
+        returns: 'after saving the first available model or retaining the existing default.',
+      },
+      {
+        signature: '@Remote catalog(): Promise<ModelCatalog>',
+        description: 'Describe every currently routable model for Host-generation selectors.',
+        parameters: [],
+        returns: 'provider-grouped models, the deployment default, and isolated provider failures.',
+      },
+    ],
+  },
+  {
     key: 'officeKit',
     summary: 'A provider lifetime owns all converters, Poppler processes, queued calls, and temporary files.',
     description: 'A provider lifetime owns all converters, Poppler processes, queued calls, and temporary files.',
@@ -3957,18 +3976,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Select one Session-local model after explicitly resuming the Session; save the default in the background.',
         parameters: [{ name: 'request', description: 'Session identity and requested model selection.' }],
         returns: 'the normalized selection installed for the Session, without waiting for default persistence.',
-      },
-      {
-        signature: '@Remote async initializeDefaultModel(): Promise<void>',
-        description: 'Make the default an account model after login when no provider API key is configured. A saved default naming a listed account model is retained with its reasoning effort.',
-        parameters: [],
-        returns: 'after saving the first available model or retaining the existing default.',
-      },
-      {
-        signature: '@Remote(\'modelCatalog\') modelCatalog(): Promise<ModelCatalog>',
-        description: 'Describe every currently routable model for Host-generation selectors.',
-        parameters: [],
-        returns: 'provider-grouped models, the deployment default, and isolated provider failures.',
       },
       {
         signature: '@Remote canOpenWorkspacePath(): boolean',
@@ -10064,7 +10071,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ModelCatalog',
-    declaration: 'export interface ModelCatalog {\n    readonly default: ModelSelection;\n    readonly routableProviders: readonly string[];\n    readonly groups: readonly ModelProviderGroup[];\n    readonly failures: readonly ModelCatalogFailure[];\n}',
+    declaration: 'export interface ModelCatalog {\n    readonly default: ModelCatalogSelection;\n    readonly routableProviders: readonly string[];\n    readonly groups: readonly ModelProviderGroup[];\n    readonly failures: readonly ModelCatalogFailure[];\n}',
   },
   {
     name: 'ModelCatalogFailure',
@@ -10073,6 +10080,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ModelCatalogModel',
     declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n}',
+  },
+  {
+    name: 'ModelCatalogSelection',
+    declaration: 'export interface ModelCatalogSelection {\n    readonly provider: string;\n    readonly model: string;\n    readonly reasoningEffort?: string;\n}',
   },
   {
     name: 'ModelMessageSource',

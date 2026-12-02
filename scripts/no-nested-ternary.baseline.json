@@ -374,9 +374,6 @@
   "packages/api/remotes/tests/built-lib.e2e.ts": {
     "2fd3c4d1874ad9f9cf2d9d772ce3ba4bc7e23fb57311629ece1236e23116ae11": 1
   },
-  "packages/api/session-controller/src/catalog.ts": {
-    "bfe349efc0a81082c6e1ac77381289ea6b7099c758b0c9c563e779a308f4b56b": 1
-  },
   "packages/api/session-controller/src/client/sessions/manager.ts": {
     "31b6a0d01fe0112a7b3bc6e55a046181852d93cc97632a22d034b85fb489df4b": 1,
     "764e9ae3c78fc8a8e47de4f840494f86df7ff920264d09caca0d47699b8ac687": 1

@@ -26,7 +26,7 @@ import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 export const inject = ['remote', 'slots', 'locale']
 
 /** Services the surfaces need once the Remote is mounted; the preset roster and model catalog fill the dispatcher choices. */
-export const PAGE_INJECT = ['remote.imConnector', 'remote.agentPresets', 'remote.session', 'slots', 'locale', 'layout']
+export const PAGE_INJECT = ['remote.imConnector', 'remote.agentPresets', 'remote.models', 'slots', 'locale', 'layout']
 
 /** Package name of the IM bundle whose Plugins page shows the summary. */
 export const IM_BUNDLE = '@deepseek-ai/dsh-im-bundle'
@@ -42,7 +42,7 @@ function choiceReaders(ctx: Context): DispatchChoiceReaders {
       return result.value.presets.filter(row => row.broken === undefined).map(row => ({ id: row.id, name: row.name ?? row.id }))
     },
     providers: async () => {
-      const result = await ctx.remote.session.modelCatalog()
+      const result = await ctx.remote.models.catalog()
       if (!result.ok) return undefined
       return result.value.groups.map(group => ({
         id: group.id, name: group.name, models: group.models.map(model => ({ id: model.id, name: model.name })),

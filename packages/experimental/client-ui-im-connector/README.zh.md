@@ -70,7 +70,7 @@ kind: "package-reference"
 
 Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注入 `imConnector`，并把 connector 的机器人投影为浏览器安全的值：省略密钥，选项只保留字符串、数字和布尔值，调度会话只保留页面编辑的四个字段。`provision` 把 connector 的 `notify` 回调转为流的条目，并以 reason `prompt` 拒绝 `prompt`；其 `finally` 中止流程并等待其结束，因此被放弃的流不会留下等待中的流程。
 
-浏览器挂载生成的 contribution，然后由一个 `ImBotsModel` 持有机器人列表：页面或 Bundle 摘要关注期间，它通过一个 `ctx.remote.$stream` 跟随 `watch`，该流在连接丢失后会重新连接；最后一个关注者停止关注时关闭该流。修改操作只通过该流改变列表。连接丢失期间或流永久结束后，页面保留最后的列表，并提供打开新流的“重试”。页面通过该模型上的普通回调操作；保存、更换、移除和开关切换的回调把结果报告到一个提示存储，由 `shell.overlay` 条目渲染，因此提示在发起它的对话框关闭后仍会显示。
+浏览器挂载生成的 contribution，然后由一个 `ImBotsModel` 持有机器人列表：页面或 Bundle 摘要关注期间，它通过一个 `ctx.remote.$stream` 跟随 `watch`，该流在连接丢失后会重新连接；最后一个关注者停止关注时关闭该流。修改操作只通过该流改变列表。连接丢失期间或流永久结束后，页面保留最后的列表，并提供打开新流的“重试”。页面通过该模型上的普通回调操作；保存、更换、移除和开关切换的回调把结果报告到一个提示存储，由 `shell.overlay` 条目渲染，因此提示在发起它的对话框关闭后仍会显示。调度选项分别来自 `agentPresets.list()` 和 `models.catalog()`。
 
 ### 源码地图
 

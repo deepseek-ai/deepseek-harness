@@ -45,12 +45,13 @@ async function fixture(options: { failChoices?: boolean } = {}) {
       ok: true, value: { presets: [{ id: 'im', isDefault: false }, { id: 'named', isDefault: true, name: 'Named' }, { id: 'bad', isDefault: false, broken: 'x' }] },
     },
   } as never)
-  ctx.provide('remote.session', {
-    modelCatalog: async () => options.failChoices === true ? failure : {
+  ctx.provide('remote.models', {
+    catalog: async () => options.failChoices === true ? failure : {
       ok: true, value: { default: { provider: 'p', model: 'm' }, routableProviders: ['p'], failures: [],
         groups: [{ id: 'p', name: 'Provider', models: [{ id: 'm', name: 'Model', description: 'x' }] }] },
     },
-  } as never)
+    initializeDefaultModel: async () => ({ ok: true, value: undefined }),
+  } satisfies Context['remote']['models'])
   ctx.provide('locale', new LocaleRuntime(ctx))
   const selectPanel = vi.fn()
   ctx.provide('layout', { selectPanel } as never)

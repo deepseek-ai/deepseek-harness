@@ -71,9 +71,9 @@
 /sessions/durability-contract:
   en: 62e3e4fbcba292a3
   zh: cb6dcaf531621e85
-/sessions/remote-catalog-and-workspace-opening:
-  en: dd27307e0d7c893c
-  zh: b77d2a749b7b641c
+/sessions/workspace-opening:
+  en: 1979d71bd3d9ff1e
+  zh: 1fb712446522ee3f
 /sessions/session-log-upload-exclusions:
   en: cfe3323aade972be
   zh: 8423b490c47c5013

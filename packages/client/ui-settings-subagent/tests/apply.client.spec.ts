@@ -29,7 +29,7 @@ async function bench(served?: string[]) {
     ? { ok: false, error: new RemoteError('gateway/internal', 'no provider', {}) }
     : { ok: true, value: { writable: true, hasDocument: true, namespaces: served.map(ns => view(ns)) } }))
   const remote = new TestRemote(ctx, {
-    session: { modelCatalog: models },
+    models: { catalog: models },
     settings: { describe: describeSettings },
   })
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
@@ -50,7 +50,7 @@ describe('ui-settings-subagent apply', () => {
   })
 
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.session', 'configForms'])
+    expect(inject).toEqual(['slots', 'locale', 'remote', 'remote.models', 'configForms'])
   })
 
   it('registers one page for both namespaces while the Host serves either, titled in the active locale', async () => {
