@@ -60,6 +60,7 @@
     "@deepseek-ai/dsh-subprocess": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
-    "@deepseek-ai/dsh-upstream-skills": "workspace:*"
+    "@deepseek-ai/dsh-upstream-skills": "workspace:*",
+    "@deepseek-ai/dsh-session-data-persisted": "workspace:*"
   }
 }

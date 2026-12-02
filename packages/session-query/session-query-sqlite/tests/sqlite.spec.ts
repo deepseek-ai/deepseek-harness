@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { SessionEvent, SessionHeader, SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
 import SessionPersistence, {
@@ -208,6 +209,7 @@ class TestPersistence extends SessionPersistence {
 async function liveContext(config: ConstructorParameters<typeof SqliteSessionQueryEngine>[1] = { path: ':memory:' }): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SqliteSessionQueryEngine, config)
   return ctx
@@ -248,6 +250,7 @@ describe('SQLite session search', () => {
     const path = await temporaryPath('unopened.db')
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const search = await ctx.plugin(SqliteSessionQueryEngine, {
       path,
@@ -263,6 +266,7 @@ describe('SQLite session search', () => {
     const path = await temporaryPath('never-mode.db')
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const search = await ctx.plugin(SqliteSessionQueryEngine, { path, openAt: 'never' })
     const service = ctx.sessionQuery as SqliteSessionQueryEngine
@@ -293,6 +297,7 @@ describe('SQLite session search', () => {
   it('opens once on the first search and reuses readiness for later searches', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SqliteSessionQueryEngine, {
       path: ':memory:',
@@ -311,6 +316,7 @@ describe('SQLite session search', () => {
   it('shares one readiness promise across concurrent first searches', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SqliteSessionQueryEngine, {
       path: ':memory:',
@@ -1137,6 +1143,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     ])
     const first = new Context()
     await first.plugin(SessionStore)
+    await first.plugin(PersistedSessionDataService)
     await first.plugin(SessionProjectionRegistry)
     const firstPersistence = await first.plugin(TestPersistence)
     const firstSearch = await first.plugin(SqliteSessionQueryEngine, { path })
@@ -1158,6 +1165,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     TestPersistence.set({ meta: added, events: messageEvents('added needle') })
     const second = new Context()
     await second.plugin(SessionStore)
+    await second.plugin(PersistedSessionDataService)
     await second.plugin(SessionProjectionRegistry)
     const secondPersistence = await second.plugin(TestPersistence)
     const secondSearch = await second.plugin(SqliteSessionQueryEngine, { path })
@@ -1188,6 +1196,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     TestPersistence.reset([{ meta: shared, events: messageEvents('persisted needle') }])
     const first = new Context()
     await first.plugin(SessionStore)
+    await first.plugin(PersistedSessionDataService)
     await first.plugin(SessionProjectionRegistry)
     const persistence = await first.plugin(TestPersistence)
     const live = first.sessions.create(shared.id, { seed: messageEvents('live needle'), meta: { createdAt: 10 } })
@@ -1198,6 +1207,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
 
     const second = new Context()
     await second.plugin(SessionStore)
+    await second.plugin(PersistedSessionDataService)
     await second.plugin(SessionProjectionRegistry)
     const persistenceAgain = await second.plugin(TestPersistence)
     const searchAgain = await second.plugin(SqliteSessionQueryEngine, { path })
@@ -1305,6 +1315,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     const path = `${await temporaryPath()}\0`
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
 
     await expect(ctx.plugin(SqliteSessionQueryEngine, { path })).rejects.toMatchObject({
@@ -1340,6 +1351,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     augmented.close()
     const augmentedCtx = new Context()
     await augmentedCtx.plugin(SessionStore)
+    await augmentedCtx.plugin(PersistedSessionDataService)
     await augmentedCtx.plugin(SessionProjectionRegistry)
     await expect(augmentedCtx.plugin(SqliteSessionQueryEngine, { path: augmentedPath }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
@@ -1358,6 +1370,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     currentAugmented.close()
     const currentAugmentedCtx = new Context()
     await currentAugmentedCtx.plugin(SessionStore)
+    await currentAugmentedCtx.plugin(PersistedSessionDataService)
     await currentAugmentedCtx.plugin(SessionProjectionRegistry)
     await expect(currentAugmentedCtx.plugin(SqliteSessionQueryEngine, {
       path: currentAugmentedPath,
@@ -1379,6 +1392,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     foreign.close()
     const foreignCtx = new Context()
     await foreignCtx.plugin(SessionStore)
+    await foreignCtx.plugin(PersistedSessionDataService)
     await foreignCtx.plugin(SessionProjectionRegistry)
     await expect(foreignCtx.plugin(SqliteSessionQueryEngine, { path: foreignPath, journalMode: 'delete' }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
@@ -1396,6 +1410,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     wildcard.close()
     const wildcardCtx = new Context()
     await wildcardCtx.plugin(SessionStore)
+    await wildcardCtx.plugin(PersistedSessionDataService)
     await wildcardCtx.plugin(SessionProjectionRegistry)
     await expect(wildcardCtx.plugin(SqliteSessionQueryEngine, {
       path: wildcardPath,
@@ -1415,6 +1430,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     otherApp.close()
     const otherAppCtx = new Context()
     await otherAppCtx.plugin(SessionStore)
+    await otherAppCtx.plugin(PersistedSessionDataService)
     await otherAppCtx.plugin(SessionProjectionRegistry)
     await expect(otherAppCtx.plugin(SqliteSessionQueryEngine, { path: otherAppPath }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
@@ -1432,6 +1448,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     try {
       const ctx = new Context()
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await expect(ctx.plugin(SqliteSessionQueryEngine, { path }))
         .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
@@ -1451,6 +1468,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
 
     const lazyCtx = new Context()
     await lazyCtx.plugin(SessionStore)
+    await lazyCtx.plugin(PersistedSessionDataService)
     await lazyCtx.plugin(SessionProjectionRegistry)
     const lazy = await lazyCtx.plugin(SqliteSessionQueryEngine, {
       path,
@@ -1463,6 +1481,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
 
     const eagerCtx = new Context()
     await eagerCtx.plugin(SessionStore)
+    await eagerCtx.plugin(PersistedSessionDataService)
     await eagerCtx.plugin(SessionProjectionRegistry)
     await expect(eagerCtx.plugin(SqliteSessionQueryEngine, { path }))
       .rejects.toThrow(expectCode('SESSION_QUERY_INDEX_FAILED'))
@@ -1783,6 +1802,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     TestPersistence.reset()
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const search = await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:' })
     const persistence = await ctx.plugin(TestPersistence)
@@ -1807,6 +1827,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
     const searchPath = await temporaryPath('derived.db')
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const persistence = await ctx.plugin(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
     const search = await ctx.plugin(SqliteSessionQueryEngine, { path: searchPath })
@@ -1842,6 +1863,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
 
     const first = new Context()
     await first.plugin(SessionStore)
+    await first.plugin(PersistedSessionDataService)
     await first.plugin(SessionProjectionRegistry)
     const persistenceA = await first.plugin(JsonlSessionPersistence, { root: persistenceRootA, compression: 'none' })
     await storeSession(first, messageEvents('alpha source'))
@@ -1855,6 +1877,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
 
     const reopened = new Context()
     await reopened.plugin(SessionStore)
+    await reopened.plugin(PersistedSessionDataService)
     await reopened.plugin(SessionProjectionRegistry)
     const persistenceAAgain = await reopened.plugin(JsonlSessionPersistence, { root: persistenceRootA, compression: 'none' })
     const reopenedOpen = vi.spyOn(reopened.sessionPersistence, 'open')
@@ -1867,6 +1890,7 @@ describe('SQLite schema, cancellation, and real persistence integration', () => 
 
     const second = new Context()
     await second.plugin(SessionStore)
+    await second.plugin(PersistedSessionDataService)
     await second.plugin(SessionProjectionRegistry)
     const persistenceB = await second.plugin(JsonlSessionPersistence, { root: persistenceRootB, compression: 'none' })
     await storeSession(second, messageEvents('bravo source'))

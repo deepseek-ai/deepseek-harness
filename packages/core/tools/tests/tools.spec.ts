@@ -35,6 +35,7 @@ const testToolSignal = new AbortController().signal
 
 async function setup() {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -59,6 +60,7 @@ describe('ToolRuntime', () => {
   it.each([{ mode: 'ptc' }, { maxParallelSubCalls: 4 }])('rejects removed execution configuration %j during plugin mounting', async (config) => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       // @ts-expect-error Removed fields can still arrive from untyped configuration files.
@@ -68,6 +70,7 @@ describe('ToolRuntime', () => {
 
   it('settles accepted calls after the actual native root fiber unloads', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

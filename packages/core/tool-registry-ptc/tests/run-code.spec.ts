@@ -7,6 +7,7 @@ import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } fr
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
@@ -50,6 +51,7 @@ async function setup(definition: ToolDefinition, limits?: Partial<Config>) {
     await runtimeContext.fiber.dispose()
   })
   provideWorkingDirectoryFixture(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

@@ -113,7 +113,8 @@
     "@testing-library/react": "^16.3.3",
     "clsx": "^2.0.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "@deepseek-ai/dsh-session-data-persisted": "workspace:*"
   },
   "dsh": {
     "bundle": {

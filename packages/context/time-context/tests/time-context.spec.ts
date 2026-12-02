@@ -11,6 +11,7 @@ import { Session } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry, { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { unsupportedModel, unsupportedInbox, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as timeContext from '@deepseek-ai/dsh-time-context'
@@ -42,6 +43,7 @@ afterEach(() => {
 
 async function mount(config: Config = {}) {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const fiber = await ctx.plugin(timeContext, config)
@@ -396,6 +398,7 @@ describe('configuration and lifecycle', () => {
 
   it('fails loud for an invalid explicit zone or an unavailable process zone', async () => {
     const invalid = new Context()
+    await invalid.plugin(PersistedSessionDataService)
     await invalid.plugin(SessionProjectionRegistry)
     await invalid.plugin(AgentRegistry)
     await expect(invalid.plugin(timeContext, { timeZone: 'Not/A_Real_Zone' })).rejects.toThrow(
@@ -406,6 +409,7 @@ describe('configuration and lifecycle', () => {
       throw new RangeError('system zone unavailable')
     })
     const unresolved = new Context()
+    await unresolved.plugin(PersistedSessionDataService)
     await unresolved.plugin(SessionProjectionRegistry)
     await unresolved.plugin(AgentRegistry)
     await expect(unresolved.plugin(timeContext, {})).rejects.toThrow(/failed to resolve the system time zone/)
@@ -658,6 +662,7 @@ describe('real Loader export path', () => {
     expect(typeof unwrapped.apply).toBe('function')
 
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const plugin = loader.unwrapExports(timeContext) as Parameters<Context['plugin']>[0]

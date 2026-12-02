@@ -16,6 +16,7 @@ import type {
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as tool from '../src/index.ts'
@@ -170,6 +171,7 @@ describe('list_subagent_models', () => {
 
   it('requires a calling Agent and an effective parent route', async () => {
     const ctx = ownContext(new Context())
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -208,6 +210,7 @@ describe('list_subagent_models', () => {
   it('stays registered without the LLM service and rejects discovery calls', async () => {
     const parent = await setupListTool()
     const ctx = ownContext(new Context())
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)

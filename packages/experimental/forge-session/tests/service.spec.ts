@@ -5,6 +5,7 @@ import ForgeService from '@deepseek-ai/dsh-experimental-forge'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { Session } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { GH_COMMANDS } from '@deepseek-ai/dsh-experimental-forge-github/src/commands.ts'
 import { compileRules } from '../src/commands.ts'
@@ -284,6 +285,7 @@ describe('forgeSession watch', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ForgeService)
     await ctx.plugin(ForgeSessionService)
@@ -662,6 +664,7 @@ describe('forgeSession lifecycle', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(ForgeService, {})
 

@@ -2,6 +2,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import Sessions from '@deepseek-ai/dsh-session-store'
 import SandboxPolicy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { PtcCalls } from '../src/ptc-calls.ts'
@@ -12,6 +13,7 @@ async function setup() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(Sessions)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SandboxPolicy, { mode: 'workspace-write' })
   const session = ctx.sessions.create(brandString<SessionId>('ptc-calls'))

@@ -14,6 +14,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { generationLogPath } from '../../../session/session-persistence-jsonl/src/format.ts'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import type { SubagentCatalogEntry } from '@deepseek-ai/dsh-subagent'
@@ -193,6 +194,7 @@ describe('direct-child catalog reader', () => {
   it('ignores inherited fork facts and accepts facts in the fork own suffix', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TestSessionQuery)
     await mountWorkingDirectoryFixture(ctx)
@@ -224,6 +226,7 @@ describe('direct-child catalog reader', () => {
   it('bounds chunk growth and ignores more than 1,000 unrelated Sessions', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TestSessionQuery)
     await mountWorkingDirectoryFixture(ctx)
@@ -261,6 +264,7 @@ describe('direct-child catalog reader', () => {
     const withoutProjection = new Context()
     await withoutProjection.plugin(SessionStore)
     await mountWorkingDirectoryFixture(withoutProjection)
+    await withoutProjection.plugin(PersistedSessionDataService)
     await withoutProjection.plugin(SessionProjectionRegistry)
     await withoutProjection.plugin(SubagentRuntime)
     const parent = withoutProjection.sessions.create(brandString<SessionId>('parent'))
@@ -450,6 +454,7 @@ describe('SubagentRuntime.listDescendants', () => {
   it('fails before reading when the Session store or query service is absent', async () => {
     const ctx = new Context()
     await mountWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SubagentRuntime)
     await expect(ctx.subagents.listDescendants(brandString<SessionId>('root'))).rejects.toMatchObject({ code: 'SUBAGENT_CONTROL_SESSION_STORE_UNAVAILABLE' })

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import { Session } from '@deepseek-ai/dsh-session-store'
@@ -21,6 +22,7 @@ afterEach(async () => {
 async function harness() {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false })
   const session = createSession(SessionId('sections'))
@@ -682,6 +684,7 @@ describe('section admission', () => {
     contexts.push(ctx)
     await ctx.plugin(SystemPrompt)
     expect(ctx.systemPrompt).toBeUndefined()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const assembly = await ctx.systemPrompt.assemble()
     expect(admittedMessages(assembly)).toEqual([])
@@ -690,6 +693,7 @@ describe('section admission', () => {
   it('waits for projection registration and fails activation if registration fails', async () => {
     const ctx = new Context()
     contexts.push(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const entered = Promise.withResolvers<undefined>()
     const resume = Promise.withResolvers<undefined>()

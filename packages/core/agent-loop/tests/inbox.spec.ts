@@ -6,6 +6,7 @@ import { type SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { inboxProjectionDefinition, ReactLoopInbox } from '../src/inbox.ts'
@@ -53,6 +54,7 @@ async function inboxAgent(rawId: string): Promise<{
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const projection = await ctx.sessionProjections.register(inboxProjectionDefinition)
   const session = ctx.sessions.create(brandString<SessionId>(rawId))
@@ -71,6 +73,7 @@ async function reconstructPersistedInbox(
   await ctx.plugin(SessionStore)
   const session = ctx.sessions.create(brandString<SessionId>(rawId))
   populate(session)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const projection = await ctx.sessionProjections.register(inboxProjectionDefinition)
   const agent = stubAgent(rawId, { ctx, session })
@@ -89,6 +92,7 @@ describe('ReactLoopInbox', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const projection = await ctx.sessionProjections.register(inboxProjectionDefinition)
     const session = ctx.sessions.create(brandString<SessionId>('inbox-projection'))
@@ -150,6 +154,7 @@ describe('ReactLoopInbox', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const projection = await ctx.sessionProjections.register(inboxProjectionDefinition)
     const parent = ctx.sessions.create(brandString<SessionId>('inbox-fork-parent'))
