@@ -81,8 +81,7 @@ const PUBLISHED_PAYLOAD_IGNORES = [
 
 /**
  * Builds of `@google/genai` that Node never loads: its `node` export condition selects `dist/node`, and
- * these files hold the same code for browsers and for runtimes without that condition. Leaving them out
- * keeps the Linux wheel below the 100 MB PyPI single-file limit.
+ * these files hold the same code for browsers and for runtimes without that condition.
  */
 const UNLOADED_BUNDLE_IGNORES = [
   '**/node_modules/@google/genai/dist/web/**',

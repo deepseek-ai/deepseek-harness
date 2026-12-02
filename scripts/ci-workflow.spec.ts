@@ -1499,7 +1499,9 @@ describe('Python release workflows', () => {
       },
     })
     expect(authorize.run).toContain('[ "$REPOSITORY" = "$PYPI_PUBLISHER_REPOSITORY" ]')
-    expect(validateSteps).toContain('100000000')
+    const checkContents = validate.steps.filter(isRecord).find(step => step.name === 'Check release contents')
+    expect(checkContents?.env).toEqual({ VERSION: '${{ steps.version.outputs.version }}' })
+    expect(checkContents?.run).toContain('release["verify_release_contents"](Path("dist"), os.environ["VERSION"])')
     expect(publishRuntime).toMatchObject({
       if: "github.event_name == 'workflow_dispatch' && inputs.publish",
       needs: 'validate',
