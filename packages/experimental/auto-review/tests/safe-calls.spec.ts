@@ -86,6 +86,14 @@ describe('safe calls', () => {
     expect(await safe(['str_replace_editor', { command: 'view' }])).toBe(false)
   })
 
+  it('propagates a cancellation that arrives while resolving a write target', async () => {
+    const { h, agent } = await setup()
+    const controller = new AbortController()
+    controller.abort(new Error('cancelled'))
+    const call: ToolCallBlock = { type: 'tool-call', id: ToolCallId('w'), name: 'write', arguments: '{"file_path":"a.txt"}' }
+    await expect(allCallsSafe(h.ctx, agent, [call], controller.signal)).rejects.toThrow('cancelled')
+  })
+
   it('treats writes as unsafe without the filesystem, working-directory, and sandbox-policy services', async () => {
     const { agent } = await setup()
     const bare = new Context()

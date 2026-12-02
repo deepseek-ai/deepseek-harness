@@ -52,7 +52,8 @@ export function createCatalogSource(read: () => Promise<CatalogResponse>): Catal
       const off = store.subscribe(listener)
       return () => { observers -= 1; off() }
     },
-    reload: () => { if (store.getSnapshot().status !== 'idle') reload() },
+    // A host change only matters to a surface that shows the catalog.
+    reload: () => { if (observers > 0) reload() },
     reset: () => {
       generation += 1
       store.set({ status: 'idle', value: null, error: null })

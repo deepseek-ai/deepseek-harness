@@ -153,7 +153,7 @@ function priorRejections(history: readonly Message[], facts: AutoReviewFacts, re
 /** Install the Auto preset and its review gate; preserve Session selection on application shutdown. */
 export async function apply(ctx: Context, config: Config): Promise<void> {
   // Retain injected services while this context drains on disposal.
-  const { permissionPresets, approval } = ctx
+  const { permissionPresets, approval, sessions } = ctx
   const logger = ctx.logger('auto-review')
   for (const preset of [REMOVAL_PRESET, FALLBACK_PRESET]) {
     if (!permissionPresets.names.includes(preset)) {
@@ -218,7 +218,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const session = agent.session
     const calls = toolCallsOf(message)
     const route = resolveRoute(agent, configuredRoute(config.model.get()))
-    if (config.safeCalls.get() && await allCallsSafe(ctx, agent, calls, signal)) {
+    const allSafe = config.safeCalls.get() && await allCallsSafe(ctx, agent, calls, signal)
+    // A cancellation that arrived during the shortcut decides nothing.
+    signal.throwIfAborted()
+    if (allSafe) {
       record(session, { kind: 'exempt', message: message.id, calls: calls.map(call => ({ callId: call.id, name: call.name })) })
       return { kind: 'run' }
     }
@@ -270,10 +273,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     try {
       outcome = await decideResponse(agent, message, signal)
     } catch (error) {
+      /* v8 ignore start -- containment for an unexpected throw: every failure decideResponse can raise
+         for a review is reported by review() itself, so nothing in the harness reaches this arm. */
       if (signal.aborted) return { kind: 'cancel' }
-      /* v8 ignore next -- the services decideResponse calls outside review() throw Error values. */
       const text = error instanceof Error ? error.message : String(error)
       outcome = { kind: 'failed', failure: { code: 'UNKNOWN', message: `the review failed unexpectedly (${text})` } }
+      /* v8 ignore stop */
     }
     if (outcome.kind !== 'failed') return outcome
     try {
@@ -355,8 +360,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       accepting = false
       try {
         // Root unload begins before child cleanup; only live plugin removal changes Session policy.
-        if (ctx[Context.root].fiber.isReady) {
-          for (const session of ctx.sessions.list()) {
+        if (ctx[Context.root].fiber.state === FiberState.ACTIVE) {
+          for (const session of sessions.list()) {
             if (permissionPresets.current(session) === AUTO_PRESET) migrate(session)
           }
         }

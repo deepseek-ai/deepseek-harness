@@ -52,6 +52,18 @@ describe('model catalog source', () => {
     expect(source.getSnapshot().status).toBe('idle')
   })
 
+  it('reloads only while a surface shows the catalog', async () => {
+    const answers = [deferred()]
+    const read = vi.fn(() => answers[0]!.promise)
+    const source = createCatalogSource(read)
+    const off = source.subscribe(() => {})
+    answers[0]!.resolve({ ok: true, value: CATALOG })
+    await vi.waitFor(() => { expect(source.getSnapshot().status).toBe('ready') })
+    off()
+    source.reload()
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
   it('ignores superseded failures', async () => {
     const answers = [deferred(), deferred()]
     const read = vi.fn(() => answers[read.mock.calls.length - 1]!.promise)

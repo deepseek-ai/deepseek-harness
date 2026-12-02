@@ -22,6 +22,9 @@
       "path": "../../../vendor/schemastery"
     },
     {
+      "path": "../../compaction/compaction-image-offload"
+    },
+    {
       "path": "../../core/agent"
     },
     {

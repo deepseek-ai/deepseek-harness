@@ -89,10 +89,17 @@ function attribute(value: string): string {
 const REMINDER_OPEN = '<system-reminder>'
 const REMINDER_CLOSE = '</system-reminder>'
 
-/** Remove the `<system-reminder>` wrapper the host puts around injected context, when it wraps the whole text. */
+/**
+ * Remove the `<system-reminder>` wrapper the host puts around injected context,
+ * when one wrapper holds the whole text. A message of several reminders keeps
+ * its tags rather than losing the outermost pair.
+ * @param text - injected text.
+ * @returns the text without that single wrapper.
+ */
 function unwrapReminder(text: string): string {
   const trimmed = text.trim()
   if (!trimmed.startsWith(REMINDER_OPEN) || !trimmed.endsWith(REMINDER_CLOSE)) return text
+  if (trimmed.indexOf(REMINDER_CLOSE) !== trimmed.length - REMINDER_CLOSE.length) return text
   return trimmed.slice(REMINDER_OPEN.length, -REMINDER_CLOSE.length).replace(/^\n+|\n+$/gu, '')
 }
 
@@ -284,7 +291,8 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
   }
   if (tools.tools.length > 0) {
     writer.open('tool definitions', 'unsafe')
-    for (const tool of tools.tools.toSorted((left, right) => left.name.localeCompare(right.name))) {
+    // A fixed collation keeps the request identical on every host.
+    for (const tool of tools.tools.toSorted((left, right) => left.name.localeCompare(right.name, 'en'))) {
       for (const line of definitionLines(tool)) writer.line(line)
     }
     writer.close()

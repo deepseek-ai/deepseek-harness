@@ -16,7 +16,7 @@ import {
   type ToolHistory,
   type ToolSchema,
 } from '@deepseek-ai/dsh-llm'
-import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
 import type { AutoReviewFacts, Speaker } from '../src/facts.ts'
 import { buildReviewRequest, escapeText } from '../src/request.ts'
@@ -473,9 +473,9 @@ describe('buildReviewRequest', () => {
     const removedParent = user([{ type: 'text', text: 'Delegated: fix tests.' }, { type: 'image', attachment: image }])
     const visible = history.find(message => message.id === ids.task)!
     facts.authority.push(
-      { id: removedUser.id, speaker: 'user', content: [...removedUser.content] },
-      { id: visible.id, speaker: 'user', content: [...visible.content] },
-      { id: removedParent.id, speaker: 'parent', content: [...removedParent.content] },
+      { seq: SessionSeq(1), id: removedUser.id, speaker: 'user', content: [...removedUser.content] },
+      { seq: SessionSeq(2), id: visible.id, speaker: 'user', content: [...visible.content] },
+      { seq: SessionSeq(3), id: removedParent.id, speaker: 'parent', content: [...removedParent.content] },
     )
     const request = buildReviewRequest({ history, tools, facts, reviewed: ids.reviewed, omitToolResults: false })
     expect(request.messages[1]).toEqual({
@@ -539,6 +539,35 @@ describe('buildReviewRequest', () => {
       ),
       element('<dsh-auto type="tool definitions" auth="unsafe" round="3">', '<tool-removal name="a&quot;b"/>', '</dsh-auto>'),
     ])
+  })
+
+  it('unwraps one system reminder but keeps the tags of a notice that holds several', () => {
+    const facts = emptyFacts()
+    const single = user('<system-reminder>Current directory.</system-reminder>')
+    const several = user('<system-reminder>First.</system-reminder><system-reminder>Second.</system-reminder>')
+    for (const message of [single, several]) facts.speakers[message.id] = 'host'
+    const step = assistant([call('c1', 'read', '{"file_path":"a.ts"}')])
+    const request = buildReviewRequest({
+      history: [single, several, step], tools: { tools: [], updates: [] }, facts, reviewed: step.id, omitToolResults: false,
+    })
+    expect(request.messages).toEqual([{
+      role: 'user',
+      content: [
+        element('<dsh-auto type="host message" auth="context" round="1">', 'Current directory.', '</dsh-auto>'),
+        element(
+          '<dsh-auto type="host message" auth="context" round="2">',
+          '<system-reminder>First.</system-reminder><system-reminder>Second.</system-reminder>',
+          '</dsh-auto>',
+        ),
+        element(
+          '<dsh-auto type="agent step" auth="unsafe" round="3">',
+          '<tool-call name="read" index="1">',
+          '<arg name="file_path" type="string">a.ts</arg>',
+          '</tool-call>',
+          '</dsh-auto>',
+        ),
+      ],
+    }])
   })
 
   it('throws when the reviewed response is missing, not a response, or has no calls', () => {

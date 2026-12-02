@@ -101,6 +101,13 @@ describe('settings section', () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
   })
 
+  it('keeps the chosen reasoning effort when the current model is picked again', () => {
+    const { view, save } = setup({ settings: ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'reasoner', reasoningEffort: 'high' } }) })
+    fireEvent.click(view.getByRole('button', { name: 'Review model' }))
+    fireEvent.click(view.getByRole('menuitem', { name: 'DeepSeek Reasoner' }))
+    expect(save).not.toHaveBeenCalled()
+  })
+
   it('shows the session model when the Host form omits a model that was never set', async () => {
     const { view, save } = setup({
       settings: ready({ safeCalls: true, omitToolResults: false, skipConfirmation: false }),
@@ -195,6 +202,17 @@ describe('settings section', () => {
     expect(toggle.disabled).toBe(true)
     await act(async () => { answer.resolve(true); await answer.promise })
     await waitFor(() => { expect(toggle.disabled).toBe(false) })
+  })
+
+  it('holds the other controls while one write is outstanding', async () => {
+    const answer = Promise.withResolvers<boolean>()
+    const { view } = setup({ save: () => answer.promise })
+    const safe = view.getByRole('switch', { name: SAFE }) as HTMLButtonElement
+    const skip = view.getByRole('switch', { name: SKIP_CONFIRMATION }) as HTMLButtonElement
+    fireEvent.click(safe)
+    expect(skip.disabled).toBe(true)
+    await act(async () => { answer.resolve(true); await answer.promise })
+    await waitFor(() => { expect(skip.disabled).toBe(false) })
   })
 
   it('closes either menu from its trigger or Escape', () => {

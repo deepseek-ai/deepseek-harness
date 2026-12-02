@@ -93,6 +93,12 @@ interface Answer {
 }
 
 /**
+ * Failure codes of a stream that ended before it produced a usable answer;
+ * the same request is sent again, as the agent loop retries them.
+ */
+const RETRIED_FAILURES: ReadonlySet<string> = new Set(['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS'])
+
+/**
  * Read one review stream to its end.
  * @returns the answer's tool calls and its replayable assistant message.
  * @throws {InvalidVerdictError} when the answer is empty, stopped for another reason, or never finished.
@@ -118,8 +124,13 @@ async function readAnswer(stream: AsyncIterable<StreamChunk>, route: AutoReviewR
         return { toolCalls, message }
       }
       case 'error':
-      case 'aborted':
-        throw new HarnessError(chunk.reason.failure.message, chunk.reason.failure.code)
+      case 'aborted': {
+        // The adapters report these answer-format failures as an error finish; like every other
+        // incomplete answer, they earn one more identical request instead of a technical failure.
+        const { code, message } = chunk.reason.failure
+        if (RETRIED_FAILURES.has(code)) throw new InvalidVerdictError(message)
+        throw new HarnessError(message, code)
+      }
       default:
         throw new InvalidVerdictError(`the answer stopped early (${chunk.reason.kind})`)
     }
@@ -212,16 +223,21 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
   for (let attempt = 1; ; attempt++) {
     try {
       const estimate = baseEstimate + estimateAll(correction)
+      // The output limit this call actually gets: the review limit, or a lower cap of the model.
+      let output = REVIEW_MAX_OUTPUT_TOKENS
       const prepared = await ctx.llm.prepareCall({
         provider: route.provider,
         model: route.model,
         ...route.reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(route.reasoningEffort) },
         maxTokens: REVIEW_MAX_OUTPUT_TOKENS,
-      }, signal)
+      }, signal, (controls, model) => {
+        output = Math.min(REVIEW_MAX_OUTPUT_TOKENS, model.defaultMaxTokens ?? REVIEW_MAX_OUTPUT_TOKENS)
+        return { ...controls, maxTokens: output }
+      })
       const window = prepared.context?.contextWindow
-      if (window !== undefined && estimate + REVIEW_MAX_OUTPUT_TOKENS > window) {
+      if (window !== undefined && estimate + output > window) {
         throw new HarnessError(
-          `the request needs about ${estimate} input tokens plus ${REVIEW_MAX_OUTPUT_TOKENS} output tokens, `
+          `the request needs about ${estimate} input tokens plus ${output} output tokens, `
           + `but the model's context window is ${window} tokens`,
           CONTEXT_WINDOW_EXCEEDED_CODE,
         )

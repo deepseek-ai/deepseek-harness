@@ -112,18 +112,19 @@ export async function allCallsSafe(
     const policy = ctx.get('sandboxPolicy')
     const workingDirectory = ctx.get('workingDirectory')
     if (fs === undefined || policy === undefined || workingDirectory === undefined) return false
-    // The same roots workspace-write grants this Session's file tools.
-    roots ??= writableRoots(policy.resolve({ session: agent.session, mode: 'workspace-write' }))
-    const cwd = await workingDirectory.ensure(agent, signal)
-    for (const target of targets) {
-      let path: string
-      try {
-        path = fs.processPath(await fs.resolve(target, { cwd, signal }))
-      } catch {
-        // An unresolvable path fails in the tool; the reviewer decides the call.
-        return false
+    try {
+      // The same roots workspace-write grants this Session's file tools. A root this
+      // host cannot validate only means the shortcut cannot decide; the reviewer can.
+      roots ??= writableRoots(policy.resolve({ session: agent.session, mode: 'workspace-write' }))
+      const cwd = await workingDirectory.ensure(agent, signal)
+      for (const target of targets) {
+        const path = fs.processPath(await fs.resolve(target, { cwd, signal }))
+        if (!roots.some(root => isUnder(path, root))) return false
       }
-      if (!roots.some(root => isUnder(path, root))) return false
+    } catch (error: unknown) {
+      if (signal.aborted) throw error
+      // A root or path this host cannot resolve fails in the tool; the reviewer decides the call.
+      return false
     }
   }
   return true

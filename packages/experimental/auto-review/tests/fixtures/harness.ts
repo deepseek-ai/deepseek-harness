@@ -43,6 +43,8 @@ export class ScriptedAdapter extends LlmAdapter {
   readonly reviewRequests: GenerateOptions[] = []
   /** Context window by model id; absent models declare none. */
   readonly windows = new Map<string, number>()
+  /** Output-token cap by model id; absent models declare none. */
+  readonly outputCaps = new Map<string, number>()
   /** Values model resolution rejects with, by model id. */
   readonly broken = new Map<string, unknown>()
 
@@ -51,11 +53,13 @@ export class ScriptedAdapter extends LlmAdapter {
     // oxlint-disable-next-line typescript/prefer-promise-reject-errors
     if (this.broken.has(model)) return Promise.reject(this.broken.get(model))
     const window = this.windows.get(model)
+    const cap = this.outputCaps.get(model)
     return Promise.resolve({
       provider,
       id: model,
       name: model,
       ...window === undefined ? {} : { context: { contextWindow: window } },
+      ...cap === undefined ? {} : { defaultMaxTokens: cap },
       reasoning: { efforts: [{ id: ReasoningEffortId('low'), name: 'Low' }, { id: ReasoningEffortId('high'), name: 'High' }] },
     })
   }

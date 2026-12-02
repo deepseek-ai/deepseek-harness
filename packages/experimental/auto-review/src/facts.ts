@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { MessageId, ToolCallId, type ContentBlock, type MessageSource } from '@deepseek-ai/dsh-llm'
 import { pluginRecordOf, SessionLogOffset, SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
+import type {} from '@deepseek-ai/dsh-compaction-image-offload/projection'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type { AutoReviewRecord, AutoReviewView } from './types.ts'
 
@@ -52,6 +53,7 @@ const messageIdSchema = z.string().min(1).transform(MessageId)
 /** A logged content block; the log already validated its fields. */
 const contentBlockSchema = z.custom<ContentBlock>(value => typeof value === 'object' && value !== null && !Array.isArray(value))
 const logOffsetSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionLogOffset)
+const seqSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionSeq)
 
 const factsStateSchema = z.object({
   /** Fork-inherited prefix length; a creation prompt at or after it belongs to this Session. */
@@ -73,7 +75,13 @@ const factsStateSchema = z.object({
   /** Speaker of every user-role message whose speaker is not `host`, by message id. */
   speakers: z.record(z.string(), speakerSchema),
   /** Every message the block shown after compaction repeats, in log order. */
-  authority: z.array(z.object({ id: messageIdSchema, speaker: speakerSchema, content: z.array(contentBlockSchema) })),
+  authority: z.array(z.object({
+    /** Seq of the `user/message` event, which an `image/offload` names. */
+    seq: seqSchema,
+    id: messageIdSchema,
+    speaker: speakerSchema,
+    content: z.array(contentBlockSchema),
+  })),
   /** Auto mode error codes of tool results, by tool-result message id. */
   codes: z.record(z.string(), z.string()),
 })
@@ -93,6 +101,15 @@ function hasForeignPrincipal(source: MessageSource): boolean {
 
 /** Owner-written sources that are the user speaking, unless attributed elsewhere. */
 const USER_SOURCES: ReadonlySet<string> = new Set(['user', 'retry', 'user-question-reply'])
+
+/**
+ * Sources that carry text written by someone other than the user, the parent
+ * agent or the host: a settling child's output, another Session's transcript, a
+ * peer agent, and inputs from outside the harness.
+ */
+const FOREIGN_SOURCES: ReadonlySet<string> = new Set([
+  'subagent-settled', 'session-reference', 'team-message', 'im', 'webhook',
+])
 
 /** Fold one `user/message` into the speaker facts. */
 function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/message'>): AutoReviewFacts {
@@ -114,9 +131,17 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
   } else if (USER_SOURCES.has(kind)) {
     const unverifiedChildPrompt = state.child && own && !state.ownCreationSeen && isPlainUserPrompt(source)
     speaker = hasForeignPrincipal(source) || unverifiedChildPrompt ? 'other' : 'user'
+  } else if (FOREIGN_SOURCES.has(kind)) {
+    speaker = 'other'
   } else if (kind === 'agent-message') {
     const sender = (source as { readonly senderSessionId?: unknown }).senderSessionId
-    speaker = state.child && sender === state.parentSession ? 'parent' : 'other'
+    const fromParent = state.child && sender === state.parentSession
+    if (awaitingCreationPrompt && fromParent) {
+      // The subagent manager submits a local child's creation prompt as an agent message from the parent.
+      awaitingCreationPrompt = false
+      ownCreationSeen = true
+    }
+    speaker = fromParent ? 'parent' : 'other'
   } else if (kind === 'skill-invocation') {
     const name = (source as { readonly name?: unknown }).name
     const person = typeof name === 'string' && Object.hasOwn(state.gestures, name) ? state.gestures[name] : undefined
@@ -139,9 +164,26 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
       : state.gestures,
     speakers: { ...state.speakers, [id]: speaker },
     authority: RETAINED_SPEAKERS.has(speaker)
-      ? [...state.authority, { id, speaker, content: [...content] }]
+      ? [...state.authority, { seq: event.seq, id, speaker, content: [...content] }]
       : state.authority,
   }
+}
+
+/**
+ * Mark the selected images of a copied message as omitted, as the history shows
+ * them after its `image/offload`.
+ * @param content - the message content stored with the authority entry.
+ * @param indexes - zero-based depth-first indexes of the offloaded images.
+ * @returns the content with those images marked `offloaded`.
+ */
+function offloadImages(content: readonly ContentBlock[], indexes: readonly number[]): ContentBlock[] {
+  let image = 0
+  return content.map((block) => {
+    if (block.type !== 'image') return block
+    const selected = indexes.includes(image)
+    image += 1
+    return selected ? { ...block, offloaded: true } : block
+  })
 }
 
 /** Record the skills `content` gestures, keeping the lowest-authority person per name. */
@@ -164,7 +206,7 @@ function addGestures(gestures: AutoReviewFacts['gestures'], content: readonly Co
 /** Host-only facts: speakers, creation prompts, authority messages, and Auto mode result codes. */
 export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReviewFacts> = {
   key: 'autoReviewFacts',
-  stateVersion: 3,
+  stateVersion: 4,
   stateSchema: factsStateSchema,
   init: (header, inheritedEventCount) => ({
     inheritedEventCount,
@@ -187,6 +229,16 @@ export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReview
         return state.awaitingCreationPrompt ? state : { ...state, awaitingCreationPrompt: true }
       case 'user/message':
         return applyUserMessage(state, event)
+      case 'image/offload': {
+        // Only a repeated user or parent message carries an offloaded image.
+        const offloaded = new Map(event.data.targets.map(target => [target.seq, target.imageIndexes]))
+        if (!state.authority.some(entry => offloaded.has(entry.seq))) return state
+        const authority = state.authority.map((entry) => {
+          const indexes = offloaded.get(entry.seq)
+          return indexes === undefined ? entry : { ...entry, content: offloadImages(entry.content, indexes) }
+        })
+        return { ...state, authority }
+      }
       case 'tool/result': {
         const code = event.data.error?.code
         if (code === undefined || !code.startsWith('AUTO_REVIEW_')) return state

@@ -703,6 +703,27 @@ describe('Auto mode gate', () => {
     expect(reviewRecords(events(agent))).toEqual([expect.objectContaining({ route: { provider: PROVIDER, model: 'review', reasoningEffort: 'high' } })])
   })
 
+  it('keeps a review model\'s own output cap below the fixed limit', async () => {
+    const h = await mount({ model: { provider: PROVIDER, model: 'review' } })
+    h.adapter.outputCaps.set('review', 4096)
+    const agent = await h.agent('capped')
+    respond(h, { id: 'c1', name: 'probe', args: {} })
+    h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
+    await h.turn(agent, 'Probe.')
+    expect(h.adapter.reviewRequests[0]).toMatchObject({ provider: PROVIDER, model: 'review', maxTokens: 4096 })
+  })
+
+  it('retries an answer the provider reported as empty', async () => {
+    const h = await mount()
+    const agent = await h.agent('empty-response')
+    respond(h, { id: 'c1', name: 'probe', args: {} })
+    h.adapter.reviews.push(failureChunks('EMPTY_RESPONSE', 'the model returned no content'))
+    h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
+    await h.turn(agent, 'Probe.')
+    expect(h.adapter.reviewRequests).toHaveLength(2)
+    expect(h.runs.size).toBe(1)
+  })
+
   it('follows the Session\'s current model', async () => {
     const h = await mount({ model: null })
     const agent = await h.agent('follow', { model: 'other-main' })
@@ -712,15 +733,16 @@ describe('Auto mode gate', () => {
     expect(h.adapter.reviewRequests[0]).toMatchObject({ provider: PROVIDER, model: 'other-main' })
   })
 
-  it('fails as an unexpected error when the sandbox policy can\'t be resolved', async () => {
+  it('reviews a call whose write target the safe-call shortcut cannot resolve', async () => {
     const h = await mount()
-    const agent = await h.agent('unexpected', { never: true })
+    const agent = await h.agent('unresolvable', { never: true })
+    // A writable root this host cannot validate leaves the shortcut undecided rather than failing the review.
     h.ctx.sandboxPolicy.registerWritableRoot(agent.session, join(h.workspace, 'missing-root'))
     respond(h, { id: 'w1', name: 'write', args: { file_path: 'a.txt' } })
+    h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
     await h.turn(agent, 'Write.')
-    expect(h.runs.size).toBe(0)
-    const record = reviewRecords(events(agent)).at(-1)
-    expect(record).toMatchObject({ kind: 'failed', failure: { code: 'UNKNOWN', message: expect.stringMatching(/^the review failed unexpectedly \(.*missing-root/u) as string } })
+    expect(h.runs.size).toBe(1)
+    expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'reviewed' })
   })
 
   it('passes through Sessions outside Auto and inner run_code calls', async () => {

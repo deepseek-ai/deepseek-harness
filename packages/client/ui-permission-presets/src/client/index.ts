@@ -91,7 +91,8 @@ function optionsOf(
 ): SelectOption[] {
   return catalog.options
     .map((option) => {
-      const confirmation = confirmationFor(option.value, key => t(key), auto)
+      // The active preset needs no risk gate: picking it changes nothing.
+      const confirmation = option.value === currentValue ? undefined : confirmationFor(option.value, key => t(key), auto)
       return {
         id: option.value,
         label: option.value === AUTO_REVIEW_PRESET
@@ -236,6 +237,8 @@ export function apply(ctx: ClientContext): void {
       options: async (session) => {
         const selection = selectionOf(sessionFor(session))
         if (selection === undefined) throw new Error('permission presets are not available on this host')
+        const presets = await catalog.load()
+        // Read the Auto settings after the load: their mirror may arrive while it is in flight.
         const service = autoSettings.getSnapshot()
         const auto: AutoConfirmationOptions = service === undefined
           ? {}
@@ -243,7 +246,7 @@ export function apply(ctx: ClientContext): void {
             settings: { reviewModel: service.reviewModel.getSnapshot(), open: openAutoSettings },
             reminder: reminderOf(service.confirmationSetting.getSnapshot(), skipAutoConfirmation),
           }
-        return optionsOf(await catalog.load(), selection.currentValue, t, auto)
+        return optionsOf(presets, selection.currentValue, t, auto)
       },
       onSelect: (option, session) => submit(session.sessionId, option.id).then(() => undefined),
     },

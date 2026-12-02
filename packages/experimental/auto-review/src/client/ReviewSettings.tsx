@@ -123,7 +123,7 @@ function sameRoute(left: AutoReviewRoute | null, right: AutoReviewRoute | null):
   return left.provider === right.provider && left.model === right.model && left.reasoningEffort === right.reasoningEffort
 }
 
-/** Shared save state of one control: the value shown while saving, and whether the last save failed. */
+/** Shared save state of one control: the value it shows while saving, and whether the last save failed. */
 function useSaving<T>(save: (value: T) => Promise<boolean>) {
   const [pending, setPending] = useState<{ value: T } | undefined>(undefined)
   const [failed, setFailed] = useState(false)
@@ -146,14 +146,19 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
   t: Translate
 }): ReactNode {
   const [menu, setMenu] = useState<'model' | 'effort' | null>(null)
-  const { pending, failed, commit } = useSaving((value: AutoReviewRoute | null) => save({ field: 'model', value }))
   const stored = settings.model ?? null
+  const { pending, failed, commit } = useSaving((value: AutoReviewRoute | null) => save({ field: 'model', value }))
   const route = pending === undefined ? stored : pending.value
   const found = findModel(catalog.value, route)
   const efforts = found?.reasoning?.efforts ?? []
   const pick = (next: AutoReviewRoute | null): void => {
     setMenu(null)
     if (!sameRoute(next, stored)) void commit(next)
+  }
+  /** A model pick: re-picking the current model keeps the effort already chosen for it. */
+  const pickModel = (id: string): void => {
+    const next = routeFromMenu(id)
+    pick(next !== null && stored !== null && routeKey(next) === routeKey(stored) ? stored : next)
   }
   const locked = disabled || pending !== undefined
   const modelTrigger = (
@@ -223,7 +228,7 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
           minWidthFromAnchor
           align="end"
           selectedId={route === null ? SESSION_MODEL : routeKey(route)}
-          onSelect={(id) => { pick(routeFromMenu(id)) }}
+          onSelect={pickModel}
           onClose={() => { setMenu(null) }}
         />
         {effortRoute !== null && (
@@ -286,17 +291,29 @@ function SwitchRow({ field, value, label, hint, badge, save, disabled, t }: {
  * @param props - row configuration and catalog hooks, the save action, and copy.
  * @returns the settings rows, or the reason they cannot be edited.
  */
-export function ReviewSettings({ useSettings, useCatalog, save, retryCatalog, t }: ReviewSettingsProps): ReactNode {
+export function ReviewSettings({ useSettings, useCatalog, save: saveField, retryCatalog, t }: ReviewSettingsProps): ReactNode {
   const snapshot = useSettings(current => current)
   const catalog = useCatalog(current => current)
+  // One write at a time: the form publishes only the latest of overlapping writes, so a
+  // second write started meanwhile would show its control's old value until both settle.
+  const [saving, setSaving] = useState(0)
+  const save: ReviewSettingsInjected['save'] = async (write) => {
+    setSaving(count => count + 1)
+    try {
+      return await saveField(write)
+    } finally {
+      setSaving(count => count - 1)
+    }
+  }
   const settings = snapshot.value
   if (snapshot.status !== 'ready' || settings === undefined) {
     return snapshot.status === 'unavailable' ? <p className={css.hint}>{t('settings.unavailable')}</p> : null
   }
-  const disabled = !snapshot.writable
+  const readOnly = !snapshot.writable
+  const disabled = readOnly || saving > 0
   return (
     <div className={css.section} data-auto-review-settings="">
-      {disabled && <p className={css.hint}>{t('settings.readOnly')}</p>}
+      {readOnly && <p className={css.hint}>{t('settings.readOnly')}</p>}
       <ModelRow settings={settings} catalog={catalog} save={save} retryCatalog={retryCatalog} disabled={disabled} t={t} />
       <SwitchRow
         field="safeCalls"

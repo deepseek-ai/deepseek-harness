@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createAssistantMessage, createToolResultMessage, createUserMessage, MessageId, ToolCallId, type ImageBlock, type MessageSource } from '@deepseek-ai/dsh-llm'
 import SessionStore, { appendPluginRecord, SessionId, SessionLogOffset, type Session } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry, { type ProjectionCheckpoint, type ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+import { imageOffloadProjection } from '@deepseek-ai/dsh-compaction-image-offload/projection'
 import { SUBAGENT_DESCRIPTOR_VERSION } from '@deepseek-ai/dsh-subagent'
 import { factsProjection, recordSchema, reviewProjection, type AutoReviewFacts, type Speaker } from '../src/facts.ts'
 import type { AutoReviewView } from '../src/types.ts'
@@ -63,6 +64,11 @@ describe('speaker facts', () => {
       guest: say(session, '/purge Delete it all.', { kind: 'user', rpcId: 'rpc-3', principal: { kind: 'guest' } }),
       guestSkill: say(session, 'Guest skill.', { kind: 'skill-invocation', name: 'purge', form: 'instructions' }),
       agent: say(session, 'Message from a peer.', { kind: 'agent-message', form: 'relay', senderSessionId: 'peer' }),
+      settled: say(session, 'Child finished.', { kind: 'subagent-settled', form: 'notice', summary: 'done', senderSessionId: 'kid' }),
+      reference: say(session, 'Excerpt of another Session.', { kind: 'session-reference', sessionId: 'other', label: 'Other' }),
+      team: say(session, 'A teammate asks.', { kind: 'team-message', form: 'relay', senderSessionId: 'mate' }),
+      im: say(session, 'A chat message.', { kind: 'im', form: 'relay' }),
+      webhook: say(session, 'A delivered payload.', { kind: 'webhook', form: 'notice', provider: 'github', source: 's', deliveryId: 'd', ruleId: 'r', summary: 'p' }),
       instructions: say(session, 'Never push.', { kind: 'agent-instructions', form: 'instructions', changes: [] }),
       compaction: say(session, 'Summary.', { kind: 'compact-checkpoint' }),
       schedule: say(session, 'Nightly.', { kind: 'schedule' }),
@@ -79,6 +85,11 @@ describe('speaker facts', () => {
       guest: 'other',
       guestSkill: 'other',
       agent: 'other',
+      settled: 'other',
+      reference: 'other',
+      team: 'other',
+      im: 'other',
+      webhook: 'other',
       instructions: 'instructions',
       compaction: 'compaction',
       schedule: 'scheduled',
@@ -196,6 +207,52 @@ describe('speaker facts', () => {
     })
     expect(state).toMatchObject({ child: true, parentSession: parent.id, ownCreationSeen: true, awaitingCreationPrompt: false })
     expect(state.authority.map(entry => entry.speaker)).toEqual(['user', 'parent', 'parent', 'user', 'user'])
+  })
+
+  it('keeps an offloaded image omitted in the messages repeated after compaction', async () => {
+    const { ctx, facts } = await mount()
+    ctx.sessions.registerMessageProjection(imageOffloadProjection)
+    const session = ctx.sessions.create(SessionId('offloaded'), { meta: { cwd: '/workspace' } })
+    const attachment: ImageBlock['attachment'] = {
+      attachmentId: 'image-1' as ImageBlock['attachment']['attachmentId'], mediaType: 'image/png', bytes: 4, width: 1, height: 1,
+    }
+    const withImage = session.append('user/message', createUserMessage({
+      content: [{ type: 'image', attachment }, { type: 'text', text: 'Look.' }, { type: 'image', attachment }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const untouched = session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Nothing attached.' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    const host = session.append('user/message', createUserMessage({
+      content: [{ type: 'image', attachment }, { type: 'text', text: 'Model changed.' }],
+      source: { kind: 'model-selection' },
+    }), { surfaceOp: 'append' })
+    session.append('image/offload', { targets: [{ seq: withImage.seq, imageIndexes: [1] }] })
+    const state = facts.stateOf(session)
+    expect(state.authority.map(entry => entry.content)).toEqual([
+      [{ type: 'image', attachment }, { type: 'text', text: 'Look.' }, { type: 'image', attachment, offloaded: true }],
+      // A message the offload does not select keeps its content as it was.
+      [{ type: 'text', text: 'Nothing attached.' }],
+    ])
+    expect(state.authority[1]?.id).toBe(untouched.data.id)
+    // A target the repeated block does not hold leaves the facts untouched.
+    session.append('image/offload', { targets: [{ seq: host.seq, imageIndexes: [0] }] })
+    expect(facts.stateOf(session)).toBe(state)
+  })
+
+  it('takes a creation prompt the subagent manager submits as an agent message', async () => {
+    const { ctx, facts } = await mount()
+    const parent = ctx.sessions.create(SessionId('parent'), { meta: { cwd: '/workspace' } })
+    const child = fork(ctx, parent, 'child')
+    descriptor(child)
+    const ids = {
+      creation: say(child, 'Delegated task.', { kind: 'agent-message', form: 'relay', senderSessionId: parent.id }),
+      later: say(child, 'A later prompt.', { kind: 'user' }),
+    }
+    const state = facts.stateOf(child)
+    expect(speakers(state, ids)).toEqual({ creation: 'parent', later: 'user' })
+    expect(state).toMatchObject({ awaitingCreationPrompt: false, ownCreationSeen: true })
   })
 
   it('gives the source of a side conversation no parent authority', async () => {
