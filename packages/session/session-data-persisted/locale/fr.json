@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Données de session persistées",
+    "description": "Conservez les journaux de session en mémoire et enregistrez-les via le backend de persistance monté pour créer, reprendre et lire des sessions."
+  }
+}

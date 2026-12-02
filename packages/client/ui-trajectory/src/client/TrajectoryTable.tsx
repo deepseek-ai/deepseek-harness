@@ -2255,6 +2255,67 @@ function OverviewSection({
 }
 
 /**
+ * One record's overview sections: the rendered preview of a markdown record, and otherwise its payload,
+ * result, and schema.
+ * @param props - the record, the wrapping and image seats, its thinking disclosure, and the tab openers.
+ * @returns the sections the overview lists for that record.
+ */
+function RecordOverview({
+  record, renderSlot, loadImage, stringWrapping, thinkingExpanded, onThinkingExpandedChange,
+  onOpenRendered, onOpenInput, onOpenOutput, onOpenSchema, onOpenCall, t,
+}: {
+  record: TableRecord
+  renderSlot: PropsRenderSlots<'conversation.trajectory.images'>['renderSlot']
+  loadImage: MessageImageLoader
+  stringWrapping: JsonTreeProps['stringWrapping']
+  thinkingExpanded: boolean
+  onThinkingExpandedChange: (expanded: boolean) => void
+  onOpenRendered: () => void
+  onOpenInput: () => void
+  onOpenOutput: () => void
+  onOpenSchema: () => void
+  onOpenCall: (callId: string) => void
+  t: TrajectoryTranslate
+}) {
+  if (isMarkdownRecord(record)) {
+    return (
+      <OverviewSection label={t('tab.preview')} onOpen={onOpenRendered}>
+        <MarkdownRecordContent
+          record={record}
+          renderSlot={renderSlot}
+          loadImage={loadImage}
+          rendered
+          preview
+          thinkingExpanded={thinkingExpanded}
+          onThinkingExpandedChange={onThinkingExpandedChange}
+          onOpenCall={onOpenCall}
+          t={t}
+        />
+      </OverviewSection>
+    )
+  }
+  return (
+    <>
+      {record.cell.inputDetail && (
+        <OverviewSection label={t('tab.payload')} onOpen={onOpenInput}>
+          <RecordPayload record={record} direction="input" preview renderSlot={renderSlot} loadImage={loadImage}
+            stringWrapping={stringWrapping} t={t} />
+        </OverviewSection>
+      )}
+      {record.cell.outputDetail && (
+        <OverviewSection label={t('tab.result')} onOpen={onOpenOutput}>
+          <RecordPayload record={record} direction="output" preview renderSlot={renderSlot} loadImage={loadImage}
+            stringWrapping={stringWrapping} t={t} />
+        </OverviewSection>
+      )}
+      <OverviewSection label={t('tab.schema')} onOpen={onOpenSchema}>
+        <RecordSchema record={record} preview stringWrapping={stringWrapping} t={t} />
+      </OverviewSection>
+    </>
+  )
+}
+
+/**
  * Render trajectory events as a dense ledger with turn and step separators.
  * Clicking ledger whitespace clears the active record or request selection.
  * @param props - Grouped trajectory data and whole-ledger fold state.
@@ -2345,11 +2406,11 @@ export function TrajectoryTable({
     ? thinkingDisclosure.expanded
     : selected?.cell.kind === 'message'
       && Boolean(selected.cell.thinkingDetail?.trim())
-  const setThinkingExpanded = (expanded: boolean) => {
+  const setThinkingExpanded = useCallback((expanded: boolean) => {
     if (selectedRecordId !== null) {
       setThinkingDisclosure({ recordId: selectedRecordId, expanded })
     }
-  }
+  }, [selectedRecordId])
   const selectedIndex = selected?.cell.index ?? null
   useEffect(() => {
     onSelectedIndexChange?.(selectedIndex)
@@ -2554,12 +2615,20 @@ export function TrajectoryTable({
       '--trajectory-tool-request-width': `calc(58cqw - ${toolRequestOffset}px)`,
     }
 
-  const activateTab = (tab: DetailTab) => {
+  const activateTab = useCallback((tab: DetailTab) => {
     setCodeWrappingOnOpen(stringWrapping?.getDefault() ?? false)
     tabHistory.current.delete(tab)
     tabHistory.current.add(tab)
     setActiveTab(tab)
-  }
+  }, [stringWrapping])
+
+  const openOptionsTab = useCallback(() => { activateTab('options') }, [activateTab])
+  const openUsageTab = useCallback(() => { activateTab('usage') }, [activateTab])
+  const openTimingTab = useCallback(() => { activateTab('timing') }, [activateTab])
+  const openInputTab = useCallback(() => { activateTab('input') }, [activateTab])
+  const openOutputTab = useCallback(() => { activateTab('output') }, [activateTab])
+  const openRenderedTab = useCallback(() => { activateTab('rendered') }, [activateTab])
+  const openSchemaTab = useCallback(() => { activateTab('schema') }, [activateTab])
 
   const clearInspectorSelection = () => {
     setSelectedRecordId(null)
@@ -2604,16 +2673,16 @@ export function TrajectoryTable({
       : trajectoryRecordId(record.cell)
   }, [allRecords, recordFocus])
 
-  const selectRequest = (
+  const selectRequest = useCallback((
     request: SelectedRequest,
     tab: 'overview' | 'timing' = 'overview',
   ) => {
     setSelectedRecordId(null)
     setSelectedRequest(request)
     activateTab(tab)
-  }
+  }, [activateTab])
 
-  const openRecordSummary = (target: TableRecord) => {
+  const openRecordSummary = useCallback((target: TableRecord) => {
     const targetAt = allRecords.findIndex(record => record.cell.index === target.cell.index)
     if (target.turn !== null && collapsedTurns.has(target.turn)) onToggleTurn(target.turn)
     if (target.cell.kind === 'subtool') {
@@ -2640,12 +2709,18 @@ export function TrajectoryTable({
     setSelectedRequest(null)
     setSelectedRecordId(trajectoryRecordId(target.cell))
     activateTab('overview')
-  }
+  }, [activateTab, allRecords, collapsedAssistants, collapsedTools, collapsedTurns, onToggleAssistant, onToggleTool, onToggleTurn])
 
-  const openCallSummary = (callId: string) => {
+  const openCallSummary = useCallback((callId: string) => {
     const target = allRecords.find(record => record.cell.callId === callId)
     if (target !== undefined) openRecordSummary(target)
-  }
+  }, [allRecords, openRecordSummary])
+
+  const openRequestTiming = useCallback(() => {
+    if (selectedAssistantRequestInfo !== undefined) {
+      selectRequest({ identity: requestIdentity(selectedAssistantRequestInfo) }, 'timing')
+    }
+  }, [selectRequest, selectedAssistantRequestInfo])
 
   const expandSummary = (record: TableRecord, kind: NonNullable<TableRecord['collapsedSummaryKind']>) => {
     switch (kind) {
@@ -3458,14 +3533,14 @@ export function TrajectoryTable({
                 </dl>
                 <div className={css.overviewSections}>
                   {selectedRequestOptions !== undefined && (
-                    <OverviewSection label={t('tab.options')} onOpen={() => { activateTab('options') }}>
+                    <OverviewSection label={t('tab.options')} onOpen={openOptionsTab}>
                       <RequestOptions options={selectedRequestOptions} preview stringWrapping={stringWrapping} t={t} />
                     </OverviewSection>
                   )}
-                  <OverviewSection label={t('tab.usage')} onOpen={() => { activateTab('usage') }}>
+                  <OverviewSection label={t('tab.usage')} onOpen={openUsageTab}>
                     <UsageRows usage={selectedRequestUsage} t={t} />
                   </OverviewSection>
-                  <OverviewSection label={t('tab.timing')} onOpen={() => { activateTab('timing') }}>
+                  <OverviewSection label={t('tab.timing')} onOpen={openTimingTab}>
                     <RequestTiming
                       assistant={selectedRequestAssistant}
                       anchor={selectedRequestAnchor}
@@ -3667,58 +3742,26 @@ export function TrajectoryTable({
                       <>
                         <ProgramInput key={`preview:${selectedRecordId}`} program={selectedProgram}
                           initialWrapped={codeWrappingOnOpen}
-                          stringWrapping={stringWrapping} onOpen={() => { activateTab('input') }} t={t} />
+                          stringWrapping={stringWrapping} onOpen={openInputTab} t={t} />
                         <ProgramOutput record={selected} stringWrapping={stringWrapping}
-                          onOpen={() => { activateTab('output') }} t={t} />
+                          onOpen={openOutputTab} t={t} />
                       </>
                     )
-                    : isMarkdownRecord(selected)
-                      ? (
-                        <>
-                          <OverviewSection label={t('tab.preview')} onOpen={() => { activateTab('rendered') }}>
-                            <MarkdownRecordContent
-                              record={selected}
-                              renderSlot={renderSlot}
-                              loadImage={loadImage}
-                              rendered
-                              preview
-                              thinkingExpanded={thinkingExpanded}
-                              onThinkingExpandedChange={setThinkingExpanded}
-                              onOpenCall={openCallSummary}
-                              t={t}
-                            />
-                          </OverviewSection>
-                        </>
-                      )
-                      : (
-                        <>
-                          {selected.cell.inputDetail && (
-                            <OverviewSection label={t('tab.payload')} onOpen={() => { activateTab('input') }}>
-                              <RecordPayload record={selected} direction="input" preview renderSlot={renderSlot} loadImage={loadImage} stringWrapping={stringWrapping} t={t} />
-                            </OverviewSection>
-                          )}
-                          {selected.cell.outputDetail && (
-                            <OverviewSection label={t('tab.result')} onOpen={() => { activateTab('output') }}>
-                              <RecordPayload record={selected} direction="output" preview renderSlot={renderSlot} loadImage={loadImage} stringWrapping={stringWrapping} t={t} />
-                            </OverviewSection>
-                          )}
-                          <OverviewSection label={t('tab.schema')} onOpen={() => { activateTab('schema') }}>
-                            <RecordSchema record={selected} preview stringWrapping={stringWrapping} t={t} />
-                          </OverviewSection>
-                        </>
-                      )}
+                    : <RecordOverview record={selected} renderSlot={renderSlot} loadImage={loadImage}
+                      stringWrapping={stringWrapping} thinkingExpanded={thinkingExpanded}
+                      onThinkingExpandedChange={setThinkingExpanded} onOpenRendered={openRenderedTab}
+                      onOpenInput={openInputTab} onOpenOutput={openOutputTab} onOpenSchema={openSchemaTab}
+                      onOpenCall={openCallSummary} t={t} />}
                   {selectedAssistantRequestTarget !== undefined && (
                     <OverviewSection
                       label={t('timing.request')}
-                      onOpen={() => {
-                        selectRequest(selectedAssistantRequestTarget, 'timing')
-                      }}
+                      onOpen={openRequestTiming}
                     >
                       <RecordTiming record={selected} preview t={t} />
                     </OverviewSection>
                   )}
                   {(selected.cell.kind === 'tool' || selected.cell.kind === 'subtool') && (
-                    <OverviewSection label={t('tab.timing')} onOpen={() => { activateTab('timing') }}>
+                    <OverviewSection label={t('tab.timing')} onOpen={openTimingTab}>
                       <RecordTiming record={selected} preview t={t} />
                     </OverviewSection>
                   )}

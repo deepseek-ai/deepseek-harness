@@ -7,12 +7,13 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
-import SessionStore, {
+import {
   interruptedTurnClosers,
   type SessionId,
   SessionLogOffset,
-  SessionPreparation,
 } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionStore, { SessionPreparation } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry, { type AgentHandle } from '@deepseek-ai/dsh-agent'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -161,6 +162,7 @@ class SessionBenchmarkHost {
     const agentScenario = scenario === 'agent-resume'
     if (agentScenario) await mountAgentLoopTestDependencies(ctx)
     else {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(AgentRegistry)
       await ctx.plugin(SessionStore)

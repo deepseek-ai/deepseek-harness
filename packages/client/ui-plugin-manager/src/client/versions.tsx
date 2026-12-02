@@ -5,7 +5,7 @@
  * installation.
  */
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import type {
   IncompatiblePlugin, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, Registry, RegistryAttempt,
 } from '@deepseek-ai/dsh-api-remotes/client'
@@ -109,6 +109,12 @@ function summaryOf(check: VersionCheck | undefined, t: Translate): Summary {
     }
 }
 
+/** How emphatically one version's update action is drawn: a plain release is the ordinary action, a superseded one is quieter. */
+function updateVariant(version: PluginVersion): 'outline' | 'ghost' {
+  if (version.deprecated === undefined && !version.prerelease) return 'outline'
+  return 'ghost'
+}
+
 /** One version row: its number and tags, why it cannot or should not be installed, its date, and its update action. */
 function VersionRow({ version, installed, t, busy, onUpdate }: {
   readonly version: PluginVersion | { readonly version: string; readonly installedRow: true }
@@ -117,6 +123,7 @@ function VersionRow({ version, installed, t, busy, onUpdate }: {
   readonly busy: boolean
   readonly onUpdate: (version: string) => void
 }): ReactNode {
+  const update = useCallback((): void => { onUpdate(version.version) }, [onUpdate, version.version])
   if ('installedRow' in version) {
     return (
       <li className={css.versionRow} data-plugin-version={version.version}>
@@ -148,11 +155,11 @@ function VersionRow({ version, installed, t, busy, onUpdate }: {
       <span className={css.versionAction}>
         {usable && version.version !== installed ? (
           <Button
-            variant={version.deprecated === undefined && !version.prerelease ? 'outline' : 'ghost'}
+            variant={updateVariant(version)}
             size="sm"
             disabled={busy}
             aria-label={t('versionsUpdateLabel', { version: version.version })}
-            onClick={() => { onUpdate(version.version) }}
+            onClick={update}
           >
             {t('update')}
           </Button>
@@ -403,10 +410,11 @@ export function UpdateDialog({ update, title, t, onRun, onClose, onToggleOutput,
   const pendingBuilds = pendingUpdateBuilds(update)
   const target = update.phase === 'done' && update.result?.step === 'install' ? update.result.result : undefined
   const approvedBuilds = target !== undefined && !failedChange(target) ? target.approvedBuilds ?? [] : []
+  const closeDialog = useCallback((): void => { if (!running) onClose() }, [onClose, running])
   return (
     <Modal
       open
-      onClose={() => { if (!running) onClose() }}
+      onClose={closeDialog}
       title={t('updateTitle', { name: title })}
       closeLabel={t('close')}
       className={css.updateDialog as string}

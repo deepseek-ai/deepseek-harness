@@ -293,7 +293,11 @@ export class WsClient extends WsClientBase<QQBot> {
     return await run
   }
 
-  /** One `DISPATCH`: `READY`/`RESUMED` are transport-level, everything else is decoded and received. */
+  /**
+   * One `DISPATCH`: `READY`/`RESUMED` are transport-level, everything else is decoded and received. After `READY` the
+   * bot's profile is read in the background, since `READY` carries no avatar; a failed read is logged and leaves the
+   * bot without one.
+   */
   private async dispatch(socket: WebSocket, payload: GatewayPayload, connection: AbortController) {
     const type = payload.t
     if (!type) return
@@ -303,6 +307,10 @@ export class WsClient extends WsClientBase<QQBot> {
       if (sessionId) this.sessionId = sessionId
       this.applyUser(asObject(data?.user))
       this.bot.online()
+      const { signal } = connection
+      this.track(this.bot.loadProfile(signal).catch((error: unknown) => {
+        if (!signal.aborted) this.bot.ctx.logger.warn('QQ bot profile could not be read: %s', error)
+      }))
       return
     }
     if (type === 'RESUMED') {
@@ -339,7 +347,9 @@ export class WsClient extends WsClientBase<QQBot> {
     if (!id) return
     this.bot.selfId = id
     const name = readString(user?.username)
-    this.bot.user = name ? { id, name, isBot: true } : { id, isBot: true }
+    // A reconnect's `READY` keeps the avatar the profile read reported for the same bot.
+    const avatar = this.bot.user?.id === id ? this.bot.user.avatar : undefined
+    this.bot.user = { id, ...name ? { name } : {}, isBot: true, ...avatar === undefined ? {} : { avatar } }
   }
 
   private send(socket: WebSocket, payload: GatewayPayload) {

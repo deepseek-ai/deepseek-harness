@@ -29,6 +29,26 @@ export type ReadAloudNoticeProps = PropsRuntime<'conversation.input.overlay'> & 
 /** A notice names what to do next, so it stays longer than the default three seconds. */
 const HOLD_MS = 6000
 
+/** The toast of one unseen notice, retiring it once it has been shown. */
+function NoticeToast({ notice, anchor, t, dismiss }: {
+  readonly notice: NonNullable<ReaderState['notice']>
+  readonly anchor: HTMLElement | null
+  readonly t: ReadAloudNoticeProps['t']
+  readonly dismiss: (seq: number) => void
+}) {
+  const { seq } = notice
+  const done = useCallback((): void => { dismiss(seq) }, [dismiss, seq])
+  return (
+    <Toast
+      text={t(`notice.${notice.kind}`)}
+      icon={<IconWarningOutlineRegular />}
+      anchor={anchor}
+      holdMs={HOLD_MS}
+      onDone={done}
+    />
+  )
+}
+
 /**
  * Render the latest notice of this Session.
  * @param props - the Session identity, the injected state hook and verbs, and the translator.
@@ -47,14 +67,7 @@ export function ReadAloudNotice({ sessionId, useReader, leave, dismissNotice, t 
     <>
       <span ref={probe} hidden />
       {notice !== null && (
-        <Toast
-          key={notice.seq}
-          text={t(`notice.${notice.kind}`)}
-          icon={<IconWarningOutlineRegular />}
-          anchor={card}
-          holdMs={HOLD_MS}
-          onDone={() => { dismissNotice(notice.seq) }}
-        />
+        <NoticeToast key={notice.seq} notice={notice} anchor={card} t={t} dismiss={dismissNotice} />
       )}
     </>
   )

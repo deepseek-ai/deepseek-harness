@@ -17,12 +17,11 @@ import type {
   SessionLogOffset as SessionLogOffsetType,
 } from '@deepseek-ai/dsh-session'
 import {
-  canonicalHeader,
-  headerEquals,
   isSurfaceEvent,
   SessionLogOffset,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
+import { canonicalHeader, headerEquals } from '@deepseek-ai/dsh-session-store'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {
   ContextPressureProjection,

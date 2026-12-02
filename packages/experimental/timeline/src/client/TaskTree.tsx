@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Button,
@@ -80,10 +80,24 @@ export function TaskTree({
   const single = view.trees.length === 1 && tree !== undefined
   const previous = view.trees[treeIndex - 1]
   const next = view.trees[treeIndex + 1]
-  const select = (tree: Tree) => {
-    update({ tree: tree.id })
+  const select = useCallback((target: Tree) => {
+    update({ tree: target.id })
     setMenuOpen(false)
-  }
+  }, [update])
+  const closeMenu = useCallback(() => { setMenuOpen(false) }, [])
+  const toggleMenu = useCallback(() => { setMenuOpen(!menuOpen) }, [menuOpen])
+  const selectPrevious = useCallback((): void => {
+    /* v8 ignore next -- the previous button renders only when a previous tree exists */
+    if (previous === undefined) return
+    select(previous)
+  }, [previous, select])
+  const selectNext = useCallback((): void => {
+    /* v8 ignore next -- the next button renders only when a next tree exists */
+    if (next === undefined) return
+    select(next)
+  }, [next, select])
+  const previousAction = previous === undefined ? undefined : selectPrevious
+  const nextAction = next === undefined ? undefined : selectNext
   const measures = useMemo(() => measureAll(tree?.tasks ?? [], segmented), [tree, segmented])
   const priorities = useMemo(() => prioritiesOf(tree?.tasks ?? []), [tree])
   const parents = useMemo(
@@ -107,6 +121,47 @@ export function TaskTree({
     remaining === null ? t('unknown') : `≈${formatMinutes(Math.max(1, Math.round(remaining / MINUTE_MS)))}`
   const estimateHint = `${t('estimateCalculated')}: ${remainingText}\n\n${t('estimateHint')}`
   const collapsed = tree !== undefined && Object.hasOwn(state.collapsed, tree.id) ? state.collapsed[tree.id] : undefined
+  const selectMenuItem = useCallback((id: string) => {
+    setMenuOpen(false)
+    setMessage(null)
+    if (id === 'import' || id === 'remove') {
+      menuButton.current?.focus({ preventScroll: true })
+      if (id === 'remove') setDeleteTarget(tree)
+      setTransfer(id)
+      return
+    }
+    // Every remaining menu item is registered only for a selected tree.
+    // oxlint-disable-next-line typescript/no-non-null-assertion
+    const selected = tree!
+    if (id === 'export') {
+      try {
+        exportTree(selected, view.annotations, sessionId)
+      } catch (error: unknown) {
+        setMessage(error instanceof Error ? error.message : t('treeTransferFailed'))
+      }
+      return
+    }
+    update({
+      collapsed: {
+        ...state.collapsed,
+        [selected.id]:
+          id === 'expand'
+            ? []
+            : selected.tasks.filter(task => parents.has(task.id)).map(task => task.id),
+      },
+    })
+    setMenuOpen(false)
+  }, [parents, sessionId, state.collapsed, t, tree, update, view.annotations])
+  const closeTransfer = useCallback(() => { setTransfer(null) }, [])
+  const imported = useCallback((id: Tree['id'], warning: boolean) => {
+    update({ tree: id, tab: 'tasks', details: { ...state.details, tasks: [] } })
+    setMessage(warning ? t('treeNotifyUnknown') : null)
+  }, [state.details, t, update])
+  const removed = useCallback((warning: boolean) => {
+    setMessage(warning ? t('treeNotifyUnknown') : null)
+  }, [t])
+  const clearTree = useCallback((): void => { update({ tree: null }) }, [update])
+  const startImport = useCallback((): void => { setTransfer('import') }, [])
   const rows = (parent: Task['id'] | null): ReactNode =>
     tree?.tasks
       .filter(item => item.parent === parent && item.status !== 'retired')
@@ -179,7 +234,7 @@ export function TaskTree({
         aria-label={t('taskTreeChoice')}
         data-single={single || undefined}
       >
-        {view.trees.length === 0 || missing ? null : (
+        {view.trees.length !== 0 && !missing && (
           <>
             {single ? null : (
               <Button
@@ -187,7 +242,7 @@ export function TaskTree({
                 aria-label={t('previousTree')}
                 title={t('previousTree')}
                 disabled={previous === undefined}
-                onClick={previous === undefined ? undefined : () => { select(previous) }}
+                onClick={previousAction}
               >
                 <IconChevronLeftOutlineRegular size={18} />
               </Button>
@@ -221,7 +276,7 @@ export function TaskTree({
                 aria-label={t('nextTree')}
                 title={t('nextTree')}
                 disabled={next === undefined}
-                onClick={next === undefined ? undefined : () => { select(next) }}
+                onClick={nextAction}
               >
                 <IconChevronRightOutlineRegular size={18} />
               </Button>
@@ -232,7 +287,7 @@ export function TaskTree({
           {
             <Menu
               open={menuOpen}
-              onClose={() => { setMenuOpen(false) }}
+              onClose={closeMenu}
               align="end"
               portal
               compact
@@ -245,7 +300,7 @@ export function TaskTree({
                   title={t('treeActions')}
                   aria-haspopup="menu"
                   aria-expanded={menuOpen}
-                  onClick={() => { setMenuOpen(!menuOpen) }}
+                  onClick={toggleMenu}
                 >
                   <IconEllipsisOutlineRegular size={18} />
                 </Button>
@@ -288,37 +343,7 @@ export function TaskTree({
                     },
                   ]),
               ]}
-              onSelect={(id) => {
-                setMenuOpen(false)
-                setMessage(null)
-                if (id === 'import' || id === 'remove') {
-                  menuButton.current?.focus({ preventScroll: true })
-                  if (id === 'remove') setDeleteTarget(tree)
-                  setTransfer(id)
-                  return
-                }
-                // Every remaining menu item is registered only for a selected tree.
-                // oxlint-disable-next-line typescript/no-non-null-assertion
-                const selected = tree!
-                if (id === 'export') {
-                  try {
-                    exportTree(selected, view.annotations, sessionId)
-                  } catch (error: unknown) {
-                    setMessage(error instanceof Error ? error.message : t('treeTransferFailed'))
-                  }
-                  return
-                }
-                update({
-                  collapsed: {
-                    ...state.collapsed,
-                    [selected.id]:
-                      id === 'expand'
-                        ? []
-                        : selected.tasks.filter(task => parents.has(task.id)).map(task => task.id),
-                  },
-                })
-                setMenuOpen(false)
-              }}
+              onSelect={selectMenuItem}
             />
           }
         </div>
@@ -341,29 +366,25 @@ export function TaskTree({
         running={running}
         decimals={decimals}
         t={t}
-        close={() => { setTransfer(null) }}
+        close={closeTransfer}
         importTree={importTree}
         removeTree={removeTree}
-        imported={(id, warning) => {
-          update({ tree: id, tab: 'tasks', details: { ...state.details, tasks: [] } })
-          setMessage(warning ? t('treeNotifyUnknown') : null)
-        }}
-        removed={(warning) => {
-          setMessage(warning ? t('treeNotifyUnknown') : null)
-        }}
+        imported={imported}
+        removed={removed}
       />
-      {tree === undefined ? (
+      {tree === undefined && (
         <div className="timeline-empty">
-          {missing ? (
+          {missing && (
             <>
               <p role="status">{t('treeUnavailable')}</p>
-              {view.activeTreeId === null ? null : (
-                <Button variant="outline" onClick={() => { update({ tree: null }) }}>
+              {view.activeTreeId !== null && (
+                <Button variant="outline" onClick={clearTree}>
                   {t('openActiveTree')}
                 </Button>
               )}
             </>
-          ) : (
+          )}
+          {!missing && (
             <>
               <p>{t('emptyTasks')}</p>
               <p className="timeline-muted">{t('planHint')}</p>
@@ -371,14 +392,15 @@ export function TaskTree({
                 variant="outline"
                 disabled={running}
                 title={running ? t('treeIdleRequired') : undefined}
-                onClick={() => { setTransfer('import') }}
+                onClick={startImport}
               >
                 {t('importTree')}
               </Button>
             </>
           )}
         </div>
-      ) : (
+      )}
+      {tree !== undefined && (
         <>
           <div className="timeline-overview" data-status={overall?.status ?? 'pending'}>
             <div className="timeline-overview-title">

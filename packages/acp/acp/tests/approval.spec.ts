@@ -3,7 +3,8 @@ import { PROTOCOL_VERSION } from '@agentclientprotocol/sdk'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionSeq, type Session as SessionInterface, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import ApprovalService, { type ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { makeBridgeHarness, type BridgeHarness } from './harness.ts'
 
@@ -69,16 +70,9 @@ describe('ACP machine permission policy', () => {
   it('delegates a same-id foreign agent', async () => {
     harness = await makeBridgeHarness()
     const request = await ownedRequest()
-    const events = [{ type: 'turn/start', seq: 0, time: 0, data: { turn: 1 } }]
-    const foreign = {
-      session: {
-        id: request.agent.session.id,
-        seq: events.length,
-        eventAt: (seq: number) => events[seq],
-        snapshotEvents: () => events,
-        append: () => ({}),
-      },
-    } as unknown as Agent
+    const events: SessionEvent[] = [{ type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } }]
+    const session: SessionInterface = Session.create(request.agent.session.id, events)
+    const foreign = { session } as Agent
     await expect(harness.ctx.approval.request({ agent: foreign, toolName: 'bash', callId: brandString<ToolCallId>('call') }))
       .resolves.toBe('unavailable')
     expect(harness.permissionRequests).toHaveLength(0)

@@ -12,7 +12,7 @@ Status: implemented
 
 规则驱动的分派者移入唯一使用它的部署插件，位于本仓库之外，规则语言与存储保持不变。在本仓库中：
 
-- [`@deepseek-ai/dsh-experimental-im` 宿主](../../../../packages/experimental/im/src/dispatcher.ts) 增加了一个最小默认行为：配置 `defaultDispatch` 后，没有监听器处理的、找机器人的消息进入所有聊天共用的一个会话。它没有路由也没有规则；不配置时未处理的消息照旧被忽略。
+- [`@deepseek-ai/dsh-experimental-im` 宿主](../../../../packages/experimental/im/src/dispatcher.ts) 增加了一个最小默认行为：对配置了 `dispatch` 的接纳规则，该规则下没有监听器处理的、找机器人的消息进入该规则所有聊天共用的一个会话。它自身没有路由；规则未配置 `dispatch` 时，未处理的消息照旧被忽略。
 - 后台工作随任务服务一同离开本仓库：没有任何任务服务随附，需要 worker 会话的插件通过 `ctx.im.sessions` 自行托管，并自行把希望 worker 收到的消息路由过去。
 - 发布面向会话绑定中的某个聊天，因此绑定了多个聊天的会话会在被提问的地方作答。
 

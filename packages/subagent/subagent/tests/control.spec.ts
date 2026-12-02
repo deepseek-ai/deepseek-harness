@@ -1,3 +1,4 @@
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { mountWorkingDirectoryFixture } from './working-directory-fixture.ts'
 // The browser-facing child controls and their stable failure
@@ -46,6 +47,7 @@ async function bench(
 ) {
   const ctx = new Context()
   await mountWorkingDirectoryFixture(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
   if (catalog !== null) {
     ctx.provide('llm', {

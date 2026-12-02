@@ -191,7 +191,7 @@ describe('driver — open', () => {
     const driver = createStreamDriver(bot)
     const target = direct()
 
-    const media: QqMessageRequest = { msg_type: 7, content: ' ', media: { file_info: 'file_info' } }
+    const media: QqMessageRequest = { msg_type: 7, media: { file_info: 'file_info' } }
     await expect(driver.open({ draft: { msg_type: 7, tag: 'img', media: {} as never }, resolved: new Map() } as never, media, tickContext(target)))
       .rejects.toMatchObject({ name: 'StreamLimitError', violation: { kind: 'shape' } })
 

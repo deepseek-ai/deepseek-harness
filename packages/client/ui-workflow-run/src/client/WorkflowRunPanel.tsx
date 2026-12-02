@@ -1,6 +1,6 @@
 import {
-  useLayoutEffect, useMemo, useRef, useState,
-  type FocusEvent, type MouseEvent, type ReactNode,
+  useCallback, useLayoutEffect, useMemo, useRef, useState,
+  type FocusEvent, type MouseEvent, type ReactNode, type RefObject,
 } from 'react'
 import {
   DisclosureRow, IconChevronRightOutlineRegular, StateDot,
@@ -347,6 +347,43 @@ function PhaseSection({
   )
 }
 
+/** One phase of the run, with its content registration, blur settle, and toggle bound to its own key. */
+function PhaseItem({ phase, disclosure, navigable, openSession, parentSessionId, t, contentRefs, onSettleBlur, onToggle }: {
+  readonly phase: WorkflowRunPhaseData
+  readonly disclosure: DisclosureState
+  readonly navigable: ReadonlyMap<SessionId, ChildMode>
+  readonly openSession: WorkflowRunInjected['openSession']
+  readonly parentSessionId: SessionId
+  readonly t: WorkflowRunPanelProps['t']
+  readonly contentRefs: RefObject<Map<string, HTMLDivElement>>
+  readonly onSettleBlur: (key: string, event: FocusEvent<HTMLDivElement>) => void
+  readonly onToggle: (key: string) => void
+}) {
+  const { key } = phase
+  const contentRef = useCallback((element: HTMLDivElement | null): void => {
+    if (element === null) contentRefs.current.delete(key)
+    else contentRefs.current.set(key, element)
+  }, [contentRefs, key])
+  const contentBlur = useCallback((event: FocusEvent<HTMLDivElement>): void => {
+    onSettleBlur(key, event)
+  }, [key, onSettleBlur])
+  const toggle = useCallback((): void => { onToggle(key) }, [key, onToggle])
+  return (
+    <PhaseSection
+      contentRef={contentRef}
+      onContentBlur={contentBlur}
+      onToggle={toggle}
+      open={disclosure.open}
+      pendingCleanCollapse={disclosure.pendingCleanCollapse}
+      phase={phase}
+      navigable={navigable}
+      openSession={openSession}
+      parentSessionId={parentSessionId}
+      t={t}
+    />
+  )
+}
+
 /** Render one durable workflow run with status-driven run and phase disclosure. */
 export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatus, openSession, t }: WorkflowRunPanelProps) {
   const phaseFacts = useMemo(() => node.data.phases.map(phase => (
@@ -399,7 +436,7 @@ export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatu
     })
   }, [disclosures.run.open, phaseFacts, runFacts])
 
-  const toggleRun = (): void => {
+  const toggleRun = useCallback((): void => {
     setDisclosures(current => ({
       ...current,
       run: {
@@ -408,8 +445,8 @@ export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatu
         pendingCleanCollapse: false,
       },
     }))
-  }
-  const togglePhase = (key: string): void => {
+  }, [])
+  const togglePhase = useCallback((key: string): void => {
     setDisclosures((current) => {
       const phases = new Map(current.phases)
       const phase = existingPhaseState(phases, key)
@@ -420,7 +457,7 @@ export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatu
       })
       return { ...current, phases }
     })
-  }
+  }, [])
   const settleRunBlur = (event: FocusEvent<HTMLDivElement>): void => {
     if (event.currentTarget.contains(event.relatedTarget)) return
     setDisclosures((current) => {
@@ -428,7 +465,7 @@ export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatu
       return run === current.run ? current : { ...current, run }
     })
   }
-  const settlePhaseBlur = (key: string, event: FocusEvent<HTMLDivElement>): void => {
+  const settlePhaseBlur = useCallback((key: string, event: FocusEvent<HTMLDivElement>): void => {
     if (event.currentTarget.contains(event.relatedTarget)) return
     setDisclosures((current) => {
       const phase = existingPhaseState(current.phases, key)
@@ -438,7 +475,7 @@ export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatu
       phases.set(key, next)
       return { ...current, phases }
     })
-  }
+  }, [])
 
   return (
     <section
@@ -464,21 +501,17 @@ export function WorkflowRunPanel({ node, sessionId, useSessions, useSessionStatu
               const facts = phaseDisclosureFacts(phase)
               const disclosure = disclosures.phases.get(phase.key) ?? initialDisclosureState(facts)
               return (
-                <PhaseSection
+                <PhaseItem
                   key={phase.key}
-                  contentRef={(element) => {
-                    if (element === null) phaseContentRefs.current.delete(phase.key)
-                    else phaseContentRefs.current.set(phase.key, element)
-                  }}
-                  onContentBlur={(event) => { settlePhaseBlur(phase.key, event) }}
-                  onToggle={() => { togglePhase(phase.key) }}
-                  open={disclosure.open}
-                  pendingCleanCollapse={disclosure.pendingCleanCollapse}
                   phase={phase}
+                  disclosure={disclosure}
                   navigable={navigable}
                   openSession={openSession}
                   parentSessionId={sessionId}
                   t={t}
+                  contentRefs={phaseContentRefs}
+                  onSettleBlur={settlePhaseBlur}
+                  onToggle={togglePhase}
                 />
               )
             })}

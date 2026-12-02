@@ -1322,7 +1322,7 @@ describe('workspace browser rows', () => {
     render(<SessionNodeItem node={node} currentId={undefined} now={0} onOpen={onOpen}
       onRenameRequest={onRenameRequest} t={t} />)
     const title = screen.getByText('Named')
-    // macOS delivers only the second press of a window-activating pair.
+    // A shell that withholds the activating press delivers only the second one.
     fireEvent.mouseDown(title, { detail: 2 })
     fireEvent.click(title, { detail: 2 })
     fireEvent.doubleClick(title)

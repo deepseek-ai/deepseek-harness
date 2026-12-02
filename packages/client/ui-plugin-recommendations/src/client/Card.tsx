@@ -81,6 +81,33 @@ function primaryKey(installable: boolean, approving: boolean, pending: boolean, 
   return pending ? 'working' : phase === undefined ? 'enable' : 'retry'
 }
 
+/** The card's primary action, running the card's current primary verb. */
+function PrimaryAction({ verb, busy, loading, installable, pending, phase, run, t }: {
+  readonly verb: CardVerb
+  readonly busy: boolean
+  readonly loading: boolean
+  readonly installable: boolean
+  readonly pending: CardVerb | undefined
+  readonly phase: string | undefined
+  readonly run: (verb: CardVerb) => Promise<void>
+  readonly t: PluginCardProps['t']
+}) {
+  const act = useCallback((): void => { void run(verb) }, [run, verb])
+  return <Button variant="primary" size="sm" disabled={busy || loading} onClick={act}>
+    {t(primaryKey(installable, verb === 'approve', pending === verb, phase))}
+  </Button>
+}
+
+/** The account connection of an enabled official connector whose details page holds it. */
+function ConnectAction({ name, openDetails, t }: {
+  readonly name: string
+  readonly openDetails: PluginCardServices['openDetails']
+  readonly t: PluginCardProps['t']
+}) {
+  const open = useCallback((): void => { openDetails(name) }, [name, openDetails])
+  return <Button variant="primary" size="sm" onClick={open}>{t('connect')}</Button>
+}
+
 /**
  * Display one plugin card: its current catalog title and description, the user's choice and its outcome.
  * Until the plugin's first catalog lookup returns, a placeholder line and the disabled actions hold the final layout;
@@ -124,6 +151,27 @@ export function PluginCardBody({
     )
     return () => { current = false }
   }, [catalog, describe, sessionId, proposal.cardId, name, phase, attempt])
+  const run = useCallback(async (verb: CardVerb) => {
+    setPending(verb)
+    setError(undefined)
+    try {
+      const result = await act(verb)
+      if (result === undefined) setError('transport')
+      else if (result.status === 'refused' || result.status === 'unconfirmed') setError(reasonKey(result.reason))
+    } catch {
+      // The Host operation may have committed before a connection loss; retry is idempotent.
+      setError('transport')
+    } finally {
+      setPending(undefined)
+      // The recorded phase can stay the same while the plugin changed, as after a second failure of an installation that landed.
+      setAttempt(value => value + 1)
+    }
+  }, [act])
+  const retryLookup = useCallback(() => {
+    setLookup(undefined)
+    setAttempt(value => value + 1)
+  }, [])
+  const dismissCard = useCallback(() => { void run('dismiss') }, [run])
   if (name === undefined) return fallback
   // Remembered text shows at once; this card's own refusal, lost reply or missing connector still decides what it offers.
   const current = lookup === null || lookup?.status === 'refused' || lookup?.status === 'installable' ? lookup : cached ?? lookup
@@ -147,22 +195,6 @@ export function PluginCardBody({
   const lookupProblem = settled ? undefined : current === null ? 'lookup-failed' : current?.status === 'refused' ? current.reason : undefined
   const failure = phase === 'failed' ? failureKey(data, installable) : undefined
   const title = available === undefined ? proposal.title : resolveText(available.title)
-  const run = async (verb: CardVerb) => {
-    setPending(verb)
-    setError(undefined)
-    try {
-      const result = await act(verb)
-      if (result === undefined) setError('transport')
-      else if (result.status === 'refused' || result.status === 'unconfirmed') setError(reasonKey(result.reason))
-    } catch {
-      // The Host operation may have committed before a connection loss; retry is idempotent.
-      setError('transport')
-    } finally {
-      setPending(undefined)
-      // The recorded phase can stay the same while the plugin changed, as after a second failure of an installation that landed.
-      setAttempt(value => value + 1)
-    }
-  }
   const busy = pending !== undefined
   return <>
     <header className={css.header}><span>{t('heading')}</span><span className={css.badge}>{t('official')}</span></header>
@@ -185,22 +217,20 @@ export function PluginCardBody({
       {offered && <footer className={css.footer}>
         <span className={css.scope}>{t('scope')}</span>
         <div className={css.actions}>
-          {lookupProblem !== undefined && <Button variant="ghost" size="sm" disabled={busy} onClick={() => {
-            setLookup(undefined)
-            setAttempt(value => value + 1)
-          }}>{t('retryLookup')}</Button>}
-          <Button variant="ghost" size="sm" disabled={busy || loading} onClick={() => { void run('dismiss') }}>
+          {lookupProblem !== undefined && <Button variant="ghost" size="sm" disabled={busy} onClick={retryLookup}>
+            {t('retryLookup')}
+          </Button>}
+          <Button variant="ghost" size="sm" disabled={busy || loading} onClick={dismissCard}>
             {t(pending === 'dismiss' ? 'working' : 'dismiss')}
           </Button>
-          {enable && <Button variant="primary" size="sm" disabled={busy || loading} onClick={() => { void run(primary) }}>
-            {t(primaryKey(installable, primary === 'approve', pending === primary, phase))}
-          </Button>}
+          {enable && <PrimaryAction verb={primary} busy={busy} loading={loading} installable={installable}
+            pending={pending} phase={phase} run={run} t={t} />}
         </div>
       </footer>}
       {connect && <footer className={css.footer}>
         {status !== undefined && <span role="status" className={css.scope}>{t(status)}</span>}
         <div className={css.actions}>
-          <Button variant="primary" size="sm" onClick={() => { openDetails(name) }}>{t('connect')}</Button>
+          <ConnectAction name={name} openDetails={openDetails} t={t} />
         </div>
       </footer>}
     </div>

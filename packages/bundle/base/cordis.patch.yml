@@ -38,7 +38,7 @@
       name: '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 
     - id: session
-      name: '@deepseek-ai/dsh-session'
+      name: '@deepseek-ai/dsh-session-store'
 
     - id: session-log-deepseek
       name: '@deepseek-ai/dsh-session-log-deepseek'
@@ -143,6 +143,11 @@
       name: '@deepseek-ai/dsh-session-persistence-jsonl'
       config:
         root: !!js dshHomePath('sessions')
+
+    # Session data for the Agent factory: in-memory Session logs stored through
+    # the persistence backend above.
+    - id: session-data-persisted
+      name: '@deepseek-ai/dsh-session-data-persisted'
 
     # Durable image bytes live outside the append-only session log. Messages
     # keep content-addressed references that this shared backend resolves for

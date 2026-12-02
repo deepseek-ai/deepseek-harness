@@ -177,8 +177,7 @@ function resolveMode(config: ResolvedConfig): ExecutionMode {
       const filePolicy = config.scriptPersistence
         ? 'Direct filesystem access follows the environment\'s launch-time sandbox policy; process.env starts empty.'
         : 'Direct filesystem access follows this execution\'s sandbox policy; process.env starts empty.'
-      const asynchronousFailure = 'Await asynchronous work: an uncaught callback exception or unhandled rejection terminates the process'
-        + (config.scriptPersistence ? ' and clears its variables.' : '.')
+      const asynchronousFailure = 'Await asynchronous work: uncaught async errors fail the call.'
       const recovery = config.scriptPersistence
         ? ' ' + RETAINED_STATE_INSTRUCTIONS + ' If a native top-level let, const, or class initializer throws, its name may remain permanently uninitialized; use a new name or restart the environment.'
         : ''

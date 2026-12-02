@@ -4,8 +4,10 @@ import { Context } from '@deepseek-ai/cordis'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionTitleService, { foldSessionTitle } from '@deepseek-ai/dsh-session-title'
@@ -69,6 +71,7 @@ describe('session title persistence round trips', () => {
     const id = brandString<SessionId>('title-jsonl')
     const writer = new Context()
     await writer.plugin(SessionStore)
+    await writer.plugin(PersistedSessionDataService)
     await writer.plugin(SessionProjectionRegistry)
     await writer.plugin(AgentRegistry)
     await writer.plugin(JsonlSessionPersistence, { root, compression: 'none' })
@@ -78,6 +81,7 @@ describe('session title persistence round trips', () => {
 
     const reader = new Context()
     await reader.plugin(SessionStore)
+    await reader.plugin(PersistedSessionDataService)
     await reader.plugin(SessionProjectionRegistry)
     await reader.plugin(JsonlSessionPersistence, { root, compression: 'none' })
     await expectPersistedTitle(reader, id)

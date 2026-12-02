@@ -60,6 +60,9 @@
       "path": "../../util/values"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
       "path": "../../session/working-directory"
     }
   ]

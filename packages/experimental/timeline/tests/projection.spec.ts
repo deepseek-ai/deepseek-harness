@@ -1,13 +1,12 @@
 import { Context } from '@deepseek-ai/cordis'
-import Sessions, {
-  appendPluginRecord,
-  pluginRecordOf,
-  Session,
+import {
   SessionId,
   SessionLogOffset,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
+import Sessions, { appendPluginRecord, pluginRecordOf, Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
 import { createProjection, foldRecord, registerProjection } from '../src/projection.ts'
@@ -171,6 +170,7 @@ describe('durable plugin projection', () => {
     const ctx = new Context()
     try {
       await ctx.plugin(Sessions)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(Projections)
       const reader = await registerProjection(ctx)
       const source = ctx.sessions.create(SessionId('fork-source'))
@@ -242,6 +242,7 @@ describe('durable plugin projection', () => {
   it('replays task plans and limits the live report view without deleting log history', async () => {
     const ctx = new Context()
     await ctx.plugin(Sessions)
+    await ctx.plugin(PersistedSessionDataService)
     const registry = await ctx.plugin(Projections)
     const reader = await registerProjection(ctx)
     const session = ctx.sessions.create(SessionId('replay'), { meta: { cwd: process.cwd() } })

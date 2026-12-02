@@ -1,4 +1,4 @@
-import { useId, useMemo } from 'react'
+import { useCallback, useId, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import {
   Button,
@@ -47,6 +47,11 @@ export function TaskCard({
     if (phase !== 'result' || block.isError) return null
     return metadataSchema.safeParse(block.meta).data?.timeline ?? null
   }, [phase, block])
+  const openReceiptTree = useCallback((): void => {
+    /* v8 ignore next -- the open button renders only for a parsed receipt */
+    if (receipt === null) return
+    openTask(receipt.tree)
+  }, [openTask, receipt])
   const failed = phase === 'result' && block.isError
   const pending = phase !== 'result'
   const text =
@@ -95,7 +100,7 @@ export function TaskCard({
             className="timeline-card-open"
             aria-label={t('openTaskTree')}
             title={t('openTaskTree')}
-            onClick={() => { openTask(receipt.tree) }}
+            onClick={openReceiptTree}
           >
             <IconRightUpOutlineRegular size={14} />
           </Button>

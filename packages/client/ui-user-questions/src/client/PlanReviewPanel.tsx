@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   Button, extractMarkdownPlainText, IconEditOutlineRegular, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -31,7 +31,7 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
   // hide the panel. A failed send re-enables the buttons and shows the error.
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const settle = (send: () => Promise<void>, remote = false): void => {
+  const settle = useCallback((send: () => Promise<void>, remote = false): void => {
     setBusy(true)
     setError(null)
     void send()
@@ -44,10 +44,12 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
         setBusy(false)
         setError(cause instanceof Error ? cause.message : String(cause))
       })
-  }
-  const decide = (label: string): void => {
+  }, [pending, t])
+  const decide = useCallback((label: string): void => {
     settle(() => pending.answer({ answers: [{ id: review.id, selected: [label] }] }), pending.snapshot().channel === 'rpc')
-  }
+  }, [pending, review.id, settle])
+  const onDiscuss = useCallback((): void => { settle(() => pending.dismiss()) }, [pending, settle])
+  const onApprove = useCallback((): void => { decide(review.approve.label) }, [decide, review.approve.label])
   const summary = useMemo(() => {
     const title = extractMarkdownPlainText(review.plan, { mode: 'first-line' })
     const description = extractMarkdownPlainText(review.plan, { mode: 'first-paragraph' })
@@ -73,13 +75,13 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
           <div className={css.actions}>
             <Button
               variant="outline" className={css.discuss} icon={<IconEditOutlineRegular size={14} />}
-              disabled={busy} onClick={() => { settle(() => pending.dismiss()) }}
+              disabled={busy} onClick={onDiscuss}
             >
               {t('plan.discuss')}
             </Button>
             <Button
               variant="primary" {...tooltip(review.approve.description)}
-              disabled={busy} onClick={() => { decide(review.approve.label) }}
+              disabled={busy} onClick={onApprove}
             >
               {t('plan.approve')}
             </Button>

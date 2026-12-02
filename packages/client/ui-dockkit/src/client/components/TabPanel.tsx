@@ -23,11 +23,11 @@
  * their width and their place at the strip's end.
  */
 import type { KeyboardEvent } from 'react'
-import { Fragment, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 import clsx from 'clsx'
 import { IconCloseFillRegular, IconPlusOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { DockZone, LayoutState, PaneId, PaneNode, TabId } from '../contract/types.ts'
+import type { DockZone, LayoutState, PaneId, PaneNode, TabId, TabRecord } from '../contract/types.ts'
 import { getTab } from '../engine/tree.ts'
 import type { PaneCallbacks, SplitBlock } from './render.ts'
 import { TabBody } from './TabBody.tsx'
@@ -249,6 +249,19 @@ function splitBlockedTitle(labels: PaneCallbacks['labels'], block: SplitBlock): 
   }
 }
 
+/** One tab's context menu; closing through it also closes that tab when the tab is closable. */
+function TabContextMenu({ tab, anchor, closable, callbacks, clearMenu }: {
+  readonly tab: TabRecord
+  readonly anchor: HTMLElement
+  readonly closable: boolean
+  readonly callbacks: PaneCallbacks
+  readonly clearMenu: () => void
+}) {
+  const closeTab = useCallback((): void => { clearMenu(); callbacks.onCloseTab(tab.id) }, [callbacks, clearMenu, tab.id])
+  return <TabMenu labels={callbacks.labels} anchor={anchor} onClose={closable ? closeTab : undefined}
+    onDismiss={clearMenu} extras={callbacks.renderTabMenuItems?.(tab, clearMenu)} />
+}
+
 /** A tab strip and where it reads and records its pane's chip-box offset. */
 interface TabStripProps extends TabPanelProps {
   /**
@@ -275,6 +288,8 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
   const stripIndex = target !== undefined && target.kind === 'strip' && target.paneId === pane.id
     ? target.index
     : undefined
+
+  const clearMenu = useCallback((): void => { setMenu(undefined) }, [])
 
   /** Select a tab from a click or a key, unless it is the active pane's selected tab already: that changes nothing. */
   const activate = (tabId: TabId): void => {
@@ -389,12 +404,12 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
                   </Tooltip>
                 )}
                 {menu?.tabId === tabId && (
-                  <TabMenu
-                    labels={callbacks.labels}
+                  <TabContextMenu
+                    tab={tab}
                     anchor={menu.anchor}
-                    onClose={closable ? () => { setMenu(undefined); callbacks.onCloseTab(tabId) } : undefined}
-                    onDismiss={() => { setMenu(undefined) }}
-                    extras={callbacks.renderTabMenuItems?.(tab, () => { setMenu(undefined) })}
+                    closable={closable}
+                    callbacks={callbacks}
+                    clearMenu={clearMenu}
                   />
                 )}
               </div>

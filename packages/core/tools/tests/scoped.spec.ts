@@ -1,3 +1,4 @@
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -20,6 +21,7 @@ const testToolSignal = new AbortController().signal
 /** Mount the registry (with its systemPrompt dependency) on a fresh context. */
 async function mount(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, {})
   await ctx.plugin(ToolRuntime)
@@ -744,7 +746,7 @@ describe('scoped execution dispatch', () => {
     expect(dispatchModes).toEqual(['emit'])
     expect(warn).toHaveBeenCalledTimes(2)
     expect(warn.mock.calls.map(call => String(call[0]))).toEqual(expect.arrayContaining([
-      expect.stringContaining('<unprintable thrown value>'),
+      expect.stringContaining('tools/result observer failed: {}'),
       expect.stringContaining('async observer failure'),
     ]))
   })

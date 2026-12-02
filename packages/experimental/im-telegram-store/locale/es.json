@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Almacenamiento de sesiones de Telegram",
+    "description": "Guarda las claves de autorización de las cuentas de Telegram como credenciales y sus cursores de actualización y cachés en el almacenamiento local, para que un reinicio no vuelva a iniciar sesión."
+  }
+}

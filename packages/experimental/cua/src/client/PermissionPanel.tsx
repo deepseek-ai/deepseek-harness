@@ -1,5 +1,5 @@
 /** Native permission status and revocable application consent on the existing plugin page. */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Button, IconLayersOutlineRegular, IconSettingsOutlineRegular, IconWarningOutlineRegular, Modal, Switch, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -30,14 +30,15 @@ function SystemInputSetting({
   const form = useCuaInputPreference(value => value)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  if (systemInput.value?.blocked === null) return null
-  const save = async (allowed: boolean) => {
+  const save = useCallback(async (allowed: boolean) => {
     setSaving(true)
     setError(null)
     try { if (!await setSystemInputBlocked(!allowed)) setError(t('inputNotSaved')) }
     catch (error) { setError(error instanceof Error ? error.message : String(error)) }
     finally { setSaving(false) }
-  }
+  }, [setSystemInputBlocked, t])
+  const saveAllowed = useCallback((allowed: boolean) => { void save(allowed) }, [save])
+  if (systemInput.value?.blocked === null) return null
   const failure = systemInput.error ?? error
   return <div className={className}>
     <div className={css.permission}>
@@ -45,7 +46,7 @@ function SystemInputSetting({
       <Switch checked={systemInput.value?.blocked === false} label={t('allowInputTitle')}
         className={systemInput.value === null ? css.pendingHint : undefined}
         disabled={form.status !== 'ready' || !form.writable || !systemInput.value?.writable || changing || saving || systemInput.busy || systemInput.error !== null}
-        onChange={(allowed) => { void save(allowed) }} />
+        onChange={saveAllowed} />
     </div>
     {failure !== null && <div className={css.notice} role="alert">
       <span className={css.error}>{t('failed', { message: failure })}</span>
@@ -70,6 +71,17 @@ function ApplicationIcon({ app, icons, iconsBusy, iconsFailed }: {
   return <span className={css.iconPlaceholder} aria-hidden data-cua-app-icon="placeholder"><IconLayersOutlineRegular size={24} /></span>
 }
 
+/** One application's revocation button, bound to that application. */
+function AppAction({ app, disabled, label, onAction }: {
+  readonly app: CuaApplicationGrant
+  readonly disabled: boolean
+  readonly label: string
+  readonly onAction: PermissionProps['revoke']
+}) {
+  const act = useCallback((): void => { onAction(app.id) }, [app.id, onAction])
+  return <Button size="sm" variant="outline" disabled={disabled} onClick={act}>{label}</Button>
+}
+
 function Applications({ title, apps, icons, iconsBusy, iconsFailed, onAction, label, disabled }: {
   title: string
   apps: readonly CuaApplicationGrant[]
@@ -87,7 +99,7 @@ function Applications({ title, apps, icons, iconsBusy, iconsFailed, onAction, la
         <ApplicationIcon app={app} icons={icons} iconsBusy={iconsBusy} iconsFailed={iconsFailed} />
         <strong>{app.name}</strong>
       </div>
-      <Button size="sm" variant="outline" disabled={disabled} onClick={() => { onAction(app.id) }}>{label}</Button>
+      <AppAction app={app} disabled={disabled} label={label} onAction={onAction} />
     </li>)}</ul>
   </section>
 }
@@ -116,10 +128,12 @@ function PermissionAction({ permission, granted, busy, request, openSettings, t 
   granted: boolean | null
   busy: boolean
 }) {
+  const requestPermission = useCallback(() => { request(permission) }, [permission, request])
+  const openPermissionSettings = useCallback(() => { openSettings(permission) }, [openSettings, permission])
   if (granted === false) return <Button size="sm" variant="primary" className={css.permissionAction} disabled={busy}
-    onClick={() => { request(permission) }}>{t('request')}</Button>
+    onClick={requestPermission}>{t('request')}</Button>
   return <Button size="sm" variant="outline" className={css.permissionAction} disabled={busy}
-    title={t('settings')} onClick={() => { openSettings(permission) }}>
+    title={t('settings')} onClick={openPermissionSettings}>
     {t(granted === true ? 'granted' : 'unknown')}<IconSettingsOutlineRegular size={14} aria-hidden="true" />
   </Button>
 }

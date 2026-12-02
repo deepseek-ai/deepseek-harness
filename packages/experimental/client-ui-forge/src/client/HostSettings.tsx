@@ -1,5 +1,5 @@
 /** A provider row's page on the Plugins page: the hosts the provider serves, each with its sign-in state. */
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import {
   Button, IconRefreshOutlineRegular, IconTrashOutlineRegular, SettingsForm, StateDot, Tooltip, type StateDotState,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -8,6 +8,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { ForgePanelKey, NS } from './locales.ts'
+import { CopyCommandButton } from './CopyCommandButton.tsx'
 import type { HostFormActions, HostFormState, HostProblem } from './host-settings-form.ts'
 import type { HostSignIn } from './host-sign-in.ts'
 import { rowFormLabels } from './row-form-labels.ts'
@@ -111,7 +112,8 @@ function HostRow({ host, signIn, removable, disabled, onRemove, onCopy, t }: {
       {command !== undefined && (
         <div className={css.command}>
           <code className={css.commandText}>{command}</code>
-          <Button size="sm" aria-label={t('signin.copy')} onClick={() => { onCopy(command) }}>{t('signin.copyShort')}</Button>
+          <CopyCommandButton command={command} copyText={onCopy} label={t('signin.copyShort')}
+            ariaLabel={t('signin.copy')} variant="ghost" />
         </div>
       )}
       {reason !== null && reason !== '' && <p className={css.reason}>{reason}</p>}
@@ -126,7 +128,7 @@ function HostRow({ host, signIn, removable, disabled, onRemove, onCopy, t }: {
  * @returns the row page's form, or the summary line.
  */
 export function HostSettings(props: HostSettingsProps): ReactNode {
-  const { t, forge, view } = props
+  const { t, forge, view, add: addHost } = props
   const labelId = useId()
   const messageId = useId()
   const state = props.useHostForm(value => value)
@@ -147,13 +149,13 @@ export function HostSettings(props: HostSettingsProps): ReactNode {
     window.addEventListener('focus', again)
     return () => { window.removeEventListener('focus', again) }
   }, [shown, savedKey])
-  if (view === 'summary') return t('hosts.title')
-  const disabled = !state.writable || state.saving
-  const add = (): void => {
-    const refused = props.add(text)
+  const add = useCallback((): void => {
+    const refused = addHost(text)
     setProblem(refused)
     if (refused === undefined) setText('')
-  }
+  }, [addHost, text])
+  if (view === 'summary') return t('hosts.title')
+  const disabled = !state.writable || state.saving
   return (
     <SettingsForm labels={rowFormLabels(t, 'hosts.unavailable')} state={state} onSave={props.save} onDiscard={props.discard}>
       <div className={css.field}>

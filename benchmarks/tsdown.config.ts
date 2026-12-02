@@ -80,6 +80,7 @@ export default defineConfig([
     entry: {
       'session-corpus.worker': 'session-corpus/session-corpus.worker.ts',
       'projection-list.worker': 'session-corpus/projection-list.worker.ts',
+      'workspace-startup.worker': 'session-corpus/workspace-startup.worker.ts',
     },
     outDir: '.dsh-build/session-corpus',
     clean: true,
@@ -98,6 +99,13 @@ export default defineConfig([
     ...shared,
     entry: { 'user-text.worker': 'user-text/user-text.worker.client.ts' },
     outDir: '.dsh-build/user-text',
+    clean: true,
+    tsconfig: 'tsconfig.client.json',
+  },
+  {
+    ...shared,
+    entry: { 'historical-image.worker': 'historical-image/historical-image.worker.client.ts' },
+    outDir: '.dsh-build/historical-image',
     clean: true,
     tsconfig: 'tsconfig.client.json',
   },

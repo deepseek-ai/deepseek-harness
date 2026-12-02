@@ -2,7 +2,7 @@
 /* oxlint-disable typescript/no-deprecated -- exercise the public compatibility API. */
 import { setImmediate } from 'node:timers/promises'
 import { Context, FiberState } from '@deepseek-ai/cordis'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -119,6 +119,7 @@ describe('projection registration compatibility', () => {
     await ctx.sessionProjections.register({
       ...definition,
       key: 'test/legacy-unread-wire',
+      apply: (state: number) => state + 1,
       wire: { viewSchema: z.number(), view: unrelatedView },
     })
     await ctx.sessionProjections.register({
@@ -126,7 +127,7 @@ describe('projection registration compatibility', () => {
       stateSchema: definition.stateSchema,
       stateVersion: definition.stateVersion,
       init: hostInit,
-      apply: definition.apply,
+      apply: (state: number) => state + 1,
     })
     expect(ctx.sessionProjections.stateOf(session, 'test/missing-legacy')).toBeUndefined()
     // oxlint-disable-next-line typescript/no-deprecated -- Only the deprecated cached face observes cells without computing them.

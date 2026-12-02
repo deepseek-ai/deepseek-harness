@@ -537,6 +537,11 @@ function ScopeMenu({ scope, choose, t }: {
   readonly t: Translate
 }): ReactNode {
   const [open, setOpen] = useState(false)
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((id: string): void => {
+    setOpen(false)
+    choose(id as ScopeKind)
+  }, [choose])
   const items: MenuEntry[] = [
     { id: 'uncommitted', label: t(SCOPE_LABEL.uncommitted) },
     { id: 'unstaged', label: t(SCOPE_LABEL.unstaged) },
@@ -553,11 +558,8 @@ function ScopeMenu({ scope, choose, t }: {
       autoFocus
       selectedId={scope}
       items={items}
-      onClose={() => { setOpen(false) }}
-      onSelect={(id) => {
-        setOpen(false)
-        choose(id as ScopeKind)
-      }}
+      onClose={close}
+      onSelect={select}
       anchor={(
         <button type="button" className={css.select} aria-haspopup="menu" aria-expanded={open} data-forge-scope={scope}
           onClick={() => { setOpen(value => !value) }}>
@@ -895,7 +897,7 @@ export function ChangesView({
     actions.filtered(tab.id, null)
     report('filterLens.removed', { params: { lens: live.current.lensTitle(withdrawn) } })
   }, [withdrawn, actions, tab.id, report])
-  const chooseLens = (next: string | null): void => { actions.filtered(tab.id, next) }
+  const chooseLens = useCallback((next: string | null): void => { actions.filtered(tab.id, next) }, [actions, tab.id])
   // The hunks each kept file folds stay folded until the reader shows them for that file; a new result folds again.
   const [unfolded, setUnfolded] = useState<{ readonly kept: typeof kept; readonly paths: ReadonlySet<string> }>(
     { kept: null, paths: new Set() })
@@ -991,7 +993,7 @@ export function ChangesView({
     if (scrollport.current !== null) jumpPosition.current = { data, top: scrollport.current.scrollTop }
     setWanted(null)
   }, [tab.visible, wanted, data, allFiles, lens, hideTests, kept, actions, tab.id])
-  const refresh = (): void => { setAttempt(value => value + 1) }
+  const refresh = useCallback((): void => { setAttempt(value => value + 1) }, [])
   const writes = useLocalWrites({ localWrite, report, reread: refresh, rereading })
   // Staging and restoring act on the `unstaged` scope and unstaging on `staged`; in the other scopes a write could leave
   // the shown diff unchanged. Writes reach the Session's own checkout only, so another head offers none.
@@ -1003,17 +1005,31 @@ export function ChangesView({
   // Configuration reads may recover after the user fixes Git settings or raises the output limit.
   const message = failed === null ? undefined : FAILURE[failed]
   const changeUrl = source.kind === 'change' ? entry?.snapshot?.url ?? source.url : null
+  // The change request's own page, which the recheck of an unknown review outcome opens rather than the snapshot's.
+  const recheckUrl = source.kind === 'change' ? source.url : null
   // A head that is gone offers the Session's own checkout instead of a retry.
   const headMissing = failed === 'forgePanel/head-missing' && localHead !== null
   const failureText = baseFailure ?? (headMissing ? t('diff.headMissing', { head: localHead.name }) : t(message ?? 'diff.error'))
   const retry = baseFailure === undefined && !headMissing && (message === undefined || failed === 'forgePanel/filter-config-failed')
-  const automaticBase = baseFailure !== undefined ? (
-    <Button size="sm" variant="outline" onClick={() => { actions.based(tab.id, null) }}>{t('diff.useAutomaticBase')}</Button>
-  ) : headMissing ? (
-    <Button size="sm" variant="outline" data-forge-head-own="" onClick={() => { actions.headed(tab.id, null) }}>{t('diff.head.back')}</Button>
-  ) : (failed === 'forgePanel/commits-missing' || failed === 'forgePanel/commits-not-linear') && (
-    <Button size="sm" variant="outline" onClick={() => { actions.committed(tab.id, null) }}>{t('commits.showAll')}</Button>
-  )
+  const chooseAutomaticBase = useCallback((): void => { actions.based(tab.id, null) }, [actions, tab.id])
+  const backToOwnHead = useCallback((): void => { actions.headed(tab.id, null) }, [actions, tab.id])
+  const showAllCommits = useCallback((): void => { actions.committed(tab.id, null) }, [actions, tab.id])
+  const openChangeInBrowser = useCallback((): void => {
+    /* v8 ignore next -- the control renders only once the change has a link */
+    if (changeUrl !== null) openLink(changeUrl)
+  }, [changeUrl, openLink])
+  const recheckReview = useCallback((): void => {
+    /* v8 ignore next -- the control renders only once a recheck link exists */
+    if (recheckUrl !== null) openLink(recheckUrl)
+  }, [openLink, recheckUrl])
+  let automaticBase: ReactNode = false
+  if (baseFailure !== undefined) {
+    automaticBase = <Button size="sm" variant="outline" onClick={chooseAutomaticBase}>{t('diff.useAutomaticBase')}</Button>
+  } else if (headMissing) {
+    automaticBase = <Button size="sm" variant="outline" data-forge-head-own="" onClick={backToOwnHead}>{t('diff.head.back')}</Button>
+  } else if (failed === 'forgePanel/commits-missing' || failed === 'forgePanel/commits-not-linear') {
+    automaticBase = <Button size="sm" variant="outline" onClick={showAllCommits}>{t('commits.showAll')}</Button>
+  }
 
   const update = (change: (value: Expansion) => Expansion): void => {
     setExpansion((previous) => {
@@ -1104,37 +1120,54 @@ export function ChangesView({
       setReviewBusy(false)
     }
   }
-  const reviewForm = tab.visible && data !== null && reviewOpen && data.kind === 'change' && data.commits === null && <SubmitReview queue={queue}
-    url={data.url} headSha={data.headSha} pending={pendingReview} events={review?.reviewEvents ?? null} busy={reviewBusy}
-    error={reviewError}
-    close={() => { setReviewOpen(false) }}
-    check={() => { openLink(data.url) }} reconcile={() => { queue.finish(false); setReviewError(null) }}
-    submit={() => {
-      const latest = queue.getSnapshot()
-      if (pendingReview === null) {
-        void publishReview(data.url, { kind: 'review', headSha: data.headSha, event: latest.event,
-          body: latest.body, comments: latest.comments.map(item => item.comment) }, url => queue.finish(true, url))
-        return
+  // The change request a review addresses, once its commits are read; another head or scope offers no review form.
+  const reviewData = data !== null && data.kind === 'change' ? data : null
+  const closeReview = useCallback((): void => { setReviewOpen(false) }, [])
+  const checkReview = useCallback((): void => {
+    /* v8 ignore next -- the check control renders only with a change request */
+    if (reviewData !== null) openLink(reviewData.url)
+  }, [openLink, reviewData])
+  const reconcileReview = useCallback((): void => {
+    queue.finish(false)
+    setReviewError(null)
+  }, [queue])
+  const discardReview = useCallback((): void => {
+    /* v8 ignore next -- the discard control renders only with a change request and a pending review */
+    if (reviewData === null || pendingReview === null) return
+    void finishWrite(() => writeReview(reviewData.url, { kind: 'discard-pending', headSha: reviewData.headSha, review: pendingReview.id }), 'review.discarded')
+  }, [finishWrite, pendingReview, reviewData, writeReview])
+  const submitReviewForm = useCallback((): void => {
+    /* v8 ignore next -- the review form renders only with a change request */
+    if (reviewData === null) return
+    const latest = queue.getSnapshot()
+    if (pendingReview === null) {
+      void publishReview(reviewData.url, { kind: 'review', headSha: reviewData.headSha, event: latest.event,
+        body: latest.body, comments: latest.comments.map(item => item.comment) }, url => queue.finish(true, url))
+      return
+    }
+    // The submission is kept as the write to reconcile until the host answers, so an unknown outcome blocks another
+    // submission, which would otherwise publish a second review once the pending review no longer reads.
+    void finishWrite(async () => {
+      if (!queue.begin({ kind: 'review', headSha: reviewData.headSha, event: latest.event, body: latest.body, comments: [] })) {
+        return t('review.saveFailed')
       }
-      // The submission is kept as the write to reconcile until the host answers, so an unknown outcome blocks another
-      // submission, which would otherwise publish a second review once the pending review no longer reads.
-      void finishWrite(async () => {
-        if (!queue.begin({ kind: 'review', headSha: data.headSha, event: latest.event, body: latest.body, comments: [] })) {
-          return t('review.saveFailed')
-        }
-        const refusal = await sendWrite(data.url, { kind: 'submit-pending', headSha: data.headSha, review: pendingReview.id,
-          event: latest.event, body: latest.body })
-        if (refusal === undefined) {
-          if (!queue.finish(true)) report('review.saveFailed')
-          return undefined
-        }
-        if (!refusal.unknown) queue.finish(false)
-        return refusal.message
-      }, 'review.submitted')
-    }}
-    discard={pendingReview === null ? undefined : () => {
-      void finishWrite(() => writeReview(data.url, { kind: 'discard-pending', headSha: data.headSha, review: pendingReview.id }), 'review.discarded')
-    }} t={t} />
+      const refusal = await sendWrite(reviewData.url, { kind: 'submit-pending', headSha: reviewData.headSha, review: pendingReview.id,
+        event: latest.event, body: latest.body })
+      if (refusal === undefined) {
+        if (!queue.finish(true)) report('review.saveFailed')
+        return undefined
+      }
+      if (!refusal.unknown) queue.finish(false)
+      return refusal.message
+    }, 'review.submitted')
+  }, [finishWrite, pendingReview, publishReview, queue, report, reviewData, sendWrite, t])
+  const reviewForm = tab.visible && reviewData !== null && reviewOpen && reviewData.commits === null && <SubmitReview queue={queue}
+    url={reviewData.url} headSha={reviewData.headSha} pending={pendingReview} events={review?.reviewEvents ?? null} busy={reviewBusy}
+    error={reviewError}
+    close={closeReview}
+    check={checkReview} reconcile={reconcileReview}
+    submit={submitReviewForm}
+    discard={pendingReview === null ? undefined : discardReview} t={t} />
 
   /** Add a comment to the pending review on the code host at the head the comment was selected on. */
   const addPending = (selection: ReviewSelection): Promise<string | undefined> => {
@@ -1188,10 +1221,10 @@ export function ChangesView({
     if (next !== undefined) openThread(next, false)
   }
   /** Close the thread list at the reader's request and return the focus to its toggle. */
-  const closeThreadList = (): void => {
+  const closeThreadList = useCallback((): void => {
     setThreadList(value => ({ ...value, open: false }))
     threadsToggle.current?.focus()
-  }
+  }, [])
   /**
    * Show a thread: all commits for a thread the chosen ones do not hold, whose diff holds the file of every thread with a
    * position at the head, then its file, with the thread unfolded and centered; `focusCard` moves the focus to it. A
@@ -1385,7 +1418,7 @@ export function ChangesView({
               {retry && <Button size="sm" variant="outline" onClick={refresh}>{t('retry')}</Button>}
               {automaticBase}
               {changeUrl !== null && (
-                <Button size="sm" variant="outline" onClick={() => { openLink(changeUrl) }}>{t('diff.viewInBrowser')}</Button>
+                <Button size="sm" variant="outline" onClick={openChangeInBrowser}>{t('diff.viewInBrowser')}</Button>
               )}
             </div>
           )}
@@ -1453,7 +1486,27 @@ export function ChangesView({
   const toggleExpansion = (): void => { setChosen(Object.fromEntries(files.map(file => [file.path, !anyExpanded]))) }
   const toggleSplit = (): void => { actions.toggledSplit(tab.id) }
   const toggleWrap = (): void => { actions.toggledWrap(tab.id) }
-  const toggleTests = (): void => { actions.toggledTests(tab.id) }
+  const toggleTests = useCallback((): void => { actions.toggledTests(tab.id) }, [actions, tab.id])
+  const chooseScope = useCallback((next: ForgeLocalScope['kind']): void => { actions.scoped(tab.id, next) }, [actions, tab.id])
+  const dropUncertainReview = useCallback((): void => {
+    queue.finish(false)
+    setReviewError(null)
+  }, [queue])
+  const retryLens = useCallback((): void => { setLensAttempt(value => value + 1) }, [])
+  const clearLens = useCallback((): void => { chooseLens(null) }, [chooseLens])
+  const chooseThreadFilter = useCallback((filter: ThreadFilter): void => {
+    setThreadList(value => ({ ...value, filter }))
+  }, [])
+  const claimThreadList = useCallback((): void => { setThreadList(value => ({ ...value, claim: false })) }, [])
+  const openListedThread = useCallback((entry: PlacedThread, covering: boolean): void => {
+    // A list that covers the files closes and hands the focus to the thread it opens, which it would cover.
+    if (covering) setThreadList(value => ({ ...value, open: false }))
+    openThread(entry, covering)
+  }, [openThread])
+  const chooseCommit = useCallback((next: ForgeCommitRange | null): void => { actions.committed(tab.id, next) }, [actions, tab.id])
+  const chooseLocalHead = useCallback((next: ChangesHead | null): void => { actions.headed(tab.id, next) }, [actions, tab.id])
+  const chooseBase = useCallback((next: ForgeBaseBranch | null): void => { actions.based(tab.id, next) }, [actions, tab.id])
+  const openReview = useCallback((): void => { setReviewOpen(true) }, [])
   const treeAction = t(treePosition === 'left' ? 'diff.moveFileTreeRight' : treePosition === 'right' ? 'diff.hideFileTree' : 'diff.showFileTreeLeft')
   let additions = 0
   let deletions = 0
@@ -1464,33 +1517,37 @@ export function ChangesView({
   const viewedCount = files.filter(file => viewedStateOf(marks, file.path, file.digest) === 'viewed').length
   const treeShown = allFiles.length > 0 && treePosition !== 'hidden'
   const lensProps = { lens, counts: lensCounts, hideTests, choose: (next: ChangesLens) => { actions.lensed(tab.id, next) }, t }
-  const commitMenu = source.kind === 'local' && scope !== 'branch' ? null : <CommitMenu chosen={chosenCommits} visible={tab.visible}
-    list={source.kind === 'local' ? listLocalCommits : listChangeCommits} kept={source.kind === 'local' ? 'newest' : 'oldest'}
-    version={commitsVersion}
-    choose={(next) => { actions.committed(tab.id, next) }} t={t} />
+  const localSource = source.kind === 'local'
+  const commitList = localSource ? listLocalCommits : listChangeCommits
+  const commitKept = localSource ? 'newest' : 'oldest'
+  const commitMenu = localSource && scope !== 'branch' ? null : <CommitMenu chosen={chosenCommits} visible={tab.visible}
+    list={commitList} kept={commitKept} version={commitsVersion}
+    choose={chooseCommit} t={t} />
+  const baseLabel = data?.kind === 'local' ? data.base : null
+  const bulk = writeSide === undefined ? null : {
+    label: t(writeSide === 'unstaged' ? 'diff.stageAll' : 'diff.unstageAll'),
+    disabled: writes.writing || files.length === 0,
+    run: () => { writes.write(writeSide === 'unstaged' ? 'stage' : 'unstage', files) },
+  }
   const toolbarStyle: CSSProperties & { '--forge-tree-width': string } = { '--forge-tree-width': `${treeWidth}px` }
   return (
     <div className={css.root} data-forge-changes={source.kind} onKeyDown={toggleViewed}>
       {source.kind === 'local'
         ? <LocalHeader state={state} scope={scope} head={localHead} headMissing={headMissing} base={base}
-          baseLabel={data?.kind === 'local' ? data.base : null} missing={failed === 'forgePanel/base-missing'} visible={tab.visible}
-          diffBases={diffBases} chooseHead={(next) => { actions.headed(tab.id, next) }}
-          choose={(next) => { actions.based(tab.id, next) }} commitMenu={commitMenu}
-          bulk={writeSide === undefined ? null : {
-            label: t(writeSide === 'unstaged' ? 'diff.stageAll' : 'diff.unstageAll'),
-            disabled: writes.writing || files.length === 0,
-            run: () => { writes.write(writeSide === 'unstaged' ? 'stage' : 'unstage', files) },
-          }}
+          baseLabel={baseLabel} missing={failed === 'forgePanel/base-missing'} visible={tab.visible}
+          diffBases={diffBases} chooseHead={chooseLocalHead}
+          choose={chooseBase} commitMenu={commitMenu}
+          bulk={bulk}
           createChangeRequest={createChangeRequest} t={t} />
         : <ChangeHeader url={source.url} entry={entry} openLink={openLink} commitMenu={commitMenu}
           reviewCount={(pendingReview?.comments ?? 0) + reviewState.comments.length}
-          reviewDisabled={data === null || changeCommits !== null} onReview={() => { setReviewOpen(true) }} t={t} />}
+          reviewDisabled={data === null || changeCommits !== null} onReview={openReview} t={t} />}
       {!reviewOpen && reviewState.error !== null && <Notice>{t(reviewState.error === 'load' ? 'review.loadFailed' : 'review.saveFailed')}</Notice>}
       {!reviewOpen && reviewState.uncertain !== null && !reviewBusy && source.kind === 'change' && <div className={css.reviewNotice} role="alert">
         <span>{t('review.unknown')}</span>
         {reviewState.uncertain.kind === 'comment' && <blockquote>{reviewState.uncertain.comment.body}</blockquote>}
-        <Button size="sm" variant="outline" onClick={() => { openLink(source.url) }}>{t('review.recheck')}</Button>
-        <Button size="sm" variant="outline" onClick={() => { queue.finish(false); setReviewError(null) }}>{t('review.confirmRetry')}</Button>
+        <Button size="sm" variant="outline" onClick={recheckReview}>{t('review.recheck')}</Button>
+        <Button size="sm" variant="outline" onClick={dropUncertainReview}>{t('review.confirmRetry')}</Button>
       </div>}
       {!reviewOpen && reviewError !== null && reviewState.uncertain === null && <Notice>{reviewError}</Notice>}
       <div className={css.toolbar} data-tree={treeShown ? treePosition : 'hidden'} style={toolbarStyle}>
@@ -1499,7 +1556,7 @@ export function ChangesView({
         <div ref={toolbarRow} className={css.toolbarMain}>
           {/* A branch that no worktree has checked out has neither a working tree nor an index, so it has the `branch` scope alone. */}
           {tab.visible && source.kind === 'local' && (localHead === null || localHead.worktree !== null)
-            && <ScopeMenu scope={scope} choose={(next) => { actions.scoped(tab.id, next) }} t={t} />}
+            && <ScopeMenu scope={scope} choose={chooseScope} t={t} />}
           {tab.visible && (
             <span className={css.filesSlot}><ChangedFilesMenu {...navigator} loading={data === null && failed === null} visible /></span>
           )}
@@ -1586,8 +1643,8 @@ export function ChangesView({
         <Notice action={<span className={css.noticeAction}>
           {lensRun.run.code === 'forgePanel/lens-stale'
             ? <Button size="sm" variant="outline" onClick={refresh}>{t('diff.refresh')}</Button>
-            : <Button size="sm" variant="outline" onClick={() => { setLensAttempt(value => value + 1) }}>{t('retry')}</Button>}
-          <Button size="sm" variant="outline" onClick={() => { chooseLens(null) }}>{t('filterLens.clear')}</Button>
+            : <Button size="sm" variant="outline" onClick={retryLens}>{t('retry')}</Button>}
+          <Button size="sm" variant="outline" onClick={clearLens}>{t('filterLens.clear')}</Button>
         </span>}>
           {lensRun.run.code === 'forgePanel/lens-stale' ? t('filterLens.stale', { lens: chosenChoice.title })
             : lensRun.run.code === 'forgePanel/lens-interrupted' ? t('filterLens.interrupted', { lens: chosenChoice.title })
@@ -1612,13 +1669,9 @@ export function ChangesView({
         )}
         {review !== null && data?.kind === 'change' && threadList.open && (
           <ThreadList entries={placed.entries} files={allFiles} truncated={review.truncated} url={data.url}
-            filter={threadList.filter} choose={(filter) => { setThreadList(value => ({ ...value, filter })) }}
-            claim={threadList.claim} claimed={() => { setThreadList(value => ({ ...value, claim: false })) }}
-            open={(entry, covering) => {
-              // A list that covers the files closes and hands the focus to the thread it opens, which it would cover.
-              if (covering) setThreadList(value => ({ ...value, open: false }))
-              openThread(entry, covering)
-            }}
+            filter={threadList.filter} choose={chooseThreadFilter}
+            claim={threadList.claim} claimed={claimThreadList}
+            open={openListedThread}
             openLink={openLink} forge={family} close={closeThreadList} t={t} />
         )}
       </div>

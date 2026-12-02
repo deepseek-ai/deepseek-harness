@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useMemo, useState } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import {
   Button,
   IconCloseOutlineRegular,
@@ -71,8 +71,20 @@ export function TaskDock({
     })
     toggleSidebar(showingTree)
   }
+  const removeDraft = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
+    /* v8 ignore next -- the remove button renders only beside a resolved tree */
+    if (tree === undefined) return
+    event.stopPropagation()
+    setRemoving(true)
+    setFailed(undefined)
+    void removeTree(tree.id)
+      .then(() => { actions.forgetTree(tree.id) })
+      .catch(() => { setFailed({ sessionId, tree: tree.id }) })
+      .finally(() => { setRemoving(false) })
+  }, [actions, removeTree, sessionId, tree])
   if (view === undefined || tree === undefined) return null
   const progress = overall?.progress ?? 0
+  const removeLabel = t(removeFailed ? 'draftRemoveFailed' : 'removeDraftTree')
   return (
     <section className="timeline-dock" aria-label={t('tasks')} data-current-tree={showingTree}>
       {/* The toggle button gives keyboard access; its click reaches this handler like any other click on the bar. */}
@@ -107,21 +119,13 @@ export function TaskDock({
           </Button>
         </Tooltip>
         {draft ? (
-          <Tooltip label={t(removeFailed ? 'draftRemoveFailed' : 'removeDraftTree')} side="top" portal>
+          <Tooltip label={removeLabel} side="top" portal>
             <Button
               size="sm"
               className="timeline-dock-action timeline-dock-remove"
-              aria-label={t(removeFailed ? 'draftRemoveFailed' : 'removeDraftTree')}
+              aria-label={removeLabel}
               disabled={removing}
-              onClick={(event) => {
-                event.stopPropagation()
-                setRemoving(true)
-                setFailed(undefined)
-                void removeTree(tree.id)
-                  .then(() => { actions.forgetTree(tree.id) })
-                  .catch(() => { setFailed({ sessionId, tree: tree.id }) })
-                  .finally(() => { setRemoving(false) })
-              }}
+              onClick={removeDraft}
             >
               <IconCloseOutlineRegular size={16} />
             </Button>

@@ -2,6 +2,7 @@
  * Tests for the mcp-client plugin's `apply` lifecycle entry point.
  * Isolated file so vi.mock of the MCP SDK doesn't pollute other test suites.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import assert from 'node:assert/strict'
@@ -79,6 +80,7 @@ import { apply, name, inject, Config as ConfigSchema } from '@deepseek-ai/dsh-mc
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -284,6 +286,7 @@ describe('apply (plugin lifecycle)', () => {
 
   it('releases the serverName reservation on dispose', async () => {
     const first = new Context()
+    await first.plugin(PersistedSessionDataService)
     await first.plugin(SessionProjectionRegistry)
     await first.plugin(SystemPrompt)
     await first.plugin(ToolRuntime)
@@ -296,6 +299,7 @@ describe('apply (plugin lifecycle)', () => {
     // Same root would conflict; a fresh app root reuses the name freely,
     // and the disposed instance no longer holds the reservation on its root.
     const second = new Context()
+    await second.plugin(PersistedSessionDataService)
     await second.plugin(SessionProjectionRegistry)
     await second.plugin(SystemPrompt)
     await second.plugin(ToolRuntime)

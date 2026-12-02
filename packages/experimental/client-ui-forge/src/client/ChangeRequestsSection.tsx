@@ -2,16 +2,17 @@
 
 import { useCallback, useRef, type ReactNode } from 'react'
 import {
-  Button, HoverCardGroup, IconWarningTriangleOutlineRegular, MarqueeText, useHoverMarquee,
+  HoverCardGroup, IconWarningTriangleOutlineRegular, MarqueeText, useHoverMarquee,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { CopyCommandButton } from './CopyCommandButton.tsx'
 import type { ForgeReadiness, MergeRequest } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { PanelDetailsProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 // Type-only: the `useMediaQuery` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
-import type { ForgePanelState } from '../types.ts'
+import type { ForgePanelChangeRequest, ForgePanelState } from '../types.ts'
 import { ChangeRequestCard, type ChangeRequestActions } from './ChangeRequestCard.tsx'
 import type { createChangeRequestsSectionStore } from './change-requests-store.ts'
 import type { NS } from './locales.ts'
@@ -119,9 +120,7 @@ function SignInRow({ need, copyText, t }: {
   let trailing: ReactNode
   if (command !== undefined) {
     trailing = (
-      <Button size="sm" variant="outline" aria-label={t('signin.copy')} onClick={() => { copyText(command) }}>
-        {t('signin.copyShort')}
-      </Button>
+      <CopyCommandButton command={command} copyText={copyText} label={t('signin.copyShort')} ariaLabel={t('signin.copy')} />
     )
   }
   else if (readiness.message !== null && readiness.message !== '') {
@@ -145,6 +144,33 @@ function SignInRow({ need, copyText, t }: {
       </span>
       {trailing !== undefined && <span data-row-part="trailing">{trailing}</span>}
     </div>
+  )
+}
+
+/** One change request card, whose toggle records the reader's choice in the section's store. */
+function CardRow({ entry, expanded, now, actions, locale, coarsePointer, store, t }: {
+  readonly entry: ForgePanelChangeRequest
+  readonly expanded: boolean
+  readonly now: number
+  readonly actions: ChangeRequestActions
+  readonly locale: string
+  readonly coarsePointer: boolean
+  readonly store: ChangeRequestsSectionProps['actions']
+  readonly t: Translate
+}) {
+  const url = entry.url
+  const onToggle = useCallback((): void => { store.toggled(url, !expanded) }, [expanded, store, url])
+  return (
+    <ChangeRequestCard
+      entry={entry}
+      expanded={expanded}
+      onToggle={onToggle}
+      now={now}
+      actions={actions}
+      locale={locale}
+      coarsePointer={coarsePointer}
+      t={t}
+    />
   )
 }
 
@@ -190,7 +216,6 @@ export function ChangeRequestsSection({
   }
   const defaults = defaultExpanded(state.changeRequests)
   const expanded = (url: string): boolean => chosen[url] ?? defaults.has(url)
-  const toggle = (url: string): void => { store.toggled(url, !expanded(url)) }
   const now = Date.now()
   const foldable = state.changeRequests.length > FOLD_LIMIT
   const shown = foldable && !unfolded ? state.changeRequests.slice(0, FOLD_LIMIT) : state.changeRequests
@@ -203,15 +228,15 @@ export function ChangeRequestsSection({
         <HoverCardGroup>
           <ul className={css.list}>
             {shown.map(entry => (
-              <ChangeRequestCard
+              <CardRow
                 key={entry.url}
                 entry={entry}
                 expanded={expanded(entry.url)}
-                onToggle={() => { toggle(entry.url) }}
                 now={now}
                 actions={actions}
                 locale={locale}
                 coarsePointer={coarsePointer}
+                store={store}
                 t={t}
               />
             ))}

@@ -5,7 +5,10 @@ import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, type SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
+import { type SessionId, type UserMessage } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GoalId } from '@deepseek-ai/dsh-goal/types'
@@ -27,17 +30,18 @@ declare module '@deepseek-ai/dsh-llm' {
 
 interface StubAgent {
   agent: Agent
-  session: Session
+  session: SessionInterface
 }
 
 const isolatedInboxCtx = new Context()
 await isolatedInboxCtx.plugin(SessionStore)
+await isolatedInboxCtx.plugin(PersistedSessionDataService)
 await isolatedInboxCtx.plugin(SessionProjectionRegistry)
 await isolatedInboxCtx.plugin(AgentRegistry)
-const sessionStubs = new WeakMap<Session, StubAgent>()
+const sessionStubs = new WeakMap<SessionInterface, StubAgent>()
 
 /** Number the next balanced test-fixture turn. */
-function nextTurn(session: Session): number {
+function nextTurn(session: SessionInterface): number {
   return session.snapshotEvents().reduce((max, event) => event.type === 'turn/start' ? Math.max(max, event.data.turn) : max, 0) + 1
 }
 
@@ -47,7 +51,7 @@ function appendInjection(session: Session, input: UserMessage): void {
 }
 
 /** Build a registry-compatible agent around one concrete session. */
-function stubAgentForSession(session: Session, suppliedCtx?: Context): StubAgent {
+function stubAgentForSession(session: SessionInterface, suppliedCtx?: Context): StubAgent {
   const existing = sessionStubs.get(session)
   if (existing !== undefined) return existing
   const id = session.id
@@ -92,6 +96,7 @@ function stubAgent(
 async function harness(config: { defaultMaxGoalRounds?: number } = {}) {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(GoalService, config)
@@ -101,7 +106,7 @@ async function harness(config: { defaultMaxGoalRounds?: number } = {}) {
 }
 
 /** Append one admitted goal round as a balanced user-message turn. */
-function appendRound(session: Session, ref: GoalRef, round: number): void {
+function appendRound(session: SessionInterface, ref: GoalRef, round: number): void {
   const source = { kind: 'goal', goalId: ref.id, revision: ref.revision, round } as const
   const turn = nextTurn(session)
   session.append('turn/start', { turn })
@@ -171,6 +176,7 @@ describe('GoalService creation and replay', () => {
 
   it('also resolves the default when constructed directly without Cordis config normalization', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const stub = stubAgent('goal-direct-construction')
@@ -187,6 +193,7 @@ describe('GoalService creation and replay', () => {
 
   it('declares no resource readers on goals/get, leaving its Session resource to the Agent lookup', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const goals = new GoalService(ctx)
@@ -197,6 +204,7 @@ describe('GoalService creation and replay', () => {
 
   it('rejects invalid direct configuration', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await expect(ctx.plugin(GoalService, { defaultMaxGoalRounds: -1 })).rejects.toThrow(expect.objectContaining({
@@ -211,6 +219,7 @@ describe('GoalService creation and replay', () => {
     appendRound(first.session, created, 2)
 
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(GoalService)
@@ -226,6 +235,7 @@ describe('GoalService creation and replay', () => {
   it('inherits the completed-turn goal prefix through SessionStore.fork with child activation disarmed', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(GoalService)
@@ -281,6 +291,7 @@ describe('GoalService creation and replay', () => {
 
   it('removes the service and projection with the providing fiber', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const fiber = await ctx.plugin(GoalService)
@@ -494,6 +505,7 @@ describe('GoalService mutations', () => {
   it('publishes a mutation consistently to a reentrant session observer', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(GoalService)
@@ -513,6 +525,7 @@ describe('GoalService mutations', () => {
 
   it('does not delegate goal persistence to agent injection', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(GoalService)

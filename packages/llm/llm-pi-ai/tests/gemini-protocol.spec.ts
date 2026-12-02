@@ -2,8 +2,11 @@
 
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { createMessage } from '@deepseek-ai/dsh-llm'
+import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import * as PiAi from '../src/index.ts'
+import type { PiAiModelProfile } from '../src/catalog.ts'
 import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer } from './mock-server.ts'
 
@@ -20,7 +23,7 @@ function reply(parts: Record<string, unknown>[]): { events: string[] } {
   })] }
 }
 
-async function gateway(url: string): Promise<Context> {
+async function gateway(url: string, models: PiAiModelProfile[] = [{ id: 'gemini-test' }]): Promise<Context> {
   vi.stubEnv('GEMINI_GATEWAY_KEY', 'gemini-key')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
@@ -29,7 +32,7 @@ async function gateway(url: string): Promise<Context> {
     apiKeyEnv: 'GEMINI_GATEWAY_KEY',
     api: 'google-generative-ai',
     baseURL: `${url}/v1beta`,
-    models: [{ id: 'gemini-test' }],
+    models,
   } } })
   return ctx
 }
@@ -80,4 +83,19 @@ it('returns a Gemini function call and replays it with its result', async () => 
     { role: 'model', parts: [{ functionCall: { name: 'count', args: { value: 2 } }, thoughtSignature: 'c2ln' }] },
     { role: 'user', parts: [{ functionResponse: { name: 'count' } }] },
   ] })
+})
+
+it('sends the xhigh level to a Gemini model that takes thinking levels', async () => {
+  const server = await mockServer([reply([{ text: 'done' }])])
+  const ctx = await gateway(server.url, [{ id: 'gemini-4-hydrogen', reasoningEfforts: { high: 'high', xhigh: 'xhigh' } }])
+
+  const result = await assemble(ctx, {
+    provider: 'gemini-gateway',
+    model: 'gemini-4-hydrogen',
+    reasoningEffort: brandString<ReasoningEffortId>('xhigh'),
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
+  })
+
+  expect(result.finish).toEqual({ kind: 'stop' })
+  expect(server.requests[0]).toMatchObject({ generationConfig: { thinkingConfig: { thinkingLevel: 'XHIGH' } } })
 })

@@ -1,5 +1,5 @@
 /** Sidebar action that imports a DeepSeek chat export uploaded from the browser into a chosen Workspace. */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
   Button, fileSizeText, IconChevronDownOutlineRegular, IconFolderCloseRegular, IconUploadOutlineMedium, IconUploadOutlineRegular,
@@ -60,6 +60,7 @@ export function ImportSessionsAction(props: ImportSessionsActionProps) {
   const { wide, useRemoteAccess, t, children } = props
   const allowed = useRemoteAccess('deepseekChatImport/limits')
   const [open, setOpen] = useState(false)
+  const closeDialog = useCallback((): void => { setOpen(false) }, [])
   // A Peer that may not import still gets the New-session button: the layer adds nothing to it.
   if (!allowed) return children
   return (
@@ -75,7 +76,7 @@ export function ImportSessionsAction(props: ImportSessionsActionProps) {
           {wide ? <IconUploadOutlineMedium size={14} /> : <IconUploadOutlineRegular size={18} />}
         </button>
       </Tooltip>
-      {open && <ImportDialog {...props} onClose={() => { setOpen(false) }} />}
+      {open && <ImportDialog {...props} onClose={closeDialog} />}
     </>
   )
 }
@@ -103,11 +104,11 @@ function ImportDialog(
   useEffect(() => () => { request.current?.abort() }, [])
   const workspace = workspaces.find(item => item.workspaceId === workspaceId)
   const running = state.phase === 'running'
-  const close = () => {
+  const close = useCallback((): void => {
     request.current?.abort()
     onClose()
-  }
-  const submit = (chosen: File, target: (typeof workspaces)[number]) => {
+  }, [onClose])
+  const submit = useCallback((chosen: File, target: (typeof workspaces)[number]): void => {
     const controller = new AbortController()
     request.current = controller
     setState({ phase: 'running', progress: { phase: 'uploading', fraction: 0 } })
@@ -122,7 +123,13 @@ function ImportDialog(
       if (controller.signal.aborted) return
       setState({ phase: 'editing', error: t('error.unknown', { message: error instanceof Error ? error.message : String(error) }) })
     })
-  }
+  }, [importArchive, t])
+  const startImport = useCallback((): void => {
+    /* v8 ignore next -- the button enables this handler only with a chosen file and Workspace */
+    if (running || file === null || workspace === undefined) return
+    submit(file, workspace)
+  }, [file, running, submit, workspace])
+  const chooseFile = useCallback((): void => { fileInput.current?.click() }, [])
   if (state.phase === 'done') {
     const { result } = state
     return (
@@ -155,7 +162,7 @@ function ImportDialog(
           <Button
             variant="primary"
             disabled={running || file === null || workspace === undefined}
-            onClick={!running && file !== null && workspace !== undefined ? () => { submit(file, workspace) } : undefined}
+            onClick={!running && file !== null && workspace !== undefined ? startImport : undefined}
           >
             {progressText}
           </Button>
@@ -174,7 +181,7 @@ function ImportDialog(
               size="sm"
               disabled={running}
               data-modal-autofocus
-              onClick={() => { fileInput.current?.click() }}
+              onClick={chooseFile}
             >
               {file === null ? t('dialog.chooseFile') : t('dialog.changeFile')}
             </Button>

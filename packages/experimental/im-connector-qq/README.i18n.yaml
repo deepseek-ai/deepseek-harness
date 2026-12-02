@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/im-connector-qq/README.md
+/:
+  en: 8d355c09a55c5578
+  zh: a2b403fdfa165503
+/deepseek-ai-dsh-im-connector-qq:
+  en: 2db50ac7196ae469
+  zh: 8647d46c28a316fc
+/deepseek-ai-dsh-im-connector-qq/summary:
+  en: 8fb152bf7e0831e8
+  zh: f5b60e93d3c656aa
+/deepseek-ai-dsh-im-connector-qq/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 4ebceb2533647b32
+/deepseek-ai-dsh-im-connector-qq/use-this-package:
+  en: b53683673c026891
+  zh: 7b532ea710488c32
+/deepseek-ai-dsh-im-connector-qq/use-this-package/bot-options:
+  en: 26467a59cc8dd91b
+  zh: 8da1d38ac4006c70
+/deepseek-ai-dsh-im-connector-qq/use-this-package/bind-a-bot-by-scanning:
+  en: 86d7ebc5e127fcc9
+  zh: adf55c466e8051b4
+/deepseek-ai-dsh-im-connector-qq/use-this-package/check-readiness:
+  en: 087e7c67436b9161
+  zh: 3df4eb47b8751864
+/deepseek-ai-dsh-im-connector-qq/understand-the-implementation:
+  en: 78ea4cf024ae13eb
+  zh: 819e0f24661737ab
+/deepseek-ai-dsh-im-connector-qq/understand-the-implementation/source-map:
+  en: 4a06b5bd29e9b8f5
+  zh: da10a7edfe2e5718
+/deepseek-ai-dsh-im-connector-qq/further-exploration:
+  en: 603e0008a4bedf23
+  zh: 68b98e6db8c2f501
+/deepseek-ai-dsh-im-connector-qq/model-experience:
+  en: b69d4a03286d886f
+  zh: 7d63757d2910fe2f
+/deepseek-ai-dsh-im-connector-qq/model-experience/kv-cache-effect:
+  en: 0e8d5f4fc700adf7
+  zh: eac378a95d0187db
+/deepseek-ai-dsh-im-connector-qq/known-limitations-and-deferred-work:
+  en: 418f9cca856d8b2c
+  zh: 5a716dbea5afccd6
+/deepseek-ai-dsh-im-connector-qq/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 4f9f026b33f03db6

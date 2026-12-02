@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { Context, LoggerLevel } from '@deepseek-ai/cordis'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
   SessionLogOffset,
   SessionSeq,
@@ -10,11 +9,14 @@ import SessionStore, {
   type SessionEvent,
   type SessionHeader,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import { createSessionFormatCatalogWithChildren } from '@deepseek-ai/dsh-session-format-catalog'
 import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import { createDeveloperMessage, createAssistantMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import * as SessionLogDeepSeek from '../src/index.ts'
+import { osName } from '../src/environment.ts'
 import type { DeepSeekSessionLogExtension, DeepSeekSessionLogWireEvent, DeepSeekSessionLogWireSurfaceOp } from '../src/types.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -33,7 +35,7 @@ async function harness(
   creation?: Omit<CreateSessionOptions, 'seed'>,
 ): Promise<{
   ctx: Context
-  session: Session
+  session: SessionInterface
   disposeUpload: () => Promise<void>
 }> {
   const ctx = new Context()
@@ -233,6 +235,13 @@ describe('incremental DeepSeek session-log upload', () => {
       throughSeq: 1,
     })
     expect(firstPayload?.events).toHaveLength(2)
+    const environment = firstPayload?.environment
+    for (const value of [
+      environment?.appVersion, environment?.osName, environment?.osVersion,
+      environment?.osArch, environment?.appArch,
+    ]) expect(typeof value).toBe('string')
+    expect(environment?.osName).toBe(osName(process.platform))
+    expect(['darwin', 'win32', 'linux'].map(osName)).toEqual(['macos', 'windows', 'linux'])
     await first.accept()
     expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(1)
     expect(session.snapshotEvents().at(-1)?.data).toEqual({
@@ -746,7 +755,7 @@ describe('byte-bounded DeepSeek session-log upload', () => {
     return { ...value, throughSeq: value.events[count - 1]!.seq, events: value.events.slice(0, count) }
   }
 
-  async function prepareField(ctx: Context, session: Session): Promise<DeepSeekSessionLogExtension | undefined> {
+  async function prepareField(ctx: Context, session: SessionInterface): Promise<DeepSeekSessionLogExtension | undefined> {
     return (await ctx.deepseekLlmApiExtensions.prepare({ body: body(), ...endpoint, sessionId: session.id })).fields.dsh_session_log
   }
 
@@ -764,7 +773,7 @@ describe('byte-bounded DeepSeek session-log upload', () => {
   /** Capture every pending event under the default limit, which these small logs stay below. */
   async function unbounded(id: string, texts: readonly string[]): Promise<{
     ctx: Context
-    session: Session
+    session: SessionInterface
     full: DeepSeekSessionLogExtension
   }> {
     const { ctx, session, disposeUpload } = await harness(id, userMessages(texts))

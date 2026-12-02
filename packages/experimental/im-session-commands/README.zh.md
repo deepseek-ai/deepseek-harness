@@ -96,7 +96,7 @@ kind: "package-reference"
 ## 进一步阅读
 
 - [IM 宿主服务](../im/README.zh.md) — `im/message` 事件链、托管会话与处理结果持久化。
-- [默认分派会话](../im/README.zh.md#the-default-dispatcher) — 创建可被 `/clear` 与 `/new` 重置的 `dispatcher` 会话。
+- [分派会话](../im/README.zh.md#dispatcher-sessions) — 创建可被 `/clear` 与 `/new` 重置的 `dispatcher` 会话。
 - [IM 组合包](../im-bundle/README.zh.md) — 挂载本插件的组合包。
 - [IM 子系统](../../../docs/subsystems/im.zh.md) — 公开类型与 Cordis API 目录。
 

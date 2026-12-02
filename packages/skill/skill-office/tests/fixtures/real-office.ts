@@ -2,7 +2,8 @@
 import { expect } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 
 /** @returns Model provider patches for the configured development or official API. */
 export function officeModelPatches() {

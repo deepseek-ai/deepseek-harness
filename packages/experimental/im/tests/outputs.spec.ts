@@ -10,7 +10,7 @@ import {
   ImChatKey, ImMessageKey,
   type ImActivity, type ImActivityChange, type ImOutputIO, type ImOutputRenderer, type ImTurnOutput,
 } from '../src/api.ts'
-import { Config } from '../src/config.ts'
+import { Config, SourceConfig } from '../src/config.ts'
 import { ImError } from '../src/error.ts'
 import { ImOutputRegistry, NO_OUTPUT, type ImOutputDeps } from '../src/outputs.ts'
 import { ImSender } from '../src/send.ts'
@@ -631,7 +631,7 @@ describe('ImOutputRegistry referrers', () => {
     const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
     ctx.storage.mount('domain', facility)
     ctx.provide('storageDomain', facility)
-    const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }] })
+    const config = Config({})
     const store = new ImStore(ctx, config)
     await store.start()
     const chat = chatOf()
@@ -643,7 +643,8 @@ describe('ImOutputRegistry referrers', () => {
       stop: async () => true,
       trigger: () => undefined,
     }
-    const sender = new ImSender(ctx, config, { store, sessions })
+    const rule = SourceConfig({ id: chat.source, bot: chat.bot, writable: true })
+    const sender = new ImSender(ctx, config, { store, sessions, source: id => (id === rule.id ? rule : undefined) })
     await sender.start()
     worlds.push({ ctx, store, sender })
     const registry = new ImOutputRegistry(ctx, {

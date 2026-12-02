@@ -9,7 +9,7 @@
  * menu, which shows on hover or focus as on the panel's other rows.
  */
 
-import { useId, useState, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useId, useState, type MouseEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, HoverCard, IconCheckCircleOutlineRegular, IconChevronDownOutlineRegular, IconClockOutlineRegular, IconCloseOutlineRegular,
@@ -23,7 +23,9 @@ import type {
   AutoMergeRequest, ChangeRequestAutoMerge, ChangeRequestSnapshot, CheckState, ChecksRollup, ForgeFailure, MergeMethod, MergeRequest,
 } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { ForgePanelChangeRequest } from '../types.ts'
-import { ChecksRow, IssuesRow, MergeRow, ReviewRow, RowParts, ThreadGlyph, type OverviewActions } from './ChangeRequestOverview.tsx'
+import {
+  ChecksRow, IssuesRow, MergeRow, ReviewRow, RowParts, ThreadGlyph, useHeadChoiceMenu, type OverviewActions,
+} from './ChangeRequestOverview.tsx'
 import { openOnLabel } from './forge-copy.ts'
 import { formatAgo } from './format.ts'
 import { ChangeRequestGlyph, CheckGlyph, ForgeGlyph } from './glyphs.tsx'
@@ -247,13 +249,14 @@ function MergeMenu({ snapshot, name, usual, busy, auto = false, onMerge, t }: {
   readonly onMerge: (method: MergeMethod, headSha: string) => void
   readonly t: Translate
 }): ReactNode {
-  const [open, setOpen] = useState(false)
-  const [confirmedHead, setConfirmedHead] = useState(snapshot.headSha)
   const [chosen, setChosen] = useState<string>(usual)
-  const stale = confirmedHead !== snapshot.headSha
   // The methods can change between polls; a choice the repository no longer allows falls back to the usual one.
-  const method = snapshot.mergeMethods.find(entry => entry === chosen) ?? usual
-  const close = (): void => { setOpen(false) }
+  const { method, open, confirmedHead, close, toggle } = useHeadChoiceMenu(snapshot.mergeMethods, chosen, usual, snapshot.headSha)
+  const stale = confirmedHead !== snapshot.headSha
+  const confirmMerge = useCallback((): void => {
+    close()
+    onMerge(method, confirmedHead)
+  }, [close, confirmedHead, method, onMerge])
   const base = snapshot.baseBranch
   const items: MenuEntry[] = [
     { type: 'label', id: 'title', text: t(auto ? 'change.autoMergeTitle' : 'change.mergeTitle', { name, base }) },
@@ -281,10 +284,7 @@ function MergeMenu({ snapshot, name, usual, busy, auto = false, onMerge, t }: {
           aria-haspopup="menu"
           aria-expanded={open}
           disabled={busy}
-          onClick={() => {
-            if (!open) setConfirmedHead(snapshot.headSha)
-            setOpen(!open)
-          }}
+          onClick={toggle}
         >
           {auto && <IconClockOutlineRegular size={14} />}
           {t(auto ? 'change.autoMerge' : 'change.merge')}
@@ -298,10 +298,7 @@ function MergeMenu({ snapshot, name, usual, busy, auto = false, onMerge, t }: {
       <MenuItemButton
         separatorBefore
         disabled={stale}
-        onSelect={() => {
-          close()
-          onMerge(method, confirmedHead)
-        }}
+        onSelect={confirmMerge}
       >
         {t(stale ? 'change.mergeChanged' : auto ? 'change.autoMergeConfirm' : 'change.mergeConfirm')}
       </MenuItemButton>
@@ -329,7 +326,12 @@ function AutoMergeStatus({ snapshot, autoMerge, busy, onCancel, t }: {
     { type: 'label', id: 'title', text: t('change.autoMergeOnTitle', { base: snapshot.baseBranch }) },
     ...facts.length === 0 ? [] : [{ type: 'label' as const, id: 'facts', text: facts.join(' · ') }],
   ]
-  const close = (): void => { setOpen(false) }
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const toggle = useCallback((): void => { setOpen(value => !value) }, [])
+  const cancelAutoMerge = useCallback((): void => {
+    close()
+    onCancel?.()
+  }, [close, onCancel])
   return (
     <Menu
       open={open}
@@ -338,7 +340,7 @@ function AutoMergeStatus({ snapshot, autoMerge, busy, onCancel, t }: {
       align="end"
       anchor={(
         <Button size="sm" variant="outline" className={clsx(css.primaryAction, css.autoMergeAction)} data-forge-auto-merge="on"
-          aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => { setOpen(!open) }}>
+          aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={toggle}>
           <IconClockOutlineRegular size={14} />
           {t('change.autoMergeOn')}
           <IconTriangleRightFillRegular size={10} className={clsx(css.mergeCaret, open && css.mergeCaretOpen)} />
@@ -348,7 +350,7 @@ function AutoMergeStatus({ snapshot, autoMerge, busy, onCancel, t }: {
       onSelect={close}
     >
       {onCancel !== undefined && (
-        <MenuItemButton separatorBefore onSelect={() => { close(); onCancel() }}>{t('change.autoMergeCancel')}</MenuItemButton>
+        <MenuItemButton separatorBefore onSelect={cancelAutoMerge}>{t('change.autoMergeCancel')}</MenuItemButton>
       )}
     </Menu>
   )
@@ -365,6 +367,22 @@ function BlockedMerge({ snapshot, t }: { readonly snapshot: ChangeRequestSnapsho
       </Button>
     </Tooltip>
   )
+}
+
+/** The host's automatic merge while it is on, with the cancellation when the host lets the signed-in user turn it off. */
+function AutoMergeOffered({ snapshot, autoMerge, busy, entry, disable, run, t }: {
+  readonly snapshot: ChangeRequestSnapshot
+  readonly autoMerge: ChangeRequestAutoMerge
+  readonly busy: boolean
+  readonly entry: ChangeRequestEntry
+  readonly disable: NonNullable<ChangeRequestActions['autoMerge']>
+  readonly run: (action: () => Promise<void>) => void
+  readonly t: Translate
+}) {
+  const cancel = useCallback((): void => {
+    run(() => disable(entry, { enabled: false }))
+  }, [disable, entry, run])
+  return <AutoMergeStatus snapshot={snapshot} autoMerge={autoMerge} busy={busy} onCancel={cancel} t={t} />
 }
 
 /**
@@ -391,28 +409,34 @@ export function ChangeRequestPrimary({ entry, snapshot, name, actions, className
 }): ReactNode {
   // One request at a time: the action stays disabled until the previous one settles.
   const [busy, setBusy] = useState(false)
-  const run = (action: () => Promise<void>): void => {
+  const run = useCallback((action: () => Promise<void>): void => {
     setBusy(true)
     void action().finally(() => { setBusy(false) })
-  }
+  }, [])
   const { merge, autoMerge: setAutoMerge } = actions
+  // The merge menu keeps its own method and confirmation, so both branches below must render that same element.
+  const mergeNow = useCallback((method: MergeMethod, headSha: string): void => {
+    /* v8 ignore next -- the merge menu renders only while the host offers a merge */
+    if (merge === undefined) return
+    run(() => merge(entry, { method, headSha }))
+  }, [entry, merge, run])
+  const mergeAutomatically = useCallback((method: MergeMethod, headSha: string): void => {
+    /* v8 ignore next -- the enabling menu renders only while the signed-in user may turn automatic merge on */
+    if (setAutoMerge === undefined) return
+    run(() => setAutoMerge(entry, { enabled: true, method, headSha }))
+  }, [entry, run, setAutoMerge])
   if (snapshot.state !== 'open' || snapshot.draft) return null
   const [usual] = snapshot.mergeMethods
   const auto = snapshot.autoMerge
   let action: ReactNode
   if (snapshot.mergeReady && usual !== undefined && merge !== undefined) {
-    action = (
-      <MergeMenu snapshot={snapshot} name={name} usual={usual} busy={busy} t={t}
-        onMerge={(method, headSha) => { run(() => merge(entry, { method, headSha })) }} />
-    )
+    action = <MergeMenu snapshot={snapshot} name={name} usual={usual} busy={busy} t={t} onMerge={mergeNow} />
   } else if (auto?.enabled === true) {
-    const cancel = auto.canDisable && setAutoMerge !== undefined ? () => { run(() => setAutoMerge(entry, { enabled: false })) } : undefined
-    action = <AutoMergeStatus snapshot={snapshot} autoMerge={auto} busy={busy} onCancel={cancel} t={t} />
+    action = auto.canDisable && setAutoMerge !== undefined
+      ? <AutoMergeOffered snapshot={snapshot} autoMerge={auto} busy={busy} entry={entry} disable={setAutoMerge} run={run} t={t} />
+      : <AutoMergeStatus snapshot={snapshot} autoMerge={auto} busy={busy} onCancel={undefined} t={t} />
   } else if (auto?.canEnable === true && usual !== undefined && setAutoMerge !== undefined) {
-    action = (
-      <MergeMenu auto snapshot={snapshot} name={name} usual={usual} busy={busy} t={t}
-        onMerge={(method, headSha) => { run(() => setAutoMerge(entry, { enabled: true, method, headSha })) }} />
-    )
+    action = <MergeMenu auto snapshot={snapshot} name={name} usual={usual} busy={busy} t={t} onMerge={mergeAutomatically} />
   } else if (blocked) {
     action = <BlockedMerge snapshot={snapshot} t={t} />
   } else {
@@ -466,14 +490,16 @@ function CardMenu({ entry, snapshot, name, url, actions, t }: {
   // Removing sits apart from the other actions.
   const items: MenuEntry[] = choices.flatMap(({ item }) => item.id === 'remove'
     ? [{ type: 'separator' as const, id: 'remove-separator' }, item] : [item])
-  const select = (id: string): void => {
+  const select = useCallback((id: string): void => {
     setOpen(false)
     for (const choice of choices) if (choice.item.id === id) choice.run()
-  }
+  }, [choices])
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const toggle = useCallback((): void => { setOpen(value => !value) }, [])
   return (
     <Menu
       open={open}
-      onClose={() => { setOpen(false) }}
+      onClose={close}
       portal
       align="end"
       anchor={(
@@ -482,7 +508,7 @@ function CardMenu({ entry, snapshot, name, url, actions, t }: {
           aria-label={t('change.actions', { name })}
           aria-haspopup="menu"
           aria-expanded={open}
-          onClick={() => { setOpen(!open) }}
+          onClick={toggle}
         >
           <IconEllipsisOutlineRegular size={16} />
         </button>
@@ -612,6 +638,8 @@ export function ChangeRequestCard({
     if (viewChanges === undefined || event.metaKey || event.ctrlKey) actions.openLink(url)
     else viewChanges(entry)
   }
+  const openHost = useCallback((): void => { actions.openLink(url) }, [actions, url])
+  const retryRead = useCallback((): void => { void actions.retry() }, [actions])
   const head = (
     <div className={css.changeHead} data-session-panel-row="">
       <button
@@ -661,11 +689,11 @@ export function ChangeRequestCard({
           <span>{t(notice)}</span>
           {entry.ref === null
             ? (
-              <Button size="sm" variant="outline" onClick={() => { actions.openLink(url) }}>
+              <Button size="sm" variant="outline" onClick={openHost}>
                 {openOnLabel(t, entry.forge?.label ?? null)}
               </Button>
             )
-            : <Button size="sm" variant="outline" onClick={() => { void actions.retry() }}>{t('retry')}</Button>}
+            : <Button size="sm" variant="outline" onClick={retryRead}>{t('retry')}</Button>}
         </div>
       )}
       {expanded && snapshot !== null && (
