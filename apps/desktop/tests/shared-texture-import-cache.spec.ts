@@ -23,7 +23,7 @@ const imports: Imported[] = []
 const importTexture = vi.fn((_info: Electron.SharedTextureImportTextureInfo) => {
   const imported: Imported = { release: vi.fn(), setReleaseSyncToken: vi.fn(), startTransferSharedTexture: vi.fn() }
   imports.push(imported)
-  return imported as unknown as Electron.SharedTextureImportedSubtle
+  return imported as Partial<Electron.SharedTextureImportedSubtle> as Electron.SharedTextureImportedSubtle
 })
 const texture = { width: 4, height: 2, pixelFormat: 'bgra' as const }
 let cache: SharedTextureImportCache

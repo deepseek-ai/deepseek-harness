@@ -8,7 +8,7 @@ import { sendSharedTexture, type SentSharedTextureSettlement } from '../src/shar
 
 const frameSend = vi.fn<(channel: string, message: unknown) => void>()
 const frame = { send: frameSend } as Partial<Electron.WebFrameMain> as Electron.WebFrameMain
-const imported = { startTransferSharedTexture: vi.fn(() => ({ transfer: 'transfer-data' }) as unknown as Electron.SharedTextureTransfer) }
+const imported = { startTransferSharedTexture: vi.fn(() => ({ transfer: 'transfer-data' }) as Partial<Electron.SharedTextureTransfer> as Electron.SharedTextureTransfer) }
 const settle = vi.fn<(settlement: SentSharedTextureSettlement) => void>()
 const send = () => sendSharedTexture(frame, 1, imported, '{"viewId":"view"}', settle)
 
