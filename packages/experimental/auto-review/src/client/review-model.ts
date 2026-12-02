@@ -60,7 +60,9 @@ function rowOf(response: AutoReviewResponseView, call: AutoReviewCallRef | AutoR
     case 'reviewed': {
       if (!hasVerdict(call)) return undefined
       const rejected = response.calls.some(sibling => hasVerdict(sibling) && sibling.outcome === 'deny')
-      const outcome: ReviewerDecidedCall['outcome'] = call.outcome === 'deny' ? 'rejected' : rejected ? 'stopped' : 'allowed'
+      let outcome: ReviewerDecidedCall['outcome'] = 'allowed'
+      if (call.outcome === 'deny') outcome = 'rejected'
+      else if (rejected) outcome = 'stopped'
       return { decider: 'reviewer', outcome, risk: call.risk, approval: call.userApproval }
     }
     /* v8 ignore next -- unreachable: the switch covers the closed union. */

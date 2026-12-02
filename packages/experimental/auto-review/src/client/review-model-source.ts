@@ -1,5 +1,5 @@
 /** Auto mode settings the permission picker's Auto confirmation shows: the review model name and the confirmation switch. */
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { AutoReviewRoute } from '../types.ts'
 import type { CatalogState } from './catalog-source.ts'

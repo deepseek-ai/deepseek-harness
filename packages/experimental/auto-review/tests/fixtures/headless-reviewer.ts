@@ -44,8 +44,9 @@ export function apply(ctx: Context, config: Config): void {
     const step = blocks.findLast(text => text.startsWith('<dsh-auto type="agent step"') && text.includes('<tool-call '))
     const pending = step === undefined ? [] : [...step.matchAll(CALL)].map(match => ({ number: Number(match[1]), text: match[2]! }))
     if (pending.length === 0) throw new Error('review request does not end with the reviewed calls')
-    const mode = config.mode ?? (pending.some(call => call.text.includes('malformed')) ? 'malformed'
-      : pending.some(call => call.text.includes('failed')) ? 'failed' : undefined)
+    let mode = config.mode
+    if (mode === undefined && pending.some(call => call.text.includes('malformed'))) mode = 'malformed'
+    else if (mode === undefined && pending.some(call => call.text.includes('failed'))) mode = 'failed'
     if (mode === 'failed') {
       yield { type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'review provider unavailable' } } }
       return

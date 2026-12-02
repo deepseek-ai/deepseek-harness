@@ -151,6 +151,11 @@ async function bench() {
       .find(entry => entry.component === PermissionRow),
     permissionSelect: () => ctx.slots.entries('conversation.input.permission')
       .find(entry => entry.component === PermissionSelect),
+    /** The values the permission select entry injects for one Session. */
+    selectInjected: (sessionId: SessionId): PermissionSelectInjected => {
+      const select = ctx.slots.entries('conversation.input.permission').find(entry => entry.component === PermissionSelect)!
+      return (select.inject as unknown as (sessionId: SessionId) => PermissionSelectInjected)(sessionId)
+    },
   }
 }
 
@@ -179,10 +184,8 @@ describe('ui-permission browser plugin', () => {
     expect(typeof injected?.select).toBe('function')
     await injected!.load()
     await injected!.select('read-only')
-    const select = b.permissionSelect()!
-    const injectSelect = select.inject as unknown as (sessionId: SessionId) => PermissionSelectInjected
     b.values.set(sid('s1'), { currentValue: 'workspace-write' })
-    const selectInjected = injectSelect(sid('s1'))
+    const selectInjected = b.selectInjected(sid('s1'))
     expect(selectInjected?.hooks.permissionCatalog.getSnapshot().value).toEqual(CATALOG)
     expect(selectInjected?.hooks.autoSettingsAvailable.getSnapshot()).toBe(false)
     selectInjected.openAutoSettings()
@@ -288,7 +291,7 @@ describe('ui-permission browser plugin', () => {
     const fixed = await b.popup().options(proj, new AbortController().signal)
     expect(fixed.find(option => option.id === 'auto')?.confirmation?.detail?.value).toBe('DeepSeek V4 Flash')
     // Opting out turns on the Auto settings switch, which removes the Auto gate from both pickers.
-    const selectInjected = (b.permissionSelect()!.inject as unknown as (sessionId: SessionId) => PermissionSelectInjected)(sid('s1'))
+    const selectInjected = b.selectInjected(sid('s1'))
     expect(selectInjected.hooks.autoConfirmationSetting.getSnapshot()).toEqual({ skipped: false, writable: true })
     const reminderChanges = vi.fn()
     const offReminder = selectInjected.hooks.autoConfirmationSetting.subscribe(reminderChanges)

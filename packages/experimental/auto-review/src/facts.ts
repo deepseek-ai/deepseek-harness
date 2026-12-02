@@ -4,7 +4,8 @@
  */
 import { z } from 'zod'
 import { MessageId, ToolCallId, type ContentBlock, type MessageSource } from '@deepseek-ai/dsh-llm'
-import { pluginRecordOf, SessionLogOffset, SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset, SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-compaction-image-offload/projection'
 import type {} from '@deepseek-ai/dsh-subagent'
@@ -145,7 +146,9 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
   } else if (kind === 'skill-invocation') {
     const name = (source as { readonly name?: unknown }).name
     const person = typeof name === 'string' && Object.hasOwn(state.gestures, name) ? state.gestures[name] : undefined
-    speaker = person === 'user' ? 'user-skill' : person === 'parent' ? 'parent-skill' : 'other'
+    if (person === 'user') speaker = 'user-skill'
+    else if (person === 'parent') speaker = 'parent-skill'
+    else speaker = 'other'
   } else if (kind === 'agent-instructions') {
     speaker = 'instructions'
   } else if (kind === 'compact-checkpoint') {

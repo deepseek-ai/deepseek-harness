@@ -47,10 +47,8 @@ export function GenericToolCard({
   const web = webCardModel(block)
   // A failing exit status is the terminal card's own error signal (the call
   // itself settles isError:false), surfaced through the row's error summary.
-  const state = autoReview !== null ? autoReview.state
-    : model.state === 'ok' && terminal !== null && terminalFailed(terminal)
-      ? 'error'
-      : model.state
+  const ownState = model.state === 'ok' && terminal !== null && terminalFailed(terminal) ? 'error' : model.state
+  const state = autoReview === null ? ownState : autoReview.state
   const singleFile = model.filePath !== undefined
   return (
     <ToolRow

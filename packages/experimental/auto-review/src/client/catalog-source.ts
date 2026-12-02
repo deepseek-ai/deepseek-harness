@@ -1,7 +1,7 @@
 /** Model catalog source for the settings page, loaded on first observation and reloaded when Host models change. */
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 
 /** Catalog load state; `value` keeps the last loaded catalog through reloads and failures. */
 export interface CatalogState {

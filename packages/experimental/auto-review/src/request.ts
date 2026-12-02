@@ -200,8 +200,9 @@ function definitionLines(tool: ToolSchema): string[] {
 
 /** One argument of a call: text as is, an array or object as JSON, any other value as a JSON literal. */
 function argumentLine(name: string, value: unknown): string {
-  const type = typeof value === 'string' ? 'string' : value !== null && typeof value === 'object' ? 'json' : 'literal'
-  return `<arg name="${attribute(name)}" type="${type}">${escapeText(typeof value === 'string' ? value : JSON.stringify(value))}</arg>`
+  if (typeof value === 'string') return `<arg name="${attribute(name)}" type="string">${escapeText(value)}</arg>`
+  const type = value !== null && typeof value === 'object' ? 'json' : 'literal'
+  return `<arg name="${attribute(name)}" type="${type}">${escapeText(JSON.stringify(value))}</arg>`
 }
 
 /** Parse a call's raw arguments; an empty string is an empty object, as the tool pipeline reads it. */

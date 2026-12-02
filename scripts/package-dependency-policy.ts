@@ -102,7 +102,6 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
     'callConfigEquals', 'BlockAssembler', 'CONTEXT_WINDOW_EXCEEDED_CODE', 'MessageId', 'ReasoningEffortId', 'ToolCallId',
     'createAssistantMessage', 'createSystemMessage', 'createToolResultMessage', 'createUserMessage',
   ],
-  '@deepseek-ai/dsh-session': ['SessionLogOffset', 'SessionSeq'],
   // A fixed preset name.
   '@deepseek-ai/dsh-permission-presets': ['AUTO_PRESET'],
   // Pure parsing and estimation over caller-owned text and messages.

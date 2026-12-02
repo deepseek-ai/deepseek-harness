@@ -868,8 +868,7 @@
     "d3f6b3c7ba70c8694e926b0ccbecea883ec05c005c2215fa79628ae94b3d5046": 1
   },
   "packages/client/ui-permission-presets/src/client/index.ts": {
-    "7a24662da80faf365792ed82088fdb015b1186309a75310e48257eff961b8e6a": 1,
-    "d7db12c4aad494d9bfb7792cf35546547d005e3c4f6994be08062b80b421e4c2": 1
+    "7a24662da80faf365792ed82088fdb015b1186309a75310e48257eff961b8e6a": 1
   },
   "packages/client/ui-permission-presets/src/client/PermissionRow.tsx": {
     "64fa06db95a61c820ca3289e4b456e1f5b8e61289e7c8999f0391fca430e600d": 1
@@ -1693,14 +1692,6 @@
   },
   "packages/document/tool-document/tests/tool-document.spec.ts": {
     "bb018a8faf3efa0c6aceec96658ef2d1a22038ca86249cdefa6d867e12899862": 1
-  },
-  "packages/experimental/auto-review/tests/auto-review.e2e.ts": {
-    "0ee8aadac6bc27549f7ddff482a2965f4ac61fc0a9cb69b53a2deb3e7a306476": 1
-  },
-  "packages/experimental/auto-review/tests/fixtures/headless-reviewer.ts": {
-    "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
-    "4a260b7881fecf71e227ffc401b848e7c8416ca24482e7575cceaed8b6008484": 1,
-    "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 1
   },
   "packages/experimental/browser-use-stagehand-native/src/worker-rpc.ts": {
     "56f29e5c0826555ba347c9e95ca836774039e8a33c754dfb12e54a37ec54878c": 1

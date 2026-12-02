@@ -5,9 +5,9 @@
  * switch. Each control saves its field to the `auto-review` row
  * configuration as soon as it changes.
  */
-import { useState, type ReactNode } from 'react'
-import { Button, IconChevronDownOutlineRegular, Menu, Switch, Tag, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { HostObservable, InjectFace, PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
+import { useCallback, useState, type ReactNode } from 'react'
+import { Button, IconChevronDownOutlineRegular, Menu, Switch, Tag, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { HostObservable, InjectFace, PropsLocale, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ModelCatalog, ModelCatalogModel } from '@deepseek-ai/dsh-api-remotes/client'
 import type { AutoReviewRoute } from '../types.ts'
@@ -127,13 +127,13 @@ function sameRoute(left: AutoReviewRoute | null, right: AutoReviewRoute | null):
 function useSaving<T>(save: (value: T) => Promise<boolean>) {
   const [pending, setPending] = useState<{ value: T } | undefined>(undefined)
   const [failed, setFailed] = useState(false)
-  const commit = async (value: T): Promise<void> => {
+  const commit = useCallback(async (value: T): Promise<void> => {
     setPending({ value })
     setFailed(false)
     const ok = await save(value)
     setPending(undefined)
     setFailed(!ok)
-  }
+  }, [save])
   return { pending, failed, commit }
 }
 
@@ -147,19 +147,27 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
 }): ReactNode {
   const [menu, setMenu] = useState<'model' | 'effort' | null>(null)
   const stored = settings.model ?? null
-  const { pending, failed, commit } = useSaving((value: AutoReviewRoute | null) => save({ field: 'model', value }))
+  const saveModel = useCallback((value: AutoReviewRoute | null) => save({ field: 'model', value }), [save])
+  const { pending, failed, commit } = useSaving(saveModel)
   const route = pending === undefined ? stored : pending.value
   const found = findModel(catalog.value, route)
   const efforts = found?.reasoning?.efforts ?? []
-  const pick = (next: AutoReviewRoute | null): void => {
+  const closeMenu = useCallback((): void => { setMenu(null) }, [])
+  const pick = useCallback((next: AutoReviewRoute | null): void => {
     setMenu(null)
     if (!sameRoute(next, stored)) void commit(next)
-  }
+  }, [commit, stored])
   /** A model pick: re-picking the current model keeps the effort already chosen for it. */
-  const pickModel = (id: string): void => {
+  const pickModel = useCallback((id: string): void => {
     const next = routeFromMenu(id)
     pick(next !== null && stored !== null && routeKey(next) === routeKey(stored) ? stored : next)
-  }
+  }, [pick, stored])
+  const pickEffort = useCallback((id: string): void => {
+    /* v8 ignore next -- the effort menu renders only for a fixed model */
+    if (route === null) return
+    const { provider, model } = route
+    pick(id === '' ? { provider, model } : { provider, model, reasoningEffort: id })
+  }, [pick, route])
   const locked = disabled || pending !== undefined
   const modelTrigger = (
     <button
@@ -229,7 +237,7 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
           align="end"
           selectedId={route === null ? SESSION_MODEL : routeKey(route)}
           onSelect={pickModel}
-          onClose={() => { setMenu(null) }}
+          onClose={closeMenu}
         />
         {effortRoute !== null && (
           <Menu
@@ -239,11 +247,8 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
             portal
             align="end"
             selectedId={effortRoute.reasoningEffort ?? ''}
-            onSelect={(id) => {
-              const { provider, model } = effortRoute
-              pick(id === '' ? { provider, model } : { provider, model, reasoningEffort: id })
-            }}
-            onClose={() => { setMenu(null) }}
+            onSelect={pickEffort}
+            onClose={closeMenu}
           />
         )}
       </div>
@@ -263,7 +268,9 @@ function SwitchRow({ field, value, label, hint, badge, save, disabled, t }: {
   disabled: boolean
   t: Translate
 }): ReactNode {
-  const { pending, failed, commit } = useSaving((next: boolean) => save({ field, value: next }))
+  const saveSwitch = useCallback((next: boolean) => save({ field, value: next }), [field, save])
+  const { pending, failed, commit } = useSaving(saveSwitch)
+  const change = useCallback((next: boolean): void => { void commit(next) }, [commit])
   return (
     <div className={css.row}>
       <div className={css.text}>
@@ -279,7 +286,7 @@ function SwitchRow({ field, value, label, hint, badge, save, disabled, t }: {
           checked={pending?.value ?? value}
           label={label}
           disabled={disabled || pending !== undefined}
-          onChange={(next) => { void commit(next) }}
+          onChange={change}
         />
       </div>
     </div>
@@ -297,14 +304,14 @@ export function ReviewSettings({ useSettings, useCatalog, save: saveField, retry
   // One write at a time: the form publishes only the latest of overlapping writes, so a
   // second write started meanwhile would show its control's old value until both settle.
   const [saving, setSaving] = useState(0)
-  const save: ReviewSettingsInjected['save'] = async (write) => {
+  const save = useCallback<ReviewSettingsInjected['save']>(async (write) => {
     setSaving(count => count + 1)
     try {
       return await saveField(write)
     } finally {
       setSaving(count => count - 1)
     }
-  }
+  }, [saveField])
   const settings = snapshot.value
   if (snapshot.status !== 'ready' || settings === undefined) {
     return snapshot.status === 'unavailable' ? <p className={css.hint}>{t('settings.unavailable')}</p> : null

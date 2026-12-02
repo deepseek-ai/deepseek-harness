@@ -65,7 +65,11 @@ afterEach(cleanup)
 
 describe('settings helpers', () => {
   it('group the session model before each provider and save a picked model without an effort', () => {
-    expect(modelMenuItems(CATALOG, t).map(item => 'text' in item ? `# ${item.text}` : 'label' in item ? item.label : '')).toEqual([
+    const names = modelMenuItems(CATALOG, t).map((item) => {
+      if ('text' in item) return `# ${item.text}`
+      return 'label' in item ? item.label : ''
+    })
+    expect(names).toEqual([
       '# Conversation', 'Same as conversation', '# DeepSeek', 'DeepSeek Chat', 'DeepSeek Reasoner', '# Other', 'Other one',
     ])
     expect(modelMenuItems(null, t)).toHaveLength(2)

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createAssistantMessage, createToolResultMessage, createUserMessage, MessageId, ToolCallId, type ImageBlock, type MessageSource } from '@deepseek-ai/dsh-llm'
-import SessionStore, { appendPluginRecord, SessionId, SessionLogOffset, type Session } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionLogOffset, type Session } from '@deepseek-ai/dsh-session'
+import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry, { type ProjectionCheckpoint, type ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { imageOffloadProjection } from '@deepseek-ai/dsh-compaction-image-offload/projection'
 import { SUBAGENT_DESCRIPTOR_VERSION } from '@deepseek-ai/dsh-subagent'
@@ -17,6 +19,7 @@ async function mount(): Promise<{ ctx: Context; facts: ProjectionHandle<AutoRevi
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const facts = await ctx.sessionProjections.register(factsProjection)
   const view = await ctx.sessionProjections.register(reviewProjection)

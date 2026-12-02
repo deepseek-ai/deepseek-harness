@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -112,6 +112,56 @@ export function PermissionSelect({
     setConfirmation(null)
   }, [catalog, confirmation, locked, selection])
 
+  const submit = useCallback((id: string): void => {
+    setPick(id)
+    void select(id)
+      .catch(() => false)
+      .then(() => { setPick(null) })
+  }, [select])
+
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+
+  const closeConfirmation = useCallback((): void => {
+    setAcknowledged(false)
+    setRemembered(false)
+    setConfirmation(null)
+  }, [])
+
+  const reminder = useMemo(
+    () => reminderOf(autoConfirmationSetting, skipAutoConfirmation),
+    [autoConfirmationSetting, skipAutoConfirmation],
+  )
+
+  const choose = useCallback((id: string): void => {
+    /* v8 ignore next -- the menu renders only after the selection and catalog load */
+    if (selection === undefined) return
+    setOpen(false)
+    if (id === selection.currentValue) return
+    if (confirmationFor(id, key => t(key), { reminder }) !== undefined) {
+      setAcknowledged(false)
+      setRemembered(false)
+      setConfirmation(id)
+      return
+    }
+    submit(id)
+  }, [reminder, selection, submit, t])
+
+  const autoOptions = {
+    settings: navigable ? { reviewModel, open: () => { closeConfirmation(); openAutoSettings() } } : undefined,
+    // The dialog stays up for its whole decision even if another view dismisses the reminder meanwhile.
+    reminder: reminder === undefined ? undefined : { ...reminder, dismissed: false },
+  }
+  const activeConfirmation = confirmation === null ? undefined : confirmationFor(confirmation, key => t(key), autoOptions)
+
+  const remember = activeConfirmation?.remember?.onRemember
+  const confirmSelection = useCallback((): void => {
+    /* v8 ignore next -- the dialog renders only while a confirmation is open */
+    if (confirmation === null) return
+    if (remembered) remember?.()
+    closeConfirmation()
+    submit(confirmation)
+  }, [closeConfirmation, confirmation, remember, remembered, submit])
+
   if (selection === undefined || catalog === null) return null
 
   const currentValue = pick !== null && catalog.options.some(option => option.value === pick)
@@ -140,53 +190,6 @@ export function PermissionSelect({
     }
   })
 
-  const submit = (id: string): void => {
-    setPick(id)
-    void select(id)
-      .catch(() => false)
-      .then(() => { setPick(null) })
-  }
-
-  const reminder = reminderOf(autoConfirmationSetting, skipAutoConfirmation)
-
-  const choose = (id: string): void => {
-    setOpen(false)
-    if (id === selection.currentValue) return
-    if (confirmationFor(id, key => t(key), { reminder }) !== undefined) {
-      setAcknowledged(false)
-      setRemembered(false)
-      setConfirmation(id)
-      return
-    }
-    submit(id)
-  }
-
-  const closeConfirmation = (): void => {
-    setAcknowledged(false)
-    setRemembered(false)
-    setConfirmation(null)
-  }
-
-  const confirmSelection = (id: string, remember: (() => void) | undefined): void => {
-    if (remembered) remember?.()
-    closeConfirmation()
-    submit(id)
-  }
-
-  // The dialog stays up for its whole decision even if another view dismisses the reminder meanwhile.
-  const activeConfirmation = confirmation === null
-    ? undefined
-    : confirmationFor(
-      confirmation,
-      key => t(key),
-      {
-        settings: navigable
-          ? { reviewModel, open: () => { closeConfirmation(); openAutoSettings() } }
-          : undefined,
-        reminder: reminder === undefined ? undefined : { ...reminder, dismissed: false },
-      },
-    )
-
   return (
     <>
       <Menu
@@ -194,7 +197,7 @@ export function PermissionSelect({
         items={items}
         selectedId={currentValue}
         onSelect={choose}
-        onClose={() => { setOpen(false) }}
+        onClose={closeMenu}
         side="top"
         portal
         anchor={
@@ -240,7 +243,7 @@ export function PermissionSelect({
           disabled={locked}
           onAcknowledgedChange={setAcknowledged}
           onCancel={closeConfirmation}
-          onConfirm={() => { confirmSelection(confirmation, activeConfirmation.remember?.onRemember) }}
+          onConfirm={confirmSelection}
         />
       )}
     </>

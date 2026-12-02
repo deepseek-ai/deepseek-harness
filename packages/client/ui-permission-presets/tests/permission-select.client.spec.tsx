@@ -56,18 +56,21 @@ function setup(options: {
     bindSnapshotSelector(selection)(state => (selector ?? (value => value))(state.value))
   const openAutoSettings = vi.fn(options.openAutoSettings ?? (() => {}))
   const select = vi.fn(options.select ?? (() => Promise.resolve(true)))
-  const props = {
+  const slotProps = {
     locked: options.locked ?? false,
     useProjection,
     usePermissionCatalog: bindSnapshotSelector(catalog),
+    select,
+    t,
+  } as unknown as PermissionSelectProps
+  const props: PermissionSelectProps = {
+    ...slotProps,
     useAutoSettingsAvailable: bindSnapshotSelector(autoSettingsAvailable),
     useReviewModel: bindSnapshotSelector(reviewModel),
     useAutoConfirmationSetting: bindSnapshotSelector(autoConfirmationSetting),
     skipAutoConfirmation,
     openAutoSettings,
-    select,
-    t,
-  } as unknown as PermissionSelectProps
+  }
   const view = render(<PermissionSelect {...props} />)
   return {
     autoConfirmationSetting, autoSettingsAvailable, catalog, skipAutoConfirmation, openAutoSettings, props, reviewModel,
