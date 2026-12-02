@@ -42,7 +42,7 @@ export interface DesktopUpdateView {
 }
 
 /** Shell-owned channel choices exposed through the isolated preload. */
-export type DesktopUpdateChannel = 'nightly' | 'stable'
+export type DesktopUpdateChannel = 'nightly' | 'stable' | 'develop'
 
 /** Current runtime selection and application status; failure never implies a successful switch. */
 export interface DesktopChannelState {
@@ -66,6 +66,8 @@ export interface DesktopChannelBridge {
    * @returns The resulting selection or failure; it does not authorize installation.
    */
   set(channel: DesktopUpdateChannel): Promise<DesktopChannelChangeResult>
+  /** @returns The result of explicitly confirming nightly eligibility and selecting nightly. */
+  unlockNightly(): Promise<DesktopChannelChangeResult>
   /**
    * @param listener - Receives changes made from any Desktop window.
    * @returns Removes this window's subscription.

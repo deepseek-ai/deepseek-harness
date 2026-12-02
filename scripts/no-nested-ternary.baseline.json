@@ -1262,9 +1262,6 @@
     "3d378021957acb367f6ab984f56d4e68b627973453a1875ef0dfe604c0d06d9f": 1,
     "61ab5346e73f24871011ca8de136cddeb13982c44d20f8f0431b470171220c22": 1
   },
-  "packages/client/ui-settings-general/src/client/DesktopChannelRow.tsx": {
-    "c07ce7d27512afc8cca2ead26fd5920fc51b789a602b56f0e5b6ec3398614ae0": 1
-  },
   "packages/client/ui-settings-general/src/client/DesktopUpdateIndicator.tsx": {
     "849065e16145028a60e3708b732124e192e646771a6b9cd052ea205e459f4b26": 1
   },

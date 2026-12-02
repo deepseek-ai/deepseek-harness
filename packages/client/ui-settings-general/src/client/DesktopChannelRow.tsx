@@ -26,8 +26,6 @@ export function DesktopChannelRow({ useChannel, select, t }:
     setOpen(false)
     void select(id as DesktopUpdateChannel)
   }, [select])
-  const visible = state?.unlocked === true || pending !== undefined || failed || state?.error !== undefined
-  if (!visible) return null
   const busy = pending !== undefined || state?.changing === true
   const channel = pending ?? state?.channel
   return <div className={css.row} role="group" aria-label={t('desktop.channel.title')}>
@@ -38,13 +36,14 @@ export function DesktopChannelRow({ useChannel, select, t }:
     </div>
     <Menu open={open} onClose={closeMenu} portal align="end"
       selectedId={channel ?? ''}
-      items={[{ id: 'stable', label: t('desktop.channel.stable') }, { id: 'nightly', label: t('desktop.channel.nightly') }]}
+      items={[{ id: 'stable', label: t('desktop.channel.stable') }, { id: 'develop', label: t('desktop.channel.develop') },
+        ...(state?.unlocked === true ? [{ id: 'nightly', label: t('desktop.channel.nightly') }] : [])]}
       onSelect={selectChannel}
       anchor={<button type="button" className={css.selector} disabled={busy || state === undefined}
         aria-busy={busy} aria-label={t('desktop.channel.title')} aria-haspopup="menu" aria-expanded={open}
         onClick={() => { setOpen(!open) }}>
         {channel === undefined || channel === null
-          ? t('desktop.channel.unavailable') : t(channel === 'stable' ? 'desktop.channel.stable' : 'desktop.channel.nightly')}
+          ? t('desktop.channel.unavailable') : t(`desktop.channel.${channel}`)}
         {busy ? <IconLoadingOutlineRegular className={css.spinner} /> : <IconChevronDownOutlineRegular className={css.chevron} />}
       </button>} />
   </div>
