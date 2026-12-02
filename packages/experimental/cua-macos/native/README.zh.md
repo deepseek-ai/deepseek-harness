@@ -61,7 +61,7 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 <a id="request-protocol"></a>
 ## 请求协议
 
-每条连接通过 `recentActivityWindowMs` 指定回看时长，默认 60000 毫秒，也可设为 `"off"`。Host 通过已授权应用的句柄调用 `takeWindowActivity` 查询其他 Agent 的窗口操作，通过 `takeDesktopActivity` 查询整台电脑最近的键鼠输入并取走等待后实际派发的窗口动作对应的请求 ID 和方法名。本轮结束时调用 `clearWindowActivity` 清理状态。握手中的 `userActiveThresholdMs` 和 `userActiveBackoffMs` 默认分别为 500、2000 毫秒，`activateThresholdMs` 和 `activateBackoffMs` 默认分别为 1000、4000 毫秒。这四项都接受正的 32 位整数。`systemInputPollMs` 默认 50 毫秒，仅在执行系统输入或仍持有系统键鼠时生效。helper 用 `kCGAnyInputEventType` 查询距任意 HID 输入的时间。所有连接共享 helper 最近投递系统输入的时间，以及投递前观察到的用户输入时间。
+每条连接通过 `recentActivityWindowMs` 指定回看时长，默认 60000 毫秒，也可设为 `"off"`。Host 通过已授权应用的句柄调用 `takeWindowActivity` 查询其他 Agent 的窗口操作，通过 `takeDesktopActivity` 查询整台电脑最近的键鼠输入并取走等待后实际派发的窗口动作对应的请求 ID 和方法名。本轮结束时调用 `clearWindowActivity` 清理状态。握手中的 `userActiveThresholdMs` 和 `userActiveBackoffMs` 默认分别为 500、2000 毫秒，`activateThresholdMs` 和 `activateBackoffMs` 默认分别为 1000、4000 毫秒。这四项都接受正的 32 位整数。`systemInputPollMs` 默认 50 毫秒，仅在执行系统输入或仍持有系统键鼠时生效。系统手势和桌面活动提醒使用 `kCGAnyInputEventType`。激活或显示窗口只查询 `keyDown`、`keyUp` 和 `flagsChanged`。所有连接按计时器共享 helper 最近的投递时间及投递前观察到的用户输入时间。
 
 操作帧为 `{ "id": "opaque request id", "method": "method name", "params": {} }`。对应回复只包含 `result` 或 `error: {code, message}` 中的一项；无效信封返回 `INVALID_REQUEST`，ID 为 null。每条连接同时最多发送一个操作。`{ "type": "cancel", "id": "request id" }` 取消该请求，迟到的取消不会产生额外回复。`protocol.schema.json` 定义操作字段。
 

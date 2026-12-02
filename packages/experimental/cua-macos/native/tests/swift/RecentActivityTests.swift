@@ -117,7 +117,7 @@ private let second: UInt64 = 1_000_000_000
     @MainActor final class Clock { var age = 0.1 }
     let clock = Clock()
     var waits = 0, dispatched = 0
-    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: ["--activate-threshold-ms", "125", "--activate-backoff-ms", "750"]), sample: { .init(occurredAt: 0, observedThrough: clock.age) }, backoff: { duration in #expect(duration == .milliseconds(125)); waits += 1 })
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: ["--activate-threshold-ms", "125", "--activate-backoff-ms", "750"]), sample: { _ in .init(occurredAt: 0, observedThrough: clock.age) }, backoff: { duration in #expect(duration == .milliseconds(125)); waits += 1 })
     func run(guarded: Bool) async throws {
         _ = try await desktop.perform("activate", id: "a", protection: guarded ? .window : .background) { check in
             try check()
@@ -150,7 +150,7 @@ private let second: UInt64 = 1_000_000_000
     var tick = ContinuousClock.now
     var waits: [Duration] = []
     var samples = 0, dispatches = 0
-    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: {
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in
         defer { samples += 1 }
         return .init(occurredAt: 0, observedThrough: samples >= quietAt ? quietAge : quietAge - 0.001)
     }, now: { tick }, backoff: { duration in waits.append(duration); tick += duration })
@@ -173,7 +173,7 @@ private let second: UInt64 = 1_000_000_000
     var tick = ContinuousClock.now
     var waits: [Duration] = []
     let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []),
-        sample: { .init(occurredAt: 0, observedThrough: 0) }, now: { tick },
+        sample: { _ in .init(occurredAt: 0, observedThrough: 0) }, now: { tick },
         backoff: { delay in waits.append(delay); tick += delay })
     await #expect(throws: NativeFailure.self) {
         _ = try await desktop.perform("show", id: "queued", protection: .window) { check in
@@ -187,7 +187,7 @@ private let second: UInt64 = 1_000_000_000
 
 @Test(arguments: [0.499, 0.5, 0.75]) @MainActor func systemInputChecksHalfASecondWithoutWaiting(_ age: Double) async throws {
     let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []),
-        sample: { .init(occurredAt: 0, observedThrough: age) }, backoff: { _ in Issue.record("Level 1 waited") })
+        sample: { _ in .init(occurredAt: 0, observedThrough: age) }, backoff: { _ in Issue.record("Level 1 waited") })
     var dispatched = false
     do {
         _ = try await desktop.perform("click", id: "sys", protection: .system) { check in
@@ -202,11 +202,11 @@ private let second: UInt64 = 1_000_000_000
 @Test @MainActor func desktopGuardAllowsIdleRetryAndPropagatesCancellation() async throws {
     var active = true
     var dispatched = 0
-    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { active ? .init(occurredAt: 0, observedThrough: 0) : nil },
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in active ? .init(occurredAt: 0, observedThrough: 0) : nil },
                                        backoff: { _ in active = false })
     _ = try await desktop.perform("show", id: "s", protection: .window) { check in try check(); dispatched += 1; return .null }
     #expect(!active && dispatched == 1)
-    let cancelled = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { .init(occurredAt: 0, observedThrough: 0) },
+    let cancelled = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in .init(occurredAt: 0, observedThrough: 0) },
                                          backoff: { _ in throw CancellationError() })
     await #expect(throws: CancellationError.self) {
         _ = try await cancelled.perform("show", id: "s", protection: .window) { check in try check(); dispatched += 1; return .null }
@@ -217,7 +217,7 @@ private let second: UInt64 = 1_000_000_000
 @Test @MainActor func delayedReminderCountsOnlyDispatchedActionsAndDrainsAtTheNextStep() async throws {
     @MainActor final class Input { var active = true }
     let input = Input()
-    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: {
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in
         input.active ? .init(occurredAt: 10, observedThrough: 10) : nil
     }, backoff: { _ in input.active = false })
     var id = 0
@@ -262,7 +262,7 @@ private let second: UInt64 = 1_000_000_000
 }
 
 @Test @MainActor func oneUserInputStopsSystemDeliveryWithoutBackoffOrAnActivityReminder() async throws {
-    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { .init(occurredAt: 1, observedThrough: 1.2) },
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in .init(occurredAt: 1, observedThrough: 1.2) },
                                       backoff: { _ in Issue.record("System input waited after detecting the user") })
     do {
         _ = try await desktop.perform("click", id: "p:ptc:2", protection: .system) { check in
@@ -295,7 +295,7 @@ private let second: UInt64 = 1_000_000_000
 @Test @MainActor func desktopHistoryRespectsLookbackAndReportsInputOnlyAfterTheLastObservation() throws {
     @MainActor final class Clock { var event = 1.0; var now = 2.0 }
     let clock = Clock()
-    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { .init(occurredAt: clock.event, observedThrough: clock.now) })
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in .init(occurredAt: clock.event, observedThrough: clock.now) })
     #expect(desktop.take(lookbackMs: 999)["ageSeconds"] == .null)
     #expect(desktop.take(lookbackMs: 1000)["ageSeconds"] == .number(1))
     clock.event += 0.000001 // A second query of the same event can have a different clock-read latency.
@@ -303,7 +303,7 @@ private let second: UInt64 = 1_000_000_000
     clock.event = 2.5
     clock.now = 3.5
     #expect(desktop.take(lookbackMs: 1000)["ageSeconds"] == .number(1))
-    let empty = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { nil })
+    let empty = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: { _ in nil })
     #expect(empty.take(lookbackMs: 60000)["ageSeconds"] == .null)
 }
 
@@ -315,13 +315,15 @@ private let second: UInt64 = 1_000_000_000
 @Test @MainActor func excludesHelperPostsAcrossConnectionsAndKeepsInterleavedUserInput() async throws {
     var now = 10.0
     var lastEvent: Double?
+    var lastKey: Double?
     var queries = 0
     let shared = SystemInputEvents(now: { now }, idleSeconds: { source, type in
-        #expect(source == .hidSystemState && type.rawValue == UInt32.max)
+        #expect(source == .hidSystemState)
         queries += 1
-        return lastEvent.map { now - $0 } ?? .infinity
-    }, deliver: { _ in lastEvent = now })
-    #expect(shared.latest() == nil && queries == 1)
+        let time = type.rawValue == UInt32.max ? lastEvent : (type == .keyDown ? lastKey : nil)
+        return time.map { now - $0 } ?? .infinity
+    }, deliver: { event in lastEvent = now; if event.type == .keyDown { lastKey = now } })
+    #expect(shared.latest(.all) == nil && queries == 1)
     let observer = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: shared.latest,
                                         backoff: { _ in Issue.record("Agent input caused a delay") })
     let key = try #require(CGEvent(keyboardEventSource: CGEventSource.agentInput(), virtualKey: 2, keyDown: true))
@@ -334,19 +336,41 @@ private let second: UInt64 = 1_000_000_000
 
     let keyTime = now
     lastEvent = keyTime
+    lastKey = keyTime
     now += 0.005
     shared.post(key)
-    #expect(shared.latest()?.occurredAt == keyTime)
+    #expect(shared.latest(.all)?.occurredAt == keyTime)
     #expect(observer.take(lookbackMs: 60000)["ageSeconds"] == .number(0))
     now += 0.001
     lastEvent = now
     shared.post(pointer)
-    #expect(shared.latest()?.occurredAt == now)
+    #expect(shared.latest(.all)?.occurredAt == now)
     now += 0.001
     lastEvent = now
-    #expect(shared.latest()?.occurredAt == now)
+    #expect(shared.latest(.all)?.occurredAt == now)
+    #expect(shared.latest(.keyboard)?.occurredAt == keyTime)
     let second = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: shared.latest, backoff: { _ in })
     await #expect(throws: NativeFailure.self) {
         _ = try await second.perform("activate", id: "a", protection: .window) { check in try check(); return .null }
     }
+}
+
+@Test(arguments: ["activate", "show"], [CGEventType.keyDown, .keyUp, .flagsChanged, .mouseMoved, .leftMouseDown, .leftMouseDragged, .scrollWheel, .tabletPointer])
+@MainActor func onlyKeyboardActivityDelaysWindowActions(_ method: String, event: CGEventType) async throws {
+    var now = 20.0
+    let time = now
+    let input = SystemInputEvents(now: { now }, idleSeconds: { _, type in
+        type == event || type.rawValue == UInt32.max ? now - time : .infinity
+    })
+    var waits = 0
+    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: input.latest, backoff: { _ in waits += 1; now += 2 })
+    _ = try await desktop.perform(method, id: "window", protection: .window) { check in
+        try check()
+        return .object(["dispatched": .bool(true), "foreground": .object(["activationRequested": .bool(true)])])
+    }
+    let keyboard = [.keyDown, .keyUp, .flagsChanged].contains(event)
+    #expect(waits == (keyboard ? 1 : 0))
+    let notice = desktop.take(lookbackMs: 60_000)
+    #expect(notice["ageSeconds"] == (keyboard ? .null : .number(0)))
+    #expect(input.latest(.all)?.occurredAt == time)
 }

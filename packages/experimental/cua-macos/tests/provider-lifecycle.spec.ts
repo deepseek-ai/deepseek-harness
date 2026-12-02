@@ -300,7 +300,7 @@ it('reports dispatched retries once without a preceding window read', async () =
   }, async () => ({ kind: 'enter' as const, messages: [] }))
   expect(await step(controller.signal)).toMatchObject({ messages: [] })
   native.request.mockResolvedValueOnce({ dispatchedAfterWait: [{ id: 'raw:ptc:4', method: 'activate' }] })
-  expect(JSON.stringify(await step())).toContain('Dispatched after waiting for user input to pause: activate (call')
+  expect(JSON.stringify(await step())).toContain('Dispatched after waiting for keyboard input to pause: activate (call')
   expect(await step()).toMatchObject({ messages: [] })
 })
 
@@ -329,10 +329,10 @@ it('groups delayed calls per program and switches from ordinals to counts at fou
   }, async () => ({ kind: 'enter' as const, messages: [] }))
   const content = result.kind === 'enter' ? result.messages.at(-1)?.content[0] : undefined
   expect(content?.type === 'text' && content.text).toContain(
-    'Program "first" dispatched after waiting for user input to pause: #2 activate, #3 show, #4 activate.',
+    'Program "first" dispatched after waiting for keyboard input to pause: #2 activate, #3 show, #4 activate.',
   )
   expect(content?.type === 'text' && content.text).toContain(
-    'Program "second" dispatched after waiting for user input to pause: activate (2), show (2).',
+    'Program "second" dispatched after waiting for keyboard input to pause: activate (2), show (2).',
   )
 })
 
@@ -341,7 +341,7 @@ it.each([
 ])('reports a user interruption only through PTC ($method, caught: $caught)', async ({ method, caught }) => {
   const f = await setup(undefined, PTC_MODES[0], { requireSystemInputApproval: false })
   await selectApplication(f)
-  const message = method === 'activate' ? 'The user is actively using this Mac. activate was not performed.'
+  const message = method === 'activate' ? 'Recent keyboard activity on this Mac. activate was not performed.'
     : 'User input interrupted pressKey on this Mac. Some input may already have been dispatched. Inspect the current state before retrying.'
   const sent: string[] = []
   native.request.mockImplementation(async (op) => {

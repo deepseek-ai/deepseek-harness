@@ -1093,13 +1093,13 @@ export interface Config {
 export interface Config extends CuaConfig {
   /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
   recentActivityWindowMs: number | 'off'
-  /** Quiet window for system input admission and the show recheck interval, in milliseconds. */
+  /** Quiet time for all input before system input, and for keyboard activity before showing a window, in milliseconds. */
   userActiveThresholdMs: number
-  /** Maximum time in milliseconds to wait for a quiet interval before showing a window. */
+  /** Maximum time in milliseconds to wait for keyboard activity to pause before showing a window. */
   userActiveBackoffMs: number
-  /** Quiet window and recheck interval for application activation, in milliseconds. */
+  /** Keyboard quiet time and recheck interval for application activation, in milliseconds. */
   activateThresholdMs: number
-  /** Maximum time in milliseconds to wait for a quiet interval before activation. */
+  /** Maximum time in milliseconds to wait for keyboard activity to pause before activation. */
   activateBackoffMs: number
   /** Milliseconds between takeover checks while system input is in flight or remains held. */
   systemInputPollMs: number

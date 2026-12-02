@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-System input returns `USER_ACTIVE` immediately on user activity and releases system holds when interrupted. A gesture may already have dispatched input. System input requires 0.5 seconds of idle time by default. A busy `activate` rechecks every second for up to four seconds, and a busy `show` every half second for up to two seconds. Either dispatches at the first quiet check. Activity reminders identify other Agents by window and user input across the Mac.
+System input returns `USER_ACTIVE` immediately on user activity and releases system holds when interrupted. A gesture may already have dispatched input. System input requires 0.5 seconds of idle time by default. Only keyboard activity delays window actions. After a key press, release or modifier change, `activate` rechecks every second for up to four seconds and `show` every half second for up to two seconds. Either dispatches at the first quiet check. Activity reminders identify other Agents by window and user input across the Mac.
 
 ## Migration
 

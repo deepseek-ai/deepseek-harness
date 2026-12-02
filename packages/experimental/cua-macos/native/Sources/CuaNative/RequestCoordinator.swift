@@ -59,9 +59,10 @@ struct AXReadDelivery {
         self.capture = capture
         self.permissions = permissions
         self.connectionID = connectionID
-        self.desktopInput = DesktopInputActivity(configuration: configuration, sample: scheduler.heldInputs.systemEvents.latest)
+        let systemEvents = scheduler.heldInputs.systemEvents
+        self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.latest)
         self.systemInput = SystemInputSession(connection: connectionID, held: scheduler.heldInputs, latch: cancellation,
-                                              pollMs: configuration.systemInputPollMs, sample: scheduler.heldInputs.systemEvents.latest,
+                                              pollMs: configuration.systemInputPollMs, sample: { systemEvents.latest(.all) },
                                               report: desktopInput.reported)
         self.activity = activity
         if let lookback = configuration.recentActivityWindowMs { activity.connect(connectionID, lookbackMs: lookback) }

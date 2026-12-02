@@ -2,7 +2,7 @@
 import CoreGraphics
 import Foundation
 
-/// All connections share the last helper post and any user activity it displaced in the HID timer.
+/// All connections share the user timestamps displaced by helper posts in the Quartz timers.
 final class SystemInputEvents: @unchecked Sendable {
     struct Sample {
         let occurredAt: Double
@@ -12,9 +12,14 @@ final class SystemInputEvents: @unchecked Sendable {
 
     // The C constant kCGAnyInputEventType is the all-ones value for this Quartz query.
     private static let anyInput = CGEventType(rawValue: UInt32.max)!
+    enum Scope { case all, keyboard }
+    private static let keyboardTypes: [CGEventType] = [.keyDown, .keyUp, .flagsChanged]
+    private struct Post {
+        let through: Double
+        let previousUserInput: Double?
+    }
     private let lock = NSLock()
-    private var postedThrough: Double?
-    private var previousUserInput: Double?
+    private var posts: [CGEventType: Post] = [:]
     private let now: () -> Double
     private let idleSeconds: (CGEventSourceStateID, CGEventType) -> Double
     private let deliver: (CGEvent) -> Void
@@ -29,40 +34,50 @@ final class SystemInputEvents: @unchecked Sendable {
 
     func post(_ event: CGEvent) {
         lock.withLock {
-            previousUserInput = userInputTime()
+            let previous = userInputTime(Self.anyInput)
+            let type = event.type
+            let keyboard = Self.keyboardTypes.contains(type)
+            let previousKey = keyboard ? userInputTime(type) : nil
             event.timestamp = DispatchTime.now().uptimeNanoseconds
             deliver(event)
-            postedThrough = now()
+            let through = now()
+            posts[Self.anyInput] = Post(through: through, previousUserInput: previous)
+            if keyboard { posts[type] = Post(through: through, previousUserInput: previousKey) }
         }
     }
 
-    private func userInputTime() -> Double? {
+    private func userInputTime(_ type: CGEventType) -> Double? {
         let start = now()
-        let age = idleSeconds(.hidSystemState, Self.anyInput)
+        let age = idleSeconds(.hidSystemState, type)
         guard age.isFinite, age >= 0 else { return nil }
         // Sampling the clock before the query gives a lower bound on when the input occurred.
         let occurredAt = start - age
-        if let postedThrough, occurredAt <= postedThrough { return previousUserInput }
+        if let post = posts[type], occurredAt <= post.through { return post.previousUserInput }
         return occurredAt
     }
 
-    func latest() -> Sample? {
+    func latest(_ scope: Scope) -> Sample? {
         lock.withLock {
-            guard let time = userInputTime() else { return nil }
+            let last: Double?
+            switch scope {
+            case .all: last = userInputTime(Self.anyInput)
+            case .keyboard: last = Self.keyboardTypes.compactMap(userInputTime).max()
+            }
+            guard let time = last else { return nil }
             return Sample(occurredAt: time, observedThrough: now())
         }
     }
 }
 
 @MainActor final class DesktopInputActivity {
-    private let sample: @MainActor () -> SystemInputEvents.Sample?
+    private let sample: @MainActor (SystemInputEvents.Scope) -> SystemInputEvents.Sample?
     private let configuration: HelperConfiguration
     private let now: () -> ContinuousClock.Instant
     private let backoff: (Duration) async throws -> Void
     private var reportedThrough = -Double.infinity
     private var dispatchedAfterWait: [JSONValue] = []
 
-    init(configuration: HelperConfiguration, sample: @escaping @MainActor () -> SystemInputEvents.Sample?,
+    init(configuration: HelperConfiguration, sample: @escaping @MainActor (SystemInputEvents.Scope) -> SystemInputEvents.Sample?,
          now: @escaping () -> ContinuousClock.Instant = { .now },
          backoff: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.configuration = configuration
@@ -87,7 +102,7 @@ final class SystemInputEvents: @unchecked Sendable {
         let quietMs = activation ? configuration.activateThresholdMs : configuration.userActiveThresholdMs
         let threshold = Double(quietMs) / 1000
         let check: @MainActor () throws -> Void = {
-            if protection != .background, let input = self.sample(), input.age < threshold {
+            if protection != .background, let input = self.sample(protection == .window ? .keyboard : .all), input.age < threshold {
                 if protection == .system {
                     self.reportedThrough = max(self.reportedThrough, input.observedThrough)
                     throw NativeFailure(code: "USER_ACTIVE", message: "The user is actively using this Mac. \(method) was not performed.")
@@ -117,14 +132,14 @@ final class SystemInputEvents: @unchecked Sendable {
             }
         }
         reportedThrough = max(reportedThrough, lastBusy.observedThrough)
-        throw NativeFailure(code: "USER_ACTIVE", message: "The user is actively using this Mac. \(method) was not performed.")
+        throw NativeFailure(code: "USER_ACTIVE", message: "Recent keyboard activity on this Mac. \(method) was not performed.")
     }
 
     /// Report newly observed input and identify dispatched retries since the last model step.
     func take(lookbackMs: Int?) -> JSONValue {
         var fields: [String: JSONValue] = ["dispatchedAfterWait": .array(dispatchedAfterWait)]
         dispatchedAfterWait.removeAll()
-        if let lookbackMs, let input = sample(), input.age <= Double(lookbackMs) / 1000,
+        if let lookbackMs, let input = sample(.all), input.age <= Double(lookbackMs) / 1000,
            input.occurredAt > reportedThrough {
             fields["ageSeconds"] = .number(input.age.rounded(.down))
             reportedThrough = input.observedThrough

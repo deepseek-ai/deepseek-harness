@@ -43,7 +43,7 @@ function delayedLines(calls: z.infer<typeof Desktop>['dispatchedAfterWait'], par
     const prefix = `${parent}:ptc:`
     const suffix = id.slice(prefix.length)
     if (parent === undefined || !id.startsWith(prefix) || !/^[1-9][0-9]*$/.test(suffix) || !Number.isSafeInteger(Number(suffix))) {
-      lines.push(`Dispatched after waiting for user input to pause: ${method} (call ${JSON.stringify(id)}).`)
+      lines.push(`Dispatched after waiting for keyboard input to pause: ${method} (call ${JSON.stringify(id)}).`)
       continue
     }
     const group = programs.get(parent) ?? []
@@ -59,7 +59,7 @@ function delayedLines(calls: z.infer<typeof Desktop>['dispatchedAfterWait'], par
       for (const { method } of group) counts.set(method, (counts.get(method) ?? 0) + 1)
       actions = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([method, count]) => `${method} (${count})`)
     }
-    lines.push(`Program ${JSON.stringify(parent)} dispatched after waiting for user input to pause: ${actions.join(', ')}.`)
+    lines.push(`Program ${JSON.stringify(parent)} dispatched after waiting for keyboard input to pause: ${actions.join(', ')}.`)
   }
   return lines
 }
