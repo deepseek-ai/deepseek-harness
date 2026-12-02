@@ -20,7 +20,7 @@ export interface ChatPresentationPolicy {
   readonly liveProcessDetail: boolean
   /** Whether a settled reasoning row previews its first line beside the Think title. */
   readonly settledReasoningPreview: boolean
-  /** Whether a program call row starts open, listing its source row and sub-calls instead of its collapsed preview. */
+  /** Whether program call rows show their source row and sub-calls open, without a collapse action. */
   readonly programCallsOpen: boolean
 }
 

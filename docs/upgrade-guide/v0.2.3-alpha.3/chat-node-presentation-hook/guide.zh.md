@@ -14,7 +14,6 @@ description: "Chat 节点 renderer 改由节点槽位提供 usePresentation，�
 - 删除 `PresentationInjected`。注册不再需要自行注入 `hooks: { presentation }` 来读取该策略。
 - `ChatNodeHookContext` 新增必需成员 `usePresentation`，`ChatNodeInjected.hooks` 新增 hook 工厂 `presentation`。
 - `ChatPresentationPolicy` 新增必需成员 `programCallsOpen`，仅在「完全展开」工作步骤展示模式下为 `true`。
-- `UseDisclosure` 接受可选参数 `defaultExpanded`；不传该参数的既有调用仍默认收起。
 
 引用 `PresentationInjected` 的扩展，以及自行构造 `ChatNodeHookContext` 或 `ChatPresentationPolicy` 值的代码（例如调用节点槽位 hook 工厂的测试桩）受影响。
 

@@ -14,7 +14,6 @@ Every `conversation.chat.node` renderer now receives the work-details policy hoo
 - `PresentationInjected` is removed. A registration no longer needs its own `hooks: { presentation }` injection to read the policy.
 - `ChatNodeHookContext` gains the required member `usePresentation`, and `ChatNodeInjected.hooks` gains the hook factory `presentation`.
 - `ChatPresentationPolicy` gains the required member `programCallsOpen`, which is `true` only in Verbose work details.
-- `UseDisclosure` accepts an optional `defaultExpanded` argument; existing calls without it keep the closed default.
 
 This affects extensions that reference `PresentationInjected`, and code that builds a `ChatNodeHookContext` or `ChatPresentationPolicy` value itself, such as test stubs that call the node slot's hook factories.
 

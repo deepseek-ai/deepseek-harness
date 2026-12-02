@@ -136,7 +136,7 @@ type ProgramCallBranchProps = Pick<ToolTreeProps, 'renderSlot' | 'cwd' | 'openFi
   toolName: string
   block: ToolCallBlock
   home?: string | undefined
-  /** Whether the row starts open; the work-details mode decides it. */
+  /** Whether the work-details mode shows the row open without a toggle. */
   programCallsOpen: boolean
   /** The program's own toolview and its sub-call rows, mounted only while this row is open. */
   children: ReactNode
@@ -152,7 +152,9 @@ const ProgramCallBranch = memo(function ProgramCallBranch({
   toolName, block, renderSlot, cwd, home, openFile, renderFallback, inspectCall, loadImage, useDisclosure, t,
   programCallsOpen, children,
 }: ProgramCallBranchProps) {
-  const { expanded, toggle } = useDisclosure(programCallsOpen)
+  // The reader's own choice persists underneath, so leaving Verbose restores rows the reader opened.
+  const { expanded: opened, toggle } = useDisclosure()
+  const expanded = programCallsOpen || opened
   const state = useMemo(() => toolRowModel(toolName, block).state, [toolName, block])
   // The sub-call under a running, closed row: the last one started that has not settled. Between
   // two sub-calls it is the last one started, so the rows below do not shift.
@@ -161,7 +163,7 @@ const ProgramCallBranch = memo(function ProgramCallBranch({
     : undefined
   return (
     <>
-      <ProgramCallRow toolName={toolName} block={block} expanded={expanded} onToggle={toggle} t={t}>
+      <ProgramCallRow toolName={toolName} block={block} expanded={expanded} collapsible={!programCallsOpen} onToggle={toggle} t={t}>
         {children}
       </ProgramCallRow>
       {currentSubCall !== undefined && (

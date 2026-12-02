@@ -507,7 +507,7 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(idleView.container.querySelector('[data-current-subcall]')).toBeNull()
   })
 
-  it('opens program calls in Verbose work details until the user closes them', async () => {
+  it('shows program calls open without a toggle in Verbose work details', async () => {
     const parent = 'call-live'
     const subCalls = [
       startedSubCall(parent, 1, 'grep', { pattern: 'todo' }),
@@ -519,29 +519,35 @@ describe('program sub-calls through the real chat machinery', () => {
     const showMode = (transcriptView: TranscriptViewMode) => {
       act(() => { b.chatSettings.publish({ value: { transcriptView } }) })
     }
-    expect(header.getAttribute('aria-expanded')).toBe('true')
-    expect(view.container.querySelectorAll('[data-subcalls] [data-chat-call-id]')).toHaveLength(2)
-    expect(view.container.querySelector('[data-current-subcall]')).toBeNull()
+    const listedSubCalls = () => view.container.querySelectorAll('[data-subcalls] [data-chat-call-id]')
+    const currentSubCall = () => view.container.querySelector('[data-current-subcall]')
+    expect(listedSubCalls()).toHaveLength(2)
+    expect(currentSubCall()).toBeNull()
+    expect(header.getAttribute('role')).toBeNull()
+    expect(header.hasAttribute('aria-expanded')).toBe(false)
+    expect(header.querySelector('[data-icon="dsw-icon-chevron-up-outline-regular"]')).toBeNull()
+    fireEvent.click(header)
+    expect(listedSubCalls()).toHaveLength(2)
+
     const bashTerminal = () => view.container.querySelector('[data-subcalls] [data-terminal]')
     fireEvent.click(view.container.querySelector('[data-subcalls] [data-sample="bash"]')!)
     expect(bashTerminal()).not.toBeNull()
-
-    // An untouched row follows the mode.
+    // Leaving Verbose closes a row the reader did not open, which unmounts its sub-call rows.
     showMode('detailed')
     expect(header.getAttribute('aria-expanded')).toBe('false')
-    expect(view.container.querySelector('[data-current-subcall]')).not.toBeNull()
+    expect(currentSubCall()).not.toBeNull()
     showMode('verbose')
-    expect(header.getAttribute('aria-expanded')).toBe('true')
-    // Closing the program row unmounts its sub-call rows, so reopening shows them in their default display.
+    expect(listedSubCalls()).toHaveLength(2)
     expect(bashTerminal()).toBeNull()
 
-    // A row the user closed stays closed across mode changes.
-    fireEvent.click(header)
-    expect(header.getAttribute('aria-expanded')).toBe('false')
+    // A row the reader opened in another mode stays open after Verbose.
     showMode('detailed')
+    fireEvent.click(header)
+    expect(header.getAttribute('aria-expanded')).toBe('true')
     showMode('verbose')
-    expect(header.getAttribute('aria-expanded')).toBe('false')
-    expect(view.container.querySelector('[data-current-subcall]')).not.toBeNull()
+    showMode('detailed')
+    expect(header.getAttribute('aria-expanded')).toBe('true')
+    expect(listedSubCalls()).toHaveLength(2)
   })
 
   it('an ordinary tool row renders no sub-call nest', async () => {
