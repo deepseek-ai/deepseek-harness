@@ -282,8 +282,8 @@ describe('web e2e: long Chat interaction contract', () => {
     ))))
     expect(toolKinds).toEqual(['tool-call', 'tool-call'])
 
-    const summary1 = call1.locator('[data-sample="bash"]')
-    const summary2 = call2.locator('[data-sample="bash"]')
+    const summary1 = call1.locator('[data-sample="bash"] [data-disclosure-row]')
+    const summary2 = call2.locator('[data-sample="bash"] [data-disclosure-row]')
     await expandOwningTurnProcess(page, call2)
     expect(await summary1.getAttribute('aria-expanded')).toBe('false')
     expect(await summary2.getAttribute('aria-expanded')).toBe('false')

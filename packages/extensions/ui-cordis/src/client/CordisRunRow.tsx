@@ -1,9 +1,7 @@
 /** `cordis_run` card and the host seat for Package-owned interactive UI. */
 
 import { useEffect } from 'react'
-import {
-  IconCodeOutlineRegular, IconInspectOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconCodeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import { cordisRunCard } from './card-model.ts'
@@ -12,6 +10,7 @@ import type { CordisRunCardFace } from './slots.ts'
 import { cordisVisibleStatus, type CordisVisibleStatus } from './status.ts'
 import type { CordisKey } from './locales.ts'
 import css from './CordisRunRow.module.css'
+import { CordisCallHeader } from './CordisCallHeader.tsx'
 import { CordisPreparingRow } from './CordisPreparingRow.tsx'
 
 /** Full Run-card props including its declared Package business-view child slot. */
@@ -99,18 +98,15 @@ function StartedCordisRunRow({
       data-cordis-run-id={card.pluginRunId ?? undefined}
       data-cordis-status={reading}
     >
-      <div className={css.row}>
-        <span className={css.icon}><IconCodeOutlineRegular size={14} /></span>
-        <span className={css.title}>{t(card.mode === 'update' ? 'row.updateTitle' : 'row.runTitle')}</span>
-        <span className={css.separator} aria-hidden />
-        <span className={card.errorSummary === null ? css.summary : css.error}>{summary}</span>
-        <span className={css.status}>{status}</span>
-        {inspect !== undefined && (
-          <button type="button" className={css.inspect} aria-label={t('action.inspect')} onClick={inspect}>
-            <IconInspectOutlineRegular />
-          </button>
-        )}
-      </div>
+      <CordisCallHeader
+        icon={<IconCodeOutlineRegular size={14} />}
+        title={t(card.mode === 'update' ? 'row.updateTitle' : 'row.runTitle')}
+        summary={summary}
+        failed={card.errorSummary !== null}
+        status={status}
+        inspect={inspect}
+        inspectLabel={t('action.inspect')}
+      />
       {reading === 'removed' && <div className={css.message}>{t('run.removed')}</div>}
       {reading === 'superseded' && <div className={css.message}>{t('run.superseded')}</div>}
       {reading === 'failed' && attempt?.error !== undefined && (

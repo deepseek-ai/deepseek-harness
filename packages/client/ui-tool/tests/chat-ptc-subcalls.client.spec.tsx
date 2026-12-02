@@ -358,7 +358,7 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(view.getByText('List notes')).toBeTruthy()
     expect(view.getByText('Tool call')).toBeTruthy()
 
-    const bashRow = nest!.querySelector('[data-sample="bash"]')!
+    const bashRow = nest!.querySelector('[data-sample="bash"] [data-disclosure-row]')!
     expect(bashRow.getAttribute('role')).toBe('button')
     fireEvent.click(bashRow)
     expect(nest!.querySelector('[data-terminal]')).not.toBeNull()

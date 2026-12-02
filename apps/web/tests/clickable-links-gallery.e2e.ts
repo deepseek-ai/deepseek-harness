@@ -396,7 +396,7 @@ describe('web e2e: clickable links gallery', () => {
       { description: 'Run the lint gate', long: false },
       { description: LONG_COMMAND_DESCRIPTION, long: true },
     ].map(({ description, long }) => ({
-      row: page.locator('[data-sample="bash"]').filter({ hasText: description }),
+      row: page.locator('[data-sample="bash"] [data-disclosure-row]').filter({ hasText: description }),
       long,
     }))
     try {
@@ -407,10 +407,10 @@ describe('web e2e: clickable links gallery', () => {
           const exitBadge = row.getByText('exit code 1', { exact: true })
           await exitBadge.waitFor()
           for (const width of ['760px', '260px']) {
-            await row.evaluate((element, value) => { element.style.width = value }, width)
+            await row.evaluate((element, value) => { element.closest<HTMLElement>('[data-sample]')!.style.width = value }, width)
             const geometry = await exitBadge.evaluate((badge) => {
               const description = badge.previousElementSibling!
-              const row = badge.closest('[data-sample]')!
+              const row = badge.closest('[data-disclosure-row]')!
               const textRect = description.getBoundingClientRect()
               const badgeRect = badge.getBoundingClientRect()
               const rowRect = row.getBoundingClientRect()
@@ -422,6 +422,7 @@ describe('web e2e: clickable links gallery', () => {
                 ellipsis: getComputedStyle(description).textOverflow === 'ellipsis',
                 singleLine: Math.abs(rowRect.height - textRect.height) < 1,
                 height: rowRect.height,
+                rowWidth: rowRect.width,
                 gap: badgeRect.left - textRect.right,
               }
             })
@@ -431,6 +432,7 @@ describe('web e2e: clickable links gallery', () => {
             expect(geometry.inline, context).toBe(true)
             expect(geometry.singleLine, context).toBe(true)
             expect(geometry.height, context).toBeCloseTo(24, 0)
+            expect(geometry.rowWidth, context).toBeCloseTo(Number.parseFloat(width), 0)
             if (long || width === '760px') expect(geometry.truncated, context).toBe(long)
             expect(geometry.ellipsis, context).toBe(true)
             expect(geometry.gap, context).toBeCloseTo(8, 0)
@@ -438,7 +440,7 @@ describe('web e2e: clickable links gallery', () => {
         }
       }
     } finally {
-      for (const { row } of failedCommands) await row.evaluate((element) => { element.style.width = '' })
+      for (const { row } of failedCommands) await row.evaluate((element) => { element.closest<HTMLElement>('[data-sample]')!.style.width = '' })
       await page.emulateMedia({ colorScheme: null })
     }
     // Clicking the collapsed summary link opens the page without expanding the row.
@@ -469,7 +471,7 @@ describe('web e2e: clickable links gallery', () => {
     }
     const noExitCommand = page.locator('[data-sample="bash"]').filter({ hasText: 'Build the site' })
     expect(await noExitCommand.getAttribute('data-state')).toBe('error')
-    expect(await noExitCommand.getByText('no exit code', { exact: true }).count()).toBe(1)
+    expect(await noExitCommand.locator('[data-disclosure-row]').getByText('no exit code', { exact: true }).count()).toBe(1)
     const noExitTerminal = page.locator('[data-terminal]').filter({ hasText: 'pnpm run build' })
     expect(await noExitTerminal.getByText('no exit code', { exact: true }).count()).toBe(1)
     expect(await noExitTerminal.getByText('[timed out after 100ms]', { exact: true }).count()).toBe(1)
