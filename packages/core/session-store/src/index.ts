@@ -48,7 +48,7 @@ import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import type { ReadonlySessionData, SessionData } from '@deepseek-ai/dsh-session-data'
 import { SurfaceManager } from './surface.ts'
 import { requestContextStateDefinition, requestHeaderStateDefinition } from './request-header.ts'
-import { ToolHistoryProjection } from './tool-history.ts'
+import { snapshotToolHistory, toolHistoryStateDefinition } from './tool-history.ts'
 import { replaySurfaceEvents } from './validation.ts'
 
 export { SessionPreparation } from './preparation.ts'
@@ -596,15 +596,22 @@ export class Session implements SessionInterface {
     return context
   }
 
-  /** Cached historical tool definitions and updates for request projection. */
-  private readonly toolHistoryProjection = new ToolHistoryProjection()
-  /** Index of the next committed event not yet consumed by the tool-history fold. */
-  private toolHistorySeq = 0
+  /** Tool history {@link toolHistory} froze last; the same object is not frozen again. */
+  private frozenToolHistory: ToolHistory | undefined
 
+  /**
+   * Return the capability-independent tool history for request projection.
+   * Read by evaluating `toolHistoryStateDefinition` over this Session's data,
+   * so each committed header and developer message is folded once.
+   * @returns the immutable snapshot: the current series' active declarations
+   * with the historical additions recorded by developer messages, or the
+   * complete active declarations alone while the latest header lacks its
+   * update record.
+   */
   toolHistory(): ToolHistory {
-    for (const event of this.log.slice(this.toolHistorySeq)) this.toolHistoryProjection.apply(event)
-    this.toolHistorySeq = this.log.length
-    return this.toolHistoryProjection.snapshot()
+    const snapshot = snapshotToolHistory(this.data.evaluateState(toolHistoryStateDefinition))
+    if (snapshot !== this.frozenToolHistory) this.frozenToolHistory = deepFreeze(snapshot)
+    return snapshot
   }
 
   /** The derived-message cache: frozen projections, extended per unseen node. */

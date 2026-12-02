@@ -830,6 +830,15 @@ declare class Session implements SessionInterface {
      * @returns the latest immutable route metadata.
      */
   requestContext(): RequestContext | undefined;
+  /**
+     * Return the capability-independent tool history for request projection.
+     * Read by evaluating `toolHistoryStateDefinition` over this Session's data,
+     * so each committed header and developer message is folded once.
+     * @returns the immutable snapshot: the current series' active declarations
+     * with the historical additions recorded by developer messages, or the
+     * complete active declarations alone while the latest header lacks its
+     * update record.
+     */
   toolHistory(): ToolHistory;
   deriveMessages(): Message[];
   deriveEventMessage(event: SessionEvent): Message | null;
