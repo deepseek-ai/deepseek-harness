@@ -157,7 +157,7 @@ export class SubagentModelSelectionCardController {
 
   /**
    * @param scope - bound `subagent-model-selection` configuration form.
-   * @param ctx - the card plugin's context, whose `remote.session` namespace
+   * @param ctx - the card plugin's context, whose `remote.models` namespace
    * answers the Host model catalog.
    */
   constructor(
@@ -380,7 +380,7 @@ export class SubagentModelSelectionCardController {
     this.catalogStatus = 'loading'
     this.catalogPartial = false
     this.publish()
-    const response = await this.ctx.remote.session.modelCatalog()
+    const response = await this.ctx.remote.models.catalog()
     if (generation !== this.catalogGeneration) return
     if (response.ok) {
       this.catalogGroups = response.value.groups

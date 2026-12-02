@@ -50,7 +50,7 @@ export const NS = 'settings.subagent'
 export const SUBAGENT_NS = 'subagent'
 
 /** Required services (cordis fiber inject). */
-export const inject = ['slots', 'locale', 'remote', 'remote.session', 'configForms']
+export const inject = ['slots', 'locale', 'remote', 'remote.models', 'configForms']
 
 /**
  * Mount the Subagent settings page while the Host serves either of its namespaces.

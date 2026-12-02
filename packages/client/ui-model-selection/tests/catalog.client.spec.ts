@@ -12,7 +12,7 @@ const catalog = (model: string): ModelCatalog => ({
 
 function directory(models: () => Promise<unknown>): ModelCatalogDirectory {
   // The providing plugin's context, scripted down to the one method it calls.
-  return new ModelCatalogDirectory({ remote: { session: { modelCatalog: models } } } as never)
+  return new ModelCatalogDirectory({ remote: { models: { catalog: models } } } as never)
 }
 
 describe('ModelCatalogDirectory', () => {

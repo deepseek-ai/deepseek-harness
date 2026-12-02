@@ -1045,7 +1045,7 @@ describe('connection node half over a real HTTP server', () => {
         'session/openWorkspacePath',
         'llm/discoverModels', 'skills/list',
         'agentPresets/list',
-        'llm/listProviders', 'session/modelCatalog',
+        'llm/listProviders', 'models/catalog',
       ]
       for (const method of methods) {
         expect([method, await call(port, method, 'localhost')]).toEqual([method, 401])

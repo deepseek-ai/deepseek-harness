@@ -471,7 +471,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'api-session-controller',
     title: 'Host Session Remote controller',
     mode: 'core',
-    note: 'Owns Session commands, cold reads, durable-event following, live control state, model catalogs, workspace opening, and Agent activation policy.',
+    note: 'Owns Session commands, cold reads, durable-event following, live control state, workspace opening, and Agent activation policy.',
   },
   {
     key: 'sessionSkillCatalog',
@@ -493,6 +493,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Host credential-surface Remote controller',
     mode: 'core',
     note: 'Projects the credential-reference seam onto the generated Remote namespace: batch fan-out, view projection, and refusal mapping live here, not on the seam Definition.',
+  },
+  {
+    key: 'modelController',
+    pkg: 'api-settings-controller',
+    title: 'Host model catalog and default',
+    mode: 'service',
+    note: 'Lists available models and initializes the account model selection.',
   },
   {
     key: 'settingsController',

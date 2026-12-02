@@ -24,7 +24,7 @@ import type {
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionPromptRequest, SessionRequestId } from '../src/types.ts'
-import { buildModelCatalog, hasProviderApiKey } from '../src/catalog.ts'
+import { ModelController } from '@deepseek-ai/dsh-api-settings-controller'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { createSessionTestController, createSessionTestRemote } from './test-remote.ts'
@@ -346,10 +346,11 @@ describe('Web session model selection', () => {
       settingsPath: provider === 'missing' ? ['missing', 'nested'] : ['providers', provider],
     }))))
     try {
-      expect(await hasProviderApiKey(ctx)).toBe(true)
+      const models = new ModelController(ctx)
+      await expect(models.initializeDefaultModel()).resolves.toBeUndefined()
       expect(describe).toHaveBeenCalledExactlyOnceWith('CUSTOM_KEY')
       describe.mockRejectedValueOnce(new Error('credential read failed'))
-      await expect(hasProviderApiKey(ctx)).rejects.toThrow('credential read failed')
+      await expect(models.initializeDefaultModel()).rejects.toThrow('credential read failed')
     } finally { await ctx.fiber.dispose() }
   })
 
@@ -358,7 +359,7 @@ describe('Web session model selection', () => {
     if (missing !== 'settings') ctx.provide('settings', {} as never)
     if (missing !== 'credentials') ctx.provide('credentials', {} as never)
     try {
-      await expect(hasProviderApiKey(ctx)).rejects.toMatchObject({ code: 'session/provider-credentials-unavailable' })
+      await expect(new ModelController(ctx).initializeDefaultModel()).rejects.toMatchObject({ code: 'session/provider-credentials-unavailable' })
     } finally { await ctx.fiber.dispose() }
   })
 
@@ -392,10 +393,11 @@ describe('Web session model selection', () => {
       value: { providers: { custom: { apiKeyEnv: 'CUSTOM_API_KEY', models: [] } } },
     }])
     await ctx.agentDefaultModel.saveSelection(saved)
-    const controller = await createSessionTestController(ctx, {
+    await createSessionTestController(ctx, {
       defaultModelSelection: () => ctx.agentDefaultModel.currentSelection(), cwd: '/tmp',
     })
-    await controller.initializeDefaultModel()
+    new ModelController(ctx)
+    await ctx.modelController.initializeDefaultModel()
     expect(describe).toHaveBeenCalledWith('CUSTOM_API_KEY')
     expect(ctx.agentDefaultModel.currentSelection()).toEqual(replaced
       ? { provider: 'deepseek-account', model: 'first-model', reasoningEffort: 'high' }
@@ -409,9 +411,9 @@ describe('Web session model selection', () => {
       model: 'private-preview',
       reasoningEffort: brandString<ReasoningEffortId>('max'),
     })
-    const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }), cwd: '/tmp' })
+    await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }), cwd: '/tmp' })
 
-    const catalog = expectValue(await remote.modelCatalog())
+    const catalog = await new ModelController(ctx).catalog()
     expect(currentSelection(ctx, sessionId)).toEqual({
       provider: 'deepseek-official',
       model: 'private-preview',
@@ -464,7 +466,7 @@ describe('Web session model selection', () => {
       cwd: '/tmp',
     })
 
-    const catalog = await buildModelCatalog(ctx)
+    const catalog = await new ModelController(ctx).catalog()
     expect(catalog.groups).toEqual(expect.arrayContaining([
       { id: 'plain', name: 'Plain', models: [
         { id: 'plain-model', name: 'Plain Model' },
@@ -753,7 +755,7 @@ describe('Web session model selection', () => {
     }))
     expect(admitted).toMatchObject({ ok: true, value: { accepted: true } })
     expect(followup).toHaveBeenCalledOnce()
-    const unavailableCatalog = await buildModelCatalog(ctx)
+    const unavailableCatalog = await new ModelController(ctx).catalog()
     expect(unavailableCatalog.routableProviders.includes(currentSelection(ctx, sessionId).provider)).toBe(false)
 
     expect(await remote.selectModel(request({
@@ -815,7 +817,7 @@ describe('Web session model selection', () => {
       cwd: '/tmp',
     })
 
-    const catalog = await buildModelCatalog(ctx)
+    const catalog = await new ModelController(ctx).catalog()
     // Passed through rather than repaired: matching no group is precisely what
     // makes the composer seat prompt for a selection instead of naming a model
     // the deployment cannot reach.
@@ -927,13 +929,14 @@ it('initializes the account model without reasoning metadata and rejects an empt
   const dispose = ctx.llm.registerAdapter(['deepseek-account'], new CatalogAdapter('Account', [
     { provider: 'deepseek-account', id: 'basic', name: 'Basic' },
   ]))
-  const controller = await createSessionTestController(ctx, {
+  await createSessionTestController(ctx, {
     defaultModelSelection: () => ctx.agentDefaultModel.currentSelection(), cwd: '/tmp',
   })
-  await controller.initializeDefaultModel()
+  new ModelController(ctx)
+  await ctx.modelController.initializeDefaultModel()
   expect(ctx.agentDefaultModel.currentSelection()).toEqual({ provider: 'deepseek-account', model: 'basic' })
   dispose()
-  await expect(controller.initializeDefaultModel()).rejects.toMatchObject({
+  await expect(ctx.modelController.initializeDefaultModel()).rejects.toMatchObject({
     code: 'session/provider-models-unavailable', details: { provider: 'deepseek-account' },
   })
 })
