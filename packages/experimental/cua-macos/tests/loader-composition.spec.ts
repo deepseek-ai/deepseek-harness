@@ -156,7 +156,7 @@ it.skipIf(process.platform === 'win32')('shares one application between retained
     })
     expect(activated.isError).toBe(false)
     expect(activated.value).toEqual({
-      dispatched: true, foregroundChanged: beforePid !== 9, foreground: {
+      dispatched: activationRequested, foregroundChanged: beforePid !== 9, foreground: {
         requestId: callId, targetPid: 9, activationRequested,
         before: { frontPid: beforePid, focusedWindowId: '7', frontWindowId: beforeWindowId, frontWindowPid: beforePid },
         after: { frontPid: 9, focusedWindowId: '7', frontWindowId: '7', frontWindowPid: 9 },

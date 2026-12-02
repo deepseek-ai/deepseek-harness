@@ -1408,6 +1408,40 @@ it.each([true, false])('asks before a system drag and shares the session decisio
   expect(f.ask).toHaveBeenCalledTimes(1)
 })
 
+const spaceVisit = { appHandle: 'app-one', windowId: '7' }
+const spaceVisitRequired = () => new NativeError('SYSTEM_INPUT_REQUIRED', 'Expanding window 7 from the Stage Manager strip requires switching to its Space and back.')
+
+it.each([true, false])('repeats a show that must visit another Space only with approved system input (allow=%s)', async (allow) => {
+  const f = await hoverFixture()
+  native.request.mockRejectedValueOnce(spaceVisitRequired())
+  native.request.mockResolvedValueOnce({ windowId: '7', dispatched: true, foregroundChanged: false })
+  if (!allow) f.ask.mockResolvedValueOnce({ answers: [{ id: 'cua-system-input', selected: ['Deny'] }] })
+  const result = await f.execute('show', spaceVisit)
+  expect(f.ask).toHaveBeenCalledOnce()
+  if (allow) {
+    expect(result.isError).toBe(false)
+    expect(native.request.mock.calls.map(([method, params]) => [method, params]))
+      .toEqual([['show', spaceVisit], ['show', { ...spaceVisit, useSystemInput: true }]])
+  } else {
+    expect(JSON.stringify(result.content)).toContain('SYSTEM_INPUT_DENIED')
+    expect(native.request.mock.calls.map(([method, params]) => [method, params])).toEqual([['show', spaceVisit]])
+  }
+})
+
+it('passes other show failures through and reports a Space visit as unavailable while system input is blocked', async () => {
+  const f = await hoverFixture()
+  await f.provider.dispose()
+  await f.ctx.plugin(NativeProvider, { ...config, blockSystemInput: true })
+  await f.select()
+  native.request.mockClear()
+  native.request.mockRejectedValueOnce(new NativeError('WINDOW_UNAVAILABLE', 'The selected window is no longer available.'))
+  native.request.mockRejectedValueOnce(spaceVisitRequired())
+  expect(JSON.stringify((await f.execute('show', spaceVisit)).content)).toContain('WINDOW_UNAVAILABLE')
+  expect(JSON.stringify((await f.execute('show', spaceVisit)).content)).toContain('SYSTEM_INPUT_UNAVAILABLE')
+  expect(native.request.mock.calls.map(([method, params]) => [method, params])).toEqual([['show', spaceVisit], ['show', spaceVisit]])
+  expect(f.ask).not.toHaveBeenCalled()
+})
+
 it('keeps refusals and grants separate and forgets a closed session on reopen', async () => {
   const f = await hoverFixture()
   expect((await f.execute('mouseMove', physicalHover)).isError).toBe(false)

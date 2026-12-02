@@ -159,7 +159,8 @@ final class AXAccess {
         try prepare(app)
         var hit: AXUIElement?
         let error = AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit)
-        if absent(error) { return nil }
+        // No window of the app at the point, such as a window on another Space, reports an illegal argument.
+        if absent(error) || error == .illegalArgument { return nil }
         guard error == .success else { throw failure(error, "find element at hover point") }
         return hit
     }
@@ -246,16 +247,43 @@ final class AXAccess {
     }
 
     /// App-scoped show can reopen the app. A window-scoped request can only display its original WindowServer ID.
+    /// Windows on the current Space take precedence over windows that WindowServer places on another Space.
     func selectWindowForShow(_ requested: UInt32?, owner: ProcessIdentity, shelf: StageManagerShelf?) throws -> WindowForShow {
         let app = AXUIElementCreateApplication(owner.pid)
         let windows = try children(app, "AXWindows")
         let observed = NativePlatform.applicationWindows(owner.pid)
         let piles = try shelf?.piles(self) ?? []
         let shelved = Set(piles.flatMap(\.ids))
+        let spaces = WindowSpaces()
+        // AXWindows usually lists only windows on the current Space; the focused and main windows can be elsewhere.
+        func exposed() throws -> [(id: UInt32, element: AXUIElement)] {
+            var result: [(id: UInt32, element: AXUIElement)] = []
+            for window in try [element(app, "AXFocusedWindow"), element(app, "AXMainWindow")].compactMap({ $0 }) + windows {
+                if let id = try windowID(window), !result.contains(where: { $0.id == id }) { result.append((id, window)) }
+            }
+            return result
+        }
+        func classify(_ owned: WindowInfo, _ match: AXUIElement?) throws -> OtherSpaceWindow {
+            let actual = try match.flatMap { try bounds($0) }
+            return OtherSpaceWindow.classify(orderedIn: spaces.isOrderedIn(owned.windowID), exposed: match != nil,
+                minimized: try match.flatMap { try boolean($0, "AXMinimized") }, stageManager: shelf != nil,
+                fullSize: actual.map { StageManagerShelf.matchesWindowSize(owned.bounds, $0) } ?? false)
+        }
         if let requested {
             let missing = NativeFailure(code: "WINDOW_UNAVAILABLE",
                 message: "The selected window is no longer available. Use app.show() to reopen the app, then select a current window from app.getWindows().")
             guard let owned = observed.first(where: { $0.windowID == requested }) else { throw missing }
+            if owned.onCurrentSpace == false {
+                let match = try exposed().first { $0.id == requested }?.element
+                switch try classify(owned, match) {
+                case .displayed: return .visible(requested)
+                case .minimized: if let match { return .needs(.otherSpace(requested, match)) }
+                case .strip: return .visit(requested)
+                case .closed: throw missing
+                case .unknown: break
+                }
+                throw elsewhere("Cannot confirm whether window \(requested) on another Space is minimized or closed.")
+            }
             if shelved.contains(requested) { return .needs(.shelf(requested)) }
             let match = try windows.first(where: { try windowID($0) == requested })
             let minimized = try match.flatMap { try boolean($0, "AXMinimized") }
@@ -265,19 +293,17 @@ final class AXAccess {
             return .needs(.window(requested, match))
         }
 
-        let focused = try element(app, "AXFocusedWindow")
-        let main = try element(app, "AXMainWindow")
-        var seen = Set<UInt32>()
+        let candidates = try exposed()
         var minimized: (UInt32, AXUIElement)?
         var inPile: UInt32?
-        for window in [focused, main].compactMap({ $0 }) + windows {
-            guard let id = try windowID(window), seen.insert(id).inserted,
-                  let owned = observed.first(where: { $0.windowID == id && $0.layer == 0 }) else { continue }
+        for (id, window) in candidates {
+            guard let owned = observed.first(where: { $0.windowID == id && $0.layer == 0 }), owned.onCurrentSpace != false else { continue }
             let state = try boolean(window, "AXMinimized")
             if state != true, try displayedForShow(owned, window: window, shelf: shelf, piles: piles) { return .visible(id) }
             if shelved.contains(id) || (shelf != nil && owned.isOnScreen && state == false) { inPile = inPile ?? id }
             if minimized == nil && state == true && owned.onCurrentSpace == true { minimized = (id, window) }
         }
+        let seen = Set(candidates.map(\.id))
         if shelf == nil, let other = observed.first(where: { $0.layer == 0 && $0.isOnScreen && !seen.contains($0.windowID) }) {
             return .visible(other.windowID)
         }
@@ -287,6 +313,20 @@ final class AXAccess {
         if let member = observed.first(where: { movable.contains($0.windowID) }) { return .needs(.shelf(member.windowID)) }
         if let (id, window) = minimized { return .needs(.window(id, window)) }
         if let id = inPile ?? observed.first(where: { shelved.contains($0.windowID) })?.windowID { return .needs(.shelf(id)) }
+
+        var restorable: (UInt32, AXUIElement)?
+        var strip: UInt32?
+        for owned in observed where owned.layer == 0 && owned.onCurrentSpace == false {
+            let match = candidates.first { $0.id == owned.windowID }?.element
+            switch try classify(owned, match) {
+            case .displayed: return .visible(owned.windowID)
+            case .minimized: if restorable == nil, let match { restorable = (owned.windowID, match) }
+            case .strip: strip = strip ?? owned.windowID
+            case .closed, .unknown: continue
+            }
+        }
+        if let (id, window) = restorable { return .needs(.otherSpace(id, window)) }
+        if let id = strip { return .visit(id) }
         return .needs(.application)
     }
     /// An unsupported raise permits explicit deminimization. Other AX failures can have an unknown outcome.

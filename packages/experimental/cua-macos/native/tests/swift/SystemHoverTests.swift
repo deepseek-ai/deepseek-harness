@@ -10,7 +10,8 @@ import CoreGraphics
     let inside = CGPoint(x: 300, y: 250)
     let dock = PointerObstruction(owner: .dock, covered: nil, gesture: .target)
     func check(_ point: CGPoint, frontPID: Int32?, hitWindowID: Int) throws {
-        try WindowPointerInput.requireSystemPointerTarget(route, at: point, frontPID: frontPID, hitWindowID: hitWindowID) { dock }
+        try WindowPointerInput.requireSystemPointerTarget(route, at: point, frontPID: frontPID, hitWindowID: hitWindowID,
+                                                          onCurrentSpace: true) { dock }
     }
     func code(_ point: CGPoint, frontPID: Int32?, hitWindowID: Int) -> String? {
         do { try check(point, frontPID: frontPID, hitWindowID: hitWindowID) } catch let error as NativeFailure { return error.code } catch { return "\(error)" }

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/cua-macos-other-spaces/guide.md
+/:
+  en: dc1198b1aad23baf
+  zh: c197530a515f5ed9
+/macos-computer-use-handles-windows-on-other-spaces:
+  en: c8ce81d446a86d94
+  zh: ff4a74411818dc19
+/macos-computer-use-handles-windows-on-other-spaces/change:
+  en: eb2feeed5e6e4889
+  zh: 9adf2c48074baaf8
+/macos-computer-use-handles-windows-on-other-spaces/migration:
+  en: 609bc0653b456baa
+  zh: b6293aa35ca47a92

@@ -330,7 +330,8 @@ actor AXWorker {
         case "show":
             let shelf = try await StageManagerShelf.current()
             let result = try await showWindow(params.optionalWindowID(), owner: identity, access: ax(), cancellation: cancellation,
-                                              deadline: deadline, sessionState: sessionState, shelf: shelf)
+                                              deadline: deadline, sessionState: sessionState, shelf: shelf,
+                                              useSystemInput: params.optionalBoolean("useSystemInput") ?? false)
             _ = try validateIdentity(handle)
             try NativePlatform.requireUnlocked(observeSession())
             return .result(result)
@@ -349,6 +350,10 @@ actor AXWorker {
                     includeMenus: options.includeMenus, details: options.details, numbered: numbered)
             } catch let failure as NativeFailure {
                 throw Self.observationFailure(failure)
+            }
+            if let window, projection.frame == .noWindowRoot,
+               WindowSpaces().memberships(windowIDs: [window])[window]?.onCurrentSpace == false {
+                throw NativeFailure(code: "WINDOW_ON_OTHER_SPACE", message: "Accessibility does not expose window \(window) on another Space. Inspect its getScreenshot() and verify the effect of each coordinate input, or ask the user to switch to its Space.")
             }
             _ = try validateIdentity(handle)
             try NativePlatform.requireUnlocked(observeSession())
@@ -415,8 +420,11 @@ actor AXWorker {
                                 suffix: params.optionalString("suffix"), mode: params.optionalString("selectionType") ?? "text")
         case "toggleMouse":
             let id = try params.windowID()
+            _ = try NativePlatform.ownedWindow(identity.pid, id)
             guard NativePlatform.frontPID() == identity.pid else {
-                throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Activate the selected application before pressing a mouse button")
+                throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Pressing a mouse button requires the selected application in front. "
+                    + WindowPointerInput.foregroundAdvice(windowID: id, appInFront: false,
+                                                          onCurrentSpace: WindowPointerInput.currentSpaceMembership(id)))
             }
             let window = try ax().coordinateWindow(identity, id, budget: &recovery).window
             let route = WindowRoute(owner: identity, windowID: id, bounds: window.bounds)

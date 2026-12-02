@@ -88,6 +88,11 @@ struct ApplicationCatalogSnapshot: Sendable {
         if app.isHidden { app.unhide() }
     }
     static var animationDuration: Double { NSAnimationContext.current.duration }
+    /// The helper has no windows, so holding the foreground does not move any window or Space.
+    /// macOS grants this only with activateIgnoringOtherApps, which macOS 14 deprecates; the raw value avoids that warning.
+    static func activateHelper() -> Bool {
+        NSRunningApplication.current.activate(options: NSApplication.ActivationOptions(rawValue: 1 << 1))
+    }
     static func activateForShow(_ target: ProcessIdentity, whileUsing original: ProcessIdentity) throws {
         guard let pid = NativePlatform.frontPID(), pid == original.pid || pid == target.pid else { return }
         try activate(target)
