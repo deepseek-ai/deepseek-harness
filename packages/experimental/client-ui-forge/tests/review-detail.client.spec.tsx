@@ -393,8 +393,8 @@ describe('ReviewDetail status', () => {
     expect(toggle.getAttribute('aria-controls')).toBe(docked(b)?.id)
     expect(summary(b)?.matches(`.${css.summaryDocked}`)).toBe(true)
     expect(docked(b)?.closest('[role="tabpanel"]')).not.toBeNull()
-    // The docked column is bounded by the panel's measured height.
-    expect(b.view.getByRole('tabpanel').style.getPropertyValue('--forge-review-panel-height')).toBe('600px')
+    // The stylesheet bounds the column by the panel's height; the detail writes no size on the panel.
+    expect(b.view.getByRole('tabpanel').getAttribute('style')).toBeNull()
 
     fireEvent.click(toggle)
     expect(b.props.onToggleStatus).toHaveBeenCalledOnce()
@@ -490,9 +490,8 @@ describe('ReviewDetail status', () => {
     const b = renderDetail()
     expect(room.watching()).toBe(1)
     expect(docked(b)).not.toBeNull()
-    room.resize(799, 420)
+    room.resize(799)
     expect(docked(b)).toBeNull()
-    expect(b.view.getByRole('tabpanel').style.getPropertyValue('--forge-review-panel-height')).toBe('420px')
     fireEvent.click(toggleOf(b))
     expect(floating(b)).not.toBeNull()
     room.resize(800)
@@ -500,6 +499,53 @@ describe('ReviewDetail status', () => {
     expect(docked(b)).not.toBeNull()
     b.view.unmount()
     expect(room.watching()).toBe(0)
+  })
+
+  it('hands the focus to the Status button when the status region that holds it leaves the page', () => {
+    // A failed check with a page of its own is a button, which can hold the focus.
+    const failing = stream(changed({ checksRollup: 'failure', checks: [check('lint', { state: 'failure', url: 'https://ci.example.test/1' })] }))
+    const b = renderDetail({ read: failing })
+    const toggle = toggleOf(b)
+    const inside = (region: HTMLElement | null): HTMLElement => {
+      const control = region?.querySelector<HTMLElement>('button, a[href]')
+      if (control === null || control === undefined) throw new Error('no control in the status region')
+      return control
+    }
+    // The detail narrows under the docked column.
+    inside(docked(b)).focus()
+    expect(docked(b)?.contains(document.activeElement)).toBe(true)
+    room.resize(799)
+    expect(docked(b)).toBeNull()
+    expect(document.activeElement).toBe(toggle)
+
+    // The detail widens under the panel over the tab, which took the focus when it opened.
+    fireEvent.click(toggle)
+    expect(document.activeElement).toBe(floating(b))
+    room.resize(800)
+    expect(floating(b)).toBeNull()
+    expect(document.activeElement).toBe(toggle)
+
+    // A row in the column opens another tab.
+    inside(docked(b)).focus()
+    b.rerender({ tab: 'changes', read: failing })
+    expect(docked(b)).toBeNull()
+    expect(document.activeElement).toBe(toggle)
+  })
+
+  it('leaves the focus where it is when a status region leaves the page without it', () => {
+    const b = renderDetail()
+    const tab = b.view.getByRole('tab', { name: 'Summary' })
+    tab.focus()
+    room.resize(799)
+    expect(docked(b)).toBeNull()
+    expect(document.activeElement).toBe(tab)
+    // Closed from its own button, the panel over the tab leaves the focus on that button.
+    const toggle = toggleOf(b)
+    fireEvent.click(toggle)
+    tab.focus()
+    fireEvent.click(toggle)
+    expect(floating(b)).toBeNull()
+    expect(document.activeElement).toBe(tab)
   })
 })
 

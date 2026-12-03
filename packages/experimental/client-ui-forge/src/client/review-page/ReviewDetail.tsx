@@ -8,7 +8,7 @@
  * the same layout stands in for it.
  */
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconCheckOutlineRegular, IconChevronLeftOutlineRegular, IconCopyOutlineRegular, IconEllipsisOutlineRegular,
@@ -155,9 +155,10 @@ function useDescription(url: string, updatedAt: string | null, read: ReviewDetai
 }
 
 /**
- * Measure the tab panel: whether it is wide enough to dock the status column, as a value that renders again when it
- * changes, and its height, as the custom property `--forge-review-panel-height` on the panel, which bounds the docked
- * column. Both are measured before the first paint and on every resize.
+ * Tell whether the tab panel is wide enough to dock the status column, as a value that renders again when it changes.
+ * The width decides which elements exist: a column inside the summary, or a panel over the tab that a press elsewhere
+ * closes, with the Status button's expanded state. A container query cannot choose between those, so the width is
+ * measured; the column's height limit is layout alone and lives in the stylesheet.
  * @returns the function that takes the panel element, and whether the column docks.
  */
 function usePanelRoom(): { readonly attach: (element: HTMLElement | null) => void; readonly wide: boolean } {
@@ -165,17 +166,40 @@ function usePanelRoom(): { readonly attach: (element: HTMLElement | null) => voi
   const [wide, setWide] = useState(false)
   useLayoutEffect(() => {
     if (element === null) return
-    const measure = (): void => {
-      const { width, height } = element.getBoundingClientRect()
-      setWide(width >= DOCK_MIN)
-      element.style.setProperty('--forge-review-panel-height', `${height}px`)
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
+    // One read before the first paint, so a wide detail never draws without its column first. Later widths come with
+    // the observer's entries, which cost no layout read.
+    setWide(element.getBoundingClientRect().width >= DOCK_MIN)
+    const observer = new ResizeObserver((entries) => {
+      // One element is observed and it is one box, so this sets the width of the latest entry.
+      for (const entry of entries) for (const box of entry.borderBoxSize) setWide(box.inlineSize >= DOCK_MIN)
+    })
     observer.observe(element)
     return () => { observer.disconnect() }
   }, [element])
   return { attach, wide }
+}
+
+/**
+ * Keep the keyboard on the page when a status region leaves it. The docked column and the panel over the tab replace
+ * each other as the detail's width changes, and a row in either can open another tab. If the focus is inside the
+ * region as it leaves, the Status button, which stays, takes it; the focus would otherwise fall to the document, and
+ * the next Tab would start from the top of the page.
+ * @param props.region - the element of the region.
+ * @param props.opener - the Status button.
+ * @param props.children - the region.
+ * @returns the region.
+ */
+function StatusRegion({ region, opener, children }: {
+  readonly region: RefObject<HTMLElement | null>
+  readonly opener: RefObject<HTMLElement | null>
+  readonly children: ReactNode
+}): ReactNode {
+  // React undoes the layout effects of a component that leaves before it removes the component's elements, so the
+  // focus is still where the reader left it.
+  useLayoutEffect(() => () => {
+    if (region.current?.contains(document.activeElement) === true) opener.current?.focus({ preventScroll: true })
+  }, [region, opener])
+  return children
 }
 
 /** The button that marks a draft ready for review. */
@@ -368,6 +392,7 @@ export function ReviewDetail({
   const statusShown = docks ? !statusHidden : floating
   const statusToggle = useRef<HTMLButtonElement>(null)
   const statusFloat = useRef<HTMLDivElement>(null)
+  const statusDock = useRef<HTMLElement>(null)
   const statusId = useId()
   const closeFloating = useCallback((): void => { setFloating(false) }, [])
   const dismiss = useOverlayDismiss(!docks && floating, closeFloating, statusFloat, statusToggle)
@@ -468,7 +493,11 @@ export function ReviewDetail({
       coarsePointer={coarsePointer} t={t} />
   )
   const docked = docks && !statusHidden
-    ? <aside id={statusId} className={css.facts} aria-label={t('reviewPage.status')}>{blocks}</aside>
+    ? (
+      <StatusRegion region={statusDock} opener={statusToggle}>
+        <aside ref={statusDock} id={statusId} className={css.facts} aria-label={t('reviewPage.status')}>{blocks}</aside>
+      </StatusRegion>
+    )
     : null
   const toggleStatus = (): void => {
     if (docks) onToggleStatus()
@@ -549,10 +578,12 @@ export function ReviewDetail({
           {tab === 'chat' && renderChat(frame)}
         </div>
         {!docks && floating && (
-          <div ref={statusFloat} id={statusId} className={css.statusFloat} role="group" aria-label={t('reviewPage.status')} tabIndex={-1}
-            data-forge-review-status-float="" onPointerDownCapture={dismiss.onPointerDownCapture} onKeyDown={dismiss.onKeyDown}>
-            {blocks}
-          </div>
+          <StatusRegion region={statusFloat} opener={statusToggle}>
+            <div ref={statusFloat} id={statusId} className={css.statusFloat} role="group" aria-label={t('reviewPage.status')} tabIndex={-1}
+              data-forge-review-status-float="" onPointerDownCapture={dismiss.onPointerDownCapture} onKeyDown={dismiss.onKeyDown}>
+              {blocks}
+            </div>
+          </StatusRegion>
         )}
       </div>
     </div>

@@ -1082,6 +1082,14 @@ it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it o
   // The reviewers' heading names whom the request waits for.
   expect(await column.locator('[data-forge-review-reviewers] h3').textContent()).toBe('评审等待 lin-reviewer')
 
+  // A short window bounds the docked column by the tab panel, and the column scrolls its own blocks.
+  await page.setViewportSize({ width: 1440, height: 420 })
+  await expect.poll(async () => await column.evaluate((element) => {
+    const panel = element.closest('[role="tabpanel"]')!.getBoundingClientRect()
+    return [element.getBoundingClientRect().bottom <= panel.bottom, element.scrollHeight > element.clientHeight]
+  })).toEqual([true, true])
+  await page.setViewportSize({ width: 1440, height: 900 })
+
   // Folded from the button, the column leaves its width to the description; the button brings it back.
   await toggle.click()
   await column.waitFor({ state: 'detached' })
@@ -1114,9 +1122,15 @@ it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it o
   await detail.getByRole('heading', { level: 1 }).click()
   await floating.waitFor({ state: 'detached' })
 
-  // Another tab opens the status, the conflict first, from the same button, whatever the width.
+  // Widening the detail under the open panel docks the column, and the focus the panel held goes to the Status button.
+  await toggle.click()
+  await floating.waitFor()
   await page.setViewportSize({ width: 1440, height: 900 })
   await column.waitFor()
+  expect(await floating.count()).toBe(0)
+  expect(await toggle.evaluate(button => button === document.activeElement)).toBe(true)
+
+  // Another tab opens the status, the conflict first, from the same button, whatever the width.
   await detail.getByRole('tab', { name: /^变更/ }).click()
   await detail.locator('[data-forge-changes="change"]').waitFor()
   expect(await mode()).toEqual(['floating', 'false'])

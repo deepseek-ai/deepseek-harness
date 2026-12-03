@@ -37,7 +37,8 @@ import css from './ReviewPage.module.css'
 
 /**
  * What the changes view of the review page reads and does, each naming the change request by URL; the page quotes
- * comments and threads into its own conversation, and its summary shows the status the view's header would open.
+ * comments and threads into its own conversation, and the Status button of the detail's tab row opens the status the
+ * view's header would open.
  */
 export type ReviewChangesFace = Omit<ChangesTabInjected,
   'keyedHooks' | 'hooks' | 'reconnect' | 'addReviewToInput' | 'addThreadToInput' | 'changeActions'>

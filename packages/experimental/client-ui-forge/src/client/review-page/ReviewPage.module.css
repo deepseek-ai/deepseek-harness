@@ -955,10 +955,13 @@
   min-height: 0;
 }
 
+/* The scrolling tab panel. Its height comes from the column around it, not from its content, so it can be a size
+   container: the docked status column bounds its own height by the panel's (`100cqh`). */
 .panel {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  container-type: size;
 }
 
 .panelFill {
@@ -1012,11 +1015,11 @@
 }
 
 /* Docked, the status stays in view while the description and the activity scroll under it; blocks taller than the
-   panel, whose height the detail measures, scroll inside the column. */
+   panel scroll inside the column. */
 .summaryDocked > .facts {
   position: sticky;
   top: 16px;
-  max-height: calc(var(--forge-review-panel-height, 100vh) - 32px);
+  max-height: calc(100cqh - 32px);
   overflow-y: auto;
   scrollbar-width: thin;
 }
