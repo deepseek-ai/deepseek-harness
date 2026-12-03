@@ -11,10 +11,16 @@ import styles from './ModelsSection.module.css'
 /** Declared levels in stored order, each with the value stored for it, whatever a hand edit left there. */
 type Entries = readonly (readonly [string, unknown])[]
 
-/** Levels a model offers when the switch is turned on, where the schema lists them: Off plus the common OpenAI-compatible trio. */
-const INITIAL_LEVELS: readonly string[] = ['off', 'low', 'medium', 'high']
+/**
+ * Levels a model offers when the switch is turned on, where the schema lists
+ * them: the common OpenAI-compatible trio. Off is left for the user to add:
+ * declaring it states that the model can turn reasoning off, and pi-ai then
+ * sends the protocol's off instruction, where the protocol has one, for every
+ * request that names no effort. A model that always reasons rejects it.
+ */
+const INITIAL_LEVELS: readonly string[] = ['low', 'medium', 'high']
 
-/** The wire value a level sends unless its row says otherwise; `null` is the Off entry that sends nothing. */
+/** The wire value a level sends unless its row says otherwise; `null` is the Off entry, which names no value. */
 function defaultValue(level: string): string | null {
   return level === 'off' ? null : level
 }

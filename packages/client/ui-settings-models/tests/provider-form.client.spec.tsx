@@ -716,7 +716,7 @@ describe('model list editing', () => {
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(firstMutate(mutate).ops).toEqual([{
       op: 'set', path: ['providers', 'openai', 'models'],
-      value: [{ id: 'gpt-5', name: 'GPT-5', reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' } }],
+      value: [{ id: 'gpt-5', name: 'GPT-5', reasoningEfforts: { low: 'low', medium: 'medium', high: 'high' } }],
     }])
   })
 })

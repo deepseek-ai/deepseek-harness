@@ -13,7 +13,7 @@ import { en } from '../src/client/locales.ts'
 afterEach(cleanup)
 
 const t = (key: keyof typeof en): string => en[key]
-const DEFAULTS = { off: null, low: 'low', medium: 'medium', high: 'high' }
+const DEFAULTS = { low: 'low', medium: 'medium', high: 'high' }
 /** The levels llm-pi-ai's schema lists today. */
 const LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
@@ -68,13 +68,13 @@ describe('ModelReasoningEfforts', () => {
     expect(screen.queryByText(en.modelReasoningValueRequired)).toBeNull()
   })
 
-  it('turns on with off, low, medium, and high while keeping other fields', () => {
+  it('turns on with low, medium, and high, leaving Off to be added, while keeping other fields', () => {
     const { writes } = renderGroup({ id: 'chat', contextWindow: 131072, compat: { supportsDeveloperRole: false } })
     fireEvent.click(toggle())
     expect(writes.at(-1)).toEqual({
       id: 'chat', contextWindow: 131072, compat: { supportsDeveloperRole: false }, reasoningEfforts: DEFAULTS,
     })
-    expect(levels()).toEqual(['off', 'low', 'medium', 'high'])
+    expect(levels()).toEqual(['low', 'medium', 'high'])
   })
 
   it('removes the field when switched off and starts from the defaults when switched back on', () => {
@@ -177,10 +177,12 @@ describe('ModelReasoningEfforts', () => {
   it('offers the levels it is given, seeding only the defaults the list names', () => {
     const { efforts } = renderGroup({ id: 'gateway' }, { levels: ['off', 'low', 'high', 'ultra'] })
     fireEvent.click(toggle())
-    expect(entriesOf(efforts())).toEqual([['off', null], ['low', 'low'], ['high', 'high']])
-    expect([...select(3).options].map(option => option.value)).toEqual(['high', 'ultra'])
+    expect(entriesOf(efforts())).toEqual([['low', 'low'], ['high', 'high']])
+    expect([...select(2).options].map(option => option.value)).toEqual(['off', 'high', 'ultra'])
     fireEvent.click(add())
-    expect(levels()).toEqual(['off', 'low', 'high', 'ultra'])
+    expect(levels()).toEqual(['low', 'high', 'ultra'])
+    fireEvent.click(add())
+    expect(entriesOf(efforts())).toEqual([['low', 'low'], ['high', 'high'], ['ultra', 'ultra'], ['off', null]])
     expect(add().disabled).toBe(true)
   })
 
