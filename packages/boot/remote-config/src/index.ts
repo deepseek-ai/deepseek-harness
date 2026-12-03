@@ -47,7 +47,7 @@ export class RemoteConfig extends Service {
   /**
    * Read without I/O. Later reads may return different values; existing snapshots remain immutable.
    * @see [Reading and subscribing](https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/packages/boot/remote-config/README.md#reading-and-subscribing)
-   * @returns Immutable current settings and last successful retrieval time.
+   * @returns Current immutable snapshot. For cached settings, the fetch time comes from the saved record.
    */
   get(): RemoteConfigSnapshot { return this.controller.get() }
 

@@ -19,10 +19,11 @@ export type Configuration = z.infer<typeof configurationSchema>
 /** Feature defaults apply only when no valid configuration is available. */
 export const DEFAULT_FEATURES = featuresSchema.parse({})
 
-/** Immutable current values plus their source and latest successful request time. */
+/** Immutable current values and their source. */
 export interface RemoteConfigSnapshot {
   readonly source: 'default' | 'cache' | 'remote'
   readonly configuration: Configuration | undefined
   readonly features: z.infer<typeof featuresSchema>
+  /** Epoch milliseconds of the latest successful fetch, or the saved fetch time on cache restore. Undefined for defaults. */
   readonly lastSuccessAt: number | undefined
 }
