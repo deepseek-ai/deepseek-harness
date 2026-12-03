@@ -119,6 +119,7 @@ kind: "package-reference"
 | [`src/client/sections.ts`](src/client/sections.ts) | 分栏名单投影、用户保存的顺序（「环境」固定第一），以及改变它的移动操作 |
 | [`src/client/SessionPanel.tsx`](src/client/SessionPanel.tsx) | 面板、停靠探针、分栏标题及其拖动排序，以及 Esc 处理 |
 | [`src/client/SessionPanelToggle.tsx`](src/client/SessionPanelToggle.tsx) | 标题栏开关与会话岛的标记 |
+| [`src/client/glow.ts`](src/client/glow.ts) | 边框光晕的圆角矩形轨迹、缩放重映射与 Web Animation 控制器 |
 | [`src/client/activities.ts`](src/client/activities.ts) | `sessionActivities` 服务与会话岛的状态：为挂载了开关的会话观察各来源的活动 |
 | [`src/client/SessionPanel.module.css`](src/client/SessionPanel.module.css) | 面板的几何、停靠探针、向正文申请位置的规则，以及带标记的行的样式规则 |
 | [`src/client/ProjectRow.tsx`](src/client/ProjectRow.tsx) | 工作目录行 |

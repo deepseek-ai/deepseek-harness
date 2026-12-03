@@ -119,6 +119,7 @@ The `sessionActivities` service keeps the registered sources and, for each Sessi
 | [`src/client/sections.ts`](src/client/sections.ts) | Section roster projection, the reader's stored order with Environment held first, and the move that changes it |
 | [`src/client/SessionPanel.tsx`](src/client/SessionPanel.tsx) | The panel, its dock probe, its section titles with their drag reordering, and Escape handling |
 | [`src/client/SessionPanelToggle.tsx`](src/client/SessionPanelToggle.tsx) | The header toggle and the Session island's markup |
+| [`src/client/glow.ts`](src/client/glow.ts) | The border glow's rounded-rectangle track, resize remapping, and Web Animation controller |
 | [`src/client/activities.ts`](src/client/activities.ts) | The `sessionActivities` service and the Session island's state: each source's activities, observed for the Sessions whose toggle is mounted |
 | [`src/client/SessionPanel.module.css`](src/client/SessionPanel.module.css) | The panel's geometry, the dock probe, the request for the transcript's room, and the rules for marked rows |
 | [`src/client/ProjectRow.tsx`](src/client/ProjectRow.tsx) | The working folder row |

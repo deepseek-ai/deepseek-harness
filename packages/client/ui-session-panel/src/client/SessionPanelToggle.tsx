@@ -1,7 +1,10 @@
 /** Session header entry that shows or hides the Session panel. */
-import { useCallback, useEffect, useId, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Button, IconFlatListOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
+// Type-only: the `useMediaQuery` standard prop merge.
+import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import { panelElementId, toggleElementId } from './element-ids.ts'
+import { createBorderGlowController, type BorderGlowController } from './glow.ts'
 import type { SessionIslandPart, SessionPanelToggleProps } from './slots.ts'
 import { presentationOf } from './visibility.ts'
 import css from './SessionPanelToggle.module.css'
@@ -39,21 +42,42 @@ function Collapse({ shown, className, children }: { shown: boolean; className: s
  * @returns the header entry.
  */
 export function SessionPanelToggle({
-  sessionId, useDockable, useVisibility, useIsland, watchIsland, toggle, t,
+  sessionId, useDockable, useVisibility, useIsland, watchIsland, toggle, useMediaQuery, t,
 }: SessionPanelToggleProps): ReactNode {
   const dockable = useDockable(entries => entries.get(sessionId))
   const shown = useVisibility(visibility => presentationOf(dockable === true, visibility, sessionId) !== 'hidden')
   const island = useIsland(entries => entries.get(sessionId)) ?? NO_ISLAND
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const available = dockable !== undefined
   const open = available && shown
   const running = island.filter(part => part.count !== 0)
-  const summarized = running.length > 0 && !open
+  const hasRunning = running.length > 0
+  const summarized = hasRunning && !open
   const label = available ? t(open ? 'toggle.hide' : 'toggle.show') : t('toggle.unavailable')
   const nameId = useId()
   const islandId = useId()
+  const glowRef = useRef<HTMLSpanElement>(null)
+  const discRef = useRef<HTMLSpanElement>(null)
+  const glowController = useRef<BorderGlowController | null>(null)
   const onToggle = useCallback((): void => { toggle(sessionId) }, [sessionId, toggle])
   // The activity sources report while the toggle is mounted, so a closed panel still counts what runs.
   useEffect(() => watchIsland(sessionId), [sessionId, watchIsland])
+  // Create the border-glow controller once per mounted toggle and dispose it on unmount.
+  useEffect(() => {
+    const glow = glowRef.current
+    const disc = discRef.current
+    /* v8 ignore next -- both spans mount unconditionally inside the toggle button. */
+    if (glow === null || disc === null) return
+    const controller = createBorderGlowController(glow, disc)
+    glowController.current = controller
+    return () => {
+      controller.dispose()
+      glowController.current = null
+    }
+  }, [])
+  useEffect(() => {
+    glowController.current?.setActive(hasRunning && !reducedMotion, reducedMotion)
+  }, [hasRunning, reducedMotion])
   // The name and the running work join with a space, as the referenced elements of a label do.
   const labelledBy = summarized ? `${nameId} ${islandId}` : nameId
   return (
@@ -67,7 +91,7 @@ export function SessionPanelToggle({
         aria-disabled={available ? undefined : true}
         aria-labelledby={labelledBy}
         data-session-panel-toggle=""
-        data-running={running.length > 0 ? '' : undefined}
+        data-running={hasRunning ? '' : undefined}
         onClick={onToggle}
       >
         <Collapse shown={!summarized} className={css.glyph}><IconFlatListOutlineRegular size={16} /></Collapse>
@@ -89,7 +113,9 @@ export function SessionPanelToggle({
             {running.map(({ title, count }) => count === undefined ? title : t('island.part', { title, count })).join(t('island.separator'))}
           </span>
         )}
-        <span className={css.glow} />
+        <span ref={glowRef} className={css.glow} aria-hidden="true">
+          <span ref={discRef} className={css.disc} />
+        </span>
       </Button>
     </Tooltip>
   )

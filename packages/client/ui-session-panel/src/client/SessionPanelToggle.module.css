@@ -188,8 +188,7 @@
 /* The border of an entry with running work: a resting hairline and a glow
    that circles it. The mask leaves only the border's width of the glow, and
    the clip keeps the disc that forms it out of every ancestor's scrollable
-   overflow. As a size container it gives the disc the entry's width and
-   height in container units. */
+   overflow. */
 .glow {
   --ring: 1px;
 
@@ -197,7 +196,6 @@
   inset: 0;
   padding: var(--ring);
   overflow: clip;
-  container-type: size;
   border-radius: inherit;
   color: var(--dsw-alias-label-secondary);
   box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3);
@@ -211,35 +209,12 @@
   opacity: 1;
 }
 
-/* The share of one loop that the disc spends on one horizontal edge. A
-   `linear()` stop takes no container unit, so a registered percentage carries
-   the value the disc computes from the entry's box. */
-@property --dsh-session-panel-glow-edge-share {
-  syntax: '<percentage>';
-  inherits: false;
-  initial-value: 25%;
-}
-
-/* The glow is a soft disc whose center rides the entry's edge at an even
-   pace, at any entry width and while the width changes. The disc rests
-   centered on the entry's top left corner; one animation moves it across the
-   entry's width and another down its height. Both animate transforms alone,
-   which the compositor runs without a main-thread frame. A loop passes each
-   edge once, so a horizontal edge takes the width's part of half a loop
-   (`tan(atan2(a, b))` is `a / b` as a number), and each animation's
-   `linear()` holds its place while the other one moves. The center turns at
-   the box's corners, not along their radius. The disc's radius stays under
-   the entry's 28px height, which is also its least width, so the disc never
-   reaches the border across from it. Only an entry with running work renders
-   the disc. When the last work ends the disc rests where it is while the
-   glow fades out, then leaves with its animations, so an entry without
-   running work holds no animation, running or paused. */
-.glow::before {
-  --run: calc(100cqw + 2 * var(--ring));
-  --rise: calc(100cqh + 2 * var(--ring));
-  --dsh-session-panel-glow-edge-share: calc(50% * tan(atan2(var(--run), var(--run) + var(--rise))));
-
-  content: '';
+/* Soft disc whose center rides the rounded border via one compositor-driven
+   Web Animation (`glow.ts`). Its radius stays under the entry's 28px height,
+   which is also its least width, so it never reaches the opposite border. Only
+   an active or fading glow carries `data-active`, so an idle entry renders no
+   disc and holds no animation. */
+.disc {
   display: none;
   position: absolute;
   top: 0;
@@ -254,30 +229,10 @@
     color-mix(in srgb, currentColor 18%, transparent) 77%,
     transparent
   );
-  animation:
-    dsh-session-panel-toggle-circle-x 3.6s infinite paused,
-    dsh-session-panel-toggle-circle-y 3.6s infinite paused;
-  animation-timing-function:
-    linear(0, 1 var(--dsh-session-panel-glow-edge-share), 1 50%, 0 calc(50% + var(--dsh-session-panel-glow-edge-share)), 0),
-    linear(0, 0 var(--dsh-session-panel-glow-edge-share), 1 50%, 1 calc(50% + var(--dsh-session-panel-glow-edge-share)), 0);
-  transition: display var(--motion) allow-discrete;
 }
 
-.trigger[data-running] .glow::before {
+.disc[data-active] {
   display: block;
-  animation-play-state: running;
-}
-
-@keyframes dsh-session-panel-toggle-circle-x {
-  to {
-    translate: var(--run);
-  }
-}
-
-@keyframes dsh-session-panel-toggle-circle-y {
-  to {
-    transform: translateY(var(--rise));
-  }
 }
 
 /* Every width and place changes at once, counts change plainly, and the border rests. */
@@ -290,7 +245,7 @@
     animation: none;
   }
 
-  .trigger[data-running] .glow::before {
+  .disc {
     display: none;
   }
 }

@@ -36,25 +36,31 @@ const JOBS = '@deepseek-ai/dsh-client-ui-jobs'
 const STYLE_ISOLATION_OVERLAY = fileURLToPath(new URL('./session-panel-style-isolation.overlay.yml', import.meta.url))
 
 /**
- * The toggle under the panel's stylesheet, scoped or not: the accessible name and the glow's two animations, which the
- * stylesheet declares and which the toggle holds only while a section has work. `running` says whether any does. Each
- * animation's pace is a `linear()` easing computed from the toggle's box; a stylesheet that cannot compute it falls
- * back to `ease`.
+ * The toggle under the panel's stylesheet, scoped or not: the accessible name,
+ * the border glow's single linear transform animation (present only while a
+ * section has work), and its constant pixel speed across toggle widths.
  */
 async function expectToggle(page: Page, scoped: boolean, name: string, running: boolean): Promise<void> {
   await page.getByRole('button', { name, exact: true }).waitFor({ timeout: 15_000 })
   const sample = () => sessionPanelToggle(page).evaluate((button) => {
     const owner = button.closest('[data-plugin]')?.getAttribute('data-plugin')
     const sheets = [...document.querySelectorAll<HTMLStyleElement>('style[data-plugin]')].filter(style => style.dataset.plugin === owner)
+    const animations = button.getAnimations({ subtree: true })
+      .filter(animation => animation.effect?.getComputedTiming().iterations === Infinity)
+    const rect = button.getBoundingClientRect()
+    const radius = Math.min(parseFloat(getComputedStyle(button).borderTopLeftRadius) || 0, rect.width / 2, rect.height / 2)
+    const perimeter = 2 * Math.max(0, rect.width - 2 * radius) + 2 * Math.max(0, rect.height - 2 * radius) + 2 * Math.PI * radius
     return {
       scope: [owner, sheets.length ? sheets.some(style => style.sheet?.cssRules[0] instanceof CSSScopeRule) : null],
-      glow: button.getAnimations({ subtree: true })
-        .filter(animation => animation.effect?.getComputedTiming().iterations === Infinity)
-        .map(animation => `${animation.playState} ${(animation.effect as KeyframeEffect).getKeyframes()[0]!.easing.split('(')[0]}`),
+      glow: animations.map((animation) => {
+        const durationMs = Number(animation.effect!.getComputedTiming().duration)
+        const speed = Math.round(perimeter / (durationMs / 1000))
+        return `${animation.playState} ${(animation.effect as KeyframeEffect).getKeyframes()[0]!.easing} ${speed}px/s`
+      }),
     }
   })
   await expect.poll(sample, { timeout: 15_000 })
-    .toEqual({ scope: [PANEL, scoped], glow: running ? ['running linear', 'running linear'] : [] })
+    .toEqual({ scope: [PANEL, scoped], glow: running ? ['running linear 72px/s'] : [] })
 }
 
 /** Model stub that completes the owner turn, then holds its delegated child open. */
@@ -206,6 +212,7 @@ describe.each([
       await expectToggle(page, scoped, 'Session panel', true)
       await dismissSessionPanel(page)
     }
+    const extraJobs: { id: ReturnType<typeof scaffold.ctx.jobs.start>; resolve: () => void }[] = []
     try {
       await assertRunningSections()
       await toggle.focus()
@@ -221,7 +228,25 @@ describe.each([
       await assertRunningSections()
       await page.setViewportSize(viewport)
       await assertRunningSections()
+      await expectToggle(page, scoped, 'Session panel Subagents 1, Background jobs 1', true)
+      // Growing the count from 1 to 10 widens the toggle; the glow keeps one constant-speed animation.
+      for (let i = 0; i < 9; i += 1) {
+        const done = Promise.withResolvers<{ status: 'completed' }>()
+        const id = scaffold.ctx.jobs.start({
+          kind: 'bash', label: `Extra background work ${i + 2}`, owner: ownerId,
+          run(handle) {
+            handle.append(`Background work ${i + 2} is running.\n`)
+            return { done: done.promise, cancel: () => { done.resolve({ status: 'completed' }) } }
+          },
+        })
+        extraJobs.push({ id, resolve: () => { done.resolve({ status: 'completed' }) } })
+      }
+      await expectToggle(page, scoped, 'Session panel Subagents 1, Background jobs 10', true)
     } finally {
+      for (const job of extraJobs) {
+        job.resolve()
+        await scaffold.ctx.jobs.wait(job.id, 5_000, ownerId)
+      }
       completion.resolve({ status: 'completed' })
       await scaffold.ctx.jobs.wait(jobId, 5_000, ownerId)
       await page.setViewportSize(viewport)

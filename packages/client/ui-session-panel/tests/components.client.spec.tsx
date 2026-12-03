@@ -69,6 +69,7 @@ describe('SessionPanelToggle', () => {
     const island: SessionIsland = new Map(parts.length === 0 ? [] : [[SID, parts]])
     const watchIsland = vi.fn(() => () => {})
     const props = {
+      ...responsiveHooks({ matches: () => false }),
       sessionId: SID, useDockable: selectorOf(entries), useVisibility: selectorOf(visibility),
       useIsland: selectorOf(island), watchIsland, toggle, t,
     } as SessionPanelToggleProps
