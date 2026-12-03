@@ -78,7 +78,7 @@ The [root conventions](../../../AGENTS.md#conventions) apply to every change and
 
 ## Adapter
 
-Condition: the current change has two or more external formats that supply or receive data for one internal behavior. Typical sources are model provider APIs, the configuration files of other tools, chat platforms, code forges, and hook dialects. Code that branches on a source outside the reader of that source, such as `if (kind === 'codex')` or a `switch` on a provider name, shows that the adapter is missing.
+Condition: the current change has two or more external formats that supply or receive data for one internal behavior. Typical sources are model provider APIs, the configuration files of other tools, chat platforms, code forges, and hook dialects. Code that branches on a source outside the reader of that source, such as `if (source === 'vendor-a')` or a `switch` on a provider name, shows that the adapter is missing.
 
 Requirements:
 
