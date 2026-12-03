@@ -10,11 +10,13 @@ import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { SessionActivities } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import { apply as applyLocale, inject as localeInject } from '@deepseek-ai/dsh-client-locale/client'
 import { SubagentHeaderLineage } from '../src/client/SubagentHeaderLineage.tsx'
 import type { SubagentCatalogInjected } from '../src/client/SubagentCatalog.tsx'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { en } from '../src/client/locales.ts'
+import { IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   SubagentReadOnlyComposer, type SubagentReadOnlyMatch,
 } from '../src/client/SubagentReadOnlyComposer.tsx'
@@ -47,7 +49,7 @@ function sessionsWith(sessions: SessionSummary[]) {
   return {
     list: {
       getSnapshot: () => snapshot,
-      subscribe: () => () => {},
+      subscribe: (_listener: () => void) => () => {},
     },
     actionCalls,
     projections,
@@ -69,7 +71,6 @@ async function provideSlotFaces(ctx: Context): Promise<void> {
       'conversation.session.header.lineage': { kind: 'single', scope: 'session' },
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
-      'conversation.session.panel.indicator': { kind: 'list', scope: 'session' },
       'conversation.composer': { kind: 'chain', scope: 'session' },
     },
   } as never, () => null)
@@ -91,12 +92,14 @@ async function fullBench(sessions: SessionSummary[]) {
     },
   } as never)
   ctx.provide('remote', { $on: () => () => {} } as never)
-  ctx.provide('uiSession.sessionStatus', createSnapshotStore(new Map()) as never)
+  const statuses = createSnapshotStore(new Map())
+  ctx.provide('uiSession', { sessionStatus: statuses } as never)
+  ctx.provide('uiSession.sessionStatus', statuses as never)
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   await provideSlotFaces(ctx)
   await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
   await ctx.plugin({ inject: [...inject], apply }).await()
-  return { face, ctx }
+  return { face, ctx, statuses }
 }
 
 const FAMILY: SessionSummary[] = [
@@ -111,7 +114,7 @@ const FAMILY: SessionSummary[] = [
 
 describe('apply', () => {
   it('declares the services it binds', () => {
-    expect(inject).toEqual(['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight', 'uiSession.sessionStatus'])
+    expect(inject).toEqual(['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight', 'uiSession', 'uiSession.sessionStatus'])
   })
 
   it('keeps the root catalog extension available when optional Sidebar services arrive', async () => {
@@ -124,6 +127,59 @@ describe('apply', () => {
     await vi.waitFor(() => { expect(registerResource).toHaveBeenCalledOnce() })
     expect(registerTab).toHaveBeenCalledOnce()
     expect(ctx.slots.entries('conversation.session.panel.section').map(entry => entry.options.id)).toEqual(['subagents'])
+  })
+
+  it('reports a Session\'s direct subagents as activities while observed, and leaves with the fiber (HMR safety)', async () => {
+    const completed = summary({
+      id: sid('c6'), parentId: sid('parent'), projectionValues: { subagentTiming: { lastTurnCompleted: true } },
+    } as Partial<SessionSummary> & { id: SessionId })
+    const { ctx, face, statuses } = await fullBench([...FAMILY, completed])
+    const removed = vi.fn()
+    const registerSource = vi.fn<SessionActivities['registerSource']>(() => removed)
+    ctx.provide('sessionActivities', { registerSource } as never)
+    await vi.waitFor(() => { expect(registerSource).toHaveBeenCalledOnce() })
+    const source = registerSource.mock.calls[0]![0]
+    // The source shares the section's id, so its island part takes the section's place.
+    expect(source).toMatchObject({ id: 'subagents', icon: IconAgentPresetOutlineRegular })
+    expect(source.title()).toBe(en['section.title'])
+    face.projections[sid('parent')] = {
+      state: 'ready',
+      error: null,
+      values: {
+        subagentCatalog: [
+          { id: sid('c1'), mode: 'one-shot', createdAt: 1 },
+          { id: sid('c3'), mode: 'continuable', createdAt: 2 },
+          { id: sid('c6'), mode: 'one-shot', createdAt: 3 },
+          // External tasks are listed in the section but are no activities.
+          { id: sid('external'), mode: 'external', createdAt: 4 },
+        ],
+      },
+    } as never
+    const listChanged = vi.spyOn(face.list, 'subscribe')
+    const publish = vi.fn()
+    const release = source.observe(sid('parent'), publish)
+    // One that runs is running, one whose last turn completed is done, and any other is inactive.
+    expect(publish).toHaveBeenLastCalledWith([
+      { id: 'c1', status: 'running' },
+      { id: 'c3', status: 'inactive' },
+      { id: 'c6', status: 'done' },
+    ])
+    // A live status decides alone, and the Session-list row answers when the status is absent.
+    statuses.set(new Map([[sid('c1'), { running: false } as never], [sid('c3'), { running: true } as never]]))
+    expect(publish).toHaveBeenLastCalledWith([
+      { id: 'c1', status: 'inactive' },
+      { id: 'c3', status: 'running' },
+      { id: 'c6', status: 'done' },
+    ])
+    // The list follows Session-list changes too.
+    face.projections[sid('parent')] = { state: 'ready', error: null, values: {} } as never
+    listChanged.mock.calls[0]![0]()
+    expect(publish).toHaveBeenLastCalledWith([])
+    release()
+    statuses.set(new Map())
+    expect(publish).toHaveBeenCalledTimes(3)
+    await ctx.fiber.dispose()
+    expect(removed).toHaveBeenCalledOnce()
   })
 
   it('reads direct child catalogs sequentially after reading the parent', async () => {
@@ -193,7 +249,6 @@ describe('apply', () => {
     expect(sectionEntry.options.order).toBe(200)
     expect(resolveSlotLabel(sectionEntry.options.label)).toBe(en['section.title'])
     expect(ctx.slots.entries('conversation.session.panel.section.actions').map(entry => entry.options.key)).toEqual(['subagents'])
-    expect(ctx.slots.entries('conversation.session.panel.indicator')[0]).toMatchObject({ options: { id: 'subagents.running', order: 10 } })
     const sectionActions = (sectionEntry.inject as (id: SessionId) => SubagentCatalogInjected)(sid('parent'))
     expect(Object.keys(sectionActions).sort()).toEqual(['openChild', 'openChildAside', 'prepareCatalog', 'refreshProjection'])
 

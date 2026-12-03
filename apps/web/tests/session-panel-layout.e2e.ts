@@ -650,18 +650,26 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     ]))).toEqual([['0px', 'none'], ['2px', 'solid'], ['2px', 'solid']])
 
     const toggle = page.locator('[data-session-panel-toggle]')
+    /** The toggle's box once the transitions that move its contents and its width have ended. */
+    const settledBox = async () => {
+      await toggle.evaluate(element => Promise.all(element.getAnimations({ subtree: true })
+        .filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map(animation => animation.finished)))
+      return (await toggle.boundingBox())!
+    }
+    const glyph = await settledBox()
     await toggle.click()
     await shows(page, null)
-    const dot = toggle.locator('[data-jobs-running]')
-    expect(await dot.evaluate((element) => {
-      const box = element.getBoundingClientRect()
-      const button = element.closest('button')!.getBoundingClientRect()
-      return [box.width, box.height, box.top - button.top, button.right - box.right]
-    })).toEqual([6, 6, 5, 5])
-    expect(await page.getByRole('button', { name: /Background jobs running: 1/u }).count()).toBe(1)
+    // The running job takes the glyph's place: the toggle widens toward the title and keeps its height and its end edge.
+    await page.getByRole('button', { name: 'Session panel Background jobs 1', exact: true }).waitFor()
+    const reporting = await settledBox()
+    expect(reporting.width).toBeGreaterThan(glyph.width)
+    expect(reporting.height).toBe(glyph.height)
+    expect(reporting.x + reporting.width).toBeCloseTo(glyph.x + glyph.width, 1)
     await toggle.click()
     await shows(page, 'docked')
-    expect(await dot.count()).toBe(0)
+    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
+    expect((await settledBox()).width).toBe(glyph.width)
 
     // At rest the handle does not show and takes no room: the title's trailing count runs to the row's 6px padding.
     // Over the title row the handle shows on the rows' More column in place of the count, which keeps its box.

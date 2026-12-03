@@ -129,15 +129,6 @@ export type ChangesPanelState = Pick<ForgePanelState, 'checkout' | 'repository' 
 }
 
 /**
- * Whether a change request needs the user, the condition its card draws as `blocked`.
- * @param entry - bound change request.
- * @returns whether the header marks it.
- */
-export function needsAttention(entry: ForgePanelChangeRequest): boolean {
-  return toneOf(entry.snapshot) === 'blocked'
-}
-
-/**
  * Pick the cards a Session's panel opens before the user expands or collapses
  * one: the card of the only bound change request, whatever its state; none
  * while the Session binds several.

@@ -35,38 +35,26 @@ const JOBS = '@deepseek-ai/dsh-client-ui-jobs'
 /** Declares style isolation for the three packages above before the Host starts. */
 const STYLE_ISOLATION_OVERLAY = fileURLToPath(new URL('./session-panel-style-isolation.overlay.yml', import.meta.url))
 
-/** Sample both marks in one frame; their identical colors hide an incorrect paint order in screenshots. */
-async function expectIndicators(page: Page, scoped: boolean, owners: readonly string[]): Promise<void> {
+/**
+ * The toggle under the panel's stylesheet, scoped or not: the accessible name and the glow's two animations, which the
+ * stylesheet declares and which the toggle holds only while a section has work. `running` says whether any does. Each
+ * animation's pace is a `linear()` easing computed from the toggle's box; a stylesheet that cannot compute it falls
+ * back to `ease`.
+ */
+async function expectToggle(page: Page, scoped: boolean, name: string, running: boolean): Promise<void> {
+  await page.getByRole('button', { name, exact: true }).waitFor({ timeout: 15_000 })
   const sample = () => sessionPanelToggle(page).evaluate((button) => {
-    const { top, right } = button.getBoundingClientRect()
-    const slot = button.querySelector('[data-slot="conversation.session.panel.indicator"]')!
-    const corner = getComputedStyle(slot.parentElement!)
-    const marks = [...slot.querySelectorAll('[data-subagents-running], [data-jobs-running]')]
-    const stack = document.elementsFromPoint(right - 8, top + 8).filter(node => marks.includes(node))
+    const owner = button.closest('[data-plugin]')?.getAttribute('data-plugin')
+    const sheets = [...document.querySelectorAll<HTMLStyleElement>('style[data-plugin]')].filter(style => style.dataset.plugin === owner)
     return {
-      scopes: [button, ...marks].map((node) => {
-        const owner = node.closest('[data-plugin]')?.getAttribute('data-plugin')
-        const sheets = [...document.querySelectorAll<HTMLStyleElement>('style[data-plugin]')].filter(style => style.dataset.plugin === owner)
-        return [owner, sheets.length ? sheets.some(style => style.sheet?.cssRules[0] instanceof CSSScopeRule) : null]
-      }),
-      cornerPaint: [corner.backgroundColor, corner.boxShadow],
-      marks: marks.map((mark) => {
-        const box = mark.getBoundingClientRect()
-        const style = getComputedStyle(mark)
-        return {
-          size: [box.width, box.height], inset: [box.top - top, right - box.right], radius: style.borderRadius,
-          filled: style.backgroundColor !== 'rgba(0, 0, 0, 0)', ring: style.boxShadow !== 'none',
-        }
-      }),
-      topFirst: stack.map(node => node.closest('[data-plugin]')?.getAttribute('data-plugin')),
+      scope: [owner, sheets.length ? sheets.some(style => style.sheet?.cssRules[0] instanceof CSSScopeRule) : null],
+      glow: button.getAnimations({ subtree: true })
+        .filter(animation => animation.effect?.getComputedTiming().iterations === Infinity)
+        .map(animation => `${animation.playState} ${(animation.effect as KeyframeEffect).getKeyframes()[0]!.easing.split('(')[0]}`),
     }
   })
-  await expect.poll(sample, { timeout: 15_000 }).toEqual({
-    scopes: [PANEL, ...owners].map(name => [name, scoped]),
-    cornerPaint: ['rgba(0, 0, 0, 0)', 'none'],
-    marks: owners.map(() => ({ size: [6, 6], inset: [5, 5], radius: '50%', filled: true, ring: true })),
-    topFirst: [...owners].reverse(),
-  })
+  await expect.poll(sample, { timeout: 15_000 })
+    .toEqual({ scope: [PANEL, scoped], glow: running ? ['running linear', 'running linear'] : [] })
 }
 
 /** Model stub that completes the owner turn, then holds its delegated child open. */
@@ -179,7 +167,7 @@ describe.each([
     if (failures.length > 1) throw new AggregateError(failures, 'sidebar subagent activity teardown failed')
   })
 
-  it('pins a running descendant on its idle owner row and stacks its indicator with running jobs on the panel toggle', async () => {
+  it('pins a running descendant on its idle owner row and reports it beside running jobs on the panel toggle', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidebar-subagent-activity'))
     const sidebar = page.getByRole('tree', { name: 'Sessions' })
     const ownerRow = sidebar.getByRole('treeitem', { name: /1 subagent running.*Delegate a background job/ })
@@ -215,7 +203,7 @@ describe.each([
         await panel.locator(`[data-session-panel-section="${section}"]`).locator('[data-state="ongoing"]').first()
           .waitFor({ timeout: 10_000 })
       }
-      await expectIndicators(page, scoped, [])
+      await expectToggle(page, scoped, 'Session panel', true)
       await dismissSessionPanel(page)
     }
     try {
@@ -223,7 +211,7 @@ describe.each([
       await toggle.focus()
       await page.setViewportSize({ width: 390, height: 700 })
       expect(await toggle.evaluate(element => element === document.activeElement)).toBe(true)
-      await expectIndicators(page, scoped, [SUBAGENTS, JOBS])
+      await expectToggle(page, scoped, 'Session panel Subagents 1, Background jobs 1', true)
       await compareOrRefreshGolden(
         join(SNAPSHOT_DIR, 'compact-running.expected.md'),
         await captureStableAria(page, 'header:has([data-session-panel-toggle])', scaffold.workspaceCwd),
@@ -238,13 +226,11 @@ describe.each([
       await scaffold.ctx.jobs.wait(jobId, 5_000, ownerId)
       await page.setViewportSize(viewport)
     }
-    await expectIndicators(page, scoped, [SUBAGENTS])
-    await page.getByRole('button', { name: 'Session panel Subagents running: 1', exact: true }).waitFor()
+    await expectToggle(page, scoped, 'Session panel Subagents 1', true)
     const child = scaffold.ctx.agents.get(childId)!
     child.cancel({ kind: 'user' })
     await child.whenIdle()
-    await expectIndicators(page, scoped, [])
-    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
+    await expectToggle(page, scoped, 'Session panel', false)
     await assertFixtureInventory(SNAPSHOT_DIR, ['owner-running.expected.md', 'compact-running.expected.md'])
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

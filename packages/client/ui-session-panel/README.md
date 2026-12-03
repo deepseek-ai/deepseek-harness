@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-client-ui-session-panel` adds a Session header toggle that shows or hides a floating panel of facts about the current Session. The panel lives in the Chat View: it docks beside the transcript, in the Chat View's end gutter or in the room the transcript leaves by moving into its start gutter, and where neither holds it opens over the transcript on request. The reader can drag its sections into another order. It draws section titles and leaves section content to the plugins that register sections; it ships the Environment section with the working folder row.
+`dsh-client-ui-session-panel` adds a Session header toggle that shows or hides a floating panel of facts about the current Session. The panel lives in the Chat View: it docks beside the transcript, in the Chat View's end gutter or in the room the transcript leaves by moving into its start gutter, and where neither holds it opens over the transcript on request. The reader can drag its sections into another order. It draws section titles, leaves section content to the plugins that register sections, ships the Environment section, and provides the `sessionActivities` service, whose ongoing work the toggle shows.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The `@deepseek-ai/dsh-web-app` bundle loads this package by default. The toggle is the first Session header utility, before sharing and the schedule catalog. It is an icon button with the panel name and its indicators as its accessible name, a tooltip that says whether a press shows or hides the panel, shown after 500ms of hover or at once on keyboard focus, and `aria-expanded` for whether the panel shows.
+The `@deepseek-ai/dsh-web-app` bundle loads this package by default. The toggle is the first Session header utility, before sharing and the schedule catalog. It is an icon button with the panel name and any [work on the Session island](#session-island) as its accessible name, a tooltip that says whether a press shows or hides the panel, shown after 500ms of hover or at once on keyboard focus, and `aria-expanded` for whether the panel shows.
 
 <a id="docking"></a>
 ### Docking and the overlay
@@ -38,7 +38,7 @@ A press that shows or hides the panel, on the toggle or outside an overlay, play
 
 Where the start gutter cannot give that room, the docked panel hides, so it never covers the transcript. This includes a narrow window, an expanded right sidebar, and a dragged-wide transcript column. Pressing the toggle then opens the panel over the transcript with the prominent elevation, 280px wide so it covers less of the transcript than the docked panel takes beside it, 8px from the end edge, above the composer stack and not covering it. The overlay closes from the toggle, on Escape, and on a pointer press outside the panel, the toggle, and any open menu, such as a row's context menu; Escape returns focus to the toggle when focus was inside the panel. A modal above the page, an input method composing text, and a handler that already took the key, such as an open menu's, keep Escape; otherwise the overlay takes it first, so with the overlay open the first Escape from the composer closes the overlay and does not count toward stopping a running turn. Closing it does not change the docking preference. At most one Session's overlay is open; it closes once the panel has room to dock and once no Chat View shows the Session, as after switching to another Session or View, and switching back does not reopen it. When the panel hides while focus is inside it, focus moves to the toggle.
 
-Other Views, such as the trajectory View, show no panel. While no Chat View shows the Session, the toggle is unavailable: it stays in the header with its indicators, dimmed, and its tooltip asks to switch to the Chat view.
+Other Views, such as the trajectory View, show no panel. While no Chat View shows the Session, the toggle is unavailable: it stays in the header, dimmed, and its tooltip asks to switch to the Chat view.
 
 <a id="section-order"></a>
 ### Section order
@@ -54,9 +54,25 @@ A section is one `conversation.session.panel.section` list registration: `id` ad
 
 Plugins share a title by registering rows in a section owner's row slot. The built-in Environment section (`id: 'environment'`, `order: 0`) declares `conversation.session.panel.environment.row`, whose rows receive the same owner props as a section; its `project` row (`order: 0`) shows the Session's working folder: the current directory from the `workingDirectory` projection, or, before the projection arrives or when it records none, the directory the Session was created in, then the directory of the Workspace that lists the Session. The row shows the folder name followed by its parent folder in tertiary ink, which clips with an ellipsis; its tooltip, shown after 500ms of hover, names the working folder and gives the full path. Both abbreviate the Host home to `~`. Right-clicking the row or pressing its More button opens the shared `directory` context menu. The forge bundle adds its checkout and local changes rows at orders 20 and 30. A plugin that owns a shared section declares its own row slot the same way.
 
-Indicators in the `conversation.session.panel.indicator` list share a 6×6 px area at the top-right of the toggle icon. The toggle positions the container; each contribution draws its own mark. To draw a dot, fill the container with `position: absolute; inset: 0` on your own element, then set its background, round its corners, and add a ring if needed. Include status text for the toggle's accessible name; for a dot, hide the text visually. Return `null` when there is nothing to report, or when `panelShown` is true and the mark only repeats what the panel shows.
+<a id="session-island"></a>
+### The Session island
 
-Marks overlap: the higher `order` paints on top. Subagents (`10`) and Background jobs (`20`) show a blue dot while work runs and the panel is hidden. The forge bundle's attention dot (`100`) uses the warning color and stays visible while a change request needs attention, even with the panel open.
+The island is the part of the toggle that speaks for running work, named after Apple's Dynamic Island because it carries the same idea: only work that is ongoing now puts itself there, never a status, a finished result, or an item that waits for the reader.
+
+A plugin reports a Session's work through the `sessionActivities` service, which this package provides. `ctx.sessionActivities.registerSource(source)` registers one kind of work and returns the disposer the caller holds in its own `ctx.effect`; an `id` that is already registered throws. A plugin with other contributions registers inside `ctx.inject(['sessionActivities'], ...)`, so those do not wait for the panel. A source has an `id`, an `icon` from the shared icon set, `title()`, which returns the name of the work in the active locale, such as “Subagents”, and `observe(sessionId, publish)`. The service calls `observe` for each Session whose toggle is mounted and calls the release it returns when the last toggle of that Session unmounts or the source leaves, so a source keeps data live, such as a roster stream, only for those Sessions. The source passes `publish` the Session's complete list of activities, at once or when it first knows it and again after each change; until then the service reads the list as empty. An activity is an `id` within its source and a `status`:
+
+| Status | The activity |
+|---|---|
+| `queued` | Is accepted and waits for something before it runs |
+| `running` | Is at work now |
+| `stopping` | Was asked to end and still winds down |
+| `done` | Ended without a failure of its own, by finishing or on request |
+| `failed` | Ended in a failure |
+| `inactive` | Is idle or not started: it neither runs nor waits to run |
+
+The source owns its icon, its title, which activities it lists, and each one's status. The island counts the activities that are `running` or `stopping` and shows nothing of the others. A source whose work a section lists uses the section's `id`, which puts its part at that section's place in the reader's [section order](#section-order); the parts of other sources follow in registration order. A source that sets `uncounted` reports work without a number, such as a single process, and its part shows no count. [Subagents](../ui-subagent/README.md) and [Background jobs](../ui-jobs/README.md) register the shipped sources.
+
+While any source has ongoing work, a glow in the label ink circles the toggle's border. While the panel is also hidden, the island replaces the panel glyph with one part per source that has ongoing work: the source's icon and any count, with a divider between parts. A source whose work is ongoing alone shows its title between the two, except in a window narrower than 768px, so a part without a count can be its icon alone. An open panel lists that work itself, so the toggle keeps its glyph. The island keeps a collapsed part for a source with nothing ongoing, so its stylesheet moves every change: the toggle widens or narrows, the parts that stay slide to their new places, and a count that changed lands enlarged and springs back. With reduced motion the changes are immediate and the border rests. The toggle's accessible name carries every title and count, such as “Session panel Subagents 3, Background jobs 2”. The toggle draws no other marks.
 
 Rows share one look without sharing a component. A section's component, or an Environment row entry, writes its row's markup and marks the parts, and the panel's stylesheet lays them out, so icon, text, and trailing areas line up across packages while each package owns what its row contains.
 
@@ -93,14 +109,17 @@ The panel compares what it showed at its last render with what it shows now. Whe
 
 The panel projects the section list's live registrations (`entriesOfSlot`, so a higher-priority registration with the same `id` replaces a shipped section) into `{ id, label }` rows and puts them in the reader's stored order, recomputed only when the ledger version, the locale revision, or that order changes. It renders each body below its title with `renderSlot(..., { only: id })`. CSS hides the section when its body renders nothing, even if an empty [list item root](../../../docs/subsystems/slots.md#list-item-roots) remains. Environment also hides when none of its rows renders content.
 
+The `sessionActivities` service keeps the registered sources and, for each Session a toggle holds, the list each source published last. Holds are counted per Session, so several mounted toggles of one Session share one `observe` call per source, and a source that registers or leaves while a Session is held starts or ends its own reports only. The island's snapshot is derived from those lists when it is read and keeps its identity until a part's icon, title, or count changes, so a status change that leaves a count as it was repaints nothing.
+
 | File | Role |
 |---|---|
-| [`src/client/index.ts`](src/client/index.ts) | Dictionaries, the toggle, the panel, the Environment section, and the project row |
+| [`src/client/index.ts`](src/client/index.ts) | Dictionaries, the `sessionActivities` service, the toggle, the panel, the Environment section, and the project row |
 | [`src/client/slots.ts`](src/client/slots.ts) | Slot declarations and component props |
 | [`src/client/visibility.ts`](src/client/visibility.ts) | Presentation, the shared visibility state, the dock probes, and each Session's room to dock |
 | [`src/client/sections.ts`](src/client/sections.ts) | Section roster projection, the reader's stored order with Environment held first, and the move that changes it |
 | [`src/client/SessionPanel.tsx`](src/client/SessionPanel.tsx) | The panel, its dock probe, its section titles with their drag reordering, and Escape handling |
-| [`src/client/SessionPanelToggle.tsx`](src/client/SessionPanelToggle.tsx) | The header toggle and its indicators |
+| [`src/client/SessionPanelToggle.tsx`](src/client/SessionPanelToggle.tsx) | The header toggle and the Session island's markup |
+| [`src/client/activities.ts`](src/client/activities.ts) | The `sessionActivities` service and the Session island's state: each source's activities, observed for the Sessions whose toggle is mounted |
 | [`src/client/SessionPanel.module.css`](src/client/SessionPanel.module.css) | The panel's geometry, the dock probe, the request for the transcript's room, and the rules for marked rows |
 | [`src/client/ProjectRow.tsx`](src/client/ProjectRow.tsx) | The working folder row |
 | [`src/client/PanelFold.tsx`](src/client/PanelFold.tsx) | The fold control of a folded list, offered as a Component Factory |
