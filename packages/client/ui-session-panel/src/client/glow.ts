@@ -5,8 +5,14 @@
  * the toggle resizes.
  */
 
-/** Constant linear speed of the glow center along the border, in CSS pixels per second. */
+/** Target linear speed of the glow center along the border, in CSS pixels per second. */
 export const GLOW_SPEED_PX_PER_SECOND = 72
+
+/** Shortest lap duration in milliseconds, keeping compact squares from spinning too quickly. */
+export const GLOW_MIN_DURATION_MS = 2400
+
+/** Longest lap duration in milliseconds, keeping wide multi-source pills responsive. */
+export const GLOW_MAX_DURATION_MS = 4500
 
 /** Chord count per quarter-circle corner arc (max radial deviation < 0.3px at 8px radius). */
 const CORNER_SEGMENTS = 3
@@ -33,7 +39,7 @@ export interface GlowTrack {
   readonly arc: number
   /** Total clockwise perimeter length in CSS pixels. */
   readonly perimeter: number
-  /** Duration of one full lap in milliseconds at {@link GLOW_SPEED_PX_PER_SECOND}. */
+  /** Duration of one full lap in milliseconds, clamped between {@link GLOW_MIN_DURATION_MS} and {@link GLOW_MAX_DURATION_MS}. */
   readonly duration: number
   /** Linearly spaced transform keyframes from offset 0 to 1 around the border. */
   readonly keyframes: Keyframe[]
@@ -126,7 +132,7 @@ export function buildGlowTrack(width: number, height: number, radius: number): G
     side,
     arc,
     perimeter,
-    duration: (perimeter / GLOW_SPEED_PX_PER_SECOND) * 1000,
+    duration: clamp((perimeter / GLOW_SPEED_PX_PER_SECOND) * 1000, GLOW_MIN_DURATION_MS, GLOW_MAX_DURATION_MS),
     keyframes,
   }
 }

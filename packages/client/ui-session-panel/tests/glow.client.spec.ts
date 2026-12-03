@@ -5,6 +5,8 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  GLOW_MAX_DURATION_MS,
+  GLOW_MIN_DURATION_MS,
   GLOW_SPEED_PX_PER_SECOND,
   buildGlowTrack,
   createBorderGlowController,
@@ -27,13 +29,16 @@ describe('buildGlowTrack', () => {
     expect(buildGlowTrack(110, Number.POSITIVE_INFINITY, 8)).toBeNull()
   })
 
-  it('computes constant linear speed across toggle widths with rounded corners', () => {
+  it('scales duration with perimeter at target speed and clamps compact and wide boxes', () => {
     const square = buildGlowTrack(28, 28, 8)!
     const single = buildGlowTrack(111, 28, 8)!
     const wide = buildGlowTrack(180, 28, 8)!
 
+    expect(square.duration).toBe(GLOW_MIN_DURATION_MS)
+    expect(single.perimeter / (single.duration / 1000)).toBeCloseTo(GLOW_SPEED_PX_PER_SECOND, 6)
+    expect(wide.duration).toBe(GLOW_MAX_DURATION_MS)
+
     for (const track of [square, single, wide]) {
-      expect(track.perimeter / (track.duration / 1000)).toBeCloseTo(GLOW_SPEED_PX_PER_SECOND, 6)
       expect(track.keyframes[0]!.offset).toBe(0)
       expect(track.keyframes.at(-1)!.offset).toBe(1)
       expect(track.keyframes[0]!.transform).toBe(track.keyframes.at(-1)!.transform)

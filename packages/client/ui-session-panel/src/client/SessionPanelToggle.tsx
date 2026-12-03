@@ -30,14 +30,15 @@ function Collapse({ shown, className, children }: { shown: boolean; className: s
 
 /**
  * Render the toggle. While work runs, a glow circles its border. While the
- * panel is also hidden, the Session island replaces the glyph with one part per
- * activity source that has ongoing work, in the reader's section order: its
- * icon and any count, and its title when that source's work runs alone. An
- * open panel lists that work itself, so the toggle keeps its glyph. Its
- * accessible name is the panel name and the running work; the expanded state
- * says whether the panel shows. While no Chat View shows the Session, as in the
- * trajectory View, the panel has no place to show: the toggle is unavailable
- * and its tooltip says so.
+ * panel is available and hidden, the Session island replaces the glyph with
+ * one part per activity source that has ongoing work, in the reader's section
+ * order: its icon and any count, and its title when that source's work runs
+ * alone. An open panel lists that work itself, so the toggle keeps its glyph.
+ * Its accessible name is the panel name and any shown island work; the
+ * expanded state says whether the panel shows. While no Chat View shows the
+ * Session, as in the trajectory View, the panel has no place to show: the
+ * toggle is unavailable, keeps its glyph (under the glow while work runs), and
+ * its tooltip says so.
  * @param props - Session values, the room to dock, shared visibility, the island, the hold, the toggle action, and copy.
  * @returns the header entry.
  */
@@ -52,7 +53,7 @@ export function SessionPanelToggle({
   const open = available && shown
   const running = island.filter(part => part.count !== 0)
   const hasRunning = running.length > 0
-  const summarized = hasRunning && !open
+  const summarized = available && hasRunning && !open
   const label = available ? t(open ? 'toggle.hide' : 'toggle.show') : t('toggle.unavailable')
   const nameId = useId()
   const islandId = useId()
@@ -95,18 +96,21 @@ export function SessionPanelToggle({
         onClick={onToggle}
       >
         <Collapse shown={!summarized} className={css.glyph}><IconFlatListOutlineRegular size={16} /></Collapse>
-        {island.map(({ id, icon: Icon, title, count }) => (
-          <Collapse key={id} shown={summarized && count !== 0} className={css.part}>
-            <Icon size={16} />
-            {/* Only another source's work collapses the title, so a part that opens or leaves alone moves in one piece. */}
-            <Collapse shown={running.every(part => part.id === id)} className={css.title}>{title}</Collapse>
-            {/* Empty for a source that reports no number, so the box narrows to nothing. */}
-            <span className={css.count} style={{ '--digits': count === undefined ? 0 : String(count).length } as CSSProperties}>
-              {/* Keyed by its value, so a changed count replays the emphasis. */}
-              {count !== undefined && <span key={count}>{count}</span>}
-            </span>
-          </Collapse>
-        ))}
+        {island.map(({ id, icon: Icon, title, count }) => {
+          const shownCount = count !== undefined && count > 0 ? count : undefined
+          return (
+            <Collapse key={id} shown={summarized && count !== 0} className={css.part}>
+              <Icon size={16} />
+              {/* Only another source's work collapses the title, so a part that opens or leaves alone moves in one piece. */}
+              <Collapse shown={running.every(part => part.id === id)} className={css.title}>{title}</Collapse>
+              {/* Empty for an uncounted or idle source, so no zero appears while a part leaves. */}
+              <span className={css.count} style={{ '--digits': shownCount === undefined ? 0 : String(shownCount).length } as CSSProperties}>
+                {/* Keyed by its value, so a changed count replays the emphasis. */}
+                {shownCount !== undefined && <span key={shownCount}>{shownCount}</span>}
+              </span>
+            </Collapse>
+          )
+        })}
         <span id={nameId} className={css.name}>{t('panel.name')}</span>
         {summarized && (
           <span id={islandId} className={css.name}>

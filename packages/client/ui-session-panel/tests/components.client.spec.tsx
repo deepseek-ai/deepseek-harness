@@ -148,6 +148,12 @@ describe('SessionPanelToggle', () => {
     expect(screen.getByRole('button', { name: '会话面板 终端，后台任务 2' })).toBe(button)
     expect(glyphs(button)).toEqual(['shell', 'jobs'])
     expect(shown(title)).toBe(false)
+    // When either source stops, its count box stays empty instead of flashing a 0 while the part collapses.
+    const ended = toggleProps(true, { pinned: false, overlay: null }, vi.fn(), [work('shell', '终端', 0), work('jobs', '后台任务', 0)])
+    view.rerender(<SessionPanelToggle {...ended.props} />)
+    expect(glyphs(button)).toEqual([])
+    const boxes = [...button.querySelectorAll<HTMLElement>('[style*="--digits"]')]
+    expect(boxes.map(el => [el.textContent, el.style.getPropertyValue('--digits')])).toEqual([['', '0'], ['', '0']])
   })
 
   it('replaces a changed count, so its emphasis replays, and sizes the count by its digits', () => {
@@ -231,6 +237,17 @@ describe('SessionPanelToggle', () => {
     fireEvent.keyDown(document.body, { key: 'Tab' })
     fireEvent.focus(button)
     expect(screen.getByRole('tooltip', { hidden: true }).textContent).toBe('切换到「对话」视图后可显示会话面板')
+  })
+
+  it('keeps only its glyph under the glow while unavailable and work runs', () => {
+    const { props } = toggleProps(undefined, { pinned: false, overlay: null }, vi.fn(), [work('subagents', '子智能体', 3)])
+    render(<SessionPanelToggle {...props} />)
+    const button = screen.getByRole('button', { name: '会话面板' })
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(panelGlyph(button)).toBe(true)
+    expect(glyphs(button)).toEqual([])
+    expect(glowing(button)).toBe(true)
   })
 })
 
