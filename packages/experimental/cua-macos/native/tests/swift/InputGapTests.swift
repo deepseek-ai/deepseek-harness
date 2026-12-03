@@ -121,7 +121,9 @@ import Testing
     lastEvent = now
     #expect(shared.idleTime(.all) == 0)
     #expect(shared.idleTime(.keyboard) == now - keyTime)
-    let second = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: shared.idleTime, backoff: { _ in })
+    var tick = ContinuousClock.now
+    let second = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: shared.idleTime,
+                                      now: { tick }, backoff: { tick += $0 })
     await #expect(throws: NativeFailure.self) {
         _ = try await second.perform("activate", protection: .window) { _, check in try check(); return .null }
     }
