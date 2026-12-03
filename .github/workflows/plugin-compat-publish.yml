@@ -2,8 +2,9 @@ name: plugin-compat-publish
 
 # Publishes one plugin-compat analysis run to its pull request: the HTML report as an unzipped
 # artifact of this run, which opens in the browser for anyone who can read the repository, its preview
-# image as a commit under refs/plugin-compat/previews/pr<number> (no branch), and the one marked
-# comment that shows the image and links to the report. A daily run deletes preview refs past their
+# image as a commit under refs/plugin-compat/previews/pr<number> (no branch), and the marked comment
+# that shows the image and links to the report; then the same for the internal plugin market, with
+# its own report, preview ref (pr<number>-internal), and comment. A daily run deletes preview refs past their
 # retention. SECURITY: the publish job holds a token that can write pull requests and repository
 # contents, so it runs the publisher from deepseek-harness/deepseek-harness-check at master, as the
 # Policy checks do, and treats the analysis run's artifact as data that the publisher validates before
@@ -13,6 +14,13 @@ name: plugin-compat-publish
 # master, could use the contents: write token, which can create branches and tags and push to
 # unprotected refs. That risk is accepted in exchange for one job; the job itself pushes nothing.
 # Every other action is pinned to a commit.
+#
+# The internal job analyzes the internal plugin market on the analysis run's declarations, on the
+# in-house runner that reaches the internal GitLab and the market index. Its token comes from the
+# `plugin-compat-internal` environment, which admits only the default branch, and reaches only the
+# analyze-internal step, which fetches the plugins with it and removes it before the analysis reads
+# the declarations; the job writes nothing but its own artifact. The publish-internal job then
+# publishes that artifact as a comment of its own, like the publish job.
 
 on:
   workflow_run:
@@ -97,6 +105,142 @@ jobs:
           command: comment
           work-dir: ${{ runner.temp }}/plugin-compat-publish
           report-url: ${{ steps.upload.outputs.artifact-url }}
+
+  internal:
+    name: internal plugin compatibility
+    # The same runs as the publish job; an internal failure is reported by publish-internal.
+    if: >-
+      github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'pull_request'
+      && !contains(fromJSON('["skipped", "cancelled", "action_required"]'), github.event.workflow_run.conclusion)
+    environment: plugin-compat-internal
+    # actions: read downloads the analysis run's declarations archives.
+    permissions:
+      contents: read
+      actions: read
+    # The in-house pool reaches the internal GitLab and the market index. No cache steps: saving here would
+    # poison the hosted cache namespace with self-hosted paths.
+    runs-on: [self-hosted, linux, x64, vm-backup]
+    timeout-minutes: 30
+    steps:
+      # The Git history the analysis checks the head and merge base in, plus the manifest that names the pnpm
+      # version; no file of this repository runs in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: package.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # As in plugin-compat.yml's analyze job: the read-only token reaches only this fetch, through a credential
+      # helper that reads it from the environment.
+      - name: Fetch the analyzed head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          git -c credential.helper= \
+            -c 'credential.helper=!f() { echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f' \
+            fetch --no-tags origin "$HEAD_SHA"
+
+      # Off the root partition's /tmp, as in ci-master.yml's self-hosted lane.
+      - name: Redirect Node compile cache to runner temp
+        run: echo "NODE_COMPILE_CACHE=${{ runner.temp }}/node-compile-cache" >> "$GITHUB_ENV"
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      # A missing archive (its `types` job failed) leaves its directory empty; the analysis then fails naming
+      # the unprepared checkout.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        continue-on-error: true
+        with:
+          pattern: plugin-compat-types-*
+          path: ${{ runner.temp }}/types
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Analyze the internal plugin market
+        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
+        with:
+          command: analyze-internal
+          types-dir: ${{ runner.temp }}/types
+          out-dir: ${{ runner.temp }}/plugin-compat-internal
+          market-index-url: https://agent-nexus-hg.yinghuo.high-flyer.cn/dsh-plugin-market/index.json
+          gitlab-host: gitlab.deepseek.com
+          gitlab-token: ${{ secrets.PLUGIN_COMPAT_GITLAB_TOKEN }}
+
+      # Uploaded even after a failure, as in plugin-compat.yml; publish-internal validates every file.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ !cancelled() }}
+        with:
+          name: plugin-compat-internal
+          path: ${{ runner.temp }}/plugin-compat-internal/
+          if-no-files-found: ignore
+          overwrite: true
+
+  publish-internal:
+    name: internal plugin compatibility publisher
+    needs: internal
+    # Runs after a failed internal job too, so its comment reports the failure.
+    if: ${{ !cancelled() && needs.internal.result != 'skipped' }}
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Only the manifest that names the pnpm version; no file of this repository runs in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: package.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+
+      # As in the publish job, on this run's plugin-compat-internal artifact.
+      - name: Validate and render the internal report
+        id: render
+        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
+        with:
+          command: render-internal
+          work-dir: ${{ runner.temp }}/plugin-compat-publish
+          internal-result: ${{ needs.internal.result }}
+
+      - name: Upload the internal HTML report
+        id: upload
+        if: steps.render.outputs.html != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          path: ${{ steps.render.outputs.html }}
+          archive: false
+          overwrite: true
+
+      - name: Write the internal comment
+        if: steps.render.outputs.html != ''
+        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
+        with:
+          command: comment-internal
+          work-dir: ${{ runner.temp }}/plugin-compat-publish
+          report-url: ${{ steps.upload.outputs.artifact-url }}
+          internal-result: ${{ needs.internal.result }}
 
   prune-previews:
     name: plugin compatibility preview cleanup
