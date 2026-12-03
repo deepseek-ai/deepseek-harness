@@ -31,12 +31,6 @@ on:
 
 permissions: {}
 
-# One pull request publishes serially (the run title names it); a stale run is detected by the
-# publisher comparing the run head with the pull request head, not by cancellation.
-concurrency:
-  group: plugin-compat-publish-${{ github.event.workflow_run.display_title }}
-  cancel-in-progress: false
-
 env:
   PRIMARY_NODE_VERSION: '^24.22.3'
   DSH_TELEMETRY_DISABLED: '1'
@@ -57,6 +51,12 @@ jobs:
       contents: write
       pull-requests: write
       actions: read
+    # Each comment of one pull request is published serially (the run title names the pull request); a stale run
+    # is detected by the publisher comparing the run head with the pull request head, not by cancellation. The
+    # internal comment has a group of its own, so the community comment never waits for the in-house runner.
+    concurrency:
+      group: plugin-compat-publish-${{ github.event.workflow_run.display_title }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -195,6 +195,9 @@ jobs:
       contents: write
       pull-requests: write
       actions: read
+    concurrency:
+      group: plugin-compat-publish-internal-${{ github.event.workflow_run.display_title }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

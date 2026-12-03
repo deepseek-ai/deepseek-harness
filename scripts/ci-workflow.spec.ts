@@ -2434,7 +2434,9 @@ describe('Plugin compatibility workflows', () => {
     // Each job declares its own permissions; contents: write creates the preview commits and refs.
     expect(publisher.permissions).toEqual({})
     expect(job.permissions).toEqual({ contents: 'write', 'pull-requests': 'write', actions: 'read' })
-    expect(publisher.concurrency).toEqual({
+    // Each comment publishes serially per pull request, in its own group, so neither waits for the other's jobs.
+    expect(publisher).not.toHaveProperty('concurrency')
+    expect(job.concurrency).toEqual({
       group: 'plugin-compat-publish-${{ github.event.workflow_run.display_title }}',
       'cancel-in-progress': false,
     })
@@ -2572,6 +2574,11 @@ describe('Plugin compatibility workflows', () => {
       'timeout-minutes': publish['timeout-minutes'],
     })
     expect(publishInternal).not.toHaveProperty('environment')
+    expect(publishInternal.concurrency).toEqual({
+      group: 'plugin-compat-publish-internal-${{ github.event.workflow_run.display_title }}',
+      'cancel-in-progress': false,
+    })
+    expect(internal).not.toHaveProperty('concurrency')
     expect(publishSteps.slice(-3)).toEqual([
       {
         name: 'Validate and render the internal report',
