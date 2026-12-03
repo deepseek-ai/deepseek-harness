@@ -74,7 +74,7 @@ Host 侧注册一个名为 `environmentOption` 的 Typert Remote 服务，共四
 
 失败以带错误码的 Remote 错误报告：`environmentOption/unknown-host`、`environmentOption/not-a-directory`（环境没有该目录）、`environmentOption/unavailable`（环境不可达，或 Host 缺少本 bundle 需要的服务），以及 `environmentOption/refused`（tool-environment 服务拒绝该选择，例如会话已用过 worktree 插件）。菜单用自己的话说明缺失的目录和连不上的环境；没有指出环境相关原因的失败则保留 Host 诊断信息。
 
-浏览器侧向 `conversation.hero.options` 提供一个 id 为 `remote-environment` 的条目，并向 `conversation.session.panel.environment.row` 提供一个 id 为 `environment.execution`、order 为 10 的行，位于工作目录行与检出行之间。它为选项和这一行所显示的每个会话保留一个控制器，由二者共用，并在 Host 描述该会话之前、以及没有注册任何执行环境且没有已选的选择时隐藏选项。插件卡片的文案在 `locale/*.json`，选项自身的文案在类型化字典里；该字典也包含目录浏览器的 label，目录浏览器是 `ui-primitives` 的 [`DirectoryBrowser`](../../client/ui-primitives/README.zh.md#component-catalog) 控件，因此无论 Host 挂载哪种目录选择器，选项都能加载。
+浏览器侧向 `conversation.hero.options` 提供一个 id 为 `remote-environment` 的条目，并向 `conversation.session.panel.environment.row` 提供一个 id 为 `environment.execution`、order 为 10 的行，位于工作目录行与检出行之间。它为选项和这一行所显示的每个会话保留一个控制器，由二者共用，并在 Host 描述该会话之前、以及没有注册任何执行环境且没有已选的选择时隐藏选项。插件卡片的文案在 `locale/*.json`，选项自身的文案在类型化字典里。目录对话框不是本包内置的：选项通过 slot 渲染器渲染 [`ui-directory-picker-browse`](../../client/ui-directory-picker-browse/README.zh.md) 的可复用 `directory.browser.dialog` Factory，并提供自己的环境列目录调用，因此对话框的 label 来自该包的 locale 命名空间，无论 Host 挂载哪种目录选择器，选项都能加载。
 
 <a id="further-exploration"></a>
 ## 进一步探索

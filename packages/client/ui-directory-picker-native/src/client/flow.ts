@@ -1,7 +1,7 @@
 /**
- * The native picking occupant (package-internal; the `./client` surface
- * exposes only the Loader exports). Same-package tests exercise it directly
- * through this module.
+ * Definition component of the `directory.browser.native` Factory
+ * (package-internal; the `./client` surface exposes only the Loader exports).
+ * Same-package tests exercise it directly through this module.
  */
 import { useEffect, useRef } from 'react'
 import type { ReactElement } from 'react'
@@ -14,15 +14,18 @@ export interface NativeFlowInjected {
   pick: () => Promise<string | null>
 }
 
+/** The definition reads only its input props (owner conversation) and injected face. */
+export type NativeDirectoryFlowProps = DirectoryFlowOwnerProps & NativeFlowInjected
+
 /**
- * Renderless flow occupant: each rising `open` edge runs exactly one pick and
+ * Renderless definition component: each rising `open` edge runs exactly one pick and
  * reports exactly one outcome; the ref arms once per open so re-renders (and
  * an adoption keeping `open` true while `busy`) never launch a second
  * chooser. The owner withdrawing `open` re-arms the next request.
  * @param props - owner conversation plus the injected pick call.
  * @returns nothing — the native chooser renders on the host display.
  */
-export function NativeDirectoryFlow(props: DirectoryFlowOwnerProps & NativeFlowInjected): ReactElement | null {
+export function NativeDirectoryFlow(props: NativeDirectoryFlowProps): ReactElement | null {
   const { open, pick } = props
   const armed = useRef(false)
   // Callbacks ride a ref so the settled pick reports through the owner's

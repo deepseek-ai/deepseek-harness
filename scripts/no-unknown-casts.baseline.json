@@ -1129,9 +1129,6 @@
   "packages/goal/goal/src/index.ts": {
     "09a26f55e58db3477446e73f59bd3cdf678ae76ff8f54d185ec4a0ce0dc7da2d": 1
   },
-  "packages/host/directory-picker-auto/tests/loader-composition.spec.ts": {
-    "923a65f07e42e49412ff5a8b2f7ff681e37ed1d07bfbf2187b3672b11685edd1": 1
-  },
   "packages/host/frontend-static/tests/frontend-static.spec.ts": {
     "59c63f734e8bba862325f776e3fcbebd78a84cfb4161f8df41c216950d9bf351": 1
   },

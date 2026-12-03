@@ -1,9 +1,9 @@
 /**
- * The New Session execution-environment option on a Host whose directory picker is the native chooser, as the
- * automatic row resolves it on a local macOS or Windows Host. The scenario mounts the native pair in place of the
- * automatic row, which would choose the browse pair on a Host without a display such as CI, so no row of the browse
- * picker is mounted. The option loads, and choosing an environment opens the directory browser from ui-primitives. The
- * scenario never starts a Workspace directory flow, so no chooser window opens.
+ * The New Session execution-environment option alongside the adaptive directory picker. The scaffold makes the
+ * adaptive row resolve browse through a test-only trusted host, so no OS chooser can open on any host. Both picking
+ * surfaces are always-registered Factory providers in this architecture; only the browse backend is mounted. The
+ * option loads, and choosing an environment opens its own directory browser through the reusable
+ * directory.browser.dialog Factory. The scenario never starts a Workspace directory flow.
  */
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -41,7 +41,7 @@ function environmentRows(cwd: string): PatchOptions[] {
   }]
 }
 
-describe('web e2e: environment option with the native directory picker', () => {
+describe('web e2e: environment option alongside the adaptive directory picker', () => {
   let world: string | undefined
   let scaffold: WebScaffold
   let browser: Browser
@@ -52,7 +52,7 @@ describe('web e2e: environment option with the native directory picker', () => {
     world = root
     const overlay = join(root, 'environment.overlay.yml')
     await writeFile(overlay, stringifyEntryYaml(environmentRows(root)))
-    scaffold = await launchWebScaffold({ directoryPicker: 'native', extraOverlayPath: overlay, extraInstallAnchors: INSTALL_ANCHORS })
+    scaffold = await launchWebScaffold({ extraOverlayPath: overlay, extraInstallAnchors: INSTALL_ANCHORS })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
   }, 120_000)
@@ -63,15 +63,17 @@ describe('web e2e: environment option with the native directory picker', () => {
     if (world !== undefined) await rm(world, { recursive: true, force: true })
   })
 
-  it('opens the option\'s directory browser while no browse picker row is mounted', async () => {
-    onTestFailed(() => saveFailureShot(page, 'web-e2e-environment-native-picker'))
+  it('opens the environment directory browser while the adaptive row serves browse', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-environment-directory-browser'))
     const mounted = [...scaffold.ctx.loader.entries()].filter(entry => entry.fiber !== undefined).map(entry => entry.options.name)
     expect(mounted).toEqual(expect.arrayContaining([
-      '@deepseek-ai/dsh-host-directory-picker-native',
+      '@deepseek-ai/dsh-host-directory-picker-auto',
+      '@deepseek-ai/dsh-host-directory-picker-browse',
+      '@deepseek-ai/dsh-client-ui-directory-picker-browse',
       '@deepseek-ai/dsh-client-ui-directory-picker-native',
       '@deepseek-ai/dsh-client-ui-environment',
     ]))
-    expect(mounted.filter(name => /directory-picker-(?:browse|auto)/u.test(name))).toEqual([])
+    expect(mounted).not.toContain('@deepseek-ai/dsh-host-directory-picker-native')
 
     // A Workspace with one folder, created without a directory flow, which would open the native chooser.
     const workspace = join(scaffold.workspaceCwd, 'workspace')

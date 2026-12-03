@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
-/** The New Session option: the environment menu, and the shared directory browser that picks its directory. */
+/** The New Session option: the environment menu, and the directory browser Factory that picks its directory. */
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { RemoteError, type RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
+import type { RenderFactorySlot } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { DirectoryBrowserDialogProps } from '@deepseek-ai/dsh-client-ui-directory-picker-browse/src/client/flow.ts'
+import { DirectoryBrowserDialog } from '@deepseek-ai/dsh-client-ui-directory-picker-browse/src/client/flow.ts'
+import { en as browserEn } from '@deepseek-ai/dsh-client-ui-directory-picker-browse/src/client/locales.ts'
 import type { EnvironmentFace, EnvironmentSnapshot } from '../src/client/controller.ts'
 import { en, type EnvironmentLocaleKey } from '../src/client/locales.ts'
 import { EnvironmentOption, type EnvironmentOptionProps } from '../src/client/EnvironmentOption.tsx'
@@ -21,9 +25,16 @@ function translator(dictionary: Record<EnvironmentLocaleKey, string>): Environme
   return ((key: EnvironmentLocaleKey, params?: Record<string, string>): string => fill(dictionary[key], params)) as EnvironmentOptionProps['t']
 }
 
-/** One entry of the option's English copy, which also holds the directory browser's labels. */
-function copy(key: EnvironmentLocaleKey): string {
-  return en[key]
+/** One English label the browse package's dialog Factory injects. */
+function copy(key: keyof typeof browserEn): string {
+  return browserEn[key]
+}
+
+/** Stand-in for the renderer's standing seat: renders the real dialog definition the browse provider registers. */
+const renderFactorySlot: RenderFactorySlot = (name, props) => {
+  if (name !== 'directory.browser.dialog') return null
+  const t = ((key: keyof typeof browserEn, params?: Record<string, string>): string => fill(browserEn[key], params)) as Parameters<typeof DirectoryBrowserDialog>[0]['t']
+  return <DirectoryBrowserDialog {...(props as DirectoryBrowserDialogProps)} t={t} />
 }
 
 const STATE: EnvironmentState = {
@@ -80,7 +91,7 @@ function renderOption(state: EnvironmentSnapshot = { status: 'ready', state: STA
   const clear = vi.fn(script.clear ?? defaultClear)
   const ensure = vi.fn()
   const props: EnvironmentOptionProps = {
-    t: translator(en), useEnvironment: bindSnapshotSelector(store), ensure, listDirectories, select, clear,
+    t: translator(en), useEnvironment: bindSnapshotSelector(store), ensure, listDirectories, select, clear, renderFactorySlot,
   }
   render(<EnvironmentOption {...props} />)
   return { store, ensure, listDirectories, select, clear }

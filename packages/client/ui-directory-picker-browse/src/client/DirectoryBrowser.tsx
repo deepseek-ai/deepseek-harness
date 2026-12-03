@@ -36,12 +36,10 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { Button } from './Button.tsx'
 import {
-  IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconEditOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
-  IconPlusOutlineRegular,
-} from './icons/index.tsx'
-import { Modal } from './Modal.tsx'
+  Button, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconEditOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
+  IconPlusOutlineRegular, Modal,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './DirectoryBrowser.module.css'
 
 /** One directory row: a listed child or a breadcrumb ancestor. */

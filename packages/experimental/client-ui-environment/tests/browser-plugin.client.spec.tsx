@@ -124,8 +124,6 @@ it('contributes the option, reads each Session\'s state once, and withdraws the 
 
   expect(remote.mounted).toHaveBeenCalledWith(contribution)
   expect(locale.bind('environment')('localFailed', { message: 'x' })).toBe('Couldn’t return to the local machine. x')
-  // The directory browser's labels come from this plugin's own namespace, whichever directory picker is mounted.
-  expect(locale.bind('environment')('browser.title')).toBe('Select Workspace Directory')
   await fiber.dispose()
   expect(slots.entries('conversation.hero.options')).toEqual([])
   expect(slots.entries('conversation.session.panel.environment.row')).toEqual([])
