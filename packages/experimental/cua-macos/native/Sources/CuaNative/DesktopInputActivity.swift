@@ -93,14 +93,22 @@ final class SystemInputEvents: @unchecked Sendable {
                  submit: Submit = { _, check in try check(); return .null }) async throws -> Gap {
         struct Busy: Error {}
         let quiet = Double(quietFor) / 1000
-        let check: @MainActor () throws -> Void = {
-            if let age = self.sample(type), age < quiet { throw Busy() }
-        }
         let deadline = now() + .milliseconds(maxWait)
         var finalCheck = maxWait == 0
         while true {
             try Task.checkCancellation()
-            do { return .success(try await submit(deadline, check)) } catch is Busy {
+            let last = finalCheck
+            do {
+                return .success(try await submit(deadline) {
+                    let late = deadline.duration(to: self.now())
+                    // Timers may wake late. A final probe needs a gap that was already quiet at its scheduled deadline.
+                    if late > .zero && !last { throw Self.expired }
+                    if let age = self.sample(type) {
+                        if age < quiet { throw Busy() }
+                        if last && maxWait > 0 && late > .zero && age - quiet < late / .seconds(1) { throw Self.expired }
+                    }
+                })
+            } catch is Busy {
                 let remaining = now().duration(to: deadline)
                 guard !finalCheck, remaining > .zero else { return .failed }
                 let interval = min(.milliseconds(quietFor), remaining)
@@ -108,6 +116,10 @@ final class SystemInputEvents: @unchecked Sendable {
                 try await backoff(interval)
             }
         }
+    }
+
+    private static var expired: NativeFailure {
+        NativeFailure(code: "INPUT_GAP_TIMEOUT", message: "The input gap was not confirmed by the deadline. The requested action was not performed.")
     }
 
     func perform(_ method: String, protection: Protection, submit: Submit) async throws -> JSONValue {

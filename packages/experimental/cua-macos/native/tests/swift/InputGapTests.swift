@@ -238,3 +238,26 @@ func systemInputWaitsForThePointerToSettleAfterApproval(_ pointerMovementMs: Int
     let next = try await scheduler.perform(cancellation: cancellation) { .bool(true) }
     #expect(next == .bool(true))
 }
+
+@Test(arguments: [false, true]) @MainActor func overdueRetryCannotDispatchUsingAQuietGapThatStartedAfterTheBudget(_ finalTick: Bool) async throws {
+    var tick = ContinuousClock.now
+    var age = 0.0
+    var waits = 0, dispatched = 0
+    let gap = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []),
+                                   sample: { _ in age }, now: { tick }, backoff: { tick += $0; waits += 1 })
+    do {
+        _ = try await gap.findGap(quietFor: 500, maxWait: 1000, type: .all) { _, check in
+            if waits == (finalTick ? 2 : 1) {
+                tick += .seconds(3)
+                age = 1
+            }
+            try check()
+            dispatched += 1
+            return .null
+        }
+        Issue.record("Expected a pre-dispatch deadline error")
+    } catch let error as NativeFailure {
+        #expect(error.code == "INPUT_GAP_TIMEOUT")
+    }
+    #expect(dispatched == 0)
+}
