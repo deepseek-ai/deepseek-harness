@@ -74,7 +74,7 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `userActiveBackoffMs` | `2000` | Maximum time in milliseconds to wait for keyboard input to pause before `show`. |
 | `activateThresholdMs` | `1000` | Required keyboard quiet time and recheck interval for `activate`, in milliseconds. |
 | `activateBackoffMs` | `4000` | Maximum time in milliseconds to wait for keyboard input to pause before `activate`. |
-| `systemInputBackoffMs` | `500` | Maximum wait for a quiet interval before dispatching system input, in milliseconds. |
+| `systemInputBackoffMs` | `1000` | Maximum wait for a quiet interval before dispatching system input, in milliseconds. |
 | `systemInputPollMs` | `50` | Interval between checks for user input during system gestures and while a system key or mouse button remains held. |
 | `connectTimeoutMs` | `5000` | Deadline for connecting to or starting the shared helper. |
 | `permissionPollIntervalMs` | `1000` | Interval in milliseconds between permission and position checks while the native guide is open. |
@@ -93,7 +93,7 @@ After a window accessibility read or screenshot, the plugin warns the Agent when
 
 The external input listener subscribes only to mouse button presses and scrolling. For a watched window, the helper keeps the latest timestamp per source (another Agent or external input) in memory. The activity notice sent to the model and recorded in the Session contains only the window ID, source and elapsed time. The listener does not record keystrokes, typed text, pointer coordinates or scroll distances.
 
-Before dispatch, `show` needs 500 ms of keyboard silence within 2 seconds, `activate` needs 1 second of keyboard silence within 4 seconds, and `useSystemInput: true` checks immediately and, if busy, once more at 500 ms for a full 500 ms without any desktop input. Each checks immediately, at its quiet interval while busy, and at the deadline. The first quiet check admits the action, including the first system action after approval. Continued activity returns `USER_ACTIVE`. New user input during a system gesture or hold interrupts it and releases the connection’s system inputs. Releases and cleanup bypass admission. Disabling window activity notices still permits these checks.
+Before dispatch, `show` needs 500 ms of keyboard silence within 2 seconds, `activate` needs 1 second of keyboard silence within 4 seconds, and `useSystemInput: true` needs 500 ms without any desktop input within one second. Each checks immediately, at its quiet interval while busy, and at the deadline. The first quiet check admits the action, including the first system action after approval. Continued activity returns `USER_ACTIVE`. New user input during a system gesture or hold interrupts it and releases the connection’s system inputs. Releases and cleanup bypass admission. Disabling window activity notices still permits these checks.
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cua-macos) lists all fields. Native tool calls use `{method, params}`; the complete method-specific schema is exposed to the model. `getApp` returns the `appHandle` used by every app-targeted operation, and `app.getWindow(windowId)` returns the object that owns screenshots and pointer input.
 

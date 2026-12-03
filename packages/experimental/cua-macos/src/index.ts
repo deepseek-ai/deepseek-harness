@@ -61,7 +61,7 @@ export const Config = Schema.object({
   ...CuaConfigFields,
   recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(60_000),
   userActiveThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(500),
-  systemInputBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(500),
+  systemInputBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(1000),
   systemInputPollMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(50),
   userActiveBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(2000),
   activateThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(1000),

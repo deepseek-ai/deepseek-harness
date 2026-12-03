@@ -220,27 +220,27 @@ private final class UserInputClock: @unchecked Sendable {
 
 
 // The approval click belongs to admission. Only input after the successful check can interrupt a new gesture.
-@Test(arguments: [(false, false), (true, false), (true, true)]) @MainActor
-func systemInputHandoffStartsAtTheSuccessfulGap(_ moveWhileWaiting: Bool, extendedBudget: Bool) async throws {
+@Test(arguments: [0, 250, 500, 750]) @MainActor
+func systemInputHandoffStartsAtTheSuccessfulGap(_ pointerMovementMs: Int) async throws {
     var time = 10.0
     var tick = ContinuousClock.now
     var lastUserInput = time
     var waits = 0
     let events = SystemInputEvents(now: { time }, idleSeconds: { _, _ in time - lastUserInput }, deliver: { _ in })
-    let configuration = try HelperConfiguration(arguments: extendedBudget ? ["--system-input-backoff-ms", "1000"] : [])
+    let configuration = try HelperConfiguration(arguments: [])
     let desktop = DesktopInputActivity(configuration: configuration, sample: events.latest,
         now: { tick }, uptime: { time }, backoff: { delay in
             #expect(delay == .milliseconds(500))
             waits += 1
-            if moveWhileWaiting && waits == 1 { lastUserInput = time + 0.1 }
             time += 0.5
+            lastUserInput = min(time, 10 + Double(pointerMovementMs) / 1000)
             tick += delay
         })
     let latch = CancellationLatch()
     let session = SystemInputSession(connection: UUID(), held: HeldInputs(), latch: latch, pollMs: 50, sample: { events.latest(.all) })
     defer { session.stop() }
     var dispatched = 0
-    let shouldDispatch = !moveWhileWaiting || extendedBudget
+    let shouldDispatch = pointerMovementMs <= 500
     do {
         let result = try await desktop.perform("click", protection: .system) { check in
             try await session.run(method: "click", protection: .system, releasing: false, check: check, cancel: { _ in }) {
@@ -254,5 +254,5 @@ func systemInputHandoffStartsAtTheSuccessfulGap(_ moveWhileWaiting: Bool, extend
         #expect(!shouldDispatch && failure.code == "USER_ACTIVE" && failure.message.contains("click was not performed"))
     }
     #expect(dispatched == (shouldDispatch ? 1 : 0))
-    #expect(waits == (extendedBudget ? 2 : 1))
+    #expect(waits == (pointerMovementMs == 0 ? 1 : 2))
 }

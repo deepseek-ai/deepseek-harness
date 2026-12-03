@@ -55,7 +55,7 @@ struct HelperConfiguration: Sendable {
     var userActiveThresholdMs = 500
     var userActiveBackoffMs = 2000
     var systemInputPollMs = 50
-    var systemInputBackoffMs = 500
+    var systemInputBackoffMs = 1000
     var recentActivityWindowMs: Int? = 60_000
     var timeoutSeconds: Double = 30
     var screenshotTimeoutSeconds: Double = 5

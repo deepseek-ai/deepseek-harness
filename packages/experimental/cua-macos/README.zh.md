@@ -74,7 +74,7 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 | `userActiveBackoffMs` | `2000` | `show` 等待键盘输入暂停的最长时间，单位为毫秒。 |
 | `activateThresholdMs` | `1000` | `activate` 要求键盘空闲的时长及复查间隔，单位为毫秒。 |
 | `activateBackoffMs` | `4000` | `activate` 等待键盘输入暂停的最长时间，单位为毫秒。 |
-| `systemInputBackoffMs` | `500` | 首次派发系统键鼠前等待整机输入暂停的最长时间，单位为毫秒。 |
+| `systemInputBackoffMs` | `1000` | 首次派发系统键鼠前等待整机输入暂停的最长时间，单位为毫秒。 |
 | `systemInputPollMs` | `50` | 执行系统手势或仍按住系统键鼠时，检查用户输入的间隔，单位为毫秒。 |
 | `connectTimeoutMs` | `5000` | 连接或启动共享 helper 的截止时间。 |
 | `permissionPollIntervalMs` | `1000` | 原生引导打开期间检查权限和窗口位置的间隔，单位为毫秒。 |
@@ -93,7 +93,7 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 
 外部输入监听器只订阅鼠标按下和滚动事件。对于关注的窗口，helper 在内存中分别保留其他 Agent 和外部输入最近一次活动的时间。发给模型并写入 Session 日志的活动提醒只包含窗口 ID、来源和距今时间。监听器不记录按键、输入文本、鼠标坐标或滚动距离。
 
-动作在派发前先查询空闲时间。默认情况下，`show` 要求键盘空闲 500 毫秒，最多等 2 秒。`activate` 要求键盘空闲 1 秒，最多等 4 秒。`useSystemInput: true` 立即检查，繁忙时只在 500 毫秒处再查一次，要求最近 500 毫秒没有整机输入。三者都立即检查，遇忙按所需空闲时长定期复查，到期做最后一次检查。首次满足条件就派发，即使刚批准了系统键鼠操作也要通过这次检查。始终未满足时返回 `USER_ACTIVE`。系统手势开始后或仍持有系统键鼠时，一次新的用户输入就会中断操作，释放该连接持有的系统输入。显式松开和清理无需等待。关闭窗口活动提醒时仍会执行这些检查。
+动作在派发前先查询空闲时间。默认情况下，`show` 要求键盘空闲 500 毫秒，最多等 2 秒。`activate` 要求键盘空闲 1 秒，最多等 4 秒。`useSystemInput: true` 要求整机输入空闲 500 毫秒，最多等 1 秒。三者都立即检查，遇忙按所需空闲时长定期复查，到期做最后一次检查。首次满足条件就派发，即使刚批准了系统键鼠操作也要通过这次检查。始终未满足时返回 `USER_ACTIVE`。系统手势开始后或仍持有系统键鼠时，一次新的用户输入就会中断操作，释放该连接持有的系统输入。显式松开和清理无需等待。关闭窗口活动提醒时仍会执行这些检查。
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-cua-macos)列出全部字段。原生工具调用使用 `{method, params}`，模型可以看到每个方法的完整参数定义。`getApp` 返回每个面向应用的操作所需的 `appHandle`，`app.getWindow(windowId)` 返回负责截图和指针输入的对象。
 

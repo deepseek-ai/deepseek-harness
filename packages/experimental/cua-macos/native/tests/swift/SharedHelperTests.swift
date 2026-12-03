@@ -20,7 +20,7 @@ private func hello(overrides: [String: JSONValue] = [:]) throws -> Data {
 
 @Test func admitsPerConnectionConfiguration() throws {
     let configuration = try HelperConfiguration(hello: hello(), runtimeKey: runtimeKey)
-    #expect(configuration.systemInputBackoffMs == 500)
+    #expect(configuration.systemInputBackoffMs == 1000)
     #expect(configuration.userActiveThresholdMs == 500 && configuration.userActiveBackoffMs == 2000 && configuration.systemInputPollMs == 50)
     #expect(configuration.activateThresholdMs == 1000 && configuration.activateBackoffMs == 4000)
     let custom = try HelperConfiguration(hello: hello(overrides: [
