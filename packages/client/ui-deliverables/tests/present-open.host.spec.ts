@@ -48,7 +48,6 @@ async function fixture() {
       })
     },
   })
-  const resolveAgent = vi.fn<Context['sessionController']['resolveAgent']>(() => { throw new Error('Agent activation is unavailable') })
   const readEvent = vi.fn(async (request: SessionEventReadRequest) => {
     if (request.sessionId !== 'owner') throw new SessionQueryError('missing', 'SESSION_QUERY_SESSION_NOT_FOUND')
     if (request.seq !== 7) throw new SessionQueryError('missing', 'SESSION_QUERY_EVENT_NOT_FOUND')
@@ -58,12 +57,13 @@ async function fixture() {
   // Every viewed Session is live with that header, so the workspace scope reads its original project without an Agent.
   const live = vi.fn((id: SessionId) => ({ id, header: session }))
   ctx.provide('sessions', { get: live } as never)
-  const opener = vi.fn(async (_request: { path: string; action?: 'reveal' }, _signal: AbortSignal) => ({ opened: true as const }))
-  const applications = vi.fn(async () => [{ id: 'player', name: 'Player', default: true, icon: null }])
-  ctx.provide('sessionController', { workspacePathApplications: applications, resolveAgent, openWorkspacePath: opener, workspaceDesktop: () => ({ name: 'desktop', available: true, fileManager: 'finder' }) } as never)
+  const opener = vi.spyOn(ctx.desktopFiles, 'open').mockResolvedValue({ opened: true })
+  const applications = vi.spyOn(ctx.desktopFiles, 'applications')
+    .mockResolvedValue([{ id: 'player', name: 'Player', default: true, icon: null }])
+  vi.spyOn(ctx.desktopFiles, 'hostDesktop').mockReturnValue({ name: 'desktop', available: true, fileManager: 'finder' })
   new ConnectionAuthentication(ctx)
   const connection = new HostConnectionService(ctx, [])
-  const fiber = ctx.plugin({ inject: ['connection', 'sessionQuery', 'sessionController', 'workspaceFiles', 'fs', 'sandboxPolicy'], apply: registerPresentOpen })
+  const fiber = ctx.plugin({ inject: ['connection', 'sessionQuery', 'desktopFiles', 'workspaceFiles', 'fs', 'sandboxPolicy'], apply: registerPresentOpen })
   await fiber
   const handler = connection.createSharedFetchHandler('/api')
   const open = (query = '?sessionId=owner&seq=7&index=0', signal?: AbortSignal) => handler.fetch(new Request(
@@ -71,7 +71,7 @@ async function fixture() {
   ), connection.browserPeer)
   return {
     browserPeer: connection.browserPeer, applications, root, cwd, ctx, fiber, file, session, readEvent, open, opener, handler,
-    resolveAgent, live,
+    live,
   }
 }
 
@@ -219,7 +219,7 @@ it('reports the serving desktop and reveals only an authorized declared source',
 
 it('refuses native actions when the configured Host desktop is unavailable', async () => {
   const { browserPeer, ctx, open, opener, handler } = await fixture()
-  vi.spyOn(ctx.sessionController, 'workspaceDesktop').mockReturnValue({ name: 'desktop', available: false, fileManager: 'finder' })
+  vi.spyOn(ctx.desktopFiles, 'hostDesktop').mockReturnValue({ name: 'desktop', available: false, fileManager: 'finder' })
   expect(await (await handler.fetch(new Request('http://localhost/api/present.host'), browserPeer)).json()).toMatchObject({ available: false })
   for (const action of ['open', 'reveal']) {
     expect((await open(`?sessionId=owner&seq=7&index=0&action=${action}`)).status).toBe(409)
@@ -238,11 +238,10 @@ it('refuses native opening without a matching Host mapping even when a same-name
 })
 
 it('opens a viewed child Session without activating an Agent', async () => {
-  const { session, readEvent, open, opener, resolveAgent } = await fixture()
+  const { session, readEvent, open, opener } = await fixture()
   readEvent.mockResolvedValueOnce({ session, target: { type: 'deliverables/presented', data: { turn: 1, callId: 'child', files: [{ path: '日记模板.docx' }] } } as SessionEvent })
   expect((await open('?sessionId=child&seq=7&index=0')).status).toBe(204)
   expect(opener).toHaveBeenCalledOnce()
-  expect(resolveAgent).not.toHaveBeenCalled()
 })
 
 it('refuses a presented file whose Session is neither live nor stored once its event was read', async () => {

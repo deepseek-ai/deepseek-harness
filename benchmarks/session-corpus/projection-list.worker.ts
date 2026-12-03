@@ -210,7 +210,7 @@ async function mountHost(ctx: Context, root: string, workload: typeof WORKLOADS[
   ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'synthetic', model: 'generated-model' }) } as never)
   ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
   new RemoteAccessService(ctx)
-  return createBenchmarkSessionController(ctx, { nativeOpen: false, ...(listWorkSliceMs === undefined ? {} : { listWorkSliceMs }) })
+  return createBenchmarkSessionController(ctx, listWorkSliceMs === undefined ? {} : { listWorkSliceMs })
 }
 
 async function memory(): Promise<Memory> {

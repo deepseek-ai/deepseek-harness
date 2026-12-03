@@ -181,9 +181,14 @@ describe('Session-list work slices', () => {
     expect(h.trace).toEqual(abortAt === 'first' ? ['cold:first'] : ['cold:first', 'cold:last'])
   })
 
-  it('resolves default and overridden budgets without changing native-opening input', () => {
+  it('resolves default and overridden budgets', () => {
     expect(SessionController.Config({}).listWorkSliceMs).toBe(16)
-    expect(SessionController.Config({ nativeOpen: false, listWorkSliceMs: 32 })).toMatchObject({ nativeOpen: false, listWorkSliceMs: 32 })
+    expect(SessionController.Config({ listWorkSliceMs: 32 })).toMatchObject({ listWorkSliceMs: 32 })
+  })
+
+  it('rejects the nativeOpen field that moved to workspace-files', () => {
+    // @ts-expect-error -- a profile written for an earlier release can still carry the moved field.
+    expect(() => SessionController.Config({ nativeOpen: false })).toThrow('expected nullable')
   })
 
   it('routes an overridden budget through the public Session Controller', async () => {
@@ -198,7 +203,7 @@ describe('Session-list work slices', () => {
     h.ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'test', model: 'test' }) } as never)
     h.ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
     const controller = await createSessionTestController(h.ctx, {
-      nativeOpen: false, listWorkSliceMs: 4, canOpenPath: () => false,
+      listWorkSliceMs: 4,
       defaultModelSelection: () => ({ provider: 'test', model: 'test' }), cwd: '/tmp',
     })
     const yieldWork = vi.spyOn(scheduler, 'yield')

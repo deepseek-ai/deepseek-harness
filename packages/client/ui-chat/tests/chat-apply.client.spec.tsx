@@ -80,7 +80,7 @@ async function bench() {
     openSession,
   } as never)
   runtime.remote.provideNamespaces({
-    session: { openWorkspacePath: vi.fn(async () => ({ ok: true, value: { opened: true } })) },
+    session: {},
   })
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)

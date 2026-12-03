@@ -1,18 +1,18 @@
-/** Path controller behavior: the once-per-page desktop read and the open/reveal outcomes over the Session Remote. */
+/** Path controller behavior: the once-per-page desktop read and the open/reveal outcomes over the desktopFiles Remote. */
 
 import { describe, expect, it, vi } from 'vitest'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import type { SessionOpenWorkspacePathRequest } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { DesktopFileOpenRequest } from '@deepseek-ai/dsh-api-remotes/client'
 import { OpenInAppPathController, type OpenInAppPathRemote } from '../src/client/open-path.ts'
 
-type SessionRemote = OpenInAppPathRemote['session']
+type DesktopFilesRemote = OpenInAppPathRemote['desktopFiles']
 
-function remoteOf(over: Partial<SessionRemote> = {}): OpenInAppPathRemote {
+function remoteOf(over: Partial<DesktopFilesRemote> = {}): OpenInAppPathRemote {
   return {
-    session: {
-      workspacePathApplications: async () => ({ ok: true, value: [] }),
-      canOpenWorkspacePath: async () => ({ ok: true, value: true }),
-      openWorkspacePath: async () => ({ ok: true, value: { opened: true } }),
+    desktopFiles: {
+      applications: async () => ({ ok: true, value: [] }),
+      canOpen: async () => ({ ok: true, value: true }),
+      open: async () => ({ ok: true, value: { opened: true } }),
       ...over,
     },
   }
@@ -20,27 +20,27 @@ function remoteOf(over: Partial<SessionRemote> = {}): OpenInAppPathRemote {
 
 describe('OpenInAppPathController desktop availability', () => {
   it('starts unanswered and shares one read across concurrent loads', async () => {
-    const canOpenWorkspacePath = vi.fn(async () => ({ ok: true as const, value: true }))
-    const controller = new OpenInAppPathController(remoteOf({ canOpenWorkspacePath }))
+    const canOpen = vi.fn(async () => ({ ok: true as const, value: true }))
+    const controller = new OpenInAppPathController(remoteOf({ canOpen }))
     expect(controller.desktop.getSnapshot()).toBeNull()
     await Promise.all([controller.load(), controller.load()])
     await controller.load()
-    expect(canOpenWorkspacePath).toHaveBeenCalledOnce()
+    expect(canOpen).toHaveBeenCalledOnce()
     expect(controller.desktop.getSnapshot()).toBe(true)
   })
 
   it('publishes no desktop for a refusing Host, a failed answer, and a rejecting carrier', async () => {
-    const refusing = new OpenInAppPathController(remoteOf({ canOpenWorkspacePath: async () => ({ ok: true, value: false }) }))
+    const refusing = new OpenInAppPathController(remoteOf({ canOpen: async () => ({ ok: true, value: false }) }))
     await refusing.load()
     expect(refusing.desktop.getSnapshot()).toBe(false)
 
     const failed = new OpenInAppPathController(remoteOf({
-      canOpenWorkspacePath: async () => ({ ok: false, error: new RemoteError('gateway/internal', 'boom', {}) }),
+      canOpen: async () => ({ ok: false, error: new RemoteError('gateway/internal', 'boom', {}) }),
     }))
     await failed.load()
     expect(failed.desktop.getSnapshot()).toBe(false)
 
-    const rejecting = new OpenInAppPathController(remoteOf({ canOpenWorkspacePath: () => Promise.reject(new Error('down')) }))
+    const rejecting = new OpenInAppPathController(remoteOf({ canOpen: () => Promise.reject(new Error('down')) }))
     await rejecting.load()
     expect(rejecting.desktop.getSnapshot()).toBe(false)
   })
@@ -48,12 +48,12 @@ describe('OpenInAppPathController desktop availability', () => {
 
 describe('OpenInAppPathController gestures', () => {
   it('sends the default-application open without an action and the reveal with one', async () => {
-    const openWorkspacePath = vi.fn(async (_request: SessionOpenWorkspacePathRequest, _signal?: AbortSignal) =>
+    const open = vi.fn(async (_request: DesktopFileOpenRequest, _signal?: AbortSignal) =>
       ({ ok: true as const, value: { opened: true as const } }))
-    const controller = new OpenInAppPathController(remoteOf({ openWorkspacePath }))
+    const controller = new OpenInAppPathController(remoteOf({ open }))
     expect(await controller.openPath('/w/clip.mp4', 'open')).toEqual({ kind: 'opened' })
     expect(await controller.openPath('/w/clip.mp4', 'reveal')).toEqual({ kind: 'revealed' })
-    expect(openWorkspacePath.mock.calls.map(call => call[0])).toEqual([
+    expect(open.mock.calls.map(call => call[0])).toEqual([
       { path: '/w/clip.mp4' },
       { path: '/w/clip.mp4', action: 'reveal' },
     ])
@@ -61,12 +61,12 @@ describe('OpenInAppPathController gestures', () => {
 
   it('names the failed gesture for a refused answer and for a rejecting carrier', async () => {
     const refused = new OpenInAppPathController(remoteOf({
-      openWorkspacePath: async () => ({ ok: false, error: new RemoteError('gateway/internal', 'boom', {}) }),
+      open: async () => ({ ok: false, error: new RemoteError('gateway/internal', 'boom', {}) }),
     }))
     expect(await refused.openPath('/w/clip.mp4', 'open')).toEqual({ kind: 'failed', failure: 'openError' })
     expect(await refused.openPath('/w/clip.mp4', 'reveal')).toEqual({ kind: 'failed', failure: 'revealError' })
 
-    const rejecting = new OpenInAppPathController(remoteOf({ openWorkspacePath: () => Promise.reject(new Error('down')) }))
+    const rejecting = new OpenInAppPathController(remoteOf({ open: () => Promise.reject(new Error('down')) }))
     expect(await rejecting.openPath('/w/clip.mp4', 'open')).toEqual({ kind: 'failed', failure: 'openError' })
   })
 })
@@ -76,7 +76,7 @@ it('queries current handlers and carries an explicit application without changin
   const applications = [{ id: '/Applications/Music.app', name: 'Music', default: true, icon: null }]
   const query = vi.fn(async () => ({ ok: true as const, value: applications }))
   const open = vi.fn(async () => ({ ok: true as const, value: { opened: true } }))
-  const controller = new OpenInAppPathController(remoteOf({ workspacePathApplications: query, openWorkspacePath: open }))
+  const controller = new OpenInAppPathController(remoteOf({ applications: query, open: open }))
   const signal = new AbortController().signal
   expect(await controller.applications('/file.mp3', signal)).toEqual(applications)
   expect(query).toHaveBeenCalledWith({ path: '/file.mp3' }, signal)
@@ -88,32 +88,32 @@ it('queries current handlers and carries an explicit application without changin
 
 
 it('distinguishes failed association queries from an empty application list', async () => {
-  const remote = remoteOf({ workspacePathApplications: async () => ({ ok: false, error: new RemoteError('gateway/internal', 'unavailable', {}) }) })
+  const remote = remoteOf({ applications: async () => ({ ok: false, error: new RemoteError('gateway/internal', 'unavailable', {}) }) })
   const controller = new OpenInAppPathController(remote)
   expect(await controller.applications('/file.mp3', new AbortController().signal)).toBeNull()
-  const rejecting = new OpenInAppPathController(remoteOf({ workspacePathApplications: async () => { throw new Error('disconnected') } }))
+  const rejecting = new OpenInAppPathController(remoteOf({ applications: async () => { throw new Error('disconnected') } }))
   expect(await rejecting.applications('/file.mp3', new AbortController().signal)).toBeNull()
 })
 
 describe('OpenInAppPathController association answers', () => {
-  type Answer = Awaited<ReturnType<SessionRemote['workspacePathApplications']>>
+  type Answer = Awaited<ReturnType<DesktopFilesRemote['applications']>>
   const app = (name: string, icon: string | null = null) => ({ id: `/Applications/${name}.app`, name, default: true, icon })
   const answered = (...apps: ReturnType<typeof app>[]): Answer => ({ ok: true, value: apps })
   /** A Remote whose association queries settle when the test answers them, and reject once cancelled. */
   function deferredRemote() {
     const queries: { path: string; signal: AbortSignal | undefined; answer: (result: Answer) => void }[] = []
-    const workspacePathApplications = vi.fn((request: { path: string }, signal?: AbortSignal) => new Promise<Answer>((answer, reject) => {
+    const applications = vi.fn((request: { path: string }, signal?: AbortSignal) => new Promise<Answer>((answer, reject) => {
       queries.push({ path: request.path, signal, answer })
       signal?.addEventListener('abort', () => { reject(new Error('cancelled')) }, { once: true })
     }))
-    return { queries, controller: new OpenInAppPathController(remoteOf({ workspacePathApplications })) }
+    return { queries, controller: new OpenInAppPathController(remoteOf({ applications })) }
   }
 
   it('shares an answer across files with the same final extension and keeps extensionless names apart', async () => {
     const answers: Record<string, Answer> = {
       '/w/notes.txt': answered(app('TextEdit')), '/w/Makefile': answered(app('Xcode')), '/w/.env': answered(app('Zed')),
     }
-    const controller = new OpenInAppPathController(remoteOf({ workspacePathApplications: async ({ path }) => answers[path]! }))
+    const controller = new OpenInAppPathController(remoteOf({ applications: async ({ path }) => answers[path]! }))
     const signal = new AbortController().signal
     expect(controller.cachedApplications('/w/notes.txt')).toBeUndefined()
     for (const path of Object.keys(answers)) await controller.applications(path, signal)
@@ -155,11 +155,11 @@ describe('OpenInAppPathController association answers', () => {
   })
 
   it('keeps the recorded answer through refused and rejected queries', async () => {
-    const workspacePathApplications = vi.fn<SessionRemote['workspacePathApplications']>()
+    const applications = vi.fn<DesktopFilesRemote['applications']>()
       .mockResolvedValueOnce(answered(app('Preview')))
       .mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'boom', {}) })
       .mockRejectedValueOnce(new Error('down'))
-    const controller = new OpenInAppPathController(remoteOf({ workspacePathApplications }))
+    const controller = new OpenInAppPathController(remoteOf({ applications }))
     const signal = new AbortController().signal
     await controller.applications('/w/a.png', signal)
     expect(await controller.applications('/w/a.png', signal)).toBeNull()

@@ -1,7 +1,6 @@
 /** Browser-safe request, result, and lifecycle vocabulary for the Session Remote service. */
 
 import type {} from '@deepseek-ai/dsh-agent/types'
-import type { NativeFileApplication } from '@deepseek-ai/dsh-native-command/types'
 import type {
   ImageAttachmentLimits, ImageAttachmentRef, ImageMediaType,
 } from '@deepseek-ai/dsh-attachment'
@@ -316,21 +315,6 @@ export interface SessionCancelRequest {
 /** Receipt after cancellation is admitted to the live Agent. */
 export interface SessionCancelValue {
   readonly accepted: true
-}
-
-/** Request to open one path prepared by a Session-aware caller on the Host desktop. */
-export interface SessionOpenWorkspacePathRequest {
-  /** File-manager navigation when requested; omission uses the default application. */
-  readonly action?: 'reveal'
-  /** Registered application identifier; ignored for reveal. Omission preserves the operating system default. */
-  readonly application?: string
-  /** Path after best-effort Session workspace resolution, in Host filesystem syntax. */
-  readonly path: string
-}
-
-/** Confirmation that the Host handed a workspace path to its native opener. */
-export interface SessionOpenWorkspacePathValue {
-  readonly opened: true
 }
 
 /** Client-minted prompt identity used to reconcile optimistic and durable messages. */
@@ -661,6 +645,3 @@ declare module '@deepseek-ai/cordis' {
 
 /** JSON-compatible projection value accepted by list consumers. */
 export type SessionProjectionValue = JsonValue
-
-/** Application metadata returned by the serving desktop for one file. */
-export type SessionWorkspacePathApplication = NativeFileApplication

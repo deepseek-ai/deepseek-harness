@@ -453,7 +453,7 @@ describe('connection node half', () => {
   it('requires the same browser session for every method on every trusted authority', async () => {
     const { ctx, routes, dispose } = await mounted({ trustedHosts: ['harness.example'] })
     const methods = [
-      'session/openWorkspacePath',
+      'desktopFiles/open',
       'llm/discoverModels', 'skills/list', 'agentPresets/list',
     ]
     for (const method of methods) {
@@ -1042,7 +1042,7 @@ describe('connection node half over a real HTTP server', () => {
     try {
       const methods = [
         'settings/openSettingsDocument',
-        'session/openWorkspacePath',
+        'desktopFiles/open',
         'llm/discoverModels', 'skills/list',
         'agentPresets/list',
         'llm/listProviders', 'models/catalog',

@@ -59,7 +59,7 @@ function smokeOptions(
         entry('attachment-local', { dshHome: join(cwd, '.dsh') }), entry('fs-local', { cwd }),
         entry('commands'), entry('credentials-local', { dshHome: join(cwd, '.dsh'), watch: false }),
         entry('client-connection'), entry('client-file-upload'),
-        entry('api-session-controller', { nativeOpen: false }, 'controller'),
+        entry('api-session-controller', {}, 'controller'),
         { name: scheduleProvider, id: 'schedule' },
       ], null, 2))
       await symlink(resolverModules, join(cwd, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir')

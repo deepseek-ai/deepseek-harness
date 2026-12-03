@@ -3,12 +3,12 @@ import { useCallback } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-deliverables/client'
 import { parseNativeFileApplications } from '@deepseek-ai/dsh-native-command/types'
-import type { SessionWorkspacePathApplication } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
 import { useFileApplications } from './file-applications.ts'
 import { OpenTargetButton, type OpenTargetOperation, type OpenTargetReporter } from './OpenTargetButton.tsx'
 import type { NS } from './locales.ts'
 
-async function queryRoute(url: string, signal: AbortSignal): Promise<readonly SessionWorkspacePathApplication[] | null> {
+async function queryRoute(url: string, signal: AbortSignal): Promise<readonly NativeFileApplication[] | null> {
   try {
     const response = await fetch(url, { signal })
     if (!response.ok) return null
