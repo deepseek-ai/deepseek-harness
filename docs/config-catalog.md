@@ -3381,8 +3381,8 @@ export interface McpManagedServerEntry {
 
 ## `@deepseek-ai/dsh-message-feedback`
 
-- `inject`: `sessionPersistence` · `sessions`
-- `source`: [`packages/feedback/message-feedback/src/index.ts:40`](../packages/feedback/message-feedback/src/index.ts)
+- `inject`: `sessions` · `sessionProjections`
+- `source`: [`packages/feedback/message-feedback/src/index.ts:35`](../packages/feedback/message-feedback/src/index.ts)
 
 ```ts config-catalog
 /** Required deployment policy for optional notes. */
@@ -4248,7 +4248,7 @@ export interface Config {
 
 - `inject`: `sessions` · `otel`
 - `refs`: [`LogExporterOptions`](../packages/telemetry/otel/src/index.ts) · [`SessionLogProcessorOptions`](../packages/telemetry/otel/src/index.ts)
-- `source`: [`packages/session/session-telemetry-otel/src/index.ts:201`](../packages/session/session-telemetry-otel/src/index.ts)
+- `source`: [`packages/session/session-telemetry-otel/src/index.ts:200`](../packages/session/session-telemetry-otel/src/index.ts)
 
 ```ts config-catalog
 /**

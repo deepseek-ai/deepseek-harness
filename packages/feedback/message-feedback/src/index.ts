@@ -5,34 +5,29 @@
 
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { isDeepStrictEqual } from 'node:util'
 import { Context, Service } from '@deepseek-ai/cordis'
 import s from '@deepseek-ai/schemastery'
-import { z } from 'zod'
-import { FEEDBACK_CATEGORIES } from '@deepseek-ai/dsh-command-feedback'
-import { SessionSeq } from '@deepseek-ai/dsh-session/types'
-import { deriveEventMessage, isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/types'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
-import type {} from '@deepseek-ai/dsh-session'
-import type { SessionInspection } from '@deepseek-ai/dsh-session-persistence'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+import { messageFeedbackProjection, type MessageFeedbackState, type ProjectedItem } from './message-feedback-projection.ts'
 import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
 import type {
   MessageFeedbackDeleteRequest,
   MessageFeedbackDeleteResult,
   MessageFeedbackFailure,
   MessageFeedbackItem,
-  MessageFeedbackListRequest,
   MessageFeedbackListResult,
   MessageFeedbackNoteBlank,
   MessageFeedbackNoteTooLarge,
   MessageFeedbackPutRequest,
   MessageFeedbackPutResult,
   MessageFeedbackRejected,
-  MessageFeedbackSessionNotFound,
   MessageFeedbackSuccess,
   MessageFeedbackVersion,
   MessageFeedbackVersionConflict,
 } from './types.ts'
+import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 
 export type * from './types.ts'
 
@@ -46,43 +41,25 @@ declare module '@deepseek-ai/cordis' {
   interface Context {
     messageFeedback: MessageFeedbackService
   }
-  interface Events {
-    /**
-     * Observe a durable cold feedback mutation without publishing a live Session.
-     * Observers run before write ownership is released and must not await
-     * another message-feedback operation for this Session. The payload is borrowed
-     * read-only; deep-clone it before transferring ownership (for example, to Session.fromRestore).
-     * @param inspection - committed canonical prefix, including the feedback as its last event.
-     * @mode parallel
-     */
-    'feedback/committed'(inspection: SessionInspection): void
-  }
 }
 
-const timestamp = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
-const itemSchema = z.object({
-  messageId: z.string().min(1),
-  rating: z.enum(['positive', 'negative']),
-  note: z.string().refine(note => note.trim().length > 0).optional(),
-  category: z.enum(FEEDBACK_CATEGORIES).optional(),
-  version: z.uuid(),
-  createdAt: timestamp,
-  updatedAt: timestamp,
-}).refine(item => item.updatedAt >= item.createdAt)
-const putSchema = z.object({ sessionId: z.string().min(1), item: itemSchema })
-const deleteSchema = z.object({ sessionId: z.string().min(1), messageId: z.string().min(1) })
-
-type FeedbackEvent = SessionEvent<'feedback/message-put' | 'feedback/message-delete'>
 type Mutation = Pick<SessionEvent<'feedback/message-put'>, 'type' | 'data'>
   | Pick<SessionEvent<'feedback/message-delete'>, 'type' | 'data'>
 type Append = (event?: Mutation) => Promise<void>
-type MissingSession = MessageFeedbackRejected<MessageFeedbackSessionNotFound>
 type ResolvedNote = MessageFeedbackSuccess<string | undefined>
   | MessageFeedbackRejected<MessageFeedbackNoteBlank | MessageFeedbackNoteTooLarge>
 
 /** Return a caller-owned immutable value, detached from the log. */
-function snapshotItem(item: MessageFeedbackItem): MessageFeedbackItem {
-  return Object.freeze({ ...item })
+function snapshotItem(item: ProjectedItem): MessageFeedbackItem {
+  return Object.freeze({
+    messageId: item.messageId as MessageId,
+    rating: item.rating,
+    ...item.note === undefined ? {} : { note: item.note },
+    ...item.category === undefined ? {} : { category: item.category },
+    version: item.version as MessageFeedbackVersion,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  })
 }
 
 function success<T>(value: T): MessageFeedbackSuccess<T> {
@@ -93,30 +70,15 @@ function rejected<E extends MessageFeedbackFailure>(error: E): MessageFeedbackRe
   return Object.freeze({ ok: false, error: Object.freeze(error) })
 }
 
-/** Validate persisted payloads before deriving current, Session-owned feedback. */
-function currentItems(sessionId: SessionId, events: readonly SessionEvent[]): MessageFeedbackItem[] {
-  const items = new Map<MessageFeedbackItem['messageId'], MessageFeedbackItem>()
-  for (const event of events) {
-    switch (event.type) {
-      case 'feedback/message-put':
-        putSchema.parse(event.data)
-        if (event.data.sessionId === sessionId) items.set(event.data.item.messageId, event.data.item)
-        break
-      case 'feedback/message-delete':
-        deleteSchema.parse(event.data)
-        if (event.data.sessionId === sessionId) items.delete(event.data.messageId)
-        break
-      default:
-        // Other plugins' events do not change message feedback.
-        break
-    }
-  }
-  return [...items.values()]
-}
-
-/** Session-log service; cold operations never construct a Session or Agent. */
+/**
+ * Canonical message-feedback service. Every operation receives a live Session
+ * resolved for the call: Typert maps the wire `sessionId` through the
+ * configured Session lookup, which resumes a stored Session before the call
+ * arrives. Mutations append to the live log; `list` reads the final state of
+ * the Session's feedback projection.
+ */
 export class MessageFeedbackService extends TypertRemoteService {
-  static inject = ['sessionPersistence', 'sessions']
+  static inject = ['sessions', 'sessionProjections']
 
   /** Loader validation for the required note-size policy. */
   static Config: s<Config> = s.object({
@@ -125,6 +87,7 @@ export class MessageFeedbackService extends TypertRemoteService {
 
   private readonly maxNoteBytes: number
   private readonly operationTails = new Map<SessionId, Promise<void>>()
+  private feedbackProjection!: ProjectionHandle<MessageFeedbackState>
   private mutationAdmissionOpen = true
 
   /**
@@ -139,7 +102,8 @@ export class MessageFeedbackService extends TypertRemoteService {
     this.maxNoteBytes = config.maxNoteBytes
   }
 
-  protected [Service.init](): void {
+  protected async [Service.init](): Promise<void> {
+    this.feedbackProjection = await this.ctx.sessionProjections.register(messageFeedbackProjection)
     this.ctx.effect(() => async () => {
       this.mutationAdmissionOpen = false
       await Promise.all(this.operationTails.values())
@@ -147,34 +111,37 @@ export class MessageFeedbackService extends TypertRemoteService {
   }
 
   /**
-   * Read current feedback from the canonical log.
-   * @param request - Session to inspect.
-   * @returns immutable items or a definite persistence miss.
+   * Read current feedback from the resolved live Session's projection state.
+   * Typert resolves the wire session id through the configured `session`
+   * lookup, so a stored Session is resumed before this method runs and a
+   * Session that cannot be resolved rejects outside the service.
+   * @param session - live Session resolved by Typert from the wire session id.
+   * @returns immutable current items in log order.
    */
   @Remote('list')
-  list(request: MessageFeedbackListRequest): Promise<MessageFeedbackListResult> {
-    return this.enqueue(request.sessionId, () => this.withSession(request.sessionId, false, events =>
-      success(Object.freeze({ items: Object.freeze(currentItems(request.sessionId, events).map(snapshotItem)) }))))
+  list(session: Session): Promise<MessageFeedbackListResult> {
+    return this.enqueue(session.id, () => Promise.resolve(success(Object.freeze({
+      items: Object.freeze(this.stateOf(session).items.map(snapshotItem)),
+    }))))
   }
 
   /**
    * Create or replace feedback after checking its current version.
    * Matching no-ops retain the version and append no event.
-   * @param request - Target, desired value, and observed item version.
+   * @param session - live Session resolved by Typert from the wire session id.
+   * @param request - desired value and observed item version.
    * @returns the durable item or an explicit business failure.
    */
   @Remote('put')
-  put(request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult> {
+  put(session: Session, request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult> {
     const note = this.resolveNote(request.note)
     if (!note.ok) return Promise.resolve(note)
-    return this.enqueue(request.sessionId, () => this.withSession(request.sessionId, true, async (events, append) => {
-      const items = currentItems(request.sessionId, events)
-      if (!events.some(event => event.type === 'assistant/message'
-        && isAppendSurfaceEvent(event)
-        && deriveEventMessage(event)?.id === request.messageId)) {
-        return rejected({ code: 'target-not-found', sessionId: request.sessionId, messageId: request.messageId })
+    return this.enqueue(session.id, () => this.applyToLiveSession(session, async (append) => {
+      const state = this.stateOf(session)
+      if (!state.targets.includes(request.messageId)) {
+        return rejected({ code: 'target-not-found', sessionId: session.id, messageId: request.messageId })
       }
-      const existing = items.find(item => item.messageId === request.messageId)
+      const existing = state.items.find(item => item.messageId === request.messageId)
       if (request.ifVersion !== (existing?.version ?? null)) {
         return rejected(this.versionConflict(existing ?? null))
       }
@@ -193,23 +160,24 @@ export class MessageFeedbackService extends TypertRemoteService {
         createdAt: existing?.createdAt ?? now,
         updatedAt: existing === undefined ? now : Math.max(now, existing.updatedAt),
       }
-      await append({ type: 'feedback/message-put', data: { sessionId: request.sessionId, item } })
+      await append({ type: 'feedback/message-put', data: { sessionId: session.id, item } })
       return success(snapshotItem(item))
     }))
   }
 
   /**
    * Delete one item after checking its version; absence succeeds without an event.
-   * @param request - Session, message, and observed item version.
+   * @param session - live Session resolved by Typert from the wire session id.
+   * @param request - message and observed item version.
    * @returns the stable absent postcondition or an explicit failure.
    */
   @Remote('delete')
-  delete(request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult> {
-    return this.enqueue(request.sessionId, () => this.withSession(request.sessionId, true, async (events, append) => {
-      const existing = currentItems(request.sessionId, events).find(item => item.messageId === request.messageId)
+  delete(session: Session, request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult> {
+    return this.enqueue(session.id, () => this.applyToLiveSession(session, async (append) => {
+      const existing = this.stateOf(session).items.find(item => item.messageId === request.messageId)
       if (existing !== undefined) {
         if (request.ifVersion !== existing.version) return rejected(this.versionConflict(existing))
-        await append({ type: 'feedback/message-delete', data: { sessionId: request.sessionId, messageId: request.messageId } })
+        await append({ type: 'feedback/message-delete', data: { sessionId: session.id, messageId: request.messageId } })
       } else {
         await append()
       }
@@ -217,70 +185,33 @@ export class MessageFeedbackService extends TypertRemoteService {
     }))
   }
 
-  /** Hold cold write ownership across read/compare/append; use live owners directly. */
-  private async withSession<T>(
-    sessionId: SessionId,
-    write: boolean,
-    operation: (events: readonly SessionEvent[], append: Append) => T | Promise<T>,
-  ): Promise<T | MissingSession> {
-    if (this.ctx.sessions.get(sessionId) === undefined
-      && await this.ctx.sessionPersistence.stat(sessionId) === undefined
-      && this.ctx.sessions.get(sessionId) === undefined) {
-      return rejected({ code: 'session-not-found', sessionId })
-    }
-    const live = this.ctx.sessions.get(sessionId)
-    if (live !== undefined) {
-      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-      return operation(live.snapshotEvents(), async (event) => {
-        if (event !== undefined) {
-          live.append(event.type, event.data)
-        }
-        // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-        const last = live.snapshotEvents().at(-1)
-        if (!(await this.ctx.sessions.flush(live))) {
-          throw new Error(
-            `message-feedback: no durability listener participated for live session '${sessionId}'`,
-          )
-        }
-        // Listener participation alone does not prove this Session has a persistence writer.
-        const handle = await this.ctx.sessionPersistence.open(sessionId, 'read')
-        try {
-          const { events: stored } = await handle.read(last?.seq ?? 0, 1)
-          if (!isDeepStrictEqual(
-            [handle.header.id, handle.header.createdAt, handle.header.cwd],
-            [live.header.id, live.header.createdAt, live.header.cwd],
-          )
-            || (last !== undefined && !isDeepStrictEqual(stored[0], last))) {
-            throw new Error(`message-feedback: feedback prefix is not durable for live session '${sessionId}'`)
-          }
-        } finally {
-          await handle.close()
-        }
-      })
-    }
-    const handle = await this.ctx.sessionPersistence.open(sessionId, write ? 'write' : 'read')
-    try {
-      const { events } = await handle.read()
-      return await operation(events, async (event) => {
-        const entry: FeedbackEvent | undefined = event === undefined ? undefined
-          : { ...event, seq: SessionSeq(events.length), time: Date.now() }
-        if (entry !== undefined) await handle.append([entry])
-        await handle.flush()
-        if (entry !== undefined) {
-          try {
-            await this.ctx.parallel('feedback/committed', {
-              meta: handle.header,
-              inheritedEventCount: handle.inheritedEventCount,
-              events: [...events, entry],
-            })
-          } catch (error) {
-            this.ctx.logger.warn('message-feedback: committed feedback observer failed', error)
-          }
-        }
-      })
-    } finally {
-      await handle.close()
-    }
+  /** Read the final projection state of a live Session. */
+  private stateOf(session: Session): MessageFeedbackState {
+    return this.feedbackProjection.stateOf(session)
+  }
+
+  /**
+   * Run one material mutation against the resolved live Session: append through
+   * the Session and await its durability flush listeners.
+   * @param live - live Session receiving the mutation.
+   * @param operation - projection-state comparison and append work.
+   * @returns the operation result.
+   */
+  private async applyToLiveSession<T>(
+    live: Session,
+    operation: (append: Append) => T | Promise<T>,
+  ): Promise<T> {
+    const sessionId = live.id
+    return operation(async (event) => {
+      if (event !== undefined) {
+        live.append(event.type, event.data)
+      }
+      if (!(await this.ctx.sessions.flush(live))) {
+        throw new Error(
+          `message-feedback: no durability listener participated for live session '${sessionId}'`,
+        )
+      }
+    })
   }
 
   private resolveNote(note: string | undefined): ResolvedNote {
@@ -293,7 +224,7 @@ export class MessageFeedbackService extends TypertRemoteService {
     return success(note)
   }
 
-  private versionConflict(current: MessageFeedbackItem | null): MessageFeedbackVersionConflict {
+  private versionConflict(current: ProjectedItem | null): MessageFeedbackVersionConflict {
     return { code: 'version-conflict', current: current === null ? null : snapshotItem(current) }
   }
 

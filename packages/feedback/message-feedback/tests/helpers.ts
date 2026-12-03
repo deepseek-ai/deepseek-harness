@@ -13,6 +13,7 @@ import { SessionLogOffset,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionPersistence, {
   SessionAlreadyExistsError,
   SessionHandleClosedError,
@@ -23,10 +24,16 @@ import SessionPersistence, {
   type SessionHandle,
   type SessionPersistenceSnapshot,
 } from '@deepseek-ai/dsh-session-persistence'
-import MessageFeedbackService from '../src/index.ts'
+import MessageFeedbackService, {
+  type MessageFeedbackDeleteRequest,
+  type MessageFeedbackDeleteResult,
+  type MessageFeedbackListResult,
+  type MessageFeedbackPutRequest,
+  type MessageFeedbackPutResult,
+} from '../src/index.ts'
 
 export interface MessageFixture {
-  readonly session: Session
+  readonly session: SessionInterface
   readonly userMessageId: MessageId
   readonly assistantMessageIds: readonly [MessageId, MessageId]
   readonly emptyAssistantMessageId: MessageId
@@ -82,10 +89,22 @@ export function appendMessageFixture(session: SessionInterface): Omit<MessageFix
   }
 }
 
-/** Construct one cold persistence fixture without publishing a live Session. */
+/** Publish a fresh live harness Session and append the deterministic transcript to it. */
+export function liveMessageFixture(harness: TestHarness, rawId: string): MessageFixture {
+  const session = harness.ctx.sessions.create(brandString<SessionId>(rawId), { meta: { cwd: harness.root } })
+  return { session, ...appendMessageFixture(session) }
+}
+
+/** Construct one detached Session that is only stored once a test calls `persistence.persist`. */
 export function messageFixture(
   rawId: string,
-  options: { readonly createdAt?: number; readonly cwd?: string } = {},
+  options: {
+    readonly createdAt?: number
+    readonly cwd?: string
+    readonly origin?: SessionHeader['origin']
+    readonly parentSession?: SessionId
+    readonly delegationDepth?: number
+  } = {},
 ): MessageFixture {
   const id = brandString<SessionId>(rawId)
   const header: SessionHeader = {
@@ -94,29 +113,50 @@ export function messageFixture(
     createdAt: options.createdAt ?? 1_700_000_000_000,
     isSeeded: false,
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
+    ...(options.origin === undefined ? {} : { origin: options.origin }),
+    ...(options.parentSession === undefined ? {} : { parentSession: options.parentSession }),
+    ...(options.delegationDepth === undefined ? {} : { delegationDepth: options.delegationDepth }),
   }
   const session = Session.create(id, [], header)
   return { session, ...appendMessageFixture(session) }
 }
 
+/** One feedback record as it appears in the canonical Session log. */
+export type FeedbackRecord = Pick<SessionEvent<'feedback/message-put'>, 'type' | 'data'>
+  | Pick<SessionEvent<'feedback/message-delete'>, 'type' | 'data'>
+
+/**
+ * Select the canonical feedback events from a log, dropping the transcript and
+ * lifecycle events around them.
+ * @param events - a live snapshot or a stored log.
+ * @returns the feedback records in log order.
+ */
+export function feedbackEvents(events: readonly SessionEvent[]): FeedbackRecord[] {
+  const records: FeedbackRecord[] = []
+  for (const event of events) {
+    if (event.type === 'feedback/message-put') records.push({ type: 'feedback/message-put', data: event.data })
+    if (event.type === 'feedback/message-delete') records.push({ type: 'feedback/message-delete', data: event.data })
+  }
+  return records
+}
+
 /** One stored session in the in-memory test backend. */
-interface StoredSession {
+export interface StoredSession {
   readonly meta: SessionHeader
   events: readonly SessionEvent[]
 }
 
-/** Minimal controllable persistence provider for service-level tests. */
+/** Minimal controllable persistence provider: `durable` holds exactly what a flush listener checkpointed. */
 class TestPersistence extends SessionPersistence {
   readonly durable = new Map<SessionId, StoredSession>()
   readFailure: Error | undefined
-  appendFailure: Error | undefined
-  flushFailure: Error | undefined
   openCalls: SessionAccess[] = []
   closeCalls = 0
-  appendCalls = 0
   statCalls = 0
   readCalls = 0
   onRead: (() => void | Promise<void>) | undefined
+  /** Optional barrier run by the harness durability listener before it persists a Session. */
+  onFlush: ((session: SessionInterface) => void | Promise<void>) | undefined
   onStat: (() => void | Promise<void>) | undefined
 
   async create(header: SessionHeader): Promise<SessionHandle> {
@@ -126,7 +166,7 @@ class TestPersistence extends SessionPersistence {
     return this.handle(stored, 'write')
   }
 
-  // Appends are durable on resolution here; nothing buffers, so the service-wide flush is a no-op.
+  // The harness persists through its `session/flush` listener, so the provider-wide barrier has nothing buffered.
   async flush(): Promise<void> {}
 
   async open(id: SessionId, access: SessionAccess): Promise<SessionHandle> {
@@ -172,14 +212,11 @@ class TestPersistence extends SessionPersistence {
       append: async (events) => {
         if (closed) throw new SessionHandleClosedError(stored.meta.id, 'append')
         if (access !== 'write') throw new SessionReadOnlyError(stored.meta.id, 'append')
-        if (this.appendFailure !== undefined) throw this.appendFailure
-        this.appendCalls += 1
         stored.events = [...stored.events, ...events]
       },
       flush: async () => {
         if (closed) throw new SessionHandleClosedError(stored.meta.id, 'flush')
         if (access !== 'write') throw new SessionReadOnlyError(stored.meta.id, 'flush')
-        if (this.flushFailure !== undefined) throw this.flushFailure
       },
       close: async () => { closed = true; this.closeCalls += 1 },
       [Symbol.asyncDispose]() { return handle.close() },
@@ -187,6 +224,12 @@ class TestPersistence extends SessionPersistence {
     return handle
   }
 
+  /**
+   * Harness `session/flush` durability listener: checkpoint the live Session's
+   * header and complete log. Tests spy on this method to model a writer that
+   * stores the wrong checkpoint.
+   * @param session - live Session whose buffered events reached the barrier.
+   */
   persist(session: SessionInterface): void {
     this.durable.set(session.id, { meta: session.header, events: [...session.snapshotEvents()] })
   }
@@ -196,38 +239,152 @@ class TestPersistence extends SessionPersistence {
   }
 }
 
+/**
+ * Stand-in for the `RemoteError` production Typert throws when a lookup
+ * rejects. session-controller's `session` lookup reports these stable codes
+ * from `resolveAgent`; the Gateway rejects the call with that error before the
+ * message-feedback service is invoked, so the service never sees the id.
+ */
+export class SessionLookupError extends Error {
+  /** Structural RemoteError marker read by `remoteErrorOf`. */
+  readonly isDSHRemoteError: true = true
+
+  constructor(
+    readonly code: 'session/not-found' | 'session/agent-busy' | 'gateway/internal',
+    message: string,
+    readonly details: Readonly<Record<string, unknown>> = {},
+  ) {
+    super(message)
+    this.name = 'RemoteError'
+  }
+}
+
+function subagentOwnership(sessionId: SessionId): SessionLookupError {
+  return new SessionLookupError(
+    'session/agent-busy',
+    `session "${sessionId}" is owned by subagent routing`,
+    { reason: 'use subagent delivery for this child session' },
+  )
+}
+
+/** Outcome of resolving one ordinary Session id, matching `ApiSessionAgentResult`. */
+export type ResolvedTestAgent = { readonly agent: { readonly session: SessionInterface } } | { readonly error: Error }
+
+/**
+ * Host Session-controller stand-in. It mirrors `resolveAgent`: an existing
+ * live Session resolves directly, a stored ordinary Session is restored from
+ * its header and event seed into `ctx.sessions`, and missing, subagent-owned,
+ * or failed resumes report a stable error instead of publishing a Session.
+ */
+export class TestSessionController {
+  /** Every id the controller was asked to resolve, in call order. */
+  readonly activationCalls: SessionId[] = []
+  /** Ids that were cold and therefore restored from storage into `ctx.sessions`. */
+  readonly resumeCalls: SessionId[] = []
+  /** When set, every resolution reports this resume failure instead of activating. */
+  activationFailure: Error | undefined
+
+  constructor(private readonly ctx: Context, private readonly persistence: TestPersistence) {}
+
+  async resolveAgent(sessionId: SessionId): Promise<ResolvedTestAgent> {
+    this.activationCalls.push(sessionId)
+    if (this.activationFailure !== undefined) return { error: this.activationFailure }
+    const existing = this.ctx.sessions.get(sessionId)
+    if (existing !== undefined) {
+      return existing.header.origin === 'subagent'
+        ? { error: subagentOwnership(sessionId) }
+        : { agent: { session: existing } }
+    }
+    const stored = this.persistence.durable.get(sessionId)
+    if (stored === undefined) {
+      return { error: new SessionLookupError('session/not-found', `session "${sessionId}" not found`, { sessionId }) }
+    }
+    if (stored.meta.origin === 'subagent') return { error: subagentOwnership(sessionId) }
+    this.resumeCalls.push(sessionId)
+    return { agent: { session: this.ctx.sessions.create(sessionId, { seed: stored.events, meta: stored.meta }) } }
+  }
+
+  /**
+   * The resolver session-controller configures for Typert's `session` lookup:
+   * it throws what `resolveAgent` reported. Production throws `RemoteError`.
+   * @param sessionId - decoded wire `sessionId` field.
+   * @returns the resolved live Session.
+   */
+  async lookupSession(sessionId: SessionId): Promise<SessionInterface> {
+    const found = await this.resolveAgent(sessionId)
+    if ('error' in found) throw found.error
+    return found.agent.session
+  }
+}
+
 export interface TestHarness {
   readonly ctx: Context
   readonly persistence: TestPersistence
+  readonly sessionController: TestSessionController
   readonly root: string
+  /**
+   * Remote-equivalent `messageFeedback.put`: Typert's Gateway resolves the
+   * leading wire `sessionId` lookup through the `session` resolver, then calls
+   * the Host method with the resolved live Session and the JSON request.
+   */
+  remotePut(sessionId: SessionId, request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult>
+  /** Remote-equivalent `messageFeedback.delete`, resolved as {@link TestHarness.remotePut}. */
+  remoteDelete(sessionId: SessionId, request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult>
+  /** Remote-equivalent `messageFeedback.list`, resolved as {@link TestHarness.remotePut}. */
+  remoteList(sessionId: SessionId): Promise<MessageFeedbackListResult>
   disposeFeedback(): Promise<void>
   dispose(): Promise<void>
 }
 
-/** Compose feedback over a controllable Session persistence backend. */
-export async function setupHarness(maxNoteBytes = 64): Promise<TestHarness> {
+/**
+ * Compose feedback over a controllable Session persistence backend.
+ * @param maxNoteBytes - note-size policy handed to the service.
+ * @param options.durabilityListener - register the harness's `session/flush`
+ *   writer (default); `false` models a Host in which no durability listener
+ *   participates for the live Session.
+ */
+export async function setupHarness(
+  maxNoteBytes = 64,
+  options: { readonly durabilityListener?: boolean } = {},
+): Promise<TestHarness> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-message-feedback-test-'))
   const ctx = new Context()
-  let disposeFeedback: (() => Promise<void>) | undefined
   try {
     await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TestPersistence)
+    const persistence = ctx.sessionPersistence as TestPersistence
+    const sessionController = new TestSessionController(ctx, persistence)
+    if (options.durabilityListener !== false) {
+      ctx.on('session/flush', async (session) => {
+        await persistence.onFlush?.(session)
+        persistence.persist(session)
+      })
+    }
     const feedbackFiber = await ctx.plugin(MessageFeedbackService, { maxNoteBytes })
-    disposeFeedback = feedbackFiber.dispose
+    return {
+      ctx,
+      persistence,
+      sessionController,
+      root,
+      async remotePut(sessionId, request) {
+        return ctx.messageFeedback.put(await sessionController.lookupSession(sessionId), request)
+      },
+      async remoteDelete(sessionId, request) {
+        return ctx.messageFeedback.delete(await sessionController.lookupSession(sessionId), request)
+      },
+      async remoteList(sessionId) {
+        return ctx.messageFeedback.list(await sessionController.lookupSession(sessionId))
+      },
+      disposeFeedback: () => feedbackFiber.dispose(),
+      async dispose() {
+        await ctx.fiber.dispose()
+        await rm(root, { recursive: true, force: true })
+      },
+    }
   } catch (error) {
     await ctx.fiber.dispose()
     await rm(root, { recursive: true, force: true })
     throw error
-  }
-  if (disposeFeedback === undefined) throw new Error('message feedback test plugin did not load')
-  return {
-    ctx,
-    persistence: ctx.sessionPersistence as unknown as TestPersistence,
-    root,
-    disposeFeedback,
-    async dispose() {
-      await ctx.fiber.dispose()
-      await rm(root, { recursive: true, force: true })
-    },
   }
 }

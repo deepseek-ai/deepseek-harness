@@ -2847,11 +2847,6 @@
   "packages/session/session-format-v3-to-v4/tests/retired-content.spec.ts": {
     "092994aa873304fc43419946316acbad7deee8cddf9dd696fd4ebd8d2da354f9": 1
   },
-  "packages/session/session-log-deepseek/tests/feedback-composition.spec.ts": {
-    "0f32a8ea0c6b4ca7c61024d09045fc1c45b7f05a8353f8a6b48102e9f57454aa": 1,
-    "cb270048f3230e57fd4abc35f05fe8e19748560b6b4bf278cece5b951287dacf": 1,
-    "efc999bbede5d5275d0ca10274355756bbd7d81ec8c79ac8d94c8aa29d1bc86f": 1
-  },
   "packages/session/session-persistence-jsonl/src/zstd.ts": {
     "725443d2b7ed98365855fdd6b27c346c991fed78db346232ad624c70adaf95b8": 1
   },
