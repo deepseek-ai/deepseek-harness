@@ -174,7 +174,6 @@ test('comments a write-capable change request while ignoring the author and read
     write: () => {},
   })
   assert.equal(result.state, 'pending')
-  assert.equal(result.description, '1 blocking change request.')
   assert.equal(result.points, 2)
   assert.deepEqual(result.blockers, ['blocker'])
   assert.deepEqual(result.ignoredReviewers, ['reader'])
@@ -586,7 +585,6 @@ test('does not round a pending score up to the threshold or show zero remaining'
   })
   assert.equal(result.state, 'pending')
   assert.ok(result.points < 2 && result.points > 1.999)
-  assert.match(result.description, /^1\.999\/2 approval points/u)
   const created = commentCalls.find(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST')
   assert.match(created.body.body, /Weighted approval: 1\.999\/2 points/u)
   assert.match(created.body.body, /- @writer: 1\.999 points/u)

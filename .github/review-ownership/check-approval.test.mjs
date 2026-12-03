@@ -249,7 +249,6 @@ test('keeps approval pending on a write-capable change request while ignoring th
     },
   })
   assert.equal(result.state, 'pending')
-  assert.equal(result.description, '1 blocking change request.')
   assert.equal(result.points, 2)
   assert.deepEqual(result.blockers, ['blocker'])
   assert.deepEqual(result.ignoredReviewers, ['reader'])
@@ -264,7 +263,7 @@ test('keeps drafts pending without reading reviews', async () => {
   })
   assert.equal(result.state, 'pending')
   assert.equal(result.points, 0)
-  assert.match(result.description, /draft pull request/u)
+  assert.deepEqual(result.approvals, [])
 })
 
 test('sends authenticated JSON and escapes an API error body', async () => {
@@ -306,7 +305,7 @@ for (const [ownedLines, totalLines, expectedPoints] of [[9, 100, 1.3599999999999
         : { permission: 'write' },
     })
     assert.equal(result.points, expectedPoints)
-    assert.equal(result.description, `${Number(expectedPoints.toFixed(3))}/2 approval points (author 0).`)
+    assert.equal(result.approvals[0].points, expectedPoints)
     assert.equal(result.state, expectedPoints === 2 ? 'success' : 'pending')
     assert.equal(measurements, 1)
     assert.deepEqual(result.approvals[0].ownership, { ownedLines, totalLines })
@@ -351,7 +350,7 @@ for (const reviewers of [['first', 'second'], ['turtle1999', 'first']]) {
   })
 }
 
-test('uses policy endpoints and formats only the displayed score', async () => {
+test('scores ownership using the configured default and required points', async () => {
   const result = await evaluateApproval({
     event: pullRequestEvent(),
     policySource: JSON.stringify({ requiredPoints: 5, defaultPoints: 2, reviewerPoints: {} }),
@@ -359,7 +358,8 @@ test('uses policy endpoints and formats only the displayed score', async () => {
     api: async path => path.includes('/reviews?') ? [review('writer', 'APPROVED')] : { permission: 'write' },
   })
   assert.equal(result.points, 3.08)
-  assert.equal(result.description, '3.08/5 approval points (author 0).')
+  assert.equal(result.requiredPoints, 5)
+  assert.equal(result.state, 'pending')
 })
 
 test('rejects an empty API token without reading the environment', () => {

@@ -267,13 +267,13 @@ async function resolveReviewState(pull, readApi, reviews, commands) {
 /**
  * Evaluate approval points from current reviews and repository permissions.
  * @param {{event: unknown, policySource: string, readApi: (path: string, options?: {method?: string, body?: unknown}) => Promise<unknown>, getOwnership?: typeof productionOwnership, getMergedCount?: typeof countMergedAuthorPulls}} options Runtime inputs; readApi performs every repository read with the read-only installation token.
- * @returns {Promise<{pull: {repository: string, number: number, headSha: string}, state: 'pending' | 'success', description: string, points: number, authorCredit: {mergedCount: number | null, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[]}>} Approval decision; approval login owns the points, delegatedTo supplies its decision, delegations contains eligible active commands and their superseded decision review IDs, null author credit means credit was not evaluated, and null mergedCount means fixed author points.
+ * @returns {Promise<{pull: {repository: string, number: number, headSha: string}, state: 'pending' | 'success', points: number, authorCredit: {mergedCount: number | null, points: number} | null, requiredPoints: number, approvals: Array<{login: string, points: number, delegatedTo?: string, ownership?: {ownedLines: number, totalLines: number}}>, delegations: Array<{login: string, delegatedTo: string, commentId: number, reviewIds: number[], approved: boolean}>, blockers: string[], ignoredReviewers: string[]}>} Approval decision; approval login owns the points, delegatedTo supplies its decision, delegations contains eligible active commands and their superseded decision review IDs, null author credit means credit was not evaluated, and null mergedCount means fixed author points.
  */
 export async function evaluateApproval({ event, policySource, readApi, getOwnership = productionOwnership, getMergedCount = countMergedAuthorPulls }) {
   const pull = pullRequestFromEvent(event)
   const policy = parseApprovalPolicy(policySource)
   if (pull.draft) {
-    return approvalResult(pull, policy.requiredPoints, [], [], [], 'pending', 'draft pull request')
+    return approvalResult(pull, policy.requiredPoints, [], [], [], 'pending')
   }
 
   const reviews = await listPullRequestReviews(readApi, pull.repository, pull.number)
@@ -307,15 +307,8 @@ export async function evaluateApproval({ event, policySource, readApi, getOwners
     if (!Number.isFinite(next) || next > Number.MAX_SAFE_INTEGER) throw new Error('approval points must be finite and at most Number.MAX_SAFE_INTEGER')
     return next
   }, authorCredit?.points ?? 0)
-  if (blockers.length > 0) {
-    return approvalResult(pull, policy.requiredPoints, approvals, blockers, ignoredReviewers, 'pending',
-      `${blockers.length} blocking change request${blockers.length === 1 ? '' : 's'}`, authorCredit, activeDelegations)
-  }
-  // Tolerate floating-point addition error without rounding approval scores. A pending score that
-  // rounds to the threshold is shown with the last representable point value instead.
-  const state = points + 1e-12 >= policy.requiredPoints ? 'success' : 'pending'
-  const shownPoints = state === 'pending' && formatPoints(points) >= policy.requiredPoints
-    ? displayedPoints(points) : formatPoints(points)
+  // Tolerate floating-point addition error without rounding approval scores.
+  const state = blockers.length === 0 && points + 1e-12 >= policy.requiredPoints ? 'success' : 'pending'
   return approvalResult(
     pull,
     policy.requiredPoints,
@@ -323,7 +316,6 @@ export async function evaluateApproval({ event, policySource, readApi, getOwners
     blockers,
     ignoredReviewers,
     state,
-    `${shownPoints}/${policy.requiredPoints} approval points${authorCredit ? ` (author ${authorCredit.points})` : ''}`,
     authorCredit,
     activeDelegations,
   )
@@ -446,11 +438,10 @@ async function requestDelegatedReviews(pull, delegations, readApi, writeApi, wri
   write(`Requested delegated reviews from ${[...recipients.values()].map(login => `@${login}`).join(', ')}.`)
 }
 
-function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReviewers, state, detail, authorCredit = null, delegations = []) {
+function approvalResult(pull, requiredPoints, approvals, blockers, ignoredReviewers, state, authorCredit = null, delegations = []) {
   return {
     pull: { repository: pull.repository, number: pull.number, headSha: pull.headSha },
     state,
-    description: `${detail}.`,
     points: approvals.reduce((total, approval) => total + approval.points, authorCredit?.points ?? 0),
     authorCredit,
     requiredPoints,
