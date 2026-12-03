@@ -4,7 +4,7 @@ import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { ToolDefinition, ToolEnvironmentSupport, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'
+import type { ToolDefinition, ToolEnvironmentMode, ToolExecution, ToolExecutionResult, ToolGuidance, ToolRunContext, ToolResult } from './contracts.ts'
 import { assertSupportedJsonSchema, isJsonSchemaRecord, isPlainJsonArray, JsonSchemaError, validateJsonSchemaValue } from './json-schema.ts'
 import type { JsonSchemaNode, JsonSchemaScalar, ObjectJsonSchema } from './json-schema.ts'
 import type { ToolCallView, ToolResultView } from './presentation.ts'
@@ -502,7 +502,7 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
   /** Optional positive cooperative timeout budget in milliseconds. */
   readonly timeoutMs?: number
   /** How `execute` relates to the machine a call runs on; see {@link ToolDefinition.environmentMode}. */
-  readonly environmentMode?: ToolEnvironmentSupport
+  readonly environmentMode?: ToolEnvironmentMode
   /** Existing prompt guidance; see {@link ToolDefinition.guidance}. */
   readonly guidance?: ToolGuidance
   /**

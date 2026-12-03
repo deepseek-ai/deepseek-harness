@@ -181,6 +181,7 @@ describe('ask_user_question tool', () => {
 
     const schema = ctx.tools.getAll().find(tool => tool.name === 'ask_user_question')
 
+    expect(ctx.tools.get('ask_user_question')?.environmentMode).toBe('independent')
     expect(JSON.stringify(schema)).toContain('Wait seconds for the entire batch (default 45); omit unless the user specifies a duration. Use -1 only when an answer is required before proceeding.')
     expect(JSON.stringify(schema)).not.toContain('Wait seconds for the entire batch (default 120)')
   })

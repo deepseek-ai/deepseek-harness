@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { RUN_CODE_NAME, projectToolSchema } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition, ToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolEnvironmentMode, ToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools'
 import { ToolEntries, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage } from './ptc.ts'
@@ -28,6 +28,8 @@ export interface PtcToolRegistryOptions {
   readonly description?: string
   /** Fixed TypeScript runtime; omitted reads the context's `ptcRuntime` service for each program. */
   readonly runtime?: PtcRuntime
+  /** The entry's `environmentMode`; omitted declares none, so the entry runs only on this host. */
+  readonly environmentMode?: ToolEnvironmentMode
   /** Program call limits; omitted fields use {@link PtcToolRegistry.Config} defaults. */
   readonly config?: Partial<Config>
 }
@@ -69,6 +71,7 @@ export class PtcToolRegistry implements ToolRegistry {
     this.entry = createRunCodeTransport(ctx, this.pipeline, config, this.calls, {
       name,
       ...options.description === undefined ? {} : { description: options.description },
+      ...options.environmentMode === undefined ? {} : { environmentMode: options.environmentMode },
       runtime: runtime === undefined ? () => requirePtcRuntime(ctx) : () => runtime,
       sandboxMode: () => (runtime ?? ctx.get('ptcRuntime'))?.sandboxMode,
       bindings: exec => this.bindings(exec.agent, exec.toolStep),
@@ -224,5 +227,6 @@ export const inject = ['tools', 'systemPrompt', 'ptcRuntime']
  * @param config - timeout-based program call allowance and concurrency limits.
  */
 export function apply(ctx: Context, config: Config): void {
-  new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config }).mountRoot()
+  // A program acts on the machine its run_code call runs on.
+  new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config, environmentMode: 'bound' }).mountRoot()
 }

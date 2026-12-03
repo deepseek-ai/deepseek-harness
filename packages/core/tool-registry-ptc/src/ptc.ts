@@ -36,7 +36,9 @@ import { WorkspaceRootChanged, type PtcCalls } from './ptc-calls.ts'
 import { CodeRunFailedError, ToolCallLimitExceededError } from './errors.ts'
 import { substituteProgramImages } from './program-images.ts'
 import type { Config } from './config.ts'
-import type { ToolDefinition, ToolExecution, ToolExecutionFailure, ToolExecutionResult, ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type {
+  ToolDefinition, ToolEnvironmentMode, ToolExecution, ToolExecutionFailure, ToolExecutionResult, ToolRunContext,
+} from '@deepseek-ai/dsh-tools'
 import type {} from './types.ts'
 
 /** The model-facing name of the PTC mode tool. */
@@ -252,6 +254,8 @@ export interface ProgramEntrySpec {
   readonly name: string
   /** Capability instructions replacing the runtime's default entry description. */
   readonly description?: string
+  /** The entry's `environmentMode`; omitted declares none. */
+  readonly environmentMode?: ToolEnvironmentMode
   /** Runtime for the next program; throws when no supported runtime is available. */
   readonly runtime: () => PtcRuntime
   /** Sandbox mode of the current runtime for model-facing guidance, without failing when none is loaded. */
@@ -337,8 +341,7 @@ export function createRunCodeTransport(
   })
   const definition = defineTool({
     name: toolName,
-    // A program acts on the machine its run_code call runs on.
-    environmentMode: 'bound',
+    ...entry.environmentMode === undefined ? {} : { environmentMode: entry.environmentMode },
     // Getters below project the current program format; argument validation uses this static spec.
     description: TYPESCRIPT_FLAVOR.description,
     parameters: {

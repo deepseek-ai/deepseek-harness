@@ -857,7 +857,9 @@ describe('mode-aware wire contribution', () => {
     await ctx.plugin(FakeRuntime, {})
     const fiber = await ctx.plugin(ToolRuntime)
     await ctx.plugin(PtcRegistryPlugin)
-    expect(new PtcToolRegistry(ctx, { name: RUN_CODE_NAME }).get(RUN_CODE_NAME)!).toBeDefined()
+    // The root entry's programs act on the machine its call runs on.
+    expect(ctx.tools.get(RUN_CODE_NAME)?.environmentMode).toBe('bound')
+    expect(new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, environmentMode: 'explicit' }).get(RUN_CODE_NAME)?.environmentMode).toBe('explicit')
     const agent = stepAgent(ctx, 'ptc-registry-disposal')
     const session = agent.session
     await commitPrompt(ctx, session, agent)
