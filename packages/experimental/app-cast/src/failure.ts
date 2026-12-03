@@ -15,7 +15,11 @@ export class AppCastError extends Error {
   }
 }
 
-/** The failure a capture reports for an error of unknown origin; the helper's own codes classify, anything else is generic. */
+/**
+ * The failure a capture reports for an error of unknown origin; the helper's own codes classify, anything else is generic.
+ * @param error Error the capture ended with.
+ * @returns The error itself when already classified, otherwise a classified wrapper whose cause is the error.
+ */
 export function failureOf(error: unknown): AppCastError {
   if (error instanceof AppCastError) return error
   const message = error instanceof Error ? error.message : String(error)

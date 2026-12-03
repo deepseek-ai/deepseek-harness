@@ -451,7 +451,7 @@ test('the Computer Use helper starts the capture helper as its companion over a 
   const shown = await f.state('streaming')
   const path = fileURLToPath(new URL(`../native/bin/${process.platform}-${process.arch}/dsh-app-cast-helper${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
   expect(f.launches).toMatchObject([{ executable: path, arguments: [] }])
-  expect(f.launches[0]?.socket).toMatch(/dsh-app-cast-[0-9a-f]{12}\.sock$/u)
+  expect(f.launches[0]?.socket).toMatch(/dsh-app-cast-[0-9a-f]{12}(?:\.sock)?$/u)
   expect(f.spawned).toEqual([])
   expect(f.holds[0]?.aborted).toBe(false)
   await f.service.dismiss(shown.id, shown.visit)

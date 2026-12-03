@@ -116,7 +116,11 @@ export const ru: Record<AppCastKey, string> = {
   failureDisplay: 'Не удалось показать изображение просмотра',
 }
 
-/** Locale key naming what the person has to do about a failed capture. */
+/**
+ * Locale key naming what the person has to do about a failed capture.
+ * @param code Classification of the failure.
+ * @returns The key of the failure notice.
+ */
 export function failureKey(code: AppCastFailureCode): AppCastKey {
   switch (code) {
     case 'screen-recording-required': return 'failureScreenRecordingRequired'

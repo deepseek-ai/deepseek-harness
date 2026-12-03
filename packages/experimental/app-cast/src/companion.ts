@@ -9,6 +9,16 @@ import type { SubprocessOutcome } from '@deepseek-ai/dsh-subprocess'
 import type { HelperProcess } from './helper.ts'
 
 /**
+ * Address the companion connects to: a named pipe on Windows, a socket file in the temporary directory elsewhere.
+ * @param platform Platform the Host runs on.
+ * @param name Listener name unique to one start.
+ * @returns The path that `listen` and the companion's connect accept on that platform.
+ */
+export function companionSocketPath(platform: NodeJS.Platform, name: string): string {
+  return platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(tmpdir(), `${name}.sock`)
+}
+
+/**
  * Listen for the companion's connection, ask the platform helper to start the executable against that socket, and
  * expose the connection as the companion's standard streams. Ending the input ends the companion like a child of
  * Desktop; the launcher's hold on the platform helper lasts until the connection closes.
@@ -17,7 +27,7 @@ import type { HelperProcess } from './helper.ts'
  * @returns The companion as a helper process.
  */
 export function startCompanion(launcher: CuaCompanionLauncher, executable: string): HelperProcess {
-  const path = join(tmpdir(), `dsh-app-cast-${randomBytes(6).toString('hex')}.sock`)
+  const path = companionSocketPath(process.platform, `dsh-app-cast-${randomBytes(6).toString('hex')}`)
   const hold = new AbortController()
   const connection = Promise.withResolvers<Socket>()
   const outcome = Promise.withResolvers<SubprocessOutcome>()

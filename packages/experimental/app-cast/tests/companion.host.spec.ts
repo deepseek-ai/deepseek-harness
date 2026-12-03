@@ -1,21 +1,25 @@
-/** The companion process over a real Unix socket and a scripted Computer Use launcher. */
+/** The companion process over a real local socket and a scripted Computer Use launcher. */
 import { once } from 'node:events'
-import { connect, type Socket } from 'node:net'
+import { connect, createServer, type Server, type Socket } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { CuaCompanionLauncher, CuaCompanionRequest } from '@deepseek-ai/dsh-cua'
 import { afterEach, expect, test, vi } from 'vitest'
-import { startCompanion } from '../src/companion.ts'
+import { companionSocketPath, startCompanion } from '../src/companion.ts'
 
 const executable = '/Applications/DSH Desktop.app/Contents/Resources/dsh-app-cast-helper'
-const location = vi.hoisted(() => ({ tmpdir: undefined as string | undefined }))
-vi.mock('node:os', async (original) => {
-  const actual = await original<typeof import('node:os')>()
-  return { ...actual, tmpdir: () => location.tmpdir ?? actual.tmpdir() }
+const naming = vi.hoisted(() => ({ bytes: undefined as Buffer | undefined }))
+vi.mock('node:crypto', async (original) => {
+  const actual = await original<typeof import('node:crypto')>()
+  return { ...actual, randomBytes: (size: number) => naming.bytes ?? actual.randomBytes(size) }
 })
 
 const sockets: Socket[] = []
+const servers: Server[] = []
 afterEach(() => {
   for (const socket of sockets.splice(0)) socket.destroy()
-  location.tmpdir = undefined
+  for (const server of servers.splice(0)) server.close()
+  naming.bytes = undefined
   vi.restoreAllMocks()
 })
 
@@ -45,7 +49,7 @@ test('the socket carries the companion\'s standard streams, and its close is the
   const process = startCompanion(l, executable)
   expect(await once(process.stdout!, 'data')).toEqual([Buffer.from('ready\n')])
   expect(l.requests).toMatchObject([{ executable, arguments: [] }])
-  expect(l.requests[0]?.socket).toMatch(/\/dsh-app-cast-[0-9a-f]{12}\.sock$/u)
+  expect(l.requests[0]?.socket).toMatch(/[/\\]dsh-app-cast-[0-9a-f]{12}(?:\.sock)?$/u)
   const received = once(peer!, 'data')
   process.stdin!.write('start\n')
   expect(await received).toEqual([Buffer.from('start\n')])
@@ -115,8 +119,17 @@ test('terminating a running companion closes its connection and kills the proces
   await once(sockets[0]!, 'close')
 })
 
+test('the listener is a named pipe on Windows and a socket file in the temporary directory elsewhere', () => {
+  expect(companionSocketPath('win32', 'dsh-app-cast-0a')).toBe('\\\\.\\pipe\\dsh-app-cast-0a')
+  expect(companionSocketPath('darwin', 'dsh-app-cast-0a')).toBe(join(tmpdir(), 'dsh-app-cast-0a.sock'))
+})
+
 test('a listener that cannot be created rejects the process', async () => {
-  location.tmpdir = '/nonexistent/dsh-app-cast'
+  naming.bytes = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(6)))
+  const taken = createServer()
+  servers.push(taken)
+  taken.listen(companionSocketPath(globalThis.process.platform, `dsh-app-cast-${naming.bytes.toString('hex')}`))
+  await once(taken, 'listening')
   const l = launcher(async () => ({ pid: 1 }))
   const process = startCompanion(l, executable)
   await expect(process.done).rejects.toMatchObject({ syscall: 'listen' })
