@@ -17,8 +17,8 @@ description: "macOS Computer Use 在原桌面显示其他桌面的窗口，activ
 
 现在 helper 的行为如下，`show()` 和 `activate()` 的签名与结果字段不变：
 
-- `show()` 保持当前桌面不变。其他桌面上已显示的窗口返回 `dispatched: false`。隐藏的应用会取消隐藏，最小化的窗口在其所在桌面还原。无法确认窗口状态或无法确认键盘焦点已归还时，`show()` 返回 `BACKGROUND_RESTORE_UNAVAILABLE`；已关闭的窗口返回 `WINDOW_UNAVAILABLE`。`app.show()` 优先选择当前桌面的窗口。
-- 开启台前调度时，只有辅助功能确认了窗口的完整尺寸，其他桌面上的窗口才算已显示。否则 `show()` 把它当作侧栏窗口，通过 SkyLight 把该显示器切到窗口所在桌面、展开窗口后再切回。用户会看到这次往返，这一步不需要授权。
+- `show()` 保持键盘焦点和焦点所在显示器的桌面不变。其他桌面上已显示的窗口返回 `dispatched: false`。隐藏的应用会取消隐藏，最小化的窗口在其所在桌面还原。无法确认窗口状态或无法确认键盘焦点已归还时，`show()` 返回 `BACKGROUND_RESTORE_UNAVAILABLE`；已关闭的窗口返回 `WINDOW_UNAVAILABLE`。`app.show()` 优先选择当前桌面的窗口。
+- 开启台前调度时，只有辅助功能确认了窗口的完整尺寸，其他桌面上的窗口才算已显示。否则 `show()` 把它当作侧栏窗口：短暂聚焦并提起该窗口，程序坞随之把其显示器切到窗口所在桌面，台前调度展开窗口；随后重新聚焦原窗口。原焦点窗口所在的显示器切回原桌面，其他显示器停留在窗口所在桌面。用户会看到这些切换，这一步不需要授权。屏幕上没有焦点窗口时，`show()` 返回 `BACKGROUND_RESTORE_UNAVAILABLE`。
 - 应用已在前台时，`app.activate()` 返回 `dispatched: false`。它会在有限时间内等待前台和可能发生的桌面切换稳定；显示器可能停留在被激活应用所在的桌面。
 - 对上述窗口，`getAccessibilityTree()` 返回 `WINDOW_ON_OTHER_SPACE`。
 - 坐标 `mouseMove` 不在该应用任何窗口内时返回 `HOVER_UNAVAILABLE`，不再返回 `NATIVE_ERROR`。对其他桌面上的窗口，`FOREGROUND_REQUIRED` 建议改用当前桌面的窗口或请用户切换桌面，不再建议 `app.activate()` 或 `AXRaise`。

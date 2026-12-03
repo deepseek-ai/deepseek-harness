@@ -22,22 +22,63 @@ import Testing
     #expect(OtherSpaceWindow.classify(orderedIn: true, exposed: false, minimized: nil, stageManager: true, fullSize: false) == .strip)
 }
 
-private final class Display: DisplaySpaces {
-    var current: UInt64?
-    var accepts = true
-    var switches: [[UInt64]] = []
-    init(current: UInt64) { self.current = current }
-    func currentSpace(display: String) -> UInt64? { current }
-    func switchSpace(display: String, from origin: UInt64, to target: UInt64) {
-        switches.append([origin, target])
-        if accepts { current = target }
+/// Applies each focus request and raise to the simulated foreground, Space and Stage Manager state.
+private final class Desktop: StripExpansionDesktop {
+    let target: FocusTarget
+    let original: FocusTarget
+    var front: Int32
+    var focused: [Int32: UInt32]
+    var expanded = false
+    var originalDisplayed = true
+    var requests: [FocusTarget] = []
+    /// Raises that report the window as not yet exposed before it appears.
+    var unexposedRaises = 0
+    var expandsOnRaise = true
+    var honorsReturn = true
+    var afterTargetRaise: () -> Void = {}
+
+    init(target: FocusTarget = FocusTarget(pid: 20, windowID: 200), original: FocusTarget = FocusTarget(pid: 10, windowID: 100)) {
+        self.target = target
+        self.original = original
+        front = original.pid
+        focused = [original.pid: original.windowID]
     }
+
+    func requestFocus(_ window: FocusTarget) throws {
+        requests.append(window)
+        guard window == target || honorsReturn else { return }
+        front = window.pid
+        focused[window.pid] = window.windowID
+    }
+
+    func raise(_ window: FocusTarget) throws -> Bool {
+        if unexposedRaises > 0 {
+            unexposedRaises -= 1
+            return false
+        }
+        if window == target {
+            expanded = expandsOnRaise
+            originalDisplayed = false
+            afterTargetRaise()
+        } else if honorsReturn {
+            originalDisplayed = true
+        }
+        return true
+    }
+
+    func frontPID() -> Int32? { front }
+    func focusedWindowID(_ pid: Int32) throws -> UInt32? { focused[pid] }
+    func appearsExpanded(_ window: FocusTarget) throws -> Bool { window == target && expanded }
+    func isExpanded(_ window: FocusTarget) throws -> Bool { window == target && expanded }
+    func isDisplayed(_ window: FocusTarget) throws -> Bool { window == original && originalDisplayed }
 }
 
-private struct Failure: Error {}
-
-private func visit(_ display: Display) -> SpaceVisit {
-    SpaceVisit(display: "display", origin: 1, target: 5, spaces: display, settle: .milliseconds(50))
+private func expand(_ desktop: Desktop, cancellation: CancellationLatch = CancellationLatch(), locked: Bool = false) async -> String? {
+    await code {
+        try await StripExpansion(desktop: desktop, animation: .milliseconds(20)).run(
+            target: desktop.target, original: desktop.original, deadline: .now + .milliseconds(800),
+            cancellation: cancellation, sessionState: { locked })
+    }
 }
 
 private func code(_ body: () async throws -> Void) async -> String? {
@@ -45,68 +86,62 @@ private func code(_ body: () async throws -> Void) async -> String? {
     return nil
 }
 
-@Test func aVisitRunsOnTheTargetSpaceAndReturns() async throws {
-    let display = Display(current: 1)
-    var visited: UInt64?
-    let value = try await visit(display).run(cancellation: CancellationLatch(), sessionState: { false }) {
-        visited = display.current
-        return 42
-    }
-    #expect(value == 42)
-    #expect(visited == 5)
-    #expect(display.switches == [[1, 5], [5, 1]])
-    #expect(display.current == 1)
+@Test func aStripWindowIsExpandedAndFocusReturnsToTheOriginalWindow() async {
+    let desktop = Desktop()
+    desktop.unexposedRaises = 2
+    #expect(await expand(desktop) == nil)
+    #expect(desktop.requests == [desktop.target, desktop.original])
+    #expect(desktop.front == desktop.original.pid && desktop.originalDisplayed && desktop.expanded)
 }
 
-@Test func aFailedOrCancelledOperationStillReturnsToTheOriginSpace() async {
-    for failure: any Error in [Failure(), NativeFailure(code: "NATIVE_CANCELLED", message: "cancelled")] {
-        let display = Display(current: 1)
-        let cancellation = CancellationLatch()
-        let result = await code {
-            _ = try await visit(display).run(cancellation: cancellation, sessionState: { false }) { () async throws -> Int in
-                cancellation.cancel()
-                throw failure
-            }
-        }
-        #expect(result == (failure is NativeFailure ? "NATIVE_CANCELLED" : "\(Failure())"))
-        #expect(display.switches == [[1, 5], [5, 1]])
-        #expect(display.current == 1)
-    }
+@Test func aWindowThatDoesNotExpandStillReturnsTheFocus() async {
+    let desktop = Desktop()
+    desktop.expandsOnRaise = false
+    #expect(await expand(desktop) == "BACKGROUND_RESTORE_UNAVAILABLE")
+    #expect(desktop.requests == [desktop.target, desktop.original])
+    #expect(desktop.front == desktop.original.pid && desktop.originalDisplayed)
 }
 
-@Test func aSpaceTheUserSelectsDuringTheVisitStaysSelected() async {
-    let display = Display(current: 1)
-    let result = await code {
-        _ = try await visit(display).run(cancellation: CancellationLatch(), sessionState: { false }) {
-            display.current = 9
-            return 0
-        }
-    }
-    #expect(result == "BACKGROUND_RESTORE_UNAVAILABLE")
-    #expect(display.switches == [[1, 5]])
-    #expect(display.current == 9)
+@Test func aCancelledExpansionStillReturnsTheFocus() async {
+    let desktop = Desktop()
+    let cancellation = CancellationLatch()
+    desktop.afterTargetRaise = { cancellation.cancel() }
+    #expect(await expand(desktop, cancellation: cancellation) == "NATIVE_CANCELLED")
+    #expect(desktop.requests == [desktop.target, desktop.original])
+    #expect(desktop.front == desktop.original.pid)
 }
 
-@Test func anIneffectiveSwitchSkipsTheOperationAndIsReversed() async {
-    let display = Display(current: 1)
-    display.accepts = false
-    var ran = false
-    let result = await code {
-        _ = try await visit(display).run(cancellation: CancellationLatch(), sessionState: { false }) { ran = true; return 0 }
-    }
-    #expect(result == "BACKGROUND_RESTORE_UNAVAILABLE")
-    #expect(!ran)
-    // The reverse request also undoes a partial effect that currentSpace cannot observe.
-    #expect(display.switches == [[1, 5], [5, 1]])
-    #expect(display.current == 1)
+@Test func anApplicationTheUserBringsToTheFrontKeepsTheFocus() async {
+    let desktop = Desktop()
+    desktop.expandsOnRaise = false
+    desktop.afterTargetRaise = { desktop.front = 30 }
+    #expect(await expand(desktop) == "BACKGROUND_RESTORE_UNAVAILABLE")
+    #expect(desktop.requests == [desktop.target])
+    #expect(desktop.front == 30)
 }
 
-@Test func aVisitDoesNotStartFromAnotherSpaceOrALockedSession() async {
-    let moved = Display(current: 3)
-    #expect(await code { _ = try await visit(moved).run(cancellation: CancellationLatch(), sessionState: { false }) { 0 } } == "BACKGROUND_RESTORE_UNAVAILABLE")
-    let locked = Display(current: 1)
-    #expect(await code { _ = try await visit(locked).run(cancellation: CancellationLatch(), sessionState: { true }) { 0 } } == "SESSION_LOCKED")
-    #expect(moved.switches.isEmpty && locked.switches.isEmpty)
+@Test func focusThatIsNotRegainedFailsTheRequest() async {
+    let desktop = Desktop()
+    desktop.honorsReturn = false
+    #expect(await expand(desktop) == "BACKGROUND_RESTORE_UNAVAILABLE")
+    #expect(desktop.requests == [desktop.target, desktop.original])
+}
+
+@Test func anExpansionDoesNotStartWithoutTheOriginalFocusOrInALockedSession() async {
+    let moved = Desktop()
+    moved.focused[moved.original.pid] = 101
+    #expect(await expand(moved) == "BACKGROUND_RESTORE_UNAVAILABLE")
+    let locked = Desktop()
+    #expect(await expand(locked, locked: true) == "SESSION_LOCKED")
+    #expect(moved.requests.isEmpty && locked.requests.isEmpty)
+}
+
+@Test func theKeyWindowRecordNamesTheWindowAndItsRole() {
+    let record = ExactWindowFocus.keyWindowRecord(0x0102_0304, kind: 0x02)
+    #expect(record.count == 0xF8)
+    #expect(Array(record[0x3C..<0x40]) == [0x04, 0x03, 0x02, 0x01])
+    #expect(record[0x04] == 0xF8 && record[0x08] == 0x02 && record[0x3A] == 0x10)
+    #expect(record[0x20..<0x30].allSatisfy { $0 == 0xFF })
 }
 
 @Test func activationSettlesAfterAQuietAnimationAndLongerAfterASpaceSwitch() {

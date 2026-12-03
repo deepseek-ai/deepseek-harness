@@ -1,4 +1,4 @@
-// WindowServer Space queries and display Space switching adapted from DSH's MIT-licensed Cua Driver integration.
+// Read-only WindowServer queries adapted from DSH's MIT-licensed Cua Driver integration.
 import ApplicationServices
 import CoreFoundation
 import Darwin
@@ -15,23 +15,13 @@ struct WindowSpaceMembership: Sendable {
     }
 }
 
-/// Reads and changes the active Space of one display.
-protocol DisplaySpaces: AnyObject {
-    func currentSpace(display: String) -> UInt64?
-    /// Request the switch; callers confirm its effect through currentSpace.
-    func switchSpace(display: String, from origin: UInt64, to target: UInt64)
-}
-
-/// Instance-owned SPI access. No foreground or Space state is cached.
-final class WindowSpaces: DisplaySpaces {
+/// Instance-owned, read-only SPI queries. No foreground or Space state is cached.
+final class WindowSpaces {
     private typealias ConnectionID = @convention(c) () -> UInt32
     private typealias CopySpaces = @convention(c) (UInt32, Int32, CFArray) -> UnsafeMutableRawPointer?
     private typealias CopyDisplay = @convention(c) (UInt32, UInt32) -> UnsafeMutableRawPointer?
-    private typealias CopySpaceDisplay = @convention(c) (UInt32, UInt64) -> UnsafeMutableRawPointer?
     private typealias CopyDisplaySpaces = @convention(c) (UInt32) -> UnsafeMutableRawPointer?
     private typealias DisplaySpace = @convention(c) (UInt32, CFString) -> UInt64
-    private typealias SetDisplaySpace = @convention(c) (UInt32, CFString, UInt64) -> Int32
-    private typealias ChangeSpaces = @convention(c) (UInt32, CFArray) -> Int32
     private typealias OrderedIn = @convention(c) (UInt32, UInt32, UnsafeMutablePointer<Bool>) -> Int32
     private typealias FrontProcess = @convention(c) (UnsafeMutablePointer<ProcessSerialNumber>) -> OSStatus
     private typealias ProcessPID = @convention(c) (UnsafePointer<ProcessSerialNumber>, UnsafeMutablePointer<pid_t>) -> OSStatus
@@ -40,12 +30,8 @@ final class WindowSpaces: DisplaySpaces {
     private let connectionID: ConnectionID?
     private let copySpaces: CopySpaces?
     private let copyDisplay: CopyDisplay?
-    private let copySpaceDisplay: CopySpaceDisplay?
     private let copyDisplaySpaces: CopyDisplaySpaces?
     private let displaySpace: DisplaySpace?
-    private let setDisplaySpace: SetDisplaySpace?
-    private let showSpaces: ChangeSpaces?
-    private let hideSpaces: ChangeSpaces?
     private let orderedIn: OrderedIn?
     private let frontProcess: FrontProcess?
     private let processPID: ProcessPID?
@@ -62,12 +48,8 @@ final class WindowSpaces: DisplaySpaces {
         connectionID = load(["CGSMainConnectionID"], as: ConnectionID.self)
         copySpaces = load(["SLSCopySpacesForWindows", "CGSCopySpacesForWindows"], as: CopySpaces.self)
         copyDisplay = load(["SLSCopyManagedDisplayForWindow", "CGSCopyManagedDisplayForWindow"], as: CopyDisplay.self)
-        copySpaceDisplay = load(["SLSCopyManagedDisplayForSpace", "CGSCopyManagedDisplayForSpace"], as: CopySpaceDisplay.self)
         copyDisplaySpaces = load(["SLSCopyManagedDisplaySpaces", "CGSCopyManagedDisplaySpaces"], as: CopyDisplaySpaces.self)
         displaySpace = load(["SLSManagedDisplayGetCurrentSpace", "CGSManagedDisplayGetCurrentSpace"], as: DisplaySpace.self)
-        setDisplaySpace = load(["SLSManagedDisplaySetCurrentSpace", "CGSManagedDisplaySetCurrentSpace"], as: SetDisplaySpace.self)
-        showSpaces = load(["SLSShowSpaces", "CGSShowSpaces"], as: ChangeSpaces.self)
-        hideSpaces = load(["SLSHideSpaces", "CGSHideSpaces"], as: ChangeSpaces.self)
         orderedIn = load(["SLSWindowIsOrderedIn", "CGSWindowIsOrderedIn"], as: OrderedIn.self)
         frontProcess = load(["_SLPSGetFrontProcess"], as: FrontProcess.self)
         // ApplicationServices/HIServices/Processes.h defines this public read-only conversion.
@@ -106,18 +88,6 @@ final class WindowSpaces: DisplaySpaces {
         }
     }
 
-    /// The single Space holding the window and the display showing that Space.
-    func location(of windowID: UInt32) -> (space: UInt64, display: String)? {
-        withExtendedLifetime(self) {
-            guard let connection = connectionID?(), let copySpaceDisplay,
-                  let spaces = spaces(for: windowID, connection: connection), spaces.count == 1, let space = spaces.first,
-                  let raw = copySpaceDisplay(connection, space) else { return nil }
-            let display = Unmanaged<CFString>.fromOpaque(raw).takeRetainedValue()
-            guard CFGetTypeID(display) == CFStringGetTypeID() else { return nil }
-            return (space, display as String)
-        }
-    }
-
     /// Active Space of each managed display, keyed by display identifier.
     func currentSpaces() -> [String: UInt64] {
         withExtendedLifetime(self) {
@@ -131,24 +101,6 @@ final class WindowSpaces: DisplaySpaces {
                 result[id] = current.uint64Value
             }
             return result
-        }
-    }
-
-    func currentSpace(display: String) -> UInt64? {
-        withExtendedLifetime(self) {
-            guard let connection = connectionID?(), let displaySpace else { return nil }
-            let current = displaySpace(connection, display as CFString)
-            return current == 0 ? nil : current
-        }
-    }
-
-    /// Switch only this display, without Dock or Mission Control; the caller restores the origin Space.
-    func switchSpace(display: String, from origin: UInt64, to target: UInt64) {
-        withExtendedLifetime(self) {
-            guard let connection = connectionID?(), let showSpaces, let hideSpaces, let setDisplaySpace else { return }
-            _ = showSpaces(connection, [NSNumber(value: target)] as CFArray)
-            _ = hideSpaces(connection, [NSNumber(value: origin)] as CFArray)
-            _ = setDisplaySpace(connection, display as CFString, target)
         }
     }
 

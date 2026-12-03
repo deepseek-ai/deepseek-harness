@@ -6,8 +6,8 @@ import Foundation
 enum WindowForShow {
     case visible(UInt32)
     case needs(ShowTarget)
-    /// A Stage Manager strip window on another Space, expanded during a visit to that Space.
-    case visit(UInt32)
+    /// A Stage Manager strip window on another Space, expanded by focusing it there; see `StripExpansion`.
+    case expandElsewhere(UInt32)
 }
 
 enum ShowTarget {
@@ -65,22 +65,16 @@ extension AXWorker {
         case .needs(let target):
             let shown = try await restoration(initial, until: deadline).run(target, on: self, initial: initial)
             return result(shown.id, dispatched: unhidden || shown.dispatched, changed: foregroundChange())
-        case .visit(let selected): id = selected
+        case .expandElsewhere(let selected): id = selected
         }
-        let settle = Duration.seconds(animation * 2)
-        let visit = try SpaceVisit(window: id, spaces: WindowSpaces(), settle: settle)
-        guard NativePlatform.foregroundAppWindow() == initial else { throw unavailable("The foreground changed before restoration.") }
-        let shown = try await visit.run(cancellation: cancellation, sessionState: sessionState) {
-            // The window is a strip member on the current Space while the display shows its Space.
-            let visiting = NativePlatform.foregroundAppWindow()
-            switch try access.selectWindowForShow(id, owner: owner, shelf: shelf) {
-            case .visible(let shown): return shown
-            // The return switch needs its own settle time before the request deadline.
-            case .needs(let local): return try await restoration(visiting, until: deadline - settle).run(local, on: self, initial: visiting).id
-            case .visit: throw elsewhere("Window \(id) remained on another Space after the switch.")
-            }
+        guard let previousPID = initial.pid, let previousWindow = try access.focusedWindowID(previousPID) else {
+            throw elsewhere("Window \(id) is in the Stage Manager strip on another Space, and no focused window can take the focus back.")
         }
-        return result(shown, dispatched: true, changed: foregroundChange())
+        let desktop = WindowServerStripDesktop(access: access, identities: [owner, try NativePlatform.identity(previousPID)], shelf: shelf)
+        try await StripExpansion(desktop: desktop, animation: .seconds(animation)).run(
+            target: FocusTarget(pid: owner.pid, windowID: id), original: FocusTarget(pid: previousPID, windowID: previousWindow),
+            deadline: deadline, cancellation: cancellation, sessionState: sessionState)
+        return result(id, dispatched: true, changed: foregroundChange())
     }
 
     /// Unhiding shows the app's windows on their own Spaces without activating the app. A request for an unknown

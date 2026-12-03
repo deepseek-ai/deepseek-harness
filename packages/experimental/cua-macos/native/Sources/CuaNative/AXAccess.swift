@@ -246,6 +246,20 @@ final class AXAccess {
         return StageManagerShelf.matchesWindowSize(info.bounds, actual)
     }
 
+    /// Windows Accessibility exposes for the app, each ID once. AXWindows usually lists only windows on the current Space;
+    /// the focused and main windows can be elsewhere.
+    func exposedWindows(_ pid: Int32) throws -> [(id: UInt32, element: AXUIElement)] {
+        let app = AXUIElementCreateApplication(pid)
+        return try exposedWindows(app, listed: children(app, "AXWindows"))
+    }
+    private func exposedWindows(_ app: AXUIElement, listed: [AXUIElement]) throws -> [(id: UInt32, element: AXUIElement)] {
+        var result: [(id: UInt32, element: AXUIElement)] = []
+        for window in try [element(app, "AXFocusedWindow"), element(app, "AXMainWindow")].compactMap({ $0 }) + listed {
+            if let id = try windowID(window), !result.contains(where: { $0.id == id }) { result.append((id, window)) }
+        }
+        return result
+    }
+
     /// App-scoped show can reopen the app. A window-scoped request can only display its original WindowServer ID.
     /// Windows on the current Space take precedence over windows that WindowServer places on another Space.
     func selectWindowForShow(_ requested: UInt32?, owner: ProcessIdentity, shelf: StageManagerShelf?) throws -> WindowForShow {
@@ -255,14 +269,7 @@ final class AXAccess {
         let piles = try shelf?.piles(self) ?? []
         let shelved = Set(piles.flatMap(\.ids))
         let spaces = WindowSpaces()
-        // AXWindows usually lists only windows on the current Space; the focused and main windows can be elsewhere.
-        func exposed() throws -> [(id: UInt32, element: AXUIElement)] {
-            var result: [(id: UInt32, element: AXUIElement)] = []
-            for window in try [element(app, "AXFocusedWindow"), element(app, "AXMainWindow")].compactMap({ $0 }) + windows {
-                if let id = try windowID(window), !result.contains(where: { $0.id == id }) { result.append((id, window)) }
-            }
-            return result
-        }
+        func exposed() throws -> [(id: UInt32, element: AXUIElement)] { try exposedWindows(app, listed: windows) }
         func classify(_ owned: WindowInfo, _ match: AXUIElement?) throws -> OtherSpaceWindow {
             let actual = try match.flatMap { try bounds($0) }
             return OtherSpaceWindow.classify(orderedIn: spaces.isOrderedIn(owned.windowID), exposed: match != nil,
@@ -278,7 +285,7 @@ final class AXAccess {
                 switch try classify(owned, match) {
                 case .displayed: return .visible(requested)
                 case .minimized: if let match { return .needs(.otherSpace(requested, match)) }
-                case .strip: return .visit(requested)
+                case .strip: return .expandElsewhere(requested)
                 case .closed: throw missing
                 case .unknown: break
                 }
@@ -326,7 +333,7 @@ final class AXAccess {
             }
         }
         if let (id, window) = restorable { return .needs(.otherSpace(id, window)) }
-        if let id = strip { return .visit(id) }
+        if let id = strip { return .expandElsewhere(id) }
         return .needs(.application)
     }
     /// An unsupported raise permits explicit deminimization. Other AX failures can have an unknown outcome.
