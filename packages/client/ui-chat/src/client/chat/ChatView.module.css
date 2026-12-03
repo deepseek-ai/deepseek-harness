@@ -265,6 +265,8 @@
   color: var(--dsw-alias-label-deep-diving);
   font-size: calc(var(--dsh-content-font-size, 14px) - 2px);
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* After the Session stops running and before the Turn's actions row arrives, the status keeps its slot
