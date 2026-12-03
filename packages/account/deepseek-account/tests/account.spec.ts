@@ -1,3 +1,5 @@
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+
 import { createHash } from 'node:crypto'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -588,7 +590,9 @@ it('withdraws released request credentials when a sign-out listener throws', asy
   await storeAccount(f)
   const credential = await storedCredential(f)
   f.ctx.on('deepseek-account/signed-out', () => { throw new Error('listener failed') })
-  await expect(f.account.signOut(clientMetadata())).rejects.toThrow('listener failed')
+  await expect(f.account.signOut(clientMetadata())).rejects.toThrow(expect.objectContaining({
+    errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('listener failed') })]),
+  }))
   expect(credential.revoked.aborted).toBe(true)
 })
 

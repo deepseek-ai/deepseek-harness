@@ -950,7 +950,7 @@ describe('provider-routed retry policy', () => {
     })
   })
 
-  it('fails a captured callback after disposal without entering downstream policy', async () => {
+  it('continues a captured callback after disposal past the disposed listener', async () => {
     const adapter = new ScriptedAdapter([new LlmError('bad key', 'AUTH')])
     const captured = Promise.withResolvers<undefined>()
     let invokeCaptured: (() => Promise<void>) | undefined
@@ -981,7 +981,8 @@ describe('provider-routed retry policy', () => {
     await invokeCaptured()
     await idle
 
-    expect(downstreamCalls).toBe(0)
+    // Removed listeners are skipped, so the captured continuation reaches the still-active downstream policy.
+    expect(downstreamCalls).toBe(1)
     expect(adapter.requests).toHaveLength(1)
   })
 

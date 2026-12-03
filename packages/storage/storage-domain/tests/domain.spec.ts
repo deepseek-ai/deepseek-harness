@@ -528,10 +528,14 @@ describe('close and lifecycle', () => {
     const { ctx, facility, changes } = await harness({ pool })
     const domain = await facility.open(spec)
     const table = domain.table('items')
+    const warn = vi.spyOn(ctx.logger, 'warn')
     ctx.on('domain/changed', () => {
       throw new Error('hostile observer')
     })
     await expect(table.put('a', { label: 'x', count: 1 })).resolves.toBeUndefined()
+    // The warning names the listener failure inside the AggregateError that
+    // emit() throws, not just the fixed aggregate message.
+    expect(warn).toHaveBeenCalledWith('domain \'demo\': domain/changed listener failed: AggregateError: one or more listeners of event "domain/changed" failed [Error: hostile observer]')
     // Commit survived intact on both planes, and well-behaved listeners
     // (registered before the thrower) still observed the event.
     expect(table.get('a')).toEqual({ label: 'x', count: 1 })

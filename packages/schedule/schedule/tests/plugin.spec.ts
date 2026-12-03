@@ -401,7 +401,7 @@ describe('shared Schedule management', () => {
     expect((await service.list({ active: true })).items).toEqual([record])
     expect(storedValue(pool, record.id)).toEqual(createdValue(sessionId, record))
     expect(vi.getTimerCount()).toBe(1)
-    expect(warn).toHaveBeenCalledWith('schedule: schedule/changed listener failed: Error: observer failed')
+    expect(warn).toHaveBeenCalledWith('schedule: schedule/changed listener failed: AggregateError: one or more listeners of event "schedule/changed" failed [Error: observer failed]')
   })
 
   it('contains a throwing change listener when a delivered execution finishes and still delivers the next occurrence', async () => {
@@ -415,7 +415,7 @@ describe('shared Schedule management', () => {
     await vi.advanceTimersByTimeAsync(300_000)
     expect(agent.followup).toHaveBeenCalledTimes(1)
     // The creation, the receipt write, and the end of the target Agent's execution each reach the listener.
-    expect(warn.mock.calls).toEqual(Array.from({ length: 3 }, () => ['schedule: schedule/changed listener failed: Error: observer failed']))
+    expect(warn.mock.calls).toEqual(Array.from({ length: 3 }, () => ['schedule: schedule/changed listener failed: AggregateError: one or more listeners of event "schedule/changed" failed [Error: observer failed]']))
     expect(vi.getTimerCount()).toBe(1)
     await vi.advanceTimersByTimeAsync(300_000)
     expect(agent.followup).toHaveBeenCalledTimes(2)

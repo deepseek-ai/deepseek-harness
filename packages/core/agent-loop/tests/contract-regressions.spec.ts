@@ -964,7 +964,10 @@ describe('turn and step boundary recovery', () => {
     expect(agent.session.snapshotEvents().some(event => event.type === 'turn/start'
       || event.type === 'user/message')).toBe(false)
     expect(agent.inbox.nextTurn).toHaveLength(1)
-    expect(errors.map(error => error.message)).toEqual(['reject turn-start before commit'])
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toBeInstanceOf(AggregateError)
+    expect((errors[0] as AggregateError).errors.map(error => (error as Error).message))
+      .toEqual(['reject turn-start before commit'])
     expect(adapter.requests).toHaveLength(0)
   })
 
@@ -993,7 +996,15 @@ describe('turn and step boundary recovery', () => {
       errors: 1,
     })
     expect(agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')).toMatchObject({
-      data: { reason: { kind: 'error', error: { message: 'reject step-start before commit', code: 'UNKNOWN' } } },
+      data: {
+        reason: {
+          kind: 'error',
+          error: {
+            message: 'one or more listeners of event "internal/dispatch" failed [reject step-start before commit]',
+            code: 'UNKNOWN',
+          },
+        },
+      },
     })
   })
 
@@ -1019,9 +1030,10 @@ describe('turn and step boundary recovery', () => {
     await waitForIdle(ctx, agent)
 
     expect(adapter.requests).toHaveLength(1)
-    expect(errors.map(error => error.message)).toEqual([
-      'reject first step-end',
-    ])
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toBeInstanceOf(AggregateError)
+    expect((errors[0] as AggregateError).errors.map(error => (error as Error).message))
+      .toEqual(['reject first step-end'])
     // The rejected step/end is not retried, so step 1 stays open in the
     // durable log while the turn closes with the rejection.
     expect(boundaryCounts(agent)).toMatchObject({
@@ -1032,7 +1044,15 @@ describe('turn and step boundary recovery', () => {
       errors: 1,
     })
     expect(agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')).toMatchObject({
-      data: { reason: { kind: 'error', error: { message: 'reject first step-end', code: 'UNKNOWN' } } },
+      data: {
+        reason: {
+          kind: 'error',
+          error: {
+            message: 'one or more listeners of event "internal/dispatch" failed [reject first step-end]',
+            code: 'UNKNOWN',
+          },
+        },
+      },
     })
   })
 

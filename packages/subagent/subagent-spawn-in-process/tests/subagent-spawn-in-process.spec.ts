@@ -1,3 +1,5 @@
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+
 import { mountWorkingDirectoryFixture } from '../../subagent/tests/working-directory-fixture.ts'
 import { mountLocalActivations, startTestActivation as start } from '../../subagent/tests/local-activation.ts'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -420,7 +422,11 @@ describe('dsh-subagent-spawn-in-process', () => {
     // The factory has entered its awaited unpublished setup transaction. The
     // parent context owns that transaction, so disposal wins without an
     // observer ever seeing the child.
-    await expect(starting).rejects.toThrow(/owner disposed during setup|inactive context|child lifecycle effect not found/)
+    await expect(starting).rejects.toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({
+        message: expect.stringMatching(/owner disposed during setup|inactive context|child lifecycle effect not found/),
+      })]),
+    }))
     await parentHandle.dispose()
 
     expect(published).toEqual([])

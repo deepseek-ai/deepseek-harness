@@ -1,3 +1,5 @@
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -203,7 +205,9 @@ describe('multiple Session appends', () => {
     expect(() => session.append([
       ['turn/start', { turn: 1 }],
       ['user/message', message('candidate'), { surfaceOp: 'append' }],
-    ])).toThrow('veto final event')
+    ])).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('veto final event') })]),
+    }))
     expect(session.seq).toBe(0)
     expect(session.surface.nodes).toEqual([])
     expect(observed).toEqual([])
