@@ -220,13 +220,15 @@ private final class UserInputClock: @unchecked Sendable {
 
 
 // The approval click belongs to admission. Only input after the successful check can interrupt a new gesture.
-@Test(arguments: [false, true]) @MainActor func systemInputHandoffStartsAtTheSuccessfulGap(_ moveWhileWaiting: Bool) async throws {
+@Test(arguments: [(false, false), (true, false), (true, true)]) @MainActor
+func systemInputHandoffStartsAtTheSuccessfulGap(_ moveWhileWaiting: Bool, extendedBudget: Bool) async throws {
     var time = 10.0
     var tick = ContinuousClock.now
     var lastUserInput = time
     var waits = 0
     let events = SystemInputEvents(now: { time }, idleSeconds: { _, _ in time - lastUserInput }, deliver: { _ in })
-    let desktop = DesktopInputActivity(configuration: try HelperConfiguration(arguments: []), sample: events.latest,
+    let configuration = try HelperConfiguration(arguments: extendedBudget ? ["--system-input-backoff-ms", "1000"] : [])
+    let desktop = DesktopInputActivity(configuration: configuration, sample: events.latest,
         now: { tick }, uptime: { time }, backoff: { delay in
             #expect(delay == .milliseconds(500))
             waits += 1
@@ -238,12 +240,19 @@ private final class UserInputClock: @unchecked Sendable {
     let session = SystemInputSession(connection: UUID(), held: HeldInputs(), latch: latch, pollMs: 50, sample: { events.latest(.all) })
     defer { session.stop() }
     var dispatched = 0
-    let result = try await desktop.perform("click", protection: .system) { check in
-        try await session.run(method: "click", protection: .system, releasing: false, check: check, cancel: { _ in }) {
-            try latch.check()
-            dispatched += 1
-            return .bool(true)
+    let shouldDispatch = !moveWhileWaiting || extendedBudget
+    do {
+        let result = try await desktop.perform("click", protection: .system) { check in
+            try await session.run(method: "click", protection: .system, releasing: false, check: check, cancel: { _ in }) {
+                try latch.check()
+                dispatched += 1
+                return .bool(true)
+            }
         }
+        #expect(shouldDispatch && result == .bool(true))
+    } catch let failure as NativeFailure {
+        #expect(!shouldDispatch && failure.code == "USER_ACTIVE" && failure.message.contains("click was not performed"))
     }
-    #expect(result == .bool(true) && dispatched == 1 && waits == (moveWhileWaiting ? 2 : 1))
+    #expect(dispatched == (shouldDispatch ? 1 : 0))
+    #expect(waits == (extendedBudget ? 2 : 1))
 }

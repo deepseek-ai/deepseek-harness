@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-System input waits up to one second for 500 milliseconds without desktop input. Window actions check only keyboard activity. `activate` checks every second for up to four seconds and `show` every half second for up to two seconds. A busy deadline returns `USER_ACTIVE`. New input after handoff still interrupts a system gesture and releases that connection’s system holds.
+System input checks for 500 milliseconds without desktop input at admission and, if busy, once more after 500 milliseconds. Window actions check only keyboard activity. `activate` checks every second for up to four seconds and `show` every half second for up to two seconds. A busy deadline returns `USER_ACTIVE`. New input after handoff still interrupts a system gesture and releases that connection’s system holds.
 
 ## Migration
 

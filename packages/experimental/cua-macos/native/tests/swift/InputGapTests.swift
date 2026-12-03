@@ -8,7 +8,7 @@ import Testing
 @Test(arguments: ["show", "activate", "click"], [0, 1, 2, 3, 4, 5])
 @MainActor func actionsDispatchOnTheFirstQuietCheck(_ method: String, quietAt: Int) async throws {
     let intervalMs = method == "activate" ? 1000 : 500
-    let maxRetries = method == "click" ? 2 : 4
+    let maxRetries = method == "click" ? 1 : 4
     let quietAge = Double(intervalMs) / 1000
     var tick = ContinuousClock.now
     var waits: [Duration] = []
