@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  COVERAGE_FULL_MAP_ENV,
   COVERAGE_PARTITION_MODE_ENV,
   COVERAGE_PARTITIONS_ENV,
   COVERAGE_TEST_TIMEOUT_ENV,
@@ -502,7 +503,7 @@ describe('coverage partition coordinator', () => {
     ['b.spec.ts', 'process-bound'],
     ['c.spec.ts', 'process-bound'],
   ])
-  it('passes the canonicalizing reporter to every partition', async () => {
+  it('passes the blob filtering and canonicalizing reporters to every partition', async () => {
     const root = await temporaryRoot()
     const commands: CoverageCommand[] = []
     const runCommand = successfulCommandRecorder(commands)
@@ -517,17 +518,25 @@ describe('coverage partition coordinator', () => {
     await expect(coordinator.run()).resolves.toBe(0)
     await expect(access(join(root, 'coverage/.partitioned'))).rejects.toMatchObject({ code: 'ENOENT' })
 
-    // The coordinator passes a root-relative argument and runs every child with
-    // the repository root as its working directory, so the argument must name
-    // the reporter that sits beside this spec. Whether that reporter runs
+    // The coordinator passes root-relative arguments and runs every child with
+    // the repository root as its working directory, so each argument must name
+    // the reporter that sits beside this spec. Whether those reporters run
     // before the blob write is Vitest's reporter ordering, not a command the
     // coordinator builds.
     const specDirectory = dirname(fileURLToPath(import.meta.url))
-    const reporterPath = join(specDirectory, 'coverage-canonical-locations.ts')
     for (const command of commands.slice(0, 2)) {
-      const argument = command.args.find(candidate => candidate.startsWith('--reporter=') && candidate.endsWith('coverage-canonical-locations.ts'))
-      if (argument === undefined) throw new Error(`${command.label} does not wire the coverage canonicalizer`)
-      expect(resolve(specDirectory, '..', argument.slice('--reporter='.length))).toBe(reporterPath)
+      expect(command.args).not.toContain('--reporter=blob')
+      for (const [suffix, name] of [
+        ['coverage-shard-blob-reporter.ts', 'coverage blob filter'],
+        ['coverage-canonical-locations.ts', 'coverage canonicalizer'],
+      ] as const) {
+        const argument = command.args.find(candidate => candidate.startsWith('--reporter=') && candidate.endsWith(suffix))
+        if (argument === undefined) throw new Error(`${command.label} does not wire the ${name}`)
+        expect(resolve(specDirectory, '..', argument.slice('--reporter='.length))).toBe(join(specDirectory, suffix))
+      }
+      const blobReporter = command.args.find(argument => argument.endsWith('coverage-shard-blob-reporter.ts'))
+      const canonicalReporter = command.args.find(argument => argument.endsWith('coverage-canonical-locations.ts'))
+      expect(command.args.indexOf(blobReporter!)).toBeLessThan(command.args.indexOf(canonicalReporter!))
     }
   })
 
@@ -569,16 +578,18 @@ describe('coverage partition coordinator', () => {
         '--coverage.reportOnFailure',
         '--maxWorkers=1',
         '--reporter=default',
-        '--reporter=blob',
+        '--reporter=./scripts/coverage-shard-blob-reporter.ts',
         '--testTimeout=30000',
       ]))
       expect(command.args).not.toContain('--reporter=json')
+      expect(command.args).not.toContain('--reporter=blob')
       expect(command.args).toContain('--reporter=./scripts/coverage-file-times.ts')
       expect(command.args).not.toContain('--shard=1/3')
       expect(command.args.some(argument => argument.startsWith('--config='))).toBe(true)
       expect(command.env).toEqual({
         [COVERAGE_PARTITIONS_ENV]: undefined,
         [COVERAGE_PARTITION_MODE_ENV]: '1',
+        [COVERAGE_FULL_MAP_ENV]: command.label === 'partition 1/3' ? '1' : undefined,
       })
     }
     // The partition file list travels in a temporary config, not on the
@@ -600,6 +611,7 @@ describe('coverage partition coordinator', () => {
     expect(mergeCommand.env).toEqual({
       [COVERAGE_PARTITIONS_ENV]: undefined,
       [COVERAGE_PARTITION_MODE_ENV]: undefined,
+      [COVERAGE_FULL_MAP_ENV]: undefined,
     })
   })
 
@@ -827,25 +839,31 @@ describe('coverage file shards', () => {
     ])
   })
 
-  it('writes the shard manifest, blobs, and durations instead of merging', async () => {
+  async function shardCoordinator(index: number, commands: CoverageCommand[]) {
     const root = await temporaryRoot()
     // Byte sizes 40, 30, 20, 10 deal a and d to shard 1, b and c to shard 2.
     for (const [file, size] of [['a.spec.ts', 40], ['b.spec.ts', 30], ['c.spec.ts', 20], ['d.spec.ts', 10]] as const) {
       await writeFile(join(root, file), 'x'.repeat(size))
     }
-    const commands: CoverageCommand[] = []
     const coordinator = new CoveragePartitionCoordinator({
       root,
       partitions: 2,
       pnpmEntrypoint: '/pnpm.cjs',
       files: ['a.spec.ts', 'b.spec.ts', 'c.spec.ts', 'd.spec.ts'],
-      shard: { index: 2, count: 2 },
+      shard: { index, count: 2 },
       runCommand: successfulCommandRecorder(commands),
     })
+    return { root, coordinator }
+  }
+
+  it('writes the shard manifest, blobs, and durations instead of merging', async () => {
+    const commands: CoverageCommand[] = []
+    const { root, coordinator } = await shardCoordinator(2, commands)
 
     await expect(coordinator.run()).resolves.toBe(0)
 
     expect(commands.map(command => command.label)).toEqual(['partition 1/2', 'partition 2/2'])
+    expect(commands.map(command => command.env[COVERAGE_FULL_MAP_ENV])).toEqual([undefined, undefined])
     const directory = join(root, COVERAGE_SHARD_DIRECTORY)
     const manifest = JSON.parse(await readFile(join(directory, 'shard.json'), 'utf8')) as { shard: string; files: string[]; blobs: string[] }
     expect(manifest).toEqual({
@@ -857,6 +875,14 @@ describe('coverage file shards', () => {
     for (const blob of manifest.blobs) await expect(access(join(directory, 'blobs', blob))).resolves.toBeUndefined()
     const times = JSON.parse(await readFile(join(directory, 'times.json'), 'utf8')) as Array<{ file: string }>
     expect(times.map(entry => entry.file).sort()).toEqual(['b.spec.ts', 'c.spec.ts'])
+  })
+
+  it('keeps the full coverage map only in shard one partition one', async () => {
+    const commands: CoverageCommand[] = []
+    const { coordinator } = await shardCoordinator(1, commands)
+
+    await expect(coordinator.run()).resolves.toBe(0)
+    expect(commands.map(command => command.env[COVERAGE_FULL_MAP_ENV])).toEqual(['1', undefined])
   })
 
   /** Write one shard output directory as the report job downloads it. */
@@ -902,6 +928,23 @@ describe('coverage file shards', () => {
     expect(commands[0]!.label).toBe('merged coverage report')
     expect(commands[0]!.args).toContain('--merge-reports=coverage/.merge/blobs')
     expect([...readFileDurations(root).keys()].sort()).toEqual(['a.spec.ts', 'b.spec.ts', 'c.spec.ts'])
+  })
+
+  it('keeps a failed merged threshold status', async () => {
+    const root = await temporaryRoot()
+    const input = await temporaryRoot()
+    await writeShardOutput(input, 1, ['a.spec.ts', 'c.spec.ts'], root)
+    await writeShardOutput(input, 2, ['b.spec.ts'], root)
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    await expect(mergeCoverageShards({
+      root,
+      pnpmEntrypoint: '/pnpm.cjs',
+      inputDirectory: input,
+      inventory: ['a.spec.ts', 'b.spec.ts', 'c.spec.ts'],
+      runCommand: vi.fn(async () => ({ exitCode: 1, signalCode: null })),
+    })).resolves.toBe(1)
+    expect(reported).toHaveBeenCalledWith('coverage-partitions: FAIL merged coverage report (exit 1)')
   })
 
   it('rewrites the blob paths of a shard that ran in another checkout to this checkout', async () => {
