@@ -30,6 +30,7 @@ it.each([1001, 'off'] as const)('forwards activity setting %s to each channel an
   await apply(ctx, config)
   expect(installCua).toHaveBeenCalledTimes(1)
   const backend = vi.mocked(installCua).mock.calls[0]![2]
+  expect(typeof backend.windowRead).toBe(lookback === 'off' ? 'undefined' : 'function')
   const owner = { subprocess: { spawn: vi.fn() } }
   const native = { ...config, helperPath: resolve('fixture-helper'), cwd: process.cwd() }
   expect(backend.createChannel(owner, native)).toBe(channel)

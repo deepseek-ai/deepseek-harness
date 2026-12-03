@@ -1103,8 +1103,6 @@ export interface Config extends CuaConfig {
   activateThresholdMs: number
   /** Maximum time in milliseconds to wait for keyboard activity to pause before activation. */
   activateBackoffMs: number
-  /** Milliseconds between takeover checks while system input is in flight or remains held. */
-  systemInputPollMs: number
   /** Maximum wait for all desktop input to pause before a new system gesture, in milliseconds. */
   systemInputBackoffMs: number
   /** Interval in milliseconds between permission and position checks while the native guide is open. */

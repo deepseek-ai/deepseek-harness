@@ -31,7 +31,6 @@ struct AXReadDelivery {
     private let connectionID: UUID
     private let inputMonitor: ExternalInputMonitor
     private let activity: RecentActivity
-    private let systemInput: SystemInputSession
     private let desktopInput: DesktopInputActivity
     private let clipboard = ClipboardPaste()
     private let input: JSONLInput
@@ -61,9 +60,7 @@ struct AXReadDelivery {
         self.permissions = permissions
         self.connectionID = connectionID
         let systemEvents = scheduler.heldInputs.systemEvents
-        self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.latest)
-        self.systemInput = SystemInputSession(connection: connectionID, held: scheduler.heldInputs, latch: cancellation,
-                                              pollMs: configuration.systemInputPollMs, sample: { systemEvents.latest(.all) })
+        self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.idleTime)
         self.inputMonitor = inputMonitor
         self.activity = activity
         if let lookback = configuration.recentActivityWindowMs { activity.connect(connectionID, lookbackMs: lookback) }
@@ -154,16 +151,14 @@ struct AXReadDelivery {
                         activity.clear(connectionID)
                         result = .null
                     }
+                    if !activity.hasInterests { inputMonitor.stop() }
                 } else {
                     let protection = DesktopInputActivity.protection(request.method, params: params)
-                    result = try await desktopInput.perform(request.method, protection: protection) { check in
-                        try await self.scheduler.perform(cancellation: self.cancellation) {
+                    result = try await desktopInput.perform(request.method, protection: protection) { deadline, check in
+                        try await self.scheduler.perform(cancellation: self.cancellation, queueDeadline: deadline) {
+                            try check()
                             control.startOperation()
-                            return try await self.systemInput.run(method: request.method, protection: protection,
-                                releasing: ["sendKeyEvent", "toggleMouse"].contains(request.method) && params.values["direction"] == .string("up"),
-                                check: check, cancel: self.cancelRequest) {
-                                try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
-                            }
+                            return try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
                         }
                     }
                 }
@@ -373,7 +368,6 @@ struct AXReadDelivery {
     private func shutdown() {
         guard !stopping else { return }
         stopping = true
-        systemInput.stop()
         permissions.closeGuide(owner: connectionID)
         cancellation.cancel()
         deadline?.cancel()

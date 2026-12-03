@@ -92,7 +92,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 const config = {
   permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000,
   userActiveThresholdMs: 500, userActiveBackoffMs: 2000, activateThresholdMs: 1000, activateBackoffMs: 4000,
-  systemInputPollMs: 50, systemInputBackoffMs: 1000,
+  systemInputBackoffMs: 1000,
   blockSystemInput: false, requireSystemInputApproval: true,
   agentPreset: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
@@ -106,7 +106,7 @@ it('keeps the activity lookback macOS-owned and validates integer milliseconds',
   expect(NativeProvider.Config({})).toMatchObject({ recentActivityWindowMs: 60_000, userActiveThresholdMs: 500,
     userActiveBackoffMs: 2000, activateThresholdMs: 1000, activateBackoffMs: 4000, systemInputBackoffMs: 1000 })
   for (const key of ['userActiveThresholdMs', 'userActiveBackoffMs', 'activateThresholdMs', 'activateBackoffMs',
-    'systemInputPollMs', 'systemInputBackoffMs']) {
+    'systemInputBackoffMs']) {
     for (const invalid of [0, -1, 0.5, 2 ** 31]) expect(() => NativeProvider.Config({ [key]: invalid })).toThrow()
   }
   expect(NativeProvider.Config({ recentActivityWindowMs: 1001 }).recentActivityWindowMs).toBe(1001)
@@ -294,11 +294,11 @@ it('delivers window activity at the next accepted step and clears it at turn end
 
 it.each([
   { method: 'activate', caught: false }, { method: 'activate', caught: true }, { method: 'pressKey', caught: false },
-])('reports a user interruption only through PTC ($method, caught: $caught)', async ({ method, caught }) => {
+])('reports a busy input refusal only through PTC ($method, caught: $caught)', async ({ method, caught }) => {
   const f = await setup(undefined, PTC_MODES[0], { requireSystemInputApproval: false })
   await selectApplication(f)
   const message = method === 'activate' ? 'Recent keyboard activity on this Mac. activate was not performed.'
-    : 'User input interrupted pressKey on this Mac. Some input may already have been dispatched. Inspect the current state before retrying.'
+    : 'Recent user input on this Mac. pressKey was not performed.'
   const sent: string[] = []
   native.request.mockImplementation(async (op) => {
     sent.push(op)

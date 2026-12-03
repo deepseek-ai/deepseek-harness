@@ -63,7 +63,7 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 
 每条连接通过握手字段 `recentActivityWindowMs` 或参数 `--recent-activity-window-ms` 设置回看时长，默认 60000 毫秒，填 `"off"` 可关闭。为判断先前观察到的窗口是否可能发生变化，启用的连接在内存中按窗口和来源保留最近一次活动的时间。外部输入监听器通过进程和窗口 ID 判断点击或滚动属于哪个窗口，处理后即丢弃事件。Host 在每个已授权的应用句柄下调用 `takeWindowActivity` 查询观察过的窗口，并在本轮结束时调用 `clearWindowActivity`。所有窗口都停止等待提醒时，helper 卸载共享监听器。
 
-窗口活动与输入准入分别处理。helper 通过 Quartz 查询键盘或整机输入距今的时间。`userActiveThresholdMs`、`userActiveBackoffMs`、`activateThresholdMs`、`activateBackoffMs` 和 `systemInputBackoffMs` 控制各类动作的空闲窗口和最长等待时间。新手势以最后一次成功检查为交接点。已持有的输入沿用原交接点，每 `systemInputPollMs` 毫秒以及派发检查点检测新的用户输入。
+窗口活动与输入准入分别处理。helper 通过 Quartz 查询键盘或整机输入距今的时间。`userActiveThresholdMs`、`userActiveBackoffMs`、`activateThresholdMs`、`activateBackoffMs` 和 `systemInputBackoffMs` 控制各类动作的空闲窗口和最长等待时间。桌面队列等待超过该动作的准入期限时，在派发前返回 `DESKTOP_QUEUE_TIMEOUT`。
 
 操作帧为 `{ "id": "opaque request id", "method": "method name", "params": {} }`。对应回复只包含 `result` 或 `error: {code, message}` 中的一项；无效信封返回 `INVALID_REQUEST`，ID 为 null。每条连接同时最多发送一个操作。`{ "type": "cancel", "id": "request id" }` 取消该请求，迟到的取消不会产生额外回复。`protocol.schema.json` 定义操作字段。
 

@@ -8,13 +8,10 @@ final class CancellationLatch: @unchecked Sendable {
     @TaskLocal private static var ignoringCancellation = false
     private let lock = NSLock()
     private var cancelled = false
-    private var systemInputWatch: SystemInputWatch?
-    func watch(_ input: SystemInputWatch?) { lock.withLock { systemInputWatch = input } }
     func cancel() { lock.withLock { cancelled = true } }
     func check() throws {
         if Self.ignoringCancellation { return }
         if Task.isCancelled || lock.withLock({ cancelled }) { throw NativeFailure(code: "NATIVE_CANCELLED", message: "Helper operation cancelled") }
-        if let interruption = lock.withLock({ systemInputWatch })?.interruption() { throw interruption }
     }
     var isCancelled: Bool { lock.withLock { cancelled } }
 
@@ -54,7 +51,6 @@ struct HelperConfiguration: Sendable {
     var activateBackoffMs = 4000
     var userActiveThresholdMs = 500
     var userActiveBackoffMs = 2000
-    var systemInputPollMs = 50
     var systemInputBackoffMs = 1000
     var recentActivityWindowMs: Int? = 60_000
     var timeoutSeconds: Double = 30
@@ -62,7 +58,7 @@ struct HelperConfiguration: Sendable {
     private static let timingOptions = [
         "userActiveThresholdMs": "--user-active-threshold-ms", "userActiveBackoffMs": "--user-active-backoff-ms",
         "activateThresholdMs": "--activate-threshold-ms", "activateBackoffMs": "--activate-backoff-ms",
-        "systemInputPollMs": "--system-input-poll-ms", "systemInputBackoffMs": "--system-input-backoff-ms",
+        "systemInputBackoffMs": "--system-input-backoff-ms",
     ]
 
     init(arguments: [String]) throws {
@@ -78,7 +74,7 @@ struct HelperConfiguration: Sendable {
                     throw RequestParameters.invalid("Recent activity window must be off or an integer from 1 to 2147483647 milliseconds")
                 }
                 recentActivityWindowMs = value
-            case "--user-active-threshold-ms", "--user-active-backoff-ms", "--activate-threshold-ms", "--activate-backoff-ms", "--system-input-poll-ms", "--system-input-backoff-ms":
+            case "--user-active-threshold-ms", "--user-active-backoff-ms", "--activate-threshold-ms", "--activate-backoff-ms", "--system-input-backoff-ms":
                 guard let value = Int(text), (1...2147483647).contains(value) else {
                     throw RequestParameters.invalid("\(key) must be an integer from 1 to 2147483647 milliseconds")
                 }
@@ -87,8 +83,7 @@ struct HelperConfiguration: Sendable {
                 case "--user-active-backoff-ms": userActiveBackoffMs = value
                 case "--activate-threshold-ms": activateThresholdMs = value
                 case "--activate-backoff-ms": activateBackoffMs = value
-                case "--system-input-backoff-ms": systemInputBackoffMs = value
-                default: systemInputPollMs = value
+                default: systemInputBackoffMs = value
                 }
             case "--max-click-hold-ms":
                 guard let value = Int(text), (0...2147483647).contains(value) else {

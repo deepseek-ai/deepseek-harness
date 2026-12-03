@@ -224,18 +224,14 @@ final class HeldInputs: @unchecked Sendable {
         }
     }
 
-    func hasSystemInput(connection: UUID) -> Bool {
-        lock.withLock { pressed.contains { $0.owner.connection == connection && $0.mode.isSystem } }
-    }
-
     @discardableResult
-    func release(connection: UUID, systemOnly: Bool = false) throws -> [JSONValue] {
+    func release(connection: UUID) throws -> [JSONValue] {
         try lock.withLock {
             var failures: [String] = []
             var released: [JSONValue] = []
             for index in pressed.indices.reversed() {
                 let press = pressed[index]
-                guard press.owner.connection == connection, !systemOnly || press.mode.isSystem else { continue }
+                guard press.owner.connection == connection else { continue }
                 do { if try release(at: index) { released.append(record(press)) } }
                 catch { failures.append(String(describing: error)) }
             }

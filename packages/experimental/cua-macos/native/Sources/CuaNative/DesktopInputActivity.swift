@@ -4,12 +4,6 @@ import Foundation
 
 /// All connections share the user timestamps displaced by helper posts in the Quartz timers.
 final class SystemInputEvents: @unchecked Sendable {
-    struct Sample {
-        let occurredAt: Double
-        let observedThrough: Double
-        var age: Double { observedThrough - occurredAt }
-    }
-
     // The C constant kCGAnyInputEventType is the all-ones value for this Quartz query.
     private static let anyInput = CGEventType(rawValue: UInt32.max)!
     enum Scope { case all, keyboard }
@@ -56,7 +50,7 @@ final class SystemInputEvents: @unchecked Sendable {
         return occurredAt
     }
 
-    func latest(_ scope: Scope) -> Sample? {
+    func idleTime(_ scope: Scope) -> Double? {
         lock.withLock {
             let last: Double?
             switch scope {
@@ -64,31 +58,29 @@ final class SystemInputEvents: @unchecked Sendable {
             case .keyboard: last = Self.keyboardTypes.compactMap(userInputTime).max()
             }
             guard let time = last else { return nil }
-            return Sample(occurredAt: time, observedThrough: now())
+            return now() - time
         }
     }
 }
 
 @MainActor final class DesktopInputActivity {
     private let configuration: HelperConfiguration
-    private let sample: @MainActor (SystemInputEvents.Scope) -> SystemInputEvents.Sample?
+    private let sample: @MainActor (SystemInputEvents.Scope) -> Double?
     private let now: () -> ContinuousClock.Instant
-    private let uptime: () -> Double
     private let backoff: (Duration) async throws -> Void
 
-    init(configuration: HelperConfiguration, sample: @escaping @MainActor (SystemInputEvents.Scope) -> SystemInputEvents.Sample?,
-         now: @escaping () -> ContinuousClock.Instant = { .now }, uptime: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
+    init(configuration: HelperConfiguration, sample: @escaping @MainActor (SystemInputEvents.Scope) -> Double?,
+         now: @escaping () -> ContinuousClock.Instant = { .now },
          backoff: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.configuration = configuration
         self.sample = sample
         self.now = now
-        self.uptime = uptime
         self.backoff = backoff
     }
 
     enum Protection { case background, window, system }
     enum Gap { case success(JSONValue), failed }
-    typealias Submit = (_ check: @escaping @MainActor () throws -> Double) async throws -> JSONValue
+    typealias Submit = (_ queueDeadline: ContinuousClock.Instant?, _ check: @escaping @MainActor () throws -> Void) async throws -> JSONValue
 
     static func protection(_ method: String, params: RequestParameters) -> Protection {
         if method == "activate" || method == "show" { return .window }
@@ -98,25 +90,22 @@ final class SystemInputEvents: @unchecked Sendable {
 
     /// Check immediately, then at fixed quiet intervals through the wait deadline. Each attempt checks under the desktop slot.
     func findGap(quietFor: Int = 500, maxWait: Int = 2000, type: SystemInputEvents.Scope = .all,
-                 submit: Submit = { check in _ = try check(); return .null }) async throws -> Gap {
+                 submit: Submit = { _, check in try check(); return .null }) async throws -> Gap {
         struct Busy: Error {}
         let quiet = Double(quietFor) / 1000
-        let check: @MainActor () throws -> Double = {
-            // Preserve input arriving during the final query when arming takeover detection.
-            let handoff = self.uptime()
-            if let input = self.sample(type), input.age < quiet { throw Busy() }
-            return handoff
+        let check: @MainActor () throws -> Void = {
+            if let age = self.sample(type), age < quiet { throw Busy() }
         }
         let deadline = now() + .milliseconds(maxWait)
-        var waitBudget = Duration.milliseconds(maxWait)
+        var finalCheck = maxWait == 0
         while true {
             try Task.checkCancellation()
-            do { return .success(try await submit(check)) } catch is Busy {
-                let remaining = min(waitBudget, now().duration(to: deadline))
-                guard remaining > .zero else { return .failed }
+            do { return .success(try await submit(deadline, check)) } catch is Busy {
+                let remaining = now().duration(to: deadline)
+                guard !finalCheck, remaining > .zero else { return .failed }
                 let interval = min(.milliseconds(quietFor), remaining)
+                finalCheck = interval == remaining
                 try await backoff(interval)
-                waitBudget -= interval
             }
         }
     }
@@ -124,7 +113,7 @@ final class SystemInputEvents: @unchecked Sendable {
     func perform(_ method: String, protection: Protection, submit: Submit) async throws -> JSONValue {
         let timing: (quiet: Int, budget: Int, scope: SystemInputEvents.Scope)
         switch protection {
-        case .background: return try await submit { self.uptime() }
+        case .background: return try await submit(nil) {}
         case .system: timing = (configuration.userActiveThresholdMs, configuration.systemInputBackoffMs, .all)
         case .window:
             timing = method == "activate" ? (configuration.activateThresholdMs, configuration.activateBackoffMs, .keyboard)

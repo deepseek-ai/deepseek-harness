@@ -43,8 +43,6 @@ export interface Config extends CuaConfig {
   activateThresholdMs: number
   /** Maximum time in milliseconds to wait for keyboard activity to pause before activation. */
   activateBackoffMs: number
-  /** Milliseconds between takeover checks while system input is in flight or remains held. */
-  systemInputPollMs: number
   /** Maximum wait for all desktop input to pause before a new system gesture, in milliseconds. */
   systemInputBackoffMs: number
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
@@ -62,7 +60,6 @@ export const Config = Schema.object({
   recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(60_000),
   userActiveThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(500),
   systemInputBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(1000),
-  systemInputPollMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(50),
   userActiveBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(2000),
   activateThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(1000),
   activateBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(4000),

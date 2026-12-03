@@ -21,7 +21,6 @@ import Darwin
             "activateThresholdMs": .number(Double(configuration.activateThresholdMs)),
             "activateBackoffMs": .number(Double(configuration.activateBackoffMs)),
             "systemInputBackoffMs": .number(Double(configuration.systemInputBackoffMs)),
-            "systemInputPollMs": .number(Double(configuration.systemInputPollMs)),
             "userActiveThresholdMs": .number(Double(configuration.userActiveThresholdMs)),
             "userActiveBackoffMs": .number(Double(configuration.userActiveBackoffMs)),
             "recentActivityWindowMs": configuration.recentActivityWindowMs.map { .number(Double($0)) } ?? .string("off"),
