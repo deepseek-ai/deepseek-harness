@@ -245,7 +245,7 @@
           "type": "tool-call",
           "id": "cua-ptc-no-system-gap",
           "name": "run_code",
-          "arguments": "{\"code\":\"const { writeFile } = await import('node:fs/promises');\\nconst app = await tools.cua({ method: 'getApp', params: { selector: 'test.fixture' } });\\nawait writeFile('fixture-system-input-busy', '');\\nawait tools.cua({ method: 'pressKey', params: { appHandle: app.appHandle, key: 's', useSystemInput: true } });\",\"description\":\"Try system input while the user continues working\"}"
+          "arguments": "{\"code\":\"const { writeFile } = await import('node:fs/promises');\\nconst app = await tools.cua({ method: 'getApp', params: { selector: 'test.fixture' } });\\nawait writeFile('fixture-system-input-busy', '');\\ntry { await tools.cua({ method: 'pressKey', params: { appHandle: app.appHandle, key: 's', useSystemInput: true } }); } catch (error) { error.stack = error.toString(); throw error; }\",\"description\":\"Try system input while the user continues working\"}"
         }
       },
       {
