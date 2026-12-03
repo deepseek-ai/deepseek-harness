@@ -10,7 +10,7 @@ The [machine-review pilot](2026-11-18-weighted-approval-as-review.md) kept the c
 
 ## Decision
 
-Ruleset `27532727` requires one review from team `20755048`, whose only member is `deepseek-ai-harness`. Ruleset `20925054` does not require the `weighted approval` status. The workflows publish neither that status nor the `weighted approval decision` check run. The native publisher still submits or dismisses its marked review and explains an unmet policy in a PR comment. The [delegation workflow](../../../../.github/workflows/weighted-approval.yml) still dismisses superseded human reviews, requests reviewers and calls the native publisher after a confirmed dismissal; it does not need `statuses: write` or `checks: write` for these operations.
+Ruleset `27532727` requires one approval from team `20755048`, whose only member is `deepseek-ai-harness`. Ruleset `20925054` does not require the `weighted approval` status. The workflows publish neither that status nor the `weighted approval decision` check run. The native publisher still submits or dismisses its marked review and explains an unmet policy in a PR comment. The [delegation workflow](../../../../.github/workflows/weighted-approval.yml) still dismisses superseded human reviews, requests reviewers and calls the native publisher after a confirmed dismissal; it does not need `statuses: write` or `checks: write` for these operations.
 
 ## Alternatives considered
 
