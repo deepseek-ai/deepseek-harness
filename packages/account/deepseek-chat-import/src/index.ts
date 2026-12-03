@@ -2,11 +2,14 @@
  * Host plugin importing a DeepSeek chat export (chat.deepseek.com
  * `deepseek_data-*.zip`) as stored DSH Sessions in a chosen Workspace. The
  * browser uploads the archive, or the Host obtains it from the signed-in
- * DeepSeek account. The archive is processed in memory and never written to disk.
+ * DeepSeek account. The archive is staged in an unnamed file of the staging
+ * directory while it is imported.
  * @module @deepseek-ai/dsh-deepseek-chat-import
  */
 
 import { randomUUID } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -29,6 +32,7 @@ export type { AccountExportArchive, AccountExportRequest, AccountExportSource } 
 export type { ExportArchive } from './archive.ts'
 export type { ConvertConversationOptions, ConvertedConversation } from './conversation.ts'
 export type { DeepseekChatImportDependencies, DeepseekChatImportRequest, DeepseekChatImportWorkspace } from './importer.ts'
+export type { StagedArchive } from './staged-archive.ts'
 export type { AccountRouteHandler, ImportClaim, UploadRouteHandler } from './upload.ts'
 export type {
   DeepseekChatImportFailureReason, DeepseekChatImportLimits, DeepseekChatImportLine, DeepseekChatImportResponse, DeepseekChatImportResult,
@@ -39,11 +43,13 @@ export type {
 export interface Config {
   /** Most Sessions one import writes, choosing the conversations the export index lists as most recently updated. */
   maxSessions: number
-  /**
-   * Largest export archive, in bytes, one upload or account download may carry; the whole archive is held in memory
-   * while it is imported.
-   */
+  /** Largest export archive, in bytes, one upload or account download may carry. */
   maxUploadBytes: number
+  /**
+   * Directory an archive is staged in while it is imported; it needs free space for one archive of `maxUploadBytes`.
+   * The staged file has no name, and its bytes are freed when the import ends or the Host process exits.
+   */
+  stagingDirectory: string
   /** Largest declared uncompressed size, in bytes, of one archive entry; larger entries are not decompressed. */
   maxEntryBytes: number
   /** Largest UTF-8 size, in bytes, of an imported title, matching the session-title service's limit of the composition. */
@@ -69,8 +75,11 @@ export default class DeepseekChatImportService extends TypertRemoteService {
       .description('Most Sessions one import writes, choosing the conversations the export index lists as most recently updated.'),
     // The DeepSeek export API writes archives of at most 5 GB, so the default accepts every export it can produce.
     maxUploadBytes: Schema.natural().min(1).default(5 * 1024 * 1024 * 1024)
-      .description('Largest export archive, in bytes, one upload or account download may carry; '
-        + 'the whole archive is held in memory while it is imported.'),
+      .description('Largest export archive, in bytes, one upload or account download may carry.'),
+    // The system temporary directory can be memory-backed, so the shipped composition names a directory on disk.
+    stagingDirectory: Schema.string().default(join(tmpdir(), 'dsh-deepseek-chat-import'))
+      .description('Directory an archive is staged in while it is imported; it needs free space for one archive of maxUploadBytes. '
+        + 'The staged file has no name, and its bytes are freed when the import ends or the Host process exits.'),
     maxEntryBytes: Schema.natural().min(1).default(256 * 1024 * 1024)
       .description('Largest declared uncompressed size, in bytes, of one archive entry; larger entries are not decompressed.'),
     maxTitleBytes: Schema.natural().min(1).default(80)
@@ -89,10 +98,11 @@ export default class DeepseekChatImportService extends TypertRemoteService {
     super(ctx, 'deepseekChatImport', { namespace: 'deepseekChatImport' })
     const handler: UploadRouteHandler = {
       maxUploadBytes: config.maxUploadBytes,
+      stagingDirectory: config.stagingDirectory,
       claim: () => this.claim(),
       // The registry lookup validates the wire id; an unknown id answers undefined.
       workspace: id => ctx.workspaceRegistry.get(id as WorkspaceId),
-      import: (archive, workspace, onProgress, signal) => importDeepseekChatExport({
+      import: (archiveFd, workspace, onProgress, signal) => importDeepseekChatExport({
         persistence: ctx.sessionPersistence,
         projectionCache: ctx.get('sessionProjectionCache'),
         attachments: ctx.get('attachments'),
@@ -100,7 +110,7 @@ export default class DeepseekChatImportService extends TypertRemoteService {
         createId: () => randomUUID(),
         warn: (message) => { ctx.logger.warn(message) },
       }, {
-        archive,
+        archiveFd,
         workspace,
         limits: { maxSessions: config.maxSessions, maxEntryBytes: config.maxEntryBytes, maxTitleBytes: config.maxTitleBytes },
         onProgress,

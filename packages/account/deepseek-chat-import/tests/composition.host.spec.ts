@@ -1,5 +1,5 @@
 /** The plugin row composes with real persistence and Workspace services through the Loader. */
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -71,6 +71,7 @@ async function boot(
 ) {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-deepseek-import-loader-')))
   const workspacePath = join(root, 'project')
+  const stagingDirectory = join(root, 'staging')
   await mkdir(workspacePath)
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
@@ -97,6 +98,7 @@ async function boot(
     '  config:',
     '    maxSessions: 1',
     '    maxUploadBytes: 4096',
+    `    stagingDirectory: ${JSON.stringify(stagingDirectory)}`,
     '    exportPollIntervalMs: 1',
     '    exportWaitTimeoutMs: 5000',
     '',
@@ -156,14 +158,14 @@ async function boot(
     }))
   }
   const importer = [...ctx.loader.entries()].find(entry => entry.options.id === 'deepseek-chat-import')
-  return { ctx, routes, workspace, workspacePath, post, postAccount, importer }
+  return { ctx, routes, workspace, workspacePath, stagingDirectory, post, postAccount, importer }
 }
 
 const lines = async (response: Response): Promise<DeepseekChatImportLine[]> =>
   (await response.text()).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as DeepseekChatImportLine)
 
 it('imports an uploaded archive through the registered route into a chosen Workspace', async () => {
-  const { ctx, routes, workspace, workspacePath, post, postAccount } = await boot()
+  const { ctx, routes, workspace, workspacePath, stagingDirectory, post, postAccount } = await boot()
   const signal = new AbortController().signal
   const as = (principal: Principal) => ctx.extend({
     invocation: {
@@ -211,6 +213,8 @@ it('imports an uploaded archive through the registered route into a chosen Works
   expect(result).toMatchObject({ workspaceId: workspace.id, workspacePath, conversationCount: 2, omittedByLimit: 1, skipped: [] })
   expect(result.sessionIds).toHaveLength(1)
   const sessionId = SessionId(result.sessionIds[0]!)
+  // The upload was staged in the configured directory, which the import leaves empty.
+  expect(await readdir(stagingDirectory)).toEqual([])
 
   const stored = await ctx.sessionPersistence.list()
   expect(stored.map(snapshot => [snapshot.header.id, snapshot.header.cwd, snapshot.header.createdAt]))

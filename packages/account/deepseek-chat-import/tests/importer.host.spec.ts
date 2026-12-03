@@ -11,6 +11,7 @@ import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-se
 import { importDeepseekChatExport } from '../src/importer.ts'
 import type { DeepseekChatImportDependencies, DeepseekChatImportLimits, DeepseekChatImportWorkspace } from '../src/importer.ts'
 import type { ExportSessionFile } from '../src/format.ts'
+import { archiveFile } from './helpers/staged.ts'
 import { damagedZip } from './helpers/zip.ts'
 
 /** Entry names each `ExportArchive.read` call receives. */
@@ -127,13 +128,14 @@ function harness(overrides: Partial<DeepseekChatImportDependencies> = {}) {
     id: 'workspace-1', path: WORKSPACE_PATH,
     attachSession: (id: SessionId) => { attached.push(id); return Promise.resolve() },
   })
-  const run = (
+  const run = async (
     archive: Uint8Array,
     limits: Partial<DeepseekChatImportLimits> = {},
     signal = new AbortController().signal,
     target = workspace(),
   ) => importDeepseekChatExport(deps, {
-    archive, workspace: target, limits: { ...LIMITS, ...limits }, onProgress: (done, total) => { progress.push([done, total]) },
+    archiveFd: await archiveFile(archive), workspace: target, limits: { ...LIMITS, ...limits },
+    onProgress: (done, total) => { progress.push([done, total]) },
   }, signal)
   return { deps, run, workspace, stored, attached, snapshots, warnings, progress }
 }
@@ -375,7 +377,7 @@ describe('importDeepseekChatExport', () => {
     const { deps, stored, workspace } = harness()
     const { projectionCache: _omitted, ...withoutCache } = deps
     await importDeepseekChatExport(withoutCache, {
-      archive: zip(exportEntries([chat('untitled', 1_000, null), chat('long', 2_000, `Line one\nline two ${'x'.repeat(100)}`)])),
+      archiveFd: await archiveFile(zip(exportEntries([chat('untitled', 1_000, null), chat('long', 2_000, `Line one\nline two ${'x'.repeat(100)}`)]))),
       workspace: workspace(), limits: { ...LIMITS, maxTitleBytes: 20 }, onProgress: () => {},
     }, new AbortController().signal)
     expect(stored.map(titleOf)).toEqual([undefined, 'Line one line two xx'])

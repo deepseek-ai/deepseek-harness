@@ -420,6 +420,7 @@ describe('ImportSessionsRow', () => {
     [{ reason: 'no-conversations' }, 'The export contains no conversations that can be imported.', true],
     [{ reason: 'workspace-not-found' }, 'The chosen workspace no longer exists. Choose another one.', false],
     [{ reason: 'busy' }, 'Another import is running. Try again later.', false],
+    [{ reason: 'staging-failed' }, 'Could not save the export to disk. Check the free disk space and try again.', false],
     [{ reason: 'upload-failed' }, 'Upload failed: gateway closed', false],
     [{ reason: 'unknown' }, 'Import failed: gateway closed', false],
   ] as const)('explains a %o failure, marks the archive only for its own defects, and clears it on a new choice', async (failure, text, marksArchive) => {
@@ -598,6 +599,7 @@ describe('ImportSessionsRow', () => {
       ['export-failed', 'DeepSeek could not export your chats. Try again later.'],
       ['export-timeout', 'The export is not finished yet. Click Import again later to keep waiting for it.'],
       ['download-failed', 'Could not download the export. Try again.'],
+      ['staging-failed', 'Could not save the export to disk. Check the free disk space and try again.'],
       ['request-failed', 'The import request failed: gateway closed'],
       // An oversized export is the Host's finding; the account source has no archive box to mark.
       ['too-large', 'gateway closed'],

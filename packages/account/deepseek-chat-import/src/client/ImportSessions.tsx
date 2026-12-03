@@ -542,6 +542,7 @@ function failureText(outcome: Extract<DeepseekChatImportOutcome, { ok: false }>,
     case 'export-failed': return t('error.export-failed')
     case 'export-timeout': return t('error.export-timeout')
     case 'download-failed': return t('error.download-failed')
+    case 'staging-failed': return t('error.staging-failed')
     case 'upload-failed': return t('error.upload-failed', { message: outcome.message })
     case 'request-failed': return t('error.request-failed', { message: outcome.message })
     case 'unknown': return t('error.unknown', { message: outcome.message })

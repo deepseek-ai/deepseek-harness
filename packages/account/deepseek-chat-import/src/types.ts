@@ -31,6 +31,8 @@ export type DeepseekChatImportFailureReason =
   | 'export-timeout'
   /** The finished export could not be downloaded. */
   | 'download-failed'
+  /** The Host could not store the archive in its staging directory. */
+  | 'staging-failed'
 
 /** One conversation that was not imported. */
 export interface DeepseekChatImportSkip {
