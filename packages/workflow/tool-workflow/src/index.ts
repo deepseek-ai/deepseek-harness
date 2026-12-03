@@ -333,6 +333,7 @@ export function apply(ctx: Context, config: Config): void {
   })
   ctx.tools.register(defineTool({
     name: toolName,
+    environment: 'independent',
     description: DESCRIPTION,
     parameters: {
       script: {

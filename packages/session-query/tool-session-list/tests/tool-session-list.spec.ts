@@ -328,6 +328,7 @@ describe('read-only Session list tools', () => {
     for (const name of ['list_workspace', 'list_session']) {
       const tool = mounted.ctx.tools.get(name)
       expect(tool?.isConcurrencySafe?.({})).toBe(true)
+      expect(tool?.environment).toBe('independent')
       expect(tool?.presentCall?.({})).toMatchObject({ card: 'generic', kind: 'read' })
     }
     const page = { limit: 5, offset: 10 }

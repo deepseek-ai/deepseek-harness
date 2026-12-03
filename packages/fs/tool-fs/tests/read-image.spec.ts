@@ -917,6 +917,7 @@ describe('registration surface', () => {
     const ctx = await setup({ toolFs: { read: false, write: false, edit: false } })
     try {
       expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(['read_image'])
+      expect(ctx.tools.get('read_image')?.environment).toBe('bound')
       expect((await ctx.systemPrompt.assemble()).sections.some(section => section.name.startsWith('tool:'))).toBe(false)
       await writeFile(join(dir, 'red.png'), PNG_1X1)
       const result = await readImage(ctx, { file_path: 'red.png' }, agentOn('vision-model'))

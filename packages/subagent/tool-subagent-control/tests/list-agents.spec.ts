@@ -181,6 +181,7 @@ describe('list_agents', () => {
     expect(parameters.required ?? []).toEqual([])
     expect(schemas[0]?.description).toContain('You can message any other agent in the subagent tree')
     expect(ctx.tools.get('list_agents')?.isConcurrencySafe?.({})).toBe(true)
+    expect(ctx.tools.get('list_agents')?.environment).toBe('independent')
   })
 
   it('renders the Lead when the tree has no children', async () => {

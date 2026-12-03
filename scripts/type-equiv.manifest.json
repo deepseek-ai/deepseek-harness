@@ -828,6 +828,11 @@
     },
     {
       "doc": "docs/subsystems/tools.md",
+      "symbol": "ToolEnvironmentMode",
+      "source": "packages/core/tools/src/contracts.ts"
+    },
+    {
+      "doc": "docs/subsystems/tools.md",
       "symbol": "ToolGuidance",
       "source": "packages/core/tools/src/contracts.ts"
     },

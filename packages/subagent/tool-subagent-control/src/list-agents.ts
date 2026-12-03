@@ -44,6 +44,7 @@ function project(
 export function registerListAgents(ctx: Context): ToolDefinition {
   const definition = defineTool({
     name: 'list_agents',
+    environment: 'independent',
     description:
       'List your entire subagent tree: the root agent and all reachable continuable descendants, including yourself. '
       + 'Shared capacity reports running/limit; do not spawn more agents when capacity is limited. '

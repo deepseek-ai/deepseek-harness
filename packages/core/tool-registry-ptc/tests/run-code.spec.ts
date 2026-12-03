@@ -119,6 +119,8 @@ describe('included PTC registry', () => {
     expect(body).toHaveBeenCalledOnce()
     expect(unrelated).not.toHaveBeenCalled()
     expect(Object.isFrozen(definition.parameters)).toBe(false)
+    // An entry declares the mode its registry was given, and none by default.
+    expect(schema).not.toHaveProperty('environment')
   })
 
   it('preserves approval rejection and guard identity for unregistered nested tools', async () => {
