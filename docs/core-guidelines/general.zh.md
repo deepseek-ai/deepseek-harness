@@ -312,3 +312,60 @@ export function statusLabel(status: Status): string {
 ### 检查方式
 
 `verify-no-nested-ternary` 拒绝 `scripts/no-nested-ternary.baseline.json` 没有记录的嵌套条件表达式。审查：标记超出注解所列形式的操作数。
+
+<a id="g6"></a>
+## G.6：不在基础设施中实现特定业务的诉求
+
+### 原因
+
+基础设施被所有业务共用，为单个业务加的分支、调用或参数会进入所有消费方的行为与契约，业务下线后还留下无法判断能否删除的代码。反向依赖还让基础设施依赖业务，使其无法独立启动、测试和替换，依赖图可能成环。
+
+### 反例
+
+```ts
+export declare function prepareForBusinessA(source: string): void
+export declare function renderNode(node: unknown, options: { businessACompact?: boolean }): void
+export declare const businessAPublisher: { onSessionArchived(id: string): Promise<void> }
+
+export async function handle(source: string, id: string, node: unknown): Promise<void> {
+  if (source === 'business-a') prepareForBusinessA(source)
+  await businessAPublisher.onSessionArchived(id)
+  renderNode(node, { businessACompact: true })
+}
+```
+
+三段分别按业务来源分支、直接调用业务成员、为单一业务加开关，都让基础设施知道了一个具体业务：删掉它时三段都要改，新增业务时分支会再长一遍。
+
+### 示例
+
+```ts
+export interface Publisher { onSessionArchived(id: string): Promise<void> }
+export declare const ctx: {
+  effect(setup: () => () => void): () => void
+  session: { registerPublisher(publisher: Publisher): () => void }
+}
+export declare const publisherA: Publisher
+
+ctx.effect(() => ctx.session.registerPublisher(publisherA))
+```
+
+基础设施提供注册面或事件，业务在加载时经 ctx.effect 接入、随 disposer 移除；客户端 Slot、事件与服务注册表都是这种依赖反转的形式。
+
+### 替代方案
+
+- 反向调用：注册表提供 register(entry) 并返回 disposer，基础设施只持有接口与列表。
+- 广播结果或串联决策：类型化事件，用 ctx.on() 订阅，用 ctx.waterfall() 串联。
+- if/else 与专用控制参数：没有替代写法，直接删除；能力留在业务包，经注册面或事件接回。
+
+### 例外
+
+- 对所有业务同等生效的通用机制，例如排序、虚拟化、可访问性，不属于特定业务诉求。
+- 配置值驱动的开关不算按业务名称分支；为单个业务命名的开关仍属于专用参数。
+
+### 注解
+
+基础设施指被多个业务共用、其行为被所有消费方继承的模块，包括 Host 核心服务与客户端公共包。特定业务诉求表现为：按业务来源、业务名或产品名分支；直接调用某个业务的模块或成员；为单一业务新增控制参数或开关。代码中出现业务名、产品名、外部系统名或实验代号，是识别信号。已知缺陷清单见[防御性模式](../defensive-patterns/general.zh.md#a-business-capability-owns-itself)，冲突时以更具体的规则为准。
+
+### 检查方式
+
+审查：标记基础设施中按业务来源或名称分支的判断、直接调用业务模块或成员的新依赖，以及只为单一业务新增的控制参数或开关；注册面与事件的实现不算。

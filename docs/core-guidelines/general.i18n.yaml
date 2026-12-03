@@ -111,5 +111,29 @@
   en: d28e269dc9e1b752
   zh: 8f8d4200b7dbafdb
 /g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/enforcement:
-  en: 97f6f6ab5ef04b38
-  zh: 27d5aac0df3a7d95
+  en: 359f61e1caadb518
+  zh: e0cac54c6f4619fc
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure:
+  en: b0aca295b8d7c7ca
+  zh: a90c65e9d31b189f
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/reason:
+  en: 9ec44ea22ecdfcc0
+  zh: 00818ec55f72d524
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/example-bad:
+  en: 8370e39d45d8485f
+  zh: d73b626876f833a7
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/example:
+  en: 8066d9e23fadc132
+  zh: f9f4fa803ea1be42
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/alternative:
+  en: 70db763030780ed0
+  zh: 588825e38f1da8a8
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/exception:
+  en: 28c91179b0524b03
+  zh: a1d322970a251cf6
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/note:
+  en: f1e8b952663d5bf9
+  zh: 816817fc03e71aa2
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/enforcement:
+  en: d41a94cf1f0ef5af
+  zh: 604a79dae042dfc1

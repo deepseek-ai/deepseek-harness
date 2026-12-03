@@ -312,3 +312,60 @@ An operand past these forms is a judgment about reading: review decides whether 
 ### Enforcement
 
 `verify-no-nested-ternary` rejects a nested conditional expression that `scripts/no-nested-ternary.baseline.json` does not record. Review: flag an operand past the forms the Note allows.
+
+<a id="g6"></a>
+## G.6: Do not implement a specific business need inside infrastructure
+
+### Reason
+
+Infrastructure is shared by every business, so a branch, call or parameter added for one business enters the behaviour and contracts of every consumer, and after the business retires leaves code nobody can judge safe to delete. A reverse dependency also makes infrastructure depend on the business, so infrastructure cannot start, be tested or be replaced on its own, and the dependency graph may cycle.
+
+### Example, bad
+
+```ts
+export declare function prepareForBusinessA(source: string): void
+export declare function renderNode(node: unknown, options: { businessACompact?: boolean }): void
+export declare const businessAPublisher: { onSessionArchived(id: string): Promise<void> }
+
+export async function handle(source: string, id: string, node: unknown): Promise<void> {
+  if (source === 'business-a') prepareForBusinessA(source)
+  await businessAPublisher.onSessionArchived(id)
+  renderNode(node, { businessACompact: true })
+}
+```
+
+The three lines branch on a business source, call a business member directly and carry a switch for a single business; each makes infrastructure know one concrete business. Removing it means changing all three, and the next business grows the branches again.
+
+### Example
+
+```ts
+export interface Publisher { onSessionArchived(id: string): Promise<void> }
+export declare const ctx: {
+  effect(setup: () => () => void): () => void
+  session: { registerPublisher(publisher: Publisher): () => void }
+}
+export declare const publisherA: Publisher
+
+ctx.effect(() => ctx.session.registerPublisher(publisherA))
+```
+
+Infrastructure provides a registration surface or an event; the business attaches at load time through ctx.effect and leaves with its disposer. A client Slot, an event and a service registry are all forms of this dependency inversion.
+
+### Alternative
+
+- Reverse calls: a registry whose register(entry) returns a disposer; infrastructure holds only the interface and the list.
+- Broadcasting results or chaining a decision: typed events, subscribed with ctx.on() and chained with ctx.waterfall().
+- if/else and dedicated control parameters: no replacement; delete them, and let the capability live in the business package, reattached through a registration surface or an event.
+
+### Exception
+
+- Generic mechanisms that apply to every business alike, such as ordering, virtualization and accessibility, are not specific business needs.
+- A configuration-driven switch is not a branch on a business name; a switch named after one business is still a dedicated parameter.
+
+### Note
+
+Infrastructure means modules shared by several businesses whose behaviour every consumer inherits, including core Host services and shared client packages. A specific business need appears as: branching on a business source, business or product name; calling a module or member of one business directly; or adding a control parameter or switch for a single business. A business, product, external system or experiment codename in the code is the signal. Known defect lists live in the [defensive patterns](../defensive-patterns/general.md#a-business-capability-owns-itself); where a more specific defensive pattern conflicts, it wins.
+
+### Enforcement
+
+Review: flag decisions in infrastructure that branch on a business source or name, new dependencies that call a business module or member directly, and control parameters or switches added for a single business. Implementations of registration surfaces and events do not count.

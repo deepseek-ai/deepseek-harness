@@ -307,6 +307,8 @@ useEffect(() => { setDraftState(initialDraft) }, [])
 
 The first frame renders an empty draft, and every session switch drops focus, selection, and whatever the user had typed.
 
+<a id="uselayouteffect-is-not-a-default"></a>
+
 ## `useLayoutEffect` is not a default
 
 `useLayoutEffect` is not used by default, and replacing it with `useEffect` is not a fix, because the two differ in timing rather than in what the code is doing. A layout measurement first answers why it happens here, why CSS cannot express it, and why it must be a pixel measurement; only then does it move into an injected measurement hook with the owning domain expert's sign-off. An effect of either kind never records state or binds logic, because that belongs in Injection.
