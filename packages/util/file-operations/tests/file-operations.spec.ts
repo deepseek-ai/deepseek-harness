@@ -1,7 +1,7 @@
 /**
  * `fileOperation` and `fileOperations` with a caller-supplied machine. `@deepseek-ai/dsh-fs-local` runs every
  * `FileSystem` operation through them, so its tests cover the file rules; these cover the defaults a caller leaves to
- * the module, and machine answers a test host may not produce, such as a permission denial or a symbolic link.
+ * the module, and machine answers a test host may not produce, such as a permission denial, a symbolic link or a FIFO.
  */
 import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import * as fs from 'node:fs/promises'
@@ -69,14 +69,16 @@ describe('fileOperation', () => {
     })
   })
 
-  it('reports a symbolic link the machine lists as symlink without following it', async (context) => {
+  it.for([
+    ['a symbolic link', { isSymbolicLink: () => true }, 'symlink'],
+    ['an entry that is neither a file nor a directory, such as a FIFO', { isFile: () => false, isDirectory: () => false }, 'other'],
+  ] as const)('reports %s the machine lists by its own type', async ([_entry, answers, type], context) => {
     const dir = await testDirectory(context)
-    const link = path.join(dir, 'link')
-    await writeFile(link, 'target')
-    const asLink = await fs.lstat(link, { bigint: true })
-    asLink.isSymbolicLink = () => true
-    const machineFs = Object.assign({ ...fs }, { lstat: vi.fn().mockResolvedValue(asLink) })
-    expect(await fileOperation({ op: 'lstat', path: link, cwd: undefined }, { ...machine(dir), fs: machineFs })).toMatchObject({ type: 'symlink' })
+    const entry = path.join(dir, 'entry')
+    await writeFile(entry, 'content')
+    const info = Object.assign(await fs.lstat(entry, { bigint: true }), answers)
+    const machineFs = Object.assign({ ...fs }, { lstat: vi.fn().mockResolvedValue(info) })
+    expect(await fileOperation({ op: 'lstat', path: entry, cwd: undefined }, { ...machine(dir), fs: machineFs })).toMatchObject({ type })
   })
 
   it('resolves a relative path against the machine directory when the request names none', async (context) => {
