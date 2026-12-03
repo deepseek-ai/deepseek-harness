@@ -26,7 +26,7 @@ Enable Computer Use from Plugins on macOS and Windows for existing and new sessi
 
 On macOS or Windows, open **Plugins → More** and switch on **Computer use** in the Experimental plugins list. An enabled bundle also appears in the main plugin list; switching it off returns it to the Experimental plugins list only. Once enabled, the details show usage guidance below the preview and above the settings. On Windows they also explain how to configure the helper.
 
-On macOS, the bundle ships with DSH and updates with it, so enabling it downloads nothing. Published packages contain the signed and notarized helper; users need no compiler. Source Web and development Desktop prepare an ad-hoc helper when enabled. Grant Accessibility and Screen Recording to `DSH Computer Use.app`.
+On macOS, the bundle ships with DSH and updates with it, so enabling it downloads nothing. Published packages contain the signed and notarized helper; users need no compiler. Source Web and development Desktop prepare an ad-hoc helper when enabled. Grant Accessibility and Screen Recording to `DSH Computer Use.app`; Screen Recording also covers the window previews of the **Application cast** row, which is switched off by default and turned on in the same plugin details. Previews render only in Desktop, and a capture that needs the grant shows the reason with a shortcut to this permission page.
 
 For macOS setup and permissions, see the [macOS provider](../cua-macos/README.md). To use your own Windows helper, see how to [build it and set `helperPath`](../cua-windows/README.md#setup). Start Web from the repository root:
 

@@ -1100,7 +1100,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-cua`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/cua/src/index.ts:532`](../packages/experimental/cua/src/index.ts)
+- `source`: [`packages/experimental/cua/src/index.ts:543`](../packages/experimental/cua/src/index.ts)
 
 ```ts config-catalog
 /** Settings owned by the ui-cua profile entry. */
@@ -6659,7 +6659,6 @@ export interface Config {
 | `@deepseek-ai/dsh-agent-loop-testkit` | — | [`packages/test-support/agent-loop-testkit/src/index.ts`](../packages/test-support/agent-loop-testkit/src/index.ts) |
 | `@deepseek-ai/dsh-anonymous-user-id` | — | [`packages/identity/anonymous-user-id/src/index.ts`](../packages/identity/anonymous-user-id/src/index.ts) |
 | `@deepseek-ai/dsh-app-boot` | — | [`packages/boot/app-boot/src/index.ts`](../packages/boot/app-boot/src/index.ts) |
-| `@deepseek-ai/dsh-app-cast-bundle` | — | [`packages/experimental/app-cast-bundle/src/index.ts`](../packages/experimental/app-cast-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-atomic-write` | — | [`packages/util/atomic-write/src/index.ts`](../packages/util/atomic-write/src/index.ts) |
 | `@deepseek-ai/dsh-base` | — | [`packages/bundle/base/src/index.ts`](../packages/bundle/base/src/index.ts) |
 | `@deepseek-ai/dsh-brand` | — | [`packages/util/brand/src/index.ts`](../packages/util/brand/src/index.ts) |

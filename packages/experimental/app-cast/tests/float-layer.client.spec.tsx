@@ -46,6 +46,8 @@ function setup(initial: readonly AppCastState[], reduce = false) {
     move: vi.fn((id: AppCastId, x: number, y: number) => { floats.move(id, x, y) }),
     resize: vi.fn((id: AppCastId, rect: FloatRect) => { floats.resize(id, rect) }),
     dismiss: vi.fn(),
+    retry: vi.fn(),
+    openPermissions: vi.fn(),
     attach: vi.fn((_element: HTMLElement, _media: AppCastMedia, _failed: (message: string) => void) => detach),
     reducedMotion: () => reduce,
   }
@@ -93,15 +95,26 @@ it('names the close button after the window and closes only that access', () => 
   expect(f.dismiss).toHaveBeenCalledWith(f.windows.getSnapshot()[0])
 })
 
-it('shows a starting capture as loading and a failed capture with its reason', () => {
-  setup([
-    { id: brandString<AppCastId>('a'), visit: 1, active: true, status: 'starting' },
-    { id: brandString<AppCastId>('b'), visit: 1, active: false, status: 'failed', reason: 'Window closed.',
-      window: { appName: 'App', title: 'b', width: 900, height: 900 } },
-  ])
+it('shows a starting capture as loading and a failed capture with its reason and remedies', () => {
+  const failed = (title: string, code: AppCastState['failure'] extends infer F | undefined ? F extends { code: infer C } ? C : never : never): AppCastState => ({
+    id: brandString<AppCastId>(title), visit: 1, active: false, status: 'failed', failure: { code },
+    window: { appName: 'App', title, width: 900, height: 900 } })
+  const states = [failed('b', 'window-not-found'), failed('c', 'screen-recording-required'), failed('d', 'capture-unavailable'), failed('e', 'capture-failed')]
+  const f = setup([{ id: brandString<AppCastId>('a'), visit: 1, active: true, status: 'starting' }, ...states])
   expect(panel('Application cast').getAttribute('aria-busy')).toBe('true')
   expect(screen.getByRole('button', { name: 'Close Application cast' })).toBeTruthy()
-  expect(within(panel('App · b')).getByRole('alert').textContent).toBe('Preview unavailable Window closed.')
+  const alert = (title: string) => within(panel(`App · ${title}`)).getByRole('alert')
+  expect(alert('b').textContent).toContain('The window closed')
+  // A closed window offers no remedy; a permission failure offers the permission page and a retry; the rest retry.
+  expect(within(alert('b')).queryByRole('button')).toBeNull()
+  expect(alert('c').textContent).toContain('Allow Screen Recording for DSH Computer Use')
+  fireEvent.click(within(alert('c')).getByRole('button', { name: 'Open permissions' }))
+  expect(f.openPermissions).toHaveBeenCalledOnce()
+  fireEvent.click(within(alert('c')).getByRole('button', { name: 'Retry' }))
+  expect(f.retry).toHaveBeenCalledWith(states[1])
+  expect(alert('d').textContent).toContain('Live previews are unavailable in this Desktop')
+  expect(alert('e').textContent).toContain('The preview could not start')
+  for (const title of ['d', 'e']) expect(within(alert(title)).getAllByRole('button').map(button => button.textContent)).toEqual(['Retry'])
 })
 
 it('moves a panel with its picture and records where the release leaves it', () => {
@@ -196,7 +209,7 @@ it('attaches the frames once per receive channel and shows a failure that ends t
   f.show([{ ...streaming('a'), active: true }])
   expect(f.attach).toHaveBeenCalledOnce()
   act(() => { failed?.('GPU lost') })
-  expect(screen.getByRole('alert').textContent).toBe('Preview unavailable GPU lost')
+  expect(screen.getByRole('alert').textContent).toBe('The preview picture could not be shown GPU lost')
   f.show([streaming('a', 'rx-b')])
   expect(f.detach).toHaveBeenCalledOnce()
   expect(f.attach).toHaveBeenCalledTimes(2)

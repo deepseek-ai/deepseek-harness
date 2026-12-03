@@ -551,7 +551,6 @@
       "@deepseek-ai/dsh-anonymous-user-id": ["./packages/identity/anonymous-user-id/src"],
       "@deepseek-ai/dsh-app-boot": ["./packages/boot/app-boot/src"],
       "@deepseek-ai/dsh-app-cast": ["./packages/experimental/app-cast/src"],
-      "@deepseek-ai/dsh-app-cast-bundle": ["./packages/experimental/app-cast-bundle/src"],
       "@deepseek-ai/dsh-atomic-write": ["./packages/util/atomic-write/src"],
       "@deepseek-ai/dsh-attachment": ["./packages/attachment/attachment/src"],
       "@deepseek-ai/dsh-attachment-local": ["./packages/attachment/attachment-local/src"],

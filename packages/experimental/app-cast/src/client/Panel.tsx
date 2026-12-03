@@ -5,6 +5,7 @@ import type { AppCastMedia, AppCastState } from '../types.ts'
 import type { AttachDisplay } from './display.ts'
 import type { FloatLayerProps } from './FloatLayer.tsx'
 import type { CastPanel } from './floats.ts'
+import { failureKey } from './locales.ts'
 import {
   drawnRect, movedFrame, resizedRect, sameRect, type DragFrame, type FloatBounds, type FloatCorner, type FloatRect,
 } from './float-geometry.ts'
@@ -17,7 +18,7 @@ export type PanelProps = {
   readonly bounds: FloatBounds
   /** Stacking rank among the shown panels; 1 is the lowest. */
   readonly depth: number
-} & Pick<FloatLayerProps, 't' | 'raise' | 'move' | 'resize' | 'dismiss' | 'attach' | 'reducedMotion'>
+} & Pick<FloatLayerProps, 't' | 'raise' | 'move' | 'resize' | 'dismiss' | 'retry' | 'openPermissions' | 'attach' | 'reducedMotion'>
 
 /** A press being followed: its pointer, the dragged corner (none for a move), and the panel as drawn at the press. */
 interface Gesture {
@@ -54,7 +55,9 @@ function frameOf(gesture: Gesture, x: number, y: number, ratio: number): DragFra
  * @param props Capture, panel record, viewport, stacking rank, copy and layer operations.
  * @returns The panel.
  */
-export function Panel({ state, panel, bounds, depth, t, raise, move, resize, dismiss, attach, reducedMotion }: PanelProps): ReactNode {
+export function Panel({
+  state, panel, bounds, depth, t, raise, move, resize, dismiss, retry, openPermissions, attach, reducedMotion,
+}: PanelProps): ReactNode {
   const gesture = useRef<Gesture | undefined>(undefined)
   const [preview, setPreview] = useState<FloatRect>()
   const [returning, setReturning] = useState(false)
@@ -110,9 +113,21 @@ export function Panel({ state, panel, bounds, depth, t, raise, move, resize, dis
       onTransitionEnd={(event) => { if (event.target === event.currentTarget) setReturning(false) }}
     >
       <div className={css.surface} onPointerDown={press(undefined)}>
-        {state.media !== undefined && <Screen key={state.media.rx} media={state.media} attach={attach} failure={t('error')} />}
+        {state.media !== undefined && <Screen key={state.media.rx} media={state.media} attach={attach} failure={t('failureDisplay')} />}
         {state.status === 'starting' && <IconLoadingOutlineRegular className={css.spinner} size={24} />}
-        {state.status === 'failed' && <p className={css.notice} role="alert">{t('error')} {state.reason}</p>}
+        {state.status === 'failed' && state.failure !== undefined && (
+          <div className={css.notice} role="alert">
+            <p title={state.failure.detail}>{t(failureKey(state.failure.code))}</p>
+            <div className={css.actions}>
+              {state.failure.code === 'screen-recording-required' && (
+                <button type="button" onClick={() => { openPermissions() }}>{t('openPermissions')}</button>
+              )}
+              {state.failure.code !== 'window-not-found' && (
+                <button type="button" onClick={() => { retry(state) }}>{t('retry')}</button>
+              )}
+            </div>
+          </div>
+        )}
         <span className={css.caption}>{label}{state.active && <> · {t('active')}</>}</span>
       </div>
       {CORNERS.map(corner => <div key={corner} className={css.corner} data-corner={corner} onPointerDown={press(corner)} />)}

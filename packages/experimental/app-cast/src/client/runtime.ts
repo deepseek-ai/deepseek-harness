@@ -63,6 +63,15 @@ export class AppCastClient {
     }))
   }
 
+  /** Restart a failed capture; the Host replaces it only while it still shows this visit.
+   * @param state Capture whose failure the person asked to retry. */
+  retry(state: AppCastState): void {
+    const { id, visit } = state
+    this.track(this.remote.retry(id, visit).then((result) => {
+      if (!result.ok) throw new Error(result.error.message)
+    }))
+  }
+
   /** Stop watching and drain outstanding operations.
    * @returns Completion of subscription and outstanding close requests. */
   async dispose(): Promise<void> {

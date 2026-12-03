@@ -9,6 +9,7 @@ import type {} from '@deepseek-ai/dsh-subprocess'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { Config } from './config.ts'
 import { DesktopCapture } from './desktop-capture.ts'
+import { failureOf } from './failure.ts'
 import type { AppCastId, AppCastState, AppCastWindow } from './types.ts'
 
 export type * from './types.ts'
@@ -134,8 +135,22 @@ export default class AppCast extends TypertRemoteService {
 
   private failure(capture: Capture, error: unknown): void {
     this.owner.logger.warn(error)
-    if (!capture.lifetime.signal.aborted) this.changed(capture, { ...capture.state, status: 'failed',
-      reason: error instanceof Error ? error.message : 'Application capture failed.' })
+    if (capture.lifetime.signal.aborted) return
+    const failure = failureOf(error)
+    this.changed(capture, { ...capture.state, status: 'failed',
+      failure: { code: failure.code, detail: failure.message } })
+  }
+
+  /** Retry one failed capture in place; a stale visit or a healthy capture changes nothing.
+   * @param id Opaque capture identifier delivered to this viewer.
+   * @param visit Last displayed visit.
+   */
+  @Remote
+  retry(id: AppCastId, visit: number): void {
+    const capture = this.captures.get(id)
+    if (capture === undefined || capture.state.status !== 'failed' || capture.state.visit !== visit) return
+    this.visit(capture.viewer, { sessionId: capture.viewer.sessionId, appId: capture.appId, appName: capture.appName,
+      windowId: capture.windowId, finished: Promise.resolve() })
   }
 
   /** Dismiss only the access the viewer saw. A later visit to the same window remains visible.

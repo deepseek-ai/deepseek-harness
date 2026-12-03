@@ -80,3 +80,17 @@ test('reports a lost subscription and a refused dismissal', async () => {
   await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(new Error('Application preview connection ended.')) })
   expect(client.windows.getSnapshot()).toEqual([])
 })
+
+test('retries a failed capture with its visit and reports a refused retry', async () => {
+  const { client, remote, report } = fixture()
+  const failed: AppCastState = { ...initial, status: 'failed', failure: { code: 'capture-failed' } }
+  client.watch(session)
+  remote.streams.push('appCast/events', [failed])
+  await vi.waitFor(() => { expect(client.windows.getSnapshot()).toEqual([failed]) })
+  remote.remote.appCast.retry.mockResolvedValueOnce(ok(undefined))
+  client.retry(failed)
+  await vi.waitFor(() => { expect(remote.remote.appCast.retry).toHaveBeenCalledWith(id, 1) })
+  remote.remote.appCast.retry.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'refused', {}) })
+  client.retry(failed)
+  await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(new Error('refused')) })
+})

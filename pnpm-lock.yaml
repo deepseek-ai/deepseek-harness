@@ -10599,6 +10599,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-layout':
         specifier: workspace:*
         version: link:../../client/ui-layout
+      '@deepseek-ai/dsh-client-ui-plugin-manager':
+        specifier: workspace:*
+        version: link:../../client/ui-plugin-manager
       '@deepseek-ai/dsh-client-ui-primitives':
         specifier: workspace:*
         version: link:../../client/ui-primitives
@@ -10644,38 +10647,6 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
-
-  packages/experimental/app-cast-bundle:
-    dependencies:
-      '@deepseek-ai/dsh-app-cast':
-        specifier: workspace:*
-        version: link:../app-cast
-      '@deepseek-ai/dsh-computer-use':
-        specifier: workspace:*
-        version: link:../../computer-use/computer-use
-      '@deepseek-ai/dsh-cua':
-        specifier: workspace:*
-        version: link:../cua
-      '@deepseek-ai/dsh-frame-forwarding':
-        specifier: workspace:*
-        version: link:../frame-forwarding
-    devDependencies:
-      '@deepseek-ai/cordis':
-        specifier: workspace:~
-        version: link:../../../vendor/cordis
-      '@deepseek-ai/cordis-plugin-include':
-        specifier: workspace:~
-        version: link:../../../vendor/include
-      '@deepseek-ai/cordis-plugin-loader':
-        specifier: workspace:~
-        version: link:../../../vendor/loader
-    optionalDependencies:
-      '@deepseek-ai/dsh-cua-macos':
-        specifier: workspace:*
-        version: link:../cua-macos
-      '@deepseek-ai/dsh-cua-windows':
-        specifier: workspace:*
-        version: link:../cua-windows
 
   packages/experimental/auto-review:
     dependencies:
@@ -12618,12 +12589,18 @@ importers:
 
   packages/experimental/cua-bundle:
     dependencies:
+      '@deepseek-ai/dsh-app-cast':
+        specifier: workspace:*
+        version: link:../app-cast
       '@deepseek-ai/dsh-computer-use':
         specifier: workspace:*
         version: link:../../computer-use/computer-use
       '@deepseek-ai/dsh-cua':
         specifier: workspace:*
         version: link:../cua
+      '@deepseek-ai/dsh-frame-forwarding':
+        specifier: workspace:*
+        version: link:../frame-forwarding
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~

@@ -84,6 +84,29 @@
   overflow-wrap: anywhere;
 }
 
+/* A failure explains itself and offers the two remedies the person can take from the panel. */
+.notice p {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.actions button {
+  padding: 2px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-floating-fill);
+  font: inherit;
+  cursor: pointer;
+}
+
 /* Clear of the rounded corners, the window name shows while the pointer is over the panel. */
 .caption {
   position: absolute;

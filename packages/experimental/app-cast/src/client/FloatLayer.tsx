@@ -20,7 +20,7 @@ function whole<T>(value: T): T {
  * @returns The layer, or nothing while no capture is displayed.
  */
 export function FloatLayer(props: FloatLayerProps): ReactNode {
-  const { useWindows, useFloats, useDocumentPortal, t, raise, move, resize, dismiss, attach, reducedMotion } = props
+  const { useWindows, useFloats, useDocumentPortal, t, raise, move, resize, dismiss, retry, openPermissions, attach, reducedMotion } = props
   const Portal = useDocumentPortal()
   const windows = useWindows(whole)
   const { bounds, panels } = useFloats(whole)
@@ -35,7 +35,7 @@ export function FloatLayer(props: FloatLayerProps): ReactNode {
       <div className={css.layer}>
         {shown.map(({ panel, state }) => (
           <Panel key={panel.id} state={state} panel={panel} bounds={bounds} depth={stacking.indexOf(panel) + 1}
-            {...{ t, raise, move, resize, dismiss, attach, reducedMotion }} />
+            {...{ t, raise, move, resize, dismiss, retry, openPermissions, attach, reducedMotion }} />
         ))}
       </div>
     </Portal>

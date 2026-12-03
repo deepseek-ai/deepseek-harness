@@ -279,7 +279,7 @@ test('a helper error fails its preview until the next access restarts it, and a 
   await f.access('42')()
   const first = await f.state('streaming')
   f.send({ event: 'ended', cast: first.id, reason: 'error', message: 'Capture output disconnected' })
-  expect((await f.state('failed')).reason).toBe('Capture output disconnected')
+  expect((await f.state('failed')).failure).toEqual({ code: 'capture-failed', detail: 'Capture output disconnected' })
   await f.access('43')()
   const closed = (await f.until(states => states[1]?.status === 'streaming'))[1]!
   await f.access('42')()
@@ -300,7 +300,7 @@ test('helper notifications resize the matching preview, ignore unknown captures 
   const [resized] = await f.until(states => states[0]?.window?.width === 1024)
   expect(resized?.window).toEqual({ ...metadata('42'), appName: 'Consented App', width: 1024, height: 768 })
   f.send({ event: 'ended', cast: shown.id, reason: 'error' })
-  expect((await f.state('failed')).reason).toBe('Application capture failed.')
+  expect((await f.state('failed')).failure).toEqual({ code: 'capture-failed', detail: 'Application capture failed.' })
 })
 
 test('a resize that reaches a dismissed capture while it drains does not republish the roster', async () => {
@@ -333,14 +333,14 @@ test('a start result without valid window metadata fails the preview and stops i
   await f.next()
   await f.access('42')()
   const failed = await f.state('failed')
-  expect(failed.reason).toBe('Application capture helper returned invalid window metadata.')
+  expect(failed.failure).toEqual({ code: 'capture-failed', detail: 'Application capture helper returned invalid window metadata.' })
   expect(failed.window).toBeUndefined()
-  expect(f.warn).toHaveBeenCalledWith(expect.objectContaining({ code: 'appCast/native', details: { code: 'native-error' } }))
+  expect(f.warn).toHaveBeenCalledWith(expect.objectContaining({ code: 'capture-failed' }))
   expect(f.stops()).toEqual([expect.objectContaining({ cast: failed.id })])
   expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-1')
 })
 
-test('start failures before the native request report their reason in the preview', async () => {
+test('start failures before the native request report a classified reason in the preview', async () => {
   const f = fixture()
   await f.next()
   vi.mocked(existsSync).mockReturnValue(false)
@@ -352,10 +352,37 @@ test('start failures before the native request report their reason in the previe
   f.ctx.set('frameForwarding', undefined)
   await f.access('43')()
   const failed = await f.until(states => states[2]?.status === 'failed')
-  expect(failed.map(state => state.reason)).toEqual(['The application capture helper has not been built.',
-    'Application capture failed.', 'Desktop frame forwarding was unloaded.'])
+  expect(failed.map(state => state.failure)).toEqual([
+    { code: 'capture-unavailable', detail: 'The application capture helper has not been built.' },
+    { code: 'capture-failed', detail: 'unavailable' },
+    { code: 'capture-unavailable', detail: 'Desktop frame forwarding was unloaded.' }])
   expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-1')
   expect(f.timeline).toEqual([])
+})
+
+test('a helper refusal is classified by its code and retry restarts the capture', async () => {
+  const f = fixture()
+  await f.next()
+  f.onCommand((command) => {
+    if (command.op === 'start' && command.windowId === '42') f.send({ id: command.id, ok: false, error: { code: 'permission-denied', message: 'Allow Screen Recording.' } })
+    else if (command.op === 'start' && command.windowId === '43') f.send({ id: command.id, ok: false, error: { code: 'window-not-found', message: 'Gone.' } })
+    else f.answer(command)
+  })
+  await f.access('42')()
+  await f.access('43')()
+  const failed = await f.until(states => states.length === 2 && states.every(state => state.status === 'failed'))
+  expect(failed.map(state => state.failure)).toEqual([
+    { code: 'screen-recording-required', detail: 'Allow Screen Recording.' }, { code: 'window-not-found', detail: 'Gone.' }])
+  f.onCommand(f.answer)
+  // A stale visit changes nothing.
+  f.service.retry(failed[0]!.id, failed[0]!.visit + 1)
+  expect(f.starts()).toHaveLength(2)
+  f.service.retry(failed[0]!.id, failed[0]!.visit)
+  const [streaming] = await f.until(states => states[0]?.status === 'streaming')
+  expect(streaming?.window?.title).toBe('Window 42')
+  // A healthy capture ignores a retry.
+  f.service.retry(streaming!.id, streaming!.visit)
+  expect(f.starts()).toHaveLength(3)
 })
 
 test.each([['win32', 'dsh-app-cast-helper.exe'], ['darwin', 'dsh-app-cast-helper']] as const)(
@@ -456,6 +483,6 @@ test('the Loader composition rejects unsupported display before starting a helpe
   await ctx.loader.await()
   const service = Reflect.get(ctx, 'appCast') as AppCast
   expect(service?.config.frameRate).toBe(24)
-  await expect(service.events(session, new AbortController().signal)[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: 'appCast/native' })
+  await expect(service.events(session, new AbortController().signal)[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: 'capture-unavailable' })
   expect(spawn).not.toHaveBeenCalled()
 })

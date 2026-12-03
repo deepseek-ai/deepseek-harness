@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Mounting app casting registers the preview layer and the display setting and follows the on-screen Session. */
+/** Mounting app casting registers the preview layer and follows the on-screen Session. */
 import { Context, Service } from '@deepseek-ai/cordis'
 import { afterEach, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -13,8 +13,7 @@ import { RemoteMock, ok, openStream } from '@deepseek-ai/dsh-remote-mock'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { FloatLayer } from '../src/client/FloatLayer.tsx'
-import { inject, mountAppCast, type CastLayerInjected, type PreferenceInjected } from '../src/client/mount.ts'
-import { SettingsRow } from '../src/client/SettingsRow.tsx'
+import { inject, mountAppCast, type CastLayerInjected } from '../src/client/mount.ts'
 import type { AppCastId, AppCastState } from '../src/types.ts'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-app-cast', descriptors: [] }
@@ -50,6 +49,9 @@ async function fixture(failRegistration = false) {
   new Remote()
   const remote = RemoteMock.create().stream('appCast/events', openStream([]))
   remote.remote.appCast.dismiss.mockResolvedValue(ok(undefined))
+  remote.remote.appCast.retry.mockResolvedValue(ok(undefined))
+  const openBundle = vi.fn()
+  ctx.provide('pluginNavigation', { openBundle, openList: vi.fn() })
   ctx.provide('remote.appCast', remote.remote.appCast)
   const generation = createSnapshotStore<ConnectionGeneration | undefined>(generationOf(1))
   ctx.provide('connection', { generation } as Partial<ConnectionHandle> as ConnectionHandle)
@@ -62,19 +64,18 @@ async function fixture(failRegistration = false) {
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'shell.overlay': { kind: 'list', scope: 'root' },
-    'settings.general.group.display.item': { kind: 'list', scope: 'root' },
   } } as never, () => null)
   if (failRegistration) vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot unavailable') })
   return {
     ctx, remote, generation, mounted, connect, unmount,
     mount: () => ctx.plugin({ inject: [...inject], apply: scope => mountAppCast(scope, contribution) }),
     layer: () => ctx.slots.entries('shell.overlay')[0]?.inject?.() as object as CastLayerInjected,
-    preference: () => ctx.slots.entries('settings.general.group.display.item')[0]?.inject?.() as object as PreferenceInjected,
+    openBundle,
     sessions: () => remote.log.streams('appCast/events').map(stream => [stream.args[0], stream.state]),
   }
 }
 
-it('registers the preview layer and the display setting and withdraws both with the plugin', async () => {
+it('registers the preview layer and withdraws it with the plugin', async () => {
   const f = await fixture()
   try {
     const fiber = f.mount()
@@ -82,11 +83,25 @@ it('registers the preview layer and the display setting and withdraws both with 
     const [layer] = f.ctx.slots.entries('shell.overlay')
     expect(layer?.component).toBe(FloatLayer)
     expect(layer?.options.id).toBe('app-cast')
-    expect(f.ctx.slots.entries('settings.general.group.display.item')[0]?.component).toBe(SettingsRow)
     await fiber.dispose()
     expect(f.ctx.slots.entries('shell.overlay')).toHaveLength(0)
-    expect(f.ctx.slots.entries('settings.general.group.display.item')).toHaveLength(0)
     expect(f.unmount).toHaveBeenCalledOnce()
+  } finally { await f.ctx.fiber.dispose() }
+})
+
+it('opens the Computer Use plugin details and retries a failed capture from the layer', async () => {
+  const f = await fixture()
+  try {
+    await f.mount()
+    const layer = f.layer()
+    f.remote.streams.push('appCast/events', [capture('a')])
+    await vi.waitFor(() => { expect(layer.hooks.windows.getSnapshot()).toHaveLength(1) })
+    const [state] = layer.hooks.windows.getSnapshot()
+    if (state === undefined) throw new Error('missing capture')
+    layer.openPermissions()
+    expect(f.openBundle).toHaveBeenCalledWith('@deepseek-ai/dsh-cua-bundle')
+    layer.retry(state)
+    expect(f.remote.remote.appCast.retry).toHaveBeenCalledWith('a', 1)
   } finally { await f.ctx.fiber.dispose() }
 })
 
@@ -135,7 +150,7 @@ it('reads the viewport below the Windows caption and follows window resizes', as
   } finally { await f.ctx.fiber.dispose() }
 })
 
-it('follows the on-screen Session, the display preference and the connection', async () => {
+it('follows the on-screen Session and the connection', async () => {
   const f = await fixture()
   try {
     await f.mount()
@@ -145,17 +160,11 @@ it('follows the on-screen Session, the display preference and the connection', a
     f.mounted.set(second)
     expect(layer.hooks.floats.getSnapshot().panels).toEqual([])
     await vi.waitFor(() => { expect(f.sessions()).toEqual([[first, 'cancelled'], [second, 'open']]) })
-    const preference = f.preference()
-    preference.setEnabled(false)
-    expect(preference.hooks.enabled.getSnapshot()).toBe(false)
-    await vi.waitFor(() => { expect(f.sessions()[1]).toEqual([second, 'cancelled']) })
-    preference.setEnabled(true)
-    await vi.waitFor(() => { expect(f.sessions()).toHaveLength(3) })
     f.generation.set(undefined)
-    await vi.waitFor(() => { expect(f.sessions()[2]).toEqual([second, 'cancelled']) })
+    await vi.waitFor(() => { expect(f.sessions()[1]).toEqual([second, 'cancelled']) })
     f.generation.set(generationOf(2))
     await vi.waitFor(() => { expect(f.sessions()).toEqual([
-      [first, 'cancelled'], [second, 'cancelled'], [second, 'cancelled'], [second, 'open'],
+      [first, 'cancelled'], [second, 'cancelled'], [second, 'open'],
     ]) })
   } finally { await f.ctx.fiber.dispose() }
 })
