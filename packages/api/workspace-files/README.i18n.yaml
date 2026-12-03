@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/api/workspace-files/README.md
 /:
-  en: 5a7baec4d51cbd48
-  zh: 566721cbe52bf852
+  en: 88ffd65a9dc0a8ac
+  zh: 7997fdfe0a5dc992
 /deepseek-ai-dsh-api-workspace-files:
   en: d2885c72d12d9924
   zh: e111f03d02383229

@@ -1,5 +1,5 @@
 ---
-description: "Workspace file service for the web GUI: bounded reads and target-scoped filesystem watches, plus directory listing rooted at the Session workspace root and name or path search inside it."
+description: "Workspace file and native desktop opener service for the web GUI: bounded reads, target-scoped filesystem watches, directory listing rooted at the Session workspace root, name or path search inside it, and verified desktop opening of Host paths."
 kind: "package-reference"
 ---
 

@@ -239,7 +239,7 @@ export class WorkspaceFiles extends TypertRemoteService {
 
   /**
    * @param ctx - Host context carrying the filesystem and the sandbox policy.
-   * @param config - deployment caps on one page, one listing, or one search.
+   * @param config - deployment caps on one page, one listing, or one search, and the desktop-opener override.
    */
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'workspaceFiles')
