@@ -8,7 +8,7 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotTestRuntime, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import type { DirectoryFlowOwnerProps } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { apply, inject } from '../src/client/index.ts'
-import { BrowseDirectoryFlow } from '../src/client/flow.ts'
+import { BrowseDirectoryFlow, DirectoryBrowserDialog } from '../src/client/flow.ts'
 import { apply as nodeApply } from '../src/index.ts'
 
 // The service reads its initial locale from the browser; these specs assert
@@ -18,6 +18,7 @@ usePinnedBrowserLanguages('zh-CN')
 afterEach(cleanup)
 
 const FACTORY = 'factory:directoryPicker.browse'
+const DIALOG_FACTORY = 'factory:directoryBrowser.dialog'
 
 const HOME = '/home/u'
 const homeListing: DirectoryListing = {
@@ -65,6 +66,12 @@ function owner(overrides: Partial<DirectoryFlowOwnerProps> = {}): DirectoryFlowO
   }
 }
 
+/** Echo translator for rendering the generic dialog definition directly. */
+const echoT = ((key: string) => key) as Parameters<typeof DirectoryBrowserDialog>[0]['t']
+
+/** Echo translator that renders interpolation parameters visibly. */
+const templateT = ((key: string, params?: Record<string, unknown>) => (params === undefined ? key : `${key}:${String(params.name)}`)) as Parameters<typeof DirectoryBrowserDialog>[0]['t']
+
 describe('directory-picker-browse client half', () => {
   it('declares the services it drives', () => {
     expect(inject).toEqual(['slots', 'uiWorkspace', 'locale'])
@@ -75,9 +82,11 @@ describe('directory-picker-browse client half', () => {
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
     expect(b.slots.snapshot(FACTORY)).toMatchObject([{ type: 'factory', name: 'directoryPicker.browse', scope: 'root', children: [] }])
+    expect(b.slots.snapshot(DIALOG_FACTORY)).toMatchObject([{ type: 'factory', name: 'directoryBrowser.dialog', scope: 'root', children: [] }])
     // Registry-contribution disposal proof: the fiber going down withdraws the definition.
     await fiber.dispose()
     expect(b.slots.snapshot(FACTORY)).toEqual([])
+    expect(b.slots.snapshot(DIALOG_FACTORY)).toEqual([])
     await b.ctx.fiber.dispose()
   })
 
@@ -143,7 +152,7 @@ describe('directory-picker-browse client half', () => {
   it('adapts the owner conversation onto the dialog: confirm picks, dismissal cancels', async () => {
     const props = owner()
     const listDirectory = vi.fn(async (): Promise<DirectoryListing> => homeListing)
-    const t = (key: string): string => key
+    const t = (key: string, params?: Record<string, unknown>): string => (params === undefined ? key : `${key}:${String(params.name)}`)
     render(
       <BrowseDirectoryFlow
         {...props}
@@ -155,6 +164,10 @@ describe('directory-picker-browse client half', () => {
     // The dialog opened at home; its confirm (browser.open) adopts the listed level.
     const openButton = screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' })
     await waitFor(() => { expect(openButton.disabled).toBe(false) })
+    // The namespace's copy reaches the dialog, including the templated line of the create dialog.
+    fireEvent.click(screen.getByRole('button', { name: 'browser.newFolder' }))
+    expect(screen.getByText('browser.createIn:browser.home')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'browser.cancel' }).at(-1)!)
     fireEvent.click(openButton)
     expect(props.onPicked).toHaveBeenCalledWith(HOME)
     fireEvent.click(screen.getByRole('button', { name: 'browser.cancel' }))
@@ -172,6 +185,57 @@ describe('directory-picker-browse client half', () => {
       />,
     )
     expect(view.container.innerHTML).toBe('')
+  })
+
+  it('injects its namespace translator into the reusable directoryBrowser.dialog Factory', async () => {
+    const { runtime } = await runtimeBench()
+    await runtime.mount({ inject: [...inject], apply })
+    await runtime.root.declare({}, () => null)
+    runtime.renderRoot()
+    const injected = runtime.factoryOf('directoryBrowser.dialog').inject as () => { t: (key: string) => string }
+    expect(injected().t('browser.title')).toBe('选择工作区目录')
+  })
+
+  it('serves an owner with its own listing source, without offering folder creation it did not supply', async () => {
+    const listDirectory = vi.fn(async (): Promise<DirectoryListing> => homeListing)
+    const onOpen = vi.fn()
+    const onClose = vi.fn()
+    render(
+      <DirectoryBrowserDialog
+        open
+        busy={false}
+        listDirectory={listDirectory}
+        onOpen={onOpen}
+        onClose={onClose}
+        t={echoT}
+      />,
+    )
+    const openButton = screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' })
+    await waitFor(() => { expect(openButton.disabled).toBe(false) })
+    expect(listDirectory).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'browser.newFolder' })).toBeNull()
+    fireEvent.click(openButton)
+    expect(onOpen).toHaveBeenCalledWith(HOME)
+    fireEvent.click(screen.getByRole('button', { name: 'browser.cancel' }))
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('offers folder creation to a generic owner that supplies the create call', async () => {
+    render(
+      <DirectoryBrowserDialog
+        open
+        busy={false}
+        listDirectory={vi.fn(async (): Promise<DirectoryListing> => homeListing)}
+        createDirectory={vi.fn(async (path: string, name: string) => `${path}/${name}`)}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        t={templateT}
+      />,
+    )
+    const newFolder = screen.getByRole('button', { name: 'browser.newFolder' })
+    await waitFor(() => { expect((newFolder as HTMLButtonElement).disabled).toBe(false) })
+    fireEvent.click(newFolder)
+    expect(screen.getByText('browser.createIn:browser.home')).toBeTruthy()
   })
 })
 

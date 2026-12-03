@@ -1,14 +1,15 @@
 /**
  * New Session option: the execution environment and directory the Session's tool calls run in, chosen from the
- * environments the Host lists. The menu picks the environment; the shared directory browser picks its directory.
+ * environments the Host lists. The menu picks the environment; the directory browser Component Factory picks its directory.
  */
 
 import { useCallback, useRef, useState, type ReactNode } from 'react'
 import {
-  DirectoryBrowser, IconChevronDownOutlineRegular, IconHubOutlineRegular, Menu, Tooltip,
-  type DirectoryBrowserLabels, type DirectoryBrowserListing, type MenuEntry,
+  IconChevronDownOutlineRegular, IconHubOutlineRegular, Menu, Tooltip, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { InjectFace, PropsLocale, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
+// Type-only: the generic dialog Factory's input props and listing contract.
+import type { DirectoryBrowserListing } from '@deepseek-ai/dsh-client-ui-directory-picker-browse/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { EnvironmentHost, EnvironmentListing, EnvironmentState } from '../types.ts'
@@ -37,7 +38,7 @@ type Refusal =
   | { readonly kind: 'local'; readonly failure: RemoteFailure }
 
 /** Full props of the option. */
-export type EnvironmentOptionProps = InjectFace<EnvironmentFace> & PropsLocale<typeof NS>
+export type EnvironmentOptionProps = InjectFace<EnvironmentFace> & PropsLocale<typeof NS> & PropsRenderFactories
 
 type Translate = EnvironmentOptionProps['t']
 
@@ -56,25 +57,6 @@ function browserListing(listing: EnvironmentListing): DirectoryBrowserListing {
     crumbs: listing.crumbs,
     entries: listing.directories,
     truncated: listing.truncated,
-  }
-}
-
-/**
- * The browser dialog's copy, from this option's namespace. The option offers no folder creation, so the dialog shows no
- * copy of the create dialog.
- * @param t - copy of this option.
- * @returns every label the dialog shows.
- */
-function browserLabels(t: Translate): DirectoryBrowserLabels {
-  return {
-    title: t('browser.title'),
-    home: t('browser.home'),
-    cancel: t('browser.cancel'),
-    open: t('browser.open'),
-    editPath: t('browser.editPath'),
-    loading: t('browser.loading'),
-    truncated: t('browser.truncated'),
-    showHidden: t('browser.showHidden'),
   }
 }
 
@@ -112,7 +94,7 @@ function refusalTextOf(refusal: Refusal, t: Translate): string {
 }
 
 /** Props of the option once the Host has described the Session and there is something to choose. */
-type ReadyOptionProps = Pick<EnvironmentOptionProps, 'listDirectories' | 'select' | 'clear' | 't'> & {
+type ReadyOptionProps = Pick<EnvironmentOptionProps, 'listDirectories' | 'select' | 'clear' | 't' | 'renderFactorySlot'> & {
   /** The Host's environments, the Session's selection, and the directory browsing starts at. */
   readonly state: EnvironmentState
 }
@@ -120,7 +102,7 @@ type ReadyOptionProps = Pick<EnvironmentOptionProps, 'listDirectories' | 'select
 /**
  * Render the New Session option: where the Session's tool calls run, over the generated `environmentOption` Remote.
  * The menu states where calls run now and lists the local machine and the registered execution environments; choosing
- * one closes it and opens the shared directory browser on that environment, starting at the Session's local directory.
+ * one closes it and opens the directory browser Factory on that environment, starting at the Session's local directory.
  * Confirming a directory records the selection, cancelling keeps the previous one, and a refused selection stays pinned
  * under the chip with its reason. The option shows nothing until the Host describes the Session — nor once it has no
  * environment to offer and none selected to return from.
@@ -128,7 +110,7 @@ type ReadyOptionProps = Pick<EnvironmentOptionProps, 'listDirectories' | 'select
  * @returns the option, or nothing when it has nothing to offer.
  */
 export function EnvironmentOption({
-  useEnvironment, ensure, listDirectories, select, clear, t,
+  useEnvironment, ensure, listDirectories, select, clear, t, renderFactorySlot,
 }: EnvironmentOptionProps): ReactNode {
   const snapshot = useEnvironment(value => value)
   ensure()
@@ -136,7 +118,7 @@ export function EnvironmentOption({
   // A Host with nothing to choose offers no control, and no dead chip whose only action fails.
   if (snapshot.state.selection === null && snapshot.state.hosts.length === 0) return null
   return (
-    <ReadyOption state={snapshot.state} listDirectories={listDirectories} select={select} clear={clear} t={t} />
+    <ReadyOption state={snapshot.state} listDirectories={listDirectories} select={select} clear={clear} t={t} renderFactorySlot={renderFactorySlot} />
   )
 }
 
@@ -145,7 +127,7 @@ export function EnvironmentOption({
  * @param props - the Session's environment state, the Remote calls, and copy.
  * @returns the option.
  */
-function ReadyOption({ state, listDirectories, select, clear, t }: ReadyOptionProps): ReactNode {
+function ReadyOption({ state, listDirectories, select, clear, t, renderFactorySlot }: ReadyOptionProps): ReactNode {
   const { hosts, selection, startDirectory } = state
   const [open, setOpen] = useState(false)
   const [browsing, setBrowsing] = useState<EnvironmentHost | undefined>(undefined)
@@ -256,16 +238,13 @@ function ReadyOption({ state, listDirectories, select, clear, t }: ReadyOptionPr
         selectedId={selection === null ? LOCAL : `${HOST}${selection.host}`}
       />
       {refusing}
-      {browsing === undefined ? null : (
-        <DirectoryBrowser
-          open
-          busy={working}
-          listDirectory={listDirectory}
-          onOpen={openDirectory}
-          onClose={closeBrowser}
-          labels={browserLabels(t)}
-        />
-      )}
+      {browsing === undefined ? null : renderFactorySlot('directoryBrowser.dialog', {
+        open: true,
+        busy: working,
+        listDirectory,
+        onOpen: openDirectory,
+        onClose: closeBrowser,
+      }, { fallback: null })}
     </span>
   )
 }
