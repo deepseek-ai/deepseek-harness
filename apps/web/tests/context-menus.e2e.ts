@@ -341,6 +341,27 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     expect(await page.locator('[data-document-preview]').getByText('SECOND FILE', { exact: true }).count()).toBe(1)
     expect(tripwire.pageErrors).toEqual([])
   })
+
+  it('copies a link address on a LAN HTTP page, which has no async Clipboard API', async () => {
+    onTestFailed(() => saveFailureShot(page, 'context-menus-insecure-copy'))
+    await page.evaluate(() => navigator.clipboard.writeText('unchanged'))
+    const notice = page.getByRole('alert').filter({ hasText: /Copied|Could not copy/ })
+    // A notice left by an earlier copy would satisfy the wait below.
+    await notice.waitFor({ state: 'detached' })
+    // LAN HTTP pages are insecure contexts, which omit navigator.clipboard.
+    await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined }) })
+    try {
+      await page.getByRole('link', { name: 'Website', exact: true }).click({ button: 'right' })
+      await page.getByRole('menuitem', { name: 'Copy link address', exact: true }).click()
+      await notice.waitFor()
+      expect(await notice.innerText()).toBe('Copied')
+    } finally {
+      await page.evaluate(() => { Reflect.deleteProperty(navigator, 'clipboard') })
+    }
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://example.com/path?q=1#fragment')
+    expect(tripwire.pageErrors).toEqual([])
+  })
+
   it('keeps context-menu layout size during browser zoom and scrolls overflowing rows', async () => {
     const cdp = await page.context().newCDPSession(page)
     try {
