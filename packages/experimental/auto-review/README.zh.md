@@ -106,7 +106,7 @@ dsh plugin --profile headless add @deepseek-ai/dsh-experimental-auto-review
 dsh headless --permission-mode auto --approval-policy never --json - < task.txt > run.jsonl
 ```
 
-在本仓库中单次运行时，可以传入 `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml`，而不安装 profile 层。Auto 集成不可用时，预设选择会在读取 stdin 或开始模型工作之前失败。在选择 Auto 之后选择 `--approval-policy never`，这样审查失败会让调用失败，而不是等待答复。JSON 输出包含每个 `tool_result.error` 的代码和原因，并把每条 Auto 授权记录输出为一行 `plugin_record`。即使 `final.reason` 为 completed 也要检查任务报告：模型可能在调用被拒后结束。
+在本仓库中单次运行时，可以传入 `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml`，而不安装 profile 层。Auto 集成不可用时，预设选择会在读取 stdin 或开始模型工作之前失败。在选择 Auto 之后选择 `--approval-policy never`，这样审查失败会让调用失败，而不是等待答复。JSON 输出包含每个 `tool_result.error` 的代码和原因。即使 `final.reason` 为 completed 也要检查任务报告：模型可能在调用被拒后结束。
 
 恢复时使用相同工作目录与 `--session-id`。省略两个策略选项会保留已保存的策略，也可同时传入两者以显式选择无人值守 Auto。监督者可在拒绝后发送明确且限定范围的指令；新调用会重新接受审查。Headless 没有审批待执行调用的通道。`ask` 使用已组合的审批应答者，没有可用应答者时按拒绝处理；它不会把 stdin 变成审批通道。应用关闭保留 Auto。恢复其 Session 时必须加载同一 integration，即使要选择其他预设也是如此。从运行中的应用移除插件会将其存活 Auto Session 迁移到 Workspace write，无法收窄沙箱时改为 Full access。
 

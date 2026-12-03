@@ -11,7 +11,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { lastAssistantStreamChunk } from '@deepseek-ai/dsh-llm/assistant-stream'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 
 /** Default per-string and per-key cap applied to every bounded projected payload. */
 export const MAX_STRING_BYTES = 8 * 1024
@@ -236,8 +235,6 @@ function addUsage(state: StepUsageState, next: StepUsage | undefined): StepUsage
  * terminal `final` event carries the exact Session identity, the durable turn
  * reason (null without a terminal turn), and the lossless answer. It is not bounded.
  * Tool results include any durable structured error under the ordinary output bounds.
- * Each experimental plugin record committed during the run becomes a
- * `plugin_record` event with its record name and owner-defined payload.
  * @param ctx - plugin context carrying the live Session feed.
  * @param agent - the exact Agent whose events belong to this invocation.
  * @param sink - stdout sink receiving one JSON object per line.
@@ -315,13 +312,8 @@ export function projectJsonRun(
         })
         return
       }
-      default: {
-        // Experimental plugins own their record payloads; the stream passes
-        // them through without depending on any owner package.
-        const record = pluginRecordOf(event)
-        if (record !== undefined) write({ type: 'plugin_record', name: record.type, data: record.data })
+      default:
         return
-      }
     }
   }
 

@@ -203,21 +203,6 @@ describe('--json projection', () => {
     })
   })
 
-  it('passes experimental plugin records through by name and skips other ignorable events', () => {
-    const test = harness({ maxStringBytes: 16 })
-    const record = (type: string, data: object): SessionEvent =>
-      ({ type, seq: 4, time: 1000, data, ignorable: true }) as never
-    test.emitSession(record('plugin:o/fact', { kind: 'reviewed', calls: [{ index: 1, rationale: 'r'.repeat(32) }] }))
-    test.emitSession(record('vendor/unknown', { ignored: true }))
-    test.emitSession({ type: 'plugin:owner/required', seq: 5, time: 1000, data: {} } as never)
-    expect(test.parsed().slice(1)).toEqual([{
-      type: 'plugin_record',
-      name: 'plugin:o/fact',
-      data: { kind: 'reviewed', calls: [{ index: 1, rationale: 'r'.repeat(16) }] },
-      truncated: true,
-    }])
-  })
-
   it('keeps non-JSON tool arguments raw and bounds nested values', () => {
     const test = harness({ maxStringBytes: 11 }, 's1')
     test.emitSession({

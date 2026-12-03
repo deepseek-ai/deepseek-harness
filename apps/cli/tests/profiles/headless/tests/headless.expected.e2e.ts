@@ -567,19 +567,32 @@ describe('headless stream-json snapshots', () => {
         })
         expect(events.some(event => event.type === 'approval/asked')).toBe(false)
         expect(events.filter(event => event.type === 'approval/policy').at(-1)?.data).toEqual({ policy: 'never' })
+        const records = events.filter(event => event.type === 'plugin:auto-review/review')
+        expect(records).toHaveLength(1)
+        const record = records[0]?.data as JsonObject | undefined
+        if (mode === 'allow') {
+          expect(record).toMatchObject({ kind: 'reviewed', attempts: 1, calls: [{ outcome: 'allow' }] })
+          expect((record?.calls as JsonObject[] | undefined)?.[0]).not.toHaveProperty('index')
+        } else if (mode === 'deny') {
+          expect(record).toMatchObject({
+            kind: 'reviewed',
+            calls: [{ risk: 'medium', userApproval: null, outcome: 'deny', rationale: 'The caller did not authorize this target.' }],
+          })
+        } else {
+          expect(record).toMatchObject({
+            kind: 'failed',
+            attended: false,
+            failure: { code: mode === 'malformed' ? 'INVALID_VERDICT' : 'SERVER' },
+          })
+        }
       },
     })
     const events = parseJsonl(result.stdout)
     const tool = events.find(event => event.type === 'tool_result')
-    const records = events.filter(event => event.type === 'plugin_record')
-    expect(records.map(record => record.name)).toEqual(['plugin:auto-review/review'])
-    const record = records[0]?.data as JsonObject | undefined
     if (mode === 'allow') {
       expect(tool?.status).toBe('completed')
       expect(tool?.result).toContain('CLI_TOOL_ROUND_TRIP')
       expect(tool).not.toHaveProperty('error')
-      expect(record).toMatchObject({ kind: 'reviewed', attempts: 1, calls: [{ outcome: 'allow' }] })
-      expect((record?.calls as JsonObject[] | undefined)?.[0]).not.toHaveProperty('index')
     } else if (mode === 'deny') {
       expect(tool).toMatchObject({
         status: 'error',
@@ -587,20 +600,11 @@ describe('headless stream-json snapshots', () => {
       })
       expect(tool?.result).toContain('The auto-permission reviewer rejected call 1 of your response, so it was not executed. Risk: medium.')
       expect(tool?.result).not.toContain('CLI_TOOL_ROUND_TRIP')
-      expect(record).toMatchObject({
-        kind: 'reviewed',
-        calls: [{ risk: 'medium', userApproval: null, outcome: 'deny', rationale: 'The caller did not authorize this target.' }],
-      })
     } else {
       expect(tool).toMatchObject({ status: 'error', error: { code: 'AUTO_REVIEW_FAILED' } })
       expect(tool?.result).toContain('The auto-permission reviewer couldn\'t review call 1 of your response, so it was not executed:')
       expect(tool?.result).toContain('wrap up your work and stop')
       expect(tool?.result).not.toContain('CLI_TOOL_ROUND_TRIP')
-      expect(record).toMatchObject({
-        kind: 'failed',
-        attended: false,
-        failure: { code: mode === 'malformed' ? 'INVALID_VERDICT' : 'SERVER' },
-      })
     }
     expect(events.at(-1)).toMatchObject({ type: 'final', reason: { kind: 'completed' } })
   }, LOADER_SMOKE_TEST_TIMEOUT_MS)
