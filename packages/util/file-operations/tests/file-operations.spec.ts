@@ -1,13 +1,13 @@
 /**
  * `fileOperation` and `fileOperations` with a caller-supplied machine. `@deepseek-ai/dsh-fs-local` runs every
  * `FileSystem` operation through them, so its tests cover the file rules; these cover the defaults a caller leaves to
- * the module and a function evaluated from its source text.
+ * the module, and machine answers a test host may not produce, such as a permission denial or a symbolic link.
  */
 import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
-import { describe, expect, it, type TestContext } from 'vitest'
+import { describe, expect, it, vi, type TestContext } from 'vitest'
 import { FsTargetKey } from '@deepseek-ai/dsh-fs'
 import {
   fileOperation, fileOperationError, fileOperations,
@@ -36,6 +36,27 @@ const runnerIn = (dir: string): FileOperationRunner => async <R extends FileOper
 
 
 describe('fileOperation', () => {
+  it('reports a permission denial of the machine as FS_PERMISSION_DENIED', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'locked.txt')
+    await writeFile(file, 'secret')
+    const denied = Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
+    const machineFs = Object.assign({ ...fs }, { readFile: vi.fn().mockRejectedValue(denied) })
+    await expect(fileOperation({ op: 'read', path: file, display: file }, { ...machine(dir), fs: machineFs })).rejects.toMatchObject({
+      code: 'FS_PERMISSION_DENIED', message: `cannot read "${file}": permission denied`,
+    })
+  })
+
+  it('reports a symbolic link the machine lists as symlink without following it', async (context) => {
+    const dir = await testDirectory(context)
+    const link = path.join(dir, 'link')
+    await writeFile(link, 'target')
+    const asLink = await fs.lstat(link, { bigint: true })
+    asLink.isSymbolicLink = () => true
+    const machineFs = Object.assign({ ...fs }, { lstat: vi.fn().mockResolvedValue(asLink) })
+    expect(await fileOperation({ op: 'lstat', path: link, cwd: undefined }, { ...machine(dir), fs: machineFs })).toMatchObject({ type: 'symlink' })
+  })
+
   it('resolves a relative path against the machine directory when the request names none', async (context) => {
     const dir = await testDirectory(context)
     const file = path.join(dir, 'a.txt')
