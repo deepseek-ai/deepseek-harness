@@ -37,6 +37,7 @@ describe('disableNodeApi', () => {
     expect(runtime.executionInstructions).not.toContain('process.env')
     expect(runtime.executionInstructions).not.toContain('Node APIs are available')
     expect(runtime.executionInstructions).toContain('Module loading (import, require, and module)')
+    expect(runtime.executionInstructions).toContain('Web/network APIs (including fetch)')
   })
 
   it.each(MODES)('exposes only ECMAScript built-ins, timers, and bindings in $label', async ({ config }) => {
