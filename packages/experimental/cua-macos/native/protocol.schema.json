@@ -202,9 +202,6 @@
             "windowId": {
               "type": "string",
               "minLength": 1
-            },
-            "useSystemInput": {
-              "type": "boolean"
             }
           },
           "required": [

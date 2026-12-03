@@ -17,8 +17,6 @@ export function renderNativeProtocol(): { json: string; swift: string } {
   const { fields, enums, json } = nativeProtocol({
     getState: traversal,
     paste: traversal,
-    // The Host sets this after system input approval when show reports SYSTEM_INPUT_REQUIRED for a Space visit.
-    show: z.object({ useSystemInput: z.boolean().optional() }),
     requestPermission: PermissionGuideParameters, openPermissionSettings: PermissionSettingsParameters,
   }, [
     z.object({ method: z.literal('takeWindowActivity'), params: z.object({ appHandle: z.string(),

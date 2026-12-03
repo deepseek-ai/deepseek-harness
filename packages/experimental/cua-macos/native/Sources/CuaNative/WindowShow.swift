@@ -36,8 +36,7 @@ enum OtherSpaceWindow: Equatable {
 
 extension AXWorker {
     func showWindow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess, cancellation: CancellationLatch,
-                    deadline: ContinuousClock.Instant, sessionState: @escaping @Sendable () -> Bool?, shelf: StageManagerShelf?,
-                    useSystemInput: Bool) async throws -> JSONValue {
+                    deadline: ContinuousClock.Instant, sessionState: @escaping @Sendable () -> Bool?, shelf: StageManagerShelf?) async throws -> JSONValue {
         func result(_ id: UInt32, dispatched: Bool, changed: JSONValue) -> JSONValue {
             .object(["windowId": .string(String(id)), "dispatched": .bool(dispatched),
                      "foregroundChanged": changed])
@@ -70,9 +69,6 @@ extension AXWorker {
         }
         let settle = Duration.seconds(animation * 2)
         let visit = try SpaceVisit(window: id, spaces: WindowSpaces(), settle: settle)
-        guard useSystemInput else {
-            throw NativeFailure(code: "SYSTEM_INPUT_REQUIRED", message: "Expanding window \(id) from the Stage Manager strip requires switching to its Space and back.")
-        }
         guard NativePlatform.foregroundAppWindow() == initial else { throw unavailable("The foreground changed before restoration.") }
         let shown = try await visit.run(cancellation: cancellation, sessionState: sessionState) {
             // The window is a strip member on the current Space while the display shows its Space.

@@ -108,8 +108,8 @@ export type CuaScrollOptions = Pick<CuaParameters<'scroll'>, 'x' | 'y' | 'deltaL
 export interface CuaSurface {
   /**
    * Show an application window at app scope, or the selected window at window scope.
-   * Level 3: prefer background restoration when a minimized window must be visible. A provider that must switch Spaces to
-   * display the window asks for session system input approval and rejects with SYSTEM_INPUT_UNAVAILABLE where system input is blocked.
+   * Level 3: prefer background restoration when a minimized window must be visible. A provider can briefly switch Spaces to
+   * display the window and then return to the original Space.
    * @returns Dispatch evidence, the selected window when available, and sampled foreground change; read fresh state before input.
    */
   show(): Promise<CuaShowResult>

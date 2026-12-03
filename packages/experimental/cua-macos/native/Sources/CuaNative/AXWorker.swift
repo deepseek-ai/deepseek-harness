@@ -330,8 +330,7 @@ actor AXWorker {
         case "show":
             let shelf = try await StageManagerShelf.current()
             let result = try await showWindow(params.optionalWindowID(), owner: identity, access: ax(), cancellation: cancellation,
-                                              deadline: deadline, sessionState: sessionState, shelf: shelf,
-                                              useSystemInput: params.optionalBoolean("useSystemInput") ?? false)
+                                              deadline: deadline, sessionState: sessionState, shelf: shelf)
             _ = try validateIdentity(handle)
             try NativePlatform.requireUnlocked(observeSession())
             return .result(result)

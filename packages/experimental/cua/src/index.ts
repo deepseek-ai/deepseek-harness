@@ -471,28 +471,15 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           const route = heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
             ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true)
           if (route?.prepare) owner.coordinates.parameters(request)
-          const run = (selected: typeof route) => {
-            const dispatch = async (signal: AbortSignal) => {
-              const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
-              const result = await callNative(request, scoped, selected?.useSystemInput)
-              signal.throwIfAborted()
-              return result
-            }
-            return 'appHandle' in request.params
-              ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, selected?.prepare)
-              : dispatch(signal)
+          const dispatch = async (signal: AbortSignal) => {
+            const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
+            const result = await callNative(request, scoped, route?.useSystemInput)
+            signal.throwIfAborted()
+            return result
           }
-          if (request.method !== 'show') return run(route)
-          try {
-            return await run(route)
-          } catch (error) {
-            // A show that must visit another Space refuses before any effect and is repeated with explicit system input.
-            if (!(error instanceof NativeError) || error.code !== 'SYSTEM_INPUT_REQUIRED') throw error
-            if (!systemInputControl) {
-              throw new NativeError('SYSTEM_INPUT_UNAVAILABLE', 'Showing this window requires switching to its Space and back with system input, which this profile blocks. No Space was switched. Ask the user to show the window.', { cause: error })
-            }
-            return run(systemInputControl.resolve(agent, true))
-          }
+          return 'appHandle' in request.params
+            ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
+            : dispatch(signal)
         })()
         pending.set(operation, agent)
         try {
