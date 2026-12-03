@@ -24,7 +24,7 @@ export interface Config extends AppCastClientConfig {
 }
 /** Settings accepted by the application casting plugin. */
 export const Config = Schema.object({
-  frameRate: Schema.natural().min(1).max(120).default(30),
+  frameRate: Schema.natural().min(1).max(120).default(15),
   resizeSettleMs: Schema.natural().max(2000).default(120),
   maxWindowsPerSession: Schema.natural().min(1).default(3),
   idleTimeoutMs: Schema.natural().min(1).max(2147483647).default(60000),

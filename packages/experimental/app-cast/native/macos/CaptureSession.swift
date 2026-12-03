@@ -46,8 +46,9 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private var applied: ViewportMessage?
     private var latest: CMSampleBuffer?
     private var writing = false
-    private var sourceWidth = 0
-    private var sourceHeight = 0
+    /// The stream's configured output size: the preview's pixel size bounded by the window's native size.
+    private var captureWidth = 0
+    private var captureHeight = 0
     private var lastComplete: CMSampleBuffer?
     private var expectedWidth = 0
     private var expectedHeight = 0
@@ -121,12 +122,13 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         }
     }
 
+    /// WindowServer scales the window into frames of exactly this size; the size keeps the window's aspect ratio.
     private func configuration(width: Int, height: Int) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
         configuration.width = width
         configuration.height = height
         configuration.scalesToFit = true
-        configuration.preservesAspectRatio = true
+        configuration.preservesAspectRatio = false
         configuration.ignoreShadowsSingleWindow = true
         if #available(macOS 14.2, *) { configuration.includeChildWindows = true }
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
@@ -246,16 +248,14 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         let height = max(1, Int(floor(nativeHeight * scale)))
         expectedWidth = width
         expectedHeight = height
-        let sourceWidth = max(1, Int(nativeWidth.rounded()))
-        let sourceHeight = max(1, Int(nativeHeight.rounded()))
-        if stream != nil, self.sourceWidth == sourceWidth, self.sourceHeight == sourceHeight {
+        if stream != nil, captureWidth == width, captureHeight == height {
             didConfigure(message, acknowledge: acknowledge)
             return
         }
-        lastComplete = nil
-        self.sourceWidth = sourceWidth
-        self.sourceHeight = sourceHeight
-        let config = configuration(width: sourceWidth, height: sourceHeight)
+        // The last complete frame keeps its size; Metal scales it when a static window sends no frame at the new size.
+        captureWidth = width
+        captureHeight = height
+        let config = configuration(width: width, height: height)
         let configured: @Sendable (Error?) -> Void = { error in
             self.worker.async {
                 if let error {
@@ -328,9 +328,11 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
               CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return }
         let width = expectedWidth
         let height = expectedHeight
-        // SCK can deliver old-sized frames after updateConfiguration completes.
-        guard CVPixelBufferGetWidth(buffer) == sourceWidth, CVPixelBufferGetHeight(buffer) == sourceHeight,
-              let source = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return }
+        // A frame of another size is one SCK delivered before an updateConfiguration completed, or the last complete
+        // frame of an earlier configuration.
+        let sourceWidth = CVPixelBufferGetWidth(buffer)
+        let sourceHeight = CVPixelBufferGetHeight(buffer)
+        guard sourceWidth > 0, sourceHeight > 0, let source = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return }
         guard let surface = dsh_frame_forwarding_acquire(client, UInt32(width), UInt32(height)) else {
             latest = sampleBuffer
             return
@@ -342,7 +344,8 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         }
         let copied: Bool = autoreleasepool {
             let destination = Unmanaged<IOSurfaceRef>.fromOpaque(native).takeUnretainedValue()
-            return copyFrame(source: source, destination: destination, width: width, height: height)
+            return copyFrame(source: source, sourceWidth: sourceWidth, sourceHeight: sourceHeight,
+                             destination: destination, width: width, height: height)
         }
         guard copied else {
             // The GPU command has settled before the surface can return to the pool.
@@ -375,8 +378,10 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         scheduleResize()
     }
 
+    /// Copy a frame into the SDK surface: a blit at the capture size, a bilinear scale for a frame of another size.
     /// Imported textures and the command buffer die inside this call, before submit/discard.
-    private func copyFrame(source: IOSurfaceRef, destination: IOSurfaceRef, width: Int, height: Int) -> Bool {
+    private func copyFrame(source: IOSurfaceRef, sourceWidth: Int, sourceHeight: Int, destination: IOSurfaceRef,
+                           width: Int, height: Int) -> Bool {
         let target = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         target.storageMode = device.supportsFamily(.apple1) ? .shared : .managed
         target.usage = [.shaderRead, .shaderWrite]

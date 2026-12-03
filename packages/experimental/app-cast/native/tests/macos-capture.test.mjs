@@ -1,0 +1,102 @@
+/** Built macOS helper, SDK receiver and a test-owned window; skipped without screen-recording permission. */
+import assert from 'node:assert/strict'
+import { spawn, execFileSync } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const path = relative => fileURLToPath(new URL(relative, import.meta.url))
+
+async function until(condition, description) {
+  const deadline = performance.now() + 8000
+  while (!condition()) {
+    assert.ok(performance.now() < deadline, description)
+    await sleep(10)
+  }
+}
+
+function launch(executable, onMessage, args = []) {
+  const child = spawn(executable, args, { stdio: ['pipe', 'pipe', 'inherit'] })
+  const exited = once(child, 'exit')
+  createInterface({ input: child.stdout }).on('line', line => onMessage(JSON.parse(line)))
+  return { child, async stop() { if (child.exitCode === null) child.kill(); await exited } }
+}
+
+test('a visible cast arrives at the preview size, pauses while the preview resizes, redraws a static window at the settled size and reports closure', {
+  skip: process.platform !== 'darwin',
+}, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'dsh-cast-window-'))
+  const fixture = join(dir, 'source')
+  let source, helper, receiver, addon
+  try {
+    execFileSync('swiftc', ['-O', path('window-source.swift'), '-o', fixture], { cwd: dir, stdio: 'inherit' })
+    let identity, closed = false
+    source = launch(fixture, message => {
+      if (message.closed) closed = true
+      else identity = message
+    })
+    await until(() => identity, 'test window opened')
+    addon = createRequire(import.meta.url)(path(`../../../../../apps/desktop/lib/native/darwin-${process.arch}/frame-forwarding.node`))
+    let connection, version = 0
+    const frames = [], messages = []
+    const viewport = width => {
+      version++
+      addon.send(receiver.native, connection, JSON.stringify({ type: 'viewport', requestId: String(version),
+        viewport: { visible: true, width, height: width, version, deviceScaleFactor: 1 } }))
+    }
+    const bytes = 16 * 1024 * 1024
+    receiver = addon.create(3, bytes, event => {
+      if (event.type === 'connected') { connection = event.connectionId; viewport(160) }
+      if (event.type === 'frame') {
+        frames.push({ version: JSON.parse(event.metadata).generation, width: event.width, height: event.height })
+        addon.release(receiver.native, event.deliveryId)
+      }
+    }, addon.createBudget(bytes), '', 3000)
+    helper = launch(path(`../bin/darwin-${process.arch}/dsh-app-cast-helper`), message => messages.push(message))
+    helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'start', cast: 'test', tx: receiver.tx, windowId: identity.windowId,
+      frameRate: 30, resizeSettleMs: 500, connectTimeoutMs: 3000 }) + '\n')
+    await until(() => messages.some(message => message.id === 'start'), 'capture start answered')
+    const started = messages.find(message => message.id === 'start')
+    if (started.error?.code === 'permission-denied') { t.skip('screen recording is not permitted for this process'); return }
+    assert.deepEqual(started, { id: 'start', ok: true, result: { appName: 'source', title: 'DSH capture test', width: 320, height: 240 } })
+    // The window is 320x240 points; a 160x160 viewport bounds the frame to 160x120 whatever the display scale.
+    await until(() => frames.some(frame => frame.version === 1), 'first frame arrived')
+    assert.deepEqual(frames.find(frame => frame.version === 1), { version: 1, width: 160, height: 120 })
+    const initialFrames = frames.length
+    source.child.stdin.write('u\n')
+    await until(() => frames.length > initialFrames && frames.at(-1).version === 1, 'updated window reached the same viewport')
+    // Viewports arriving faster than resizeSettleMs supersede one another; the helper writes no frame until the last one
+    // settles, so the preview keeps its last frame rather than showing intermediate sizes.
+    const churn = []
+    for (let step = 0; step < 6; step += 1) {
+      viewport(step % 2 ? 190 : 200)
+      churn.push(version)
+      await sleep(40)
+    }
+    viewport(220)
+    await until(() => frames.some(frame => frame.version === version && frame.width === 220 && frame.height === 165),
+      'static window redrawn at the settled size')
+    assert.deepEqual(frames.filter(frame => churn.includes(frame.version)), [], 'superseded viewports produced no frame')
+    source.child.stdin.write('u\n')
+    await until(() => frames.filter(frame => frame.version === version && frame.width === 220).length >= 2,
+      'a new frame of the static window arrives at the capture size')
+    source.child.stdin.write('c\n')
+    await until(() => closed, 'source window closed')
+    await until(() => messages.some(message => message.event === 'ended' && message.reason === 'window-closed'),
+      'window closure reported')
+    assert.equal(source.child.exitCode, null)
+  } finally {
+    try {
+      await Promise.all([source?.stop(), helper?.stop()])
+      if (receiver) await addon.close(receiver.native)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+})
