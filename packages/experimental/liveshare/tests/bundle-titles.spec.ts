@@ -37,6 +37,35 @@ describe('bundleTitleMap', () => {
     expect(titles.has('@fixture/empty')).toBe(false)
   })
 
+  it('attributes a component several bundles list to the bundle that mounts it here', () => {
+    const titles = bundleTitleMap([
+      // The core composition mounts these components; an unselected feature bundle lists them again later.
+      { name: '@deepseek-ai/dsh-base', enabled: true, rows: [
+        { moduleName: '@fixture/session', entryId: 'session' },
+        { moduleName: '@fixture/approval', entryId: 'approval' },
+      ] },
+      // A core bundle of another profile lists a component that a selected feature bundle mounts here.
+      { name: '@deepseek-ai/dsh-sdk-minimal', meta: { title: 'SDK' }, rows: [{ moduleName: '@fixture/terminal' }] },
+      { name: '@fixture/terminal-bundle', enabled: true, meta: { title: 'Terminal' }, rows: [
+        { moduleName: '@fixture/terminal', entryId: 'terminal' },
+      ] },
+      { name: '@fixture/unselected', meta: { title: 'Unselected' }, rows: [
+        { moduleName: '@fixture/session' },
+        { moduleName: '@fixture/approval' },
+        { moduleName: '@fixture/only-here' },
+      ] },
+      { name: '@fixture/later-unselected', meta: { title: 'Later' }, rows: [{ moduleName: '@fixture/only-here' }] },
+      // Between two selected bundles whose rows are both live, the core bundle keeps the component.
+      { name: '@fixture/feature', enabled: true, meta: { title: 'Feature' }, rows: [{ moduleName: '@fixture/shared', entryId: 'a' }] },
+      { name: '@deepseek-ai/dsh-web-app', enabled: true, rows: [{ moduleName: '@fixture/shared', entryId: 'b' }] },
+    ])
+    expect(titles.get('@fixture/session')).toEqual({ name: '@deepseek-ai/dsh-base', core: true })
+    expect(titles.get('@fixture/approval')).toEqual({ name: '@deepseek-ai/dsh-base', core: true })
+    expect(titles.get('@fixture/terminal')).toEqual({ name: '@fixture/terminal-bundle', core: false, titles: { en: 'Terminal' } })
+    expect(titles.get('@fixture/only-here')).toEqual({ name: '@fixture/unselected', core: false, titles: { en: 'Unselected' } })
+    expect(titles.get('@fixture/shared')).toEqual({ name: '@deepseek-ai/dsh-web-app', core: true })
+  })
+
   it('skips a bundle without a name', () => {
     expect(bundleTitleMap([{ name: '', rows: [] }])).toEqual(new Map())
   })
@@ -64,8 +93,12 @@ describe('bundleTitleMap', () => {
     ])
   })
 
-  it('returns no titles when the plugin manager cannot list bundles', async () => {
-    const manager = { listBundles: async () => { throw new Error('not mounted') } }
-    await expect(bundleTitlesOf(manager)).resolves.toEqual(new Map())
+  it('reads the titles the plugin manager lists, and passes on its failure', async () => {
+    const titled = { listBundles: async () => [{ name: '@fixture/bundle', meta: { title: 'Bundle' }, rows: [{ moduleName: '@fixture/a' }] }] }
+    await expect(bundleTitlesOf(titled)).resolves.toEqual(new Map([
+      ['@fixture/a', { name: '@fixture/bundle', core: false, titles: { en: 'Bundle' } }],
+    ]))
+    const failing = { listBundles: async () => { throw new Error('not mounted') } }
+    await expect(bundleTitlesOf(failing)).rejects.toThrow('not mounted')
   })
 })

@@ -1,11 +1,34 @@
 // Native desktop operations keep physical pixels and process identity at the Windows edge.
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.WindowsAPICodePack.Shell.PropertySystem;
 
 namespace DeepSeek.Cua.Windows;
 
 internal static class Win32
 {
+    internal const int SM_CXDOUBLECLK = 36;
+    internal const int SM_CYDOUBLECLK = 37;
+    internal const int SM_XVIRTUALSCREEN = 76;
+    internal const int SM_YVIRTUALSCREEN = 77;
+    internal const int SM_CXVIRTUALSCREEN = 78;
+    internal const int SM_CYVIRTUALSCREEN = 79;
+
+    internal const int GCL_STYLE = -26;
+    internal const uint CS_DBLCLKS = 0x0008;
+
+    internal const uint CWP_SKIPINVISIBLE = 0x0001;
+    internal const uint CWP_SKIPDISABLED = 0x0002;
+    internal const uint CWP_SKIPTRANSPARENT = 0x0004;
+
+    internal const uint WM_MOUSEMOVE = 0x0200;
+
+    internal const uint MK_LBUTTON = 0x0001;
+    internal const uint MK_RBUTTON = 0x0002;
+    internal const uint MK_SHIFT = 0x0004;
+    internal const uint MK_CONTROL = 0x0008;
+    internal const uint MK_MBUTTON = 0x0010;
+
     [DllImport("combase.dll")] internal static extern int RoInitialize(uint initialization);
     [DllImport("combase.dll")] internal static extern void RoUninitialize();
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] internal static extern nint GetWindowLongPtr(nint window, int index);
@@ -61,11 +84,23 @@ internal static class Win32
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SetForegroundWindow(nint window);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ShowWindowAsync(nint window, int command);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+    [DllImport("kernel32.dll")] internal static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool AttachThreadInput(uint thread, uint targetThread, [MarshalAs(UnmanagedType.Bool)] bool attach);
+    [DllImport("user32.dll", SetLastError = true)] internal static extern nint SetFocus(nint window);
+    [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool GetKeyboardState([Out] byte[] state);
+    [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SetKeyboardState([In] byte[] state);
     [DllImport("user32.dll", SetLastError = true)] internal static extern uint SendInput(uint count, Input[] inputs, int size);
+    [DllImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool PostMessage(nint window, uint message, nuint wParam, nint lParam);
+    [DllImport("user32.dll", EntryPoint = "MapVirtualKeyExW")] internal static extern uint MapVirtualKeyEx(uint key, uint mapType, nint layout);
     [DllImport("user32.dll")] internal static extern nint GetKeyboardLayout(uint thread);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] internal static extern short VkKeyScanEx(char character, nint layout);
     [DllImport("user32.dll")] internal static extern int GetSystemMetrics(int index);
     [DllImport("user32.dll")] internal static extern nint WindowFromPoint(Point point);
+    [DllImport("user32.dll")] internal static extern nint ChildWindowFromPointEx(nint parent, Point point, uint flags);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool ScreenToClient(nint window, ref Point point);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsChild(nint parent, nint window);
+    [DllImport("user32.dll")] internal static extern uint GetDoubleClickTime();
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] internal static extern nuint GetClassLongPtr(nint window, int index);
     [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool SystemParametersInfo(uint action, uint parameter, out uint value, uint flags);
     [DllImport("user32.dll", SetLastError = true)] internal static extern nint OpenInputDesktop(uint flags, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint access);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool CloseDesktop(nint desktop);
@@ -94,7 +129,6 @@ internal static class Win32
     [DllImport("shell32.dll", PreserveSig = true)]
     internal static extern int SHGetPropertyStoreForWindow(nint window, ref Guid id,
         [MarshalAs(UnmanagedType.Interface)] out IPropertyStore? store);
-    [DllImport("ole32.dll")] internal static extern int PropVariantClear(ref PropVariant value);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     internal static extern int GetApplicationUserModelId(nint process, ref uint length, StringBuilder? value);
     [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
@@ -102,30 +136,19 @@ internal static class Win32
     internal static extern bool QueryFullProcessImageName(nint process, uint flags, StringBuilder name, ref uint length);
     [DllImport("kernel32.dll", SetLastError = true)]
     internal static extern nint OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint processId);
+    [DllImport("kernel32.dll")] internal static extern nint GetCurrentProcess();
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool OpenProcessToken(nint process, uint access, out nint token);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool GetTokenInformation(nint token, int information, nint buffer, uint length, out uint needed);
+    [DllImport("advapi32.dll")] internal static extern nint GetSidSubAuthorityCount(nint sid);
+    [DllImport("advapi32.dll")] internal static extern nint GetSidSubAuthority(nint sid, uint index);
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool CloseHandle(nint handle);
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
-
-    [StructLayout(LayoutKind.Sequential)] internal struct PropertyKey { internal Guid FormatId; internal uint PropertyId; }
-    // PROPVARIANT is 24 bytes on supported x64/arm64 targets; the trailing field reserves its union.
-    [StructLayout(LayoutKind.Sequential)] internal struct PropVariant
-    {
-        internal ushort ValueType;
-        internal ushort Reserved1, Reserved2, Reserved3;
-        internal nint Pointer;
-        internal nint Pointer2;
-    }
-
-    [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IPropertyStore
-    {
-        [PreserveSig] int GetCount(out uint count);
-        [PreserveSig] int GetAt(uint index, out PropertyKey key);
-        [PreserveSig] int GetValue(ref PropertyKey key, out PropVariant value);
-        [PreserveSig] int SetValue(ref PropertyKey key, ref PropVariant value);
-        [PreserveSig] int Commit();
-    }
 }

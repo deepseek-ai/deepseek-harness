@@ -7,5 +7,6 @@
 - id: cua-native
   config:
     agentPreset: false
+    blockSystemInput: false
     helperPath: !!js process.cwd() + '/native-helper.mjs'
     recentActivityWindowMs: "off"

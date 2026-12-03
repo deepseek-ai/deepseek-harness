@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/client-ui-im-connector/README.md
+/:
+  en: dc4132861c7229dd
+  zh: de1496e505e9a3ca
+/deepseek-ai-dsh-client-ui-im-connector:
+  en: d55914230df0258f
+  zh: c6582b2a9dda4b53
+/deepseek-ai-dsh-client-ui-im-connector/summary:
+  en: 9dd6b3d2f5baad1c
+  zh: 33ff8b3a965a5ea9
+/deepseek-ai-dsh-client-ui-im-connector/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: ce40cab8e7534137
+/deepseek-ai-dsh-client-ui-im-connector/use-this-package:
+  en: 07a430ca45cc0dc1
+  zh: 3f6a5314101d8ee2
+/deepseek-ai-dsh-client-ui-im-connector/use-this-package/the-page:
+  en: 4d8ea78f43a1144f
+  zh: 12b833d3081f606c
+/deepseek-ai-dsh-client-ui-im-connector/use-this-package/remote-imconnector:
+  en: 56c5ed8a88c11cb0
+  zh: b2a3bd24782c4b73
+/deepseek-ai-dsh-client-ui-im-connector/understand-the-implementation:
+  en: 0de06f59d5737e5b
+  zh: acdcb6f1a5f16c56
+/deepseek-ai-dsh-client-ui-im-connector/understand-the-implementation/source-map:
+  en: 1b675dd799721d83
+  zh: 4b2478db8c22f9bd
+/deepseek-ai-dsh-client-ui-im-connector/further-exploration:
+  en: 8a54559188aec54e
+  zh: 279e2cb20ffc20da
+/deepseek-ai-dsh-client-ui-im-connector/model-experience:
+  en: 1827472b05771dbd
+  zh: 43dd26d2828b23f8
+/deepseek-ai-dsh-client-ui-im-connector/model-experience/kv-cache-effect:
+  en: af7aa08af0cfad38
+  zh: 94846c8d8ef6dd91
+/deepseek-ai-dsh-client-ui-im-connector/known-limitations-and-deferred-work:
+  en: 7fe06e089325cdcb
+  zh: b0dda2bb14f19fb1
+/deepseek-ai-dsh-client-ui-im-connector/known-limitations-and-deferred-work/dev-note:
+  en: 0225ba087c5266f3
+  zh: 0400e21a2683a23c

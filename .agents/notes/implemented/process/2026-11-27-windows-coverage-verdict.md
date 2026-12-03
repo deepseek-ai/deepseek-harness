@@ -10,12 +10,12 @@ Passing the Windows build and native process tests does not establish that each 
 
 ## Decision
 
-The [Windows workflow](../../../../.github/workflows/ci-windows.yml) makes `windows-coverage` a direct dependency of `windows checks passed`. This supersedes only the coverage exception in the [native Windows CI decision](2026-08-08-native-windows-pull-request-ci.md). The observational steps in the build job still report warnings without failing that job.
+The [Windows workflow](../../../../.github/workflows/ci-windows.yml) makes both the `windows-coverage` matrix and `windows-coverage-report` direct dependencies of `windows checks passed`. The two shards run the tests; the report merges their results and enforces 100% coverage per file. This supersedes only the coverage exception in the [native Windows CI decision](2026-08-08-native-windows-pull-request-ci.md). The observational steps in the build job still report warnings without failing that job.
 
 ## Alternatives considered
 
-**Require the coverage job separately in branch protection.** This also blocks a merge on coverage failure, but ties the ruleset to a job name that includes the Node version. When the ruleset requires only the stable verdict for Windows coverage, renaming the coverage job does not require a ruleset change.
+**Require each coverage check separately in branch protection.** This also blocks a merge on coverage failure, but ties the ruleset to check names that include the Node version and shard numbers. With one stable verdict, changing these names does not require a ruleset update.
 
 ## Consequences
 
-The verdict waits for coverage even when all other required Windows jobs have passed. The coverage job retains its own result and logs for diagnosis; its failure also fails the verdict.
+The verdict waits for coverage even when all other required Windows jobs have passed. If either shard fails, the verdict fails even if the report is skipped. If both shards pass but the report rejects a file’s coverage, the verdict also fails. The shard and report logs identify which check failed.

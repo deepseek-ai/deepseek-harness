@@ -66,9 +66,8 @@
 
 /* Flow-row glyphs render at 14px inside the 16px box; the CSS edge overrides
    each svg's own width/height attributes so every registered icon scales
-   without a per-callsite size prop. StateDot (its svg carries data-state)
-   stays at its fixed figma size — it is a status mark, not text furniture. */
-.leading svg:not([data-state]) {
+   without a per-callsite size prop. */
+.leading svg {
   width: calc(14px + var(--dsh-content-font-delta, 0px));
   height: calc(14px + var(--dsh-content-font-delta, 0px));
 }
@@ -109,7 +108,9 @@ button.leading {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .row {
+  .row,
+  .iconIdle,
+  .chevronHover {
     transition: none;
   }
 }

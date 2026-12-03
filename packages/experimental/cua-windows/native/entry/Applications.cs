@@ -50,7 +50,8 @@ internal static class Applications
 
     internal static string CanonicalPath(string path)
     {
-        using var handle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        var handle = file.SafeFileHandle;
         var capacity = Win32.GetFinalPathNameByHandle(handle, new StringBuilder(), 0, 0);
         if (capacity == 0) throw new NativeFailure("APP_IDENTITY_UNAVAILABLE", "The executable path could not be resolved");
         var text = new StringBuilder(checked((int)capacity + 1));
@@ -98,8 +99,8 @@ internal static class Applications
     {
         try
         {
-            var product = FileVersionInfo.GetVersionInfo(path).ProductName;
-            if (!string.IsNullOrWhiteSpace(product)) return product;
+            var description = FileVersionInfo.GetVersionInfo(path).FileDescription;
+            if (!string.IsNullOrWhiteSpace(description)) return description;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {

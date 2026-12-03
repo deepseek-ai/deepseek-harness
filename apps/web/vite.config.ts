@@ -120,10 +120,8 @@ const VENDOR_PACKAGES: ReadonlySet<string> = new Set([
   // over it is workspace code)
   'mdast-util-from-markdown',
   'mdast-util-gfm',
-  'mdast-util-math',
   'micromark-core-commonmark',
   'micromark-extension-gfm',
-  'micromark-extension-math',
   'micromark-factory-space',
   'micromark-util-character',
   'micromark-util-classify-character',

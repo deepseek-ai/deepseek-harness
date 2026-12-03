@@ -258,6 +258,14 @@ std::unique_ptr<Transport> open_transport(uint32_t peer_pid, std::string& error)
 
 void release_handle(uint64_t handle) { CloseHandle(to_handle(handle)); }
 
+bool same_texture(uint64_t first, uint64_t second) {
+  using Compare = BOOL(WINAPI*)(HANDLE, HANDLE);
+  // Windows 10 1607 declares it; resolving it at run time keeps the addon loadable where it is absent.
+  static const auto compare = reinterpret_cast<Compare>(reinterpret_cast<void*>(
+    GetProcAddress(GetModuleHandleW(L"kernelbase.dll"), "CompareObjectHandles")));
+  return compare != nullptr && compare(to_handle(first), to_handle(second)) != FALSE;
+}
+
 bool adapter_luid(uint64_t handle, std::string& luid) {
   Microsoft::WRL::ComPtr<IDXGIFactory2> factory;
   LUID value{};

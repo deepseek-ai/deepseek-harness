@@ -7,8 +7,6 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed record ApplicationAuthorization(string Id, string Name, string IconPath, Dictionary<string, string[]> Attributes)
 {
-    public bool Persistable => true;
-
     internal static ApplicationAuthorization Create(string appId, string name, string iconPath,
         IEnumerable<string?>? aumids = null, IEnumerable<string?>? executablePaths = null)
     {
@@ -29,14 +27,14 @@ internal sealed record ApplicationAuthorization(string Id, string Name, string I
     private static void AddId(List<string> ids, string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
-        if (ids.Contains(value)) return;
-        ids.Add(value);
+        if (ids.Contains(value!)) return;
+        ids.Add(value!);
     }
 
     private static void AddPath(List<string> paths, string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return;
-        var normalized = value.ToUpperInvariant();
+        var normalized = value!.ToUpperInvariant();
         if (paths.Contains(normalized)) return;
         paths.Add(normalized);
     }

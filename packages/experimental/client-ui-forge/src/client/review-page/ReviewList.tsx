@@ -3,7 +3,7 @@
  * repositories, one foldable section per list with its items and empty state, and one notice per host that could not be read.
  */
 
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, HoverCard, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconFlatListOutlineRegular, IconFolderCloseRegular,
@@ -18,6 +18,7 @@ import { formatAgo, formatShortAgo } from '../format.ts'
 import { ChangeRequestGlyph } from '../glyphs.tsx'
 import type { ForgePanelKey, NS } from '../locales.ts'
 import { RefreshGlyph } from '../RefreshGlyph.tsx'
+import { CopyCommandButton } from '../CopyCommandButton.tsx'
 import {
   mergeRepositories, pastedUrl, reviewFailures, reviewHint, reviewRepositories, reviewSearchKeys, reviewSections, sameScope,
   scopeRepository, summaryTone, type ReviewHostFailure, type ReviewItem, type ReviewRepository, type ReviewScope, type ReviewSection,
@@ -149,10 +150,21 @@ function FilterMenu({ frame, scope, repositories, directOnly, view, onScope, onT
     { id: 'requests:direct', label: t('reviewPage.filter.directOnly'), icon: <IconUserOutlineRegular /> },
   ]
   const active = scope !== null || directOnly
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((id: string): void => {
+    setOpen(false)
+    if (id === 'view:detailed' || id === 'view:compact') onView(id === 'view:compact' ? 'compact' : 'detailed')
+    else if (id === 'requests:all' || id === 'requests:direct') {
+      if ((id === 'requests:direct') !== directOnly) onToggleDirect()
+    } else {
+      // Menu never selects a submenu parent, so every remaining row is a `scope:` row.
+      onScope(choices[Number(id.slice('scope:'.length) || NaN)] ?? null)
+    }
+  }, [choices, directOnly, onScope, onToggleDirect, onView])
   return (
     <Menu
       open={open}
-      onClose={() => { setOpen(false) }}
+      onClose={close}
       portal
       dense
       align="end"
@@ -167,16 +179,7 @@ function FilterMenu({ frame, scope, repositories, directOnly, view, onScope, onT
       )}
       items={items}
       selectedIds={[`view:${view}`, directOnly ? 'requests:direct' : 'requests:all']}
-      onSelect={(id) => {
-        setOpen(false)
-        if (id === 'view:detailed' || id === 'view:compact') onView(id === 'view:compact' ? 'compact' : 'detailed')
-        else if (id === 'requests:all' || id === 'requests:direct') {
-          if ((id === 'requests:direct') !== directOnly) onToggleDirect()
-        } else {
-          // Menu never selects a submenu parent, so every remaining row is a `scope:` row.
-          onScope(choices[Number(id.slice('scope:'.length) || NaN)] ?? null)
-        }
-      }}
+      onSelect={select}
     />
   )
 }
@@ -309,7 +312,7 @@ function HostFailures({ failures, copyText, onOpenSettings, t }: {
             {command !== null && <span className={css.noticeCommand}><code>{command}</code></span>}
             {(command !== null || onOpenSettings !== undefined) && (
               <span className={css.noticeActions}>
-                {command !== null && <Button size="sm" variant="outline" onClick={() => { copyText(command) }}>{t('signin.copy')}</Button>}
+                {command !== null && <CopyCommandButton command={command} copyText={copyText} label={t('signin.copy')} />}
                 {onOpenSettings !== undefined && <Button size="sm" variant="outline" onClick={onOpenSettings}>{t('reviewPage.hostSettings')}</Button>}
               </span>
             )}
@@ -379,6 +382,11 @@ export function ReviewList(props: ReviewListProps): ReactNode {
     ({ section, index: new TextSearchIndex(section.items ?? [], reviewSearchKeys) })), [frame, directOnly, host])
   const failures = useMemo(() => reviewFailures(frame, host), [frame, host])
   const pasted = pastedUrl(query)
+  const changeSearch = useCallback((event: ChangeEvent<HTMLInputElement>): void => { onSearch(event.target.value) }, [onSearch])
+  const pressSearchKey = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.key === 'Enter' && pasted !== undefined) onSelect(pasted)
+    if (event.key === 'Escape' && query !== '') onSearch('')
+  }, [onSearch, onSelect, pasted, query])
   const named = reviewRepositories(frame).filter(item => host === null || item.host === host)
   const qualified = named.length > 1
   const hosted = new Set(named.map(item => item.host)).size > 1
@@ -461,11 +469,8 @@ export function ReviewList(props: ReviewListProps): ReactNode {
       </div>
       <div className={css.search}>
         <Input icon={<IconSearchOutlineRegular size={16} />} value={query} placeholder={t('reviewPage.search')} aria-label={t('reviewPage.search')}
-          onChange={(event) => { onSearch(event.target.value) }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && pasted !== undefined) onSelect(pasted)
-            if (event.key === 'Escape' && query !== '') onSearch('')
-          }} />
+          onChange={changeSearch}
+          onKeyDown={pressSearchKey} />
       </div>
       <div className={css.listBody}>
         {pasted !== undefined && (

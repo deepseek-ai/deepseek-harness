@@ -19,23 +19,28 @@ import type { ForgeLensDescription } from '../changes-service.ts'
 import { ChangesView, type ChangesTabInjected, type ChangesViewTab } from '../ChangesTab.tsx'
 import { useHostStream, type StreamRead } from './host-stream.ts'
 import type { NS } from '../locales.ts'
+import { useMinuteClock } from '../minute-clock.ts'
 import { ReviewChat, useReviewConversation, type ReviewChatFace } from './ReviewChat.tsx'
 import { ReviewDetail, type ReviewSummaryFace } from './ReviewDetail.tsx'
 import { ReviewList } from './ReviewList.tsx'
 import type { QuoteCopy, ReviewSelection } from '../review.ts'
-import { reviewListsComplete, reviewRepositories, scopeRepository, type ReviewRepository } from './review-lists.ts'
-import { changesTabOf, type createReviewStore, type ReviewTab } from './review-store.ts'
+import {
+  reviewListsComplete, reviewRepositories, scopeRepository, type ReviewRepository, type ReviewScope,
+} from './review-lists.ts'
+import { changesTabOf, type createReviewStore, type ReviewTab, type ReviewView } from './review-store.ts'
 import type { HostStream, StreamSnapshot } from '../source.ts'
 import type { ChangesPanelState } from '../status.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { ForgeViewerFilter } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { ForgeExtensionState } from '../../types.ts'
 import css from './ReviewPage.module.css'
 
 /**
  * What the changes view of the review page reads and does, each naming the change request by URL; the page quotes
- * comments and threads into its own conversation.
+ * comments and threads into its own conversation, and its summary shows the status the view's header would open.
  */
-export type ReviewChangesFace = Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect' | 'addReviewToInput' | 'addThreadToInput'>
+export type ReviewChangesFace = Omit<ChangesTabInjected,
+  'keyedHooks' | 'hooks' | 'reconnect' | 'addReviewToInput' | 'addThreadToInput' | 'changeActions'>
 
 /** The quote copy of the review page, which quotes into the change request's conversation. */
 const CHAT_QUOTE_COPY: QuoteCopy = { add: 'reviewPage.addToChat', added: 'reviewPage.addedToChat', failed: 'reviewPage.addToChatFailed' }
@@ -88,21 +93,11 @@ const NO_BINDING = (): (() => void) => () => {}
 /* v8 ignore next -- the changes view renders plugin slots only for a target, and the review page passes none */
 const NO_SLOT = (): null => null
 
-/** Refreshes relative times once a minute. */
-function useMinuteClock(): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => { setNow(Date.now()) }, 60_000)
-    return () => { clearInterval(timer) }
-  }, [])
-  return now
-}
-
 /** The changes view of one change request, kept while its URL stays shown. */
 function ReviewChanges({ frame, visible, changes, useStore, actions, t }: {
   readonly frame: ForgeReviewChangeRequest
   readonly visible: boolean
-  readonly changes: Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect'>
+  readonly changes: Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect' | 'changeActions'>
   readonly useStore: ReviewPageProps['useStore']
   readonly actions: ReviewPageProps['actions']
   readonly t: ReviewPageProps['t']
@@ -176,16 +171,27 @@ function DetailPane({
         await quote(sessionId => quoteThread(sessionId, thread, threadUrl, range)),
     }
   }, [changes, start, quoteReview, quoteThread, actions, url])
+  const tabbed = useCallback((value: ReviewTab): void => { actions.tabbed(value) }, [actions])
+  const openedCommit = useCallback((sha: string): void => { actions.openedCommit(url, sha) }, [actions, url])
+  const toggledList = useCallback((): void => { actions.toggledList() }, [actions])
+  const back = useCallback((): void => { actions.select(null) }, [actions])
+  const showChangesTab = useCallback((frame: ForgeReviewChangeRequest): ReactNode => (
+    <ReviewChanges frame={frame} visible={tab === 'changes'} changes={quoteChanges} useStore={useStore} actions={actions} t={t} />
+  ), [actions, quoteChanges, t, tab, useStore])
+  const showChatTab = useCallback((frame: ForgeReviewChangeRequest): ReactNode => (
+    <ReviewChat frame={frame} sessionId={conversationId} conversation={conversation} onConversation={onConversation} chat={chat}
+      renderSlot={renderSlot} SessionProvider={SessionProvider} t={t} />
+  ), [SessionProvider, chat, conversation, conversationId, onConversation, renderSlot, t])
   return (
     <ReviewDetail
       url={url}
       read={read}
       tab={tab}
-      onTab={(value: ReviewTab) => { actions.tabbed(value) }}
-      onOpenCommit={(sha: string) => { actions.openedCommit(url, sha) }}
+      onTab={tabbed}
+      onOpenCommit={openedCommit}
       listHidden={listHidden}
-      onToggleList={() => { actions.toggledList() }}
-      onBack={() => { actions.select(null) }}
+      onToggleList={toggledList}
+      onBack={back}
       now={now}
       locale={locale}
       actions={cardActions}
@@ -193,13 +199,8 @@ function DetailPane({
       readActivity={readActivity}
       addComment={addComment}
       onAddHost={hostSettings ? page.openHostSettings : undefined}
-      renderChanges={frame => (
-        <ReviewChanges frame={frame} visible={tab === 'changes'} changes={quoteChanges} useStore={useStore} actions={actions} t={t} />
-      )}
-      renderChat={frame => (
-        <ReviewChat frame={frame} sessionId={conversationId} conversation={conversation} onConversation={onConversation} chat={chat}
-          renderSlot={renderSlot} SessionProvider={SessionProvider} t={t} />
-      )}
+      renderChanges={showChangesTab}
+      renderChat={showChatTab}
       unseenQuotes={unseenQuotes}
       coarsePointer={coarsePointer}
       t={t}
@@ -244,11 +245,17 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
   }, [repository, listsFrame, actions])
   const detail = useHostStream(openChangeRequest, selected, subscribeReset)
   const [refreshing, setRefreshing] = useState(false)
-  const startRefresh = (): void => {
+  const startRefresh = useCallback((): void => {
     if (refreshing) return
     setRefreshing(true)
     void refresh().finally(() => { setRefreshing(false) })
-  }
+  }, [refresh, refreshing])
+  const selectUrl = useCallback((next: string): void => { actions.select(next) }, [actions])
+  const search = useCallback((value: string): void => { actions.searched(value) }, [actions])
+  const scopedTo = useCallback((value: ReviewScope | null): void => { actions.scopedTo(value) }, [actions])
+  const toggledDirect = useCallback((): void => { actions.toggledDirect() }, [actions])
+  const viewed = useCallback((value: ReviewView): void => { actions.viewed(value) }, [actions])
+  const foldedIn = useCallback((filter: ForgeViewerFilter): void => { actions.folded(filter) }, [actions])
   const showChanges = useCallback(() => { actions.tabbed('changes') }, [actions])
   const cardActions = useMemo(() => selected === null ? null : actionsFor(selected, showChanges), [actionsFor, selected, showChanges])
   return (
@@ -265,13 +272,13 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
           folded={folded}
           refreshing={refreshing}
           now={now}
-          onSelect={(url) => { actions.select(url) }}
-          onSearch={(value) => { actions.searched(value) }}
-          onScope={(value) => { actions.scopedTo(value) }}
-          onToggleDirect={() => { actions.toggledDirect() }}
+          onSelect={selectUrl}
+          onSearch={search}
+          onScope={scopedTo}
+          onToggleDirect={toggledDirect}
           view={view}
-          onView={(value) => { actions.viewed(value) }}
-          onFold={(filter) => { actions.folded(filter) }}
+          onView={viewed}
+          onFold={foldedIn}
           onRefresh={startRefresh}
           onRetry={lists.retry}
           copyText={copyText}

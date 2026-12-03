@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Persistierte Sitzungsdaten",
+    "description": "Halten Sie Sitzungsprotokolle im Speicher und speichern Sie sie über das eingebundene Persistenz-Backend für Erstellung, Fortsetzung und Lesen."
+  }
+}

@@ -11,7 +11,9 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
-import SessionStore, { type SessionId, foldRequestHeader } from '@deepseek-ai/dsh-session'
+import type { EpochHeader, SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import SessionStore, { canonicalHeader } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt, { TOOL_ORDER_REST } from '@deepseek-ai/dsh-system-prompt'
 import type { Config as SystemPromptConfig } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -27,6 +29,7 @@ async function harness(adapter: MockAdapter, toolOrder?: SystemPromptConfig['too
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: 'stable base', ...toolOrder !== undefined ? { toolOrder } : {} })
   await ctx.plugin(ToolRuntime)
@@ -70,10 +73,19 @@ async function runTurn(registrationOrder: string[], toolOrder?: SystemPromptConf
   return { ctx, agent, adapter }
 }
 
+/** The header in force after `events`: the canonical form of the latest logged `request/header`. */
+function foldHeader(events: readonly SessionEvent[]): EpochHeader | undefined {
+  let header: EpochHeader | undefined
+  for (const event of events) {
+    if (event.type === 'request/header') header = canonicalHeader(event.data.header)
+  }
+  return header
+}
+
 describe('loop-level canonical tool order', () => {
   it('logs the request/header with tools in canonical order, not registration order', async () => {
     const { agent, adapter } = await runTurn(['zulu', 'alpha', 'mike'])
-    const header = foldRequestHeader(agent.session.snapshotEvents())
+    const header = foldHeader(agent.session.snapshotEvents())
     expect(header?.tools?.map(tool => tool.name)).toEqual(['alpha', 'mike', 'zulu'])
     // The dispatched request is built FROM the logged header (whose tools the
     // assembly already canonicalized) and reaches the adapter deep-frozen —
@@ -86,14 +98,14 @@ describe('loop-level canonical tool order', () => {
   it('produces the same header order for any registration order', async () => {
     const first = await runTurn(['alpha', 'mike', 'zulu'])
     const second = await runTurn(['zulu', 'mike', 'alpha'])
-    const names = (run: typeof first) => foldRequestHeader(run.agent.session.snapshotEvents())?.tools?.map(tool => tool.name)
+    const names = (run: typeof first) => foldHeader(run.agent.session.snapshotEvents())?.tools?.map(tool => tool.name)
     expect(names(first)).toEqual(['alpha', 'mike', 'zulu'])
     expect(names(second)).toEqual(names(first))
   })
 
   it('honors a configured toolOrder in the logged header and the dispatched request', async () => {
     const { agent, adapter } = await runTurn(['alpha', 'zulu', 'mike'], ['zulu', TOOL_ORDER_REST])
-    const header = foldRequestHeader(agent.session.snapshotEvents())
+    const header = foldHeader(agent.session.snapshotEvents())
     expect(header?.tools?.map(tool => tool.name)).toEqual(['zulu', 'alpha', 'mike'])
     expect(adapter.requests[0]?.tools?.map(tool => tool.name)).toEqual(['zulu', 'alpha', 'mike'])
     expect(Object.isFrozen(adapter.requests[0])).toBe(true)
@@ -107,7 +119,7 @@ describe('loop-level canonical tool order', () => {
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, agent)
     expect(adapter.requests).toHaveLength(0)
-    expect(foldRequestHeader(agent.session.snapshotEvents())).toBeUndefined()
+    expect(foldHeader(agent.session.snapshotEvents())).toBeUndefined()
     expect(agent.session.snapshotEvents().some(e => e.type === 'turn/start')).toBe(true)
     expect(agent.session.snapshotEvents().some(e => e.type === 'turn/end')).toBe(true)
     expect(agent.session.snapshotEvents().some(e => e.type === 'step/start')).toBe(false)

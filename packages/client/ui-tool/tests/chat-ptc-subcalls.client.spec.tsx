@@ -3,7 +3,7 @@ import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { apply as applyMenus, inject as injectMenus } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent } from '@testing-library/react'
+import { act, cleanup, fireEvent } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
   ChatSnapshot, StartedToolCall, ToolCallBlock, ToolResultNode,
@@ -18,6 +18,7 @@ import {
 import { ConversationInteractionRegistry } from '@deepseek-ai/dsh-client-ui-conversation/src/client/conversation/interaction-registry.ts'
 import { en as conversationEn, NS as CONVERSATION_NS, zh as conversationZh } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts'
 import { apply as applyChat, inject as injectChat } from '@deepseek-ai/dsh-client-ui-chat/client'
+import type { ChatSettings, TranscriptViewMode } from '@deepseek-ai/dsh-client-ui-chat/src/chat-settings.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { apply as applyTool, inject as injectTool } from '../src/client/apply.ts'
 import { toolChatSnapshot } from './tool-fixtures.client.ts'
@@ -108,8 +109,10 @@ const ROOT_CHILDREN = {
 /**
  * Same real-stack bench as the toolview-slot spec: renderer, Chat target, and
  * Tool registrations; fakes only at service boundaries.
+ * @param snapshot - Chat snapshot the conversation binding serves.
+ * @param transcriptView - saved work-details mode; omitted, Chat uses its Web default.
  */
-async function bench(snapshot: ChatSnapshot) {
+async function bench(snapshot: ChatSnapshot, transcriptView?: TranscriptViewMode) {
   const runtime = await SlotTestRuntime.create()
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   runtimes.push(runtime)
@@ -119,7 +122,12 @@ async function bench(snapshot: ChatSnapshot) {
   const events = new ConversationEventRegistry(ctx)
   const views = new ConversationViewRegistry(ctx)
   ctx.provide('connection', { state: createSnapshotStore('connected') } as never)
-  ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
+  const chatSettings = stubConfigForm<Partial<ChatSettings>>()
+  if (transcriptView !== undefined) chatSettings.publish({ status: 'ready', value: { transcriptView } })
+  ctx.provide('configForms', {
+    developerTools: { enabled: createSnapshotStore(true) },
+    get: (namespace: string) => namespace === 'ui-chat' ? chatSettings.scope : stubConfigForm().scope,
+  } as never)
   ctx.provide('uiConversation', {
     events,
     views,
@@ -139,12 +147,12 @@ async function bench(snapshot: ChatSnapshot) {
   })
   await runtime.sessions.retainFor(runtime.ctx, SID, { source: 'mainView', facets: { conversation: true } }).ready
   const layout = { openDetails: vi.fn(), closeDetails: vi.fn() }
-  const openWorkspacePath = vi.fn(async () => ({ ok: true, value: { opened: true } }))
+  const open = vi.fn(async () => ({ ok: true, value: { opened: true } }))
   ctx.provide('layout', layout as never)
   const sidebarRight = { openResource: vi.fn<(address: string) => void>() }
   ctx.provide('sidebarRight', sidebarRight as never)
   ctx.provide('uiWorkspace', {} as never)
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath } })
+  runtime.remote.provideNamespaces({ session: {}, desktopFiles: { open } })
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   locale.register(CONVERSATION_NS, { zh: conversationZh, en: conversationEn })
@@ -155,7 +163,7 @@ async function bench(snapshot: ChatSnapshot) {
   await runtime.root.declare(ROOT_CHILDREN, AppRoot)
   await runtime.mount({ inject: [...injectChat], apply: applyChat })
   await runtime.mount({ inject: [...injectTool], apply: applyTool })
-  return { runtime, layout, openWorkspacePath, sidebarRight }
+  return { runtime, layout, open, sidebarRight, chatSettings }
 }
 
 function mountApp(runtime: SlotTestRuntime) {
@@ -350,7 +358,7 @@ describe('program sub-calls through the real chat machinery', () => {
     expect(view.getByText('List notes')).toBeTruthy()
     expect(view.getByText('Tool call')).toBeTruthy()
 
-    const bashRow = nest!.querySelector('[data-sample="bash"]')!
+    const bashRow = nest!.querySelector('[data-sample="bash"] [data-disclosure-row]')!
     expect(bashRow.getAttribute('role')).toBe('button')
     fireEvent.click(bashRow)
     expect(nest!.querySelector('[data-terminal]')).not.toBeNull()
@@ -422,7 +430,7 @@ describe('program sub-calls through the real chat machinery', () => {
     await vi.waitFor(() => {
       expect(b.sidebarRight.openResource).toHaveBeenCalledWith('dsh-resource://file/session/s1//w/notes/demo.txt')
     })
-    expect(b.openWorkspacePath).not.toHaveBeenCalled()
+    expect(b.open).not.toHaveBeenCalled()
     view.getByText('List notes').click()
     expect(b.sidebarRight.openResource).toHaveBeenCalledTimes(1)
   })
@@ -497,6 +505,49 @@ describe('program sub-calls through the real chat machinery', () => {
     const idleView = mountApp(idle.runtime)
     expect(idleView.container.querySelector('[data-program-call][data-state="running"]')).not.toBeNull()
     expect(idleView.container.querySelector('[data-current-subcall]')).toBeNull()
+  })
+
+  it('shows program calls open without a toggle in Verbose work details', async () => {
+    const parent = 'call-live'
+    const subCalls = [
+      startedSubCall(parent, 1, 'grep', { pattern: 'todo' }),
+      subCall(21, parent, 2, 'bash', { command: 'ls notes', description: 'List notes' }, 'demo.txt'),
+    ]
+    const b = await bench(snapshotWith([], subCalls, [runningCode(parent)]), 'verbose')
+    const view = mountApp(b.runtime)
+    const header = view.container.querySelector('[data-program-call] [data-disclosure-row]')!
+    const showMode = (transcriptView: TranscriptViewMode) => {
+      act(() => { b.chatSettings.publish({ value: { transcriptView } }) })
+    }
+    const listedSubCalls = () => view.container.querySelectorAll('[data-subcalls] [data-chat-call-id]')
+    const currentSubCall = () => view.container.querySelector('[data-current-subcall]')
+    expect(listedSubCalls()).toHaveLength(2)
+    expect(currentSubCall()).toBeNull()
+    expect(header.getAttribute('role')).toBeNull()
+    expect(header.hasAttribute('aria-expanded')).toBe(false)
+    expect(header.querySelector('[data-icon="dsw-icon-chevron-up-outline-regular"]')).toBeNull()
+    fireEvent.click(header)
+    expect(listedSubCalls()).toHaveLength(2)
+
+    const bashTerminal = () => view.container.querySelector('[data-subcalls] [data-terminal]')
+    fireEvent.click(view.container.querySelector('[data-subcalls] [data-sample="bash"] [data-disclosure-row]')!)
+    expect(bashTerminal()).not.toBeNull()
+    // Leaving Verbose closes a row the reader did not open, which unmounts its sub-call rows.
+    showMode('detailed')
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+    expect(currentSubCall()).not.toBeNull()
+    showMode('verbose')
+    expect(listedSubCalls()).toHaveLength(2)
+    expect(bashTerminal()).toBeNull()
+
+    // A row the reader opened in another mode stays open after Verbose.
+    showMode('detailed')
+    fireEvent.click(header)
+    expect(header.getAttribute('aria-expanded')).toBe('true')
+    showMode('verbose')
+    showMode('detailed')
+    expect(header.getAttribute('aria-expanded')).toBe('true')
+    expect(listedSubCalls()).toHaveLength(2)
   })
 
   it('an ordinary tool row renders no sub-call nest', async () => {

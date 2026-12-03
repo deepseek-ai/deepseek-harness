@@ -32,11 +32,12 @@ It is a **library, not a service or plugin**: no `ctx`, registers nothing, holds
 ## API
 
 ```ts
-import { bytesToBase64, randomUUID, type Uuid } from '@deepseek-ai/dsh-util-crypto'
+import { base64ToBytes, bytesToBase64, randomUUID, type Uuid } from '@deepseek-ai/dsh-util-crypto'
 ```
 
 | Export | Role |
 |---|---|
+| `base64ToBytes(text)` | Bytes decoded from base64 text with `Uint8Array.fromBase64` where the runtime provides it and `atob` elsewhere; throws on invalid base64. |
 | `bytesToBase64(data)` | Canonical base64 for a byte array, encoded in bounded chunks. |
 | `randomUUID()` | Random RFC 9562 v4 UUID string, minted from `crypto.getRandomValues`. Drop-in for `crypto.randomUUID()`. |
 | `Uuid` | The five-group UUID string type, matching `crypto.randomUUID`'s declared return shape. |

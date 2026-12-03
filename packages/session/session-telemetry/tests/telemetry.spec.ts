@@ -4,18 +4,19 @@
  * cursor), lifecycle-suffix replay, deep-copy isolation, turn-latency and
  * dispose-ordering pins, failure containment, and the `agent/error` relay.
  */
-import { createAssistantMessage, createToolResultMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createToolResultMessage, createUserMessage, type ReasoningEffortId, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
   SessionLogOffset,
   type SessionEvent,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import {
   SessionTelemetryCoordinator,
@@ -83,11 +84,11 @@ async function setup(
   return { ctx, backend, coordinator, fiber }
 }
 
-function liveSession(ctx: Context, id = `s-${Math.random().toString(36).slice(2)}`): Session {
+function liveSession(ctx: Context, id = `s-${Math.random().toString(36).slice(2)}`): SessionInterface {
   return ctx.sessions.create(brandString<SessionId>(id), { meta: {} })
 }
 
-function appendTurn(session: Session): void {
+function appendTurn(session: SessionInterface): void {
   session.append('turn/start', { turn: 1 })
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' },
@@ -95,7 +96,7 @@ function appendTurn(session: Session): void {
 }
 
 function appendAssistantMessage(
-  session: Session,
+  session: SessionInterface,
   turn: number,
   step: number,
   texts: readonly string[],
@@ -165,13 +166,80 @@ describe('SessionTelemetryCoordinator capture', () => {
   it('stamps header facts on every record when present', async () => {
     const { ctx, backend } = await setup()
     const parent = brandString<SessionId>('parent')
-    const session = ctx.sessions.create(brandString<SessionId>('child'), { meta: { cwd: '/tmp/proj', parentSession: parent } })
+    const session = ctx.sessions.create(brandString<SessionId>('child'), { meta: {
+      cwd: '/tmp/proj', parentSession: parent, origin: 'subagent', delegationDepth: 2, agentPreset: 'standard',
+    } })
     appendTurn(session)
     for (const record of backend.ledger()) {
       expect(record.attributes['session.format_version']).toBe(SESSION_FORMAT_VERSION)
       expect(record.attributes['session.cwd']).toBe('/tmp/proj')
       expect(record.attributes['session.parent_id']).toBe('parent')
+      expect(record.attributes['session.created_at']).toBe(session.header.createdAt)
+      expect(record.attributes['session.origin']).toBe('subagent')
+      expect(record.attributes['session.delegation_depth']).toBe(2)
+      expect(record.attributes['session.agent_preset']).toBe('standard')
     }
+  })
+
+  it('omits optional header facts the header does not record', async () => {
+    const { ctx, backend } = await setup()
+    const session = ctx.sessions.create(brandString<SessionId>('plain'))
+    appendTurn(session)
+    for (const record of backend.ledger()) {
+      expect(record.attributes['session.created_at']).toBe(session.header.createdAt)
+      expect(record.attributes).not.toHaveProperty('session.origin')
+      expect(record.attributes).not.toHaveProperty('session.delegation_depth')
+      expect(record.attributes).not.toHaveProperty('session.agent_preset')
+    }
+  })
+
+  it('stamps the route in force at each record and omits it before the first header', async () => {
+    const { ctx, backend } = await setup()
+    const session = liveSession(ctx, 'route-facts')
+    appendTurn(session)
+    session.append('request/header', {
+      header: {
+        config: { provider: 'mock', model: 'first-model', reasoningEffort: brandString<ReasoningEffortId>('high') },
+      },
+      reason: 'initial',
+    })
+    session.append('turn/start', { turn: 2 })
+    session.append('request/header', {
+      header: { config: { provider: 'mock', model: 'second-model' } },
+      reason: 'change',
+    })
+    const routeOf = (index: number): Record<string, unknown> => {
+      const attributes = backend.ledger()[index]?.attributes ?? {}
+      return {
+        ...attributes['model_name'] === undefined ? {} : { model_name: attributes['model_name'] },
+        ...attributes['thinking_effort'] === undefined ? {} : { thinking_effort: attributes['thinking_effort'] },
+      }
+    }
+    // Events before the first header carry no route fact at all.
+    expect(routeOf(0)).toEqual({})
+    expect(routeOf(backend.ledger().length - 3)).toEqual({ model_name: 'first-model', thinking_effort: 'high' })
+    expect(routeOf(backend.ledger().length - 2)).toEqual({ model_name: 'first-model', thinking_effort: 'high' })
+    // A header without an effort leaves the previous effort unstated rather than stale.
+    expect(routeOf(backend.ledger().length - 1)).toEqual({ model_name: 'second-model' })
+    // An adapter-supplied effort still ran, so the record reports that effective value.
+    session.append('request/header', {
+      header: {
+        config: { provider: 'mock', model: 'third-model', reasoningEffort: brandString<ReasoningEffortId>('low') },
+        adapterDefaults: { reasoningEffort: true },
+      },
+      reason: 'change',
+    })
+    expect(routeOf(backend.ledger().length - 1)).toEqual({ model_name: 'third-model', thinking_effort: 'low' })
+  })
+
+  it('reports the preset in force, falling back to the creation-time header value', async () => {
+    const { ctx, backend } = await setup()
+    const session = ctx.sessions.create(brandString<SessionId>('preset-facts'), { meta: { agentPreset: 'standard' } })
+    appendTurn(session)
+    const preset = (): unknown => backend.ledger().at(-1)?.attributes['session.agent_preset']
+    expect(preset()).toBe('standard')
+    session.append('agent-preset/selected', { agentPreset: 'reviewer' })
+    expect(preset()).toBe('reviewer')
   })
 
   it('maps outcome flags to severity, unknown types falling through as info', async () => {

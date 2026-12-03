@@ -1,6 +1,7 @@
-# Experimental IM automation as a Host layer of any profile. Admission sources
-# and the shared session's composition are operator-owned configuration in a
-# user patch (see README.md).
+# Experimental IM automation as a Host layer of any profile. Bots are created
+# at run time through the IM connector (the plugin page, or `ctx.imConnector`),
+# each with its own credentials, admission rule and dispatcher session; no
+# platform row needs credentials here.
 - insert:
     # `timeout` bounds every platform request up to its response headers. A
     # read the IM host stops waiting for (`platformTimeoutMs`) is abandoned,
@@ -16,7 +17,7 @@
       config:
         timeout: 120000
 
-    # The `satori` service: every adapter below registers its bot here.
+    # The `satori` service: every bot adapter registers its bot here.
     - id: im-core
       name: '@deepseek-ai/cordis-plugin-im-core'
       isolate:
@@ -29,56 +30,40 @@
     - id: im-markdown
       name: '@deepseek-ai/cordis-plugin-im-markdown'
 
-    # The Feishu / Lark long connection. There is no mode to configure: core
-    # publishes each message in the mode that renders it with the fewest
-    # degradations (card before post on a tie). `cardStreaming: true` edits the
-    # card message in place as states stream; with `false` the states are
-    # buffered and one final `PATCH` is sent, and a stream falls back to `post`
-    # mode. `callbacks` accepts `card.action.trigger` so card buttons work.
-    # Leaving `allowAtAll` unset already declares `@所有人` mentions; only an
-    # explicit `false` renders them as text, for a tenant that forbids @all.
-    # `inject: [im]` holds the platform connection until durable intake has
-    # opened its stores and registered `satori/receive`.
-    - id: im-feishu
-      name: '@deepseek-ai/cordis-plugin-im-adapter-lark'
-      inject:
-        - im
-      isolate:
-        http: im
-      config:
-        appId: !!js process.env.DSH_FEISHU_APP_ID
-        appSecret: !!js process.env.DSH_FEISHU_APP_SECRET
-        cardStreaming: true
-        callbacks: true
-
-    # The QQ official bot (groups and C2C). Switched off: it needs its own
-    # application, a gateway intent grant and a `qq:` admission source; enable
-    # this row together with such a source.
-    - id: im-qq
-      name: '@deepseek-ai/cordis-plugin-im-adapter-qq'
-      disabled: true
-      inject:
-        - im
-      isolate:
-        http: im
-      config:
-        appId: !!js process.env.DSH_QQ_APP_ID
-        secret: !!js process.env.DSH_QQ_APP_SECRET
-
     # Durable intake, the `im/message` waterfall, hosted sessions and outbound
     # publication; the IM tools (`im_read`, `im_send`, …) are mounted globally.
-    # An operator patch sets `sources` and `defaultDispatch`: every admitted
-    # message that addresses the bot then reaches one session shared by every
-    # chat.
+    # Each connector bot provides its own admission rule and dispatcher session.
     - id: im
       name: '@deepseek-ai/dsh-im'
       isolate:
         http: im
-      config:
-        sources: []
 
     # `/stop`, `/clear`, `/new`, `/status`, `/help` and passthrough commands
-    # (`/compact`). First in the waterfall, so a command never reaches the
-    # shared session as model input.
+    # (`/compact`). First in the waterfall, so a command never reaches a
+    # dispatcher session as model input.
     - id: im-session-commands
       name: '@deepseek-ai/dsh-im-session-commands'
+
+    # Bot records, secrets in the credential store, one adapter per enabled bot.
+    - id: im-connector
+      name: '@deepseek-ai/dsh-im-connector'
+      isolate:
+        http: im
+
+    # The plugin page of this bundle: create bots by scanning or from
+    # credentials, edit their access and agent, check and remove them.
+    - id: im-connector-ui
+      name: '@deepseek-ai/dsh-client-ui-im-connector'
+
+    # Platforms: Feishu / Lark applications created by scanning, and QQ bots
+    # bound by scanning. Each runs no adapter until a bot of it exists. The
+    # connector and both platforms share the IM `http` isolation, so their
+    # registration requests and the adapters they start use `im-http`.
+    - id: im-connector-lark
+      name: '@deepseek-ai/dsh-im-connector-lark'
+      isolate:
+        http: im
+    - id: im-connector-qq
+      name: '@deepseek-ai/dsh-im-connector-qq'
+      isolate:
+        http: im

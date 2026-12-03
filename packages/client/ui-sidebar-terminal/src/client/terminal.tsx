@@ -1,5 +1,5 @@
 /** Sidebar terminal screen and connection recovery. */
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Button, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -12,6 +12,7 @@ import '@xterm/xterm/css/xterm.css'
 import css from './terminal.module.css'
 import { TerminalTheme } from './terminal-theme.ts'
 import { observeTerminalCursor } from './terminal-cursor.ts'
+import { observeImeCommits } from './terminal-ime.ts'
 
 /** Standard sidebar owner share plus terminal model and localized copy. */
 export type TerminalBodyProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<'sidebarTerminal'> & InjectFace<TerminalInjected>
@@ -27,10 +28,15 @@ export function TerminalBody({ useTabInfo, useTerminal, useTheme, view, t }: Ter
   const model = view(tab.id)
   const state = useTerminal(tab.id)
   useEffect(() => model.mount(), [model])
+  const openTerminalTab = useCallback(() => {
+    tab.actions.openTab('terminal', { replaceTab: true })
+  }, [tab.actions])
+  const connectTerminal = useCallback(() => { model.connect() }, [model])
+  const refreshTerminal = useCallback((): void => { void model.refresh() }, [model])
   if (state === undefined) return null
   const newTerminal = <Button variant="primary" size={state.issue === 'missingTerminal' ? 'md' : 'sm'}
     icon={<span className={css.actionIcon} aria-hidden="true"><IconPlusOutlineRegular /></span>}
-    onClick={() => { tab.actions.openTab('terminal', { replaceTab: true }) }}>
+    onClick={openTerminalTab}>
     {t('new')}
   </Button>
   if (state.issue === 'missingTerminal') return <section className={css.root} data-sidebar-terminal>
@@ -53,14 +59,16 @@ export function TerminalBody({ useTabInfo, useTerminal, useTheme, view, t }: Ter
   const ended = state.info?.state === 'exited' || state.phase === 'closed'
   const retry = !ended && (state.phase === 'failed' || state.phase === 'disconnected')
   const readOnly = state.phase === 'connected' && state.info?.state === 'running' && !state.writable
+  let retryKey: 'reconnect' | 'retry' = 'retry'
+  if (state.phase === 'disconnected') retryKey = 'reconnect'
   return (
     <section className={css.root} data-sidebar-terminal>
       {(status !== undefined || retry || readOnly) && <div className={css.status} role="status">
         {status}
-        {readOnly && <>{t('readonly')} <Button variant="outline" size="sm" onClick={() => { model.connect() }}>{t('control')}</Button></>}
+        {readOnly && <>{t('readonly')} <Button variant="outline" size="sm" onClick={connectTerminal}>{t('control')}</Button></>}
         {retry && (state.info === undefined
-          ? <Button variant="outline" size="sm" onClick={() => { void model.refresh() }}>{t(state.phase === 'disconnected' ? 'reconnect' : 'retry')}</Button>
-          : <Button variant="outline" size="sm" onClick={() => { model.connect() }}>{t('reconnect')}</Button>)}
+          ? <Button variant="outline" size="sm" onClick={refreshTerminal}>{t(retryKey)}</Button>
+          : <Button variant="outline" size="sm" onClick={connectTerminal}>{t('reconnect')}</Button>)}
         {ended && newTerminal}
       </div>}
       {state.info !== undefined && <TerminalScreen state={state} model={model} visible={tab.visible} label={t('title')} theme={theme} />}
@@ -119,6 +127,7 @@ function TerminalScreen({ state, model, visible, label, theme }: {
     const input = xterm.onData((data) => {
       model.write(data, performance.now() - gestureAt < TYPED_INPUT_WINDOW_MS && !FOCUS_REPORTS.has(data))
     })
+    const ime = observeImeCommits(xterm, node)
     const measure = (): void => {
       if (!current.current.visible || !current.current.state.writable || node.clientWidth === 0 || node.clientHeight === 0) return
       fitScreen(xterm, addon, current.current.state, model)
@@ -126,6 +135,7 @@ function TerminalScreen({ state, model, visible, label, theme }: {
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => {
+      ime.dispose()
       observer.disconnect()
       for (const type of INPUT_GESTURES) node.removeEventListener(type, gesture, { capture: true })
       input.dispose()

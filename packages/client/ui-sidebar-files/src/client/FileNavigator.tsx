@@ -9,12 +9,12 @@
  */
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react'
 import clsx from 'clsx'
 import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
 import type { UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { TreeEntry } from './FileTree.tsx'
-import type { FactoryComponentPropsOf, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { FileTreeInput, TreeEntry } from './FileTree.tsx'
+import type { FactoryComponentPropsOf, RenderFactorySlot, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   Button, IconCloseOutlineRegular, IconEyeOffOutlineRegular, IconEyeOutlineRegular, IconInfoOutlineRegular, IconSearchOutlineRegular,
   StateDot, Tooltip,
@@ -25,7 +25,7 @@ import type { SidebarFilesKey } from './locales.ts'
 import { SearchSettings } from './SearchSettings.tsx'
 import { defaultSearchPreferences, type ExclusionRule, type WorkspaceSearchPreferences } from './search-rules.ts'
 import { DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeFileOf, type createFilesStore } from './store.ts'
-import type { FilesSearchResult } from './store.ts'
+import type { FilesSearchResult, FilesSearchState } from './store.ts'
 import { failureLine, parentOf, searchDirectories, treeRootOf, workspaceDirectories, workspaceEntries } from './workspace-tree.ts'
 import { FILL_BELOW } from './navigator-layout.ts'
 import css from './FilesBody.module.css'
@@ -161,6 +161,84 @@ function SearchFailure({ failure, onRetry, t }: {
   )
 }
 
+/** One tree view the navigator hands the factory, before the occurrence's own entries and current row are known. */
+type TreeViewInput = Omit<FileTreeInput, 'entries' | 'directories' | 'highlight' | 'current' | 'currentRef'>
+
+/**
+ * What the navigator draws below its search bar: the tree, one search's matches, or that search's failure.
+ * @param props - the tree view, the pane's search state, the factory and translate seats.
+ * @returns the drawn body, or nothing while a shown search has not reported yet.
+ */
+function NavigatorBody({
+  tree, entries, directories, current, search, result, found, resultView, resultEntries, resultDirectories,
+  resultCurrent, currentRef, onRetry, renderFactorySlot, t,
+}: {
+  readonly tree: TreeViewInput
+  readonly entries: readonly TreeEntry[]
+  readonly directories: FileTreeInput['directories']
+  readonly current: string | undefined
+  readonly search: FilesSearchState | undefined
+  readonly result: FilesSearchResult | undefined
+  readonly found: Extract<FilesSearchResult, { kind: 'found' }> | undefined
+  readonly resultView: TreeViewInput | undefined
+  readonly resultEntries: readonly TreeEntry[] | undefined
+  readonly resultDirectories: FileTreeInput['directories']
+  readonly resultCurrent: string | undefined
+  readonly currentRef: (row: HTMLElement | null) => void
+  readonly onRetry: () => void
+  readonly renderFactorySlot: RenderFactorySlot
+  readonly t: TranslateNS<'sidebarFiles'>
+}) {
+  if (search === undefined) {
+    return renderFactorySlot('sidebar.files.tree', { ...tree, entries, directories, current, currentRef })
+  }
+  if (result?.kind === 'failed') return <SearchFailure failure={result.failure} onRetry={onRetry} t={t} />
+  if (found === undefined) return false
+  return (
+    <>
+      {resultView !== undefined && resultEntries !== undefined && resultDirectories !== undefined
+        && renderFactorySlot('sidebar.files.tree', {
+          ...resultView, entries: resultEntries, directories: resultDirectories, highlight: found.query,
+          current: resultCurrent, currentRef,
+        })}
+      <SearchNotes result={found} t={t} />
+    </>
+  )
+}
+
+/**
+ * The search settings one pane's navigator opens over its draft rules.
+ * @param props.rules - the draft rules the panel edits.
+ * @param props.trigger - the search-settings toggle the panel hands focus back to.
+ * @param props.setDraft - replaces the draft rules.
+ * @param props.respectGitignore - whether the pane's search skips ignored files.
+ * @param props.cwd - the directory the pane searches.
+ * @param props.setSearchPreferences - saves one of the pane's search preferences.
+ * @param props.closeSettings - closes the panel over the draft it may save.
+ * @param props.t - namespace-bound translate.
+ * @returns the settings panel.
+ */
+function SearchSettingsPanel({ rules, trigger, setDraft, respectGitignore, cwd, setSearchPreferences, closeSettings, t }: {
+  readonly rules: readonly ExclusionRule[]
+  readonly trigger: RefObject<HTMLElement | null>
+  readonly setDraft: (rules: readonly ExclusionRule[]) => void
+  readonly respectGitignore: boolean
+  readonly cwd: string
+  readonly setSearchPreferences: FactoryComponentPropsOf<'sidebar.files.navigator'>['setSearchPreferences']
+  readonly closeSettings: (rules: readonly ExclusionRule[], refocus: boolean) => void
+  readonly t: TranslateNS<'sidebarFiles'>
+}) {
+  const changeGitignore = useCallback((respectGitignore: boolean): void => {
+    setSearchPreferences(cwd, { respectGitignore })
+  }, [cwd, setSearchPreferences])
+  const close = useCallback((refocus: boolean): void => { closeSettings(rules, refocus) }, [closeSettings, rules])
+  return (
+    <SearchSettings rules={rules} trigger={trigger} onChange={setDraft}
+      respectGitignore={respectGitignore}
+      onRespectGitignore={changeGitignore} onClose={close} t={t} />
+  )
+}
+
 /**
  * The navigator Factory's component.
  * @param props - the tab it is drawn for, the pane's store records, the tree's face, and copy.
@@ -273,6 +351,7 @@ export function FileNavigator({
     if (refocus) trigger.current?.focus()
     if (cwd !== undefined && rules !== preferences.rules) setSearchPreferences(cwd, { rules })
   }, [cwd, preferences.rules, setSearchPreferences])
+  const retryFailedSearch = useCallback((): void => { retrySearch(paneId) }, [paneId, retrySearch])
 
   if (cwd === undefined || !open) return null
   const geometry = navigatorGeometry(rowWidth, state?.width ?? DEFAULT_NAVIGATOR_WIDTH)
@@ -405,26 +484,15 @@ export function FileNavigator({
       >
         {view === undefined || entries === undefined || directories === undefined
           ? <p className={css.note} data-files-row="loading">{t('loading')}</p>
-          : search !== undefined
-            ? result?.kind === 'failed'
-              ? <SearchFailure failure={result.failure} onRetry={() => { retrySearch(paneId) }} t={t} />
-              : found !== undefined && (
-                <>
-                  {resultView !== undefined && resultEntries !== undefined && resultDirectories !== undefined
-                    && renderFactorySlot('sidebar.files.tree', {
-                      ...resultView, entries: resultEntries, directories: resultDirectories, highlight: found.query,
-                      current: resultCurrent, currentRef,
-                    })}
-                  <SearchNotes result={found} t={t} />
-                </>
-              )
-            : renderFactorySlot('sidebar.files.tree', { ...view, entries, directories, current: location?.current, currentRef })}
+          : <NavigatorBody tree={view} entries={entries} directories={directories} current={location?.current}
+            search={search} result={result} found={found} resultView={resultView} resultEntries={resultEntries}
+            resultDirectories={resultDirectories} resultCurrent={resultCurrent} currentRef={currentRef}
+            onRetry={retryFailedSearch} renderFactorySlot={renderFactorySlot} t={t} />}
       </div>
       {searchBarOpen && draft !== undefined && (
-        <SearchSettings rules={draft} trigger={trigger} onChange={setDraft}
-          respectGitignore={preferences.respectGitignore}
-          onRespectGitignore={(respectGitignore) => { setSearchPreferences(cwd, { respectGitignore }) }}
-          onClose={(refocus) => { closeSettings(draft, refocus) }} t={t} />
+        <SearchSettingsPanel rules={draft} trigger={trigger} setDraft={setDraft}
+          respectGitignore={preferences.respectGitignore} cwd={cwd}
+          setSearchPreferences={setSearchPreferences} closeSettings={closeSettings} t={t} />
       )}
     </aside>
   )

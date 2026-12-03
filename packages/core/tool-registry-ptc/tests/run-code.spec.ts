@@ -5,7 +5,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ToolCallId, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tool-registry-native'
@@ -49,6 +51,7 @@ async function setup(definition: ToolDefinition, limits?: Partial<Config>) {
     await runtimeContext.fiber.dispose()
   })
   provideWorkingDirectoryFixture(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -116,6 +119,8 @@ describe('included PTC registry', () => {
     expect(body).toHaveBeenCalledOnce()
     expect(unrelated).not.toHaveBeenCalled()
     expect(Object.isFrozen(definition.parameters)).toBe(false)
+    // An entry declares the mode its registry was given, and none by default.
+    expect(schema).not.toHaveProperty('environment')
   })
 
   it('preserves approval rejection and guard identity for unregistered nested tools', async () => {

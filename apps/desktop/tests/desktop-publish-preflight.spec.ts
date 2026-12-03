@@ -53,17 +53,25 @@ it('validates decoupled publish and rollout checkbox combinations before contact
   const unexpectedApi = () => { throw new Error('API must not be called') }
   expect(() => preflightDesktopPublish('owner/repo', {
     package_run_id: '42', publish_stable: 'false', publish_nightly: 'false', upload_website: 'false',
-  }, unexpectedApi)).toThrow('select publish_stable, publish_nightly, or upload_website')
+  }, unexpectedApi)).toThrow('select publish_stable, publish_develop, publish_nightly, or upload_website')
   expect(() => preflightDesktopPublish('owner/repo', {
     package_run_id: '42', rollout_stable: false, rollout_nightly: false, rollout_percentage: '', upload_website: false,
-  }, unexpectedApi)).toThrow('select rollout_stable, rollout_nightly, or upload_website')
+  }, unexpectedApi)).toThrow('select rollout_stable, rollout_develop, rollout_nightly, or upload_website')
   expect(() => preflightDesktopPublish('owner/repo', {
     package_run_id: '42', rollout_stable: 'true', rollout_nightly: 'false', rollout_percentage: '   ', upload_website: 'false',
   }, unexpectedApi)).toThrow('rollout_percentage is required')
   expect(() => preflightDesktopPublish('owner/repo', {
     package_run_id: '42', rollout_stable: 'false', rollout_nightly: 'false', rollout_percentage: '50', upload_website: 'true',
-  }, unexpectedApi)).toThrow('select rollout_stable or rollout_nightly when specifying rollout_percentage')
+  }, unexpectedApi)).toThrow('select rollout_stable, rollout_develop or rollout_nightly when specifying rollout_percentage')
   expect(preflightDesktopPublish('owner/repo', {
     package_run_id: '42', package_run_attempt: '1', rollout_stable: 'false', rollout_nightly: 'false', rollout_percentage: '', upload_website: 'true',
+  }, () => [{ artifacts: [] }])).toBe('1')
+})
+
+
+it.each(['publish', 'rollout'] as const)('accepts develop-only %s dispatches', (action) => {
+  const input = action === 'publish' ? { publish_develop: true } : { rollout_develop: true, rollout_percentage: '30' }
+  expect(preflightDesktopPublish('owner/repo', {
+    package_run_id: '42', package_run_attempt: '1', ...input,
   }, () => [{ artifacts: [] }])).toBe('1')
 })

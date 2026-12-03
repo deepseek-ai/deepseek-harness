@@ -6,6 +6,9 @@
 - id: fs
   name: '@deepseek-ai/dsh-fs-local'
 
+- id: session-data-persisted
+  name: '@deepseek-ai/dsh-session-data-persisted'
+
 - id: session-projections
   name: '@deepseek-ai/dsh-session-projection'
 

@@ -3,38 +3,41 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/experimental/im-bundle/README.md
 /:
-  en: 7e35122fda72e7e2
-  zh: 05931e03848d1820
+  en: bdab3f314118e417
+  zh: 4bfcad1634b4e2d4
 /deepseek-ai-dsh-im-bundle:
   en: 8b1fa56ee67171ce
   zh: 78596fff9d53aa62
 /deepseek-ai-dsh-im-bundle/summary:
-  en: 5f150f072c819d83
-  zh: 3029177857c77194
+  en: 1fe199a3ea8b2da4
+  zh: d3b429518cfe8b7a
 /deepseek-ai-dsh-im-bundle/table-of-contents:
   en: d152484eb41ac6b4
   zh: 4ebceb2533647b32
 /deepseek-ai-dsh-im-bundle/use-this-package:
-  en: e4180f04565d97ac
-  zh: c304959b01a0a485
-/deepseek-ai-dsh-im-bundle/use-this-package/configure-a-deployment:
-  en: 73438de4f07f4832
-  zh: f5db7ce58f09bfc5
+  en: 2af83f47dc6e454e
+  zh: 47fa374a4aed8e4e
+/deepseek-ai-dsh-im-bundle/use-this-package/create-bots:
+  en: 648d4fcf8f5bc2d1
+  zh: c7e34c440b4fb13f
+/deepseek-ai-dsh-im-bundle/use-this-package/converse-in-a-chat:
+  en: f562d56347e5ea28
+  zh: 8dda26fc8f3bbffa
 /deepseek-ai-dsh-im-bundle/understand-the-implementation:
-  en: aa4075dbab6df994
-  zh: ef20f79ed910f80b
+  en: bdb5dc21d476078c
+  zh: 6861190ec658f512
 /deepseek-ai-dsh-im-bundle/further-exploration:
-  en: b5c07796b6482bf8
-  zh: 1450f34445b830b0
+  en: 0eca8b79b9c16bbe
+  zh: cd9ea06c55d320c4
 /deepseek-ai-dsh-im-bundle/model-experience:
   en: 7d1509cc520b7f9d
   zh: 913616cf19905fb7
 /deepseek-ai-dsh-im-bundle/model-experience/kv-cache-effect:
   en: 95ebd504850fc5db
-  zh: 6d8c92a0f39722cb
+  zh: 71de65d4fd5ce8f9
 /deepseek-ai-dsh-im-bundle/known-limitations-and-deferred-work:
-  en: d62b82bedac2c5f5
-  zh: 2060bf549034059e
+  en: 817c1868f2d27d31
+  zh: b1e092e3396f868b
 /deepseek-ai-dsh-im-bundle/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 4f9f026b33f03db6

@@ -165,6 +165,46 @@
       {
         "type": "block-start",
         "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "tool-call-delta",
+        "index": 0,
+        "id": "call_after_policy",
+        "name": "run_code",
+        "argumentsDelta": "{\"code\":\"inspect(typeof kept)\",\"description\":\"Check the variable after the sandbox change\"}"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "call_after_policy",
+          "name": "run_code",
+          "arguments": "{\"code\":\"inspect(typeof kept)\",\"description\":\"Check the variable after the sandbox change\"}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 10,
+          "outputTokens": 5
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
         "blockType": "text"
       },
       {

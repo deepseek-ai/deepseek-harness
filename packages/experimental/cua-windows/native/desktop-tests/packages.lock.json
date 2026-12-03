@@ -7,6 +7,12 @@
         "requested": "[1.15.0, )",
         "resolved": "1.15.0",
         "contentHash": "FbU0El+EEjdpuIX4iDbeS7ki1uzpJPx8vbqOzEtqnl1GZeAGJfq+jCbxeJL2y0EPnUNk8dRnnqR2xnYXg9Tf+g=="
+      },
+      "WindowsAPICodePack": {
+        "type": "Direct",
+        "requested": "[8.0.15.2, )",
+        "resolved": "8.0.15.2",
+        "contentHash": "ucgUKn/HZ2W8/6hBtXFQVlARAHPXujA75W+Md/6xvnsMWFOlmyvzH4YjURQqG/lTKP0yvA/MF2o4fpvtion2NQ=="
       }
     },
     "net10.0-windows10.0.19041/win-arm64": {},

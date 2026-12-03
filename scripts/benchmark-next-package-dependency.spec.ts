@@ -63,6 +63,7 @@ describe('next package benchmark graph', () => {
         ['@f/types', ['packages/g/probe/src/types.ts']],
       ]),
       hostRuntimeSourceUses: new Map([['@f/runtime', ['packages/g/probe/src/index.ts']]]),
+      bundledHostImports: new Set(),
       hostRuntimeExportUses: [{
         packageName: '@f/runtime',
         specifier: '@f/runtime',

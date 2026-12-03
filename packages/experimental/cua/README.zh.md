@@ -22,7 +22,7 @@ kind: "package-reference"
 - [已知限制与后续工作](#known-limitations-and-deferred-work)
 - [开发备注](#dev-note)
 
-应用授权从 `src/locales.ts` 提供中英日展示文案。它使用 User Questions 的固定审批呈现，仍独立于会话的工具审批策略。本机图标用于授权提示和权限页；保存的授权仅记录图标查询目标，不保存图像数据。系统权限、保存的决定和图标分别查询。`applications()` 无需本机操作即可读取最新决定和已保存的名称；`applicationIcons()` 根据已保存的查询目标加载图标。页面在进入、获得焦点、重新连接以及权限或插件操作完成后刷新。
+应用授权从 `src/locales.ts` 提供中英日展示文案。它使用 User Questions 的固定审批呈现，仍独立于会话的工具审批策略。本机图标用于授权提示和权限页；保存的授权仅记录图标查询目标，不保存图像数据。安装项没有可读取的图标时使用平台的通用应用图标；目标已不存在时不返回图标，页面将无路径记录，以及图标查询结束后仍没有图标的目标标记为不可用。系统权限、保存的决定和图标分别查询。`applications()` 无需本机操作即可读取最新决定和已保存的名称；`applicationIcons()` 根据已保存的查询目标加载图标。页面在进入、获得焦点、重新连接以及权限或插件操作完成后刷新。
 
 -----
 
@@ -39,7 +39,7 @@ kind: "package-reference"
 
 `cua` 在创建环境时安装一次。不要覆盖这个全局对象。需要重建损坏的环境时，在 `cua_run_code` 中执行 `process.exit(0)`；该次工具调用会因进程退出而返回失败。下一次调用启动新环境并恢复 `cua`。请重新创建其他变量，并重新选择应用和窗口。
 
-使用 `cua.getApp(selector)` 选择应用；它会获取授权、按需在后台启动已停止的应用，不读取辅助功能树。在 macOS 上，`cua.listApps()` 返回每个运行进程的数字 `pid`。应用 ID 优先使用 bundle ID，没有 bundle ID 时使用 PID 字符串。遇到同名或相同 bundle ID 的多个进程，把 `String(row.pid)` 传给 `cua.getApp()` 即可选中对应进程。应用发现统一使用带有 `identity: string | null` 的 `CuaAppInfo`；将非 null 的 identity 原样传给 `getApp`，可区分相同 ID 的应用。`findApps("")` 和 `findApps(null)` 列出发现范围内的全部应用，不受 `maxAppMatches` 限制，响应大小和时间限制仍然有效。`cua.getState()` 返回 `{ apps: await cua.listApps(), browsers: [] }`。Windows 返回提供方给出的应用 ID，不提供 PID。`app.launch()` 请求新实例并返回 `ActionResult`；当前 App 对象保持原选择，启动后的应用和窗口通过发现接口取得。`app.activate()`、`app.getWindows()` 和 `app.getWindow(windowId)` 操作选定的应用；`getWindow` 返回对象时不发送原生请求；窗口校验遵循各提供方的规则。进行任何截图或指针输入前，必须选择应用及其一个窗口。元素操作前须显式读取 `app.getAccessibilityTree()` 或 `window.getAccessibilityTree()`。AX 读取失败时仍可截图。读取应用或窗口时，可以单独传入 `maxElements` 或 `maxDepth`。省略的参数使用当前平台配置。在单个 API 实例内，门面按应用句柄保存一份当前辅助功能快照，该句柄的所有应用对象和窗口对象共享它，包括重复选择；每次新读取都会使上一份快照失效。元素操作使用最新快照 ID，因此调用方应使用最新树中的元素 ID，不应假定旧 ID 仍指向同一控件。元素 ID 是不透明字符串。macOS 和 Windows 共用的原始 `getState` 结果可返回 `hasUnreadableElements: true`，表示本次树中有未能读到的元素。其他情况下可省略该字段。节点数或深度达到上限时，由 `truncated` 单独标记。
+每次调用 `cua.getApp(selector)` 都会先读取提供方的当前能力，再选择应用。它会获取授权、按需在后台启动已停止的应用，不读取辅助功能树。在 macOS 上，`cua.listApps()` 返回每个运行进程的数字 `pid`。应用 ID 优先使用 bundle ID，没有 bundle ID 时使用 PID 字符串。遇到同名或相同 bundle ID 的多个进程，把 `String(row.pid)` 传给 `cua.getApp()` 即可选中对应进程。应用发现统一使用带有 `identity: string | null` 的 `CuaAppInfo`；将非 null 的 identity 原样传给 `getApp`，可区分相同 ID 的应用。`findApps("")` 和 `findApps(null)` 列出发现范围内的全部应用，不受 `maxAppMatches` 限制，响应大小和时间限制仍然有效。`cua.getState()` 返回 `{ apps: await cua.listApps(), browsers: [] }`。Windows 返回提供方给出的应用 ID，不提供 PID。`app.launch()` 请求新实例并返回 `ActionResult`；当前 App 对象保持原选择，启动后的应用和窗口通过发现接口取得。`app.activate()`、`app.getWindows()` 和 `app.getWindow(windowId)` 操作选定的应用；`getWindow` 返回对象时不发送原生请求；窗口校验遵循各提供方的规则。进行任何截图或指针输入前，必须选择应用及其一个窗口。元素操作前须显式读取 `app.getAccessibilityTree()` 或 `window.getAccessibilityTree()`。AX 读取失败时仍可截图。读取应用或窗口时，可以单独传入 `maxElements` 或 `maxDepth`。省略的参数使用当前平台配置。在单个 API 实例内，门面按应用句柄保存一份当前辅助功能快照，该句柄的所有应用对象和窗口对象共享它，包括重复选择；每次新读取都会使上一份快照失效。元素操作使用最新快照 ID，因此调用方应使用最新树中的元素 ID，不应假定旧 ID 仍指向同一控件。元素 ID 是不透明字符串。macOS 和 Windows 共用的原始 `getState` 结果可返回 `hasUnreadableElements: true`，表示本次树中有未能读到的元素。其他情况下可省略该字段。节点数或深度达到上限时，由 `truncated` 单独标记。
 
 `getAccessibilityTree({ showDiff: true })` 请求查看与上一次可比较的观察之间的变化。省略 `showDiff` 或传 `false` 可读取完整树。原始 `getState` 接受相同参数。
 
@@ -55,11 +55,17 @@ kind: "package-reference"
 
 动作返回 `dispatched` 布尔值；`mouseMove` 还会返回 `hoverRoute` 和 `systemPointerMoved`，`show()` 还会返回 `windowId` 和 `foregroundChanged`。请读取新状态以验证结果。截图和指针操作只能通过显式窗口对象使用。坐标操作默认使用最近返回截图中的像素；成功读取覆盖该窗口的 AX 或取得截图后，传入 `relative: true` 可使用 0～999 的整数坐标。仅选择窗口不会建立该观察。数值除以 1000 后按窗口尺寸缩放，并限制在窗口内。Host 在返回截图前解析附件归一化和当前模型的图片缩放规则，再将输入换算为提供方的原生窗口坐标。窗口尺寸变化会使截图映射失效，绝对坐标遇到 `SCREENSHOT_REQUIRED` 时需要重新截图。窗口缩放后以 `WINDOW_CHANGED` 拒绝旧坐标；单纯移动窗口不改变窗口内坐标。
 
-支持系统输入的提供方允许 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 和 `sendKeyEvent` 传入 `useSystemInput`。`true` 请求系统键鼠输入，省略或传 `false` 保留提供方的默认方式。`pressKey(key, modifiers, options)` 和 `sendKeyEvent(key, direction, options)` 的选项是第三个参数。
+优先选择能完成任务且对用户打扰最小的操作。四级表示在后台操作，无需恢复窗口、切换焦点或使用系统鼠标键盘。先在后台读取辅助功能树。如果目标控件的默认动作能完成任务，优先调用 `invoke(id)`。调用该动作通常无需把应用切到前台，也绝不会移动鼠标指针。三级打扰用 `window.show()` 在后台恢复最小化窗口。二级打扰用 `app.activate()` 将目标应用切到前台。一级打扰用 `useSystemInput: true` 操作系统鼠标或键盘。
+
+允许请求后，支持系统输入的提供方允许 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 和 `sendKeyEvent` 传入 `useSystemInput`。`true` 请求系统键鼠输入，省略或传 `false` 保留提供方的默认方式。`pressKey(key, modifiers, options)` 和 `sendKeyEvent(key, direction, options)` 的选项是第三个参数。
 
 要在两次调用之间保持按下状态，可先调用 `win.toggleMouse('left', 'down')`，再对同一窗口调用 `win.toggleMouse('left', 'up')`。左键、右键和中键均可单独按下或松开。每次调用只在当前指针位置发送一个事件。
 
 `click(target, { holdMs: 800 })` 按住鼠标按钮 800 毫秒后松开。`holdMs` 仅适用于 `click`；它接受非负整数，双击时应用于每次按下；0 表示按下后立即松开，不额外等待。提供方配置 `maxClickHoldMs` 限制显式按住时长，默认 5000 毫秒。指定时长后使用鼠标事件；省略时保留普通点击行为。按住时间计入操作超时，取消或超时会松开按钮。已接收的输入无法撤销；辅助进程被强制终止时无法保证松开。
+
+### 对话中的操作行
+
+Web 对话把每次 `cua` 调用显示为一条简短的操作标签，模型直接调用或由 `cua_run_code` 程序发出的调用都适用。标签在各个状态下用同一说法指明操作，例如**点击**或**截图**。图标把操作分为几类：光标表示对屏幕上已有内容的操作，键盘表示输入内容，取景框表示截图，窗口表示查找、打开或读取应用。失败或被停止的调用会附带结果，例如**点击 · 失败：…**。标签后附带操作所用的内容。输入、粘贴、选中、搜索或设为值的文本放在引号内，只保留首行且最多 200 个字符，被截断时以省略号结尾；其他值以 JSON 显示，应用选择器按原样显示。触发元素的默认操作和执行指定操作都显示为**执行操作**，不附带操作名称。按键使用被控电脑的键盘写法，字母一律大写：macOS 上为 `⇧⌘S`，Windows 上为 `Ctrl+Shift+S`。只有一种系统接受的修饰键名称决定写法；否则由已启用的原生 provider 决定，两者都未知时使用 Windows 的按键名称。滚动显示方向和行数，例如**滚动 · 向下 3 行**。点击、拖动和鼠标按键操作在标签中指明右键或中键，点击和拖动还把按住的修饰键放在标签前，例如 **⌘ 中键点击**。`holdMs` 大于 0 的点击在标签中注明按住，例如**点击并按住**。查询为空的搜索显示为**列出所有应用**。读取无障碍树时，标签指明读取范围以及是否只读取变化，例如**读取应用内容**或**读取窗口变化**。把光标放到文本前后的选择操作显示为**将光标移到文本前**或**将光标移到文本后**，并附带引号内的文本。没有对应标签的方法显示**电脑操作**和方法名。展开一行可查看记录的参数和结果。成功的截图改为显示所截取的图片，点击图片可查看原图。已存储的图片无法加载时，以及未加载[附件展示插件](../../client/ui-attachment/README.zh.md)的组合中，该行仍显示记录的参数，以及列出图片名称和尺寸的结果；每次展开时会再次尝试加载图片。
 
 <a id="permission-controls"></a>
 ### 权限控件
@@ -69,6 +75,8 @@ kind: "package-reference"
 Computer Use 详情页的权限卡片、组件列表和来源信息使用 l3 边框，区块间距为 32px。应用名称徽标保留 l1 边框。
 
 [Computer Use 组合](../cua-bundle/README.zh.md)将本页与原生 provider 一起挂载。在 macOS 上，“系统权限”先说明运行所需权限，再将辅助功能和屏幕录制放在同一个边框内。每条权限要求显示责任应用的名称和图标。“申请权限”将所选权限和当前界面语言交给 provider；原生拖动引导由 [macOS provider](../cua-macos/README.zh.md)负责。“已允许”描边按钮打开设置以撤销权限；未知状态使用“未确认”。应用访问授权保持独立分组。
+
+macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认关闭。macOS 将开关放在「辅助功能」和「屏幕录制」下方，Windows 将开关放在平台使用说明下方。一级打扰的说明会告诉模型当前能否申请系统输入。关闭时，模型看到的接口说明和工具参数会隐藏 `useSystemInput`。显式传入该参数会在询问用户和发送输入前报错，之前获准使用系统输入的会话也受此限制。开关写入当前 profile 的 `ui-cua.blockSystemInput`。签名和辅助程序配置保存在原生提供方。原生提供方显式设置的 `blockSystemInput` 优先，开关会显示为只读。如需在面板中管理已有策略，将该字段移至 `ui-cua`。切换开关会更新模型工具，清除会话中的系统输入授权，之前取得的应用句柄也会失效。切换期间，权限页面仍可读取系统权限和应用授权。
 
 启用组合包后，页面高亮显示实验性功能提示，并另起一段给出 PTC 模式建议，提示可在**设置 → Agent 预设**中将其设为默认。macOS 在“系统权限”下提供辅助功能和屏幕录制授权操作；Windows 不展示系统权限分区，改为在实验性提示上方展示当前异常警告（辅助程序连接失败、桌面锁定或不可用、窗口截图不可用），并在实验性提示与 PTC 建议之间说明保持桌面解锁与普通用户权限限制。
 
@@ -102,9 +110,9 @@ Computer Use 详情页的权限卡片、组件列表和来源信息使用 l3 边
 
 [授权存储](src/permission-store.ts)复用 `storageDomain` 和配置的后端。默认 JSON 后端写入 `$DSH_HOME/storages/cua_permissions_<sha256>.json`，摘要对应 profile 的真实目录。每次授权检查在 profile 文件锁内打开并读取最新状态，随后关闭存储域；原生操作使用单独的应用锁。撤销会等待其他进程已获准执行的操作结束；撤销完成后，各进程都拒绝旧句柄。不同电脑或 PID 命名空间不能共享这把锁。
 
-旧 `allowedApps` 只在首次访问存储时导入，迁移后不再应用。确认权限页显示正确后，可以删除旧配置。授权、拒绝和允许再次询问均持久化，页面仍不显示仅对某个会话生效的许可。没有 profile 的独立组合只保留进程内决定；有 profile 但缺少域存储的组合会拒绝授权操作。
+旧 `allowedApps` 只在首次访问存储时导入，迁移后不再应用。确认权限页显示正确后，可以删除旧配置。授权、拒绝和允许再次询问均持久化，页面仍不显示仅对某个会话生效的许可。只有 profile 的权限存储支持持久化时，Host 才提供并接受“始终允许”。没有 profile 的独立组合只保留进程内决定；有 profile 但缺少域存储的组合会拒绝授权操作。
 
-授权记录中的可执行路径是可选的展示信息。缺少可执行路径时不显示路径提示；图标查询优先使用 `iconPath`，否则使用可执行路径。两者都缺少时，应用名称和撤销操作仍然可用。已有存储记录保持有效，缺少路径的新记录需要支持可选字段的读取方。存储失败仍会拒绝授权和操作，不会改用临时许可。
+授权记录中的可执行路径是可选的展示信息。缺少可执行路径时不显示路径提示；图标查询优先使用 `iconPath`，否则使用可执行路径。两者都缺少时显示不可用图标，应用名称和撤销操作仍然可用。已有存储记录保持有效，缺少路径的新记录需要支持可选字段的读取方。存储失败仍会拒绝授权和操作，不会改用临时许可。
 
 每条记录保留原授权键，并可保存 `attributes`：从带提供方前缀的属性名到值列表的映射，其中包含保留的 `cua.id` 列表，记录已匹配的授权 ID；原生结果不能提供 `cua.id`。[application-identity.ts](src/application-identity.ts) 计算关联分组。句柄绑定到选择时确定的记录，依次优先已保存授权、本会话的拒绝和本会话的授权。撤销时获取组内全部成员的应用锁。同一 Agent 属性重叠的并发选择会等待先前的决定。参见[权限属性决策](../../../.agents/notes/implemented/architecture/2026-11-26-cua-permission-attributes.zh.md)。
 
@@ -112,7 +120,7 @@ Computer Use 详情页的权限卡片、组件列表和来源信息使用 l3 边
 
 提供方将准备好的 helper、连接工厂、指引回调和启动能力传给 [installCua](src/index.ts)。[NativeClient](src/native-client.ts) 负责请求关联、字节上限、取消确认和失败处理。平台连接器负责启动和连接清理。其带类型的启动失败在请求写入和连接关闭时保留错误码及诊断。共享执行器为每个 Agent 保留一个连接，并在销毁时等待进行中的图像写入。提供方可通过 `windowRead` 获取窗口读取所用的授权连接，并在读取成功后接收原生回复。平台读取 helper 缓存的窗口活动时，会在查询前后核对应用授权，无须等待正在执行的桌面操作。
 
-提供方实现 `CuaBackend.getGuidance(kind)`，其中 `kind: 'raw' | 'standalone'`，分别返回原始 `cua` 调用和 `cua_run_code` 程序的操作指引；两种形态可以返回相同文本。共享 CUA 为两份结果统一补充对应能力的权限指引、配置的 AX 读取默认值和最大点击按住时长。
+共享执行器将当前生效的 `systemInput` 值传给 `CuaBackend.getGuidance(kind, systemInput)`。其中 `kind: 'raw' | 'standalone'`，分别返回原始 `cua` 调用和 `cua_run_code` 程序的操作指引；两种形态可以返回相同文本。共享 CUA 为两份结果统一补充对应能力的权限指引、配置的 AX 读取默认值和最大点击按住时长。
 
 提供方通过 `NativeClient.registerCleanup(cleanup)` 注册归连接所有的资源清理；返回的 disposer 用于注销回调。连接仍可发送请求时，回调收到 `canRequest: true`，通过 `requestCleanup()` 执行原生清理，并等待确认后返回。连接被强制关闭后，`canRequest: false` 只允许清理本地状态。程序结束和连接关闭都触发清理时，每项资源复用同一个已缓存的清理 Promise。
 
@@ -155,7 +163,7 @@ Computer Use 详情页的权限卡片、组件列表和来源信息使用 l3 边
 
 #### 模型可见内容
 
-默认 preset 配置下，PTC 通过已有 `run_code` 工具获得 `cua`，其他 Agent 无论是否组合 preset 都获得 `cua_run_code`。其描述说明：“The global cua object is ready to use; retain application and window objects across calls.” 模型指引介绍对象 API。PTC 指引包含桥接初始化模板：持久模式初始化一次，非持久模式在每次程序开始时初始化。程序绑定 `tools.cua` 用于分派；普通工具在 `cua_run_code` 外调用。调用和观察使用同一套应用与窗口接口，进入正常 Session 历史。Web 卡片显示程序、嵌套调用和截图。平台指引见 [macOS 提供方](../cua-macos/README.zh.md#model-experience)。
+默认 preset 配置下，PTC 通过已有 `run_code` 工具获得 `cua`，其他 Agent 无论是否组合 preset 都获得 `cua_run_code`。其描述说明：“The global cua object is ready to use; retain application and window objects across calls.” 模型指引介绍对象 API。Agent 带历史启动时，提醒会点名受影响的程序工具，并要求模型重新创建对象句柄。运行时关闭已有的持久环境后，该 Agent 下次能直接或通过 PTC SDK 调用该程序时会收到同一条提醒。PTC 指引包含桥接初始化模板：持久模式初始化一次，非持久模式在每次程序开始时初始化。程序绑定 `tools.cua` 用于分派；普通工具在 `cua_run_code` 外调用。调用和观察使用同一套应用与窗口接口，进入正常 Session 历史。Web 卡片显示程序、嵌套调用和截图。平台指引见 [macOS 提供方](../cua-macos/README.zh.md#model-experience)。
 
 #### Token 影响
 
@@ -169,6 +177,7 @@ Computer Use 详情页的权限卡片、组件列表和来源信息使用 l3 边
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- 在会话中切换系统输入开关后，即使模型尚未查询能力或尝试输入，下一次模型请求也可能收到更新后的 CUA 指引和一条替换提示。
 - 会话决定没有自动保留期限，也不会随对话删除而自动清理。撤销会移除许可，但保留撤销代次，用于拒绝旧句柄和先前尚未完成的审批。
 - 原生行为和桌面验证由各平台负责；支持的应用、输入限制和实测覆盖范围见对应提供方文档。
 - `agentPreset` 选择一个 preset ID，不检测根注册表。ID 不匹配的自定义 PTC preset 会在外层 `run_code` 中获得 `tools.cua_run_code`。嵌套程序使用独立的 CUA 环境和 `standaloneRunCode` 上限，同时仍受外层程序的截止时间和取消约束。将 `agentPreset` 设为该自定义 ID，可在其中使用原始 `tools.cua`；只有匹配的 ID 获得原始形态。没有 preset 的 Host 挂载 PTC 根注册表时会得到同样的嵌套形态，在其中设置 `agentPreset: false`。

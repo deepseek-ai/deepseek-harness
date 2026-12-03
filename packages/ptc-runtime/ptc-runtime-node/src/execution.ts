@@ -32,10 +32,13 @@ export interface ExecutionMode {
  * @param ctx - Provider lifecycle and execution services.
  * @param config - Validated configuration with loader defaults.
  * @param processes - Policy invalidation and process cleanup coordination.
+ * @param stateLost - Report an invalidated retained environment to its consumer.
  * @returns Mode selection and temporary or retained execution through one process implementation.
  */
-export function createExecution(ctx: Context, config: ResolvedConfig, processes: PolicyProcesses): NodeExecution {
-  return new NodeExecution(ctx, config, processes, resolveMode(config))
+export function createExecution(
+  ctx: Context, config: ResolvedConfig, processes: PolicyProcesses, stateLost: (owner: object) => void,
+): NodeExecution {
+  return new NodeExecution(ctx, config, processes, resolveMode(config), stateLost)
 }
 
 /** Temporary processes and optional object-owned reuse share one process implementation. */
@@ -49,10 +52,11 @@ class NodeExecution {
    * @param config - Validated limits and selected executable.
    * @param processes - Provider-owned policy invalidation and cleanup.
    * @param mode - Program syntax and TypeScript erasure.
+   * @param stateLost - Report an invalidated retained environment to its consumer.
    */
   constructor(
     private readonly ctx: Context, private readonly config: ResolvedConfig,
-    private readonly processes: PolicyProcesses, readonly mode: ExecutionMode,
+    private readonly processes: PolicyProcesses, readonly mode: ExecutionMode, private readonly stateLost: (owner: object) => void,
   ) {}
 
   /** Stop every owned process, retaining failed cleanup for a later retry. */
@@ -90,10 +94,13 @@ class NodeExecution {
     const owner = this.mode.retainsState ? spec.stateOwner : undefined
     let worker = owner === undefined ? undefined : this.owners.get(owner)
     worker?.assertIdle()
-    if (worker && !worker.closed && (worker.policy.mode !== spec.sandboxPolicy.mode
-      || worker.policy.workspaceRoot !== spec.sandboxPolicy.workspaceRoot
-      || worker.policy.sessionId !== spec.sandboxPolicy.sessionId)) {
-      throw new PtcRuntimeError('persistent PTC: release the retained environment before changing its sandbox policy', 'PTC_RUNTIME_CONFLICT')
+    if (worker && !worker.closed) {
+      if (worker.policy.sessionId !== spec.sandboxPolicy.sessionId) {
+        throw new PtcRuntimeError('persistent PTC: release the retained environment before reusing it from another Session', 'PTC_RUNTIME_CONFLICT')
+      }
+      if (worker.policy.mode !== spec.sandboxPolicy.mode || worker.policy.workspaceRoot !== spec.sandboxPolicy.workspaceRoot) {
+        await worker.dispose()
+      }
     }
     // Retained processes keep their launch-time directory grants until release.
     if (!worker || worker.closed) {
@@ -104,7 +111,7 @@ class NodeExecution {
         ...spec.sandboxPolicy.additionalWritableRoots === undefined
           ? {}
           : { additionalWritableRoots: [...spec.sandboxPolicy.additionalWritableRoots] },
-      }, this.processes, this.mode, owner !== undefined, initialization)
+      }, this.processes, this.mode, owner === undefined ? undefined : () => { this.stateLost(owner) }, initialization)
       this.workers.add(worker)
       if (owner !== undefined) this.owners.set(owner, worker)
     }
@@ -173,8 +180,7 @@ function resolveMode(config: ResolvedConfig): ExecutionMode {
       const filePolicy = config.scriptPersistence
         ? 'Direct filesystem access follows the environment\'s launch-time sandbox policy; process.env starts empty.'
         : 'Direct filesystem access follows this execution\'s sandbox policy; process.env starts empty.'
-      const asynchronousFailure = 'Await asynchronous work: an uncaught callback exception or unhandled rejection terminates the process'
-        + (config.scriptPersistence ? ' and clears its variables.' : '.')
+      const asynchronousFailure = 'Await asynchronous work: uncaught async errors fail the call.'
       const recovery = config.scriptPersistence
         ? ' ' + RETAINED_STATE_INSTRUCTIONS + ' If a native top-level let, const, or class initializer throws, its name may remain permanently uninitialized; use a new name or restart the environment.'
         : ''

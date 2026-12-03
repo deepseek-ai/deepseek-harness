@@ -6,7 +6,8 @@ import { chromium, type Browser, type Locator, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed, vi } from 'vitest'
 import { createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-session-title'
 import { launchWebScaffold, seedSession, watchConsole, type WebScaffold } from './scaffold.ts'
 import { saveFailureShot } from './support.ts'
@@ -181,8 +182,8 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     const menu = page.getByRole('menu')
     await menu.getByRole('menuitem', { name: 'Rename', exact: true }).waitFor()
     const names = await menuLabels(menu)
-    expect(names).toEqual(['Rename', 'Show in folder', 'Delete workspace'])
-    expect(await menu.locator('svg[data-icon]').count()).toBe(3)
+    expect(names).toEqual(['Rename', 'Show in folder', 'Archive all sessions', 'Delete workspace'])
+    expect(await menu.locator('svg[data-icon]').count()).toBe(4)
     expect(await workspace.getAttribute('aria-expanded')).toBe(expanded)
     await page.keyboard.press('Escape')
     await workspace.getByRole('button', { name: /actions/i }).click()
@@ -417,7 +418,7 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
 
   it('offers completed Desktop destinations as toast text actions without enabling remote-image menu reveal', async () => {
     const native = await browser.newPage({ viewport: { width: 1291, height: 768 }, locale: 'en-US' })
-    const opened = vi.spyOn(scaffold.ctx.sessionController, 'openWorkspacePath').mockResolvedValue({ opened: true })
+    const opened = vi.spyOn(scaffold.ctx.desktopFiles, 'open').mockResolvedValue({ opened: true })
     try {
       const destinations = { download: join(scaffold.workspaceCwd, 'downloaded.gif'), saveAs: join(scaffold.workspaceCwd, 'saved.txt') }
       await native.addInitScript(({ platform, destinations }) => {

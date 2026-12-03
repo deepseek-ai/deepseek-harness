@@ -15,11 +15,11 @@
   en: 480284ae1a6ce210
   zh: d42c72ada9f019f8
 /agent-note-session-observations-and-projection-owned-client-state/decision/observation-is-the-point-read-unit:
-  en: 283136ae36512767
-  zh: e342b446c77ae300
+  en: 5912940fff7276cd
+  zh: 036879ef74cad609
 /agent-note-session-observations-and-projection-owned-client-state/decision/source-resolution-and-lifetime:
-  en: bced4b90cb03525d
-  zh: b0c1ca4bf1064f89
+  en: 7b5cac4872040d3c
+  zh: 93f1850bd19ca07c
 /agent-note-session-observations-and-projection-owned-client-state/decision/projection-execution-boundary:
   en: b3b235fa0250868a
   zh: 0bb5eedf14cdafee
@@ -30,8 +30,8 @@
   en: efded09f0cd30a8e
   zh: 5e16580a39ff3359
 /agent-note-session-observations-and-projection-owned-client-state/decision/client-merge-rules:
-  en: 135a93a2acecaf2a
-  zh: 87b69116a64b80b5
+  en: 5a2b1f7b164f1925
+  zh: 8c07f2417acb1869
 /agent-note-session-observations-and-projection-owned-client-state/decision/domain-applications:
   en: 4dcae9e00148b11e
   zh: acfd1b6831cf50fe
@@ -39,14 +39,14 @@
   en: 0f90a8bccedf9e71
   zh: 8452dfdf0af00fb3
 /agent-note-session-observations-and-projection-owned-client-state/decision/ownership-matrix:
-  en: 4f25ea5ac5b18fb3
-  zh: 30af4b15936fc455
+  en: c5a6ce57e5676b2f
+  zh: f186f9d17dc017e1
 /agent-note-session-observations-and-projection-owned-client-state/decision/extension-rules:
   en: 110ca8005f618ad1
   zh: 8f3e83d59334b278
 /agent-note-session-observations-and-projection-owned-client-state/decision/relationship-to-existing-decisions:
-  en: 8d699dfc22ab5c5f
-  zh: 8dcd9fc6bd1594db
+  en: f82bbf66c5909e27
+  zh: d682223e065869fa
 /agent-note-session-observations-and-projection-owned-client-state/verification:
   en: 29f364d1031b7d85
   zh: 2b193ceb52fb0406

@@ -53,7 +53,7 @@ export function createNativeFixture(selectorPid) {
         }
         acquired = true
         return { appHandle: 'fixture-app', name: 'Fixture', bundleId: 'test.fixture', running: true,
-          authorization: { id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app', persistable: true } }
+          authorization: { id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app' } }
       }
       if (!acquired || params.appHandle !== 'fixture-app') throw new Error('Acquire the application before using its handle')
       if (method === 'sendKeyEvent' || method === 'toggleMouse') {

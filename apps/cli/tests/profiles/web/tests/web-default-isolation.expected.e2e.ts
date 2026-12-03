@@ -22,6 +22,7 @@ it('boots default Web with the shipped Schedule rows, without experimental modul
     const delivered = JSON.parse(rawBoot!) as WebBootGraph
     const roster = await request('roster')
     expect(roster.client).toEqual(delivered)
+    expect(roster.hostRemoteEndpoints).toContain('fileReferences/list')
     expect(roster.entries).toEqual(expect.arrayContaining([
       expect.objectContaining({ name: '@deepseek-ai/dsh-host-webserver', state: FiberState.ACTIVE }),
       expect.objectContaining({ name: '@deepseek-ai/dsh-client-modules', state: FiberState.ACTIVE }),

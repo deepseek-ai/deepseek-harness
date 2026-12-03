@@ -12,10 +12,11 @@ import type { FrameRx } from './rx.ts'
 /**
  * One forwarded frame lent to a consumer callback until the callback returns or its returned promise settles. Frame
  * forwarding then closes `image`, which returns its resources to the Host; a Desktop shared texture returns to the
- * producer only after Desktop reports every Electron reference gone, which follows completion of the GPU work submitted
- * with `image`. Draw, upload, or copy `image` within that period; a retained `image` or clone keeps its resources in use
- * until it is closed. How `image` is backed and its pixel `format` depend on the Host, so read pixels only through
- * `drawImage`, or through `copyTo` with an explicit `format`.
+ * producer only after Desktop reports the renderer's reference gone, which follows completion of the GPU work submitted
+ * with `image`, while Desktop's own import of the texture stays for its later frames and does not hold it. Draw,
+ * upload, or copy `image` within that period; a retained `image` or clone keeps its resources in use until it is
+ * closed. How `image` is backed and its pixel `format` depend on the Host, so read pixels only through `drawImage`, or
+ * through `copyTo` with an explicit `format`.
  */
 export interface FrameForwardingFrame {
   readonly image: VideoFrame

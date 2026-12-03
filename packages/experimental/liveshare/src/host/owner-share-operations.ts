@@ -35,7 +35,7 @@ import { primarySessionIdOf } from './source-sessions.ts'
 import type { OwnerShareOperations } from './share-operations.ts'
 import type { TunnelSupervision } from './tunnel-supervision.ts'
 import { readViewerPluginPolicies } from './viewer-capability-selection.ts'
-import type { ShareablePluginCatalog } from './viewer-capability-types.ts'
+import type { ShareableEndpointOffer, ShareablePluginCatalog } from './viewer-capability-types.ts'
 import type { ViewerReadService } from './viewer-read.ts'
 import { isRecord } from './wire-json.ts'
 import { relayFetch, type RelayFetch } from './relay-fetch.ts'
@@ -224,7 +224,9 @@ export interface OwnerShareOperationDeps {
   readonly forks: ForkRegistry
   /** The viewer reader, closed and re-checked by lifecycle changes. */
   readonly viewerRead: ViewerReadService
-  /** The platform catalog a plugin policy is accepted against. */
+  /** The platform offer a plugin policy is accepted against: the same rows every reader decision reads. */
+  readonly offeredEndpoints: () => readonly ShareableEndpointOffer[]
+  /** The catalog the share dialog displays: the offer's rows with package names and localized titles. */
   readonly offeredCapabilities: () => readonly ShareablePluginCatalog[]
   /** Workspaces this host holds, or undefined when the composition mounts no Workspace registry. */
   readonly workspaces: () => readonly Pick<Workspace, 'id' | 'sessionIds'>[] | undefined
@@ -270,6 +272,7 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
   const allowedSubjectIds = deps.allowedSubjectIds
   const forks = deps.forks
   const viewerRead = deps.viewerRead
+  const offeredEndpoints = deps.offeredEndpoints
   const offeredCapabilities = deps.offeredCapabilities
   const relay = deps.relay
   const tunnel = deps.tunnel
@@ -759,11 +762,11 @@ export function createOwnerShareOperations(deps: OwnerShareOperationDeps): Owner
           shareId: request.shareId,
         })
       }
-      // The live Typert catalog is the authority: a method it does not offer is refused here rather
+      // The live Typert offer is the authority: a method it does not offer is refused here rather
       // than stored as a selection no decision could ever expose.
       let selection = current.viewerPlugins
       if (request.viewerPlugins !== undefined) {
-        const accepted = readViewerPluginPolicies(offeredCapabilities(), request.viewerPlugins)
+        const accepted = readViewerPluginPolicies(offeredEndpoints(), request.viewerPlugins)
         if (!accepted.ok) {
           const refusal = accepted.refusal
           if (refusal.code === 'invalid-capabilities') {

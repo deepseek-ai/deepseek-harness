@@ -6,7 +6,7 @@ import type { ChangeRequestRef, ChangeRequestSnapshot, ForgeReadiness, ForgeRepo
 import type { SessionChangeRequest } from '@deepseek-ai/dsh-experimental-forge-session'
 import type {} from '@deepseek-ai/dsh-experimental-worktree'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
-import { pluginRecordOf } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { deadline } from '@deepseek-ai/dsh-timeout'

@@ -1,5 +1,5 @@
 /** Changed-file navigation shared by the toolbar menu and wide diff pane, with a disclosure column on every row. */
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   FileTypeIcon, IconChevronDownOutlineRegular, IconFolderCloseRegular, Input, MarqueeText, Menu, Tooltip, useHoverMarquee,
@@ -150,10 +150,15 @@ export function ChangedFiles(props: ChangedFilesProps): ReactNode {
     if (container == null || row == null) return
     revealRow(container, row, align)
   }, [props.state.selected, selectedIndex])
+  const { filter } = props
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => { filter(event.target.value) }, [filter])
+  const holdArrows = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    if (['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) event.stopPropagation()
+  }, [])
   return <div className={css.root} data-forge-file-tree="">
     <div className={css.search}><Input className={clsx(css.searchInput)} aria-label={props.t('diff.filterFiles')} placeholder={props.t('diff.filterFiles')}
-      value={props.state.query} onChange={(event) => { props.filter(event.target.value) }}
-      onKeyDown={(event) => { if (['Home', 'End', 'ArrowLeft', 'ArrowRight'].includes(event.key)) event.stopPropagation() }} /></div>
+      value={props.state.query} onChange={changeQuery}
+      onKeyDown={holdArrows} /></div>
     <div ref={rows} className={css.rows} style={column}>
       {nodes.length === 0 ? <div className={css.empty}>{props.t('diff.noMatchingFiles')}</div> : <Rows nodes={nodes} depth={0} done={done} props={props} />}
     </div>
@@ -170,13 +175,19 @@ export function ChangedFilesMenu({ visible, loading = false, ...props }: Changed
   readonly visible: boolean
   readonly loading?: boolean
 }): ReactNode {
+  const { jump } = props
   const [open, setOpen] = useState(false)
-  return <Menu open={visible && open} portal dense align="start" className={css.anchor} listClassName={css.menu} onClose={() => { setOpen(false) }}
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const jumpTo = useCallback((path: string): void => {
+    setOpen(false)
+    jump(path)
+  }, [jump])
+  return <Menu open={visible && open} portal dense align="start" className={css.anchor} listClassName={css.menu} onClose={close}
     anchor={<button type="button" className={css.trigger} aria-haspopup="menu" aria-expanded={visible && open} disabled={props.files.length === 0}
       onClick={() => { setOpen(value => !value) }}>
       <span className={css.triggerLabel}>{loading ? props.t('diff.allFilesLoading') : props.t('diff.allFiles', { count: props.files.length })}</span>
       <IconChevronDownOutlineRegular size={12} className={css.triggerChevron} />
     </button>}>
-    <ChangedFiles {...props} menu jump={(path) => { setOpen(false); props.jump(path) }} />
+    <ChangedFiles {...props} menu jump={jumpTo} />
   </Menu>
 }

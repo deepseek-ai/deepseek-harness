@@ -1,3 +1,5 @@
+import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
+import * as PtcRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -8,7 +10,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, { buildForkSeed, interruptedTurnClosers, SessionLogOffset, SessionSeq, Session, type SessionId, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, interruptedTurnClosers, SessionLogOffset, SessionSeq, type SessionId, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { ToolsService } from '@deepseek-ai/dsh-tools'
@@ -45,6 +49,7 @@ async function mountPersistentHarness(root: string, adapter: MockAdapter, compre
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -1024,6 +1029,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -1243,12 +1249,77 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     await ctx2.fiber.dispose()
   })
 
+  it('reports fresh PTC state once on fork and cold resume', async () => {
+    class RetainedRuntime extends PtcRuntime {
+      readonly language = 'typescript'
+      readonly isolation = 'fixture'
+      override get retainsState(): boolean { return true }
+      resolve(): never { throw new Error('This fixture only requests tool declarations') }
+      run(): never { throw new Error('This fixture only requests tool declarations') }
+    }
+    const ptc = async (scope: Context) => { await scope.plugin(PtcRegistry) }
+    const turn = async (agent: Agent) => {
+      agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Continue.' }], source: { kind: 'user' } }))
+      await agent.whenIdle()
+    }
+    const notices = (adapter: MockAdapter, index: number) => adapter.requests[index]!.messages
+      .filter(message => message.role === 'user' && message.source?.kind === 'ptc-mode')
+      .map(text)
+
+    const model = new MockAdapter(Array.from({ length: 4 }, () => textResponse('ok')))
+    const { ctx, root } = await persistentHarness(model)
+    const id = brandString<SessionId>('persistent-parent')
+    try {
+      await ctx.plugin(RetainedRuntime)
+      const { agent: parent } = await ctx.agents.create({ sessionId: id, setup: ptc, agentOptions: { provider: 'mock', model: 'mock' } })
+      await turn(parent)
+      expect(notices(model, 0)).toEqual([])
+      const seed = parent.session.snapshotEvents()
+      const { agent: child } = await ctx.agents.create({
+        sessionId: brandString<SessionId>('persistent-child'), seed, inheritedEventCount: parent.session.seq,
+        parentSource: { sessionId: id, endSeq: parent.session.seq }, meta: { isSeeded: true },
+        setup: ptc,
+      })
+      await turn(child)
+      expect(notices(model, 1)).toHaveLength(1)
+      expect(notices(model, 1)[0]).toContain('The parent session has its own environment.')
+      await turn(child)
+      expect(notices(model, 2)).toEqual(notices(model, 1))
+      await turn(parent)
+      expect(notices(model, 3)).toEqual([])
+    } finally { await ctx.fiber.dispose() }
+
+    const resumedModel = new MockAdapter([textResponse('resumed'), textResponse('continued')])
+    const restarted = await mountPersistentHarness(root, resumedModel)
+    try {
+      await restarted.plugin(RetainedRuntime)
+      const { agent } = await restarted.agents.resume({ resumeSessionId: id, setup: ptc })
+      const cancel = restarted.on('agent/pre-step', async (_payload, next) => {
+        const decision = await next()
+        if (decision.kind === 'enter' && decision.messages.some(message => message.source.kind === 'ptc-mode')) {
+          agent.cancel({ kind: 'user' })
+        }
+        return decision
+      }, { prepend: true })
+      await turn(agent)
+      cancel()
+      expect(resumedModel.requests).toHaveLength(0)
+      expect(agent.session.deriveMessages().some(message => message.source.kind === 'ptc-mode')).toBe(false)
+      await turn(agent)
+      await turn(agent)
+      expect(notices(resumedModel, 0)).toHaveLength(1)
+      expect(notices(resumedModel, 0)[0]).toContain('fresh persistent PTC environment for `run_code`')
+      expect(notices(resumedModel, 1)).toEqual(notices(resumedModel, 0))
+    } finally { await restarted.fiber.dispose() }
+  })
+
   it('resume rejects when session persistence is not configured', async () => {
     // A harness WITHOUT the persistence plugin.
     const adapter = new MockAdapter([textResponse('x')])
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -1446,6 +1517,9 @@ describe('creation and resume cancellation edges', () => {
       agentOptions: { provider: 'mock', model: 'mock' },
     })).rejects.toThrow('agent loop is not active')
     expect(ctx.agents.get(sessionId)).toBeUndefined()
+    expect((await readStoredEvents(ctx, sessionId)).at(-1)).toMatchObject({
+      type: 'session/end-seed', seq: 2, data: {},
+    })
 
     // The already-open handle was closed on the inactive path: a retry can
     // claim write ownership again.
@@ -1518,6 +1592,7 @@ describe('configured-start failure edges', () => {
     const configured = new Context()
     await configured.plugin(LlmRuntime)
     await configured.plugin(SessionStore)
+    await configured.plugin(PersistedSessionDataService)
     await configured.plugin(SessionProjectionRegistry)
     await configured.plugin(SystemPrompt)
     await configured.plugin(ToolRuntime)
@@ -1553,6 +1628,7 @@ describe('configured-start failure edges', () => {
     const configured = new Context()
     await configured.plugin(LlmRuntime)
     await configured.plugin(SessionStore)
+    await configured.plugin(PersistedSessionDataService)
     await configured.plugin(SessionProjectionRegistry)
     await configured.plugin(SystemPrompt)
     await configured.plugin(ToolRuntime)

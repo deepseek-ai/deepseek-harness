@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { Agent, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId } from '@deepseek-ai/dsh-llm/types'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import { resolveChildAgentOptions, resolveChildDepth } from '../src/child-agent.ts'
 
 function parentAgent(): Agent {
@@ -21,7 +23,7 @@ function parentAgent(): Agent {
       current: () => ({ ...selection }),
       select(next: Readonly<ModelSelection>) { selection = { ...next } },
     },
-    session: Session.create(id),
+    session: Session.create(id) as SessionInterface,
   } as Agent
 }
 

@@ -11,7 +11,7 @@ describe('LoadingIndicator', () => {
     const { getByRole } = render(<LoadingIndicator label="文档渲染中..." />)
     const status = getByRole('status', { name: '文档渲染中...' })
     expect(status.textContent).toBe('文档渲染中...')
-    expect(status.querySelector('svg')?.getAttribute('width')).toBe('28')
+    expect((status.querySelector('[data-state="ongoing"]') as HTMLElement).style.width).toBe('28px')
   })
 
   it('keeps additional-page loading compact and accessible', () => {

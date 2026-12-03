@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Bots de IM",
+    "description": "Crie bots do Feishu/Lark e do QQ lendo um código QR; cada bot entrega as mensagens que recebe à sua própria sessão de agente.",
+    "detail": "docs/DETAIL.md"
+  }
+}

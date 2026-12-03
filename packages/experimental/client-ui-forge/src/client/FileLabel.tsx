@@ -1,45 +1,24 @@
 /**
- * The label of a changed file in the files menu, the local changes list, and a
- * file's header: its name, then its directory in smaller subdued type, with the
- * complete path in a tooltip.
+ * The label of a changed file in a file's header and the thread list: its name, then its directory in smaller subdued
+ * type, each on one line that ends in an ellipsis when space runs out, with the complete path in a tooltip.
  */
 
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import clsx from 'clsx'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import css from './FileLabel.module.css'
 
-/** Characters at the end of a name or directory that stay whole while its start shortens. */
-const KEPT_END = 12
-
-/** Shortest start worth shortening; a text this much longer than its kept end is split. */
-const MIN_START = 4
+/** Characters of a directory that show before it gives up its place: a shorter stub tells nothing of the path. */
+const DIRECTORY_FLOOR = 12
 
 /** Hover delay before the complete path shows, so moving across a list does not flash it. */
 const TOOLTIP_DELAY_MS = 500
 
-/** Split off the end that stays whole, by characters so a surrogate pair is never cut. */
-function partsOf(text: string): { readonly start: string; readonly end: string } {
-  const characters = Array.from(text)
-  if (characters.length <= KEPT_END + MIN_START) return { start: text, end: '' }
-  return { start: characters.slice(0, -KEPT_END).join(''), end: characters.slice(-KEPT_END).join('') }
-}
-
-/** One text whose start ends in an ellipsis when space runs out, while its end stays whole. */
-function Shortened({ text, className }: { readonly text: string; readonly className: string | undefined }): ReactNode {
-  const { start, end } = partsOf(text)
-  return (
-    <span className={clsx(css.shortened, className)}>
-      <span className={css.head}>{start}</span>
-      {end !== '' && <span className={css.tail}>{end}</span>}
-    </span>
-  )
-}
-
 /**
- * Render a changed file's name and directory. The directory gives up its space
- * before the name does; assistive technology reads the complete path.
+ * Render a changed file's name and directory. The directory takes only the space the name leaves and shortens at its
+ * end; it shows nothing once fewer than {@link DIRECTORY_FLOOR} of its characters fit. The name then shortens at its
+ * end. Assistive technology reads the complete path.
  * @param props.path - the file's path in the repository.
  * @param props.tooltip - the hover text, such as both paths of a renamed file; defaults to the path.
  * @param props.className - class of the outer element, which callers size within their row.
@@ -52,12 +31,17 @@ export function FileLabel({ path, tooltip, className }: {
 }): ReactNode {
   const { directory, name } = pathPartsOf(path)
   const folder = directory.replace(/[/\\]$/, '')
+  // By characters, so a surrogate pair counts once; `ch` over-measures a little in a proportional font, which only
+  // hides a directory a few pixels early.
+  const floor: CSSProperties & { '--forge-directory-floor': string } = {
+    '--forge-directory-floor': `${Math.min(Array.from(folder).length, DIRECTORY_FLOOR)}ch`,
+  }
   return (
     <Tooltip label={tooltip ?? path} side="bottom" portal delayMs={TOOLTIP_DELAY_MS} maxWidth={360}>
       <span className={clsx(css.label, className)} data-forge-file-label="">
         <span className={css.parts} aria-hidden="true">
-          <Shortened text={name} className={css.name} />
-          {folder !== '' && <Shortened text={folder} className={css.directory} />}
+          <span className={css.name}>{name}</span>
+          {folder !== '' && <span className={css.directory} style={floor}>{folder}</span>}
         </span>
         <span className={css.visuallyHidden}>{path}</span>
       </span>

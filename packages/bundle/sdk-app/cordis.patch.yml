@@ -8,6 +8,10 @@
 - id: session-title-llm
   disabled: true
 
+- id: typert-loader
+  config:
+    packages: ['@deepseek-ai/dsh-file-reference']
+
 - insert:
     - id: sdk-app-startup
       name: '@deepseek-ai/dsh-sdk-app'

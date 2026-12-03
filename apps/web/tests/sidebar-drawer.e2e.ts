@@ -753,3 +753,60 @@ it('keeps drawer shortcuts and hit targets above fullscreen and floating right p
     await scaffold.close()
   }
 })
+
+it('shows a fixed footer-action popover past the sidebar column and the open drawer', async () => {
+  const scaffold = await launchWebScaffold({
+    extraOverlayPath: fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
+    extraInstallAnchors: [fileURLToPath(new URL('./fixtures/plugins/fixture-sidebar-footer-popover/package.json', import.meta.url))],
+  })
+  try {
+    await scaffold.ctx.loader.create({ name: '@fixture/sidebar-footer-popover' })
+    const browser = await chromium.launch()
+    try {
+      const page = await browser.newPage({ viewport: { width: 1024, height: 844 }, locale: 'en-US' })
+      const console = watchConsole(page)
+      await page.goto(scaffold.authenticatedUrl)
+      await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).waitFor()
+      const trigger = page.locator('[data-slot="sidebar"]').getByRole('button', { name: 'Footer popover', exact: true })
+      const popover = page.locator('[data-footer-popover]')
+      // A clip leaves the popover's box intact, so only a hit test past the column edge shows whether it paints there.
+      const reach = () => popover.evaluate((panel) => {
+        const edge = panel.closest('[data-slot="sidebar"]')!.parentElement!.getBoundingClientRect().right
+        const box = panel.getBoundingClientRect()
+        const hit = document.elementFromPoint((edge + box.right) / 2, box.top + box.height / 2)
+        return { overhang: box.right - edge, shown: hit !== null && panel.contains(hit) }
+      })
+      await trigger.click()
+      await popover.waitFor()
+      const column = await reach()
+      expect(column.overhang).toBeGreaterThan(0)
+      expect(column.shown).toBe(true)
+      await trigger.click()
+      await popover.waitFor({ state: 'detached' })
+
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.locator('[data-sidebar-drawer][data-sidebar-collapsed]').waitFor()
+      const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true })
+      await drawer.waitFor({ state: 'hidden' })
+      await page.getByRole('button', { name: 'Open sidebar', exact: true }).click()
+      await drawer.waitFor()
+      // The popover anchors where its trigger stands when it opens, so the slide lands first.
+      await drawer.evaluate((el) => {
+        for (const animation of el.closest('[data-sidebar-drawer]')!.getAnimations({ subtree: true })) {
+          if (animation instanceof CSSTransition) animation.finish()
+        }
+      })
+      await trigger.click()
+      await popover.waitFor()
+      const open = await reach()
+      expect(open.overhang).toBeGreaterThan(0)
+      expect(open.shown).toBe(true)
+      expect(console.pageErrors).toEqual([])
+      expect(console.warnings).toEqual([])
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    await scaffold.close()
+  }
+})

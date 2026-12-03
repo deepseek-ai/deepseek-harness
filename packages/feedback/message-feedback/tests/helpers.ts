@@ -5,13 +5,14 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
-import SessionStore, { SessionLogOffset,
+import { SessionLogOffset,
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
   type SessionEvent,
   type SessionHeader,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import SessionPersistence, {
   SessionAlreadyExistsError,
   SessionHandleClosedError,
@@ -32,7 +33,7 @@ export interface MessageFixture {
 }
 
 /** Append one deterministic transcript used by target-validation tests. */
-export function appendMessageFixture(session: Session): Omit<MessageFixture, 'session'> {
+export function appendMessageFixture(session: SessionInterface): Omit<MessageFixture, 'session'> {
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })
   const user = createUserMessage({
@@ -186,7 +187,7 @@ class TestPersistence extends SessionPersistence {
     return handle
   }
 
-  persist(session: Session): void {
+  persist(session: SessionInterface): void {
     this.durable.set(session.id, { meta: session.header, events: [...session.snapshotEvents()] })
   }
 

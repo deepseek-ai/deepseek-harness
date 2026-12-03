@@ -24,6 +24,7 @@ it.each(Object.values(EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS))('finds retained exp
     entries: [{ id: 'entry', name, state: 1 }],
     plugins: [{ name: 'plugin', owner: subpath, state: 1, modules: [module] }],
     modules: [module],
+    hostRemoteEndpoints: [],
     client: {
       rev: 'fixture',
       entries: [{ id: 'ordinary-client', url: '/client.js', rev: 'fixture', inject: [injected], external: [external] }],
@@ -33,6 +34,7 @@ it.each(Object.values(EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS))('finds retained exp
   expect(experimentalRuntimeReferences(roster)).toEqual([name, subpath, module, external, injected, batched].sort())
   writeFileSync(join(directory, 'package.json'), JSON.stringify({ name: `${name}-unrelated` }))
   expect(experimentalRuntimeReferences({
-    entries: [], plugins: [], modules: [module], client: { rev: 'fixture', entries: [], batches: [] },
+    entries: [], plugins: [], modules: [module], hostRemoteEndpoints: [],
+    client: { rev: 'fixture', entries: [], batches: [] },
   })).toEqual([])
 })

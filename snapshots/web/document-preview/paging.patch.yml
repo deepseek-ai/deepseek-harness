@@ -1,7 +1,8 @@
-# Paging and unavailable-service guidance through the shipped Office viewer.
+# Pin paging and native-open controls for the preview, with Office unavailable.
 - id: workspace-files
   name: '@deepseek-ai/dsh-api-workspace-files'
   config:
     maxLines: 64
+    nativeOpen: true
 - id: office-kit
   disabled: true

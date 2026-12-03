@@ -1,7 +1,7 @@
 /**
  * Package-boundary guard: the platform adapter packages are vendor-tier leaves. A `packages/**` module reaches a
- * platform only through the Satori contracts, never by importing an adapter. Only `packages/experimental/im-bundle` mounts the
- * adapters in its composition.
+ * platform only through the Satori contracts, never by importing an adapter, except the IM connector platform package
+ * of that adapter, which runs it for each bot. No composition patch mounts an adapter.
  */
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -15,8 +15,11 @@ const root = process.cwd()
  */
 const ADAPTER_SPECIFIER = new RegExp(`${['@deepseek-ai', 'cordis-plugin-im-adapter'].join('/')}-[a-z0-9-]+`)
 
-/** The only package directory allowed to name an adapter: the shipped composition bundle. */
-const ALLOWED_PREFIXES = ['packages/experimental/im-bundle/']
+/** The package directories allowed to import an adapter, each limited to its own platform's adapter. */
+const ALLOWED: Readonly<Record<string, string>> = {
+  'packages/experimental/im-connector-lark/': `${['@deepseek-ai', 'cordis-plugin-im-adapter'].join('/')}-lark`,
+  'packages/experimental/im-connector-qq/': `${['@deepseek-ai', 'cordis-plugin-im-adapter'].join('/')}-qq`,
+}
 
 /** One import, re-export or dynamic import, capturing its module specifier. */
 const IMPORT_STATEMENT = /\b(?:from\s*|import\s*\(\s*|import\s+|require\s*\(\s*)['"`]([^'"`]+)['"`]/u
@@ -37,7 +40,7 @@ let cached: Scan | undefined
 
 /**
  * Scan every TypeScript module of every package once.
- * @returns the violations outside the allowed prefixes and the count of scanned files.
+ * @returns the imports of an adapter other than the allowed one of the file's package, and the count of scanned files.
  */
 function scan(): Scan {
   if (cached !== undefined) return cached
@@ -46,12 +49,12 @@ function scan(): Scan {
     .map(entry => entry.split('\\').join('/'))
     .sort()
   for (const file of files) {
-    if (ALLOWED_PREFIXES.some(prefix => file.startsWith(prefix))) continue
+    const allowed = Object.entries(ALLOWED).find(([prefix]) => file.startsWith(prefix))?.[1]
     const text = readFileSync(resolve(root, file), 'utf8')
     if (!ADAPTER_SPECIFIER.test(text)) continue
     for (const line of text.split('\n')) {
       const specifier = IMPORT_STATEMENT.exec(line)?.[1]
-      if (specifier === undefined || !ADAPTER_SPECIFIER.test(specifier)) continue
+      if (specifier === undefined || !ADAPTER_SPECIFIER.test(specifier) || specifier === allowed) continue
       violations.push({ file, specifier })
     }
   }
@@ -70,8 +73,9 @@ describe('package boundaries', () => {
     expect(scan().violations.map(violation => `${violation.file} imports ${violation.specifier}`)).toEqual([])
   }, 120_000)
 
-  it('keeps the adapters mounted only in the IM bundle patch', () => {
+  it('mounts no adapter in the IM bundle patch: the connector runs one per bot', () => {
     const patch = readFileSync(resolve(root, 'packages/experimental/im-bundle/cordis.patch.yml'), 'utf8')
-    expect(ADAPTER_SPECIFIER.test(patch)).toBe(true)
+    expect(patch).toContain('dsh-im-connector-lark')
+    expect(ADAPTER_SPECIFIER.test(patch)).toBe(false)
   })
 })

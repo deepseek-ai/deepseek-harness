@@ -91,7 +91,7 @@ async function harness(mode: ViewerSessionMode = 'write') {
     sourceConfined: () => true,
     forks,
     workspaces: () => [],
-    offeredPlugins: () => [],
+    offeredEndpoints: () => [],
   }
   ctx.remoteAccess.registerPolicy('share-viewer', createViewerAccessPolicy(accessFacts))
   const shared = ctx.connection.createSharedFetchHandler('/api')

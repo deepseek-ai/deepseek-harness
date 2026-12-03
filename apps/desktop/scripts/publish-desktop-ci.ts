@@ -18,7 +18,7 @@ import { websiteApproval } from '@deepseek-ai/dsh-desktop-publisher/publish-webs
 import { desktopPublishQualificationError } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-qualification.mjs'
 
 const routeSchema = z.object({ runId: z.string(), attempt: z.string(), commit: z.string(), runnerName: z.string(),
-  sourceRef: z.string(), channel: z.enum(['nightly', 'stable']),
+  sourceRef: z.string(), channel: z.enum(['nightly', 'stable', 'develop']),
   target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']), preset: z.enum(['test', 'production']) })
 
 function booleanEnv(env: NodeJS.ProcessEnv, name: string): boolean {
@@ -31,15 +31,16 @@ function booleanEnv(env: NodeJS.ProcessEnv, name: string): boolean {
 function selectedPublishChannels(
   env: NodeJS.ProcessEnv,
   uploadWebsite: boolean,
-  rollbackChannel: 'nightly' | 'stable' | undefined,
-): readonly ('nightly' | 'stable')[] {
+  rollbackChannel: 'nightly' | 'stable' | 'develop' | undefined,
+): readonly ('nightly' | 'stable' | 'develop')[] {
   if (rollbackChannel !== undefined) return [rollbackChannel]
   const channels = [
     ...(booleanEnv(env, 'DESKTOP_PUBLISH_STABLE') ? ['stable' as const] : []),
+    ...(booleanEnv(env, 'DESKTOP_PUBLISH_DEVELOP') ? ['develop' as const] : []),
     ...(booleanEnv(env, 'DESKTOP_PUBLISH_NIGHTLY') ? ['nightly' as const] : []),
   ]
   if (channels.length === 0 && !uploadWebsite) {
-    throw new Error('desktop publish: select publish_stable, publish_nightly, or upload_website')
+    throw new Error('desktop publish: select publish_stable, publish_develop, publish_nightly, or upload_website')
   }
   return channels
 }
@@ -54,7 +55,7 @@ function selectedPublishChannels(
 export async function prepareDesktopPublication(
   env: NodeJS.ProcessEnv,
   verifySignatures = verifyRetainedDesktopSignatures,
-  options: { readonly rollbackChannel?: 'nightly' | 'stable' } = {},
+  options: { readonly rollbackChannel?: 'nightly' | 'stable' | 'develop' } = {},
 ) {
   const percentage = env.DESKTOP_STAGING_PERCENTAGE?.trim() || ''
   if (percentage !== '' && (!/^\d+$/u.test(percentage) || Number(percentage) > 100)) {
@@ -71,6 +72,7 @@ export async function prepareDesktopPublication(
   const root = desktopReleasesRoot(env)
   const manifest = await verifyRetainedDesktopRelease(root, route.runId, route.attempt)
   const source = manifest.source
+  if (uploadWebsite && source.channel !== 'stable') throw new Error('desktop website: installer must be built for stable')
   if (source.repository !== env.GITHUB_REPOSITORY || source.runnerName !== route.runnerName || source.target !== route.target
     || (options.rollbackChannel === undefined && source.channel !== route.channel)
     || source.sourceRef !== route.sourceRef || source.commit !== route.commit

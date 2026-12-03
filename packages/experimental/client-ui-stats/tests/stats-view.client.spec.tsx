@@ -8,7 +8,7 @@
  * varies one field and asserts visible labels.
  */
 
-import { createElement, type ReactElement } from 'react'
+import { createElement, isValidElement, type ReactElement } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
@@ -16,6 +16,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { StatsView } from '../src/client/StatsView.tsx'
+import { COLUMNS, turnRows } from '../src/client/StatsTable.tsx'
 import { zh } from '../src/client/locales.ts'
 import { createStatsPreferences, type StatsPreferences } from '../src/client/stats-preferences.ts'
 import css from '../src/client/stats.module.css'
@@ -2337,6 +2338,13 @@ describe('prompt images', () => {
     expect(imagePill(2)).toBeTruthy()
     expect(cellsOf(rowWithPrefix(say('turn.label', { turn: 1 })))[1]?.textContent)
       .toBe(`compare${say('turn.images', { count: 2 })}`)
+    const promptCell = cellsOf(rowWithPrefix(say('turn.label', { turn: 1 })))[1]!
+    const clip = promptCell.firstElementChild as HTMLElement
+    expect(clip.classList.contains(css.promptClip!)).toBe(true)
+    const promptText = clip.firstElementChild as HTMLElement
+    expect(promptText.classList.contains(css.promptText!)).toBe(true)
+    expect(promptText.textContent).toBe('compare')
+    expect(imagePill(2).parentElement?.parentElement).toBe(clip)
 
     hoverPill(imagePill(2))
     await act(async () => {})
@@ -2475,5 +2483,113 @@ describe('prompt images', () => {
       failed.reject(new Error('unreadable attachment'))
     })
     expect(screen.queryByRole('img')).toBeNull()
+  })
+})
+
+describe('card layout hooks', () => {
+  const MEASUREMENTS = [...COLUMNS, 'time'] as const
+  const MEASUREMENT_LABELS: Readonly<Record<(typeof MEASUREMENTS)[number], string>> = {
+    context: say('column.context'),
+    output: say('column.output'),
+    cache: say('column.cache'),
+    ttft: say('column.ttft'),
+    model: say('column.model'),
+    tps: say('column.tps'),
+    tool: say('column.tool'),
+    time: say('column.time'),
+  }
+  const LABELS = MEASUREMENTS.map(column => MEASUREMENT_LABELS[column])
+
+  it('marks every measurement of turn and step rows with its column and label', () => {
+    mount(turnSnapshot([step({ step: 1 }), step({ step: 2 })]))
+    for (const row of [rowWithPrefix(say('turn.label', { turn: 1 })), stepRow(1)]) {
+      const measured = cellsOf(row).slice(3)
+      expect(measured.map(cell => cell.dataset.column)).toEqual([...MEASUREMENTS])
+      expect(measured.map(cell => cell.dataset.label)).toEqual(LABELS)
+    }
+    expect(stepRow(1).classList.contains(css.stepRow!)).toBe(true)
+  })
+
+  it('keeps event row keys unique when identically ordered events appear in several expanded turns', () => {
+    const turns = [1, 2].map((turnNumber) => {
+      const startTime = BASE + (turnNumber - 1) * 10_000
+      return turn({
+        turn: turnNumber,
+        startTime,
+        steps: [step({ turn: turnNumber, step: 1, startTime, endTime: startTime + 1_000 })],
+        events: [statsEvent({ turn: turnNumber, step: 1, time: startTime + 100, kind: 'approval', status: 'asked', label: 'bash' })],
+      })
+    })
+    const rows = turns.flatMap(item => turnRows({
+      turn: item,
+      t,
+      loadImage: async () => 'blob:image',
+      now: BASE + 30_000,
+      open: true,
+      state: { open: { 1: true } },
+      turnScale: 1_000,
+      contextMode: 'latest',
+      showEvents: true,
+      showContextDelta: false,
+      contextDelta: null,
+      onToggle: () => {},
+      onToggleDetail: () => {},
+      onControl: () => {},
+    } as never))
+    const keys = rows.filter(isValidElement).map(row => row.key)
+    expect(keys.filter(key => key?.endsWith(':approval'))).toEqual(['event:1:0:approval', 'event:2:0:approval'])
+    expect(new Set(keys).size).toBe(keys.length)
+  })
+
+  it('labels the totals row on the same measurement grid', () => {
+    mount(turnSnapshot([step({ step: 1 })]), undefined, undefined, undefined, undefined, { showTotals: true })
+    const totals = screen.getByText(say('totals.window')).closest('tr') as HTMLTableRowElement
+    expect(cellsOf(totals).map(cell => cell.dataset.column))
+      .toEqual([undefined, undefined, 'context', ...COLUMNS.slice(1), 'time'])
+    expect(cellsOf(totals).slice(2).map(cell => cell.dataset.label)).toEqual(LABELS)
+  })
+
+  it('marks placeholder measurements and model routes on event and compaction rows', () => {
+    mount(turnSnapshot([step({ step: 1 })], {
+      events: [
+        statsEvent({ time: BASE + 100, provider: 'p', model: 'm', toolCount: 2 }),
+        statsEvent({ time: BASE + 200, kind: 'system-prompt', surfaceOp: 'append', chars: 120 }),
+      ],
+      compactions: [compaction({ context: 1_100, output: 50, cacheHit: 0.5 })],
+    }), undefined, undefined, undefined, undefined, { showEvents: true })
+    const rows = bodyRows()
+    const events = rows.filter(row => (row.textContent ?? '').startsWith(say('event.request-header'))
+      || (row.textContent ?? '').startsWith(say('event.system-prompt')))
+    expect(events.map(row => cellsOf(row)[1]?.dataset.route)).toEqual(['true', undefined])
+    expect(cellsOf(events[0]!)[1]?.textContent).toBe('p / m')
+    expect(cellsOf(events[1]!)[1]?.textContent).toBe(say('event.system.append'))
+    for (const event of events) {
+      expect(cellsOf(event).slice(3, 10).map(cell => cell.dataset.missing)).toEqual(Array<string>(7).fill('true'))
+    }
+    const fold = rows.find(row => (row.textContent ?? '').startsWith(say('compaction.label'))) as HTMLTableRowElement
+    expect(cellsOf(fold)[1]?.dataset.route).toBeUndefined()
+    expect(cellsOf(fold).slice(3).map(cell => [cell.dataset.column, cell.dataset.missing])).toEqual([
+      ['context', undefined], ['output', undefined], ['cache', undefined],
+      ['ttft', 'true'], ['model', 'true'], ['tps', 'true'], ['tool', 'true'], ['time', undefined],
+    ])
+  })
+
+  it('opens and closes the display switches from the footer disclosure', () => {
+    mount(turnSnapshot([step({ step: 1 })]))
+    const toggle = button(say('options.toggle'))
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    const panel = document.getElementById(toggle.getAttribute('aria-controls') ?? '') as HTMLElement
+    expect(panel.classList.contains(css.controls!)).toBe(true)
+    expect(panel.hasAttribute('data-open')).toBe(false)
+    expect(within(panel).getByRole('switch', { name: say('table.showTotals') })).toBeTruthy()
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(panel.getAttribute('data-open')).toBe('true')
+    fireEvent.click(within(panel).getByRole('switch', { name: say('table.showTotals') }))
+    expect(screen.getByText(say('totals.window'))).toBeTruthy()
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(panel.hasAttribute('data-open')).toBe(false)
   })
 })

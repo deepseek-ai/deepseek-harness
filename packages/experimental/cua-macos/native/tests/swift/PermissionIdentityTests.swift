@@ -19,7 +19,6 @@ import Testing
     let identity = try NativePlatform.identity(getpid())
     let path = try #require(NativePlatform.executablePath(identity.pid))
     let observed = try ApplicationAuthorization.describe(identity, name: "Fixture", expectedExecutablePath: nil)
-    #expect(observed["persistable"] == .bool(true))
     #expect(try ApplicationAuthorization.describe(identity, name: "Fixture", expectedExecutablePath: path) == observed)
 }
 
@@ -34,7 +33,6 @@ func liveBundleIdentitySurvivesAnUnavailableExecutablePath(error: Int32) throws 
         readBundle: bundle, readPath: { _ in queries += 1; return .failure(NativePlatform.executablePathFailure(error)) })
     try NativePlatform.verify(identity)
     #expect(after["id"] == before["id"])
-    #expect(after["persistable"] == .bool(true))
     #expect(after.object?["executablePath"] == nil)
     #expect(queries == 1)
 }
@@ -76,7 +74,7 @@ func missingBundleAndPathReportsThePathFailureWithoutRetry(error: Int32) throws 
             return .success("/private/var/folders/xx/X/test.dsh.clone.code_sign_clone/code_sign_clone.a1b2c3/Fixture.app.bundle/Contents/MacOS/Fixture")
         })
     #expect(authorization.object?["executablePath"] == .string(executable))
-    #expect(authorization["persistable"] == .bool(true))
+    #expect(authorization.object?["persistable"] == nil)
     #expect(queries == 0)
 }
 
@@ -140,11 +138,41 @@ func failedProcessInspectionDoesNotReportAnExit(error: Int32) {
 
 @MainActor @Test func applicationIconsUseBoundedNativePNGs() throws {
     let encoded = try #require(ApplicationCatalog.icon(at: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"))
+    assertBoundedPNG(encoded)
+}
+
+@MainActor @Test func missingApplicationsHaveNoIcon() {
+    #expect(ApplicationCatalog.icon(at: "/nonexistent/Fixture.app/Contents/MacOS/Fixture") == nil)
+}
+
+@MainActor @Test func liveSelectionIconsSkipStaleCandidatePaths() throws {
+    let missing = "/nonexistent/Fixture.app/Contents/MacOS/Fixture"
+    let finder = "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder"
+    #expect(ApplicationCatalog.icon(candidates: [nil, missing, finder]) == ApplicationCatalog.icon(at: finder))
+    #expect(ApplicationCatalog.icon(candidates: [missing, nil]) == (try #require(ApplicationCatalog.genericIcon)))
+}
+
+@MainActor @Test func genericApplicationArtworkCoversIconlessBundles() throws {
+    let generic = try #require(ApplicationCatalog.genericIcon)
+    assertBoundedPNG(generic)
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let bundle = root.appendingPathComponent("Iconless.app")
+    let macos = bundle.appendingPathComponent("Contents/MacOS")
+    try FileManager.default.createDirectory(at: macos, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(atPath: "/bin/cat", toPath: macos.appendingPathComponent("iconless").path)
+    let plist: [String: Any] = ["CFBundleIdentifier": "com.example.iconless", "CFBundleExecutable": "iconless", "CFBundlePackageType": "APPL"]
+    let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+    try data.write(to: bundle.appendingPathComponent("Contents/Info.plist"))
+    #expect(ApplicationCatalog.icon(at: macos.appendingPathComponent("iconless").path) == generic)
+}
+
+@MainActor private func assertBoundedPNG(_ encoded: String) {
     #expect(encoded.hasPrefix("data:image/png;base64,"))
-    let data = try #require(Data(base64Encoded: String(encoded.dropFirst("data:image/png;base64,".count))))
-    let bitmap = try #require(NSBitmapImageRep(data: data))
-    #expect(bitmap.pixelsWide == 64)
-    #expect(bitmap.pixelsHigh == 64)
+    let data = Data(base64Encoded: String(encoded.dropFirst("data:image/png;base64,".count)))
+    let bitmap = data.flatMap { NSBitmapImageRep(data: $0) }
+    #expect(bitmap?.pixelsWide == 64)
+    #expect(bitmap?.pixelsHigh == 64)
     #expect(encoded.utf8.count <= 65536)
 }
 
@@ -165,7 +193,6 @@ func failedProcessInspectionDoesNotReportAnExit(error: Int32) {
         let identity = try NativePlatform.identity(process.processIdentifier)
         let executable = try #require(NativePlatform.executablePath(identity.pid))
         let authorization = try ApplicationAuthorization.describe(identity, name: "Fixture", expectedExecutablePath: executable)
-        #expect(authorization["persistable"] == .bool(true))
         #expect(authorization["id"].string?.count == 64)
         records.append(authorization)
     }

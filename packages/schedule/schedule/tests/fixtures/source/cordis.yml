@@ -1,5 +1,6 @@
 - name: '@deepseek-ai/dsh-llm'
-- name: '@deepseek-ai/dsh-session'
+- name: '@deepseek-ai/dsh-session-store'
+- name: '@deepseek-ai/dsh-session-data-persisted'
 - name: '@deepseek-ai/dsh-session-projection'
 - name: '@deepseek-ai/dsh-agent'
 - name: '@deepseek-ai/dsh-system-prompt'

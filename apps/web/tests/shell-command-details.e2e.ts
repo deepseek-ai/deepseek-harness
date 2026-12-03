@@ -3,7 +3,8 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold,
   seedSession, watchConsole, webSnapshotMode,
@@ -80,12 +81,12 @@ it.each([
       await group.waitFor()
       await group.click()
       await page.getByRole('treeitem').nth(1).click()
-      const row = page.locator('[data-sample="bash"]').first()
+      const card = page.locator('[data-sample="bash"]').first()
+      const row = card.locator('[data-disclosure-row]')
       await expandOwningTurnProcess(page, row)
       await row.waitFor()
       expect(await row.getAttribute('aria-expanded')).toBe('false')
       await row.click()
-      const card = row.locator('..')
       const commands = card.locator('[data-command-text]')
       const input = commands.first()
       await input.waitFor()

@@ -136,7 +136,7 @@ async function readerHarness(creator: ShareRpcActor, target: 'fork' | 'source' =
     sourceConfined: () => true,
     forks,
     workspaces: () => [],
-    offeredPlugins: () => [],
+    offeredEndpoints: () => [],
   }
   ctx.remoteAccess.registerPolicy('share-viewer', createViewerAccessPolicy(accessFacts))
 

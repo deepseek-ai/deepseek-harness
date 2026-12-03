@@ -6,41 +6,39 @@
   min-width: 0;
 }
 
-/* The name keeps its natural width; the directory takes only the space left, so it shortens first. */
+/* One line shows. The name keeps its natural width and the directory takes only the space left, so the directory
+   shortens first; a directory without room for its floor wraps to a second line, which the height cuts off, and the
+   name then shortens on a line of its own. */
 .parts {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px;
+  column-gap: 6px;
   min-width: 0;
+  max-height: 1.5em;
+  max-height: 1lh;
   overflow: hidden;
   white-space: nowrap;
 }
 
-.name {
-  flex: 0 1 auto;
-  color: var(--dsw-alias-label-primary);
-}
-
+.name,
 .directory {
-  flex: 1 1 0;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
-}
-
-.shortened {
-  display: flex;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.head {
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.tail {
-  flex: none;
+.name {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* `FileLabel` sets the floor: the directory's own length, or the fewest characters worth showing. */
+.directory {
+  flex: 1 1 0;
+  min-width: var(--forge-directory-floor);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
 }
 
 .visuallyHidden {

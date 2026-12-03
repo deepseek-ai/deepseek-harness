@@ -3,11 +3,13 @@
       name: '@deepseek-ai/dsh-computer-use'
     - id: cua-macos
       name: '@deepseek-ai/dsh-cua-macos'
+      inject: [cuaInputPreference]
       disabled: !!js process.platform !== 'darwin'
       config:
         agentPreset: ptc
     - id: cua-windows
       name: '@deepseek-ai/dsh-cua-windows'
+      inject: [cuaInputPreference]
       disabled: !!js process.platform !== 'win32'
       config:
         agentPreset: ptc

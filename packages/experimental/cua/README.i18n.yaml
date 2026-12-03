@@ -12,17 +12,20 @@
   en: 7d9662a3f14dddc4
   zh: 526fb51ae76cb44a
 /deepseek-ai-dsh-cua/table-of-contents:
-  en: e70ed668708903a9
-  zh: 6a2415c2b3c724c8
+  en: 55c57ba6018bdde9
+  zh: 824ac31b2b6601f3
 /deepseek-ai-dsh-cua/use-this-package:
-  en: f04acee552aa1a44
-  zh: 38600adaf4cf7fa2
+  en: 9dc54a19f4de5036
+  zh: f5acd99f0deaa29c
+/deepseek-ai-dsh-cua/use-this-package/action-rows-in-the-conversation:
+  en: bd083b98f3c61e6b
+  zh: 443fdb85fd5e711d
 /deepseek-ai-dsh-cua/use-this-package/permission-controls:
-  en: 2061107eb1bb3ea9
-  zh: 14917f8fc4979992
+  en: 466dd3056daff707
+  zh: c7578324fa2609bc
 /deepseek-ai-dsh-cua/understand-the-implementation:
-  en: 9defaaf1e0113f11
-  zh: 752c7e02a8709eab
+  en: d80c7b0c987c24c0
+  zh: c22438414e000104
 /deepseek-ai-dsh-cua/further-exploration:
   en: c174fb5a00ea3681
   zh: 039340042676881d
@@ -33,8 +36,8 @@
   en: 0faf1e4d409d61aa
   zh: 1866dd0b702f2a26
 /deepseek-ai-dsh-cua/model-experience/authorized-application-operations/what-the-model-sees:
-  en: 57300b585972e509
-  zh: 06e49fd1fe867d96
+  en: 8c30aa4133ba9661
+  zh: cc63a4dafa5f1f1f
 /deepseek-ai-dsh-cua/model-experience/authorized-application-operations/token-effect:
   en: b9b9827c0baf946d
   zh: 137bf1a711bba968
@@ -42,8 +45,8 @@
   en: 2d5df52dafa1d940
   zh: 06e815759b9150c3
 /deepseek-ai-dsh-cua/known-limitations-and-deferred-work:
-  en: 0c0779582e071c71
-  zh: 6a775b2279c7f047
+  en: d360b1dc9726dc57
+  zh: 031df32825c39632
 /deepseek-ai-dsh-cua/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 9f56528562c7c914

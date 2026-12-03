@@ -40,7 +40,7 @@ const unusedConnector = () => { throw new Error('Mocked native client does not c
 const nativeConfig = { helperPath: '/fixture', cwd: '/', timeoutMs: 1000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 100,
   maxRequestBytes: 4096, maxResponseBytes: 4096, graceMs: 100, textEventIntervalMs: 1, maxClickHoldMs: 5000 }
 const executablePath = '/Applications/Fixture.app/Contents/MacOS/Fixture'
-const identity = ApplicationAuthorizationResult.parse({ id: 'a'.repeat(64), name: 'Test application', executablePath, persistable: true })
+const identity = ApplicationAuthorizationResult.parse({ id: 'a'.repeat(64), name: 'Test application', executablePath })
 const handle = 'fixture-app' as CuaAppHandle
 const signal = new AbortController().signal
 
@@ -159,10 +159,9 @@ it('projects task decisions, observes live config removal, and forgets a dispose
 })
 
 it('refuses to promise revocation of a saved decision without persistence', async () => {
-  const { persistable: _persistable, ...grant } = identity
-  const f = await setup('Deny', { initial: [grant], writable: false })
+  const f = await setup('Deny', { initial: [identity], writable: false })
   await expect(f.ctx.cuaAccess.revoke(identity.id)).rejects.toThrow('cannot be saved')
-  expect(f.grants()).toEqual([grant])
+  expect(f.grants()).toEqual([identity])
 })
 
 it('checks native permissions without converting an OS request into a grant', async () => {
@@ -278,12 +277,11 @@ it('keeps revoked helper handles invalid after the application is approved again
 it('projects restored persistent grants without showing the same application as blocked', async () => {
   const f = await setup('Deny')
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
-  const { persistable: _persistable, ...grant } = identity
-  await f.save([grant])
+  await f.save([identity])
   expect((await f.ctx.cuaAccess.applications()).blockedApps).toEqual([])
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, replacement, handle, identity, signal)
-  expect((await f.ctx.cuaAccess.applications()).allowedApps).toEqual([grant])
+  expect((await f.ctx.cuaAccess.applications()).allowedApps).toEqual([identity])
   expect(f.answer).toHaveBeenCalledOnce()
 })
 
@@ -336,8 +334,7 @@ it('does not let a stale revoked task invalidate another task after a saved gran
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
   await f.ctx.cuaAccess.revoke(identity.id)
-  const { persistable: _persistable, ...grant } = identity
-  await f.save([grant])
+  await f.save([identity])
   const owner = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-restored-grant') })
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(owner.agent, replacement, handle, identity, signal)
@@ -508,6 +505,12 @@ it('omits session-only grants from the permission page and retains their access 
   expect(state.allowedApps.map(app => app.id)).toEqual([identity.id])
   expect(state.blockedApps).toEqual([])
   await expect(f.access.run(f.client, handle, signal, async () => 'still allowed')).resolves.toBe('still allowed')
+})
+
+it('refuses input-policy changes for a provider without explicit system input', async () => {
+  const f = await setup()
+  expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: null, writable: false })
+  await expect(f.ctx.cuaAccess.setSystemInputBlocked(true)).rejects.toThrow('no editable provider entry')
 })
 
 it.each(['function-body', 'repl', 'script', 'scoped-repl'] as const)('enables retention for effective %s semantics with one profile edit', async (programFormat) => {

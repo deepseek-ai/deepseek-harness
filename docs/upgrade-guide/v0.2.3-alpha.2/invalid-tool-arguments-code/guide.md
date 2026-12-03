@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "Invalid completed tool arguments from pi-ai routes fail with INVALID_TOOL_ARGUMENTS instead of MALFORMED_RESPONSE, and the default retry policy retries them."
+description: "Invalid completed tool arguments from pi-ai and DeepSeek Messages routes fail with INVALID_TOOL_ARGUMENTS instead of MALFORMED_RESPONSE, and the default retry policy retries them."
 ---
 
 # Invalid tool arguments error code
@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-When a pi-ai route returns a tool call whose completed arguments are invalid JSON or not a JSON object, DSH reports `INVALID_TOOL_ARGUMENTS` in the LLM error finish and in the failed turn's `turn/end` error. Previously, it reported `MALFORMED_RESPONSE`.
+When a pi-ai or DeepSeek Messages route returns a tool call whose completed arguments are invalid JSON or not a JSON object, DSH reports `INVALID_TOOL_ARGUMENTS` in the LLM error finish and in the failed turn's `turn/end` error. Previously, it reported `MALFORMED_RESPONSE`, and the DeepSeek Messages message read `tool input is invalid JSON` or `expected a JSON object`. `MALFORMED_RESPONSE` now covers only provider stream and protocol violations.
 
 The default normal retry policy now lists `INVALID_TOOL_ARGUMENTS` in `retryableCodes`, so the request is sent again instead of ending the turn. A `retryPolicy` that sets `retryableCodes` explicitly keeps its list.
 

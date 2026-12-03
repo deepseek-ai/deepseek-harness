@@ -960,6 +960,12 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.queryByRole('button', { name: 'Retry' })).toBeNull()
   })
 
+  it('marks the body with its occurrence variant for stylesheets scoped to the main Conversation', () => {
+    const b = mount(sessionSnapshotOf())
+    const content = b.view.container.querySelector('[data-conversation-content]') as HTMLElement
+    expect(content.getAttribute('data-conversation-variant')).toBe('main')
+  })
+
   it('publishes the column width as a px variable on the body for the shared width axis', () => {
     const b = mount(sessionSnapshotOf())
     const content = b.view.container.querySelector('[data-conversation-content]') as HTMLElement
@@ -1075,12 +1081,25 @@ describe('ConversationRoot resident composer', () => {
     expect(scrollport.style.getPropertyValue('--dsh-conversation-viewport-height')).toBe('480px')
     expect(body.style.getPropertyValue('--dsh-conversation-viewport-width')).toBe('1153px')
     expect(scrollport.style.getPropertyValue('--dsh-conversation-viewport-width')).toBe('')
-    // A report at the same width, as when only the composer grows, leaves the body's property alone.
+    // A report of the same boxes, which the observer delivers whenever either is laid out again, publishes nothing:
+    // a repeated registered length would restyle every inheritor of it.
+    const publish = vi.spyOn(scrollport.style, 'setProperty')
     const write = vi.spyOn(body.style, 'setProperty')
     fireResize(seat)
+    expect(publish).not.toHaveBeenCalled()
     expect(write).not.toHaveBeenCalled()
+    // Each measurement is republished on its own change only; a report at the same width, as when only the
+    // composer grows, leaves the body's property alone.
+    Object.defineProperty(seat, 'offsetHeight', { value: 180, configurable: true })
+    fireResize(seat)
+    expect(publish.mock.calls).toEqual([['--dsh-composer-height', '180px']])
+    expect(write).not.toHaveBeenCalled()
+    Object.defineProperty(scrollport, 'clientHeight', { value: 452, configurable: true })
     Object.defineProperty(scrollport, 'clientWidth', { value: 993, configurable: true })
     fireResize(seat)
+    expect(publish.mock.calls).toEqual([
+      ['--dsh-composer-height', '180px'], ['--dsh-conversation-viewport-height', '452px'],
+    ])
     expect(write.mock.calls).toEqual([['--dsh-conversation-viewport-width', '993px']])
   })
 

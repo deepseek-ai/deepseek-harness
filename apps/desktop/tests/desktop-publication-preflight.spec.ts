@@ -58,6 +58,9 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
     expect(preparedPlan.version).toBe('1.0.0')
     expect(preparedPlan.artifacts.every(file => file.path.startsWith(retained))).toBe(true)
     expect(signatureChecks).toBe(1)
+    await expect(prepareDesktopPublication({ ...env, DESKTOP_UPLOAD_WEBSITE: 'true' }, signature))
+      .rejects.toThrow('installer must be built for stable')
+    expect(signatureChecks).toBe(1)
     const summary = await desktopPublicationSummary(prepared.manifest.source, prepared.plans, 'c'.repeat(64), false)
     await expect(summary).toMatchFileSnapshot(`./expected/publication-${target}.md`)
     const feed = preparedPlan.artifacts.find(file => file.channelMetadata)!
@@ -90,7 +93,7 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
-it('verifies signatures once when publishing a stable-marked build to both channels or website only', async () => {
+it('verifies signatures once when publishing a stable-marked build to all three channels or website only', async () => {
   const root = await mkdtemp(join(tmpdir(), 'desktop-dual-publish-'))
   try {
     const app = join(root, 'app')
@@ -132,18 +135,20 @@ it('verifies signatures once when publishing a stable-marked build to both chann
     await rm(app, { recursive: true })
     let signatureChecks = 0
     const dual = await prepareDesktopPublication({
-      ...env, DESKTOP_PUBLISH_STABLE: 'true', DESKTOP_PUBLISH_NIGHTLY: 'true', DESKTOP_STAGING_PERCENTAGE: '20',
+      ...env, DESKTOP_PUBLISH_STABLE: 'true', DESKTOP_PUBLISH_DEVELOP: 'true', DESKTOP_PUBLISH_NIGHTLY: 'true', DESKTOP_STAGING_PERCENTAGE: '20',
     }, async () => { signatureChecks++ })
     expect(signatureChecks).toBe(1)
-    expect(dual.channels).toEqual(['stable', 'nightly'])
+    expect(dual.channels).toEqual(['stable', 'develop', 'nightly'])
     expect(dual.plans.map(entry => entry.plan.artifacts.find(file => file.channelMetadata)!.filename))
-      .toEqual(['stable-mac.yml', 'nightly-mac.yml'])
+      .toEqual(['stable-mac.yml', 'develop-mac.yml', 'nightly-mac.yml'])
     const dualSummary = await desktopPublicationSummary(
-      dual.manifest.source, dual.plans, dual.approval, true, dual.config.bucket,
+      dual.manifest.source, dual.plans, 'c'.repeat(64), true, dual.config.bucket,
     )
-    expect(dualSummary).toContain('<code>stable</code>、<code>nightly</code>')
+    await expect(dualSummary).toMatchFileSnapshot('./expected/publication-three-channels.md')
+    expect(dualSummary).toContain('<code>stable</code>、<code>develop</code>、<code>nightly</code>')
     expect(dualSummary).toContain('更新灰度比例（stable）')
     expect(dualSummary).toContain('更新灰度比例（nightly）')
+    expect(dualSummary).toContain('更新灰度比例（develop）')
 
     const websiteOnly = await prepareDesktopPublication({
       ...env, DESKTOP_PUBLISH_STABLE: 'false', DESKTOP_PUBLISH_NIGHTLY: 'false', DESKTOP_UPLOAD_WEBSITE: 'true',
@@ -152,11 +157,11 @@ it('verifies signatures once when publishing a stable-marked build to both chann
     expect(websiteOnly.plans).toEqual([])
     await expect(prepareDesktopPublication({
       ...env, DESKTOP_PUBLISH_STABLE: 'false', DESKTOP_PUBLISH_NIGHTLY: 'false', DESKTOP_UPLOAD_WEBSITE: 'false',
-    }, async () => {})).rejects.toThrow('select publish_stable, publish_nightly, or upload_website')
+    }, async () => {})).rejects.toThrow('select publish_stable, publish_develop, publish_nightly, or upload_website')
     await expect(prepareDesktopPublication(env, async () => {}))
-      .rejects.toThrow('select publish_stable, publish_nightly, or upload_website')
+      .rejects.toThrow('select publish_stable, publish_develop, publish_nightly, or upload_website')
 
-    // Dual-channel publish creates desktop-v<version> as soon as stable finishes even if nightly is superseded.
+    // Multi-channel publish creates desktop-v<version> as soon as stable finishes even if nightly is superseded.
     const objects = new Map<string, { contents: string; size: number; sha512: string }>([
       ['dsh-desk/feeds/mac-arm64/nightly-mac.yml', {
         contents: 'version: 2.0.0\n',
@@ -186,8 +191,10 @@ it('verifies signatures once when publishing a stable-marked build to both chann
       },
     })).rejects.toThrow(/newer version/u)
     expect(outputDuringUpload).toContain('record=')
-    expect((await readFile(publishOutput, 'utf8')).match(/^record=/gmu)).toHaveLength(2)
-    expect(tagCalls).toEqual([`owner/repo@1.0.0#${commit}:fixture-app-token`])
+    expect((await readFile(publishOutput, 'utf8')).match(/^record=/gmu)).toHaveLength(3)
+    expect(tagCalls).toEqual(Array(2).fill(`owner/repo@1.0.0#${commit}:fixture-app-token`))
     expect(objects.get('dsh-desk/feeds/mac-arm64/stable-mac.yml')?.contents).toContain('version: 1.0.0')
+    expect(objects.get('dsh-desk/feeds/mac-arm64/develop-mac.yml')?.contents)
+      .toContain('https://download.deepseek.com/dsh-desk/bin/mac-arm64/develop/')
   } finally { await rm(root, { recursive: true, force: true }) }
 })

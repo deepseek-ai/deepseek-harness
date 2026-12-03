@@ -22,7 +22,7 @@ kind: "package-reference"
 <a id="setup"></a>
 ## 运行条件与配置
 
-在原生 Windows 的源码检出中，提供方启用时通过 PATH 中的 .NET 10 SDK 构建当前架构的 helper，输出到 `native/bin/win-<arch>`。`helperPath` 可指定现有 exe 的绝对路径。手动构建时，在本包中执行 `pnpm run build:native:x64` 或 `pnpm run build:native:arm64`。使用独立 win-x64 ZIP 时，需要完整解压，并将 `helperPath` 指向其中的 exe。使用 `build:native` 生成的 `native/bin/local` 产物时，需要匹配的 Windows .NET 运行时，并显式配置 `helperPath`。
+Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 helper。在原生 Windows 的源码检出中，提供方启用时通过 PATH 中的 .NET 10 SDK 构建当前架构的 helper，输出到 `native/bin/win-<arch>`。`helperPath` 可指定现有 exe 的绝对路径，例如在已安装的 Windows ARM64 Host 上指向 ARM64 构建产物。手动构建时，在本包中执行 `pnpm run build:native:x64` 或 `pnpm run build:native:arm64`。使用独立 win-x64 ZIP 时，需要完整解压，并将 `helperPath` 指向其中的 exe。使用 `build:native` 生成的 `native/bin/local` 产物时，需要匹配的 Windows .NET 运行时，并显式配置 `helperPath`。
 
 `buildTimeoutMs` 默认 300000，`connectTimeoutMs` 默认 600000，`pollIntervalMs` 默认 25。辅助功能树默认最多读取 2000 个节点、深度 25。一次读取可传入 `maxElements` 和 `maxDepth`。组合包仅在原生 Windows 上加载此提供方。显式在 WSL 中配置提供方时，`windowsPowerShellPath` 默认是 `powershell.exe`。目前 WSL 缓存只复制 exe，多文件发布目录不能直接从该缓存启动。
 
@@ -45,7 +45,7 @@ kind: "package-reference"
 
 应用授权依据选择时读到的[权限属性](#permission-attributes)。拥有共同属性的不同版本和副本可以共享授权，不区分可执行文件位置或签名。权限判等不合并发现 ID、不改变启动目标，也不关联额外窗口。启动器与实际运行程序可以共享授权，同时保留各自的原生应用对象。
 
-审批卡片和权限列表使用共用的自动电脑操作界面和文案，展示应用名称与图标。在同一会话内复用应用授权时，保留已保存的名称和图标查询目标。只有明确选择“始终允许”才保存跨会话授权，已有会话授权不会升级。选择可执行文件路径时保留该启动目标，即使它与其他副本共享授权。
+审批卡片和权限列表使用共用的自动电脑操作界面和文案，展示应用名称与图标。helper 对打包应用读取 Shell 图标，其他应用读取可执行文件图标；图标无法读取时使用系统通用可执行文件图标，目标已不存在时不提供图标。在同一会话内复用应用授权时，保留已保存的名称和图标查询目标。只有明确选择“始终允许”才保存跨会话授权，已有会话授权不会升级。选择可执行文件路径时保留该启动目标，即使它与其他副本共享授权。
 
 - `cua.getApp(id)` 请求应用授权，成功后返回 App。它不读取辅助功能树，也不激活应用。尚未运行的应用在授权后通过 Explorer 启动。
 - `app.getWindows()` 读取应用当前的窗口列表。一个应用可以跨多个进程拥有多个窗口。已接纳的 HWND 在有效期间保留在列表中，包括隐藏窗口。
@@ -72,11 +72,15 @@ kind: "package-reference"
 
 1. 选择操作前先检查 `cua.getCapabilities()`。Windows 的辅助功能和键盘输入仅支持窗口作用域；截图和指针操作也必须使用 Window 对象。
 2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`relative: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。
-3. `pressKey`、`click` 和 `drag` 都接受 `ctrl`（别名 `control`）、`alt` 和 `shift`。只有 `click` 和 `drag` 接受 `win`。系统键盘和指针输入要求目标窗口位于前台。解释必要的焦点切换，显式激活应用或让用户聚焦目标窗口，再重新观察。不要假定选择 App 或 Window 会改变焦点。
+3. `pressKey`、`click` 和 `drag` 都接受 `ctrl`（别名 `control`）、`alt` 和 `shift`。只有 `click` 和 `drag` 接受 `win`。使用 `useSystemInput: true` 时，键盘和指针输入要求目标窗口位于前台；解释必要的焦点切换，显式激活应用或让用户聚焦目标窗口，再重新观察。省略或传 false 则通过窗口消息投递，不改变前台。不要假定选择 App 或 Window 会改变焦点。
 4. `dispatched` 只表示分派情况，不证明预期效果已经发生。继续操作前先观察结果。窗口变化、快照过期、超时或取消后，不要盲目重放输入，也不要自动切换目标窗口。
 5. 用户拒绝或撤销授权后，应停止访问该应用。重新连接后需要重新选择应用以取得新句柄。
 
-`win.toggleMouse(button, direction)` 在当前指针位置发送一次系统按键事件。按下时，所选窗口必须在前台，指针也必须命中该窗口。请通过原 Window 对象松开；松开只释放桌面按钮，不切换焦点，也不移动指针。
+自动电脑操作插件详情页的「允许请求使用系统鼠标和键盘」默认关闭，后台窗口消息仍可使用。开启后，模型可以按[当前 profile 的授权策略](../cua/README.zh.md#permission-controls)请求系统输入。
+
+`useSystemInput` 为一次 `mouseMove`、`toggleMouse`、`click`、`drag`、`pressKey` 或 `sendKeyEvent` 选择投递方式。省略或传 false 通过窗口消息投递给所选窗口，不改变前台。传 true 使用系统键盘和鼠标队列，要求目标窗口位于前台；系统指针操作还会检查目标窗口。
+
+`win.toggleMouse(button, direction)` 在当前指针位置发送一次鼠标按键事件。使用 `useSystemInput: true` 时，按下要求所选窗口位于前台且指针命中该窗口，松开释放桌面按钮，不切换焦点也不移动指针。省略或传 false 通过窗口消息投递给所选窗口。请通过原 Window 对象松开。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -99,17 +103,17 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 通过 npm 安装的包不含 Windows helper。x64 可使用独立 ZIP，ARM64 需要对应架构的构建产物，见[配置说明](#setup)。
-- 悬停、点击、滚动和拖拽使用系统指针。`requireSystemInputApproval` 不会为 Windows 操作弹出单独的指针授权提示。
+- 已安装的包仅自带 win-x64 helper。在 Windows ARM64 上，将 `helperPath` 指向[匹配架构的构建产物](#setup)。
+- `scroll` 通过系统指针发送滚轮输入，没有窗口消息路径，也不接受 `useSystemInput` 选项。滚动不会单独申请系统输入授权。
+- 后台输入（`useSystemInput` 省略或为 false）的键盘不支持 UWP 应用，因为无法附加其输入线程；鼠标不支持启用 mouse-in-pointer 的 UI 框架（UWP、WPF、WinUI），Chromium 系应用已知可用。按住修饰键和多键组合依赖窗口消息投递，可能不可靠。
 - 拖拽只检查起点处最上层的窗口。若其他应用遮住路径或终点，即使目标仍在前台，也可能把内容拖到其他应用。
 - 持有提醒和清理只依据 helper 自己派发的输入。如果你也按住同一个键或按钮，helper 之后发送的 up 可能打断你的按压。
 - Windows 通过桌面派发输入。焦点变化或原窗口关闭后，确认释放表示桌面接受了 up，原窗口可能收不到该事件。释放时直接发送保存的 up 事件，无需检查当前前台窗口或锁屏状态。显式 up 返回 `foregroundChanged: null`。若 Windows 在处理显式清理请求时拒绝 up，本任务不能继续使用 CUA。请先检查桌面，再开始新任务。
 - 清理完整动作内的临时输入时，helper 不检查每个按键或鼠标按钮的释放结果。操作失败后如有按键或按钮仍处于按下状态，请先手动释放。
-- helper 的身份摘要只覆盖 exe。同一 apphost 搭配不同 DLL 时可能复用旧服务。重新构建前请先关闭使用同一输出目录的 Host，避免文件被占用。
+- 重新构建前请先关闭使用同一输出目录的 Host，避免文件被占用。
 - Windows 握手要求 `maxClickHoldMs` 为正整数。设为 0 会使连接以 `INVALID_CONFIG` 失败，连普通点击和状态查询也不可用。
 - 不支持应用级辅助功能；读取树前必须明确选择窗口。
 - 如果启动后 `getWindows()` 仍为空，请让用户打开所需窗口。
-- 观察和输入需要可访问、未锁定的交互式 Windows 会话。截图需要 Windows Graphics Capture 支持；列出的窗口仍可能无法截图或接收输入。
 - UI Automation 逐个兄弟节点枚举子项。元素消失后，Windows 可能拒绝越过它继续枚举，因此它之后的兄弟节点会被 `[Child list incomplete.]` 取代，直到重新读取。
 
 <a id="dev-note"></a>

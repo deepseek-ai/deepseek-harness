@@ -57,7 +57,7 @@ enum ApplicationAuthorization {
         if let bundleID, !bundleID.isEmpty { identity = "macos:bundle-id:" + bundleID }
         else if let path { identity = "macos:executable-path:" + path }
         else { throw NativeFailure(code: "NATIVE_ERROR", message: "Application consent requires a bundle identifier or an executable path") }
-        var value: [String: JSONValue] = ["id": .string(digest(identity)), "name": .string(name), "persistable": .bool(true)]
+        var value: [String: JSONValue] = ["id": .string(digest(identity)), "name": .string(name)]
         if let path { value["executablePath"] = .string(path) }
         return .object(value)
     }

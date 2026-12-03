@@ -316,8 +316,10 @@ function Surface({
 
 /** Recursive docked layout; floating content is rendered separately by FloatLayer. */
 export function DockSurface(props: DockSurfaceProps): ReactNode {
-  return <Surface {...props} draw={(callbacks, preview) =>
-    <PaneTree state={props.state} nodeId={props.state.rootId} callbacks={callbacks} preview={preview} />} />
+  const { state } = props
+  const draw = useCallback((callbacks: PaneCallbacks, preview: SizePreview | undefined) =>
+    <PaneTree state={state} nodeId={state.rootId} callbacks={callbacks} preview={preview} />, [state])
+  return <Surface {...props} draw={draw} />
 }
 
 /** Horizontal Sidebar layout with stable tab containers across docking and floating. */
@@ -330,6 +332,7 @@ export type DockLayoutProps = DockSurfaceProps & TabRetention
  *   They may clip `overflow`, which does not reach the fixed-position floats.
  */
 export function DockLayout(props: DockLayoutProps): ReactNode {
-  return <Surface {...props} draw={(callbacks, preview) =>
-    <TabLayout {...props} callbacks={callbacks} preview={preview} />} />
+  const draw = useCallback((callbacks: PaneCallbacks, preview: SizePreview | undefined) =>
+    <TabLayout {...props} callbacks={callbacks} preview={preview} />, [props])
+  return <Surface {...props} draw={draw} />
 }

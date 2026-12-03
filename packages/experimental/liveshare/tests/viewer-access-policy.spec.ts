@@ -42,8 +42,8 @@ const CALL = { request: {} }
  * set, so the two are read together when a role changes.
  */
 const GLOBAL_ACTIONS = [
-  'commands/list', 'llm/listConfigurableProviders', 'llm/listProviders', 'session/canOpenWorkspacePath',
-  'session/control', 'session/list', 'session/modelCatalog', 'pluginEvents/follow',
+  'commands/list', 'llm/listConfigurableProviders', 'llm/listProviders', 'desktopFiles/canOpen',
+  'session/control', 'session/list', 'models/catalog', 'pluginEvents/follow',
   'productAnalytics/enabled', 'productAnalytics/report', 'productAnalytics/watchPolicy',
   'speech/cancelPreparation', 'speech/catalog', 'speech/follow', 'speech/prepare', 'speech/transcribe',
   'workspace/follow',
@@ -96,11 +96,13 @@ const catalogGroup = (endpoints: readonly RemoteAccessEndpoint[] = []): Shareabl
 interface CapabilityState {
   catalog: ShareablePluginCatalog[]
   policies: ViewerPluginPolicy[]
+  /** How many times the policy read the offer. */
+  offerReads: number
 }
 
 function facts(
   options: FixtureOptions = {},
-  capabilities: CapabilityState = { catalog: [], policies: [] },
+  capabilities: CapabilityState = { catalog: [], policies: [], offerReads: 0 },
 ): ViewerAccessFacts {
   const children: ForkRecord[] = [
     { childSessionId: 'own-child', shareId: 'share', sourceSessionId: 'source', boundary: 1, creator: reader, createdAt: '' },
@@ -137,7 +139,10 @@ function facts(
       { id: brandString<WorkspaceId>('child-ws'), sessionIds: [brandString<SessionId>('own-child')] },
       { id: brandString<WorkspaceId>('private-ws'), sessionIds: [brandString<SessionId>('private'), brandString<SessionId>('other-child')] },
     ],
-    offeredPlugins: () => capabilities.catalog,
+    offeredEndpoints: () => {
+      capabilities.offerReads += 1
+      return capabilities.catalog
+    },
   }
 }
 
@@ -147,7 +152,7 @@ async function fixture(options: FixtureOptions = {}) {
   await ctx.plugin(TypertRegistry)
   await ctx.plugin(RemoteAccessService)
   const access = ctx.remoteAccess
-  const capabilities: CapabilityState = { catalog: [], policies: [] }
+  const capabilities: CapabilityState = { catalog: [], policies: [], offerReads: 0 }
   access.registerPolicy('share-viewer', createViewerAccessPolicy(facts(options, capabilities)))
   const replace = <T>(target: T[], groups: readonly T[]) => {
     target.splice(0, target.length, ...groups)
@@ -166,6 +171,8 @@ async function fixture(options: FixtureOptions = {}) {
     offer: (groups: readonly ShareablePluginCatalog[]) => { replace(capabilities.catalog, groups) },
     /** What this share's owner selected in the share panel. */
     select: (policies: readonly ViewerPluginPolicy[]) => { replace(capabilities.policies, policies) },
+    /** How many times the policy has read the offer so far. */
+    offerReads: () => capabilities.offerReads,
   }
 }
 
@@ -589,6 +596,18 @@ describe('plugin policies a share exposes', () => {
     offer([])
     select([{ plugin: PLUGIN, mode: 'selected', endpoints: [READABLE] }])
     expect(decide(READABLE, GLOBAL)).toEqual(deny('liveshare/read-only'))
+  })
+
+  it('reads the offer only while the share exposes plugin methods', async () => {
+    const { decide, grants, offer, select, offerReads } = await fixture()
+    offer([catalogGroup([READABLE])])
+    expect(decide('session/page', session('source'))).toEqual(ALLOW)
+    expect(decide(READABLE, GLOBAL)).toEqual(deny('liveshare/read-only'))
+    expect(grants().length).toBeGreaterThan(0)
+    expect(offerReads()).toBe(0)
+    select([{ plugin: PLUGIN, mode: 'all' }])
+    expect(decide(READABLE, GLOBAL)).toEqual(ALLOW)
+    expect(offerReads()).toBeGreaterThan(0)
   })
 
   it('stops exposing an endpoint when the catalog withdraws it', async () => {

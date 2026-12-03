@@ -188,7 +188,7 @@ it('reports a committed write when lock cleanup fails, without claiming rollback
   expect(JSON.parse(await readFile(file.path, 'utf8'))).toEqual({ version: '1', updates: { channel: 'stable' } })
 })
 
-it.each(['nightly', 'stable'])('accepts the same channel at the IPC and file boundaries: %s', async (channel) => {
+it.each(['nightly', 'stable', 'develop'])('accepts the same channel at the IPC and file boundaries: %s', async (channel) => {
   const { file } = await fixture(JSON.stringify({ version: '1', updates: { channel } }))
   expect(isDesktopUpdateChannel(channel)).toBe(true)
   expect(await file.read()).toMatchObject({ kind: 'ready', fields: { channel: { kind: 'valid', value: channel } } })
@@ -252,7 +252,7 @@ it('accepts the new channel and persists a warning after a real write with faile
     if (path === `${file.path}.lock`) throw new Error('injected lock removal failure')
     return original(path, options)
   })
-  await expect(settings.save('stable')).resolves.toBeUndefined()
+  await expect(settings.save('stable', true)).resolves.toBeUndefined()
   expect(JSON.parse(await readFile(file.path, 'utf8'))).toEqual({
     version: '1',
     updates: { channel: 'stable', channelUnlocked: true },
@@ -274,7 +274,7 @@ it.each([false, true])('leaves an uncertain write for explicit recovery, committ
     throw new Error('injected uncertain completion')
   })
   const read = vi.spyOn(DesktopSettingsFile.prototype, 'read')
-  await expect(settings.save('stable')).rejects.toMatchObject({ problem: { effect: 'unknown' } })
+  await expect(settings.save('stable', true)).rejects.toMatchObject({ problem: { effect: 'unknown' } })
   expect(write).toHaveBeenCalledTimes(1)
   expect(read).toHaveBeenCalledTimes(1)
   expect(JSON.parse(await readFile(file.path, 'utf8'))).toEqual({
@@ -286,5 +286,15 @@ it.each([false, true])('leaves an uncertain write for explicit recovery, committ
   await expect(fs.access(`${file.path}.lock`)).rejects.toMatchObject({ code: 'ENOENT' })
   expect(await settings.load()).toEqual({
     kind: 'ready', channel: committed ? 'stable' : 'nightly', unlocked: true, configVersion: '1',
+  })
+})
+
+
+it('discards historical unlock eligibility on any first versioned write', async () => {
+  const { file } = await fixture('{"updates":{"channel":"nightly","channelUnlocked":true,"allowTestAuthPopupWindow":"invalid"}}')
+  await file.initialize()
+  await file.saveUpdates({ allowTestAuthPopupWindow: false })
+  expect(JSON.parse(await readFile(file.path, 'utf8'))).toEqual({
+    version: '1', updates: { channel: 'stable', allowTestAuthPopupWindow: false },
   })
 })

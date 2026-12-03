@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Telegram 会话存储",
+    "description": "把 Telegram IM 账号的授权密钥存为凭据记录，把更新游标和缓存存入本地存储，重启后无需重新登录。"
+  }
+}

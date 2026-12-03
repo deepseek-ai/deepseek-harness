@@ -11,9 +11,10 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { ConnectionFetchRoute } from '@deepseek-ai/dsh-client-connection'
-import * as SessionStore from '@deepseek-ai/dsh-session'
+import * as SessionStore from '@deepseek-ai/dsh-session-store'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import * as SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted'
 import * as SessionProjection from '@deepseek-ai/dsh-session-projection'
 import * as SessionProjectionCache from '@deepseek-ai/dsh-session-projection-cache'
 import * as Storage from '@deepseek-ai/dsh-storage'
@@ -64,7 +65,7 @@ async function boot(saveImage: (input: SaveImageAttachment) => Promise<ImageAtta
   await mkdir(workspacePath)
   const configPath = join(root, 'cordis.yml')
   await writeFile(configPath, [
-    "- name: '@deepseek-ai/dsh-session'",
+    "- name: '@deepseek-ai/dsh-session-store'",
     "- name: '@deepseek-ai/dsh-session-persistence-jsonl'",
     '  config:',
     `    root: ${JSON.stringify(join(root, 'sessions'))}`,
@@ -76,6 +77,7 @@ async function boot(saveImage: (input: SaveImageAttachment) => Promise<ImageAtta
     '  config:',
     '    backend: json',
     "- name: '@deepseek-ai/dsh-workspace'",
+    "- name: '@deepseek-ai/dsh-session-data-persisted'",
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-session-projection-cache'",
     '  config:',
@@ -105,12 +107,13 @@ async function boot(saveImage: (input: SaveImageAttachment) => Promise<ImageAtta
   await context.plugin(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
-    ['@deepseek-ai/dsh-session', SessionStore],
+    ['@deepseek-ai/dsh-session-store', SessionStore],
     ['@deepseek-ai/dsh-session-persistence-jsonl', JsonlPersistence],
     ['@deepseek-ai/dsh-storage', Storage],
     ['@deepseek-ai/dsh-storage-json', StorageJson],
     ['@deepseek-ai/dsh-storage-domain', StorageDomain],
     ['@deepseek-ai/dsh-workspace', Workspace],
+    ['@deepseek-ai/dsh-session-data-persisted', SessionDataPersisted],
     ['@deepseek-ai/dsh-session-projection', SessionProjection],
     ['@deepseek-ai/dsh-session-projection-cache', SessionProjectionCache],
     ['@deepseek-ai/dsh-typert-registry', TypertRegistry],

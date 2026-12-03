@@ -43,8 +43,8 @@ async function expectDocumentLoading(preview: Locator): Promise<void> {
   await expect.poll(() => loading.textContent()).toBe('Rendering document...')
   await expect.poll(() => loading.evaluate((node) => {
     const body = node.closest('[data-textpreview-body]')!.getBoundingClientRect()
-    const spinner = node.querySelector('svg')!.getBoundingClientRect()
-    const label = node.querySelector('span')!.getBoundingClientRect()
+    const spinner = node.querySelector('[data-state="ongoing"]')!.getBoundingClientRect()
+    const label = node.querySelector('[data-document-loading] > span:last-child')!.getBoundingClientRect()
     return Math.max(Math.abs(spinner.width - 28), Math.abs(spinner.height - 28),
       Math.abs(spinner.x + spinner.width / 2 - body.x - body.width / 2),
       Math.abs((spinner.top + label.bottom) / 2 - body.y - body.height / 2))
@@ -581,7 +581,7 @@ else process.exit(1);
     // keeps the host's application catalog empty, so the Session-header split
     // button stays off every platform while the pinned desktop serves the file controls.
     scaffold = await launchWebScaffold({
-      developerTools: false, replayFixture: FIXTURE, paceMs: 5, compareReplaySession: false, extraOverlayPath: [PAGING_PATCH, fileURLToPath(new URL('./fixtures/native-open-on.patch.yml', import.meta.url))],
+      developerTools: false, replayFixture: FIXTURE, paceMs: 5, compareReplaySession: false, extraOverlayPath: PAGING_PATCH,
       openInAppEnvironment: createLaunchEnvironmentSnapshot([{ source: 'process', values: { SSH_CONNECTION: '10.0.0.2 55000 10.0.0.9 22' } }]),
     })
     browser = await chromium.launch()

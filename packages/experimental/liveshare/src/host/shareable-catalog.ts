@@ -6,15 +6,17 @@
  * LiveShare itself are excluded. The owner still chooses which of the remaining methods one share
  * exposes; the catalog only states the offer, and never distinguishes read from write.
  *
- * Each group also carries the registering package and that package's localized plugin titles, so the
- * share dialog can show a product name instead of a wire namespace.
+ * Both readers group the registry through one {@link PluginGroupingReader}, so their rows and row keys
+ * agree. {@link shareableEndpointOffer} keeps plugin keys and endpoint names, which is all an authorization
+ * decision and the owner's selection check read. {@link shareableViewerCatalog} adds the registering
+ * package, its localized titles, and method descriptions for the share dialog.
  * @module @deepseek-ai/dsh-experimental-liveshare/src/host/shareable-catalog
  */
 
 import { createRequire } from 'node:module'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ShareablePluginCatalog } from './viewer-capability-types.ts'
+import type { ShareableEndpointOffer, ShareablePluginCatalog } from './viewer-capability-types.ts'
 
 /**
  * Namespaces whose methods never enter the share catalog.
@@ -33,16 +35,28 @@ export const EXCLUDED_SHARE_NAMESPACES: ReadonlySet<string> = new Set([
 /** Languages the owner-facing dialog can display. */
 const TITLE_LANGUAGES = ['en', 'zh', 'ja', 'es', 'fr', 'de', 'ru', 'pt'] as const
 
-/** What one package contributes to a catalog group. */
+/** How one registering package joins the catalog. */
+export interface PluginGrouping {
+  /** Feature bundle that introduces this component; components of one bundle share a row. */
+  readonly bundle?: string
+  /** Whether the component belongs to a core profile bundle rather than an installable feature. */
+  readonly core?: boolean
+}
+
+/**
+ * Read one package's grouping.
+ *
+ * Every authorization decision groups the registry through this reader, so an implementation answers
+ * from data the Host already holds in memory and never reads the disk.
+ */
+export type PluginGroupingReader = (packageName: string) => PluginGrouping
+
+/** What the share dialog shows for one registering package. */
 export interface PluginMetadata {
   /** Package name parsed from the descriptor id, when the id names one. */
   readonly package?: string
   /** Localized plugin titles keyed by language. */
   readonly titles?: Readonly<Record<string, string>>
-  /** Feature bundle that introduces this component; components of one bundle share a row. */
-  readonly bundle?: string
-  /** Whether the component belongs to a core profile bundle rather than an installable feature. */
-  readonly core?: boolean
 }
 
 /** Read one package's display metadata; injected so catalog tests need no installed package. */
@@ -100,7 +114,7 @@ export function readTitles(root: string): Readonly<Record<string, string>> | und
 }
 
 /**
- * Read one package's display metadata.
+ * Read one package's display metadata from its installed files.
  * @param packageName - Package that registered the namespace.
  * @returns The package name and titles this Host could read.
  */
@@ -127,30 +141,38 @@ export interface ShareableEndpointRegistry {
   }[]
 }
 
+/** One catalog row while it is being collected. */
+interface EndpointGroup {
+  readonly plugin: string
+  /** Package of the first descriptor that opened this row; the dialog names the row after it. */
+  readonly packageName: string | undefined
+  readonly endpoints: Set<string>
+  readonly descriptions: Map<string, string>
+}
+
 /**
- * Build the catalog from the live local Typert registry.
- * @param local - The Host's local Typert registry, when the composition mounts Typert.
- * @param readMetadata - Package metadata reader; defaults to reading the installed package.
- * @returns One group per included namespace, sorted by namespace and then endpoint.
+ * Group the registry's shareable methods into catalog rows.
+ * @param local - The Host's local Typert registry.
+ * @param groupingOf - Grouping of one registering package.
+ * @returns Rows keyed by plugin: the feature bundle when one introduces the package, else the namespace.
  */
-export function shareableViewerCatalog(
-  local?: ShareableEndpointRegistry,
-  readMetadata: PluginMetadataReader = readPluginMetadata,
-): readonly ShareablePluginCatalog[] {
-  if (local === undefined) return []
-  const byPlugin = new Map<string, PluginMetadata & { endpoints: Set<string>; descriptions: Map<string, string> }>()
+function groupShareableEndpoints(
+  local: ShareableEndpointRegistry,
+  groupingOf: PluginGroupingReader,
+): ReadonlyMap<string, EndpointGroup> {
+  const groups = new Map<string, EndpointGroup>()
   for (const descriptor of local.list()) {
     const namespace = descriptor.namespace
     if (namespace === '' || descriptor.method === '' || EXCLUDED_SHARE_NAMESPACES.has(namespace)) continue
     const separator = descriptor.id.indexOf('#')
     const packageName = separator > 0 ? descriptor.id.slice(0, separator) : undefined
-    const metadata = packageName === undefined ? {} : readMetadata(packageName)
-    if (metadata.core === true) continue
-    const groupKey = metadata.bundle ?? namespace
-    let group = byPlugin.get(groupKey)
+    const grouping = packageName === undefined ? {} : groupingOf(packageName)
+    if (grouping.core === true) continue
+    const plugin = grouping.bundle ?? namespace
+    let group = groups.get(plugin)
     if (group === undefined) {
-      group = { ...metadata, endpoints: new Set<string>(), descriptions: new Map<string, string>() }
-      byPlugin.set(groupKey, group)
+      group = { plugin, packageName, endpoints: new Set<string>(), descriptions: new Map<string, string>() }
+      groups.set(plugin, group)
     }
     const endpoint = `${namespace}/${descriptor.method}`
     group.endpoints.add(endpoint)
@@ -158,17 +180,113 @@ export function shareableViewerCatalog(
       group.descriptions.set(endpoint, descriptor.description)
     }
   }
-  return [...byPlugin]
-    .map(([plugin, group]) => ({
-      plugin,
-      ...(group.package === undefined ? {} : { package: group.package }),
-      ...(group.titles === undefined ? {} : { titles: group.titles }),
-      endpoints: [...group.endpoints].sort(),
-      /* v8 ignore start -- catalog fixtures carry no descriptions; the client title tests cover the field. */
-      ...(group.descriptions.size === 0
-        ? {}
-        : { descriptions: Object.fromEntries([...group.descriptions].sort(([left], [right]) => left.localeCompare(right))) }),
-      /* v8 ignore stop */
-    }))
-    .sort((left, right) => left.plugin.localeCompare(right.plugin))
+  return groups
+}
+
+/** Order catalog rows by their plugin key. */
+function byPlugin(left: { readonly plugin: string }, right: { readonly plugin: string }): number {
+  return left.plugin.localeCompare(right.plugin)
+}
+
+/**
+ * Build the offer an authorization decision reads: plugin keys and their endpoint names.
+ * @param local - The Host's local Typert registry.
+ * @param groupingOf - Grouping of one registering package.
+ * @returns One row per offered plugin, sorted by plugin and then endpoint.
+ */
+export function shareableEndpointOffer(
+  local: ShareableEndpointRegistry,
+  groupingOf: PluginGroupingReader,
+): readonly ShareableEndpointOffer[] {
+  return [...groupShareableEndpoints(local, groupingOf).values()]
+    .map(group => ({ plugin: group.plugin, endpoints: [...group.endpoints].sort() }))
+    .sort(byPlugin)
+}
+
+/** One registry snapshot as the offer cache compares it. */
+type RegistrySnapshot = ReturnType<ShareableEndpointRegistry['list']>
+
+/**
+ * The offer for the registry snapshot and grouping it was last built from.
+ *
+ * The registry hands out the descriptor objects it keeps for as long as a registration lives, so a snapshot
+ * holding the same objects in the same order groups into the same rows: a registration, a withdrawal, or a
+ * re-registration each change the snapshot, and a new grouping reader replaces the grouping. Comparing costs
+ * one pass over the snapshot; rebuilding adds grouping and sorting every row.
+ */
+export class EndpointOfferCache {
+  private kept: {
+    readonly snapshot: RegistrySnapshot
+    readonly groupingOf: PluginGroupingReader
+    readonly offer: readonly ShareableEndpointOffer[]
+  } | undefined
+
+  /**
+   * Read the offer of the registry as it stands now.
+   * @param local - The Host's local Typert registry, when the composition mounts Typert.
+   * @param groupingOf - Grouping of one registering package; a different reader regroups.
+   * @returns The same rows {@link shareableEndpointOffer} builds for this snapshot and reader.
+   */
+  read(local: ShareableEndpointRegistry | undefined, groupingOf: PluginGroupingReader): readonly ShareableEndpointOffer[] {
+    if (local === undefined) return []
+    const snapshot = local.list()
+    const kept = this.kept
+    if (kept !== undefined && kept.groupingOf === groupingOf && sameSnapshot(kept.snapshot, snapshot)) return kept.offer
+    const offer = shareableEndpointOffer({ list: () => snapshot }, groupingOf)
+    this.kept = { snapshot, groupingOf, offer }
+    return offer
+  }
+}
+
+/**
+ * Whether two registry snapshots list the same descriptor objects in the same order.
+ * @param left - Snapshot the kept offer came from.
+ * @param right - Snapshot read now.
+ * @returns True when both list identical descriptors.
+ */
+function sameSnapshot(left: RegistrySnapshot, right: RegistrySnapshot): boolean {
+  return left.length === right.length && left.every((descriptor, index) => descriptor === right[index])
+}
+
+/**
+ * Build the catalog the share dialog displays from the live local Typert registry.
+ *
+ * Its rows and row keys are the offer's for the same registry and grouping; the metadata reader runs at most
+ * once per registering package that names a row, for one call.
+ * @param local - The Host's local Typert registry, when the composition mounts Typert.
+ * @param groupingOf - Grouping of one registering package.
+ * @param readMetadata - Display metadata of one registering package.
+ * @returns One group per included plugin, sorted by plugin and then endpoint.
+ */
+export function shareableViewerCatalog(
+  local: ShareableEndpointRegistry | undefined,
+  groupingOf: PluginGroupingReader,
+  readMetadata: PluginMetadataReader,
+): readonly ShareablePluginCatalog[] {
+  if (local === undefined) return []
+  const read = new Map<string, PluginMetadata>()
+  const metadataOf = (packageName: string): PluginMetadata => {
+    let metadata = read.get(packageName)
+    if (metadata === undefined) {
+      metadata = readMetadata(packageName)
+      read.set(packageName, metadata)
+    }
+    return metadata
+  }
+  return [...groupShareableEndpoints(local, groupingOf).values()]
+    .map((group) => {
+      const metadata = group.packageName === undefined ? {} : metadataOf(group.packageName)
+      return {
+        plugin: group.plugin,
+        ...(metadata.package === undefined ? {} : { package: metadata.package }),
+        ...(metadata.titles === undefined ? {} : { titles: metadata.titles }),
+        endpoints: [...group.endpoints].sort(),
+        /* v8 ignore start -- catalog fixtures carry no descriptions; the client title tests cover the field. */
+        ...(group.descriptions.size === 0
+          ? {}
+          : { descriptions: Object.fromEntries([...group.descriptions].sort(([left], [right]) => left.localeCompare(right))) }),
+        /* v8 ignore stop */
+      }
+    })
+    .sort(byPlugin)
 }

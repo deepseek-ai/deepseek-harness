@@ -17,6 +17,8 @@ type ProgramCallRowProps = Pick<ToolRowProps, 't'> & {
   readonly block: ToolCallBlock
   /** Whether this row shows its nested rows. */
   readonly expanded: boolean
+  /** Whether the reader can close this row; Verbose work details shows it open without a toggle. */
+  readonly collapsible: boolean
   /** Opens or closes this row. */
   readonly onToggle: () => void
   /** The program source row and the sub-call rows, mounted only while this row is open. */
@@ -31,7 +33,7 @@ type ProgramCallRowProps = Pick<ToolRowProps, 't'> & {
  * @param props - Program call stage, open state, and the nested rows.
  * @returns The header row with its nested rows while open.
  */
-export function ProgramCallRow({ t, toolName, block, expanded, onToggle, children }: ProgramCallRowProps) {
+export function ProgramCallRow({ t, toolName, block, expanded, collapsible, onToggle, children }: ProgramCallRowProps) {
   const model = useMemo(() => toolRowModel(toolName, block), [toolName, block])
   const { state } = model
   const denial = model.autoReviewDenial === null ? null : localizeAutoReviewDenial(model.autoReviewDenial, t)
@@ -48,7 +50,7 @@ export function ProgramCallRow({ t, toolName, block, expanded, onToggle, childre
   }
   // The settled states are visible text; the others are animation only.
   const status = state === 'error' || state === 'stopped' ? null : stateStatus(state, t)
-  const expandable = state !== 'preparing'
+  const disclosed = state !== 'preparing'
   return (
     <div className={css.root} data-program-call={toolName} data-state={state}>
       {status !== null && <span className={rowCss.visuallyHidden}>{status}</span>}
@@ -57,8 +59,8 @@ export function ProgramCallRow({ t, toolName, block, expanded, onToggle, childre
         icon={PROGRAM_ICON}
         title={title}
         running={state === 'running' || state === 'preparing'}
-        open={expanded && expandable}
-        expandable={expandable}
+        open={expanded && disclosed}
+        expandable={disclosed && collapsible}
         expandOnRowClick
         keepContentWhenOpen
         onToggle={onToggle}

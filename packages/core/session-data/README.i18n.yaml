@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/core/session-data/README.md
+/:
+  en: f39f447d6683d739
+  zh: 7f6ae03d5d86eccb
+/deepseek-ai-dsh-session-data:
+  en: 3344ef712511fd48
+  zh: 3abfdcb6b3823edc
+/deepseek-ai-dsh-session-data/summary:
+  en: 203384e43e5fe9ea
+  zh: 8892fdc76ed81884
+/deepseek-ai-dsh-session-data/table-of-contents:
+  en: 80b31a934611cb4a
+  zh: 05f3f7f9cb2fd881
+/deepseek-ai-dsh-session-data/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-session-data/use-this-package/when-to-use-it:
+  en: f8c50618b885f3e3
+  zh: 24417e5e276ad9a6
+/deepseek-ai-dsh-session-data/use-this-package/entry-point:
+  en: 6a6e81fbf454113a
+  zh: a4ba238f1acacb02
+/deepseek-ai-dsh-session-data/use-this-package/read-only-and-writable-data:
+  en: fb62b8553daa8ce6
+  zh: 929c500bfdf78107
+/deepseek-ai-dsh-session-data/use-this-package/evaluate-state-by-definition:
+  en: 515c4e7d443b2780
+  zh: f1f2f020613df8e1
+/deepseek-ai-dsh-session-data/use-this-package/fork-child-data:
+  en: bff78403f5809560
+  zh: 48fc126a4ad327ca
+/deepseek-ai-dsh-session-data/use-this-package/errors:
+  en: a8fd01358b3fcac0
+  zh: c065595ec831ca36
+/deepseek-ai-dsh-session-data/use-this-package/module-augmentation:
+  en: 433ab5398eee076e
+  zh: 13b770414659b0ae
+/deepseek-ai-dsh-session-data/understand-the-implementation:
+  en: 267f0619f21be6d7
+  zh: 3276d40ae8d2db4b
+/deepseek-ai-dsh-session-data/further-exploration:
+  en: b7a017f607da99f5
+  zh: 4122202138816372
+/deepseek-ai-dsh-session-data/known-limitations-and-deferred-work:
+  en: 08eff4636b849b5b
+  zh: 9bab93e1be86cb8a
+/deepseek-ai-dsh-session-data/dev-note:
+  en: 5de1d6304e00c58f
+  zh: 3fee785f424f1018

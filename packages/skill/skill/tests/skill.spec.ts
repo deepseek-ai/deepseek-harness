@@ -388,9 +388,7 @@ describe('SkillRegistry registry', () => {
     })
     const outcome = pending.then(
       () => 'resolved',
-      (error: unknown) => error instanceof Error && error.message === '[unrenderable thrown value]'
-        ? 'aborted'
-        : 'other-error',
+      (error: unknown) => error instanceof Error ? 'aborted' : 'other-error',
     )
     await started
     controller.abort(hostileReason)
@@ -784,8 +782,8 @@ describe('SkillRegistry registry', () => {
     await Promise.resolve()
     expect(observed).toBe(1)
     expect(warnings).toEqual([
-      'skills/change listener threw: Error: observer threw',
-      'skills/change listener rejected: Error: observer rejected',
+      'skills/change listener threw: observer threw',
+      'skills/change listener rejected: observer rejected',
     ])
 
     disposeThrowing()
@@ -950,7 +948,7 @@ describe('SkillRegistry registry', () => {
 
     await expect(ctx.skills.list()).resolves.toEqual([])
     expect(warnings).toEqual([
-      'skill provider "hostile-failure" skipped: [unrenderable thrown value]',
+      'skill provider "hostile-failure" skipped: {}',
     ])
   })
 

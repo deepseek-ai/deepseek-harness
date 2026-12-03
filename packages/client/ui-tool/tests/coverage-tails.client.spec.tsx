@@ -81,7 +81,7 @@ describe('Tool presentation tails', () => {
       content: [], isError: false, subCalls: [],
     }
     const view = render(<BashRow {...bashProps(settled)} />)
-    const row = view.container.querySelector('[data-sample="bash"]')!
+    const row = view.container.querySelector('[data-sample="bash"] [data-disclosure-row]')!
     expect(row.textContent).toContain('运行命令')
     expect(row.textContent).toContain('Build')
     expect(row.getAttribute('data-clickable')).toBeNull()

@@ -27,7 +27,7 @@ function link(url: string, label = url): string { return `<a href="${text(url)}"
  */
 export async function desktopPublicationSummary(
   source: DesktopRetainedSource,
-  plans: readonly { readonly channel: 'nightly' | 'stable'; readonly plan: DesktopUploadPlan }[],
+  plans: readonly { readonly channel: 'nightly' | 'stable' | 'develop'; readonly plan: DesktopUploadPlan }[],
   approval: string,
   uploadWebsite: boolean,
   bucketOverride?: string,

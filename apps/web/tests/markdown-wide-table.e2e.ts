@@ -25,9 +25,9 @@ import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished
 import { createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import {
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
 } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-session-title'
 import {
   assertFixtureInventory,

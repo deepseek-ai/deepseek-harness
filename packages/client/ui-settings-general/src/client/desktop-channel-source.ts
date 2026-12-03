@@ -49,6 +49,18 @@ export class DesktopChannelSource {
    * @returns After the shell reports the result.
    */
   async select(channel: DesktopUpdateChannel): Promise<void> {
+    return this.change(channel, false)
+  }
+
+  /**
+   * Confirm nightly eligibility independently of ordinary channel selection.
+   * @returns After the confirmed unlock is saved and applied by the shell.
+   */
+  async unlockNightly(): Promise<void> {
+    return this.change('nightly', true)
+  }
+
+  private async change(channel: DesktopUpdateChannel, unlock: boolean): Promise<void> {
     if (!this.isLive() || this.store.getSnapshot().pending !== undefined) return
     const state = this.store.getSnapshot().state
     if (state?.channel === channel && state.error === undefined && !state.changing) return
@@ -57,7 +69,7 @@ export class DesktopChannelSource {
     this.store.set({ ...previous, pending: channel })
     let result: DesktopChannelChangeResult | undefined
     try {
-      result = await this.bridge.set(channel)
+      result = await (unlock ? this.bridge.unlockNightly() : this.bridge.set(channel))
     } catch (_error) {
       // An IPC failure has no reliable user-facing detail or confirmed new selection.
     }

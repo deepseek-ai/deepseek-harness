@@ -3,7 +3,8 @@ import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-session-title'
 import {
   assertFixtureInventory,
@@ -60,6 +61,33 @@ function mathFixture(): string {
           '| Symbol | Value |',
           '| --- | --- |',
           '| $\\theta$ | \\(\\frac{1}{5}\\) |',
+          '',
+          'Amounts such as $5 and $10 or US$18 stay text, and $$a^2 + b^2$$ within a line stays inline.',
+          '',
+          '$$a = b',
+          '',
+          'c = d$$',
+          '',
+          'A formula that is one line of a paragraph:',
+          '$$e = f$$',
+          'ends that paragraph. A fence does too:',
+          '$$',
+          'p = q',
+          '$$',
+          '',
+          '$$r = s$$ at the start of a sentence stays inline.',
+          '',
+          '## $$g = h$$',
+          '',
+          '- A formula under a list item, written without its indentation:',
+          '\\[',
+          'u = v',
+          '\\]',
+          '',
+          '$$',
+          'An opening delimiter without a closing delimiter stays text.',
+          '',
+          '- The list after it still renders.',
           '',
           DONE,
         ].join('\n'),
@@ -119,8 +147,8 @@ describe('web e2e: settled Markdown math rendering', () => {
 
   it.skipIf(MODE === 'record')('renders the settled reply without KaTeX errors', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-math-rendering'))
-    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(6)
-    await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(2)
+    await expect.poll(() => page.locator('.katex').count(), { timeout: 10_000 }).toBe(13)
+    await expect.poll(() => page.locator('.katex-display').count(), { timeout: 10_000 }).toBe(7)
     expect(await page.locator('.katex-error').count()).toBe(0)
     const fonts = await page.evaluate(async () => {
       const faces = [...document.fonts].filter(face => face.family.includes('KaTeX_'))

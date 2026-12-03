@@ -23,7 +23,8 @@ import LlmRuntime from '@deepseek-ai/dsh-llm'
 import NodeRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -151,7 +152,8 @@ async function setup(options: SetupOptions = {}) {
   })
   const native = createNativeFixture()
   const modules = {
-    llm: LlmRuntime, sessions: SessionStore, projections: SessionProjectionRegistry, systemPrompt: SystemPrompt,
+    llm: LlmRuntime, sessions: SessionStore, sessionData: PersistedSessionDataService, projections: SessionProjectionRegistry,
+    systemPrompt: SystemPrompt,
     tools: ToolRuntime, agents: AgentRegistry, agentLoop: AgentLoop, agentPresets: AgentPresets, preset: AgentPreset,
     fs: FileSystem, workingDirectory: WorkingDirectory, subprocess: Subprocess, userQuestions: UserQuestions,
     sandbox: Sandbox, sandboxPolicy: SandboxPolicy, sharedRuntime: NodeRuntime,
@@ -476,6 +478,7 @@ describe('Computer Use MCP composition', () => {
     expect(reset.isError).not.toBe(true)
     expect(texts(reset)).toEqual(['Program environment cleared: variables, imports, and application and window objects from earlier calls '
       + 'are gone. Application access granted earlier still applies; select applications again with cua.getApp.'])
+    expect(agent.inbox.nextStep.some(message => message.source.kind === 'ptc-mode')).toBe(false)
     const next = await run('inspect(JSON.stringify({ visits: globalThis.visits ?? null, hasApp: typeof app !== "undefined", cua: typeof cua }))')
     expect(next.content).toHaveLength(1)
     const state = lastJson(next) as { visits: null; hasApp: boolean; cua: string }

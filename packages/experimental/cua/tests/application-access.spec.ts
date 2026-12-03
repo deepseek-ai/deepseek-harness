@@ -40,7 +40,7 @@ const unusedConnector = () => { throw new Error('Mocked native client does not c
 
 const nativeConfig = { helperPath: '/fixture', cwd: '/', timeoutMs: 1000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 100,
   maxRequestBytes: 4096, maxResponseBytes: 4096, graceMs: 100, textEventIntervalMs: 1, maxClickHoldMs: 5000 }
-const identity = ApplicationAuthorizationResult.parse({ id: 'a'.repeat(64), name: 'Test application', executablePath: '/Applications/Fixture.app/Contents/MacOS/Fixture', persistable: true })
+const identity = ApplicationAuthorizationResult.parse({ id: 'a'.repeat(64), name: 'Test application', executablePath: '/Applications/Fixture.app/Contents/MacOS/Fixture' })
 const handle = 'fixture-app' as CuaAppHandle
 const signal = new AbortController().signal
 
@@ -211,7 +211,7 @@ it('reads cached activity outside the desktop lock and discards it if another wr
 
 it('saves, reuses, and revokes a native identity without executable path metadata', async () => {
   const f = await setup('Always allow')
-  const withoutPath = ApplicationAuthorizationResult.parse({ id: identity.id, name: identity.name, persistable: true })
+  const withoutPath = ApplicationAuthorizationResult.parse({ id: identity.id, name: identity.name })
   await f.access.select(f.agent, f.client, handle, withoutPath, signal)
   expect(f.answer.mock.calls[0]![0].questions[0]!.options).toContainEqual({ label: 'Always allow' })
   expect(f.grants()).toEqual([{ id: identity.id, name: identity.name }])
@@ -224,19 +224,18 @@ it('saves, reuses, and revokes a native identity without executable path metadat
 })
 
 it.each([
-  { persistable: true, writable: true, withIcon: true, offeredAlways: true },
-  { persistable: false, writable: true, withIcon: false, offeredAlways: false },
-  { persistable: true, writable: false, withIcon: true, offeredAlways: false },
-])('describes fixed approval for %j', async ({ persistable, writable, withIcon, offeredAlways }) => {
+  { writable: true, withIcon: true },
+  { writable: false, withIcon: false },
+])('describes fixed approval for %j', async ({ writable, withIcon }) => {
   const f = await setup('Allow for this session', { writable })
   const icon = 'data:image/png;base64,aWNvbg=='
-  await f.access.select(f.agent, f.client, handle, { ...identity, persistable }, signal, withIcon ? icon : undefined)
+  await f.access.select(f.agent, f.client, handle, identity, signal, withIcon ? icon : undefined)
   const request = f.answer.mock.calls[0]![0]
   const question = request.questions[0]!
   expect(question).toMatchObject({
     id: 'cua-app-access',
     question: 'Allow computer use to launch if needed, read, capture, and control Test application?',
-    detail: offeredAlways
+    detail: writable
       ? 'Once allowed, the agent can view and operate this app. You can manage app permissions anytime in plugin settings.'
       : 'Once allowed, the agent can view and operate this app for this session.',
     intent: { kind: 'approval', approve: 'Allow for this session', reject: 'Deny',
@@ -244,7 +243,7 @@ it.each([
         question: { en: 'Allow agent to control this application via computer use?',
           zh: '允许智能体自动操作此应用吗？',
           ja: 'エージェントが Computer Use でこのアプリを操作することを許可しますか？' },
-        detail: offeredAlways
+        detail: writable
           ? { en: 'Once allowed, the agent can view and operate this app. You can manage app permissions anytime in plugin settings.',
             zh: '允许后，智能体将能够查看并操作此应用。你可随时在插件设置中管理应用权限。',
             ja: '許可すると、エージェントはこのアプリの内容を確認して操作できます。アプリの権限はプラグイン設定からいつでも管理できます。' }
@@ -257,10 +256,10 @@ it.each([
       },
     },
   })
-  expect(question.options).toEqual(offeredAlways
+  expect(question.options).toEqual(writable
     ? [{ label: 'Allow for this session' }, { label: 'Deny' }, { label: 'Always allow' }]
     : [{ label: 'Allow for this session' }, { label: 'Deny' }])
-  if (offeredAlways) expect(question.intent).toHaveProperty('always', 'Always allow')
+  if (writable) expect(question.intent).toHaveProperty('always', 'Always allow')
   else expect(question.intent).not.toHaveProperty('always')
   if (withIcon) expect(question.intent).toHaveProperty('subject.icon', icon)
   else expect(question.intent).not.toHaveProperty('subject.icon')
@@ -305,12 +304,11 @@ it.each(['Allow for this session', 'Always allow'])('shares %s across installati
 })
 
 it('does not reuse a saved grant for another identity at the same executable path', async () => {
-  const { persistable: _persistable, ...grant } = identity
-  const f = await setup('Deny', { initial: [grant] })
+  const f = await setup('Deny', { initial: [identity] })
   const changed = { ...identity, id: ApplicationAuthorizationResult.shape.id.parse('b'.repeat(64)) }
   await expect(f.access.select(f.agent, f.client, handle, changed, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   expect(f.answer).toHaveBeenCalledOnce()
-  expect(f.grants()).toEqual([grant])
+  expect(f.grants()).toEqual([identity])
 })
 
 it('does not repeatedly ask after an application is denied', async () => {
@@ -338,15 +336,14 @@ it('preserves an unavailable answerer error without granting access', async () =
   expect(f.grants()).toEqual([])
 })
 
-it('refuses a forged Always allow answer for a nonpersistable application', async () => {
-  const f = await setup('Always allow')
-  await expect(f.access.select(f.agent, f.client, handle, { ...identity, persistable: false }, signal)).rejects.toThrow('APP_ACCESS_DENIED')
+it('refuses a forged Always allow answer with an in-memory store', async () => {
+  const f = await setup('Always allow', { writable: false })
+  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   expect(f.save).not.toHaveBeenCalled()
 })
 
-it('reuses only saved persistable identities when a task or helper is replaced', async () => {
-  const { persistable: _persistable, ...grant } = identity
-  const f = await setup('Deny', { initial: [grant] })
+it('reuses saved identities when a task or helper is replaced', async () => {
+  const f = await setup('Deny', { initial: [identity] })
   await f.access.select(f.agent, f.client, handle, identity, signal)
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, replacement, handle, identity, signal)
@@ -668,10 +665,9 @@ it.each(['revoked', 'session revision'])('rejects a delayed answer after another
   const pending = f.access.select(f.agent, f.client, handle, identity, signal)
   const rejected = expect(pending).rejects.toThrow('APP_ACCESS_REVOKED')
   await entered.promise
-  const { persistable: _persistable, ...grant } = identity
   await f.store.withState(signal, transaction => transaction.save({ migrated: true, applications: {
     [identity.id]: { revoked: change === 'revoked' ? 1 : 0, sessions: change === 'session revision' ? {
-      [f.agent.id]: { identity: grant, decision: 'deny', revision: 1 },
+      [f.agent.id]: { identity, decision: 'deny', revision: 1 },
     } : {} },
   } }))
   answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })

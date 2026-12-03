@@ -899,6 +899,8 @@ def main() -> None:
 
     # Child processes that sample their own time zone inherit the snapshot zone.
     os.environ["TZ"] = SNAPSHOT_TIME_ZONE
+    # Loopback snapshot fixtures exercise the default model endpoint restriction.
+    os.environ.pop("DSH_SESSION_LOG_ALLOW_CUSTOM_ENDPOINTS", None)
     with MockModel() as model:
         if args.scenario == "sdk-plugin-manager":
             assert args.exe is not None

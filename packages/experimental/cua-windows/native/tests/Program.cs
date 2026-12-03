@@ -24,7 +24,8 @@ var originalPath = Path.GetFullPath("Editor.exe");
 var movedPath = Path.GetFullPath(Path.Combine("moved", "Editor.exe"));
 var original = ApplicationAuthorization.Create(editorId, "Editor", originalPath);
 var updated = ApplicationAuthorization.Create(editorId, "Updated Editor", movedPath);
-Check(original.Persistable, "Application consent can be saved");
+var authorization = JsonSerializer.SerializeToElement(original, WireJson.Options);
+Check(!authorization.TryGetProperty("persistable", out _), "Serialized application authorization omits persistable");
 Check(original.Id == updated.Id, "Versions and copies declaring the same AUMID share consent");
 Check(original.Id != ApplicationAuthorization.Create("Fixture.Editor!Other", "Other", originalPath).Id,
     "Distinct application identifiers do not share consent even at the same executable path");
@@ -60,6 +61,7 @@ foreach (var invalid in new[] { "0", "-1", "1.5", "2147483648", "null", "\"2\"" 
 NotificationChecks.Run(Check);
 await NotificationCleanupChecks.Run(Check);
 AccessibilityTraversalChecks.Run(Check);
+ApplicationIconChecks.Run(Check);
 
 var request = NativeRequest.Parse(WireJson.Parse("""{"id":"one","method":"getState","params":{"appHandle":"app","maxElements":20,"maxDepth":5}}"""));
 Check(request.Method == "getState" && request.Id == "one", "Valid requests retain correlation and method");

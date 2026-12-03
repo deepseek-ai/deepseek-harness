@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Session, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
 import { createUserMessage, isAgentLoopRequest, ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -17,7 +18,7 @@ import * as Cordis from '@deepseek-ai/cordis'
 import * as DshError from '@deepseek-ai/dsh-error'
 import * as Llm from '@deepseek-ai/dsh-llm'
 import * as Scope from '@deepseek-ai/dsh-scope'
-import * as SessionPackage from '@deepseek-ai/dsh-session'
+import * as SessionPackage from '@deepseek-ai/dsh-session-store'
 import * as Tools from '@deepseek-ai/dsh-tools'
 import * as UtilCrypto from '@deepseek-ai/dsh-util-crypto'
 import * as Schemastery from '@deepseek-ai/schemastery'
@@ -1273,7 +1274,7 @@ describe('background summaries through a real agent loop', () => {
 async function secondTimelineCopy(): Promise<typeof Timeline> {
   const shared = new Map<string, object>([
     ['@deepseek-ai/cordis', Cordis], ['@deepseek-ai/dsh-error', DshError], ['@deepseek-ai/dsh-llm', Llm],
-    ['@deepseek-ai/dsh-scope', Scope], ['@deepseek-ai/dsh-session', SessionPackage], ['@deepseek-ai/dsh-tools', Tools],
+    ['@deepseek-ai/dsh-scope', Scope], ['@deepseek-ai/dsh-session-store', SessionPackage], ['@deepseek-ai/dsh-tools', Tools],
     ['@deepseek-ai/dsh-util-crypto', UtilCrypto], ['@deepseek-ai/schemastery', Schemastery], ['zod', Zod],
   ])
   for (const [id, namespace] of shared) vi.doMock(id, () => namespace)

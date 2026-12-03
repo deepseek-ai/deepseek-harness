@@ -116,7 +116,7 @@ import Foundation
         guard bundle.pathExtension == "app", let identifier else { return nil }
         var result: [String: JSONValue] = ["name": .string(bundle.lastPathComponent), "path": .string(bundle.path),
                                          "bundleId": .string(identifier)]
-        if let icon = ApplicationCatalog.icon(at: bundle.path) { result["icon"] = .string(icon) }
+        if let icon = ApplicationCatalog.icon(at: bundle.path) ?? ApplicationCatalog.genericIcon { result["icon"] = .string(icon) }
         return .object(result)
     }
 

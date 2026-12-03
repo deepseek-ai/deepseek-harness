@@ -387,6 +387,19 @@ export interface ForgeCommitRange {
 }
 
 /**
+ * The changes of a change request up to one commit, from the merge base of its base commit with that commit: what the
+ * whole change request showed while that commit was its head. The commit need not be among the change request's listed
+ * commits, as after its branch was rewritten.
+ */
+export interface ForgeCommitsUpTo {
+  /** Full object name of the commit the changes end at. */
+  readonly upTo: string
+}
+
+/** The commits a change request view shows instead of the whole change request. */
+export type ForgeChangeCommits = ForgeCommitRange | ForgeCommitsUpTo
+
+/**
  * Which local changes a diff covers. Without `head` each reads the checkout of the Session's current directory through
  * Git. With `head`, the full ref name of a branch under `refs/heads/` or `refs/remotes/`, it reads that branch in place
  * of the checked-out one: in the worktree of the repository that has the branch checked out, where every scope applies
@@ -516,7 +529,7 @@ export interface ForgeLocalWriteResult {
 
 /** Changes of a change request, or of consecutive commits of it, as its code host computes them. */
 export interface ForgeChangeRequestDiff {
-  /** Commit whose new side the diff describes: the head, or the last chosen commit. */
+  /** Commit whose new side the diff describes: the head, the last chosen commit, or the commit the changes go up to. */
   readonly headSha: string
   /** Changed files in the host's order. */
   readonly files: readonly ForgeDiffFile[]
@@ -559,7 +572,10 @@ export interface ForgeLensResult {
 export type ForgeLensSource =
   /** Local changes of a Session's checkout in one scope. */
   | { readonly kind: 'local'; readonly scope: ForgeLocalScope }
-  /** A change request at one head commit, whole or as consecutive commits. */
+  /**
+   * A change request at one head commit, whole or as consecutive commits. A view of its changes up to an earlier commit
+   * is the whole change request with that commit as `headSha`.
+   */
   | { readonly kind: 'change'; readonly ref: ChangeRequestRef; readonly headSha: string; readonly commits: ForgeCommitRange | null }
 
 /** What one `classify` call receives. */
@@ -594,10 +610,10 @@ export interface ForgeLens {
 
 /** What a changes view asks a lens to classify: its source, the version of the files it shows, and the lens. */
 export interface ForgeLensRequest {
-  /** The view's source: local changes in a scope, or a binding URL with its chosen commits. */
+  /** The view's source: local changes in a scope, or a binding URL with its chosen commits or the commit its changes go up to. */
   readonly source:
     | { readonly kind: 'local'; readonly scope: ForgeLocalScope }
-    | { readonly kind: 'change'; readonly url: string; readonly commits: ForgeCommitRange | null }
+    | { readonly kind: 'change'; readonly url: string; readonly commits: ForgeChangeCommits | null }
   /** `lensVersion` of the files the view shows; files read since with another version refuse the request. */
   readonly version: string
   /** Identity of the registered lens. */
@@ -788,7 +804,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'forgePanel/checks-failed': Record<string, never>
     /** The code host did not provide the change request's diff or file, or its status has not been read yet; the message says why. */
     'forgePanel/diff-failed': Record<string, never>
-    /** A chosen commit is no longer among the listed commits of the branch or change request, or the commits are out of order. */
+    /**
+     * A chosen commit is no longer among the listed commits of the branch or change request, the commits are out of
+     * order, or the commit a change request's changes go up to is not a full object name or one the code host has.
+     */
     'forgePanel/commits-missing': Record<string, never>
     /** A chosen commit after the first lacks the commit listed before it as its first parent, so two ends cannot name the run. */
     'forgePanel/commits-not-linear': Record<string, never>

@@ -1,5 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, ReactNode, RefObject } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type {
+  CSSProperties, FocusEvent as ReactFocusEvent, MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent, ReactNode, RefObject,
+} from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { useMenuSubmenu, menuHoverAllowed } from './useMenuSubmenu.ts'
@@ -100,6 +102,41 @@ export function MenuItemButton({ onSelect, ...props }: MenuItemButtonProps) {
 /** Buttons reachable by keyboard within a menu row group. */
 function menuButtons(container: HTMLElement | null): HTMLButtonElement[] {
   return Array.from(container?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
+}
+
+/** One data row, with its pointer, focus, and activation handlers bound to that entry. */
+function MenuEntryRow({ entry, reserveIcon, selected, selection, submenu, onSelect }: {
+  readonly entry: MenuItem
+  readonly reserveIcon: boolean
+  readonly selected: boolean
+  readonly selection: 'check' | 'fill'
+  readonly submenu: ReturnType<typeof useMenuSubmenu>
+  readonly onSelect: ((id: string) => void) | undefined
+}) {
+  const hasSub = entry.submenu !== undefined && entry.submenu.length > 0
+  const enter = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (!menuHoverAllowed(event) || entry.disabled) return
+    const trigger = event.currentTarget.querySelector<HTMLButtonElement>('button')
+    if (trigger !== null) submenu.openChild(entry.id, trigger)
+  }, [entry.disabled, entry.id, submenu])
+  const leave = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => { if (menuHoverAllowed(event)) submenu.leave() }, [submenu])
+  const focus = useCallback((event: ReactFocusEvent<HTMLButtonElement>): void => {
+    submenu.focusParent(entry.id, event.currentTarget)
+  }, [entry.id, submenu])
+  const activate = useCallback((event: ReactMouseEvent<HTMLButtonElement>): void => {
+    if (hasSub) submenu.openChild(entry.id, event.currentTarget, true)
+    else onSelect?.(entry.id)
+  }, [entry.id, hasSub, onSelect, submenu])
+  return (
+    <MenuRow icon={entry.icon} reserveIcon={reserveIcon}
+      disabled={entry.disabled} danger={entry.danger} shortcut={entry.shortcut}
+      selected={selected} selection={selection}
+      aria-haspopup={hasSub ? 'menu' : undefined}
+      aria-expanded={hasSub ? submenu.entry?.id === entry.id && !submenu.hidden : undefined}
+      wrapperProps={hasSub ? { onPointerEnter: enter, onPointerLeave: leave } : undefined}
+      onFocus={hasSub ? focus : undefined}
+      onClick={activate}>{entry.label}</MenuRow>
+  )
 }
 
 /**
@@ -263,7 +300,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
    * top of the page.
    * @param navigation - whether explicit keyboard traversal should retain its focus indicator.
    */
-  const refocusAnchor = (navigation = false): void => {
+  const refocusAnchor = useCallback((navigation = false): void => {
     const remembered = triggerRef.current
     const trigger = returnFocus?.() ?? (remembered?.isConnected ? remembered : anchorRef?.current) ?? null
     const target = trigger !== null && document.contains(trigger) && !(trigger as HTMLButtonElement).disabled
@@ -271,7 +308,7 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     if (target == null) return
     if (navigation) target.focus()
     else focusWithoutRing(target)
-  }
+  }, [anchorRef, returnFocus])
 
   /**
    * Post-selection focus, for the paths where the rows unmount with the list.
@@ -280,15 +317,15 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
    * preview button): only a keyboard left on the closing list (or on the body
    * its removal produced) comes back to the trigger.
    */
-  const refocusAfterSelection = (): void => {
+  const refocusAfterSelection = useCallback((): void => {
     const navigation = selectingWithTab.current
     queueMicrotask(() => {
       if (openRef.current && exitingRef.current === undefined) return
       const active = document.activeElement
       if (active === null || active === document.body || listRef.current?.contains(active) === true
-        || submenu.contains(active)) refocusAnchor(navigation)
+        || submenuEvents.current.contains(active)) refocusAnchor(navigation)
     })
-  }
+  }, [refocusAnchor])
   const exitingRef = useRef(exiting)
   exitingRef.current = exiting
   const openRef = useRef(open)
@@ -535,25 +572,9 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
   const footerColumns = menuIconColumns(footer ?? [], contextual)
   const renderEntry = (entry: MenuEntry, columns: ReadonlySet<MenuEntry>) => {
     if ('type' in entry) return renderMenuDecoration(entry)
-    const hasSub = entry.submenu !== undefined && entry.submenu.length > 0
-    return <MenuRow key={entry.id} icon={entry.icon} reserveIcon={columns.has(entry)}
-      disabled={entry.disabled} danger={entry.danger} shortcut={entry.shortcut}
+    return <MenuEntryRow key={entry.id} entry={entry} reserveIcon={columns.has(entry)}
       selected={entry.id === selectedId || selectedIds?.includes(entry.id) === true} selection={selection}
-      aria-haspopup={hasSub ? 'menu' : undefined}
-      aria-expanded={hasSub ? submenu.entry?.id === entry.id && !submenu.hidden : undefined}
-      wrapperProps={hasSub ? {
-        onPointerEnter: (event) => {
-          if (!menuHoverAllowed(event) || entry.disabled) return
-          const trigger = event.currentTarget.querySelector<HTMLButtonElement>('button')
-          if (trigger !== null) submenu.openChild(entry.id, trigger)
-        },
-        onPointerLeave: (event) => { if (menuHoverAllowed(event)) submenu.leave() },
-      } : undefined}
-      onFocus={hasSub ? (event) => { submenu.focusParent(entry.id, event.currentTarget) } : undefined}
-      onClick={(event) => {
-        if (hasSub) submenu.openChild(entry.id, event.currentTarget, true)
-        else onSelect?.(entry.id)
-      }}>{entry.label}</MenuRow>
+      submenu={submenu} onSelect={onSelect} />
   }
 
   const rows = <>
@@ -568,14 +589,36 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
     )}
   </>
   const visible = exiting === undefined && !submenu.page
+  // The search view nests its rows in one scroll box, so that box only carries the menu role when a row exists.
+  const searchRowsRole = visible && (items.length > 0 || children != null || !!footer?.length) ? 'menu' : undefined
   const cardStyle: CSSProperties & { '--dsh-menu-visible-rows'?: number } = {
     positionAnchor: portal ? anchorName : undefined,
     ...(maxVisibleRows === undefined ? {} : { '--dsh-menu-visible-rows': maxVisibleRows }),
   }
-  const updateSearch = (value: string): void => {
+  const updateSearch = useCallback((value: string): void => {
     if (viewportRef.current !== null) viewportRef.current.scrollTop = 0
     search?.onChange(value)
-  }
+  }, [search])
+  const clearSearch = useCallback((): void => {
+    updateSearch('')
+    searchRef.current?.focus({ preventScroll: true })
+  }, [updateSearch])
+
+  const stopListClick = useCallback((event: ReactMouseEvent<HTMLDivElement>): void => {
+    event.stopPropagation()
+    const row = event.target instanceof Element ? event.target.closest('button[role="menuitem"]') : null
+    if (row !== null && row.getAttribute('aria-haspopup') !== 'menu') refocusAfterSelection()
+  }, [refocusAfterSelection])
+
+  const dismissFromContextMenu = useCallback((event: ReactMouseEvent<HTMLDivElement>): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    onClose()
+  }, [onClose])
+
+  const collapseFromHover = useCallback((event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (menuHoverAllowed(event)) submenu.collapseFrom(event)
+  }, [submenu])
 
   const list = open && positioned && (
     <MenuSurface compact={compact} id={contextual ? menuId : undefined}
@@ -596,15 +639,9 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
       // activation lands — data rows and component rows alike — so the
       // post-selection focus return is decided once here, after the row's
       // own handler ran; a submenu parent only opened its card.
-      onClick={(e) => {
-        e.stopPropagation()
-        const row = e.target instanceof Element ? e.target.closest('button[role="menuitem"]') : null
-        if (row !== null && row.getAttribute('aria-haspopup') !== 'menu') refocusAfterSelection()
-      }}
-      onContextMenu={contextual ? (event) => {
-        event.preventDefault(); event.stopPropagation(); onClose()
-      } : undefined}
-      onPointerOver={(event) => { if (menuHoverAllowed(event)) submenu.collapseFrom(event) }}
+      onClick={stopListClick}
+      onContextMenu={contextual ? dismissFromContextMenu : undefined}
+      onPointerOver={collapseFromHover}
       onFocus={submenu.collapseFrom}
     >
       {/* Child cards anchor to this unscrolled box, which matches the card itself. */}
@@ -620,14 +657,10 @@ export function Menu({ open, anchor, items = [], children, submenuBackLabel, sel
           value={search.value}
           onChange={updateSearch}
           clearLabel={search.clearLabel}
-          onClear={() => {
-            updateSearch('')
-            searchRef.current?.focus({ preventScroll: true })
-          }}
+          onClear={clearSearch}
         />
         {search.emptyMessage !== undefined && items.length === 0 && <div role="status" className={css.searchStatus}>{search.emptyMessage}</div>}
-        <div ref={searchRowsRef} className={css.searchRows}
-          role={visible && (items.length > 0 || children != null || !!footer?.length) ? 'menu' : undefined}>{rows}</div>
+        <div ref={searchRowsRef} className={css.searchRows} role={searchRowsRole}>{rows}</div>
       </>}
     </MenuSurface>
   )

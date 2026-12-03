@@ -15,7 +15,7 @@ import type {
 } from '@deepseek-ai/dsh-experimental-forge'
 import type { SessionChangeRequest } from '@deepseek-ai/dsh-experimental-forge-session'
 import type { WorktreeCleanup } from '@deepseek-ai/dsh-experimental-worktree/types'
-import { appendPluginRecord } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-session-projection-cache'
@@ -46,7 +46,7 @@ import { ChangeRequestStates, changeRequestStatesDomain } from './states.ts'
 import { Reader, ViewerLists } from './viewer-lists.ts'
 import type { KeptPanel, PanelConfig } from './panel.ts'
 import type {
-  Config, ForgeBaseBranches, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeCommitRange, ForgeDiffFile,
+  Config, ForgeBaseBranches, ForgeChangeCommits, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeCommitRange, ForgeDiffFile,
   ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewRepository,
   ForgeExtensionState, ForgeLens, ForgeLensFrame, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope,
   ForgeLocalWrite, ForgeLocalWriteResult,
@@ -531,16 +531,16 @@ export class ForgePanelController extends TypertRemoteService {
   }
 
   /**
-   * Read the changes of a change request the review page shows, or of consecutive commits of it.
+   * Read the changes of a change request the review page shows, of consecutive commits of it, or of it up to one commit.
    * @param url - web URL of the change request.
-   * @param commits - consecutive commits of the change request, or null for all of it.
+   * @param commits - consecutive commits of the change request, the commit its changes go up to, or null for all of it.
    * @param signal - request cancellation.
    * @returns the files and the commit they end at, without a local checkout count.
    * @throws as {@link ForgePanelController.changeRequestDiff} does, with `forgePanel/unrecognized-url` in place of
    * `forgePanel/not-bound`.
    */
   @Remote
-  async reviewDiff(url: string, commits: ForgeCommitRange | null, signal: AbortSignal): Promise<ForgeChangeRequestDiff> {
+  async reviewDiff(url: string, commits: ForgeChangeCommits | null, signal: AbortSignal): Promise<ForgeChangeRequestDiff> {
     signal.throwIfAborted()
     return await this.readDiff(this.served(url), commits, signal, async () => await Promise.resolve(null))
   }
@@ -992,24 +992,29 @@ export class ForgePanelController extends TypertRemoteService {
    * of the commit the diff ends at. Without `commits` the diff covers the change
    * request at the head commit of its latest status; a patch already read at the
    * same head commit and base branch is reused from memory with its attributes, for
-   * any Session, until `maxCachedDiffBytes` evicts it. With `commits`, it covers those
-   * commits, from the first one's first parent to the last, and is read every time.
+   * any Session, until `maxCachedDiffBytes` evicts it. With consecutive `commits`, it covers those
+   * commits, from the first one's first parent to the last; with `commits` up to one commit, it covers
+   * the change request as that commit ended it, from the merge base of the status's base commit with
+   * that commit, which the host reads by name whether or not the change request still lists it. Either
+   * is read every time.
    * @param session - Session the change request is bound to.
    * @param url - binding URL of the change request.
-   * @param commits - consecutive commits of the change request, or null for all of it.
+   * @param commits - consecutive commits of the change request, the commit its changes go up to, or null for all of it.
    * @param signal - request cancellation.
    * @returns the files, the commit they end at, each file's web page, and the commits the checkout has beyond the head.
    * @throws `forgePanel/not-bound` unless the URL is a visible binding of the Session that a provider serves;
-   * `forgePanel/commits-missing` when chosen commits are not among the change request's commits in order;
+   * `forgePanel/commits-missing` when chosen commits are not among the change request's commits in order, and for a
+   * commit to go up to that is not a full object name or that the host does not have;
    * `forgePanel/commits-not-linear` when a chosen commit's first parent is not the commit listed before it;
    * `forgePanel/stale-head` without `commits` when the head moved past the latest status, which is then polled again;
    * `forgePanel/diff-too-large` when the host or its provider refuses the diff over a size limit;
-   * `forgePanel/diff-failed` before its status was read, for a first chosen commit without a parent, and when the host
-   * does not provide the commits, the diff, or an existing `.gitattributes` otherwise.
+   * `forgePanel/diff-failed` before its status was read, for a first chosen commit without a parent, for changes up
+   * to a commit while the status names no base commit, and when the host does not provide the commits, the merge
+   * base, the diff, or an existing `.gitattributes` otherwise.
    */
   @Remote
   async changeRequestDiff(
-    session: Session, url: string, commits: ForgeCommitRange | null, signal: AbortSignal,
+    session: Session, url: string, commits: ForgeChangeCommits | null, signal: AbortSignal,
   ): Promise<ForgeChangeRequestDiff> {
     signal.throwIfAborted()
     return await this.readDiff(this.bound(session, url), commits, signal, async (headBranch, headSha) => {
@@ -1558,6 +1563,35 @@ export class ForgePanelController extends TypertRemoteService {
   }
 
   /**
+   * The files of a change request up to a commit, from the merge base of the status's base commit with it, which is
+   * returned too. The provider reads that commit by name, so it may have left the change request's listed commits; a
+   * commit the host does not have is refused as `forgePanel/commits-missing`.
+   */
+  private async filesUpTo(
+    ref: ChangeRequestRef, snapshot: ChangeRequestSnapshot, commit: string, signal: AbortSignal,
+  ): Promise<{ readonly files: ForgeDiffFile[]; readonly parent: string }> {
+    if (!isCommit(commit)) throw new RemoteError('forgePanel/commits-missing', 'The chosen commit is not a full object name', {})
+    if (snapshot.baseSha === undefined) {
+      throw new RemoteError('forgePanel/diff-failed', 'The code host provider reports no base commit to compare from', {})
+    }
+    const base = await this.home.forge.mergeBase(ref, snapshot.baseSha, commit, signal)
+    if (typeof base !== 'string') throw upToError(base)
+    const { patch, attributes } = await this.patchAt(ref, commit, async (operation) => {
+      const compared = await this.home.forge.compare(ref, base, commit, operation)
+      if (typeof compared !== 'string') throw upToError(compared)
+      return compared
+    }, signal)
+    return { files: this.layers.classify(parseDiff(patch), attributes), parent: base }
+  }
+
+  /** The files of chosen commits of a change request with the commit their old side shows. */
+  private async chosenFiles(
+    ref: ChangeRequestRef, snapshot: ChangeRequestSnapshot, commits: ForgeChangeCommits, signal: AbortSignal,
+  ): Promise<{ readonly files: ForgeDiffFile[]; readonly parent: string }> {
+    return 'upTo' in commits ? await this.filesUpTo(ref, snapshot, commits.upTo, signal) : await this.commitFiles(ref, commits, signal)
+  }
+
+  /**
    * Read a patch that ends at `commit` together with the root `.gitattributes` at that commit. A failed patch read
    * cancels the attributes read. Both reads end before the result: the patch's failure passes on first, and the
    * attributes failure only after the patch was read, so the outcome does not depend on which read ends first.
@@ -1643,9 +1677,9 @@ export class ForgePanelController extends TypertRemoteService {
     return result
   }
 
-  /** Read the changes of a change request at the head of its latest status, or of chosen commits; `ahead` counts local commits. */
+  /** Read the changes of a change request at the head of its latest status, or of its chosen commits; `ahead` counts local commits. */
   private async readDiff(
-    target: ChangeRequestTarget, commits: ForgeCommitRange | null, signal: AbortSignal,
+    target: ChangeRequestTarget, commits: ForgeChangeCommits | null, signal: AbortSignal,
     ahead: (headBranch: string, headSha: string) => Promise<number | null>,
   ): Promise<ForgeChangeRequestDiff> {
     const { ref, update } = target
@@ -1653,9 +1687,10 @@ export class ForgePanelController extends TypertRemoteService {
       throw new RemoteError('forgePanel/diff-failed', 'The change request status has not been read yet', {})
     }
     if (commits !== null) {
-      const { files } = await this.commitFiles(ref, commits, signal)
-      const fileUrls = Object.fromEntries(files.map(file => [file.path, this.home.forge.fileUrl(ref, commits.to, file.path)]))
-      return { headSha: commits.to, files, localAhead: null, fileUrls }
+      const { files } = await this.chosenFiles(ref, update.snapshot, commits, signal)
+      const end = lastOf(commits)
+      const fileUrls = Object.fromEntries(files.map(file => [file.path, this.home.forge.fileUrl(ref, end, file.path)]))
+      return { headSha: end, files, localAhead: null, fileUrls }
     }
     const { headSha, headBranch } = update.snapshot
     const files = await this.headFiles(ref, update.snapshot, signal)
@@ -1925,6 +1960,9 @@ export class ForgePanelController extends TypertRemoteService {
     let files: ForgeDiffFile[]
     let newCommit: string
     let oldCommit: (inner: AbortSignal) => Promise<string>
+    // A lens sees changes up to a commit as the whole change request with that commit as its head.
+    let shownHead = snapshot.headSha
+    let shownRange: ForgeCommitRange | null = null
     if (commits === null) {
       files = await this.headFiles(ref, snapshot, signal)
       newCommit = snapshot.headSha
@@ -1940,14 +1978,16 @@ export class ForgePanelController extends TypertRemoteService {
         }
       }
     } else {
-      const read = await this.commitFiles(ref, commits, signal)
+      const read = await this.chosenFiles(ref, snapshot, commits, signal)
       files = read.files
-      newCommit = commits.to
+      newCommit = lastOf(commits)
       oldCommit = () => Promise.resolve(read.parent)
+      if ('upTo' in commits) shownHead = commits.upTo
+      else shownRange = commits
     }
     return {
       key: JSON.stringify(['change', changeRequestKey(ref), newCommit, commits]),
-      source: { kind: 'change', ref, headSha: snapshot.headSha, commits },
+      source: { kind: 'change', ref, headSha: shownHead, commits: shownRange },
       files,
       read: async (side, file, inner) => {
         if (file.binary || (side === 'old' ? file.status === 'added' : file.status === 'deleted')) return null
@@ -1986,6 +2026,15 @@ export class ForgePanelController extends TypertRemoteService {
     }
     return panel
   }
+}
+
+/**
+ * Name the commit that chosen commits of a change request end at.
+ * @param commits - the chosen commits.
+ * @returns the last commit's object name.
+ */
+function lastOf(commits: ForgeChangeCommits): string {
+  return 'upTo' in commits ? commits.upTo : commits.to
 }
 
 /**
@@ -2044,6 +2093,15 @@ function readError(failure: ForgeFailure): RemoteError {
     /* v8 ignore next -- closed ForgeFailure code union exhaustiveness guard */
     default: return assertNever(failure.code, 'ForgeFailure.code')
   }
+}
+
+/**
+ * Report why the code host did not provide the merge base or the diff of the changes up to a commit.
+ * @param failure - the provider's failure.
+ * @returns `forgePanel/commits-missing` when the host does not have the commit, else what {@link readError} reports.
+ */
+function upToError(failure: ForgeFailure): RemoteError {
+  return failure.code === 'not-found' ? new RemoteError('forgePanel/commits-missing', failure.message, {}) : readError(failure)
 }
 
 /**

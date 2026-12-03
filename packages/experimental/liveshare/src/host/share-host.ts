@@ -30,7 +30,13 @@ import {
 import { createViewerAccessPolicy, readerWriteRefusal, type ViewerAccessFacts } from './viewer-access-policy.ts'
 import { bundleTitlesOf, type BundleTitleEntry, type BundleTitleSource } from './bundle-titles.ts'
 import { createRelayTransport, processRelayEnvironment } from './relay-fetch.ts'
-import { readPluginMetadata, shareableViewerCatalog } from './shareable-catalog.ts'
+import {
+  EndpointOfferCache,
+  readPluginMetadata,
+  shareableViewerCatalog,
+  type PluginGroupingReader,
+} from './shareable-catalog.ts'
+import type { ShareableEndpointOffer, ShareablePluginCatalog } from './viewer-capability-types.ts'
 import { shareViewerOf } from './viewer-principal.ts'
 import { loadOwnerCredential } from './owner-credential-file.ts'
 import { ForkRegistry } from './fork-registry.ts'
@@ -42,6 +48,7 @@ import {
   preflightForkChild,
 } from './fork-enforcement.ts'
 import { readViewerAsset } from './viewer-assets.ts'
+import { createViewerImageReader } from './viewer-image.ts'
 import type { ForkShareState } from './fork-policy.ts'
 import type { ForkToolExecution } from './fork-tool-guard.ts'
 import type { ShareRpcActor } from '@deepseek-ai/dsh-experimental-liveshare-protocol'
@@ -251,26 +258,55 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
   function accessChanged(): void {
     ctx.get('remoteAccess')?.invalidate()
   }
-  /** Bundle titles preferred over a component package's own title; filled after the plugin manager answers. */
-  let bundleTitles: ReadonlyMap<string, BundleTitleEntry> = new Map()
-  const pluginManager = ctx.reflect.get('pluginManager') as BundleTitleSource | undefined
-  if (pluginManager !== undefined) {
-    void bundleTitlesOf(pluginManager).then((titles) => { bundleTitles = titles })
+  /**
+   * The bundles the plugin manager reported, with the grouping they give each component package; undefined
+   * until it has reported. No plugin method is offered before then, because no component can yet be told
+   * apart from a component of a core profile bundle.
+   */
+  let reportedBundles: { readonly titles: ReadonlyMap<string, BundleTitleEntry>; readonly groupingOf: PluginGroupingReader }
+    | undefined
+  // The plugin manager is optional and may start after this host, so the listing runs whenever one is
+  // available rather than once at mount. A listing that settles after its manager went away applies nothing.
+  ctx.inject(['pluginManager'], (scope) => {
+    const listing = new AbortController()
+    scope.effect(() => () => { listing.abort() }, 'liveshare-share-host: bundle listing')
+    const manager = scope.get('pluginManager') as BundleTitleSource
+    void bundleTitlesOf(manager).then((titles) => {
+      if (listing.signal.aborted) return
+      reportedBundles = { titles, groupingOf: bundleGroupingOf(titles) }
+      // A row's key becomes its bundle name, and core components leave the offer, so open reader snapshots
+      // recompute against the regrouped offer.
+      accessChanged()
+    }, (error: unknown) => {
+      if (listing.signal.aborted) return
+      console.warn(`[liveshare] the plugin manager could not list its bundles, so share viewers are offered no plugin method: ${describeError(error)}`)
+    })
+  })
+  // A method registered or withdrawn changes what a share exposing it grants: open reader snapshots
+  // recompute, while decisions already read the registry as it stands.
+  ctx.inject(['typert'], (scope) => {
+    scope.typert.local.subscribe(() => { accessChanged() })
+  })
+  /** The offer kept for the registry snapshot and grouping it came from. */
+  const offerCache = new EndpointOfferCache()
+  /** @see ViewerAccessFacts.offeredEndpoints */
+  const offeredEndpoints = (): readonly ShareableEndpointOffer[] => {
+    const reported = reportedBundles
+    return reported === undefined ? [] : offerCache.read(ctx.get('typert')?.local, reported.groupingOf)
   }
-  /** The platform catalog, narrowed to endpoints this Host actually registers. */
-  const offeredCapabilities = () => shareableViewerCatalog(
-    ctx.get('typert')?.local,
-    (packageName) => {
-      const entry = bundleTitles.get(packageName)
-      if (entry === undefined) return readPluginMetadata(packageName)
-      return {
-        package: packageName,
-        ...(entry.titles === undefined ? {} : { titles: entry.titles }),
-        bundle: entry.name,
-        ...(entry.core ? { core: true } : {}),
-      }
-    },
-  )
+  /**
+   * The share dialog's catalog: the offer's rows with package names and localized titles.
+   *
+   * A component no bundle title names reads its own package's title files, once per call.
+   */
+  const offeredCapabilities = (): readonly ShareablePluginCatalog[] => {
+    const reported = reportedBundles
+    if (reported === undefined) return []
+    return shareableViewerCatalog(ctx.get('typert')?.local, reported.groupingOf, (packageName) => {
+      const titles = reported.titles.get(packageName)?.titles
+      return titles === undefined ? readPluginMetadata(packageName) : { package: packageName, titles }
+    })
+  }
 
   /**
    * The share facts the access snapshot and the fork decision both read.
@@ -302,7 +338,7 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
     sourceConfined,
     forks,
     workspaces: () => ctx.get('workspaceRegistry')?.list() ?? [],
-    offeredPlugins: offeredCapabilities,
+    offeredEndpoints,
   }
   ctx.inject(['remoteAccess'], (scope) => {
     scope.remoteAccess.registerPolicy('share-viewer', createViewerAccessPolicy(accessFacts))
@@ -402,6 +438,7 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
     sourceConfined,
     refreshAdmission: (shareId, signal) => relay.refreshRelayAccess(shareId, signal),
     readAsset: (path, peer) => readViewerAsset(ctx, path, peer),
+    readImage: createViewerImageReader(ctx),
     writeRefusal: (viewer, action, sessionId, concrete) => readerWriteRefusal(accessFacts, viewer, action, sessionId, concrete),
     accessChanged,
     // The same record the confinement answer reads, so a refusal can say why the layer is missing.
@@ -598,6 +635,7 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
     allowedSubjectIds,
     forks,
     viewerRead,
+    offeredEndpoints,
     offeredCapabilities,
     /* v8 ignore next -- the Host reads the registry lazily; the consuming operation is covered in owner-share-operations. */
     workspaces: () => ctx.get('workspaceRegistry')?.list(),
@@ -670,6 +708,18 @@ function takeOwnerStateClaim(dir: string): OwnerHostClaim | undefined {
     if (!(error instanceof OwnerHostClaimHeldError)) throw error
     console.warn(`[liveshare] the owner state is held by dsh pid ${String(error.holderPid)}; this instance reads the shares without registering them`)
     return undefined
+  }
+}
+
+/**
+ * Read each component's grouping from one bundle-title map.
+ * @param titles - Component package name to the bundle that introduces it.
+ * @returns The grouping reader; a component the map does not name groups by its namespace.
+ */
+function bundleGroupingOf(titles: ReadonlyMap<string, BundleTitleEntry>): PluginGroupingReader {
+  return (packageName) => {
+    const entry = titles.get(packageName)
+    return entry === undefined ? {} : { bundle: entry.name, ...(entry.core ? { core: true } : {}) }
   }
 }
 

@@ -1,5 +1,6 @@
 /** Business-owned mappings into the keyed Workspace Toast slot. */
 import type { Context } from '@deepseek-ai/cordis'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RowToastActions, WorkspaceViewStoreHandle } from '../contract/slots.ts'
 import type { ArchiveToastInjected, ToastDisplayInjected } from '../contract/toast.ts'
@@ -15,9 +16,32 @@ export function registerToasts(
   viewStore: WorkspaceViewStoreHandle,
   actions: Pick<RowToastActions, 'undoArchive' | 'showArchived' | 'openForkSource'>,
 ): void {
-  const archiveFilterAction: ArchiveToastInjected['filterAction'] = (t, dismiss) => ({
-    prefix: t('toast.archivedOr'), label: t('toast.archivedFilter'),
-    onClick: () => { dismiss(); actions.showArchived() },
+  // One mapping serves every archive notice: a single Session offers undo, while a Workspace
+  // archive reports only its count because each Session is restored individually.
+  const archiveInjected = (): ArchiveToastInjected => ({
+    display: (notice, t, dismiss) => {
+      switch (notice.kind) {
+        case 'archived':
+        case 'stoppedAndArchived':
+          return {
+            text: notice.message ?? t(`toast.${notice.kind}`), tone: notice.tone ?? 'success', holdMs: 6000,
+            actions: [{ label: t('toast.archivedUndo'), onClick: () => { dismiss(); actions.undoArchive(notice.sessionId) } }],
+          }
+        case 'workspaceSessionsArchived':
+          return {
+            text: t(notice.count === 1 ? 'toast.workspaceSessionsArchived.one' : 'toast.workspaceSessionsArchived.other', { n: notice.count }),
+            tone: 'success', holdMs: 6000,
+          }
+        /* v8 ignore next 2 -- closed-union backstop. */
+        default:
+          return assertNever(notice, 'archive notice')
+      }
+    },
+    filterAction: (notice, t, dismiss) => ({
+      prefix: t(notice.kind === 'workspaceSessionsArchived' ? 'toast.workspaceSessionsArchivedFilter' : 'toast.archivedOr'),
+      label: t('toast.archivedFilter'),
+      onClick: () => { dismiss(); actions.showArchived() },
+    }),
   })
   ctx.slots.registerFactory({ name: 'workspace.toast.content', scope: 'root' }, WorkspaceToast)
   ctx.slots.inject('workspace.toast', function* () {
@@ -87,17 +111,26 @@ export function registerToasts(
         }),
       }),
     }, ToastEntry<PropsRuntime<'workspace.toast', 'forkRequiresOpen'>>)
-    for (const key of ['archived', 'stoppedAndArchived'] as const) {
+    for (const key of ['archived', 'stoppedAndArchived', 'workspaceSessionsArchived'] as const) {
       yield ctx.slots.register({
-        name: 'workspace.toast', key, locale: 'workspace', store: viewStore,
-        inject: (): ArchiveToastInjected => ({
-          display: (notice, t, dismiss) => ({
-            text: notice.message ?? t(`toast.${notice.kind}`), tone: notice.tone ?? 'success', holdMs: 6000,
-            actions: [{ label: t('toast.archivedUndo'), onClick: () => { dismiss(); actions.undoArchive(notice.sessionId) } }],
-          }),
-          filterAction: archiveFilterAction,
-        }),
+        name: 'workspace.toast', key, locale: 'workspace', store: viewStore, inject: archiveInjected,
       }, ArchiveToastEntry)
     }
+    yield ctx.slots.register({
+      name: 'workspace.toast', key: 'workspaceSessionsActive', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'workspaceSessionsActive'> => ({
+        display: (notice, t) => ({
+          text: t(notice.count === 1 ? 'toast.workspaceSessionsActive.one' : 'toast.workspaceSessionsActive.other',
+            { n: notice.count }),
+          tone: 'warning', holdMs: 6000,
+        }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'workspaceSessionsActive'>>)
+    yield ctx.slots.register({
+      name: 'workspace.toast', key: 'workspaceSessionsArchiveFailed', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'workspaceSessionsArchiveFailed'> => ({
+        display: (_notice, t) => ({ text: t('toast.workspaceSessionsArchiveFailed'), tone: 'warning' }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'workspaceSessionsArchiveFailed'>>)
   })
 }

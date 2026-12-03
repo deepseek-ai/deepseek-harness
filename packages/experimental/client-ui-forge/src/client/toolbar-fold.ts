@@ -1,7 +1,12 @@
-/** Width-driven folding of the changes toolbar into its More menu. */
+/**
+ * Width-driven folding of the two rows above the changed files: the toolbar's controls into its More menu, and the
+ * header's controls into their compact forms.
+ */
 
-/** Fold levels, from none to the deepest: level 1 folds the line totals, expansion, side by side, and wrapping; level 2
- * the test switch, with the progress label shortened to the bare count beside its ring; level 3 refresh. */
+/** Fold levels, from none to the deepest. In the toolbar, level 1 folds the line totals, expansion, side by side, and
+ * wrapping; level 2 the test switch, with the progress label shortened to the bare count beside its ring; level 3
+ * refresh. In the header, level 1 draws the labelled buttons as icons; level 2 hides the arrow between the branches;
+ * level 3 hides the commit picker while it shows every commit. */
 export const DEEPEST_FOLD = 3
 
 /**
@@ -34,27 +39,48 @@ function demand(row: HTMLElement, gap: number): number {
   return width + Math.max(0, items - 1) * gap
 }
 
+/** Whether the toolbar row's items fit on one line at the level it shows. */
+function toolbarFits(row: HTMLElement): boolean {
+  const style = getComputedStyle(row)
+  const available = row.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+  return demand(row, parseFloat(style.columnGap)) <= available
+}
+
+/** Width in pixels a name marked `data-fold-floor` keeps before the header folds a control: about thirteen characters. */
+const NAME_FLOOR = 96
+
 /**
- * Keep a toolbar row on one line by setting `data-fold` to the shallowest level whose items fit, measuring each level's
- * demand synchronously; the row's styles hide each level's items and show the More button. Content, size, and font
- * changes measure again.
- * @param row - the toolbar row; its children are the items, and the one with `data-fold-spacer` takes the slack.
+ * Whether the header row fits at the level it shows: nothing reaches past its edge, and every name marked
+ * `data-fold-floor` shows whole or at least {@link NAME_FLOOR} wide. The names shorten to make room, so the row's
+ * items always add up to its width and the names' own widths tell a crowded row.
+ */
+function headerFits(row: HTMLElement): boolean {
+  if (row.scrollWidth > row.clientWidth) return false
+  for (const name of row.querySelectorAll<HTMLElement>('[data-fold-floor]')) {
+    if (name.clientWidth < Math.min(name.scrollWidth, NAME_FLOOR)) return false
+  }
+  return true
+}
+
+/**
+ * Keep a row on one line by setting an attribute to the shallowest level that fits, laying out each level
+ * synchronously; the row's styles draw each level. Content, size, and font changes measure again.
+ * @param row - the row; its children are observed for size changes.
+ * @param attribute - the attribute that names the level.
+ * @param fits - whether the row fits at the level the attribute names.
  * @returns Disconnect the observers and the font listener.
  */
-export function observeToolbarFold(row: HTMLElement): () => void {
+function observeFold(row: HTMLElement, attribute: string, fits: (row: HTMLElement) => boolean): () => void {
   const resize = new ResizeObserver(() => { measure() })
   const measure = (): void => {
     // Items React adds after the first measure are observed too; observing an observed element again does nothing.
     for (const child of row.children) resize.observe(child)
-    const style = getComputedStyle(row)
-    const available = row.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-    const gap = parseFloat(style.columnGap)
     let level = 0
     for (; level < DEEPEST_FOLD; level += 1) {
-      row.setAttribute('data-fold', String(level))
-      if (demand(row, gap) <= available) break
+      row.setAttribute(attribute, String(level))
+      if (fits(row)) break
     }
-    row.setAttribute('data-fold', String(level))
+    row.setAttribute(attribute, String(level))
   }
   resize.observe(row)
   const mutation = new MutationObserver(measure)
@@ -67,4 +93,23 @@ export function observeToolbarFold(row: HTMLElement): () => void {
     mutation.disconnect()
     fonts.removeEventListener('loadingdone', measure)
   }
+}
+
+/**
+ * Keep the toolbar row on one line by its `data-fold`: its styles hide each level's items and show the More button.
+ * @param row - the toolbar row; its children are the items, and the one with `data-fold-spacer` takes the slack.
+ * @returns Disconnect the observers and the font listener.
+ */
+export function observeToolbarFold(row: HTMLElement): () => void {
+  return observeFold(row, 'data-fold', toolbarFits)
+}
+
+/**
+ * Keep the header row on one line by its `data-header-fold`: the names in it shorten first, down to the floor, and
+ * then its styles draw each level's compact forms.
+ * @param row - the header row; the texts with `data-fold-floor` are the names that shorten.
+ * @returns Disconnect the observers and the font listener.
+ */
+export function observeHeaderFold(row: HTMLElement): () => void {
+  return observeFold(row, 'data-header-fold', headerFits)
 }

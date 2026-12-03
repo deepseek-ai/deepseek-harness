@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-11-26-conversation-inherited-history-fold.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-26-conversation-inherited-history-fold.md
+/agent-note-inherited-history-folds-in-the-conversation-binding:
+  en: 05b76213887e0f7a
+  zh: 9f915d4e3e48dd58
+/agent-note-inherited-history-folds-in-the-conversation-binding/problem:
+  en: 4897e1cec288eb5c
+  zh: 74173cc4a4f84c61
+/agent-note-inherited-history-folds-in-the-conversation-binding/decision:
+  en: 9fd6c6c426bb7e88
+  zh: e68222bc51e779a1
+/agent-note-inherited-history-folds-in-the-conversation-binding/alternatives-considered:
+  en: 3085ddc1f9ea0ec6
+  zh: 1f4b41b1145cb1e9
+/agent-note-inherited-history-folds-in-the-conversation-binding/consequences:
+  en: cdd37181e12c5210
+  zh: d672ffae3444726e
+/agent-note-inherited-history-folds-in-the-conversation-binding/testing:
+  en: 366134f8cd98d24b
+  zh: 7150bbb5e1fb4b7e

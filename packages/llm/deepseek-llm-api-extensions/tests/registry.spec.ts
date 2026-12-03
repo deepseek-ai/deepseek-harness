@@ -16,7 +16,7 @@ declare module '@deepseek-ai/dsh-deepseek-llm-api-extensions/types' {
 }
 
 const contexts: Context[] = []
-const SIGNAL = new AbortController().signal
+const endpoint = { hostname: 'api.deepseek.com', signal: new AbortController().signal }
 
 afterEach(async () => {
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
@@ -48,7 +48,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
       }),
     })
 
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, signal: SIGNAL, sessionId: 's' })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint, sessionId: 's' })
     mutable.value = 'changed'
     expect(prepared.fields).toEqual({ test_alpha: { value: 'original' }, test_beta: [1] })
     expect(Object.isFrozen(prepared.fields)).toBe(true)
@@ -70,7 +70,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
     }
     ctx.deepseekLlmApiExtensions.register('test_alpha', { prepare: () => result })
 
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint })
     await prepared.accept()
     expect(result.accepted).toBe(1)
   })
@@ -89,7 +89,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
     ctx.deepseekLlmApiExtensions.register('test_alpha', {
       prepare: () => ({ value: { value: 'replacement' } }),
     })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: SIGNAL }))
+    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint }))
       .resolves.toMatchObject({ fields: { test_alpha: { value: 'replacement' } } })
   })
 
@@ -108,7 +108,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
         accept: () => { later(); throw new Error('beta failed') },
       }),
     })
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint })
     await expect(prepared.accept()).rejects.toMatchObject({
       errors: [expect.objectContaining({ message: 'alpha failed' }), expect.objectContaining({ message: 'beta failed' })],
     })
@@ -122,7 +122,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
       prepare: () => ({ value: { value: 'x' }, accept: () => { throw failure } }),
     })
     ctx.deepseekLlmApiExtensions.register('test_beta', { prepare: () => undefined })
-    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: SIGNAL })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint })
     expect(prepared.fields).toEqual({ test_alpha: { value: 'x' } })
     await expect(prepared.accept()).rejects.toBe(failure)
   })
@@ -139,7 +139,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
     ctx.deepseekLlmApiExtensions.register('test_alpha', { prepare: () => { throw failure } })
     ctx.deepseekLlmApiExtensions.register('test_beta', { prepare: () => ({ value: [1], accept }) })
     for (let request = 0; request < 2; request++) {
-      const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: SIGNAL })
+      const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint })
       expect(prepared.fields).toEqual({ test_beta: [1] })
       await prepared.accept()
     }
@@ -163,7 +163,7 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
 
     const pending = ctx.deepseekLlmApiExtensions.prepare({
       body: {},
-      signal: controller.signal,
+      ...endpoint, signal: controller.signal,
     })
     await started.promise
     controller.abort(new Error('cancelled during extension preparation'))
@@ -182,7 +182,8 @@ describe('DeepSeekLlmApiExtensionRegistry', () => {
         return undefined
       },
     })
-    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: {}, signal: controller.signal })).rejects.toBe(controller.signal.reason)
+    await expect(ctx.deepseekLlmApiExtensions.prepare({ body: {}, ...endpoint, signal: controller.signal }))
+      .rejects.toBe(controller.signal.reason)
     expect(warnings).toEqual([])
   })
 })

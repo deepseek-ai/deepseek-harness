@@ -163,7 +163,7 @@ class ProductionBlameTest(unittest.TestCase):
         """
         result = subprocess.run(['node', '--input-type=module', '-e', program], cwd=checkout,
                                 check=True, capture_output=True, text=True,
-                                env={**os.environ, 'GITHUB_TOKEN': 'fixture-token',
+                                env={**os.environ, 'READ_TOKEN': 'fixture-token', 'GITHUB_TOKEN': 'unused-job-token',
                                      'GITHUB_SERVER_URL': (self.root / 'remote').as_uri(),
                                      'PATH': str(wrappers) + os.pathsep + str(Path(sys.executable).parent) + os.pathsep + os.environ['PATH']})
         self.assertEqual(json.loads(result.stdout), {'totalLines': 1, 'reviewerLines': {'writer': 1}})

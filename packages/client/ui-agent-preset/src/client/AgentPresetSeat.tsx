@@ -12,7 +12,7 @@
  * Picking stages; the choice reaches a session when one becomes current.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -74,6 +74,28 @@ export type AgentPresetSeatProps =
   PropsRuntime<'conversation.hero.agentPreset'>
   & PropsLocale<'settings.agentPreset'>
   & InjectFace<AgentPresetSeatInjected>
+
+/** The toast of one refused selection, acknowledging it once it has been shown. */
+function RefusalToast({ error, t, dismiss }: {
+  readonly error: Exclude<AgentPresetSeatState['error'], string | null>
+  readonly t: AgentPresetSeatProps['t']
+  readonly dismiss: (error: AgentPresetSeatState['error']) => void
+}) {
+  const done = useCallback((): void => { dismiss(error) }, [dismiss, error])
+  return (
+    <Toast
+      text={t('switchRefused', { name: presetDisplayText(error.preset, t).name, reason: error.reason })}
+      icon={<IconWarningOutlineRegular />}
+      holdMs={REFUSAL_HOLD_MS}
+      // The composer card, which is the content column this chip sits
+      // above rather than inside — hence a page query, not `closest`.
+      // Absent, the banner centers on the window, which is off-center
+      // whenever the sidebar is open.
+      anchor={document.querySelector<HTMLElement>('[data-composer-card]')}
+      onDone={done}
+    />
+  )
+}
 
 /**
  * Render the new-session agent-preset chip.
@@ -139,6 +161,12 @@ export function AgentPresetSeat({
     return () => { window.clearTimeout(done) }
   }, [state.introduce, ready, label, introduced])
 
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+  const selectPreset = useCallback((id: string): void => {
+    setOpen(false)
+    void select(id)
+  }, [select])
+
   // A refused initial composition still needs its Toast when there is no chip to show.
   if (!main) return null
 
@@ -166,7 +194,7 @@ export function AgentPresetSeat({
     <>
       {ready && <Menu
         open={open && options.length > 0}
-        onClose={() => { setOpen(false) }}
+        onClose={closeMenu}
         items={options.map((option) => {
           const text = presetDisplayText(option, t)
           return {
@@ -182,10 +210,7 @@ export function AgentPresetSeat({
           }
         })}
         selectedId={state.current}
-        onSelect={(id) => {
-          setOpen(false)
-          void select(id)
-        }}
+        onSelect={selectPreset}
         align="start"
         portal
         className={css.menuAnchor}
@@ -206,18 +231,7 @@ export function AgentPresetSeat({
         )}
       />}
       {toast !== null && (
-        <Toast
-          key={toast.seq}
-          text={t('switchRefused', { name: presetDisplayText(toast.error.preset, t).name, reason: toast.error.reason })}
-          icon={<IconWarningOutlineRegular />}
-          holdMs={REFUSAL_HOLD_MS}
-          // The composer card, which is the content column this chip sits
-          // above rather than inside — hence a page query, not `closest`.
-          // Absent, the banner centers on the window, which is off-center
-          // whenever the sidebar is open.
-          anchor={document.querySelector<HTMLElement>('[data-composer-card]')}
-          onDone={() => { dismissRefusal(toast.error) }}
-        />
+        <RefusalToast key={toast.seq} error={toast.error} t={t} dismiss={dismissRefusal} />
       )}
     </>
   )

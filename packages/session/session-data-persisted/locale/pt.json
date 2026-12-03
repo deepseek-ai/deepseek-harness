@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Dados de sessão persistidos",
+    "description": "Mantenha os logs de sessão na memória e salve-os pelo backend de persistência montado para criar, retomar e ler sessões."
+  }
+}

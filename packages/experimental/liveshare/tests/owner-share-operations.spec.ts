@@ -62,6 +62,7 @@ interface Harness {
   readonly relay: { readRelayAuthority: Mock<() => Promise<RelayAuthorityRead>>; drivableModeOf: ReturnType<typeof vi.fn> }
   readonly viewerRead: { closeShare: ReturnType<typeof vi.fn>; cancelPendingCalls: ReturnType<typeof vi.fn> }
   readonly forks: { revokeShare: ReturnType<typeof vi.fn> }
+  readonly offeredEndpoints: ReturnType<typeof vi.fn>
   readonly offeredCapabilities: ReturnType<typeof vi.fn>
   readonly workspaces: ReturnType<typeof vi.fn>
   readonly persistOwnerState: ReturnType<typeof vi.fn>
@@ -105,6 +106,7 @@ function harness(options: { readonly allowedSubjectIds?: readonly string[] } = {
   }
   const viewerRead = { closeShare: vi.fn(), cancelPendingCalls: vi.fn() }
   const forks = { revokeShare: vi.fn(async () => {}) }
+  const offeredEndpoints = vi.fn(() => [])
   const offeredCapabilities = vi.fn(() => [])
   const workspaces = vi.fn(() => [
     { id: 'workspace-1', sessionIds: ['session-1', 'session-2'] },
@@ -128,6 +130,7 @@ function harness(options: { readonly allowedSubjectIds?: readonly string[] } = {
     allowedSubjectIds: [...(options.allowedSubjectIds ?? [])],
     forks,
     viewerRead,
+    offeredEndpoints,
     offeredCapabilities,
     workspaces,
     relay,
@@ -146,7 +149,7 @@ function harness(options: { readonly allowedSubjectIds?: readonly string[] } = {
     reconcileSourceAccess,
   } as never)
   return {
-    operations, ownerShares, pendingRemovals, tunnel, relay, viewerRead, forks, offeredCapabilities, workspaces,
+    operations, ownerShares, pendingRemovals, tunnel, relay, viewerRead, forks, offeredEndpoints, offeredCapabilities, workspaces,
     persistOwnerState, applySourceAccess, accessChanged, cancelShareTurn, cancelChildTurns, reconcileSourceAccess,
     selectRelayAddress, bumpRelayRevision, sourceConfined, storedCredential, effectiveRelay,
     holdOwnerState: (held: boolean) => { ownerStateHeld = held },
@@ -718,7 +721,7 @@ describe('setting viewer plugin policies', () => {
   it('stores the policies the catalog offers and reports them', async () => {
     const h = harness()
     h.ownerShares.set('share-1', storedShare())
-    h.offeredCapabilities.mockReturnValue(offers)
+    h.offeredEndpoints.mockReturnValue(offers)
     await expect(h.operations.setCapabilities({
       shareId: 'share-1', viewerPlugins: [{ plugin: 'files', mode: 'selected', endpoints: ['files/read'] }],
     })).resolves.toEqual({
@@ -731,12 +734,15 @@ describe('setting viewer plugin policies', () => {
       viewerPlugins: [{ plugin: 'files', mode: 'selected', endpoints: ['files/read'] }],
     })
     expect(h.accessChanged).toHaveBeenCalled()
+    // The selection is checked against the offer every reader decision reads, not against the dialog's
+    // catalog, whose titles may come from the disk.
+    expect(h.offeredCapabilities).not.toHaveBeenCalled()
   })
 
   it('clears an omitted selection from the record', async () => {
     const h = harness()
     h.ownerShares.set('share-1', storedShare({ viewerPlugins: [{ plugin: 'files', mode: 'all' }] }))
-    h.offeredCapabilities.mockReturnValue(offers)
+    h.offeredEndpoints.mockReturnValue(offers)
     await expect(h.operations.setCapabilities({ shareId: 'share-1', viewerPlugins: [] }))
       .resolves.toEqual({ shareId: 'share-1', viewerPluginAccess: 'none', viewerPlugins: [] })
     expect(h.ownerShares.get('share-1')).not.toHaveProperty('viewerPlugins')
@@ -745,7 +751,7 @@ describe('setting viewer plugin policies', () => {
   it('accepts the three modes and refuses malformed, unknown, and unoffered entries', async () => {
     const h = harness()
     h.ownerShares.set('share-1', storedShare())
-    h.offeredCapabilities.mockReturnValue(offers)
+    h.offeredEndpoints.mockReturnValue(offers)
     await expect(h.operations.setCapabilities({
       shareId: 'share-1',
       viewerPlugins: [{ plugin: 'files', mode: 'all' }, { plugin: 'files', mode: 'none' }],
@@ -772,7 +778,7 @@ describe('setting viewer plugin policies', () => {
   it('sets global access without a per-plugin selection', async () => {
     const h = harness()
     h.ownerShares.set('share-1', storedShare({ viewerPlugins: [{ plugin: 'files', mode: 'all' }] }))
-    h.offeredCapabilities.mockReturnValue(offers)
+    h.offeredEndpoints.mockReturnValue(offers)
     await expect(h.operations.setCapabilities({ shareId: 'share-1', viewerPluginAccess: 'all' }))
       .resolves.toEqual({ shareId: 'share-1', viewerPluginAccess: 'all', viewerPlugins: [] })
     expect(h.ownerShares.get('share-1')).not.toHaveProperty('viewerPlugins')
@@ -783,7 +789,7 @@ describe('setting viewer plugin policies', () => {
   it('derives custom or none from an older record without a global switch', async () => {
     const withPlugins = harness()
     withPlugins.ownerShares.set('share-1', storedShare({ viewerPlugins: [{ plugin: 'files', mode: 'all' }] }))
-    withPlugins.offeredCapabilities.mockReturnValue(offers)
+    withPlugins.offeredEndpoints.mockReturnValue(offers)
     await expect(withPlugins.operations.setCapabilities({ shareId: 'share-1' }))
       .resolves.toMatchObject({ viewerPluginAccess: 'custom' })
     const withoutPlugins = harness()
@@ -796,7 +802,7 @@ describe('setting viewer plugin policies', () => {
     const h = harness()
     const share = storedShare()
     h.ownerShares.set(share.shareId, share)
-    h.offeredCapabilities.mockReturnValue(offers)
+    h.offeredEndpoints.mockReturnValue(offers)
     h.persistOwnerState.mockRejectedValue(new Error('disk full'))
     await expect(h.operations.setCapabilities({
       shareId: share.shareId, viewerPlugins: [{ plugin: 'files', mode: 'all' }],

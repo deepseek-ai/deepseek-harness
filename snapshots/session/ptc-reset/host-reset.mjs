@@ -17,6 +17,12 @@ export function apply(ctx) {
     await release(owner)
   }
   ctx.effect(() => () => { runtime.release = release })
+  // Withhold the sandbox reset notice for one request to exercise delivery after an uncommitted proposal.
+  ctx.on('agent/pre-step', async ({ step }, next) => {
+    const decision = await next()
+    if (step !== 5 || decision.kind !== 'enter') return decision
+    return { ...decision, messages: decision.messages.filter(message => message.source.kind !== 'ptc-mode') }
+  }, { prepend: true })
   ctx.on('tools/execute', async (exec, next) => {
     if (exec.callId === 'call_keep:ptc:2' && !exec.signal.aborted) {
       await new Promise(resolve => exec.signal.addEventListener('abort', resolve, { once: true }))
@@ -28,6 +34,7 @@ export function apply(ctx) {
       }
     }
     if (exec.callId === 'call_blocked') await executor.reset(exec.agent)
+    if (exec.callId === 'call_check') exec.agent.session.append('sandbox/mode', { mode: 'read-only' })
     return result
   })
 }

@@ -15,9 +15,9 @@ on:
         default: test
         required: true
       update_channel:
-        description: '升级通道：包内渠道标记（stable 或 nightly，与版本后缀无关；未解锁客户端运行时固定走 stable）'
+        description: '升级通道：包内渠道标记（stable、develop 或 nightly，与版本后缀无关；不自动改变用户选择或解锁 nightly）'
         type: choice
-        options: [stable, nightly]
+        options: [stable, develop, nightly]
         default: stable
         required: true
       version_mode:
@@ -163,6 +163,12 @@ jobs:
           }
           "DSH_DESKTOP_PACKAGE_CACHE_DIR=$env:DSH_DESKTOP_PACKAGE_CACHE_DIR" >> $env:GITHUB_ENV
           "PNPM_CONFIG_STORE_DIR=$storeRoot" >> $env:GITHUB_ENV
+      - uses: actions/setup-dotnet@v5.4.0
+        env:
+          # The limited runner account cannot install under Program Files.
+          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
+        with:
+          dotnet-version: '10.0.x'
       - name: Install locked dependencies
         run: |
           & "$env:PACKAGE_CI_HELPERS/windows-packaging-priority.ps1" -BestEffort

@@ -3,7 +3,7 @@
  * so these read the declarations that make every flow row (tool calls, think,
  * commands) follow the Settings font-size preference: title size on the axis
  * variable, row/leading geometry on the shared px delta, and the leading
- * glyph override that scales registered icons while exempting StateDot.
+ * glyph override that scales registered icons.
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -36,10 +36,8 @@ describe('DisclosureRow.module.css font-size axis', () => {
     ]))
   })
 
-  it('scales leading glyphs via the svg edge but exempts StateDot', () => {
-    // StateDot marks itself with data-state; the :not filter keeps the status
-    // mark at its fixed figma size while text-furniture icons follow the text.
-    expect(declarations('.leading svg:not([data-state])')).toEqual(expect.arrayContaining([
+  it('scales leading glyphs via the svg edge', () => {
+    expect(declarations('.leading svg')).toEqual(expect.arrayContaining([
       'width: calc(14px + var(--dsh-content-font-delta, 0px))',
       'height: calc(14px + var(--dsh-content-font-delta, 0px))',
     ]))

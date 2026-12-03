@@ -112,7 +112,7 @@ fixtureTest('adds permission attributes without merging discovery IDs or changin
   await copyFile(fixturePath!, launcherPath)
   await copyFile(join(runtimeDirectory, basename(fixturePath!)), runtimePath)
   const { client } = await connect()
-  const selection = AppResult.extend({ authorization: z.object({ id: z.string(), persistable: z.literal(true), iconPath: z.string(),
+  const selection = AppResult.extend({ authorization: z.strictObject({ id: z.string(), name: z.string(), iconPath: z.string(),
     attributes: z.record(z.string(), z.array(z.string())),
   }) })
   const launcher = selection.parse(await client.request('getApp', { selector: launcherPath }, signal))

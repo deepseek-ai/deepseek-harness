@@ -25,7 +25,7 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
       .parse(JSON.parse(await readFile(join(values.record, 'operation.json'), 'utf8')))
     z.object({ status: z.enum(['complete', 'published-tag-pending']) })
       .parse(JSON.parse(await readFile(join(values.record, 'result.json'), 'utf8')))
-    const route = z.object({ runId: z.string(), attempt: z.string(), channel: z.enum(['nightly', 'stable']) })
+    const route = z.object({ runId: z.string(), attempt: z.string(), channel: z.enum(['nightly', 'stable', 'develop']) })
       .parse(JSON.parse(process.env.DESKTOP_PUBLISH_ROUTE || '{}'))
     const { plan, config, root } = await prepareDesktopPublication(process.env, undefined, { rollbackChannel: route.channel })
     if (plan === undefined) throw new Error('desktop rollback: rollback requires a channel upload plan')

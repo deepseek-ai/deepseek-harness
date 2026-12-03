@@ -6,10 +6,10 @@
  * - **Grants.** A publication with `options.session` needs a *writable* binding of the chat on that session or on one
  *   of its hosted ancestors (`record.parent` chain); anything else is an `ImError('access')`. Without a session the
  *   publication is host- or plugin-originated (the session command plugin's replies and notices, an event's own
- *   `reply`), so only the chat's admission gates it: `sources[].writable` is a property of a session's binding, not a
+ *   `reply`), so only the chat's admission gates it: a source's `writable` is a property of a session's binding, not a
  *   chat-wide permission.
- * - **Target.** `target()` resolves the chat ref of an admitted chat, re-verifies that the chat's stored `source` rule in
- *   `config.sources` still exists and admits it (else `ImError('access')`), and applies the caller's thread wish; `quote`
+ * - **Target.** `target()` resolves the chat ref of an admitted chat, re-verifies that the rule whose id the chat record
+ *   stores is still provided and admits the chat (else `ImError('access')`), and applies the caller's thread wish; `quote`
  *   becomes the content's `<quote id>` envelope element, so the platform reply rides the normal transform/fallback path,
  *   and the quoted stored message's adapter referrer becomes `Target.referrer` (passive replies, thread placement) — for
  *   a stream on every state, because the target is resolved once. An explicit `options.referrer` (the adapter-opaque
@@ -46,7 +46,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable, type Domain } from '@deepseek-ai/dsh-storage-domain'
 import {
   ImChatKey, ImMessageKey, splitKey, type ImConfig, type ImMessage, type ImOutgoing, type ImSendOptions,
-  type ImSendResult, type ImSessionRecord, type ImSessions,
+  type ImSendResult, type ImSessionRecord, type ImSessions, type ImSourceConfig,
 } from './api.ts'
 import { ImError } from './error.ts'
 import { admitsChat } from './intake.ts'
@@ -59,6 +59,8 @@ export interface ImSenderDeps {
   store: ImStore
   /** The three lookups of the grants check and of the placement: session record, parent chain, last answered message. */
   sessions: Pick<ImSessions, 'of' | 'get' | 'trigger'>
+  /** The admission rule with one id, as `ctx.im.sources` currently provides it; undefined once it was withdrawn. */
+  source: (id: string) => ImSourceConfig | undefined
   /**
    * The own message one publication is being stored as. The core announces a publication on its `send` event and does
    * not await the listener that stores it, so without this the receipt raced the store and lost `message` and `seq`.
@@ -316,20 +318,20 @@ export class ImSender {
   }
 
   /**
-   * Core target of one publication: the chat ref of an admitted chat (re-verifying the chat's stored `source` rule in
-   * current `config.sources`), the caller's thread wish and — when the publication answers a stored message or stored
+   * Core target of one publication: the chat ref of an admitted chat (re-verifying the chat's stored `source` rule among
+   * the currently provided rules), the caller's thread wish and — when the publication answers a stored message or stored
    * thread of this chat — that message's adapter referrer (see {@link referrerOf}).
    * @param chat - chat key.
    * @param options - `thread`, `quote` and `referrer`; a `quote` is applied to the content (see {@link send}), an
    *   explicit `referrer` replaces the quote's or thread's.
    * @returns the target handed to `bot.send` / `bot.stream`.
-   * @throws ImError `access` when `chat` was never admitted or its stored `source` rule was removed or narrowed so it
-   *   no longer admits `chat`.
+   * @throws ImError `access` when `chat` was never admitted, or the rule its record names is not provided or does not
+   *   admit `chat`.
    */
   target(chat: ImChatKey, options: Pick<ImSendOptions, 'thread' | 'quote' | 'referrer'> = {}): Target {
     const known = this.deps.store.chat(chat)
     if (known === undefined) throw new ImError('access', `Chat ${chat} is not admitted to IM.`)
-    const source = this.config.sources.find(candidate => candidate.id === known.source)
+    const source = this.deps.source(known.source)
     if (source === undefined || !admitsChat(source, known.bot, known.ref)) {
       throw new ImError('access', `Chat ${chat} is no longer admitted to IM.`)
     }

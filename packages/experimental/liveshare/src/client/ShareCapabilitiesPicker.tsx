@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-experimental-liveshare/src/client/ShareCapabilitiesPicker
  */
 
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { Checkbox, SegmentedControl, type SegmentedControlOption } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
@@ -243,6 +243,74 @@ export interface ShareCapabilitiesPickerProps extends PropsLocale<typeof NS> {
   readonly onChange: (selection: readonly ViewerPluginPolicy[]) => void
 }
 
+/** One offered method of a partially exposed plugin, with the checkbox that exposes or closes it. */
+function EndpointOption({ offered, selection, group, endpoint, disabled, onChange }: {
+  readonly offered: readonly OfferedPlugin[]
+  readonly selection: readonly ViewerPluginPolicy[]
+  readonly group: OfferedPlugin
+  readonly endpoint: string
+  readonly disabled: boolean
+  readonly onChange: (selection: readonly ViewerPluginPolicy[]) => void
+}) {
+  const toggle = useCallback((checked: boolean): void => {
+    onChange(setEndpointSelected(offered, selection, group.plugin, endpoint, checked))
+  }, [endpoint, group.plugin, offered, onChange, selection])
+  const description = group.descriptions?.[endpoint]
+  return (
+    <div className={css.methodItem}>
+      <Checkbox
+        label={endpoint.slice(endpoint.lastIndexOf('/') + 1)}
+        checked={endpointSelected(offered, selection, group.plugin, endpoint)}
+        disabled={disabled}
+        onChange={toggle}
+      />
+      <p className={css.methodDescription} title={description}>{description}</p>
+    </div>
+  )
+}
+
+/** One installed plugin's exposure row, with its offered methods while the exposure is partial. */
+function PluginExposureRow({ group, index, offered, selection, options, disabled, controlId, language, onChange, onExposureChange }: {
+  readonly group: OfferedPlugin
+  readonly index: number
+  readonly offered: readonly OfferedPlugin[]
+  readonly selection: readonly ViewerPluginPolicy[]
+  readonly options: readonly SegmentedControlOption<PluginExposure>[]
+  readonly disabled: boolean
+  readonly controlId: string
+  readonly language: string
+  readonly onChange: (selection: readonly ViewerPluginPolicy[]) => void
+  readonly onExposureChange: (plugin: string, exposure: PluginExposure) => void
+}) {
+  const exposure = pluginExposure(selection, group.plugin)
+  const name = pluginDisplayName(group, language)
+  const pick = useCallback((next: PluginExposure): void => { onExposureChange(group.plugin, next) },
+    [group.plugin, onExposureChange])
+  return (
+    <div className={css.capabilityPlugin}>
+      <div className={css.row}>
+        <span className={css.rowLabel} title={group.plugin}>{name}</span>
+        <SegmentedControl
+          id={`${controlId}-plugin-${String(index)}`}
+          label={name}
+          value={exposure}
+          disabled={disabled}
+          options={options}
+          onChange={pick}
+        />
+      </div>
+      {exposure === 'partial' ? (
+        <div className={css.methodList}>
+          {group.endpoints.map(endpoint => (
+            <EndpointOption key={endpoint} offered={offered} selection={selection} group={group} endpoint={endpoint}
+              disabled={disabled} onChange={onChange} />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 /**
  * Render the global switch, a search field, and one row per installed plugin with its method
  * checkboxes for a partial selection. Only the custom switch shows the per-plugin list.
@@ -252,6 +320,17 @@ export interface ShareCapabilitiesPickerProps extends PropsLocale<typeof NS> {
 export function ShareCapabilitiesPicker({
   offered, access, selection, disabled, controlId, onAccessChange, onChange, t,
 }: ShareCapabilitiesPickerProps): ReactNode {
+  const pickAccess = useCallback((next: PluginAccess): void => {
+    if (next !== 'custom') onChange([])
+    onAccessChange(next)
+  }, [onAccessChange, onChange])
+
+  const pickPlugin = useCallback((plugin: string, next: PluginExposure): void => {
+    const policies = setPluginExposure(offered, selection, plugin, next)
+    onAccessChange(policies.length === 0 ? 'none' : 'custom')
+    onChange(policies)
+  }, [offered, onAccessChange, onChange, selection])
+
   const groups = offered.filter(group => group.endpoints.length > 0)
   if (groups.length === 0) return null
   const language = activeLanguage()
@@ -265,15 +344,6 @@ export function ShareCapabilitiesPicker({
     { value: 'all', label: t('dialog.capabilities.tier.all') },
     { value: 'partial', label: t('dialog.capabilities.partial') },
   ]
-  const pickAccess = (next: PluginAccess): void => {
-    if (next !== 'custom') onChange([])
-    onAccessChange(next)
-  }
-  const pickPlugin = (plugin: string, next: PluginExposure): void => {
-    const policies = setPluginExposure(offered, selection, plugin, next)
-    onAccessChange(policies.length === 0 ? 'none' : 'custom')
-    onChange(policies)
-  }
   return (
     <>
       <div className={css.row}>
@@ -290,45 +360,11 @@ export function ShareCapabilitiesPicker({
       {access === 'custom' ? (
         <>
           <div className={css.capabilityList}>
-            {groups.map((group, index) => {
-              const exposure = pluginExposure(selection, group.plugin)
-              const name = pluginDisplayName(group, language)
-              return (
-                <div key={group.plugin} className={css.capabilityPlugin}>
-                  <div className={css.row}>
-                    <span className={css.rowLabel} title={group.plugin}>{name}</span>
-                    <SegmentedControl
-                      id={`${controlId}-plugin-${String(index)}`}
-                      label={name}
-                      value={exposure}
-                      disabled={disabled}
-                      options={options}
-                      onChange={(next) => { pickPlugin(group.plugin, next) }}
-                    />
-                  </div>
-                  {exposure === 'partial' ? (
-                    <div className={css.methodList}>
-                      {group.endpoints.map((endpoint) => {
-                        const description = group.descriptions?.[endpoint]
-                        return (
-                          <div key={endpoint} className={css.methodItem}>
-                            <Checkbox
-                              label={endpoint.slice(endpoint.lastIndexOf('/') + 1)}
-                              checked={endpointSelected(offered, selection, group.plugin, endpoint)}
-                              disabled={disabled}
-                              onChange={(checked) => {
-                                onChange(setEndpointSelected(offered, selection, group.plugin, endpoint, checked))
-                              }}
-                            />
-                            <p className={css.methodDescription} title={description}>{description}</p>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-              )
-            })}
+            {groups.map((group, index) => (
+              <PluginExposureRow key={group.plugin} group={group} index={index} offered={offered}
+                selection={selection} options={options} disabled={disabled} controlId={controlId}
+                language={language} onChange={onChange} onExposureChange={pickPlugin} />
+            ))}
           </div>
         </>
       ) : null}

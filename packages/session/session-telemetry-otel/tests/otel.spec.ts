@@ -17,8 +17,10 @@ import { Context } from '@deepseek-ai/cordis'
 import { getOrCreateAnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { recordFeedback } from '@deepseek-ai/dsh-command-feedback'
-import { createAssistantMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION, Session, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { createAssistantMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import { cpuFields, osName } from '../src/environment.ts'
 import MessageFeedbackService from '@deepseek-ai/dsh-message-feedback'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import OpenTelemetrySessionBackend, { Config, DEFAULT_TELEMETRY_MODE, SessionTelemetryMode } from '../src/index.ts'
@@ -779,6 +781,43 @@ describe('OpenTelemetrySessionBackend per-batch record format', () => {
     expect(batchEvents(record)).toEqual(submitted)
   })
 
+  it('reports the session facts, route facts, and host facts of a subagent batch', async () => {
+    const { url, captures } = await mockCollector()
+    const { ctx, fiber } = await boot(url, { recordFormat: 'per-batch' })
+    const session = ctx.sessions.create(brandString<SessionId>('batch-facts'), {
+      meta: { cwd: '/tmp/w', origin: 'subagent', delegationDepth: 2, agentPreset: 'standard' },
+    })
+    session.append('request/header', {
+      header: { config: { provider: 'mock', model: 'fact-model', reasoningEffort: brandString<ReasoningEffortId>('high') } },
+      reason: 'initial',
+    })
+    recordFeedback(session, { text: 'facts feedback' })
+    await fiber.dispose()
+
+    const [batch] = batchRecords(captures)
+    const { record } = batch!
+    expect(deliveryAttribute(record, 'session.created_at')).toEqual({ intValue: session.header.createdAt })
+    expect(deliveryAttribute(record, 'session.cwd')).toEqual({ stringValue: '/tmp/w' })
+    expect(deliveryAttribute(record, 'session.origin')).toEqual({ stringValue: 'subagent' })
+    expect(deliveryAttribute(record, 'session.delegation_depth')).toEqual({ intValue: 2 })
+    expect(deliveryAttribute(record, 'session.agent_preset')).toEqual({ stringValue: 'standard' })
+    expect(deliveryAttribute(record, 'model_name')).toEqual({ stringValue: 'fact-model' })
+    expect(deliveryAttribute(record, 'thinking_effort')).toEqual({ stringValue: 'high' })
+    expect(typeof deliveryAttribute(record, 'os_name')?.stringValue).toBe('string')
+  })
+
+  it('reports a side conversation origin on its batch', async () => {
+    const { url, captures } = await mockCollector()
+    const { ctx, fiber } = await boot(url, { recordFormat: 'per-batch' })
+    const session = ctx.sessions.create(brandString<SessionId>('batch-side'), { meta: { origin: 'side' } })
+    session.append('turn/start', { turn: 1 })
+    recordFeedback(session, { text: 'side feedback' })
+    await fiber.dispose()
+
+    const [batch] = batchRecords(captures)
+    expect(deliveryAttribute(batch!.record, 'session.origin')).toEqual({ stringValue: 'side' })
+  })
+
   it('never mixes two interleaved sessions in one record', async () => {
     const { url, captures } = await mockCollector()
     const { ctx, fiber } = await boot(url, { recordFormat: 'per-batch' })
@@ -908,13 +947,31 @@ describe('OpenTelemetrySessionBackend per-batch record format', () => {
         .map(attribute => [attribute.key, attribute.value]))
     }
     // Event identity moves into body.events; every Session-level fact stays on the record.
-    expect(sessionAttributes(perBatch)).toEqual(sessionAttributes(perEvent))
+    // The two captures create different Sessions, so the creation time differs by design.
+    const compare = (captures: Capture[]): Record<string, unknown> =>
+      Object.fromEntries(Object.entries(sessionAttributes(captures)).filter(([key]) => key !== 'session.created_at'))
+    expect(compare(perBatch)).toEqual(compare(perEvent))
     expect(sessionAttributes(perBatch)).toMatchObject({
       'session.id': { stringValue: 'parity-child' },
       'session.cwd': { stringValue: '/tmp/parity' },
       'session.parent_id': { stringValue: 'parity-parent' },
       'session.seed_length': { intValue: 1 },
     })
+    for (const captures of [perEvent, perBatch]) {
+      const createdAt = sessionAttributes(captures)['session.created_at'] as { intValue?: unknown } | undefined
+      expect(typeof createdAt?.intValue).toBe('number')
+    }
+    // Host facts ride on both formats under the product-analytics field names.
+    const hostFacts = (captures: Capture[]): Record<string, unknown> =>
+      Object.fromEntries((allRecords(captures)[0]!.record.attributes ?? [])
+        .filter(attribute => ['os_name', 'os_version', 'os_arch', 'app_arch'].includes(attribute.key))
+        .map(attribute => [attribute.key, attribute.value]))
+    expect(Object.keys(hostFacts(perEvent)).sort()).toEqual(['app_arch', 'os_arch', 'os_name', 'os_version'])
+    expect(hostFacts(perBatch)).toEqual(hostFacts(perEvent))
+    expect(['darwin', 'win32', 'linux'].map(osName)).toEqual(['macos', 'windows', 'linux'])
+    expect(cpuFields([{ model: ' Fixture CPU ' }])).toEqual({ cpu_model: 'Fixture CPU', cpu_logical_count: 1 })
+    expect(cpuFields([{ model: '' }, { model: 'b' }])).toEqual({ cpu_logical_count: 2 })
+    expect(cpuFields([])).toEqual({ cpu_logical_count: 0 })
   })
 
   it('keeps the default per-event format and record attributes', async () => {

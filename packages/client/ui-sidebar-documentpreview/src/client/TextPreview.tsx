@@ -195,6 +195,11 @@ export function TextPreview({
     else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, observedVersion)
     else rendererReload()
   }, [canRead, mode, reloadPages, reloadAll, rendererReload, tab.id, file, signal, observedVersion])
+  const selectViewer = useCallback((id: string): void => {
+    actions.selected(tab.id, id)
+    setMenuOpen(false)
+  }, [actions, tab.id])
+  const closeViewerMenu = useCallback((): void => { setMenuOpen(false) }, [])
   useEffect(() => tab.actions.bindCommands({ refresh: reload }), [tab.actions, reload])
   useEffect(() => {
     if (state?.autoRefresh && changed && current !== undefined && !current.loading && meta.status === 'live') reload()
@@ -308,8 +313,8 @@ export function TextPreview({
                 )}
                 items={candidates.map(candidate => ({ id: candidate.id, label: candidate.title() }))}
                 selectedId={selected.id}
-                onSelect={(id) => { actions.selected(tab.id, id); setMenuOpen(false) }}
-                onClose={() => { setMenuOpen(false) }}
+                onSelect={selectViewer}
+                onClose={closeViewerMenu}
                 align="end"
                 portal
                 dense

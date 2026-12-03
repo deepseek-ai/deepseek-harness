@@ -9,3 +9,5 @@
           - id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
             name: Fixture
             executablePath: /fixture/app
+    - id: reload-cua-provider
+      name: './reload-provider.mjs'

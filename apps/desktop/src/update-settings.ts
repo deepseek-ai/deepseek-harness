@@ -6,7 +6,7 @@ import type { DesktopUpdateChannel } from './update-channel.ts'
 /** Config generation reported on feed metadata requests; 0 denotes missing, unmigrated, or suspended settings. */
 export type DesktopUpdateConfigVersion = '0' | typeof DESKTOP_SETTINGS_VERSION
 
-/** Invalid explicit fields suspend ordinary updates; un-unlocked installations always resolve to stable. */
+/** Invalid explicit fields suspend ordinary updates; only an unlocked installation may select nightly. */
 export type DesktopUpdateSettingsResult =
   | {
     kind: 'ready'
@@ -39,19 +39,20 @@ export class DesktopUpdateSettings {
     const unlocked = configVersion === DESKTOP_SETTINGS_VERSION
       && result.fields.channelUnlocked.kind === 'valid'
       && result.fields.channelUnlocked.value
-    const channel: DesktopUpdateChannel = unlocked && result.fields.channel.kind === 'valid'
-      ? result.fields.channel.value : 'stable'
+    const selected = result.fields.channel.kind === 'valid' ? result.fields.channel.value : 'stable'
+    const channel: DesktopUpdateChannel = selected === 'nightly' && !unlocked ? 'stable' : selected
     return { kind: 'ready', channel, unlocked, configVersion }
   }
 
   /**
-   * Persist an explicit UI selection and mark channel switching unlocked while preserving other fields.
+   * Persist the selected channel and effective nightly unlock state while preserving other fields.
    * @param channel - Validated UI selection.
+   * @param unlocked - Effective nightly eligibility, including an explicitly confirmed unlock.
    * @returns After a confirmed write, including logged lock-release failures.
    * Uncertain writes reject without retry; diagnostics are appended to settings.json.save.jsonl.
    */
-  async save(channel: DesktopUpdateChannel): Promise<void> {
-    try { await this.file.saveUpdates({ channel, channelUnlocked: true }) } catch (error) {
+  async save(channel: DesktopUpdateChannel, unlocked: boolean): Promise<void> {
+    try { await this.file.saveUpdates({ channel, channelUnlocked: unlocked }) } catch (error) {
       if (!(error instanceof DesktopSettingsFileError) || error.problem.kind !== 'write') throw error
       const entry = {
         time: new Date().toISOString(),

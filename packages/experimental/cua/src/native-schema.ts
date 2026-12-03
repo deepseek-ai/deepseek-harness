@@ -1,7 +1,7 @@
 /** Build-time native admission metadata derived from the shared operation definitions. */
 import { z } from 'zod'
 import type { JSONSchema } from 'zod/v4/core'
-import { NativeOnlyOperations, NativeResourceParameters, Request } from './protocol.ts'
+import { NativeOnlyOperations, NativeResourceParameters, SystemInputRequest } from './protocol.ts'
 
 type Schema = JSONSchema.JSONSchema
 
@@ -18,15 +18,20 @@ function variants(schema: Schema): Schema[] { return schema.anyOf ?? schema.oneO
  * @returns Native field and enum tables and the complete wire schema.
  */
 export function nativeProtocol(
-  platformFields: Partial<Record<z.infer<typeof Request>['method'] | 'requestPermission' | 'openPermissionSettings', z.ZodObject>> = {},
+  platformFields: Partial<Record<z.infer<typeof SystemInputRequest>['method'] | 'requestPermission' | 'openPermissionSettings', z.ZodObject>> = {},
   privateOperations: readonly z.ZodObject[] = [],
 ): {
   fields: Map<string, Set<string>>
   enums: Map<string, Map<string, Set<string>>>
   json: string
 } {
-  const resources = new Map(Object.entries({ ...NativeResourceParameters, ...platformFields }))
-  const schemas = [...Request.options, ...NativeOnlyOperations, ...privateOperations]
+  const resources = new Map<string, z.ZodObject>(Object.entries(NativeResourceParameters) as [string, z.ZodObject][])
+  for (const [method, fields] of Object.entries(platformFields)) {
+    const native = resources.get(method)
+    // Platform fields extend the Host resource fields for the same method instead of replacing them.
+    resources.set(method, native === undefined ? fields : native.extend(fields.shape))
+  }
+  const schemas = [...SystemInputRequest.options, ...NativeOnlyOperations, ...privateOperations]
     .map(schema => z.toJSONSchema(schema))
   const fields = new Map<string, Set<string>>()
   const enums = new Map<string, Map<string, Set<string>>>()

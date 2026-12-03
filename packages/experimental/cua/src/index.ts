@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Buffer } from 'node:buffer'
 import { tmpdir } from 'node:os'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ComputerUseProviderName } from '@deepseek-ai/dsh-computer-use/types'
@@ -38,6 +38,8 @@ export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */
 export interface CuaConfig {
+  /** Override the profile preference. Without either setting, explicit system input is blocked. */
+  blockSystemInput?: boolean | undefined
   /** Ask once per live Session before explicitly requested system keyboard or mouse input. */
   requireSystemInputApproval: boolean
   /**
@@ -194,9 +196,10 @@ export interface CuaBackend {
   /**
    * Select platform operation instructions for the exposed tool form.
    * @param kind Raw cua calls or standalone cua_run_code programs.
+   * @param systemInput Whether explicit system input is available in this profile.
    * @returns Instructions before shared capability guidance and configured limits are added.
    */
-  getGuidance(kind: 'raw' | 'standalone'): string
+  getGuidance(kind: 'raw' | 'standalone', systemInput: boolean): string
   capabilities: CuaStartupCapabilities
   /** Preserve discovery PIDs when getApp accepts a decimal PID as an exact process selector. */
   acceptsPidSelector?: boolean
@@ -222,17 +225,8 @@ export interface CuaBackend {
  */
 export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend): void {
   const { helperPath } = backend
-  const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
-  const systemInput = backend.capabilities.systemInput === true
-  const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
-  const requestSchema = systemInput ? SystemInputRequest : Request
-  const formatGuidance = (text: string): string => {
-    const inputGuidance = heldInputs ? withHeldInputGuidance(text) : text
-    const instructions = systemInput ? withSystemInputGuidance(inputGuidance) : inputGuidance
-    return `${instructions}\n\nAccessibility tree defaults: maxElements=${config.maxElements}, maxDepth=${config.maxDepth}.\n\nMaximum click holdMs: ${config.maxClickHoldMs} ms.`
-  }
-  const guidance = formatGuidance(backend.getGuidance('raw'))
-  const programGuidance = formatGuidance(backend.getGuidance('standalone'))
+  const preference = ctx.get('cuaInputPreference')
+  const blocked = () => config.blockSystemInput ?? preference?.blocked.get() ?? true
   const native: NativeClientConfig = {
     helperPath, cwd: process.cwd(), timeoutMs: config.timeoutMs, axTimeoutMs: config.axTimeoutMs,
     connectTimeoutMs: config.connectTimeoutMs, screenshotTimeoutMs: config.screenshotTimeoutMs,
@@ -240,10 +234,45 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
     textEventIntervalMs: config.textEventIntervalMs, maxClickHoldMs: config.maxClickHoldMs,
   }
   const access = installCuaAccess(ctx, {
+    systemInputBlocked: backend.capabilities.systemInput ? blocked : undefined,
+    systemInputEntry: config.blockSystemInput === undefined ? preference?.entry ?? ctx.fiber.entry
+      : preference ? undefined : ctx.fiber.entry,
     native, createChannel: backend.createChannel,
     permissionParameters: backend.permissionParameters,
     store: new CuaPermissionStore(ctx, config.allowedApps.map(grant => ({ ...grant, id: grant.id as CuaApplicationId })), config.timeoutMs),
   })
+  ctx.effect(function* () {
+    yield ctx.computerUse.register(brandString<ComputerUseProviderName>('dsh-cua'))
+    yield async () => {
+      try { await access.dispose() } finally {
+        try { await backend.disposeNative?.() }
+        catch (error) { ctx.logger.error(new AggregateError([error], 'dsh-cua helper cleanup failed')) }
+      }
+    }
+    if (preference && config.blockSystemInput === undefined && backend.capabilities.systemInput) {
+      const runtime = ctx.plugin((scope: Context, inputBlocked: boolean) => {
+        installCuaRuntime(scope, config, backend, native, access, !inputBlocked)
+      }, blocked())
+      yield runtime.dispose
+      yield preference.onChange(() => { void runtime.update(blocked(), true) })
+    } else {
+      yield installCuaRuntime(ctx, config, backend, native, access, backend.capabilities.systemInput === true && !blocked())
+    }
+  }, 'dsh-cua.provider')
+}
+
+function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend, native: NativeClientConfig,
+  access: ReturnType<typeof installCuaAccess>, systemInput: boolean): () => void | Promise<void> {
+  const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
+  const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
+  const requestSchema = systemInput ? SystemInputRequest : Request
+  const formatGuidance = (text: string): string => {
+    const inputGuidance = heldInputs ? withHeldInputGuidance(text) : text
+    const instructions = systemInput ? withSystemInputGuidance(inputGuidance) : inputGuidance
+    return `${instructions}\n\nAccessibility tree defaults: maxElements=${config.maxElements}, maxDepth=${config.maxDepth}.\n\nMaximum click holdMs: ${config.maxClickHoldMs} ms.`
+  }
+  const guidance = formatGuidance(backend.getGuidance('raw', systemInput))
+  const programGuidance = formatGuidance(backend.getGuidance('standalone', systemInput))
   const clients = new Map<Agent, NativeClient>()
   const lifetime = new AbortController()
   const pending = new Map<Promise<unknown>, Agent>()
@@ -279,19 +308,16 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
     ownerCleanups.set(agent, owner)
     return owner
   }
-  ctx.effect(function* () {
+  return ctx.effect(function* () {
     if (heldInputs) yield* heldInputs.install()
-    yield ctx.computerUse.register(brandString<ComputerUseProviderName>('dsh-cua'))
     yield async () => {
       lifetime.abort()
-      const permissions = Promise.allSettled([access.dispose()])
       await Promise.allSettled(pending.keys())
       const owners = [...ownerCleanups.values()]
       const results = await Promise.allSettled(owners.map(owner => owner.close()))
       const releases = await Promise.allSettled(owners.map(owner => owner.release()))
       const errors: unknown[] = []
-      for (const result of [...await permissions, ...results, ...releases]) if (result.status === 'rejected') errors.push(result.reason)
-      try { await backend.disposeNative?.() } catch (error) { errors.push(error) }
+      for (const result of [...results, ...releases]) if (result.status === 'rejected') errors.push(result.reason)
       if (errors.length > 0) ctx.logger.error(new AggregateError(errors, 'dsh-cua helper cleanup failed'))
     }
     const callNative = async (request: CuaOperation, execution: Readonly<CuaExecution>, useSystemInput?: boolean) => {
@@ -362,10 +388,12 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
         : await requestNative()
       if (method === 'getApp') {
         const prepared = AppResult.parse(result)
-        const { authorization, applicationIcon } = z.object({ authorization: ApplicationAuthorizationResult,
+        // Protocol 1 helpers can return an explicit session-only restriction.
+        const { authorization: { persistable: legacyPersistable, ...identity }, applicationIcon } = z.object({
+          authorization: ApplicationAuthorizationResult.extend({ persistable: z.boolean().optional() }),
           applicationIcon: ApplicationIcon.optional(),
         }).parse(result)
-        await access.select(agent, client, prepared.appHandle, authorization, signal, applicationIcon)
+        await access.select(agent, client, prepared.appHandle, identity, signal, applicationIcon, legacyPersistable)
         signal.throwIfAborted()
         const selected = prepared.running
           ? prepared
@@ -468,5 +496,33 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
   }, 'dsh-cua.runtime')
 }
 
-/** Host marker for the optional Client contribution; platform providers install native execution separately. */
-export function apply(): void {}
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Applied ui-cua preference for the active native provider. */
+    cuaInputPreference: {
+      blocked: Volatile<boolean>
+      entry: Context['fiber']['entry']
+      onChange: (listener: () => void) => () => void
+    }
+  }
+}
+
+/** Settings owned by the ui-cua profile entry. */
+export interface Config {
+  /** Hide and reject explicit requests for the system mouse or keyboard. */
+  blockSystemInput: Volatile<boolean>
+}
+/** Expose the switch through the standard profile configuration form. */
+export const Config = Schema.object({ blockSystemInput: Schema.boolean().default(true).volatile() })
+
+/**
+ * Reload dependent native tool registrations when the form changes the input policy.
+ * @param ctx The ui-cua entry context.
+ * @param config Validated profile settings.
+ */
+export function apply(ctx: Context, config: Config): void {
+  ctx.provide('cuaInputPreference', {
+    blocked: config.blockSystemInput, entry: ctx.fiber.entry,
+    onChange: listener => ctx.on('loader/volatile-update', listener),
+  })
+}

@@ -4,7 +4,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { AssistantStreamAccumulator, createAssistantMessage, createUserMessage, createSystemMessage, type ToolCallId, createMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, Message, TokenUsage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, type SessionId, SessionSeq, canonicalHeader } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session, canonicalHeader } from '@deepseek-ai/dsh-session-store'
 import type { EpochHeader, SessionEvent, SessionSeq as SessionSeqType } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
@@ -52,7 +53,7 @@ const READ_TOOL = { name: 'read', description: 'read', parameters: { type: 'obje
 
 /** Inject malformed persisted history after the live append boundary for defensive replay tests. */
 function appendUnchecked(session: Session, event: SessionEvent): void {
-  const log = (session as unknown as { log: SessionEvent[] }).log
+  const log = Reflect.get(Reflect.get(session, 'data') as object, 'events') as SessionEvent[]
   log.push(event)
 }
 

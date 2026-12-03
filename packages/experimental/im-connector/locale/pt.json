@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Conector de mensagens",
+    "description": "Cria bots do Feishu/Lark ou QQ em tempo de execução, guarda seus segredos no armazenamento de credenciais e executa cada um com sua própria regra de admissão."
+  }
+}

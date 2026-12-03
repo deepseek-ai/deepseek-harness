@@ -1,7 +1,8 @@
 /* The thread list docks at the end of the changes body in a view at least 1040px wide, which leaves the code about
    480px beside the file tree and the list; it floats over the files with a scrim behind it in a narrower view, and
-   takes the files' whole width below 480px. The queries name no container, since CSS Modules rename a container name
-   per file; the nearest inline-size container is the changes view. */
+   takes the files' whole width below 760px, where the view shows no file tree and the floating list would cover half
+   of the code. The queries name no container, since CSS Modules rename a container name per file; the nearest
+   inline-size container is the changes view. */
 .scrim { display: none; }
 
 .pane {
@@ -199,7 +200,7 @@
   }
 }
 
-@container (max-width: 479px) {
+@container (max-width: 759px) {
   .scrim { display: none; }
 
   .pane {

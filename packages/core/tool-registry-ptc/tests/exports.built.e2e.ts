@@ -15,6 +15,7 @@ import * as ptc from '@deepseek-ai/dsh-tool-registry-ptc'
 import Tools, { defineTool } from '@deepseek-ai/dsh-tools'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
 await assert.rejects(import('@deepseek-ai/dsh-tool-registry-ptc/run-code'), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' })
@@ -24,6 +25,7 @@ assert.equal(Object.hasOwn(ptc, 'renderToolsSdkPy'), false)
 assert.equal(ptc.PtcToolRegistry.Config, ptc.Config)
 const ctx = new Context()
 try {
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)

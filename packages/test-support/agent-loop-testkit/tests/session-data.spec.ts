@@ -1,0 +1,49 @@
+/** Non-durable SessionData for AgentLoop tests, and the persisted service the prerequisites mount. */
+import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { buildSessionHeader, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { describe, expect, it } from 'vitest'
+import { MemorySessionDataService, mountAgentLoopTestDependencies } from '../src/index.ts'
+
+const id = (raw: string): SessionId => brandString<SessionId>(raw)
+const prefix: SessionEvent[] = [
+  { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
+  { type: 'turn/end', seq: SessionSeq(1), time: 1, data: { turn: 1, reason: { kind: 'completed' } } },
+]
+
+describe('MemorySessionDataService', () => {
+  it('creates data in memory, marking a fork child at its inherited cut', async () => {
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    const fresh = await ctx.sessionData.create(buildSessionHeader(id('memory-fresh')))
+    expect(fresh.seq).toBe(0)
+    const child = await ctx.sessionData.create(buildSessionHeader(id('memory-fork'), { isSeeded: true }), {
+      seed: prefix, inheritedEventCount: SessionLogOffset(2), parentSource: { sessionId: id('parent'), endSeq: SessionLogOffset(2) },
+    })
+    expect(child.snapshotEvents().map(event => event.type)).toEqual(['turn/start', 'turn/end', 'session/end-seed'])
+    const replay = await ctx.sessionData.create(buildSessionHeader(id('memory-replay')), { seed: prefix })
+    expect(replay.seq).toBe(2)
+    await ctx.fiber.dispose()
+  })
+
+  it('reports every write and read open as not found', async () => {
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    const absent = new SessionPersistenceNotFoundError(id('absent'))
+    await expect(ctx.sessionData.open(id('absent'), { mode: 'write' })).rejects.toThrow(absent)
+    await expect(ctx.sessionData.open(id('absent'), { mode: 'read' })).rejects.toThrow(absent)
+    await ctx.fiber.dispose()
+  })
+})
+
+describe('mountAgentLoopTestDependencies', () => {
+  it('mounts the persisted SessionData service', async () => {
+    const ctx = new Context()
+    await mountAgentLoopTestDependencies(ctx)
+    expect(ctx.get('sessionData')).toBeInstanceOf(PersistedSessionDataService)
+    await ctx.fiber.dispose()
+  })
+})

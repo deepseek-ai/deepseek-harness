@@ -695,7 +695,7 @@ describe('per-model reasoning efforts', () => {
     // defaulting, which is asymmetric: an absent key means "supported" for the
     // five base levels but "unsupported" for xhigh/max. A profile author
     // should not need to know that. Declared `off` with no value stays absent
-    // from the map — supported, send nothing.
+    // from the map — supported, dispatched the protocol's own way.
     expect(model.thinkingLevelMap).toEqual({
       minimal: null,
       medium: null,

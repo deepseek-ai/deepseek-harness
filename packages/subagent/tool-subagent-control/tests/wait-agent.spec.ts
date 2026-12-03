@@ -60,7 +60,7 @@ describe('wait_agent', () => {
     expect(assembled.contexts.some(context => context.name === 'team:identity')).toBe(false)
     expect(renderContextSnapshot(assembled)).toContain('You are the root agent. Your name is "lead".')
     expect(renderContextSnapshot(assembled)).not.toContain('You are a subagent delegated by agent')
-    expect(ctx.tools.get('wait_agent', agent)).toBeDefined()
+    expect(ctx.tools.get('wait_agent', agent)?.environment).toBe('independent')
     expect(JSON.stringify(ctx.tools.getAll(agent).map(tool => projectToolSchema(tool, true)))).not.toMatch(/\b(?:Team|teammate|Lead)\b/)
   })
 
@@ -250,6 +250,18 @@ describe('wait_agent', () => {
     expect(await result).toMatchObject({ isError: true, error: { info: { code: 'CALLER_STOPPED' }, message: 'caller stopped waiting' } })
     expect(vi.getTimerCount()).toBe(0)
     agent.inject(input('after cancellation'))
+  })
+
+  it('reports a stopped Agent turn as an aborted tool call', async () => {
+    const { ctx, agent } = await setup()
+    const controller = new AbortController()
+    const { result } = await startWait(ctx, agent, {}, controller.signal)
+    controller.abort({ kind: 'user' })
+    expect(await result).toMatchObject({
+      content: [{ type: 'text', text: 'Error: tool call aborted' }],
+      isError: true,
+      error: { message: 'tool call aborted', info: { name: 'AbortError', code: 'ABORTED' } },
+    })
   })
 
   it('preserves cancellation at body entry before inbox subscriptions exist', async () => {

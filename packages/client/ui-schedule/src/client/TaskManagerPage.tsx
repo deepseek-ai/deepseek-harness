@@ -1,5 +1,6 @@
 /** Cross-session retained reminders with local search and selection. */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconClockOutlineRegular, IconCloseOutlineRegular, IconEllipsisOutlineRegular, IconPlusOutlineRegular,
@@ -59,6 +60,54 @@ export type TaskManagerPageProps = PropsRuntime<'main'>
   & PropsLocale<'schedule.manager'>
 
 type StatusFilter = 'all' | ScheduleCatalogEntry['status']
+
+/** One catalog row: its name, live schedule, and next run; selecting it reports the control that holds focus. */
+function TaskRow({ record, selectedId, detailId, frequencyZone, now, t, onSelect }: {
+  readonly record: ScheduleCatalogEntry
+  readonly selectedId: ScheduleId | null
+  readonly detailId: string
+  readonly frequencyZone: FrequencyZone
+  readonly now: number
+  readonly t: PropsLocale<'schedule.manager'>['t']
+  readonly onSelect: (id: ScheduleId, trigger: HTMLButtonElement) => void
+}) {
+  // One pair per row: the same absolute stamp and distance reach
+  // both halves, from one formatting call.
+  const nextRunAt = taskNextRunAt(record)
+  const nextRun = nextRunParts(nextRunAt, t('time.locale'), now, t)
+  const select = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
+    onSelect(record.id, event.currentTarget)
+  }, [onSelect, record.id])
+  return (
+    <li>
+      <Button
+        className={clsx(css.row, selectedId === record.id && css.selectedRow,
+          record.status !== 'active' && css.endedRow)}
+        aria-label={taskName(record)}
+        aria-describedby={`${detailId}-metadata-${record.id}`}
+        aria-expanded={selectedId === record.id}
+        aria-controls={selectedId === record.id ? detailId : undefined}
+        onClick={select}
+      >
+        <IconClockOutlineRegular className={css.rowGlyph} />
+        <span className={css.rowContent}>
+          <span className={css.rowTitle}>{taskName(record)}</span>
+          <span className={css.rowSummary} id={`${detailId}-metadata-${record.id}`}>
+            {record.status !== 'active'
+              && <span className={css.metadata}>{t(`status.${record.status}`)}</span>}
+            <span className={css.metadata}>{formatScheduleFrequency(record, t, frequencyZone)}</span>
+            {record.status === 'active' && <span className={css.metadata}>
+              {t('list.nextPrefix')}<time dateTime={nextRunAt}>
+                {nextRun.absolute}
+              </time>
+              {' '}<span className={css.nextRunRelative}>{nextRun.relative}</span>
+            </span>}
+          </span>
+        </span>
+      </Button>
+    </li>
+  )
+}
 
 /**
  * Render retained tasks with manual creation, inline editing, and authoritative deletion.
@@ -137,14 +186,14 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
     if (confirmId !== null && confirming === undefined) setConfirmId(null)
   }, [status, selectedId, selected, confirmId, confirming])
 
-  const closeDetails = (): void => {
+  const closeDetails = useCallback((): void => {
     setSelectedId(null)
     setManualOpen(false)
-  }
-  const createManually = (trigger: HTMLButtonElement | null): void => {
+  }, [])
+  const createManually = useCallback((trigger: HTMLButtonElement | null): void => {
     rowRef.current = trigger
     setSelectedId(null); setManualOpen(true); setTab('rule')
-  }
+  }, [setTab])
 
   // The Modal restores focus to the element it captured when it opened; the
   // trigger can be removed or rebuilt while the confirmation is open, so the
@@ -170,7 +219,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
     headingRef.current?.focus()
   }, [clearConfirm, endedCount])
 
-  const confirmClearEnded = (): void => {
+  const confirmClearEnded = useCallback((): void => {
     // The confirmation button stays focusable while the removal runs, so a
     // second press has to be ignored here instead of by `disabled`.
     if (clearing) return
@@ -180,7 +229,38 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
       setClearing(false)
       setClearConfirm(false)
     })
-  }
+  }, [clearing, onClearEnded])
+
+  const closeCreateMenu = useCallback((): void => { setCreateMenuOpen(false) }, [])
+  const toggleCreateMenu = useCallback((): void => { setCreateMenuOpen(value => !value) }, [])
+  const createFromChat = useCallback((): void => { setCreateMenuOpen(false); onNewTask() }, [onNewTask])
+  const createFromMenu = useCallback((): void => {
+    setCreateMenuOpen(false)
+    createManually(createTriggerRef.current)
+  }, [createManually])
+  const createFromEmptyState = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
+    createManually(event.currentTarget)
+  }, [createManually])
+  const searchChanged = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setSearch(event.target.value) }, [])
+  const clearSearch = useCallback((): void => { setSearch('') }, [])
+  const closeClearMenu = useCallback((): void => { setClearMenu(false) }, [])
+  const toggleClearMenu = useCallback((): void => { setClearMenu(value => !value) }, [])
+  const openClearConfirm = useCallback((): void => {
+    setClearMenu(false)
+    clearFocusPending.current = true
+    setClearConfirm(true)
+  }, [])
+  const closeClearConfirm = useCallback((): void => { if (!clearing) setClearConfirm(false) }, [clearing])
+  const dismissClearConfirm = useCallback((): void => { setClearConfirm(false) }, [])
+  const showCreatedTask = useCallback((created: ScheduleCatalogEntry): void => {
+    setManualOpen(false); setSearch(''); setStatusFilter('all'); setSelectedId(created.id); setTab('rule')
+  }, [setTab])
+  const selectRow = useCallback((id: ScheduleId, trigger: HTMLButtonElement): void => {
+    rowRef.current = trigger
+    setManualOpen(false)
+    setSelectedId(id)
+    setTab('rule')
+  }, [setTab])
 
   return (
     <section
@@ -209,16 +289,16 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                 <span className={css.createGroup} role="group" aria-label={t('host.create')}>
                   <Button variant="primary" size="sm" className={clsx(css.headerAction, css.createPrimary)} icon={<IconPlusOutlineRegular size={13} />}
                     onClick={onNewTask}>{t('new.action')}</Button>
-                  <Menu open={createMenuOpen} onClose={() => { setCreateMenuOpen(false) }} align="end" portal autoFocus
+                  <Menu open={createMenuOpen} onClose={closeCreateMenu} align="end" portal autoFocus
                     listClassName={css.createMenu}
                     anchor={<Button ref={createTriggerRef} variant="primary" size="sm" className={css.createMore} aria-label={t('host.createMethod')}
-                      aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={() => { setCreateMenuOpen(value => !value) }}>
+                      aria-haspopup="menu" aria-expanded={createMenuOpen} onClick={toggleCreateMenu}>
                       <IconChevronDownOutlineRegular size={12} />
                     </Button>}>
                     <MenuItemButton icon={<ReferenceIconRegular kind="session" size={14} />}
-                      onSelect={() => { setCreateMenuOpen(false); onNewTask() }}>{t('host.chatCreate')}</MenuItemButton>
+                      onSelect={createFromChat}>{t('host.chatCreate')}</MenuItemButton>
                     <MenuItemButton icon={<IconEditOutlineRegular size={14} />}
-                      onSelect={() => { setCreateMenuOpen(false); createManually(createTriggerRef.current) }}>
+                      onSelect={createFromMenu}>
                       {t('host.manualCreate')}
                     </MenuItemButton>
                   </Menu>
@@ -248,15 +328,15 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                   aria-label={t('search.label')}
                   placeholder={t('search.placeholder')}
                   value={search}
-                  onChange={(event) => { setSearch(event.target.value) }}
+                  onChange={searchChanged}
                 />
-                {search !== '' && <Button size="sm" className={css.searchClear} aria-label={t('search.clear')} onClick={() => { setSearch('') }}>
+                {search !== '' && <Button size="sm" className={css.searchClear} aria-label={t('search.clear')} onClick={clearSearch}>
                   <IconCloseOutlineRegular />
                 </Button>}
               </div>
               {statusFilter !== 'active' && endedCount > 0 && <Menu
                 open={clearMenu}
-                onClose={() => { setClearMenu(false) }}
+                onClose={closeClearMenu}
                 align="end"
                 portal
                 items={[{
@@ -264,11 +344,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                   icon: <IconTrashOutlineRegular />, danger: true,
                   disabled: clearing || status !== 'ready',
                 }]}
-                onSelect={() => {
-                  setClearMenu(false)
-                  clearFocusPending.current = true
-                  setClearConfirm(true)
-                }}
+                onSelect={openClearConfirm}
                 anchor={<Tooltip label={t('list.more')} side="bottom" portal disabled={clearMenu}>
                   <Button
                     ref={clearTriggerRef}
@@ -278,7 +354,7 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
                     aria-haspopup="menu"
                     aria-expanded={clearMenu}
                     aria-busy={clearing}
-                    onClick={() => { setClearMenu(value => !value) }}
+                    onClick={toggleClearMenu}
                   >
                     <IconEllipsisOutlineRegular />
                   </Button>
@@ -290,61 +366,23 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
               {status === 'ready' && rows.length === 0 && <div className={css.empty} role="status">
                 <ScheduleEmptyIllustration className={css.emptyIllustration} />
                 <h2>{t(emptyTitle)}</h2>
-                <Button variant="outline" className={css.emptyAction} onClick={(event) => { createManually(event.currentTarget) }}>
+                <Button variant="outline" className={css.emptyAction} onClick={createFromEmptyState}>
                   {t('empty.action')}
                 </Button>
               </div>}
               {showRecommendations && <ScheduleRecommendations t={t} onUse={onUseRecommendation} />}
               <ul className={css.listRows} aria-label={t('list.label')} aria-busy={status === 'loading'}>
-                {rows.map((record) => {
-                  // One pair per row: the same absolute stamp and distance reach
-                  // both halves, from one formatting call.
-                  const nextRunAt = taskNextRunAt(record)
-                  const nextRun = nextRunParts(nextRunAt, t('time.locale'), now, t)
-                  return (
-                    <li key={record.id}>
-                      <Button
-                        className={clsx(css.row, selectedId === record.id && css.selectedRow,
-                          record.status !== 'active' && css.endedRow)}
-                        aria-label={taskName(record)}
-                        aria-describedby={`${detailId}-metadata-${record.id}`}
-                        aria-expanded={selectedId === record.id}
-                        aria-controls={selectedId === record.id ? detailId : undefined}
-                        onClick={(event) => {
-                          rowRef.current = event.currentTarget
-                          setManualOpen(false)
-                          setSelectedId(record.id)
-                          setTab('rule')
-                        }}
-                      >
-                        <IconClockOutlineRegular className={css.rowGlyph} />
-                        <span className={css.rowContent}>
-                          <span className={css.rowTitle}>{taskName(record)}</span>
-                          <span className={css.rowSummary} id={`${detailId}-metadata-${record.id}`}>
-                            {record.status !== 'active'
-                              && <span className={css.metadata}>{t(`status.${record.status}`)}</span>}
-                            <span className={css.metadata}>{formatScheduleFrequency(record, t, frequencyZone)}</span>
-                            {record.status === 'active' && <span className={css.metadata}>
-                              {t('list.nextPrefix')}<time dateTime={nextRunAt}>
-                                {nextRun.absolute}
-                              </time>
-                              {' '}<span className={css.nextRunRelative}>{nextRun.relative}</span>
-                            </span>}
-                          </span>
-                        </span>
-                      </Button>
-                    </li>
-                  )
-                })}
+                {rows.map(record => (
+                  <TaskRow key={record.id} record={record} selectedId={selectedId} detailId={detailId}
+                    frequencyZone={frequencyZone} now={now} t={t} onSelect={selectRow} />
+                ))}
               </ul>
             </div>
           </div>
         </div>
       </div>
       {manualOpen ? <TaskDetail {...detail.props} onCreateTask={onCreateTask} onClose={closeDetails} onDeleted={closeDetails}
-        onCreated={(task) => {
-          setManualOpen(false); setSearch(''); setStatusFilter('all'); setSelectedId(task.id); setTab('rule')
-        }} /> : selected !== undefined && <TaskDetail
+        onCreated={showCreatedTask} /> : selected !== undefined && <TaskDetail
         {...detail.props}
         task={selected}
         authoritative={catalogRecord !== undefined}
@@ -360,9 +398,9 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
         closeLabel={t('clear.close')}
         // Dismissal waits for the settled removal: the confirmation is the only
         // place that states the operation is still running.
-        onClose={() => { if (!clearing) setClearConfirm(false) }}
+        onClose={closeClearConfirm}
         footer={<div className={css.confirmActions}>
-          <Button variant="outline" disabled={clearing} onClick={() => { setClearConfirm(false) }}>
+          <Button variant="outline" disabled={clearing} onClick={dismissClearConfirm}>
             {t('delete.cancel')}
           </Button>
           <Button

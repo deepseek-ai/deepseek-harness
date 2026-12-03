@@ -4,14 +4,17 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { GoalView } from '@deepseek-ai/dsh-goal'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
-import type { SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
+import type { GoalToolTurnState, OpenTurnAuthority } from './projection.ts'
 
-/** The calling agent plus the immutable event cut and open-turn start seq used for authority checks. */
+/** Read a Session's open-turn authority inputs at its current cursor. */
+export type GoalToolTurnReader = (session: Session) => GoalToolTurnState
+
+/** The calling agent plus the authority inputs of its open turn when the call started. */
 export interface GoalToolExecution {
   readonly agent: Agent
-  readonly events: readonly SessionEvent[]
-  readonly openTurnStartSeq: SessionSeq
+  readonly turn: OpenTurnAuthority
 }
 
 /** Hard authority granted to one state-changing call. */
@@ -24,27 +27,18 @@ function reject(message: string, code = 'GOAL_TOOL_AUTHORITY_REQUIRED'): never {
   throw new HarnessError(message, code)
 }
 
-/** Resolve the immutable event cut and open-turn boundary without copying the turn suffix. */
-function openTurnEvents(
-  ctx: Context,
-  agent: Agent,
-): Pick<GoalToolExecution, 'events' | 'openTurnStartSeq'> {
-  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-  const events = agent.session.snapshotEvents()
-  const boundary = ctx.agents.turnBoundaryOf(agent.session)
-  if (boundary.openTurnStartSeq === null) {
-    reject('goal tools require an open model turn', 'GOAL_TOOL_DRIVER_REQUIRED')
-  }
-  return { events, openTurnStartSeq: boundary.openTurnStartSeq }
-}
-
 /**
- * Resolve and authenticate the calling agent and its driver boundary.
+ * Resolve and authenticate the calling agent and its open turn.
  * @param ctx - Context carrying the live agent registry.
  * @param exec - Tool execution metadata supplied by the registry.
- * @returns The authenticated agent, immutable event cut, and open-turn boundary.
+ * @param turnOf - Reader of the calling Session's open-turn authority inputs.
+ * @returns The authenticated agent and its open turn's authority inputs.
  */
-export function goalToolExecution(ctx: Context, exec: ToolRunContext): GoalToolExecution {
+export function goalToolExecution(
+  ctx: Context,
+  exec: ToolRunContext,
+  turnOf: GoalToolTurnReader,
+): GoalToolExecution {
   const agent = exec.agent
   if (agent === undefined) {
     return reject('goal tools require a calling agent', 'GOAL_TOOL_AGENT_REQUIRED')
@@ -56,19 +50,11 @@ export function goalToolExecution(ctx: Context, exec: ToolRunContext): GoalToolE
       'GOAL_TOOL_DRIVER_REQUIRED',
     )
   }
-  return { agent, ...openTurnEvents(ctx, agent) }
-}
-
-/** Whether the captured open turn contains an event accepted by `predicate`. */
-function someOpenTurnEvent(
-  execution: GoalToolExecution,
-  predicate: (event: SessionEvent) => boolean,
-): boolean {
-  for (let seq = execution.openTurnStartSeq + 1; seq < execution.events.length; seq += 1) {
-    const event = execution.events[seq]
-    if (event !== undefined && predicate(event)) return true
+  const turn = turnOf(agent.session)
+  if (turn === null) {
+    return reject('goal tools require an open model turn', 'GOAL_TOOL_DRIVER_REQUIRED')
   }
-  return false
+  return { agent, turn }
 }
 
 /**
@@ -78,17 +64,14 @@ function someOpenTurnEvent(
  */
 function hasDirectHumanInput(ctx: Context, execution: GoalToolExecution): boolean {
   if (ctx.agents.get(execution.agent.id) !== execution.agent || execution.agent.session.header.origin === 'subagent') return false
-  return someOpenTurnEvent(execution, event =>
-    event.type === 'user/message' && event.data.source.kind === 'user')
+  return execution.turn.directHuman
 }
 
 /** Whether this turn is the current goal's exact admitted round. */
 function isMatchingGoalRound(execution: GoalToolExecution, goal: GoalView): boolean {
-  return someOpenTurnEvent(execution, event => event.type === 'user/message'
-    && event.data.source.kind === 'goal'
-    && event.data.source.goalId === goal.id
-    && event.data.source.revision === goal.revision
-    && event.data.source.round === goal.roundsStarted)
+  return execution.turn.goalRounds.some(round => round.goalId === goal.id
+    && round.revision === goal.revision
+    && round.round === goal.roundsStarted)
 }
 
 /**

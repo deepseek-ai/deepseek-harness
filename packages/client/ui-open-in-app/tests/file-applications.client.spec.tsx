@@ -2,7 +2,7 @@
 /** Shared association reads retain one native request until the last control leaves. */
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { SessionWorkspacePathApplication } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
 import { useFileApplications } from '../src/client/file-applications.ts'
 
 afterEach(cleanup)
@@ -23,7 +23,7 @@ it('shares the initial read and publishes a menu refresh to both controls', asyn
 })
 
 it('cancels only after the last consumer leaves and discards the released result', async () => {
-  const pending = Promise.withResolvers<readonly SessionWorkspacePathApplication[] | null>()
+  const pending = Promise.withResolvers<readonly NativeFileApplication[] | null>()
   const query = vi.fn((_path: string, _signal: AbortSignal) => pending.promise)
   const first = renderHook(() => useFileApplications('/file.mp3', query, true))
   const second = renderHook(() => useFileApplications('/file.mp3', query, true))

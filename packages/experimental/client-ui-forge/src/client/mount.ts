@@ -120,6 +120,19 @@ function registerUi(ctx: Context): void {
   const notices = createNoticeSource()
   const lifetime = new AbortController()
   ctx.effect(() => () => { lifetime.abort() })
+  /**
+   * Wait for a scheduled cleanup to finish and report a failure; `retained` restores the plain
+   * single-Session notice only when that notice announced the cleanup.
+   */
+  const followCleanup = (sessionId: SessionId, revision: number, announced: boolean): void => {
+    void ctx.remote.forgePanel.worktreeCleanup(sessionId, revision).then((completed) => {
+      if (lifetime.signal.aborted || !completed.ok || completed.value === null) return
+      if (completed.value.status === 'failed') ctx.emit('workspace/archive-followup-failed', sessionId, t('toast.archiveCleanupFailed'))
+      else if (announced && completed.value.status === 'retained') ctx.emit('workspace/archive-followup-settled', sessionId)
+    }).catch((error: unknown) => {
+      if (!lifetime.signal.aborted) console.warn('archive worktree cleanup result unavailable:', error)
+    })
+  }
   ctx.on('workspace/archive-notice', async (sessionId, next) => {
     const fallback = await next()
     const result = await ctx.remote.forgePanel.worktreeCleanup(sessionId, null)
@@ -127,14 +140,21 @@ function registerUi(ctx: Context): void {
     const { revision, status } = result.value
     if (status === 'failed') return { text: t('toast.archiveCleanupFailed'), tone: 'warning' }
     if (status !== 'scheduled') return fallback
-    void ctx.remote.forgePanel.worktreeCleanup(sessionId, revision).then((completed) => {
-      if (lifetime.signal.aborted || !completed.ok || completed.value === null) return
-      if (completed.value.status === 'failed') ctx.emit('workspace/archive-followup-failed', sessionId, t('toast.archiveCleanupFailed'))
-      else if (completed.value.status === 'retained') ctx.emit('workspace/archive-followup-settled', sessionId)
-    }).catch((error: unknown) => {
-      if (!lifetime.signal.aborted) console.warn('archive worktree cleanup result unavailable:', error)
-    })
+    followCleanup(sessionId, revision, true)
     return { text: t('toast.archiveCleanupScheduled'), tone: 'success' }
+  })
+  // A Workspace archive announces only its count, so cleanup reports just failures, per Session.
+  ctx.on('workspace/sessions-archived', (sessionIds) => {
+    for (const sessionId of sessionIds) {
+      ctx.remote.forgePanel.worktreeCleanup(sessionId, null).then((result) => {
+        if (lifetime.signal.aborted || !result.ok || result.value === null) return
+        const { revision, status } = result.value
+        if (status === 'failed') ctx.emit('workspace/archive-followup-failed', sessionId, t('toast.archiveCleanupFailed'))
+        else if (status === 'scheduled') followCleanup(sessionId, revision, false)
+      }).catch((error: unknown) => {
+        if (!lifetime.signal.aborted) console.warn('archive worktree cleanup state unavailable:', error)
+      })
+    }
   })
   /**
    * Follow a Session's panel only after its own history connection opened: the Host resolves the `follow` argument
@@ -246,18 +266,20 @@ function registerUi(ctx: Context): void {
   }
   const copyText = (text: string): void => { copy(text, 'toast.copied') }
   const copyPath = (path: string): void => { copy(path, 'toast.pathCopied') }
-  /** Send the request for a change request to the Session as a message from the user. */
+  /**
+   * Put the request for a change request into the Session's main input, after any draft there, and hand the input the
+   * keyboard; the user sends it. The text arriving under the caret is the feedback, so only a failure is reported.
+   */
   const createChangeRequest = (sessionId: SessionId): void => {
-    const text = t('changes.local.prompt')
-    const conversation = ctx.sessions.scope(sessionId)?.get('conversation')
-    if (conversation === undefined) {
+    const scope = ctx.sessions.scope(sessionId)
+    const binding = ctx.sessions.binding(sessionId)
+    const conversation = scope?.get('conversation')
+    if (scope === undefined || binding === undefined || conversation === undefined
+      || conversation.input.requestDraftInitialization(binding, { prompt: t('changes.local.prompt'), whenDraftExists: 'append' }) !== 'applied') {
       notices.report('toast.promptFailed')
       return
     }
-    void conversation.send(text).then(
-      () => { notices.report('toast.prompted', { tone: 'success', params: { text } }) },
-      () => { notices.report('toast.promptFailed') },
-    )
+    conversation.input.for(scope).focus()
   }
   /** Insert one quote into the Session's main input, numbering it after the quotes of the same heading already there. */
   const quoteInInput = (sessionId: SessionId, heading: RegExp, quote: (index: number) => string, summary: QuoteSummary): boolean => {
@@ -316,17 +338,39 @@ function registerUi(ctx: Context): void {
   const openChanges = (sessionId: SessionId, source: ChangesSource): void => {
     ctx.sidebarRight.openResourceIn(sessionId, changesAddress({ sessionId, source }))
   }
+  /** The actions the status rows of a Session's change request run, on its card and in its changes view. */
+  const statusActions = (sessionId: SessionId): ChangesTabInjected['changeActions'] => ({
+    readChecks: async (url, headSha, signal) => {
+      const result = await ctx.remote.forgePanel.changeRequestChecks(sessionId, url, headSha, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    },
+    rerunChecks: async (entry, request) => {
+      reportAction(entry, await ctx.remote.forgePanel.rerunChecks(sessionId, entry.url, request),
+        { done: 'toast.rerunRequested', stale: 'toast.rerunStale', failed: 'toast.rerunFailed' })
+    },
+    requestReviews: async (entry, reviewers) => {
+      reportAction(entry, await ctx.remote.forgePanel.requestReviews(sessionId, entry.url, reviewers),
+        { done: 'toast.reviewRequested', failed: 'toast.reviewRequestFailed' },
+        { login: reviewers.map(reviewer => reviewer.login).join(', ') })
+    },
+    reviewerCandidates: async (url, query, signal) => {
+      const result = await ctx.remote.forgePanel.reviewerCandidates(sessionId, url, query, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    },
+    updateBranch: async (entry, request) => {
+      reportAction(entry, await ctx.remote.forgePanel.updateBranch(sessionId, entry.url, request.method, request.headSha),
+        { done: 'toast.branchUpdated', stale: 'toast.branchUpdateStale', failed: 'toast.branchUpdateFailed' })
+    },
+  })
   const sectionFace = (sessionId: SessionId): ChangeRequestsSectionInjected => {
     const store = storesOf(sessionId)
     return {
       hooks: { panel: store.panel.hooks.panel, locale },
       refresh: refreshOf(sessionId),
       remove: (entry) => { remove(sessionId, entry) },
-      readChecks: async (url, headSha, signal) => {
-        const result = await ctx.remote.forgePanel.changeRequestChecks(sessionId, url, headSha, signal)
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      },
+      ...statusActions(sessionId),
       markReady: async (entry) => {
         reportAction(entry, await ctx.remote.forgePanel.markReady(sessionId, entry.url),
           { done: 'toast.markedReady', failed: 'toast.markReadyFailed' })
@@ -338,24 +382,6 @@ function registerUi(ctx: Context): void {
       autoMerge: async (entry, request) => {
         reportAction(entry, await ctx.remote.forgePanel.setAutoMerge(sessionId, entry.url, request),
           { done: request.enabled ? 'toast.autoMergeEnabled' : 'toast.autoMergeCancelled', stale: 'toast.autoMergeStale', failed: 'toast.autoMergeFailed' })
-      },
-      rerunChecks: async (entry, request) => {
-        reportAction(entry, await ctx.remote.forgePanel.rerunChecks(sessionId, entry.url, request),
-          { done: 'toast.rerunRequested', stale: 'toast.rerunStale', failed: 'toast.rerunFailed' })
-      },
-      requestReviews: async (entry, reviewers) => {
-        reportAction(entry, await ctx.remote.forgePanel.requestReviews(sessionId, entry.url, reviewers),
-          { done: 'toast.reviewRequested', failed: 'toast.reviewRequestFailed' },
-          { login: reviewers.map(reviewer => reviewer.login).join(', ') })
-      },
-      reviewerCandidates: async (url, query, signal) => {
-        const result = await ctx.remote.forgePanel.reviewerCandidates(sessionId, url, query, signal)
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      },
-      updateBranch: async (entry, request) => {
-        reportAction(entry, await ctx.remote.forgePanel.updateBranch(sessionId, entry.url, request.method, request.headSha),
-          { done: 'toast.branchUpdated', stale: 'toast.branchUpdateStale', failed: 'toast.branchUpdateFailed' })
       },
       openLink,
       copyText,
@@ -393,7 +419,8 @@ function registerUi(ctx: Context): void {
         panel: visibility => visibility === 'visible' ? store.panel.hooks.panel : undefined,
         annotations: address => annotationsOf(store, address),
       },
-      hooks: { lenses: changes.lenses, extensions: extensionSource.observable },
+      hooks: { lenses: changes.lenses, extensions: extensionSource.observable, locale },
+      changeActions: statusActions(sessionId),
       changesLens: (request, signal) => ctx.remote.forgePanel.changesLens(sessionId, request, signal),
       reconnect: store.panel.reconnect,
       localDiff: (scope, signal) => ctx.remote.forgePanel.localDiff(sessionId, scope, signal),

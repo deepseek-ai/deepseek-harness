@@ -28,7 +28,10 @@ import type {
   StreamChunk,
   TokenUsage,
 } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionCheckpoint } from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
@@ -88,13 +91,14 @@ function createContext(contextWindow = 1_000): Context {
   void new LlmRuntime(ctx)
   // The registry is a required injection of TokenMeter (its three
   // projection units register in the constructor); mount it synchronously.
+  new PersistedSessionDataService(ctx)
   new SessionProjectionRegistry(ctx)
   void new TokenMeter(ctx)
   ctx.llm.registerAdapter([MODEL, 'actual', 'unlisted-provider'], new ContextAdapter(contextWindow))
   return ctx
 }
 
-function agent(session: Session, model?: string): Agent {
+function agent(session: SessionInterface, model?: string): Agent {
   return {
     session,
     options: model === undefined ? {} : { provider: model, model },
@@ -622,6 +626,7 @@ describe('pressure measurement and retention', () => {
   it('re-resolves capacity after a same-model-id provider switch in one session', async () => {
     const ctx = new Context()
     void new LlmRuntime(ctx)
+    new PersistedSessionDataService(ctx)
     new SessionProjectionRegistry(ctx)
     void new TokenMeter(ctx)
     ctx.llm.registerAdapter(['large', 'small'], new RoutedContextAdapter({
@@ -688,6 +693,7 @@ describe('pressure measurement and retention', () => {
   it('requires capacity only for proactive pressure, not provider-confirmed overflow', async () => {
     const ctx = new Context()
     void new LlmRuntime(ctx)
+    new PersistedSessionDataService(ctx)
     new SessionProjectionRegistry(ctx)
     void new TokenMeter(ctx)
     ctx.llm.registerAdapter(['unknown-context'], new ContextAdapter(1_000))
@@ -1408,6 +1414,7 @@ async function summarizerHarness(
 ): Promise<{ ctx: Context; adapter: ScriptedAdapter; compact: ExposedCompactionEngine }> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   void new TokenMeter(ctx)
   const adapter = new ScriptedAdapter(blocks, finish)
@@ -1490,7 +1497,7 @@ describe('default one-shot summarizer', () => {
       purpose: 'compaction',
     })
     const instruction = adapter.lastOptions?.messages.at(-1)?.content[0]
-    expect(instruction?.type === 'text' ? instruction.text : '').toContain('## Primary Request and Intent')
+    expect(instruction?.type === 'text' ? instruction.text : '').toContain('CONTEXT CHECKPOINT COMPACTION')
   })
 
   it('replays the conversation prefix and appends the instruction as the final message', async () => {
@@ -1524,9 +1531,21 @@ describe('default one-shot summarizer', () => {
     expect(messages.slice(0, -1)).toEqual([system, prefix])
     const last = messages.at(-1)?.content[0]
     const lastText = last?.type === 'text' ? last.text : ''
-    expect(lastText).toContain('Write concise English engineering prose.')
-    expect(lastText).toContain('numeric values, function signatures, and syntax fragments.')
-    expect(lastText).toContain('## Primary Request and Intent')
+    expect(lastText).toMatchInlineSnapshot(`
+      "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.
+
+      Include:
+      - Current progress and key decisions made
+      - Important context, constraints, or user preferences
+      - What remains to be done (clear next steps)
+      - Any critical data, examples, or references needed to continue
+
+      Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
+
+      - Output only the checkpoint text: do not call any tool.
+      - If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
+      "
+    `)
   })
 
   it('applies the routed model policy without changing the replayed prefix', async () => {
@@ -1662,6 +1681,7 @@ describe('default one-shot summarizer', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TokenMeter)
     const fiber = await ctx.plugin(BasicCompactionEngine, { auto: false })
@@ -1676,6 +1696,7 @@ describe('default one-shot summarizer', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TokenMeter)
     await ctx.sessionProjections.register({ ...answeredRouteProjectionDefinition, stateVersion: 2 })
@@ -1710,6 +1731,7 @@ describe('default one-shot summarizer', () => {
   it('fails clearly when no complete summarization target can be resolved', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     void new TokenMeter(ctx)
     const compact = new ExposedCompactionEngine(ctx, { auto: false })
@@ -1735,7 +1757,7 @@ describe('default one-shot summarizer', () => {
   ])('rejects incomplete AgentOptions target %#', async (options) => {
     const { compact } = await summarizerHarness([{ type: 'text', text: 'unused' }])
     const owner = {
-      session: Session.create(brandString<SessionId>(`incomplete-${String(options.model)}`)),
+      session: Session.create(brandString<SessionId>(`incomplete-${String(options.model)}`)) as SessionInterface,
       options,
     } as Agent
     await expect(compact.runSummarize(promptInput('history'), owner))
@@ -1824,6 +1846,7 @@ describe('model-switch pressure', () => {
   ) {
     const ctx = new Context()
     void new LlmRuntime(ctx)
+    new PersistedSessionDataService(ctx)
     new SessionProjectionRegistry(ctx)
     void new TokenMeter(ctx)
     onTestFinished(() => ctx.fiber.dispose())
@@ -2528,6 +2551,7 @@ describe('automatic listener and loader composition', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const meterFiber = await ctx.plugin(TokenMeter)
     const compactFiber = await ctx.plugin(BasicCompactionEngine, { auto: false })
@@ -2542,6 +2566,7 @@ describe('automatic listener and loader composition', () => {
   it('removes its automatic listener with the plugin fiber', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TokenMeter)
     const fiber = await ctx.plugin(TestCompactionEngine, {
@@ -2575,6 +2600,7 @@ describe('route-priced image pressure', () => {
   function pricedContext(contextWindow = 1_000): Context {
     const ctx = new Context()
     void new LlmRuntime(ctx)
+    new PersistedSessionDataService(ctx)
     new SessionProjectionRegistry(ctx)
     void new TokenMeter(ctx)
     ctx.llm.registerAdapter([MODEL], new PricedContextAdapter(contextWindow))

@@ -1,6 +1,6 @@
-import { useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useState } from 'react'
 import {
-  IconChevronDownOutlineRegular, IconSkillOutlineRegular, InspectButton, TextShimmer,
+  DisclosureRow, IconSkillOutlineRegular, InspectButton, TextShimmer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { StartedToolCallViewProps, ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -10,6 +10,11 @@ import css from './SkillRow.module.css'
 type SkillRowState = 'running' | 'ok' | 'error' | 'stopped'
 
 type SkillRowProps = ToolCallViewProps & PropsLocale<'skill'>
+
+const SKILL_ICON = <IconSkillOutlineRegular size={14} />
+
+/* v8 ignore next -- Non-expandable rows never invoke DisclosureRow's required toggle callback. */
+const noop = (): void => undefined
 
 /** Compact, replay-stable view model for the dedicated row. */
 interface SkillRowModel {
@@ -73,19 +78,6 @@ function skillRowModel(block: StartedToolCallViewProps['block']): SkillRowModel 
   }
 }
 
-/** Leading disclosure slot: state icon at rest, chevron on hover or while open. */
-function disclosureLeading(open: boolean, expandable: boolean): ReactNode {
-  if (open) return <IconChevronDownOutlineRegular className={css.chevron} />
-  const icon = <IconSkillOutlineRegular size={14} />
-  if (!expandable) return icon
-  return (
-    <>
-      <span className={css.iconIdle}>{icon}</span>
-      <IconChevronDownOutlineRegular className={`${css.chevron} ${css.chevronHover}`} />
-    </>
-  )
-}
-
 /** Visually hidden state copy for the color-only running sweep and error tone. */
 function stateStatus(state: SkillRowState, t: SkillRowProps['t']): string | null {
   switch (state) {
@@ -102,11 +94,8 @@ function stateStatus(state: SkillRowState, t: SkillRowProps['t']): string | null
  */
 export function SkillRow(props: SkillRowProps) {
   if (props.phase === 'preparing') return <div className={css.card} data-tool="skill" data-state="preparing">
-    <div className={css.row}>
-      <span className={css.leading}><IconSkillOutlineRegular size={14} /></span>
-      <span className={css.visuallyHidden}>{props.t('row.preparing')}</span>
-      <TextShimmer active className={css.title}>{props.t('row.title')}</TextShimmer>
-    </div>
+    <span className={css.visuallyHidden}>{props.t('row.preparing')}</span>
+    <DisclosureRow icon={SKILL_ICON} title={props.t('row.title')} open={false} expandable={false} onToggle={noop} running />
   </div>
   return <StartedSkillRow {...props} />
 }
@@ -114,48 +103,35 @@ export function SkillRow(props: SkillRowProps) {
 function StartedSkillRow({ block, inspect, t }: Exclude<SkillRowProps, { phase: 'preparing' }>) {
   const model = skillRowModel(block)
   const [expanded, setExpanded] = useState(false)
+  const toggleExpanded = useCallback(() => { setExpanded(value => !value) }, [])
   const expandable = model.output !== null
   const open = expanded && expandable
   const status = stateStatus(model.state, t)
-  const running = model.state === 'running'
   const summary = model.state === 'stopped' ? t('row.stopped') : model.errorSummary ?? model.name
-  const toggleExpand = (): void => {
-    setExpanded(value => !value)
-  }
-  const toggleFromKeyboard = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (!expandable || (event.key !== 'Enter' && event.key !== ' ')) return
-    event.preventDefault()
-    toggleExpand()
-  }
-  const disclosureProps = expandable ? {
-    role: 'button' as const,
-    tabIndex: 0,
-    'aria-expanded': open,
-    onClick: toggleExpand,
-    onKeyDown: toggleFromKeyboard,
-  } : {}
-  const leading = disclosureLeading(open, expandable)
   return (
     <div className={css.card} data-inspect-scope data-tool="skill" data-state={model.state}>
-      <div
-        className={css.row}
-        data-expandable={expandable || undefined}
-        {...disclosureProps}
+      {status !== null ? <span className={css.visuallyHidden}>{status}</span> : null}
+      <DisclosureRow
+        icon={SKILL_ICON}
+        title={t('row.title')}
+        running={model.state === 'running'}
+        open={open}
+        expandable={expandable}
+        expandOnRowClick
+        keepContentWhenOpen
+        onToggle={toggleExpanded}
+        collapsedContent={(
+          <>
+            <span className={css.separator} data-shimmer-decoration aria-hidden />
+            <span className={`${css.summary}${
+              model.state === 'error' ? ` ${css.errorSummary}`
+                : model.state === 'stopped' ? ` ${css.stoppedSummary}` : ''
+            }`}>
+              <TextShimmer>{summary}</TextShimmer>
+            </span>
+          </>
+        )}
       >
-        <span className={css.leading}>{leading}</span>
-        {status !== null ? <span className={css.visuallyHidden}>{status}</span> : null}
-        <TextShimmer active={running}>
-          <span className={css.title}><TextShimmer>{t('row.title')}</TextShimmer></span>
-          <span className={css.separator} data-shimmer-decoration aria-hidden />
-          <span className={`${css.summary}${
-            model.state === 'error' ? ` ${css.errorSummary}`
-              : model.state === 'stopped' ? ` ${css.stoppedSummary}` : ''
-          }`}>
-            <TextShimmer>{summary}</TextShimmer>
-          </span>
-        </TextShimmer>
-      </div>
-      {open ? (
         <div className={css.bodyWrap}>
           <section className={css.instructionsCard} aria-label={t('row.instructions')}>
             <div className={css.instructionsHeader}>{t('row.instructions')}</div>
@@ -165,7 +141,7 @@ function StartedSkillRow({ block, inspect, t }: Exclude<SkillRowProps, { phase: 
             <InspectButton label={t('row.inspect')} onClick={inspect} />
           ) : null}
         </div>
-      ) : null}
+      </DisclosureRow>
     </div>
   )
 }

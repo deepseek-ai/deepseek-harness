@@ -2,7 +2,7 @@
 
 [English](im.md) | 中文
 
-IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链派发给已挂载的插件。已挂载的插件可以先处理消息：[`session-commands`](../../packages/experimental/im-session-commands/README.zh.md) 在其他监听器之前响应斜杠命令。没有任何插件接手且提及了机器人的消息，在配置了 `defaultDispatch` 时会交给宿主内置、所有聊天共享的默认分派会话处理，未配置时则忽略。宿主负责管理会话记录、消息存储、带持久化回执的消息发送，以及供输出渲染器使用的轮次活动状态。宿主配置见[服务 README](../../packages/experimental/im/README.zh.md)，部署方式见 [profile README](../../packages/experimental/im-bundle/README.zh.md)。
+IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链派发给已挂载的插件。已挂载的插件可以先处理消息：[`session-commands`](../../packages/experimental/im-session-commands/README.zh.md) 在其他监听器之前响应斜杠命令。没有任何插件接手且提及了机器人的消息，会交给其接纳规则的分派会话（`dispatch`）处理；规则未配置分派会话时忽略。所有接纳规则都由插件在运行时通过 `ctx.im.sources.provide` 提供；[`im-connector`](../../packages/experimental/im-connector/README.zh.md) 以此为其在运行时创建的机器人提供规则。宿主负责管理会话记录、消息存储、带持久化回执的消息发送，以及供输出渲染器使用的轮次活动状态。宿主配置见[服务 README](../../packages/experimental/im/README.zh.md)，部署方式见 [profile README](../../packages/experimental/im-bundle/README.zh.md)。
 
 ## 引用与结果
 
@@ -10,7 +10,7 @@ IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链
 
 | 类型 | 含义 |
 |---|---|
-| `ImSourceId` | 运维配置的接纳规则 id，保存在聊天和消息的 `source` 字段中 |
+| `ImSourceId` | 经 `ImSources` 提供的接纳规则 id，保存在聊天和消息的 `source` 字段中 |
 | `ImChatKey` | 全局聊天标识，格式为 `${bot}\|${chat.id}` |
 | `ImMessageKey` | 全局消息标识，格式为 `${bot}\|${message.id}` |
 | `ImChat` | 已接纳的聊天：全局键、所属机器人 id、适配器的 `ChatRef` 以及接纳它的规则 id |
@@ -33,8 +33,9 @@ IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链
 | `ImOutgoing` | `im/before-send` 瀑布流传递的可变草稿：目标聊天、调用方选项、调用方原始内容、将要发布的内容以及可选的 `drop` 原因 |
 | `ImHistory` | 按聊天内 `seq` 读取历史的接口：`after`、`before`、`get` 与 `latest` |
 | `ImFormatOptions` | 消息格式化选项：`xml` 或 `line` 格式、是否附带媒体图片块、可选头部文本与取消信号 |
-| `ImApi` | `ctx.im` 服务接口：`sessions`、`history`、`outputs`、`send`、`stream`、`readMessage`、`format`、`bot`、`chat` 与 `status` |
-| `ImStatus` | 诊断状态快照：已挂载机器人、已配置来源规则、托管会话、待完成投递数、待派发消息数以及最近的处理结果 |
+| `ImApi` | `ctx.im` 服务接口：`sources`、`sessions`、`history`、`outputs`、`send`、`stream`、`readMessage`、`format`、`bot`、`chat` 与 `status` |
+| `ImSources` | `ctx.im.sources` 上的接纳规则：`provide` 添加规则直到其 disposer 运行，`check` 校验规则但不添加，`get` 与 `list` 读取已提供的规则 |
+| `ImStatus` | 诊断状态快照：已挂载机器人、插件提供的来源规则、托管会话、待完成投递数、待派发消息数以及最近的处理结果 |
 | `ImSegment` | 单轮活动中的一个片段：累积的助手文本、累积的思考内容，或带有限长度参数与结果预览及状态的工具调用 |
 | `ImActivity` | 托管会话单轮活动的快照：会话记录、轮次号、运行状态、当前所有片段、触发消息、错误信息与时间戳 |
 | `ImActivityChange` | 活动更新类型：`start`、`delta`、`tool` 或 `end` |
@@ -56,11 +57,12 @@ IM 保存每条被接纳规则接受的消息，并通过 `im/message` 事件链
 
 `MessageSourceMap.im` 包含 `kind: 'im'` 与 `form: 'relay'`，使读取方能够区分外部聊天输入与所有者输入（`kind: 'user'`）。它不授予任何权限。每次托管投递都有稳定的投递 id，会话宿主据此派生写入的消息 id。
 
-IM 各包在 Session 日志之外使用四个独立的存储域保存持久化状态：
+IM 各包在 Session 日志之外使用五个独立的存储域保存持久化状态：
 - `im_messages`（[`state.ts`](../../packages/experimental/im/src/state.ts)）：平台事件去重摘要、已存消息及其派发状态与结果，以及各聊天的身份信息与当前递增序号。
 - `im_sessions`（[`sessions.ts`](../../packages/experimental/im/src/sessions.ts)）：托管会话记录（归属插件、agent 配置、聊天绑定、输出渲染器、代次）、待写入收件箱的投递记录以及幂等重置回执。
 - `im_receipts`（[`send.ts`](../../packages/experimental/im/src/send.ts)）：按 `operationId` 索引的发送回执。
 - `im_session_commands`（[`commands.ts`](../../packages/experimental/im-session-commands/src/commands.ts)）：按消息键索引的已处理斜杠命令回复与目标会话回执。
+- `im_telegram`（[`im-telegram-store`](../../packages/experimental/im-telegram-store/README.zh.md)）：通过 `telegram-store` 服务保存各 Telegram 账号的 MTProto 更新游标、peer 缓存与长回调记录（授权密钥存于 `ctx.credentials` 的 `im-telegram-store` 作用域中）。
 
 会话宿主在将投递标记为完成后，会先在目标会话的持久化日志中检查是否已存在对应消息 id 的收件箱插入记录，从而避免重启恢复时重复写入。事件去重记录、重置回执与命令回执在超过各自配置的 `retentionMs` 后过期清理。
 
@@ -82,8 +84,8 @@ Single-process IM host; module wiring only — behaviour lives in the per-concer
 
 ```ts cordis-catalog
 /**
- * Configured admission rule by id.
- * @param id - the operator id of the source.
+ * Admission rule by id, among the rules plugins provide.
+ * @param id - the id of the source.
  * @returns the source, or undefined when no source carries that id.
  */
 source(id: string): ImSourceConfig | undefined
@@ -158,6 +160,206 @@ status(): ImStatus
 Types: [UserMessage](session.zh.md)
 
 Source: [`packages/experimental/im/src/index.ts`](../../packages/experimental/im/src/index.ts)
+
+<a id="ctximconnector--imconnector"></a>
+
+### `ctx.imConnector` — `ImConnector`
+
+Run-time IM bots.
+
+```ts cordis-catalog
+/**
+ * Register one platform until the returned function withdraws it. Its enabled bots start in the caller's context;
+ * withdrawing the registration stops them.
+ * @param platform - the platform; its id is unique among active registrations.
+ * @returns the function that withdraws the registration and resolves once its bots stopped.
+ * @throws ImConnectorError `conflict` when a registration with the same id is active.
+ */
+registerPlatform<O>(platform: ImConnectorPlatform<O>): () => Promise<void>
+
+/**
+ * Follow changes of the platforms, the stored bots and their run states.
+ * @param listener - runs after each change; it reads the new state itself and must not throw.
+ * @returns the function that stops following.
+ */
+observe(listener: () => void): () => void
+
+/**
+ * Ids of the active platform registrations.
+ * @returns the platform ids, in registration order.
+ */
+platforms(): string[]
+
+/**
+ * Every stored bot.
+ * @returns the bots, in creation order.
+ */
+list(): ImBot[]
+
+/**
+ * One stored bot.
+ * @param id - the bot id.
+ * @returns the bot, or undefined when none carries that id.
+ */
+get(id: ImBotId): ImBot | undefined
+
+/**
+ * Run state of one bot.
+ * @param id - the bot id.
+ * @returns its state; a running bot reports the current Satori status of its adapter and its own user's avatar.
+ * @throws ImConnectorError `not-found` for an unknown bot.
+ */
+state(id: ImBotId): ImBotState
+
+/**
+ * Create and store one bot, and start it when it is enabled and its platform is registered.
+ * @param input - the bot's fields and secret.
+ * @returns the stored bot.
+ * @throws ImConnectorError `unavailable` when the platform is not registered, `configuration` for an empty label,
+ *   application id or secret, options the platform refuses or access the IM host refuses as an admission rule,
+ *   `conflict` when a bot of the same Satori id exists. Nothing is stored when it throws.
+ */
+create(input: ImBotInput): Promise<ImBot>
+
+/**
+ * Create a platform application through the platform's provisioning conversation with the human, then store and
+ * start a bot for it as {@link ImConnector.create} does. Other operations are not held back while the human answers.
+ * @param request - the bot's fields, the surface that talks to the human, and the cancellation signal.
+ * @returns the stored bot.
+ * @throws ImConnectorError `unavailable` when the platform is not registered, is withdrawn during the run or
+ *   provisions no applications, `configuration` for an empty label, options the platform refuses or an owner to
+ *   admit that the platform did not report, and every
+ *   error of {@link ImConnector.create}; the platform's own failure, a declined prompt or the aborted signal's
+ *   reason otherwise.
+ */
+async provision(request: ImProvisionRequest): Promise<ImBot>
+
+/**
+ * Avatar of one platform user as a bot's application sees them.
+ * @param id - the bot id.
+ * @param userId - the user's platform id.
+ * @returns the platform's image URL, or undefined when the platform is not registered or offers none.
+ * @throws ImConnectorError `not-found` for an unknown bot.
+ */
+userAvatar(id: ImBotId, userId: string): string | undefined
+
+/**
+ * Inspect whether one bot's platform application is set up to run it.
+ * @param id - the bot id.
+ * @param signal - aborts the inspection.
+ * @returns the platform's report, or `unknown` when the platform does not inspect applications.
+ * @throws ImConnectorError `not-found` for an unknown bot, `unavailable` when its platform is not registered,
+ *   `configuration` when its options are refused or its secret is missing.
+ */
+async check(id: ImBotId, signal?: AbortSignal): Promise<ImBotReadiness>
+
+/**
+ * Replace fields of one stored bot. New options restart its adapter; a new label or access does not.
+ * @param id - the bot id.
+ * @param patch - the fields to replace.
+ * @returns the stored bot.
+ * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty label, options its
+ *   registered platform refuses or access the IM host refuses; nothing is stored when it throws.
+ */
+update(id: ImBotId, patch: ImBotPatch): Promise<ImBot>
+
+/**
+ * Replace the secret of one bot and restart its adapter.
+ * @param id - the bot id.
+ * @param secret - the new application secret.
+ * @throws ImConnectorError `not-found` for an unknown bot, `configuration` for an empty secret.
+ */
+setSecret(id: ImBotId, secret: string): Promise<void>
+
+/**
+ * Stop and delete one bot, its admission rule and its secret. The platform application is left as it is.
+ * @param id - the bot id.
+ * @throws ImConnectorError `not-found` for an unknown bot.
+ */
+remove(id: ImBotId): Promise<void>
+```
+
+Source: [`packages/experimental/im-connector/src/index.ts`](../../packages/experimental/im-connector/src/index.ts)
+
+<a id="ctximconnectorcontroller--imconnectorcontroller"></a>
+
+### `ctx.imConnectorController` — `ImConnectorController`
+
+Serves the IM bots page from `ctx.imConnector`.
+
+```ts cordis-catalog
+/**
+ * Follow the registered platforms and every stored bot with its run state.
+ * @param signal - the page's observation lifetime; withdrawing the Remote also ends the stream.
+ * @returns the current snapshot, then a new one after each change, coalescing changes that arrive before the next read.
+ */
+@Remote({ mode: 'stream' }) async* watch(signal: AbortSignal): AsyncIterable<ImConnectorSnapshot>
+
+/**
+ * Store a bot from credentials the user already has, and start it when it is enabled.
+ * @param request - the bot's fields and secret.
+ * @param signal - request cancellation before the bot is stored.
+ * @returns the stored bot.
+ * @throws `imConnector/configuration` for an empty field, a relative dispatcher directory or refused options,
+ *   `imConnector/conflict` for a second bot of the same application, `imConnector/unavailable` for an unregistered
+ *   platform.
+ */
+@Remote async create(request: ImBotCreateRequest, signal: AbortSignal): Promise<ImBotView>
+
+/**
+ * Replace fields of one bot. New options restart its adapter; a new label, `enabled` or access does not restart it.
+ * @param id - the bot id.
+ * @param patch - the fields to replace.
+ * @param signal - request cancellation before the update starts.
+ * @returns the stored bot.
+ * @throws `imConnector/not-found` for an unknown bot, `imConnector/configuration` for an empty label, a relative
+ *   dispatcher directory or refused options.
+ */
+@Remote async update(id: ImBotId, patch: ImBotUpdateRequest, signal: AbortSignal): Promise<ImBotView>
+
+/**
+ * Replace the secret of one bot and restart its adapter.
+ * @param id - the bot id.
+ * @param secret - the new application secret.
+ * @param signal - request cancellation before the secret is written.
+ * @throws `imConnector/not-found` for an unknown bot, `imConnector/configuration` for an empty secret.
+ */
+@Remote async setSecret(id: ImBotId, secret: string, signal: AbortSignal): Promise<void>
+
+/**
+ * Stop and delete one bot with its admission rule and secret; the platform application is left as it is.
+ * @param id - the bot id.
+ * @param signal - request cancellation before the removal starts.
+ * @throws `imConnector/not-found` for an unknown bot.
+ */
+@Remote async removeBot(id: ImBotId, signal: AbortSignal): Promise<void>
+
+/**
+ * Ask the platform whether one bot's application is set up to run it.
+ * @param id - the bot id.
+ * @param signal - aborts the inspection.
+ * @returns `ready`, `incomplete` with the platform's issues, or `unknown` with the reason.
+ * @throws `imConnector/not-found` for an unknown bot, `imConnector/unavailable` for an unregistered platform,
+ *   `imConnector/configuration` for refused options or a missing secret.
+ */
+@Remote async check(id: ImBotId, signal: AbortSignal): Promise<ImBotReadinessView>
+
+/**
+ * Create a platform application through the platform's QR code or link, then store and start a bot for it.
+ * Yields each notice the platform sends, where a later notice replaces an earlier one, then the stored bot.
+ * A question the platform asks is refused, which ends the run with `imConnector/provision-failed` (reason `prompt`).
+ * @param request - the bot's fields and whether the scanning user is admitted.
+ * @param signal - ends the run; cancelling or leaving the stream aborts it before the bot is stored.
+ * @returns notices, then one `created` frame.
+ * @throws `imConnector/unavailable` for an unregistered platform or one that cannot create applications,
+ *   `imConnector/configuration` for an empty label, a relative dispatcher directory or refused options,
+ *   `imConnector/conflict` for an application that already has a bot, `imConnector/provision-failed` when the
+ *   platform ends the run without an application.
+ */
+@Remote({ mode: 'stream' }) async* provision(request: ImProvisionStart, signal: AbortSignal): AsyncIterable<ImProvisionFrame>
+```
+
+Source: [`packages/experimental/client-ui-im-connector/src/index.ts`](../../packages/experimental/client-ui-im-connector/src/index.ts)
 
 <a id="im-events"></a>
 

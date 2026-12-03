@@ -1,60 +1,48 @@
 /**
- * A texture Main sends to the product renderer settles once: released after Main's and the renderer's references are
- * gone, or invalidated when its document goes first.
+ * A texture Main sends to the product renderer settles once: released after the renderer's reference is gone, or
+ * invalidated when its document goes first. Main's own import outlives the transfer.
  */
 import { beforeEach, expect, it, vi } from 'vitest'
-
-const f = vi.hoisted(() => ({
-  /** Electron's callback for Main's own import reference. */
-  mainReleased: undefined as (() => void) | undefined,
-  imported: {
-    release: vi.fn((callback?: () => void) => { f.mainReleased = callback }),
-    setReleaseSyncToken: vi.fn<(token: Electron.SharedTextureSyncToken) => void>(),
-    startTransferSharedTexture: vi.fn(() => ({ transfer: 'transfer-data' })),
-  },
-}))
-vi.mock('electron', () => ({ sharedTexture: { subtle: { importSharedTexture: () => f.imported } } }))
 import { DESKTOP_IPC } from '../src/ipc.ts'
 import { sendSharedTexture, type SentSharedTextureSettlement } from '../src/shared-texture/transfer.ts'
 
 const frameSend = vi.fn<(channel: string, message: unknown) => void>()
 const frame = { send: frameSend } as Partial<Electron.WebFrameMain> as Electron.WebFrameMain
-const texture = { handle: { ntHandle: Buffer.alloc(8, 1) }, width: 4, height: 2, pixelFormat: 'bgra' as const }
+const imported = { startTransferSharedTexture: vi.fn(() => ({ transfer: 'transfer-data' }) as Partial<Electron.SharedTextureTransfer> as Electron.SharedTextureTransfer) }
 const settle = vi.fn<(settlement: SentSharedTextureSettlement) => void>()
-const send = () => sendSharedTexture(frame, 1, texture, '{"viewId":"view"}', settle)
+const send = () => sendSharedTexture(frame, 1, imported, '{"viewId":"view"}', settle)
 
-beforeEach(() => {
-  vi.clearAllMocks()
-  f.mainReleased = undefined
-})
+beforeEach(() => { vi.clearAllMocks() })
 
-it.each(['renderer', 'Main'] as const)('settles released once after both references are gone, the %s reference last', async (last) => {
+it('transfers the import, delivers on the renderer\'s token, and settles released once when the renderer releases', async () => {
   const sent = send()
+  expect(imported.startTransferSharedTexture).toHaveBeenCalledOnce()
   expect(frameSend).toHaveBeenCalledExactlyOnceWith(DESKTOP_IPC.sharedTexture,
     { id: 1, transfer: { transfer: 'transfer-data' }, metadata: '{"viewId":"view"}' })
   sent.imported({ syncToken: 'created' })
+  sent.imported({ error: 'ignored' })
   await expect(sent.delivered).resolves.toBeUndefined()
-  expect(f.imported.setReleaseSyncToken).toHaveBeenCalledExactlyOnceWith({ syncToken: 'created' })
-  if (last === 'renderer') f.mainReleased!()
-  else sent.released()
   expect(settle).not.toHaveBeenCalled()
-  if (last === 'renderer') sent.released()
-  else f.mainReleased!()
+  sent.released()
   expect(settle).toHaveBeenCalledExactlyOnceWith('released')
   sent.released()
   sent.abandon()
   expect(settle).toHaveBeenCalledOnce()
-  expect(f.imported.release).toHaveBeenCalledOnce()
 })
 
-it('settles released once Main\'s reference is gone when the renderer refuses the texture without importing it', async () => {
+it('counts a release ahead of the import report as the import, delivering and settling released', async () => {
+  const sent = send()
+  sent.released()
+  await expect(sent.delivered).resolves.toBeUndefined()
+  expect(settle).toHaveBeenCalledExactlyOnceWith('released')
+  sent.imported({ error: 'late' })
+  await expect(sent.delivered).resolves.toBeUndefined()
+})
+
+it('settles released at once when the renderer refuses the texture without importing it', async () => {
   const sent = send()
   sent.imported({ error: 'Shared textures have no consumer' })
   await expect(sent.delivered).rejects.toThrow('The product renderer could not import the shared texture: Shared textures have no consumer')
-  expect(f.imported.release).toHaveBeenCalledOnce()
-  expect(f.imported.setReleaseSyncToken).not.toHaveBeenCalled()
-  expect(settle).not.toHaveBeenCalled()
-  f.mainReleased!()
   expect(settle).toHaveBeenCalledExactlyOnceWith('released')
   // The texture is reusable; a later report or document loss changes nothing.
   sent.released()
@@ -62,40 +50,32 @@ it('settles released once Main\'s reference is gone when the renderer refuses th
   expect(settle).toHaveBeenCalledOnce()
 })
 
-it('invalidates a frame whose GPU sync token could not be applied', async () => {
+it('invalidates a frame whose renderer import lost GPU synchronization', async () => {
   const sent = send()
-  f.imported.setReleaseSyncToken.mockImplementationOnce(() => { throw new Error('GPU lost') })
-  sent.imported({ syncToken: 'created' })
-  await expect(sent.delivered).rejects.toThrow('GPU lost')
-  expect(f.imported.release).toHaveBeenCalledOnce()
-  sent.released()
-  f.mainReleased!()
+  sent.imported({ error: 'GPU sync lost', invalidated: true })
+  await expect(sent.delivered).rejects.toThrow('GPU sync lost')
   expect(settle).toHaveBeenCalledExactlyOnceWith('invalidated')
+  sent.released()
+  expect(settle).toHaveBeenCalledOnce()
 })
 
-it('settles invalidated at once when the document goes before the renderer imports, still releasing Main\'s reference', async () => {
+it('settles invalidated at once when the document goes before the renderer imports', async () => {
   const sent = send()
   const rejection = expect(sent.delivered).rejects.toThrow('The product document closed before importing the shared texture')
   sent.abandon()
   expect(settle).toHaveBeenCalledExactlyOnceWith('invalidated')
-  expect(f.imported.release).toHaveBeenCalledOnce()
-  expect(f.imported.setReleaseSyncToken).not.toHaveBeenCalled()
   await rejection
-  // The renderer's and Electron's later reports, and a second abandon, change nothing.
+  // The renderer's later reports and a second abandon change nothing.
   sent.imported({ syncToken: 'late' })
   sent.released()
-  f.mainReleased!()
   sent.abandon()
   expect(settle).toHaveBeenCalledOnce()
-  expect(f.imported.release).toHaveBeenCalledOnce()
-  expect(f.imported.setReleaseSyncToken).not.toHaveBeenCalled()
 })
 
 it('settles invalidated when the document goes while the renderer still holds the texture', async () => {
   const sent = send()
   sent.imported({ syncToken: 'created' })
   await sent.delivered
-  f.mainReleased!()
   sent.abandon()
   expect(settle).toHaveBeenCalledExactlyOnceWith('invalidated')
   sent.released()
@@ -103,14 +83,15 @@ it('settles invalidated when the document goes while the renderer still holds th
   await expect(sent.delivered).resolves.toBeUndefined()
 })
 
-it('returns a texture whose send failed with its delivery rejected, still abandonable until Main\'s reference is gone', async () => {
-  frameSend.mockImplementationOnce(() => { throw new Error('Render frame was disposed') })
+it.each([
+  ['the transfer', () => { imported.startTransferSharedTexture.mockImplementationOnce(() => { throw new Error('The shared texture has been released.') }) }, 'The shared texture has been released.'],
+  ['the send', () => { frameSend.mockImplementationOnce(() => { throw new Error('Render frame was disposed') }) }, 'Render frame was disposed'],
+] as const)('settles released before returning when %s fails, with its delivery rejected', async (_case, arrange, message) => {
+  arrange()
   const sent = send()
-  await expect(sent.delivered).rejects.toThrow('Render frame was disposed')
-  expect(f.imported.release).toHaveBeenCalledOnce()
-  expect(settle).not.toHaveBeenCalled()
+  expect(settle).toHaveBeenCalledExactlyOnceWith('released')
+  await expect(sent.delivered).rejects.toThrow(message)
+  sent.imported({ syncToken: 'late' })
   sent.abandon()
-  expect(settle).toHaveBeenCalledExactlyOnceWith('invalidated')
-  f.mainReleased!()
   expect(settle).toHaveBeenCalledOnce()
 })

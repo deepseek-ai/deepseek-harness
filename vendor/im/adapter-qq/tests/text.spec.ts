@@ -27,7 +27,7 @@ describe('QQ text mode', () => {
     ])
     expect(payloads).toEqual([
       { msg_type: 0, content: 'before' },
-      { msg_type: 7, content: ' ', media: { file_info: expect.stringMatching(/^dryrun:image:/) } },
+      { msg_type: 7, media: { file_info: expect.stringMatching(/^dryrun:image:/) } },
       { msg_type: 0, content: 'after' },
     ])
     expect(report.split).toBe(2)
@@ -51,7 +51,7 @@ describe('QQ text mode', () => {
     ])
     expect(payloads).toEqual([
       { msg_type: 0, content: 'one\ntwo\n[图片]' },
-      { msg_type: 7, content: ' ', media: { file_info: expect.any(String) } },
+      { msg_type: 7, media: { file_info: expect.any(String) } },
     ])
     expect(report.degraded).toContainEqual(expect.objectContaining({ tag: 'img', via: 'qq-parts-limit' }))
   })

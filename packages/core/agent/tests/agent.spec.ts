@@ -1,8 +1,12 @@
-import { unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { describe, expect, expectTypeOf, it, onTestFinished } from 'vitest'
+import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context, Service, symbols } from '@deepseek-ai/cordis'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 
@@ -11,10 +15,27 @@ import type {
   AgentCancelCause,
   AgentFactory,
   AgentStatus,
+  CreateAgentFromDataOptions,
   CreateAgentOptions,
   ResumeAgentOptions,
 } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+
+/**
+ * Create writable full-function Session data through the mounted `sessionData`
+ * provider, as a production caller receives it from its own service. The test
+ * still owns the data and closes it when the test finishes.
+ * @param ctx - context with a `sessionData` provider mounted.
+ * @param rawId - identity of the new Session.
+ * @returns the flushed data.
+ */
+async function serviceData(ctx: Context, rawId: string): Promise<SessionData> {
+  const id = brandString<SessionId>(rawId)
+  const data = await ctx.sessionData.create(buildSessionHeader(id))
+  await data.flush()
+  onTestFinished(() => data.close())
+  return data
+}
 
 function stubAgent(rawId: string, overrides: Partial<Agent> = {}): Agent {
   const id = brandString<SessionId>(rawId)
@@ -48,6 +69,7 @@ describe('AgentRegistry', () => {
     onTestFinished(() => ctx.fiber.dispose())
     const fiber = ctx.plugin(AgentRegistry)
     expect(ctx.get('agents')).toBeUndefined()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await fiber
     const session = Session.create(brandString<SessionId>('turn-positions'))
@@ -73,6 +95,7 @@ describe('AgentRegistry', () => {
 
   it('contributes Agent lookup and scoped Context providers while Typert is live', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const agentFiber = ctx.plugin(AgentRegistry)
     await agentFiber
@@ -102,6 +125,7 @@ describe('AgentRegistry', () => {
 
   it('registers exact entries, emits lifecycle events, and unregisters on owner disposal', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const lifecycle: string[] = []
@@ -121,6 +145,7 @@ describe('AgentRegistry', () => {
 
   it('rejects an agent whose registry and session identities differ', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const agent = stubAgent('agent-id', { session: Session.create(brandString<SessionId>('session-id')) })
@@ -132,6 +157,7 @@ describe('AgentRegistry', () => {
 
   it('rolls an entry back and pairs a partially delivered creation when a listener throws', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const lifecycle: string[] = []
@@ -146,6 +172,7 @@ describe('AgentRegistry', () => {
 
   it('rolls back asynchronous creation rejection and contains every disposal-listener failure', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const warnings: string[] = []
@@ -170,6 +197,7 @@ describe('AgentRegistry', () => {
 
   it('awaits each creation listener before the next listener and registration completion', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const entered = Promise.withResolvers<undefined>()
@@ -201,6 +229,7 @@ describe('AgentRegistry', () => {
 
   it('separates entry from announcement and stale/idempotent detach cannot remove a replacement', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const lifecycle: string[] = []
@@ -226,6 +255,7 @@ describe('AgentRegistry', () => {
 
   it('defers detach requested by a creation listener until that dispatch unwinds', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const order: string[] = []
@@ -306,7 +336,8 @@ describe('AgentRegistry factory seam', () => {
     const calls: {
       create: Array<{ ownerCtx: Context; options: CreateAgentOptions }>
       resume: Array<{ ownerCtx: Context; options: ResumeAgentOptions }>
-    } = { create: [], resume: [] }
+      fromData: Array<{ ownerCtx: Context; data: SessionData; options: CreateAgentFromDataOptions }>
+    } = { create: [], resume: [], fromData: [] }
     const factory: AgentFactory = {
       async createAgent(ownerCtx, options) {
         calls.create.push({ ownerCtx, options })
@@ -316,30 +347,54 @@ describe('AgentRegistry factory seam', () => {
         calls.resume.push({ ownerCtx, options })
         return { agent: stubAgent(options.resumeSessionId), dispose: () => Promise.resolve() }
       },
+      async createFromData(ownerCtx, data, options) {
+        calls.fromData.push({ ownerCtx, data, options })
+        return { agent: stubAgent(data.header.id), dispose: () => Promise.resolve() }
+      },
     }
     return { factory, calls }
   }
 
   it('requires a factory and delegates through the calling context', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('s') })).rejects.toThrow(/no agent factory/)
     const { factory, calls } = stubFactory()
     ctx.agents.setFactory(factory)
+    const data = await serviceData(ctx, 'data-s')
 
     let callerFiber: Context['fiber'] | undefined
     await ctx.plugin(Object.assign(async (inner: Context) => {
       callerFiber = inner.fiber
       await inner.agents.create({ sessionId: brandString<SessionId>('create-s') })
       await inner.agents.resume({ resumeSessionId: brandString<SessionId>('resume-s') })
+      await inner.agents.createFromData(data, { mode: 'restore' })
     }, { inject: ['agents'] }))
     expect(calls.create[0]?.ownerCtx.fiber).toBe(callerFiber)
     expect(calls.resume[0]?.ownerCtx.fiber).toBe(callerFiber)
+    expect(calls.fromData).toHaveLength(1)
+    expect(calls.fromData[0]?.ownerCtx.fiber).toBe(callerFiber)
+    expect(calls.fromData[0]?.data).toBe(data)
+    expect(calls.fromData[0]?.options).toEqual({ mode: 'restore' })
+  })
+
+  it('closes handed-over data when no factory is registered', async () => {
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    // The Registry takes ownership of handed-over data and closes it on this failure, so the test registers no cleanup of its own.
+    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('orphan-s')))
+    const close = vi.spyOn(data, 'close').mockRejectedValue(new Error('close failed'))
+    await expect(ctx.agents.createFromData(data, { mode: 'create' })).rejects.toThrow(/no agent factory/)
+    expect(close).toHaveBeenCalledOnce()
   })
 
   it('rejects a second factory and clears the slot with its owner (HMR)', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const owner = await ctx.plugin(Object.assign((inner: Context) => {
@@ -353,6 +408,7 @@ describe('AgentRegistry factory seam', () => {
 
   it('canonicalizes an already traced Service before tracing it for the caller', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const states = new WeakMap<object, string[]>()
@@ -375,13 +431,18 @@ describe('AgentRegistry factory seam', () => {
         this.calls().push('resume')
         return { agent: stubAgent(options.resumeSessionId), dispose: () => Promise.resolve() }
       }
+      async createFromData(_ownerCtx: Context, data: SessionData) {
+        this.calls().push('createFromData')
+        return { agent: stubAgent(data.header.id), dispose: () => Promise.resolve() }
+      }
     }
     await ctx.plugin(TracedFactory)
     const traced = (ctx as Context & { tracedFactory: TracedFactory }).tracedFactory
     ctx.agents.setFactory(traced)
     await ctx.agents.create({ sessionId: brandString<SessionId>('create-s') })
     await ctx.agents.resume({ resumeSessionId: brandString<SessionId>('resume-s') })
+    await ctx.agents.createFromData(await serviceData(ctx, 'data-s'), { mode: 'create' })
     const raw = (traced as unknown as { [symbols.original]?: TracedFactory })[symbols.original]
-    expect(states.get(raw!)).toEqual(['create', 'resume'])
+    expect(states.get(raw!)).toEqual(['create', 'resume', 'createFromData'])
   })
 })

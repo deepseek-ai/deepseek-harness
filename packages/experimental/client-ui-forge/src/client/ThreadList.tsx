@@ -4,7 +4,7 @@
  * a narrower one floats it over them, and the narrowest gives it their whole width.
  */
 
-import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { IconChevronLeftOutlineRegular, IconCloseOutlineRegular, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ForgeReviewThread } from '@deepseek-ai/dsh-experimental-forge/types'
@@ -12,7 +12,7 @@ import type { ForgeDiffFile } from '../types.ts'
 import { FileLabel } from './FileLabel.tsx'
 import { ForgeGlyph } from './glyphs.tsx'
 import { SegmentedChoice } from './ReviewControls.tsx'
-import { Avatar } from './ReviewThreads.tsx'
+import { Avatar, OutdatedTag } from './ReviewThreads.tsx'
 import { anchorRange, inFileOrder, passesFilter, THREAD_FILTERS, type ThreadFilter, type ThreadPlace } from './review-threads.ts'
 import type { NS } from './locales.ts'
 import type { PlacedThread } from './thread-state.ts'
@@ -87,7 +87,7 @@ function Item({ entry, open, t }: {
       <span className={css.meta}>{meta(thread, place, t)}</span>
       <span className={css.excerpt}>{plainExcerpt(first?.body ?? '')}</span>
       <span className={css.tags}>
-        {place.kind === 'outdated' && <Tag tone="warning">{t('thread.outdatedTag')}</Tag>}
+        {place.kind === 'outdated' && <OutdatedTag lost={place.lost} t={t} />}
         {place.kind === 'elsewhere' && <Tag tone="neutral">{t('thread.elsewhereTag')}</Tag>}
         {thread.resolved && <Tag tone="success">{t('thread.filter.resolved')}</Tag>}
         {first?.author?.bot === true && <Tag tone="outline">{t('thread.bot')}</Tag>}
@@ -102,7 +102,7 @@ function Item({ entry, open, t }: {
  * @returns the list pane and the scrim behind it where it floats over the files.
  */
 export function ThreadList(props: ThreadListProps): ReactNode {
-  const { entries, files, filter, t } = props
+  const { entries, files, filter, open: openThread, t } = props
   const threads = useMemo(() => entries.map(entry => entry.thread), [entries])
   const counts = useMemo(() => Object.fromEntries(THREAD_FILTERS.map(item => [item,
     threads.filter(thread => passesFilter(thread, item)).length])) as Record<ThreadFilter, number>, [threads])
@@ -131,7 +131,7 @@ export function ThreadList(props: ThreadListProps): ReactNode {
     event.stopPropagation()
     props.close()
   }
-  const open = (entry: PlacedThread): void => { props.open(entry, covers(pane.current)) }
+  const open = useCallback((entry: PlacedThread): void => { openThread(entry, covers(pane.current)) }, [openThread])
   return <>
     <div className={css.scrim} aria-hidden="true" onClick={props.close} />
     <aside ref={pane} className={css.pane} tabIndex={-1} aria-label={t('thread.listAria', { count: threads.length })} data-forge-thread-list=""

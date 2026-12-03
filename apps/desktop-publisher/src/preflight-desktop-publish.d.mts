@@ -5,8 +5,10 @@ export interface DesktopPublishPreflightInputs {
   readonly package_run_id: string
   readonly package_run_attempt?: string
   readonly publish_stable?: boolean | string
+  readonly publish_develop?: boolean | string
   readonly publish_nightly?: boolean | string
   readonly rollout_stable?: boolean | string
+  readonly rollout_develop?: boolean | string
   readonly rollout_nightly?: boolean | string
   readonly rollout_percentage?: string
   readonly upload_website?: boolean | string

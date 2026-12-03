@@ -59,7 +59,7 @@ internal sealed class ServiceControl : Forms.Control
 {
     protected override Forms.CreateParams CreateParams
     {
-        get { var value = base.CreateParams; value.Parent = -3; return value; }
+        get { var value = base.CreateParams; value.Parent = new IntPtr(-3); return value; }
     }
 }
 

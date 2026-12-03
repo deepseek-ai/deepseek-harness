@@ -85,8 +85,7 @@ internal static class NativeServer
         }
     }
 
-    private static NamedPipeServerStream NewPipe(string name) => new(name, PipeDirection.InOut,
-        NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+    private static NamedPipeServerStream NewPipe(string name) => FrameworkIpc.CreateServer(name);
 
     private static async Task Serve(NamedPipeServerStream pipe, DesktopExecutor executor,
         string instance, string runtime, int connectTimeoutMs, CancellationToken serverLifetime)
@@ -97,7 +96,7 @@ internal static class NativeServer
         {
             var state = new ClientState();
             Task? active = null;
-            TaskCompletionSource? replying = null;
+            TaskCompletionSource<bool>? replying = null;
             CancellationTokenSource? cancellation = null;
             (string? Id, bool IsRead) latestRequest = default;
             var discardCancelledRead = false;
@@ -185,7 +184,7 @@ internal static class NativeServer
     }
 
     private static async Task Dispatch(NativeRequest request, ClientState state, DesktopExecutor executor, NativeConfig config,
-        Stream pipe, SemaphoreSlim writer, TaskCompletionSource replying, CancellationToken cancellation, CancellationToken connection)
+        Stream pipe, SemaphoreSlim writer, TaskCompletionSource<bool> replying, CancellationToken cancellation, CancellationToken connection)
     {
         var operationStop = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var failure = new TaskCompletionSource<NativeFailure>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -226,7 +225,7 @@ internal static class NativeServer
                 }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
             }
         }
-        replying.SetResult();
+        replying.SetResult(true);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(response, WireJson.Options);
         if (bytes.Length + 1 > config.MaxResponseBytes) response = Failure(request.Id, "NATIVE_RESPONSE_LIMIT", "Native response exceeded its configured byte limit");
         await Write(pipe, writer, response, config.MaxResponseBytes, config.GraceMs, connection);

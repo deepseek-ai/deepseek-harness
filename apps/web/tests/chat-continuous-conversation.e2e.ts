@@ -324,7 +324,7 @@ describe('web e2e: continuous conversation grown through the composer', () => {
       await expect.poll(() => toolRow.count(), { timeout: 10_000 }).toBe(1)
       expect(await toolRow.textContent()).toContain(spec.toolResultMarker)
       await expandOwningTurnProcess(page, toolRow)
-      const disclosure = toolRow.locator('[data-sample="bash"]')
+      const disclosure = toolRow.locator('[data-sample="bash"] [data-disclosure-row]')
       expect(await disclosure.getAttribute('aria-expanded')).toBe('false')
       await disclosure.click()
       await expect.poll(() => disclosure.getAttribute('aria-expanded'), { timeout: 10_000 }).toBe('true')

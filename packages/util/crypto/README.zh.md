@@ -32,11 +32,12 @@ kind: "package-library"
 ## API
 
 ```ts
-import { bytesToBase64, randomUUID, type Uuid } from '@deepseek-ai/dsh-util-crypto'
+import { base64ToBytes, bytesToBase64, randomUUID, type Uuid } from '@deepseek-ai/dsh-util-crypto'
 ```
 
 | 导出 | 角色 |
 |---|---|
+| `base64ToBytes(text)` | 把 base64 文本解码为字节数组；运行时提供 `Uint8Array.fromBase64` 时使用它，否则使用 `atob`；输入不是合法 base64 时抛出错误。 |
 | `bytesToBase64(data)` | 以有界分片把字节数组编码为标准 base64。 |
 | `randomUUID()` | 随机 RFC 9562 v4 UUID 字符串，由 `crypto.getRandomValues` 铸造。可原位替换 `crypto.randomUUID()`。 |
 | `Uuid` | 五段式 UUID 字符串类型，与 `crypto.randomUUID` 声明的返回形状一致。 |

@@ -13,6 +13,9 @@
     - strong: Screen Recording
     - paragraph: Allow DSH Computer Use.app to capture the selected application window.
     - button "Request permission"
+  - strong: Allow requests to use the system mouse and keyboard
+  - paragraph: CUA can complete most tasks without using the system mouse or keyboard.
+  - switch "Allow requests to use the system mouse and keyboard"
 - region "Manage applications computer use can access":
   - heading "Manage applications computer use can access" [level=3]
   - heading "Always-allowed applications" [level=4]

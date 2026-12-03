@@ -76,7 +76,7 @@ Client 查询在 `clientInspectTimeoutMs` 内接受首个有效页面响应。�
 
 定义按会话隔离且仅在进程内存在：其他会话无法读取，重启会清空。历史日志保留工具参数和回执，但不会恢复注册表。浏览器页面重载后，需要再次显式运行才能加载 Client 部分。
 
-`harness.defineTool` 拒绝 `guidance`：动态工具在描述和参数描述中说明自身。通过 `harness.defineTool` 定义的工具以 `PluginToolError` 失败：`execute` 抛出时为 `PLUGIN_TOOL_FAILED`，`message` 保留抛出的消息及其字符串 `code`；返回值不是无损 JSON 数据时为 `PLUGIN_TOOL_INVALID_RESULT`。抛出的 `HarnessError` 与取消之后的任何失败保留其自身身份。
+`harness.defineTool` 拒绝 `guidance`：动态工具在描述和参数描述中说明自身。它也拒绝 `environment`，因此动态工具只在本主机上运行。通过 `harness.defineTool` 定义的工具以 `PluginToolError` 失败：`execute` 抛出时为 `PLUGIN_TOOL_FAILED`，`message` 保留抛出的消息及其字符串 `code`；返回值不是无损 JSON 数据时为 `PLUGIN_TOOL_INVALID_RESULT`。抛出的 `HarnessError` 与取消之后的任何失败保留其自身身份。
 
 ### 信任立场
 

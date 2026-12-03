@@ -154,14 +154,14 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
         }],
       }),
       'credentials/describe': structuredClone(fixture.credentialsDescribe),
-      'session/modelCatalog': structuredClone(fixture.modelCatalog),
+      'models/catalog': structuredClone(fixture.modelCatalog),
       'agentPresets/list': structuredClone(fixture.agentPresets),
       'commands/list': structuredClone(fixture.commands),
       'settings/openSettingsDocument': ok({ opened: true }),
       'terminal/list': ok([]),
       'skills/list': ok({ skills: [] }),
-      'session/canOpenWorkspacePath': ok(true),
-      'session/openWorkspacePath': ok({ opened: true }),
+      'desktopFiles/canOpen': ok(true),
+      'desktopFiles/open': ok({ opened: true }),
       'session/updateQueue': {
         ok: false,
         error: {
