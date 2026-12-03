@@ -20,5 +20,5 @@ export type DirectoryFlowOutletProps =
 export function DirectoryFlowOutlet({
   open, busy, onPicked, onCancel, onError, renderFactorySlot,
 }: DirectoryFlowOutletProps): ReactNode {
-  return renderFactorySlot('directoryPicker.flow', { open, busy, onPicked, onCancel, onError }, { fallback: null })
+  return renderFactorySlot('directory.browser', { open, busy, onPicked, onCancel, onError }, { fallback: null })
 }

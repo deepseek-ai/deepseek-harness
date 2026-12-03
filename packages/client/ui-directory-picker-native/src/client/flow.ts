@@ -1,5 +1,5 @@
 /**
- * Definition component of the `directoryPicker.native` Factory
+ * Definition component of the `directory.browser.native` Factory
  * (package-internal; the `./client` surface exposes only the Loader exports).
  * Same-package tests exercise it directly through this module.
  */

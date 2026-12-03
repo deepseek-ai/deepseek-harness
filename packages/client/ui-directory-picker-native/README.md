@@ -1,5 +1,5 @@
 ---
-description: "Native directory-picker surface: provider of the directoryPicker.native Component Factory, the renderless driver of the local Desktop or Host OS chooser for workspace-directory flows."
+description: "Native directory-picker surface: provider of the directory.browser.native Component Factory, the renderless driver of the local Desktop or Host OS chooser for workspace-directory flows."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package provides the native directory-picking surface as the reusable Component Factory `directoryPicker.native`. Its renderless definition opens the operating system's own chooser on the local machine for each workspace directory request and reports one outcome: a picked path, a cancellation, or a failure. The web-app roster registers it in every browser; [`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.md)'s browser half selects it and fills the three directory-flow holes declared by `ui-workspace` when the Host serves native picking.
+This package provides the native directory-picking surface as the reusable Component Factory `directory.browser.native`. Its renderless definition opens the operating system's own chooser on the local machine for each workspace directory request and reports one outcome: a picked path, a cancellation, or a failure. The web-app roster registers it in every browser; [`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.md)'s browser half selects it and fills the three directory-flow holes declared by `ui-workspace` when the Host serves native picking.
 
 ## Table of Contents
 

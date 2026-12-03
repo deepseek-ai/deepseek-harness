@@ -17,8 +17,8 @@ usePinnedBrowserLanguages('zh-CN')
 
 afterEach(cleanup)
 
-const FACTORY = 'factory:directoryPicker.browse'
-const DIALOG_FACTORY = 'factory:directoryBrowser.dialog'
+const FACTORY = 'factory:directory.browser.web'
+const DIALOG_FACTORY = 'factory:directory.browser.dialog'
 
 const HOME = '/home/u'
 const homeListing: DirectoryListing = {
@@ -55,7 +55,7 @@ async function readInjected(runtime: SlotTestRuntime): Promise<unknown> {
   await runtime.mount({ inject: [...inject], apply })
   await runtime.root.declare({}, () => null)
   runtime.renderRoot()
-  return runtime.factoryOf('directoryPicker.browse').inject
+  return runtime.factoryOf('directory.browser.web').inject
 }
 
 function owner(overrides: Partial<DirectoryFlowOwnerProps> = {}): DirectoryFlowOwnerProps {
@@ -81,8 +81,8 @@ describe('directory-picker-browse client half', () => {
     const b = await bench()
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
-    expect(b.slots.snapshot(FACTORY)).toMatchObject([{ type: 'factory', name: 'directoryPicker.browse', scope: 'root', children: [] }])
-    expect(b.slots.snapshot(DIALOG_FACTORY)).toMatchObject([{ type: 'factory', name: 'directoryBrowser.dialog', scope: 'root', children: [] }])
+    expect(b.slots.snapshot(FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.web', scope: 'root', children: [] }])
+    expect(b.slots.snapshot(DIALOG_FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.dialog', scope: 'root', children: [] }])
     // Registry-contribution disposal proof: the fiber going down withdraws the definition.
     await fiber.dispose()
     expect(b.slots.snapshot(FACTORY)).toEqual([])
@@ -187,12 +187,12 @@ describe('directory-picker-browse client half', () => {
     expect(view.container.innerHTML).toBe('')
   })
 
-  it('injects its namespace translator into the reusable directoryBrowser.dialog Factory', async () => {
+  it('injects its namespace translator into the reusable directory.browser.dialog Factory', async () => {
     const { runtime } = await runtimeBench()
     await runtime.mount({ inject: [...inject], apply })
     await runtime.root.declare({}, () => null)
     runtime.renderRoot()
-    const injected = runtime.factoryOf('directoryBrowser.dialog').inject as () => { t: (key: string) => string }
+    const injected = runtime.factoryOf('directory.browser.dialog').inject as () => { t: (key: string) => string }
     expect(injected().t('browser.title')).toBe('选择工作区目录')
   })
 

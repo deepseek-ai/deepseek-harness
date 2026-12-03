@@ -18,8 +18,8 @@ The three `directory-flow` holes declared by `ui-workspace` carry one owner conv
 
 | Package | Factory name | Definition | Input props |
 |---|---|---|---|
-| `dsh-client-ui-directory-picker-browse` | `directoryPicker.browse` | in-app directory dialog driving `list`/`createDirectory` | `DirectoryFlowOwnerProps` |
-| `dsh-client-ui-directory-picker-native` | `directoryPicker.native` | renderless driver of the desktop bridge or Host OS chooser | `DirectoryFlowOwnerProps` |
+| `dsh-client-ui-directory-picker-browse` | `directory.browser.web` | in-app directory dialog driving `list`/`createDirectory` | `DirectoryFlowOwnerProps` |
+| `dsh-client-ui-directory-picker-native` | `directory.browser.native` | renderless driver of the desktop bridge or Host OS chooser | `DirectoryFlowOwnerProps` |
 
 Both definitions live for their own plugin fiber, whether or not any backend is mounted and whether or not any occurrence renders them. The native definition keeps its existing access gate: `ctx.remoteAccess.whenAccess('directoryPicker/pick', …)` registers it only while the current Peer may invoke the picker at all. Each package declares its Factory in `SlotFactoryMap`; other packages read that declaration with `import type` only and never runtime-import a surface's values.
 
@@ -43,12 +43,12 @@ The key and value type are owned by `packages/host/directory-picker-auto/src/adv
 
 ### The browser half selects at activation and fills the holes through one unified Factory
 
-`packages/host/directory-picker-auto/src/client/index.ts` activates only after `slots` and `remoteAccess` exist. It synchronously reads the advertisement global, maps `browse → directoryPicker.browse` and `native → directoryPicker.native`, and treats an absent global or an unknown kind as "no usable interaction": nothing is registered and every hole stays empty, so the workspace surfaces show no add affordance.
+`packages/host/directory-picker-auto/src/client/index.ts` activates only after `slots` and `remoteAccess` exist. It synchronously reads the advertisement global, maps `browse → directory.browser.web` and `native → directory.browser.native`, and treats an absent global or an unknown kind as "no usable interaction": nothing is registered and every hole stays empty, so the workspace surfaces show no add affordance.
 
 When a kind maps, the browser half installs two kinds of effects on its own fiber. Browse installs them unconditionally, exactly as its provider definition always has. Native installs them only while `ctx.remoteAccess.whenAccess('directoryPicker/pick', …)` allows picker use for the current Peer (always true for the owner), the same gate its provider definition follows:
 
-1. It registers the unified Factory `directoryPicker.flow`. Its definition is a renderless router: it takes the same `DirectoryFlowOwnerProps` input and forwards each occurrence through `renderFactorySlot(selectedProvider, owner, { fallback: null })`. The selection travels as the definition's `inject` face (`{ surface }`); the definition name contains no backend word.
-2. For each of `conversation.hero.workspace.directoryFlow`, `sidebar.workspaces.directoryFlow`, and `workspace.picker.directoryFlow` it calls `ctx.slots.inject(hole, () => ctx.slots.register({ name: hole }, DirectoryFlowOutlet))`. `DirectoryFlowOutlet` is an ordinary occupant that knows only the unified name and renders `renderFactorySlot('directoryPicker.flow', owner, { fallback: null })`.
+1. It registers the unified Factory `directory.browser`. Its definition is a renderless router: it takes the same `DirectoryFlowOwnerProps` input and forwards each occurrence through `renderFactorySlot(selectedProvider, owner, { fallback: null })`. The selection travels as the definition's `inject` face (`{ surface }`); the definition name contains no backend word.
+2. For each of `conversation.hero.workspace.directoryFlow`, `sidebar.workspaces.directoryFlow`, and `workspace.picker.directoryFlow` it calls `ctx.slots.inject(hole, () => ctx.slots.register({ name: hole }, DirectoryFlowOutlet))`. `DirectoryFlowOutlet` is an ordinary occupant that knows only the unified name and renders `renderFactorySlot('directory.browser', owner, { fallback: null })`.
 
 Access behavior is per provider and unchanged: browse occupies for every Peer, while native stays hidden from Peers that may not pick. The three holes remain ordinary `single` slots, so `ui-workspace` derives occupancy and shows its add affordance exactly as before, and any third party may still contribute its own occupant.
 

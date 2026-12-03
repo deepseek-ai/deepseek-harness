@@ -11,21 +11,21 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const HOLES = [
   'conversation.hero.workspace.directoryFlow', 'sidebar.workspaces.directoryFlow', 'workspace.picker.directoryFlow',
 ] as const
-const FACTORIES = ['directoryPicker.browse', 'directoryPicker.native'] as const
+const FACTORIES = ['directory.browser.web', 'directory.browser.native'] as const
 
 test('both provider Factories register with no backend mounted and no advertisement; no hole is occupied', async ({ start }) => {
   const client = await start()
   for (const name of FACTORIES) {
     expect(client.ctx.slots.snapshot(`factory:${name}`)).toMatchObject([{ type: 'factory', name, scope: 'root' }])
   }
-  expect(client.ctx.slots.snapshot('factory:directoryPicker.flow')).toEqual([])
+  expect(client.ctx.slots.snapshot('factory:directory.browser')).toEqual([])
   for (const hole of HOLES) expect(client.ctx.slots.entries(hole)).toEqual([])
 }, 60_000)
 
 test('a native boot advertisement registers the unified Factory and occupies all three holes over the always-registered providers', async ({ start }) => {
   vi.stubGlobal('__DSH_DIRECTORY_PICKER_BACKEND__', { kind: 'native' })
   const client = await start()
-  for (const name of [...FACTORIES, 'directoryPicker.flow']) {
+  for (const name of [...FACTORIES, 'directory.browser']) {
     expect(client.ctx.slots.snapshot(`factory:${name}`)).toMatchObject([{ type: 'factory', name, scope: 'root' }])
   }
   for (const hole of HOLES) expect(client.ctx.slots.entries(hole)).toHaveLength(1)
@@ -37,6 +37,6 @@ test('an unknown advertised kind occupies nothing while both providers stay regi
   for (const name of FACTORIES) {
     expect(client.ctx.slots.snapshot(`factory:${name}`)).toMatchObject([{ type: 'factory', name, scope: 'root' }])
   }
-  expect(client.ctx.slots.snapshot('factory:directoryPicker.flow')).toEqual([])
+  expect(client.ctx.slots.snapshot('factory:directory.browser')).toEqual([])
   for (const hole of HOLES) expect(client.ctx.slots.entries(hole)).toEqual([])
 }, 60_000)

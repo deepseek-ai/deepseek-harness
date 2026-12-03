@@ -1,8 +1,8 @@
 /**
  * Component Factory definitions owned by the browse picker package. The
  * in-package `DirectoryBrowser.tsx` dialog is the implementation behind two
- * definitions: `directoryPicker.browse`, which adapts a workspace directory-flow
- * owner onto it, and `directoryBrowser.dialog`, which lets any owner supply its
+ * definitions: `directory.browser.web`, which adapts a workspace directory-flow
+ * owner onto it, and `directory.browser.dialog`, which lets any owner supply its
  * own listing source without importing this package's component. Same-package
  * tests exercise these modules directly.
  */
@@ -91,7 +91,7 @@ export function BrowseDirectoryFlow(props: BrowseDirectoryFlowProps): ReactEleme
 }
 
 /**
- * Input props of the reusable `directoryBrowser.dialog` Factory: an owner with
+ * Input props of the reusable `directory.browser.dialog` Factory: an owner with
  * its own directory source supplies the listing call, dialog state, and pick
  * callbacks. Copy is injected by the Factory; creation is offered only when
  * `createDirectory` is present.
@@ -115,7 +115,7 @@ export interface DirectoryBrowserDialogProps {
 export type DirectoryBrowserDialogDefinitionProps = DirectoryBrowserDialogProps & { readonly t: TranslateNS<typeof NS> }
 
 /**
- * Definition of the reusable `directoryBrowser.dialog` Component Factory. It
+ * Definition of the reusable `directory.browser.dialog` Component Factory. It
  * renders the package-local DirectoryBrowser over any owner-provided listing
  * source; owners reach it through the slot renderer, never by importing the
  * component.

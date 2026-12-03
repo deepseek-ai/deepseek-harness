@@ -11,7 +11,7 @@ description: "自适应目录选择器只挂载 Host 后端；两个浏览器 su
 
 以前，`directory-picker` 行（`@deepseek-ai/dsh-host-directory-picker-auto`）在启动时解析交互方式，并把它的 Host 后端与浏览器 surface 都作为 Loader 条目挂载。固定交互方式意味着禁用该行，再插入一个具体后端行和一个 `ui-directory-picker-*` 客户端行。每个客户端 surface 自行占用 `ui-workspace` 的三个 directory-flow slot。
 
-现在 `@deepseek-ai/dsh-client-ui-directory-picker-browse` 与 `@deepseek-ai/dsh-client-ui-directory-picker-native` 是 web-app bundle 里常驻的行，只注册 Component Factory `directoryPicker.browse` 与 `directoryPicker.native`，不再占用任何 slot。`directory-picker` 行只做自适应。它的 Host 面每次激活对 Host 事实采样一次，只挂载解析出的后端，并通过页面全局量 `__DSH_DIRECTORY_PICKER_BACKEND__` 把选择随每个渲染页面发布；它的浏览器半部用匹配的 Factory 占用目录流程。交互方式没有 `Config` 字段或其他运行期覆盖入口，也不新增任何 Remote 调用或其他目录选择请求。访问行为保持不变：browse 对所有 Peer 占用流程，native 只在当前 Peer 可以调用 `directoryPicker/pick` 时占用。
+现在 `@deepseek-ai/dsh-client-ui-directory-picker-browse` 与 `@deepseek-ai/dsh-client-ui-directory-picker-native` 是 web-app bundle 里常驻的行，只注册 Component Factory `directory.browser.web` 与 `directory.browser.native`，不再占用任何 slot。`directory-picker` 行只做自适应。它的 Host 面每次激活对 Host 事实采样一次，只挂载解析出的后端，并通过页面全局量 `__DSH_DIRECTORY_PICKER_BACKEND__` 把选择随每个渲染页面发布；它的浏览器半部用匹配的 Factory 占用目录流程。交互方式没有 `Config` 字段或其他运行期覆盖入口，也不新增任何 Remote 调用或其他目录选择请求。访问行为保持不变：browse 对所有 Peer 占用流程，native 只在当前 Peer 可以调用 `directoryPicker/pick` 时占用。
 
 受影响的是：为 GUI 组合固定过交互方式、或依赖预置客户端 surface 行来填充工作区目录流程的自定义 `cordis.yml`、bundle patch 与 `--patch` overlay。使用随包发布的 `@deepseek-ai/dsh-web-app` bundle 且未覆盖目录选择器的组合无需改动。直接组合后端行以获取 `ctx.directoryPicker` 的 Host-only 组合仍然可用。
 

@@ -238,7 +238,7 @@ function ReadyOption({ state, listDirectories, select, clear, t, renderFactorySl
         selectedId={selection === null ? LOCAL : `${HOST}${selection.host}`}
       />
       {refusing}
-      {browsing === undefined ? null : renderFactorySlot('directoryBrowser.dialog', {
+      {browsing === undefined ? null : renderFactorySlot('directory.browser.dialog', {
         open: true,
         busy: working,
         listDirectory,

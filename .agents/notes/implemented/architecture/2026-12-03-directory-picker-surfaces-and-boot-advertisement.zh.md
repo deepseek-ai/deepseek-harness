@@ -18,8 +18,8 @@ Status: implemented
 
 | 包 | Factory 名 | 定义 | 入参 props |
 |---|---|---|---|
-| `dsh-client-ui-directory-picker-browse` | `directoryPicker.browse` | 驱动 `list`/`createDirectory` 的应用内目录对话框 | `DirectoryFlowOwnerProps` |
-| `dsh-client-ui-directory-picker-native` | `directoryPicker.native` | 桌面桥或 Host OS chooser 的无渲染驱动器 | `DirectoryFlowOwnerProps` |
+| `dsh-client-ui-directory-picker-browse` | `directory.browser.web` | 驱动 `list`/`createDirectory` 的应用内目录对话框 | `DirectoryFlowOwnerProps` |
+| `dsh-client-ui-directory-picker-native` | `directory.browser.native` | 桌面桥或 Host OS chooser 的无渲染驱动器 | `DirectoryFlowOwnerProps` |
 
 两个定义都随各自插件的 fiber 存活，与是否挂载了后端、是否有 occurrence 渲染它们无关。native 定义保留原有的访问闸门：`ctx.remoteAccess.whenAccess('directoryPicker/pick', …)` 只在当前 Peer 可以调用拾取时注册它。每个包在 `SlotFactoryMap` 里声明自己的 Factory；其他包只用 `import type` 读取该声明，绝不运行时 import surface 的值。
 
@@ -43,12 +43,12 @@ const advertisement = { kind: 'global', name: '__DSH_DIRECTORY_PICKER_BACKEND__'
 
 ### 浏览器半部在激活时选择，并通过一个统一 Factory 填坑
 
-`packages/host/directory-picker-auto/src/client/index.ts` 在 `slots` 与 `remoteAccess` 就绪后激活。它同步读取通告全局量，把 `browse → directoryPicker.browse`、`native → directoryPicker.native`，并把全局量缺席或未知 kind 视为"没有可用交互"：什么都不注册，三个 slot 保持为空，工作区界面因此不显示添加入口。
+`packages/host/directory-picker-auto/src/client/index.ts` 在 `slots` 与 `remoteAccess` 就绪后激活。它同步读取通告全局量，把 `browse → directory.browser.web`、`native → directory.browser.native`，并把全局量缺席或未知 kind 视为"没有可用交互"：什么都不注册，三个 slot 保持为空，工作区界面因此不显示添加入口。
 
 当 kind 有映射时，浏览器半部在自己的 fiber 上安装两类 effect。browse 与它的 provider 定义一直以来的做法相同，无条件安装。native 只在 `ctx.remoteAccess.whenAccess('directoryPicker/pick', …)` 允许当前 Peer 使用拾取时（owner 恒为允许）安装，与它的 provider 定义遵循同一闸门：
 
-1. 注册统一 Factory `directoryPicker.flow`。它的定义是一个无渲染的路由器：接收同样的 `DirectoryFlowOwnerProps` 入参，把每个 occurrence 经 `renderFactorySlot(被选中的 provider, owner, { fallback: null })` 转发出去。选择结果作为定义的 `inject` face（`{ surface }`）传递；定义名里不含任何后端词汇。
-2. 对 `conversation.hero.workspace.directoryFlow`、`sidebar.workspaces.directoryFlow`、`workspace.picker.directoryFlow` 各调用一次 `ctx.slots.inject(hole, () => ctx.slots.register({ name: hole }, DirectoryFlowOutlet))`。`DirectoryFlowOutlet` 是只认识统一名的普通占用组件，内部渲染 `renderFactorySlot('directoryPicker.flow', owner, { fallback: null })`。
+1. 注册统一 Factory `directory.browser`。它的定义是一个无渲染的路由器：接收同样的 `DirectoryFlowOwnerProps` 入参，把每个 occurrence 经 `renderFactorySlot(被选中的 provider, owner, { fallback: null })` 转发出去。选择结果作为定义的 `inject` face（`{ surface }`）传递；定义名里不含任何后端词汇。
+2. 对 `conversation.hero.workspace.directoryFlow`、`sidebar.workspaces.directoryFlow`、`workspace.picker.directoryFlow` 各调用一次 `ctx.slots.inject(hole, () => ctx.slots.register({ name: hole }, DirectoryFlowOutlet))`。`DirectoryFlowOutlet` 是只认识统一名的普通占用组件，内部渲染 `renderFactorySlot('directory.browser', owner, { fallback: null })`。
 
 访问行为按 provider 各自保持不变：browse 对所有 Peer 占用 slot，native 仍对无权拾取的 Peer 隐藏。三个 slot 仍是普通 `single` 槽，因此 `ui-workspace` 照旧派生占用状态并显示添加入口，第三方也仍可贡献自己的占用组件。
 

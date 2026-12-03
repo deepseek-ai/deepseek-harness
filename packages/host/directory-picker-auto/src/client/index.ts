@@ -2,7 +2,7 @@
  * Adaptive directory picker, browser face. Both picking surfaces are always
  * registered Factory providers; this plugin synchronously reads the Host's
  * boot-time backend advertisement from the page and registers the unified
- * `directoryPicker.flow` Factory forwarding to the selected provider, plus an
+ * `directory.browser` Factory forwarding to the selected provider, plus an
  * occupant in each of ui-workspace's three directory-flow holes that renders
  * only that unified name. Access gating is unchanged from the provider
  * packages: browse occupies unconditionally, native only while the current
@@ -43,8 +43,8 @@ function advertisedKind(): string | undefined {
 /** Selection policy: map an advertised backend kind to its provider Factory. */
 function surfaceFor(kind: string): DirectoryFlowSurface | undefined {
   switch (kind) {
-    case 'browse': return 'directoryPicker.browse'
-    case 'native': return 'directoryPicker.native'
+    case 'browse': return 'directory.browser.web'
+    case 'native': return 'directory.browser.native'
     default: return undefined
   }
 }
@@ -52,7 +52,7 @@ function surfaceFor(kind: string): DirectoryFlowSurface | undefined {
 /** The unified definition and the three occupancies, each an effect of the calling fiber. */
 function* registrations(ctx: ClientContext, surface: DirectoryFlowSurface): Generator<() => void, void, void> {
   yield ctx.slots.registerFactory({
-    name: 'directoryPicker.flow',
+    name: 'directory.browser',
     scope: 'root',
     inject: (): DirectoryFlowRouting => ({ surface }),
   }, DirectoryFlow)
@@ -72,7 +72,7 @@ function* registrations(ctx: ClientContext, surface: DirectoryFlowSurface): Gene
 export function apply(ctx: ClientContext): void {
   const surface = surfaceFor(advertisedKind() ?? '')
   if (surface === undefined) return
-  if (surface === 'directoryPicker.native') {
+  if (surface === 'directory.browser.native') {
     ctx.remoteAccess.whenAccess('directoryPicker/pick', () => registrations(ctx, surface))
     return
   }

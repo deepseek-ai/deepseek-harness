@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-host-directory-picker-auto` 每次启动选择一种目录拾取交互。它的 Host 面一次性解析 Host 处境，并把匹配的 native 或 browse 后端作为内存 Loader 条目挂载。它把这一选择以一个结构化全局量的形式通告给每个渲染出的页面。随后它的浏览器面在两个常驻注册的 surface Factory 之间做出选择，并通过统一的 `directoryPicker.flow` 填充 `ui-workspace` 的三个 directory-flow slot。不新增任何目录选择请求。挂载的能力在服务生命周期内保持稳定。
+`dsh-host-directory-picker-auto` 每次启动选择一种目录拾取交互。它的 Host 面一次性解析 Host 处境，并把匹配的 native 或 browse 后端作为内存 Loader 条目挂载。它把这一选择以一个结构化全局量的形式通告给每个渲染出的页面。随后它的浏览器面在两个常驻注册的 surface Factory 之间做出选择，并通过统一的 `directory.browser` 填充 `ui-workspace` 的三个 directory-flow slot。不新增任何目录选择请求。挂载的能力在服务生命周期内保持稳定。
 
 ## 目录
 
@@ -40,7 +40,7 @@ kind: "package-reference"
 `ui-directory-picker-browse` 与 `ui-directory-picker-native` 都是 web-app 浏览器名册里的行，因此无论存在哪个后端，两者都会在每个浏览器里注册自己的 Factory。随后本包的浏览器面会：
 
 - 在激活时同步读取通告；
-- 注册统一 Factory `directoryPicker.flow`，其定义把每个 occurrence 转发给 `directoryPicker.browse` 或 `directoryPicker.native`；
+- 注册统一 Factory `directory.browser`，其定义把每个 occurrence 转发给 `directory.browser.web` 或 `directory.browser.native`；
 - 向 `conversation.hero.workspace.directoryFlow`、`sidebar.workspaces.directoryFlow`、`workspace.picker.directoryFlow` 各注册一个普通占用组件，使 `ui-workspace` 恰在流程可用时显示添加工作区的入口。
 
 没有通告或未知 kind 时所有 slot 保持为空，而两个 provider Factory 仍然注册。访问行为按 provider 各自保持不变：browse 对所有 Peer 占 slot；native 只在当前 Peer 可以调用 `directoryPicker/pick` 时占 slot。
@@ -74,7 +74,7 @@ Host 面通过 `webserver/index-inject` 监听器追加 `{ kind: 'global', name:
 
 ### 浏览器选择生命周期
 
-`src/client/index.ts` 注入 `slots` 与 `remoteAccess`。它把通告的 kind 映射为 provider 名，注册 `directoryPicker.flow` Factory，并对每个 slot 调用 `ctx.slots.inject(hole, () => ctx.slots.register({ name: hole }, DirectoryFlowOutlet))` 控制器。browse 与它的 provider 一直以来的做法相同，无条件安装这些注册。native 通过 `ctx.remoteAccess.whenAccess('directoryPicker/pick', …)`——所有拾取动词共用的 owner-only 端点——安装，因此只在当前 Peer 可以拾取时占用 slot，与它的 provider 定义遵循同一闸门。所有安装都是该 fiber 的 effect：卸载插件会撤销统一定义与全部占用，而 provider 包保留各自的定义。provider 定义暂时缺席时，统一 occurrence 内部不渲染任何东西，等该包重新注册后自动恢复。
+`src/client/index.ts` 注入 `slots` 与 `remoteAccess`。它把通告的 kind 映射为 provider 名，注册 `directory.browser` Factory，并对每个 slot 调用 `ctx.slots.inject(hole, () => ctx.slots.register({ name: hole }, DirectoryFlowOutlet))` 控制器。browse 与它的 provider 一直以来的做法相同，无条件安装这些注册。native 通过 `ctx.remoteAccess.whenAccess('directoryPicker/pick', …)`——所有拾取动词共用的 owner-only 端点——安装，因此只在当前 Peer 可以拾取时占用 slot，与它的 provider 定义遵循同一闸门。所有安装都是该 fiber 的 effect：卸载插件会撤销统一定义与全部占用，而 provider 包保留各自的定义。provider 定义暂时缺席时，统一 occurrence 内部不渲染任何东西，等该包重新注册后自动恢复。
 
 ### 判定表
 
@@ -97,7 +97,7 @@ Host 面通过 `webserver/index-inject` 监听器追加 `{ kind: 'global', name:
 | [`src/probe.ts`](src/probe.ts) | Host 探针：`hasLinuxChooserBinary`、`canExecute` |
 | [`src/types.ts`](src/types.ts) | 两个面共享的 `DirectoryPickerKind` |
 | [`src/client/index.ts`](src/client/index.ts) | 浏览器插件入口：读取通告、选择 provider、注册统一 Factory 与占用组件 |
-| [`src/client/flow.tsx`](src/client/flow.tsx) | `directoryPicker.flow` 定义：转发给被选中 provider 的无渲染路由器 |
+| [`src/client/flow.tsx`](src/client/flow.tsx) | `directory.browser` 定义：转发给被选中 provider 的无渲染路由器 |
 | [`src/client/outlet.tsx`](src/client/outlet.tsx) | 注册进每个 directory-flow slot 的普通占用组件 |
 
 </details>

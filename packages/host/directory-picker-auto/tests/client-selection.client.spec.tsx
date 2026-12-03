@@ -2,7 +2,7 @@
 /**
  * Browser half of the adaptive directory picker over the production slot
  * runtime: the boot advertisement selects the provider Factory inside the
- * unified `directoryPicker.flow`, ordinary occupants fill the three workspace
+ * unified `directory.browser`, ordinary occupants fill the three workspace
  * holes, and the actual dialog or chooser driver runs through the owner
  * conversation the hole passes in.
  */
@@ -65,7 +65,7 @@ async function declareHoles(runtime: SlotTestRuntime): Promise<void> {
   await runtime.declare(Object.fromEntries(HOLES.map(name => [name, { kind: 'single', scope: 'root' }])) as never)
 }
 
-const FLOW = 'factory:directoryPicker.flow'
+const FLOW = 'factory:directory.browser'
 
 describe('adaptive directory picker client half', () => {
   it('declares the services it reads', () => {
@@ -75,7 +75,7 @@ describe('adaptive directory picker client half', () => {
   it('maps a browse advertisement to the in-app dialog through the unified Factory in all three holes', async () => {
     const { runtime, pickDirectory, listDirectory } = await bench({ kind: 'browse' })
     await declareHoles(runtime)
-    expect(runtime.slots.snapshot(FLOW)).toMatchObject([{ type: 'factory', name: 'directoryPicker.flow', scope: 'root' }])
+    expect(runtime.slots.snapshot(FLOW)).toMatchObject([{ type: 'factory', name: 'directory.browser', scope: 'root' }])
     for (const hole of HOLES) expect(runtime.slots.entries(hole)).toHaveLength(1)
 
     runtime.renderSlot(HOLES[0], owner())
@@ -94,7 +94,7 @@ describe('adaptive directory picker client half', () => {
   it('maps a native advertisement to the renderless chooser driver and reports the picked path to the owner', async () => {
     const { runtime, pickDirectory, listDirectory } = await bench({ kind: 'native' })
     await declareHoles(runtime)
-    expect(runtime.slots.snapshot(FLOW)).toMatchObject([{ type: 'factory', name: 'directoryPicker.flow', scope: 'root' }])
+    expect(runtime.slots.snapshot(FLOW)).toMatchObject([{ type: 'factory', name: 'directory.browser', scope: 'root' }])
     for (const hole of HOLES) expect(runtime.slots.entries(hole)).toHaveLength(1)
 
     const props = owner()
@@ -129,8 +129,8 @@ describe('adaptive directory picker client half', () => {
     await declareHoles(runtime)
     expect(runtime.slots.snapshot(FLOW)).toEqual([])
     for (const hole of HOLES) expect(runtime.slots.entries(hole)).toEqual([])
-    expect(runtime.slots.snapshot('factory:directoryPicker.browse')).toHaveLength(1)
-    expect(runtime.slots.snapshot('factory:directoryPicker.native')).toHaveLength(1)
+    expect(runtime.slots.snapshot('factory:directory.browser.web')).toHaveLength(1)
+    expect(runtime.slots.snapshot('factory:directory.browser.native')).toHaveLength(1)
   })
 
   it('withdraws the unified Factory and every occupancy with its fiber, leaving both providers registered', async () => {
@@ -141,8 +141,8 @@ describe('adaptive directory picker client half', () => {
     await picker.dispose()
     expect(runtime.slots.snapshot(FLOW)).toEqual([])
     for (const hole of HOLES) expect(runtime.slots.entries(hole)).toEqual([])
-    expect(runtime.slots.snapshot('factory:directoryPicker.browse')).toHaveLength(1)
-    expect(runtime.slots.snapshot('factory:directoryPicker.native')).toHaveLength(1)
+    expect(runtime.slots.snapshot('factory:directory.browser.web')).toHaveLength(1)
+    expect(runtime.slots.snapshot('factory:directory.browser.native')).toHaveLength(1)
   })
 
   it('occupies holes declared after activation', async () => {

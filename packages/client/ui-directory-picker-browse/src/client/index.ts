@@ -1,9 +1,9 @@
 /**
  * Browser half of the browse directory-picker backend. Registers two Component
  * Factories backed by the package-local in-app directory dialog (figma
- * `Harness` 813-23126 family): `directoryPicker.browse` adapts it to the Host's
+ * `Harness` 813-23126 family): `directory.browser.web` adapts it to the Host's
  * `directoryPicker/list`/`directoryPicker/createDirectory` primitives for
- * workspace directory flows, and `directoryBrowser.dialog` offers the same
+ * workspace directory flows, and `directory.browser.dialog` offers the same
  * dialog to an owner with its own listing source. This package occupies no
  * slot by itself: the definitions are registered unconditionally, and
  * `dsh-host-directory-picker-auto`'s browser half selects the browse provider
@@ -35,7 +35,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * `onCancel`, and browse failures stay inside the dialog's alert surfaces
      * rather than driving `onError`.
      */
-    'directoryPicker.browse': {
+    'directory.browser.web': {
       scope: 'root'
       props: DirectoryFlowOwnerProps
       inject: BrowseFlowInjected
@@ -46,7 +46,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * dialog state, and pick callbacks; the Factory injects its localized copy.
      * Nothing renders where the provider is not composed.
      */
-    'directoryBrowser.dialog': {
+    'directory.browser.dialog': {
       scope: 'root'
       props: DirectoryBrowserDialogProps
       inject: { t: TranslateNS<typeof NS> }
@@ -74,12 +74,12 @@ export function apply(ctx: ClientContext): void {
   // on no parent declaration and is live for this plugin's lifetime whether
   // or not a backend is mounted or any occurrence renders it.
   ctx.slots.registerFactory({
-    name: 'directoryPicker.browse',
+    name: 'directory.browser.web',
     scope: 'root',
     inject: injected,
   }, BrowseDirectoryFlow)
   ctx.slots.registerFactory({
-    name: 'directoryBrowser.dialog',
+    name: 'directory.browser.dialog',
     scope: 'root',
     inject: (): { t: TranslateNS<typeof NS> } => ({ t: ctx.locale.bind(NS) }),
   }, DirectoryBrowserDialog)

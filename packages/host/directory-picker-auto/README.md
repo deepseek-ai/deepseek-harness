@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-host-directory-picker-auto` chooses one directory-picking interaction per boot. Its Host face resolves the host's situation once and mounts the matching native or browse backend as an in-memory Loader entry. It advertises that choice to every rendered page as one structured global. Its browser face then selects between two always-registered surface Factories and fills `ui-workspace`'s three directory-flow holes through the unified `directoryPicker.flow`. No picker request is added. The mounted capability stays stable for the service lifetime.
+`dsh-host-directory-picker-auto` chooses one directory-picking interaction per boot. Its Host face resolves the host's situation once and mounts the matching native or browse backend as an in-memory Loader entry. It advertises that choice to every rendered page as one structured global. Its browser face then selects between two always-registered surface Factories and fills `ui-workspace`'s three directory-flow holes through the unified `directory.browser`. No picker request is added. The mounted capability stays stable for the service lifetime.
 
 ## Table of Contents
 
@@ -40,7 +40,7 @@ The interaction is a launch decision sampled from host facts; there is no Config
 Both `ui-directory-picker-browse` and `ui-directory-picker-native` are rows of the web-app browser roster, so both register their Factory in every browser regardless of which backend exists. This package's browser face then:
 
 - reads the advertisement synchronously during activation;
-- registers the unified Factory `directoryPicker.flow`, whose definition forwards each occurrence to `directoryPicker.browse` or `directoryPicker.native`;
+- registers the unified Factory `directory.browser`, whose definition forwards each occurrence to `directory.browser.web` or `directory.browser.native`;
 - registers one ordinary occupant into each of `conversation.hero.workspace.directoryFlow`, `sidebar.workspaces.directoryFlow`, and `workspace.picker.directoryFlow`, so `ui-workspace` shows its add-workspace affordance exactly while the flow is available.
 
 No advertisement or an unknown kind leaves every hole empty while both provider Factories stay registered. Access behavior is per provider and unchanged: browse occupies for every Peer; native occupies only while the current Peer may invoke `directoryPicker/pick`.
@@ -74,7 +74,7 @@ The Host face appends `{ kind: 'global', name: DIRECTORY_PICKER_BACKEND_KEY, val
 
 ### Browser selection lifecycle
 
-`src/client/index.ts` injects `slots` and `remoteAccess`. It maps the advertised kind to a provider name and registers the `directoryPicker.flow` Factory and, per hole, a `ctx.slots.inject(hole, () => ctx.slots.register({ name: hole }, DirectoryFlowOutlet))` controller. Browse installs them unconditionally, as its provider always has. Native installs them through `ctx.remoteAccess.whenAccess('directoryPicker/pick', …)` — the owner-only endpoint every picker verb shares — so it occupies holes only while the current Peer may pick, the same gate its provider definition follows. All installations are effects of this fiber: unloading the plugin withdraws the unified definition and every occupancy, while the provider packages keep their own definitions. A provider definition that is temporarily absent renders nothing inside the unified occurrence and recovers when its package re-registers.
+`src/client/index.ts` injects `slots` and `remoteAccess`. It maps the advertised kind to a provider name and registers the `directory.browser` Factory and, per hole, a `ctx.slots.inject(hole, () => ctx.slots.register({ name: hole }, DirectoryFlowOutlet))` controller. Browse installs them unconditionally, as its provider always has. Native installs them through `ctx.remoteAccess.whenAccess('directoryPicker/pick', …)` — the owner-only endpoint every picker verb shares — so it occupies holes only while the current Peer may pick, the same gate its provider definition follows. All installations are effects of this fiber: unloading the plugin withdraws the unified definition and every occupancy, while the provider packages keep their own definitions. A provider definition that is temporarily absent renders nothing inside the unified occurrence and recovers when its package re-registers.
 
 ### The resolution table
 
@@ -97,7 +97,7 @@ The Host face appends `{ kind: 'global', name: DIRECTORY_PICKER_BACKEND_KEY, val
 | [`src/probe.ts`](src/probe.ts) | Host probes: `hasLinuxChooserBinary`, `canExecute` |
 | [`src/types.ts`](src/types.ts) | `DirectoryPickerKind`, shared by both faces |
 | [`src/client/index.ts`](src/client/index.ts) | Browser plugin entry: reads the advertisement, selects the provider, registers the unified Factory and occupants |
-| [`src/client/flow.tsx`](src/client/flow.tsx) | `directoryPicker.flow` definition: the renderless router forwarding to the selected provider |
+| [`src/client/flow.tsx`](src/client/flow.tsx) | `directory.browser` definition: the renderless router forwarding to the selected provider |
 | [`src/client/outlet.tsx`](src/client/outlet.tsx) | Ordinary occupant registered into each directory-flow hole |
 
 </details>

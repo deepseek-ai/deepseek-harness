@@ -32,7 +32,7 @@ function copy(key: keyof typeof browserEn): string {
 
 /** Stand-in for the renderer's standing seat: renders the real dialog definition the browse provider registers. */
 const renderFactorySlot: RenderFactorySlot = (name, props) => {
-  if (name !== 'directoryBrowser.dialog') return null
+  if (name !== 'directory.browser.dialog') return null
   const t = ((key: keyof typeof browserEn, params?: Record<string, string>): string => fill(browserEn[key], params)) as Parameters<typeof DirectoryBrowserDialog>[0]['t']
   return <DirectoryBrowserDialog {...(props as DirectoryBrowserDialogProps)} t={t} />
 }

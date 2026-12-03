@@ -1,5 +1,5 @@
 /**
- * Unified Factory `directoryPicker.flow`: the single name every consumer of the
+ * Unified Factory `directory.browser`: the single name every consumer of the
  * workspace directory flow renders. Its definition owns no picking behavior;
  * it forwards each occurrence to the provider Factory that the Host's boot
  * advertisement selected. Registered only by this package's browser half and
@@ -13,7 +13,7 @@ import type { FactoryComponentPropsOf, RenderFactorySlot } from '@deepseek-ai/ds
 import type { DirectoryFlowOwnerProps } from '@deepseek-ai/dsh-client-ui-workspace/client'
 
 /** Provider Factory names the unified entry can forward to. */
-export type DirectoryFlowSurface = 'directoryPicker.browse' | 'directoryPicker.native'
+export type DirectoryFlowSurface = 'directory.browser.web' | 'directory.browser.native'
 
 /** Registrant face: the provider chosen from the boot advertisement. */
 export interface DirectoryFlowRouting {
@@ -29,7 +29,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * a usable picking backend; each occurrence forwards the owner
      * conversation to the provider Factory that backend kind selects.
      */
-    'directoryPicker.flow': {
+    'directory.browser': {
       scope: 'root'
       props: DirectoryFlowOwnerProps
       inject: DirectoryFlowRouting
@@ -48,10 +48,10 @@ function forward(
   owner: DirectoryFlowOwnerProps,
 ): ReactNode {
   switch (surface) {
-    case 'directoryPicker.browse':
-      return renderFactorySlot<'directoryPicker.browse'>('directoryPicker.browse', owner, { fallback: null })
-    case 'directoryPicker.native':
-      return renderFactorySlot<'directoryPicker.native'>('directoryPicker.native', owner, { fallback: null })
+    case 'directory.browser.web':
+      return renderFactorySlot<'directory.browser.web'>('directory.browser.web', owner, { fallback: null })
+    case 'directory.browser.native':
+      return renderFactorySlot<'directory.browser.native'>('directory.browser.native', owner, { fallback: null })
   }
 }
 
@@ -62,6 +62,6 @@ function forward(
  */
 export function DirectoryFlow({
   renderFactorySlot, surface, open, busy, onPicked, onCancel, onError,
-}: FactoryComponentPropsOf<'directoryPicker.flow'>): ReactNode {
+}: FactoryComponentPropsOf<'directory.browser'>): ReactNode {
   return forward(renderFactorySlot, surface, { open, busy, onPicked, onCancel, onError })
 }

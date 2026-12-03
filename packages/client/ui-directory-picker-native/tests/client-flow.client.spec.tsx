@@ -27,7 +27,7 @@ vi.mock('../../../../apps/desktop/src/preload-mandatory-overlay.ts', () => ({ in
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); desktopIpc.invoke.mockReset(); desktopIpc.on.mockReset() })
 
-const FACTORY = 'factory:directoryPicker.native'
+const FACTORY = 'factory:directory.browser.native'
 
 /** Raw registry bench: observes contributed definitions without needing a render pass. */
 async function bench(allows: (action: string) => boolean = () => true) {
@@ -65,7 +65,7 @@ describe('directory-picker-native client half', () => {
     const b = await bench()
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
-    expect(b.slots.snapshot(FACTORY)).toMatchObject([{ type: 'factory', name: 'directoryPicker.native', scope: 'root', children: [] }])
+    expect(b.slots.snapshot(FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.native', scope: 'root', children: [] }])
     // Registry-contribution disposal proof: the fiber going down withdraws the definition.
     await fiber.dispose()
     expect(b.slots.snapshot(FACTORY)).toEqual([])
@@ -96,7 +96,7 @@ describe('directory-picker-native client half', () => {
     await runtime.mount({ inject: [...inject], apply })
     await runtime.root.declare({}, () => null)
     runtime.renderRoot()
-    const injected = (runtime.factoryOf('directoryPicker.native').inject as () => { pick: () => Promise<string | null> })()
+    const injected = (runtime.factoryOf('directory.browser.native').inject as () => { pick: () => Promise<string | null> })()
     await expect(injected.pick()).resolves.toBe('/tmp/picked')
     expect(pickDirectory).toHaveBeenCalledOnce()
   })
@@ -114,7 +114,7 @@ describe('directory-picker-native client half', () => {
     await runtime.mount({ inject: [...inject], apply })
     await runtime.root.declare({}, () => null)
     runtime.renderRoot()
-    const injected = (runtime.factoryOf('directoryPicker.native').inject as () => { pick: () => Promise<string | null> })()
+    const injected = (runtime.factoryOf('directory.browser.native').inject as () => { pick: () => Promise<string | null> })()
     await expect(injected.pick()).resolves.toBe('/desktop/workspace')
     expect(desktopIpc.invoke).toHaveBeenCalledExactlyOnceWith('dsh-desktop:directory-pick')
     expect(pickDirectory).not.toHaveBeenCalled()
@@ -127,7 +127,7 @@ describe('directory-picker-native client half', () => {
     await runtime.mount({ inject: [...inject], apply })
     await runtime.root.declare({}, () => null)
     runtime.renderRoot()
-    const injected = (runtime.factoryOf('directoryPicker.native').inject as () => { pick: () => Promise<string | null> })()
+    const injected = (runtime.factoryOf('directory.browser.native').inject as () => { pick: () => Promise<string | null> })()
     await expect(injected.pick()).resolves.toBe('/desktop/workspace')
     pick.mockResolvedValue(null)
     await expect(injected.pick()).resolves.toBeNull()
