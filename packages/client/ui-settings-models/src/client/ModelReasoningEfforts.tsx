@@ -13,9 +13,10 @@ type Entries = readonly (readonly [string, unknown])[]
 
 /**
  * Levels a model offers when the switch is turned on, where the schema lists
- * them: the common OpenAI-compatible trio. Off is left for the user to add,
- * because declaring it makes the adapter send the protocol's instruction to
- * turn reasoning off, which a model that always reasons rejects.
+ * them: the common OpenAI-compatible trio. Off is left for the user to add:
+ * declaring it states that the model can turn reasoning off, and pi-ai then
+ * sends the protocol's off instruction, where the protocol has one, for every
+ * request that names no effort. A model that always reasons rejects it.
  */
 const INITIAL_LEVELS: readonly string[] = ['low', 'medium', 'high']
 

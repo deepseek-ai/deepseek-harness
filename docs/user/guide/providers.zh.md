@@ -156,9 +156,9 @@ DeepSeek 将省略的 `inputModalities` 视为纯文本，并拒绝空列表。�
               max: max
 ```
 
-每个键都是菜单提供的一个等级，其值是在协议上以 `reasoning_effort` 发送的写法，因此 `max: xhigh` 可以为自有一套词汇的网关重命名某个等级。只有模型支持关闭思考时才声明 `off`；它是唯一可以留空的等级。路由的 `reasoning` 是会话尚未选择等级时采用的等级。未设置时，声明了 `off` 的模型从 off 开始，其他模型不带任何推理参数，等级由端点决定。在选择器中选定某个等级后，它会与模型一起保存为新会话的默认值。
+每个键都是菜单提供的一个等级，其值是在协议上以 `reasoning_effort` 发送的写法，因此 `max: xhigh` 可以为自有一套词汇的网关重命名某个等级。只有模型支持关闭思考时才声明 `off`；它是唯一可以留空的等级。路由的 `reasoning` 是会话尚未选择等级时采用的等级。未设置时，声明了 `off` 的模型从 off 开始，其他模型没有起始等级。在选择器中选定某个等级后，它会与模型一起保存为新会话的默认值。
 
-留空的 `off` 发送什么取决于路由的 API 协议：`openai-responses` 发送 `reasoning.effort: "none"`，`anthropic-messages` 发送 `thinking: {type: disabled}`，`openai-completions` 什么都不发送，这只能让「按请求才思考」的模型停下来。在两种 OpenAI 协议上，给 `off` 一个值则改为发送该值。模型拒绝这一指令时，选择 off 或未指定等级的请求都会失败，应从该模型删除 `off`。在 `openai-completions` 上，对于「不明确关闭就会思考」的模型——例如 OpenAI 兼容网关后面的 DeepSeek V4——需要 `compat.thinkingFormat: deepseek`：它让 `off` 发送 `thinking: {type: disabled}`，其他每个等级则在 effort 之外再发送 `thinking: {type: enabled}`：
+留空的 `off` 发送什么取决于路由的 API 协议：`openai-responses` 发送 `reasoning.effort: "none"`，`anthropic-messages` 发送 `thinking: {type: disabled}`，`openai-completions` 什么都不发送，这只能让「按请求才思考」的模型停下来。在两种 OpenAI 协议上，给 `off` 一个值则改为发送该值。模型拒绝这一指令时，选择 off 或未指定等级的请求都会失败，应从该模型删除 `off`。未声明 `off` 时，未指定等级的请求在 `openai-responses`、`anthropic-messages` 和 `openai-completions` 上不带任何推理参数，等级由端点决定。例外是 `compat.thinkingFormat` 的 `zai`、`qwen`、`qwen-chat-template` 三个取值和 Gemini 协议：无论是否声明 `off`，它们都会发送各自的关闭字段或最低等级。在 `openai-completions` 上，对于「不明确关闭就会思考」的模型——例如 OpenAI 兼容网关后面的 DeepSeek V4——需要 `compat.thinkingFormat: deepseek`：它让 `off` 发送 `thinking: {type: disabled}`，其他每个等级则在 effort 之外再发送 `thinking: {type: enabled}`：
 
 ```yaml
         models:
@@ -244,7 +244,7 @@ DeepSeek 将省略的 `inputModalities` 视为纯文本，并拒绝空列表。�
 - **密钥与地址都正确，网关却拒绝每一个请求**：它的请求形状与 OpenAI 不同。先在 `openai-completions` 路由上设 `compat.maxTokensField: max_tokens`，在 Responses 路由上设 `compat.supportsDeveloperRole: false`。
 - **只有推理模型失败**：在 Responses 路由上，pi-ai 把它们的系统提示词以 `developer` 角色发出，而网关拒绝该角色；设 `compat.supportsDeveloperRole: false`。`api.openai.com` 以外的 `openai-completions` 路由发送 `system`；网关要求 `developer` 时设 `compat.supportsDeveloperRole: true`。
 - **手动录入的模型没有推理等级菜单**：该模型没有声明任何等级。在该模型的**模型选项**中打开**推理等级**，或在 `cordis.patch.yml` 中给该模型加上 `reasoningEfforts`。
-- **请求因模型拒绝 `none` 或关闭思考而失败**：该模型声明了 `off`，但不支持关闭思考。在**模型选项**中删除它的 Off 行，或从它的 `reasoningEfforts` 中删除 `off`。
+- **请求因模型拒绝 `none` 或关闭思考而失败**：该模型声明了 `off`，但不支持关闭思考。在**模型选项**中删除它的 Off 行，或从它的 `reasoningEfforts` 中删除 `off`。然后在模型选择器里为该模型重新选择一个推理等级：之前选过的 Off 仍然保存着，替换之前请求会以 `UNSUPPORTED_REASONING_EFFORT` 失败。
 - **`off` 无法让 DeepSeek 模型停止思考**：在 `openai-completions` 上，留空的 `off` 不发送任何推理字段，默认思考的端点就继续思考。请在模型或路由上设置 `compat.thinkingFormat: deepseek`。
 - **某个 compat 开关因没有值而被拒绝**：冒号后什么都没写。给它一个值，或删掉该键以沿用已安装 catalog 的值。
 - **图片在发送前被拒绝**：该模型未声明图片模态。请给自定义提供商的模型加上 `input: [text, image]`；在 DeepSeek 自身的路由上，请从配置的目录中选择支持图片的条目（默认为 `deepseek-flash`），并确认网关提供该模型且支持图片输入。

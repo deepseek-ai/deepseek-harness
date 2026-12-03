@@ -733,6 +733,36 @@ describe('provider profile lifecycle', () => {
     expect(alwaysThinks).not.toHaveProperty(field)
   })
 
+  it('sends the off field of a vendor thinking format that has no absent form, with or without a declared off', async () => {
+    vi.stubEnv('PI_TEST_KEY', 'test-key')
+    const rejected = { status: 401, body: JSON.stringify({ error: { message: 'expected mock failure' } }) }
+    const server = await mockServer([rejected, rejected])
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, {
+      providers: {
+        'acme-gateway': {
+          apiKeyEnv: 'PI_TEST_KEY',
+          api: 'openai-completions',
+          baseURL: server.url,
+          compat: { thinkingFormat: 'qwen' },
+          models: [
+            { id: 'can-stop', reasoningEfforts: { off: null, high: 'high' } },
+            { id: 'always-thinks', reasoningEfforts: { low: 'low', high: 'high' } },
+          ],
+        },
+      },
+    })
+    const request = { provider: 'acme-gateway', messages: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'hi' }] }] }
+    await assemble(ctx, { ...request, model: 'can-stop' })
+    await assemble(ctx, { ...request, model: 'always-thinks' })
+
+    // Removing `off` from such a model does not restore the endpoint's own default.
+    const [canStop, alwaysThinks] = server.requests
+    expect(canStop).toHaveProperty('enable_thinking', false)
+    expect(alwaysThinks).toHaveProperty('enable_thinking', false)
+  })
+
   it('uses a supported profile reasoning value as the model default and rejects an unsupported one', async () => {
     const supported = new Context()
     await supported.plugin(LlmRuntime)

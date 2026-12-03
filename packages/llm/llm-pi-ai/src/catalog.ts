@@ -249,13 +249,16 @@ export function catalogModels(provider: string): Map<string, Model<Api>> {
  * Selectable reasoning efforts for one model: each key is a level the model
  * offers (and selectors show), and its value is the wire spelling dispatch
  * sends for it. Declaring `off` states that the model can turn reasoning off;
- * it alone may leave its value empty, and pi-ai then sends the protocol's own
- * instruction: `reasoning.effort: "none"` on the Responses protocols,
- * `thinking: {type: "disabled"}` on Anthropic Messages, and on Chat
- * Completions nothing unless `compat.thinkingFormat` selects a vendor form.
- * Every other declared level must name a wire value. A level absent from the
- * dict is not offered, and a model without `off` receives no reasoning
- * parameter when a request names no effort.
+ * it alone may leave its value empty. What a request that names no effort
+ * then carries is pi-ai's decision per protocol. The Responses protocols send
+ * `reasoning.effort: "none"` and Anthropic Messages sends `thinking: {type:
+ * "disabled"}` with `off` declared, and no reasoning parameter without it.
+ * Chat Completions sends nothing unless `compat.thinkingFormat` selects a
+ * vendor form: `deepseek` and `openrouter` send their off instruction only
+ * with `off` declared, while `zai`, `qwen`, and `qwen-chat-template` send
+ * theirs either way. Gemini sends a zero thinking budget, or the lowest level
+ * for a model that takes levels and declares no `off`. Every other declared
+ * level must name a wire value. A level absent from the dict is not offered.
  */
 export type PiAiReasoningEfforts = Partial<Record<ModelThinkingLevel, string | null>>
 

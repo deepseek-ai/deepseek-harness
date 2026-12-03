@@ -192,9 +192,9 @@ function describableReasoningLevel(
 /**
  * The level a request that names no effort runs at, when the profile
  * configures none. pi-ai has no level for "the provider's own default": it
- * treats a request without an effort as `off`, and sends the protocol's
- * instruction to turn reasoning off whenever the model supports `off`. Only a
- * model without `off` receives no reasoning parameter and so has no default.
+ * treats a request without an effort as `off`, and each protocol decides what
+ * that sends, as the profile's `reasoningEfforts` field documents. A model
+ * without `off` has no such level to report and so has no default.
  * @param model - the resolved model descriptor.
  * @returns `off` when this model supports it, otherwise undefined.
  */
@@ -229,7 +229,7 @@ function resolveReasoningLevel(
  * capability is unavailable, which leaves the surface offering only the
  * provider's default.
  * @param model - the resolved model descriptor.
- * @param defaultLevel - the profile's configured effort, already validated.
+ * @param defaultLevel - the profile's configured effort, or the level a request that names none runs at.
  * @returns the `reasoning` field, or an empty object when none can be offered.
  */
 function reasoningInfo(
