@@ -33,6 +33,7 @@ import * as SessionLogDeepSeek from '@deepseek-ai/dsh-session-log-deepseek'
 import * as LlmDeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import type { Options as Config } from '@deepseek-ai/dsh-llm-deepseek'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { WireRequest } from '../src/wire-types.ts'
 import { assemble, type AssembledResult } from './assemble.ts'
 
@@ -246,8 +247,9 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
     await ctx.plugin(PluginPackageInventoryDeepSeek)
     await ctx.plugin(DeepSeekAuth)
     await ctx.plugin(LlmDeepSeek, { baseURL: Protocol.PUBLIC_BASE_URL, thinking: 'disabled' })
-    const parent = ctx.sessions.create()
-    const session = ctx.sessions.create(brandString<SessionId>('real-extension-fields'), {
+    const parent = await createLiveSession(ctx, { id: brandString<SessionId>('real-subagent-header-parent') })
+    const session = await createLiveSession(ctx, {
+      id: brandString<SessionId>('real-extension-fields'),
       meta: { origin: 'subagent', parentSession: parent.id },
     })
     session.append('turn/start', { turn: 1 })

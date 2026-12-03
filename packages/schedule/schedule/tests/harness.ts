@@ -1,10 +1,9 @@
 /** Host Schedule tests use real domain storage and an explicit Session resolver. */
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createLiveSession, MemorySessionDataService, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context, Service } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -90,7 +89,7 @@ export async function harness(options: {
   const ctx = new Context()
   options.onContext?.(ctx)
   await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SystemPrompt, {})
@@ -172,10 +171,10 @@ export interface HarnessAgent extends Agent {
  * @param ctx - Services owning the Session.
  * @param id - Unique Session identity within the test Context.
  * @param meta - Optional Session creation metadata, such as subagent lineage.
- * @returns Agent whose follow-up and inject entries are spies.
+ * @returns Agent around a newly published Session whose follow-up and inject entries are spies.
  */
-export function agentFor(ctx: Context, id = 'original', meta?: CreateSessionOptions['meta']): HarnessAgent {
-  const session = ctx.sessions.create(brandString<SessionId>(id), meta === undefined ? undefined : { meta })
+export async function agentFor(ctx: Context, id = 'original', meta?: CreateSessionOptions['meta']): Promise<HarnessAgent> {
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id), ...(meta === undefined ? {} : { meta }) })
   return {
     id: session.id, session, ctx: ctx.extend(), options: {}, status: 'idle', model: unsupportedModel(), inbox: unsupportedInbox(),
     followup: vi.fn<(message: UserMessage) => void>(), inject: vi.fn<(message: UserMessage) => void>(),

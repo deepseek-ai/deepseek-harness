@@ -9,7 +9,7 @@ import { expect } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
-import { createInboxStub, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, createInboxStub, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ForgeService, { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeCommitList, ForgeFailure, ForgeProvider,
@@ -578,7 +578,7 @@ export async function runtime(cwd: string, options: BenchOptions = {}): Promise<
     await new Promise((resolve) => { setImmediate(resolve) })
     const worktrees = options.worktrees === true ? ctx.plugin(WorktreeService, {}) : undefined
     if (worktrees !== undefined) await worktrees
-    const session = ctx.sessions.create(brandString<SessionId>(`forge-panel-${Math.random().toString(36).slice(2)}`), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(`forge-panel-${Math.random().toString(36).slice(2)}`), meta: { cwd } })
     const records: unknown[] = []
     const created: unknown[] = []
     ctx.on('session/event', (target: Session, event: SessionEvent) => {

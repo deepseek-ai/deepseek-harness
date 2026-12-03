@@ -79,7 +79,7 @@ describe('a Session created in a linked worktree', () => {
 
   it.each(['resume', 'clear', 'compact'] as const)('grants again for an Agent announced as a %s, since no grant is stored', async (source) => {
     const { ctx, repo, linked } = await mounted()
-    const { agent } = agentIn(ctx, linked, `announced-${source}`)
+    const { agent } = await agentIn(ctx, linked, `announced-${source}`)
     const leave = ctx.agents.enter(agent)
     await ctx.agents.announce(agent, source)
     expect(extraRoots(ctx, agent)).toEqual([join(repo, '.git')])
@@ -165,7 +165,7 @@ describe('a Host move of the Session directory', () => {
 
   it('discards a read of the directory the Session has left meanwhile', async () => {
     const { ctx, repo, linked } = await mounted()
-    const { agent, register } = agentIn(ctx, linked, 'overtaken')
+    const { agent, register } = await agentIn(ctx, linked, 'overtaken')
     const held = holdNextLstat(ctx, 'read')
     const registration = register()
     await held.entered
@@ -310,7 +310,7 @@ describe('cancellation', () => {
 
   it('passes the cancellation of an Agent\'s creation to the read', async () => {
     const { ctx, linked } = await mounted()
-    const { agent } = agentIn(ctx, linked, 'creation-cancelled')
+    const { agent } = await agentIn(ctx, linked, 'creation-cancelled')
     const creation = new AbortController()
     const held = holdNextLstat(ctx, 'read')
     ctx.agents.enter(agent)
@@ -350,7 +350,7 @@ describe('plugin lifetime', () => {
     const fiber = ctx.plugin(sandboxPolicyGit)
     await fiber
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const { agent, register } = agentIn(ctx, linked, `late-${settle}`)
+    const { agent, register } = await agentIn(ctx, linked, `late-${settle}`)
     const held = holdNextLstat(ctx, settle)
     const registration = register()
     await held.entered

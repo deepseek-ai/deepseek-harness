@@ -12,7 +12,7 @@ import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
 import type SessionController from '@deepseek-ai/dsh-api-session-controller'
 import { currentSessionMessageProjections } from '@deepseek-ai/dsh-session-format-catalog/message-projections'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionCache, { checkpointRecord, projectionCacheDomainSpec } from '@deepseek-ai/dsh-session-projection-cache'
@@ -201,7 +201,7 @@ async function prepareAnchors(root: string, anchors: readonly number[]): Promise
       const header = anchorHeader(anchor)
       const log = await writer.author(anchor)
       // Replay validation, as in `sessionQuery.readSession`, rejects an invalid authored body before any write.
-      Session.create(header.id, log, header, SessionLogOffset(0), currentSessionMessageProjections)
+      validateSessionLog(header, log, SessionLogOffset(0), undefined, currentSessionMessageProjections)
       // The production cold-read write-back folds each shared body once.
       host.ctx.sessionProjectionCache.coldSnapshot(header, SessionLogOffset(0), log)
       facts.set(anchor, await writer.saveBody(join(root, 'bodies'), anchor))

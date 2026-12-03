@@ -6,14 +6,13 @@ import { promisify } from 'node:util'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SandboxProvider from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, SandboxMode, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
-import { type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { type SessionHeader, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
@@ -40,10 +39,13 @@ export class UnusedSandbox extends SandboxProvider {
   }
 }
 
-function stubAgent(ctx: Context, cwd: string, name: string): Agent {
+async function stubAgent(ctx: Context, cwd: string, name: string): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>(name)
-  const session = Session.create(id, [], { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd })
+  const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd }
+  const fixtureCtx = ctx.isolate('sessionData')
+  await fixtureCtx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(fixtureCtx, { id, seed: [], header })
   return {
     id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),
@@ -52,15 +54,19 @@ function stubAgent(ctx: Context, cwd: string, name: string): Agent {
   }
 }
 
-export function testAgent(ctx: Context, cwd: string, name = 'worktree-test'): Agent {
-  const agent = stubAgent(ctx, cwd, name)
-  ctx.agents.register(agent)
+/**
+ * An Agent around a constructed Session. Registration starts but is not awaited;
+ * use {@link announcedAgent} when creation listeners must have finished.
+ */
+export async function testAgent(ctx: Context, cwd: string, name = 'worktree-test'): Promise<Agent> {
+  const agent = await stubAgent(ctx, cwd, name)
+  void ctx.agents.register(agent)
   return agent
 }
 
-/** An Agent whose creation listeners have finished, the linked-worktree grant's first read of `cwd` among them. */
+/** An Agent whose registration and creation listeners have finished, the linked-worktree grant's first read of `cwd` among them. */
 export async function announcedAgent(ctx: Context, cwd: string, name = 'worktree-test'): Promise<Agent> {
-  const agent = stubAgent(ctx, cwd, name)
+  const agent = await stubAgent(ctx, cwd, name)
   await ctx.agents.register(agent)
   return agent
 }

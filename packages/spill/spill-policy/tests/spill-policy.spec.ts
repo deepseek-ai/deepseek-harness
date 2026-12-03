@@ -14,7 +14,7 @@ import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
@@ -63,8 +63,8 @@ async function mountRuntime(ctx: Context, mode: PtcMode, config: NodeRuntimeConf
   await ctx.plugin(NodeRuntime, { ...mode.config, ...config })
 }
 
-function observedAgent(ctx: Context, id: string, observe: (type: string, data: unknown) => void) {
-  const session = ctx.sessions.create(brandString<SessionId>(id), { meta: { cwd: process.cwd() } })
+async function observedAgent(ctx: Context, id: string, observe: (type: string, data: unknown) => void) {
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id), meta: { cwd: process.cwd() } })
   ctx.on('session/event', (owner, event) => { if (owner === session) observe(event.type, event.data) })
   return { ctx, session }
 }
@@ -247,7 +247,7 @@ describe.each(PTC_MODES)('outer PTC mode failure capture ($mode)', (mode) => {
     await ctx.plugin(SpillPolicy, { maxInlineTokens: 64 })
     await mountRuntime(ctx, mode, { maxOutputBytes: 500 })
     const events: unknown[] = []
-    const agent = observedAgent(ctx, 'code-spill', (_type: string, data: unknown) => { events.push(data) })
+    const agent = await observedAgent(ctx, 'code-spill', (_type: string, data: unknown) => { events.push(data) })
 
     const result = await executeModelToolFixture(ctx, {
       signal: testToolSignal,
@@ -295,7 +295,7 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     await ctx.plugin(SpillPolicy, { maxInlineTokens })
     await mountRuntime(ctx, mode)
     const events: { type: string; data: unknown }[] = []
-    const agent = observedAgent(ctx, 'dispatch-spill', (type: string, data: unknown) => { events.push({ type, data }) })
+    const agent = await observedAgent(ctx, 'dispatch-spill', (type: string, data: unknown) => { events.push({ type, data }) })
     ctx.tools.register(textTool('huge_read', 'H'.repeat(2_000)))
     ctx.tools.register(textTool('small_read', 'tiny'))
     for (const tool of extraTools) ctx.tools.register(tool)
@@ -379,7 +379,7 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
       return realSave(input)
     }
     const events: { type: string; data: unknown }[] = []
-    const agent = observedAgent(ctx, 'dispatch-slow-spill', (type: string, data: unknown) => {
+    const agent = await observedAgent(ctx, 'dispatch-slow-spill', (type: string, data: unknown) => {
       events.push({ type, data })
       if (type === 'tool/ptc-dispatch-start' && (data as { name: string }).name === 'small_read') smallStarted.resolve(undefined)
     })
@@ -443,7 +443,7 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
       for (const release of releases.splice(0)) release()
     }
     const events: { type: string; data: unknown }[] = []
-    const agent = observedAgent(ctx, 'dispatch-spill-bound', (type: string, data: unknown) => {
+    const agent = await observedAgent(ctx, 'dispatch-spill-bound', (type: string, data: unknown) => {
       events.push({ type, data })
       if (type === 'tool/ptc-dispatch-start' && (data as { subCallId: string }).subCallId.endsWith(':ptc:3')) thirdStarted.resolve(undefined)
     })
@@ -497,7 +497,7 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     ;(ctx.spillStore as StubStore).fail = true
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const events: { type: string; data: unknown }[] = []
-    const agent = observedAgent(ctx, 'dispatch-spill-fail', (type: string, data: unknown) => { events.push({ type, data }) })
+    const agent = await observedAgent(ctx, 'dispatch-spill-fail', (type: string, data: unknown) => { events.push({ type, data }) })
     ctx.tools.register(textTool('huge_read', 'H'.repeat(2_000)))
     const result = await executeModelToolFixture(ctx, {
       signal: testToolSignal,

@@ -2,11 +2,12 @@ import { mountWorkingDirectoryFixture } from './working-directory-fixture.ts'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session'
+import { SessionId, type SessionEvent, type TurnEndReason } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubagentRuntime from '../src/index.ts'
 import { SUBAGENT_DESCRIPTOR_VERSION } from '../src/descriptor.ts'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { subagentIdentityProjectionDefinition, subagentTimingProjectionDefinition, type TimingState } from '../src/projection.ts'
 
 function event(
@@ -49,13 +50,13 @@ describe('subagent timing projection', () => {
     await ctx.plugin(SessionProjectionRegistry)
     const serviceFiber = await pending
 
-    const before = ctx.sessionProjections.snapshot(ctx.sessions.create()).values
+    const before = ctx.sessionProjections.snapshot(await createLiveSession(ctx, { id: SessionId('subagent-timing-before-unload') })).values
     expect(before.subagentTiming).toEqual({ settledMs: 0 })
     // The identity unit registers alongside timing; an empty log serves its
     // serializable null sentinel.
     expect(before.subagent).toBeNull()
     await serviceFiber.dispose()
-    const after = ctx.sessionProjections.snapshot(ctx.sessions.create()).values
+    const after = ctx.sessionProjections.snapshot(await createLiveSession(ctx, { id: SessionId('subagent-timing-after-unload') })).values
     expect(after.subagentTiming).toBeUndefined()
     expect(after.subagent).toBeUndefined()
   })

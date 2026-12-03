@@ -8,6 +8,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { teamProjectionDefinition, teamProjectionView } from '../src/projection.ts'
 import type { TeamProjectionState, TeamState } from '../src/projection.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { TeamId, TeamMessageId, TeamTaskId } from '../src/types.ts'
 import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot } from '../src/types.ts'
 
@@ -520,8 +521,8 @@ describe('Agent Teams projection events', () => {
       ctx.sessionProjections.onChanged((session, key, value) => {
         published.push({ session: session.id, key, value })
       })
-      const lead = ctx.sessions.create(ROOT)
-      const other = ctx.sessions.create(brandString<SessionId>('other-root'))
+      const lead = await createLiveSession(ctx, { id: ROOT })
+      const other = await createLiveSession(ctx, { id: brandString<SessionId>('other-root') })
       expect(ctx.sessionProjections.snapshot(lead).values['agentTeam']).toEqual({
         enabled: false,
         tasks: [],

@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import ForgeService from '@deepseek-ai/dsh-experimental-forge'
-import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { GH_COMMANDS } from '@deepseek-ai/dsh-experimental-forge-github/src/commands.ts'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { compileRules } from '../src/commands.ts'
 import ForgeSessionService from '../src/index.ts'
 import type { Config, ForgeCommandRule, SessionChangeRequest, SessionChangeRequestsListener } from '../src/index.ts'
@@ -83,7 +85,7 @@ describe('forgeSession bindings', () => {
 
   it('keeps bindings per Session', async () => {
     const { ctx, session } = await open()
-    const other = ctx.sessions.create()
+    const other = await createLiveSession(ctx, { id: brandString<SessionId>('forge-other-binding') })
     create(session, 'create', pullUrl(1))
 
     expect(ctx.forgeSession.changeRequests(other)).toEqual([])
@@ -95,7 +97,7 @@ describe('forgeSession discovery', () => {
     const { ctx, provider } = await open()
     const owner = ctx.plugin({ inject: ['sessions'], apply() {} })
     await owner
-    const session = owner.ctx.sessions.create()
+    const session = await createLiveSession(owner.ctx, { id: brandString<SessionId>('forge-lookup-owner') })
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const result = Promise.withResolvers<readonly ReturnType<typeof pull>[]>()
     provider.findImpl = () => result.promise
@@ -104,7 +106,7 @@ describe('forgeSession discovery', () => {
       expect(provider.lookups).toHaveLength(1)
       await owner.dispose()
       expect(provider.lookups[0]?.signal.aborted).toBe(true)
-      const replacement = ctx.sessions.create(session.id)
+      const replacement = await createLiveSession(ctx, { id: session.id })
       result.resolve([pull(7)])
       await settle()
       expect(records(session)).toEqual([])
@@ -117,7 +119,17 @@ describe('forgeSession discovery', () => {
 
   it('stops publishing lookup results when the Session closes after the first binding', async () => {
     const { ctx, provider } = await open()
-    const session = ctx.sessions.prepare()
+    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('session-2')))
+    let session: Session
+    try {
+      session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      await data.flush()
+    } catch (error: unknown) {
+      await data.close().catch((_closeError: unknown) => {
+        // The preparation or flush failure stays primary when releasing the unreleased data also fails.
+      })
+      throw error
+    }
     const detach = ctx.sessions.enter(session)
     ctx.sessions.announce(session)
     ctx.on('session/event', (changed, event) => {
@@ -291,12 +303,12 @@ describe('forgeSession watch', () => {
     await ctx.plugin(ForgeSessionService)
     await registering(ctx, GH_COMMANDS)
     await settled()
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('forge-watch-resync') })
     create(session, 'create', pullUrl(7))
     const listener = vi.fn<SessionChangeRequestsListener>()
     const stop = ctx.forgeSession.watch(session, listener)
     expect(ctx.forgeSession.changeRequests(session)[0]?.ref).toBeNull()
-    const other = ctx.sessions.create()
+    const other = await createLiveSession(ctx, { id: brandString<SessionId>('forge-watch-resync-other') })
     create(other, 'other', pullUrl(8))
     const stopOther = ctx.forgeSession.watch(other, () => {})
     listener.mockImplementation((entries) => {
@@ -329,7 +341,7 @@ describe('forgeSession watch', () => {
   it('asks for a status no older than its first watcher accepts, for each change request it polls', async () => {
     const { ctx, provider, session } = await open()
     create(session, 'create', pullUrl(1))
-    const other = ctx.sessions.create()
+    const other = await createLiveSession(ctx, { id: brandString<SessionId>('forge-watch-status-other') })
     create(other, 'other', pullUrl(1))
     // Another watcher read the status before the Sessions are watched.
     const stop = ctx.forge.watch(pull(1), () => {})
@@ -501,7 +513,7 @@ describe('forgeSession command rules', () => {
     const listener = vi.fn<SessionChangeRequestsListener>()
     ctx.forgeSession.watch(session, listener)
     const unbound = vi.fn<SessionChangeRequestsListener>()
-    ctx.forgeSession.watch(ctx.sessions.create(), unbound)
+    ctx.forgeSession.watch(await createLiveSession(ctx, { id: brandString<SessionId>('forge-unbound-watcher') }), unbound)
     expect(ctx.forgeSession.changeRequests(session)).toEqual([])
     expect(version(ctx, session)).toBe(compileRules([]).version)
 
@@ -599,7 +611,7 @@ describe('forgeSession command rules', () => {
     ctx.forgeSession.registerCommands(TEA_COMMANDS)
     await service.dispose()
     await settled()
-    expect(ctx.sessionProjections.checkpoint(ctx.sessions.create())).not.toHaveProperty('forgeChangeRequests')
+    expect(ctx.sessionProjections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('forge-after-reregistration-dispose') }))).not.toHaveProperty('forgeChangeRequests')
     expect(error.mock.calls).toEqual([])
   })
 })
@@ -656,7 +668,7 @@ describe('forgeSession lifecycle', () => {
 
     // The released unit keeps its last row and folds no event after the unload.
     expect(ctx.sessionProjections.checkpoint(session)).toHaveProperty('forgeChangeRequests', row)
-    expect(ctx.sessionProjections.checkpoint(ctx.sessions.create())).not.toHaveProperty('forgeChangeRequests')
+    expect(ctx.sessionProjections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('forge-after-service-dispose') }))).not.toHaveProperty('forgeChangeRequests')
     expect(provider.lookups).toEqual([])
   })
 

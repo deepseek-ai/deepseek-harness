@@ -117,7 +117,7 @@ it('publishes no update after a failed write and permits a later save', async ()
 
 it('orders an edit after the complete delivery commit and observes its changed revision', async () => {
   const test = await setup()
-  const agent = agentFor(test.ctx, 'owner'); test.resolve.mockResolvedValue({ agent })
+  const agent = await agentFor(test.ctx, 'owner'); test.resolve.mockResolvedValue({ agent })
   const pending = gate(); test.flush.mockImplementationOnce(() => pending.promise)
   await vi.advanceTimersByTimeAsync(300_000)
   expect(agent.followup).toHaveBeenCalledTimes(1)

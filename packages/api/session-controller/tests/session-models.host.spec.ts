@@ -4,7 +4,7 @@
  * boundary for a running selection change.
  */
 import { AgentModel, modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
-import { createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createInboxStub, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
@@ -120,7 +120,7 @@ async function harness(logged?: {
     { provider: 'duplicate', id: 'same', name: 'Same' },
     { provider: 'duplicate', id: 'same', name: 'Same Again' },
   ]))
-  const session = ctx.sessions.create()
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('model-list-request-session') })
   if (logged !== undefined) {
     const { adapterDefaults, ...config } = logged
     session.append('request/header', {
@@ -425,7 +425,7 @@ describe('Web session model selection', () => {
     })
     ctx.agents.setFactory({
       async createAgent(ownerCtx, options) {
-        const session = ctx.sessions.create(options.sessionId)
+        const session = await createLiveSession(ctx, { id: options.sessionId })
         const agentOptions = options.agentOptions ?? {}
         const projection = await ownerCtx.sessionProjections.register(modelSelectionProjectionDefinition)
         const model = new AgentModel(() => projection.stateOf(session), session, agentOptions)

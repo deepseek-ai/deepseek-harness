@@ -18,6 +18,7 @@ import {
 } from './harness.ts'
 import type { Bench, BenchOptions, Follower } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const cleanups: (() => Promise<void>)[] = []
 
@@ -773,7 +774,7 @@ describe('forgePanel change request diffs', () => {
     await expect(paths()).resolves.toEqual(['src/a.ts'])
     opened.provider.patches.set(7, PATCH.replaceAll('src/a.ts', 'src/b.ts'))
     await expect(paths()).resolves.toEqual(['src/a.ts'])
-    const other = opened.ctx.sessions.create(brandString<SessionId>('forge-panel-other'), { meta: { cwd: repo } })
+    const other = await createLiveSession(opened.ctx, { id: brandString<SessionId>('forge-panel-other'), meta: { cwd: repo } })
     opened.ctx.forgeSession.track(other, pullUrl(7))
     await expect(paths(other)).resolves.toEqual(['src/a.ts'])
     expect(opened.provider.diffs).toEqual([7, 7])
@@ -1992,7 +1993,7 @@ describe('forgePanel leaving a worktree', () => {
     const opened = await open(repo, {}, { worktrees: true })
     await expect(opened.ctx.forgePanel.continueInProject(opened.session, signal)).rejects.toMatchObject({ code: 'forgePanel/no-worktree' })
     const created = await startInWorktree(opened)
-    const unloaded = opened.ctx.sessions.create(brandString<SessionId>('forge-panel-unloaded'), { meta: { cwd: created.path } })
+    const unloaded = await createLiveSession(opened.ctx, { id: brandString<SessionId>('forge-panel-unloaded'), meta: { cwd: created.path } })
     recordWorktree(unloaded, created)
     const release = occupy(opened)
 
@@ -2441,7 +2442,7 @@ describe('forgePanel lifecycle', () => {
 
     expect(opened.ctx.get('forgePanel')).toBeUndefined()
     expect(opened.ctx.sessionProjections.checkpoint(opened.session)).toHaveProperty('forgeWorktree', row)
-    expect(opened.ctx.sessionProjections.checkpoint(opened.ctx.sessions.create())).not.toHaveProperty('forgeWorktree')
+    expect(opened.ctx.sessionProjections.checkpoint(await createLiveSession(opened.ctx, { id: brandString<SessionId>('forge-panel-after-unload') }))).not.toHaveProperty('forgeWorktree')
     sendPrompt(opened.agent, 'go')
     await expect(proposeStep(opened.ctx, opened.agent, { turn: 1, step: 1, messages: [proposed] })).resolves.toEqual({ kind: 'enter', messages: [proposed] })
     expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)

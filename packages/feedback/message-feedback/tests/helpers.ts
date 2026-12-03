@@ -1,7 +1,9 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
@@ -12,7 +14,7 @@ import { SessionLogOffset,
   type SessionHeader,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionPersistence, {
   SessionAlreadyExistsError,
@@ -90,13 +92,13 @@ export function appendMessageFixture(session: SessionInterface): Omit<MessageFix
 }
 
 /** Publish a fresh live harness Session and append the deterministic transcript to it. */
-export function liveMessageFixture(harness: TestHarness, rawId: string): MessageFixture {
-  const session = harness.ctx.sessions.create(brandString<SessionId>(rawId), { meta: { cwd: harness.root } })
+export async function liveMessageFixture(harness: TestHarness, rawId: string): Promise<MessageFixture> {
+  const session = await createLiveSession(harness.ctx, { id: brandString<SessionId>(rawId), meta: { cwd: harness.root } })
   return { session, ...appendMessageFixture(session) }
 }
 
 /** Construct one detached Session that is only stored once a test calls `persistence.persist`. */
-export function messageFixture(
+export async function messageFixture(
   rawId: string,
   options: {
     readonly createdAt?: number
@@ -105,7 +107,7 @@ export function messageFixture(
     readonly parentSession?: SessionId
     readonly delegationDepth?: number
   } = {},
-): MessageFixture {
+): Promise<MessageFixture> {
   const id = brandString<SessionId>(rawId)
   const header: SessionHeader = {
     version: SESSION_FORMAT_VERSION,
@@ -117,7 +119,10 @@ export function messageFixture(
     ...(options.parentSession === undefined ? {} : { parentSession: options.parentSession }),
     ...(options.delegationDepth === undefined ? {} : { delegationDepth: options.delegationDepth }),
   }
-  const session = Session.create(id, [], header)
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(fixtureCtx, { id, header })
   return { session, ...appendMessageFixture(session) }
 }
 
@@ -301,7 +306,7 @@ export class TestSessionController {
     }
     if (stored.meta.origin === 'subagent') return { error: subagentOwnership(sessionId) }
     this.resumeCalls.push(sessionId)
-    return { agent: { session: this.ctx.sessions.create(sessionId, { seed: stored.events, meta: stored.meta }) } }
+    return { agent: { session: await createLiveSession(this.ctx, { id: sessionId, seed: stored.events, meta: stored.meta }) } }
   }
 
   /**
@@ -351,6 +356,7 @@ export async function setupHarness(
   const ctx = new Context()
   try {
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TestPersistence)
     const persistence = ctx.sessionPersistence as TestPersistence

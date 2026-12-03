@@ -1,9 +1,18 @@
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
-import { describe, expect, it, vi } from 'vitest'
-import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { buildSessionHeader, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -42,15 +51,15 @@ async function setup(config: Config = CONFIG): Promise<Context> {
   return ctx
 }
 
-function startSession(ctx: Context, id: string): ReturnType<Context['sessions']['create']> {
-  const session = ctx.sessions.create(brandString<SessionId>(id))
+async function startSession(ctx: Context, id: string): Promise<SessionInterface> {
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id) })
   session.append('turn/start', {
     turn: 1,
   })
   return session
 }
 
-function appendPrompt(session: ReturnType<Context['sessions']['create']>, text: string) {
+function appendPrompt(session: SessionInterface, text: string) {
   return session.append('user/message', createUserMessage({
     content: [{ type: 'text', text }],
     source: { kind: 'user' },
@@ -73,7 +82,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
 
   it('returns no title for empty input with or without a provider, and rejects detached or pre-aborted refreshes', async () => {
     const fallbackOnly = await setup()
-    const empty = fallbackOnly.sessions.create(brandString<SessionId>('empty-fallback'))
+    const empty = await createLiveSession(fallbackOnly, { id: brandString<SessionId>('empty-fallback') })
     await expect(fallbackOnly.sessionTitle.refresh(empty)).resolves.toBeUndefined()
 
     const withProvider = await setup()
@@ -86,11 +95,11 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
       automatic: 'first-prompt',
       generate,
     })
-    const providerEmpty = withProvider.sessions.create(brandString<SessionId>('empty-provider'))
+    const providerEmpty = await createLiveSession(withProvider, { id: brandString<SessionId>('empty-provider') })
     await expect(withProvider.sessionTitle.refresh(providerEmpty)).resolves.toBeUndefined()
     expect(generate).not.toHaveBeenCalled()
 
-    await expect(withProvider.sessionTitle.refresh(Session.create(brandString<SessionId>('detached'))))
+    await expect(withProvider.sessionTitle.refresh(await createUnpublishedSession(await memoryFixtureContext(), { id: brandString<SessionId>('detached') })))
       .rejects.toThrow(/not live in this store/)
     const controller = new AbortController()
     controller.abort(new Error('already cancelled'))
@@ -109,7 +118,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
         return { title: 'Explicit title', messageSeqs: [request.messages[0]!.seq] }
       },
     })
-    const session = startSession(ctx, 'explicit-no-route')
+    const session = await startSession(ctx, 'explicit-no-route')
     appendPrompt(session, 'Refresh before any request header')
     await settle()
     const controller = new AbortController()
@@ -132,7 +141,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
         return callerPending.promise
       },
     })
-    const callerSession = startSession(callerCtx, 'caller-cancel')
+    const callerSession = await startSession(callerCtx, 'caller-cancel')
     const callerMessage = appendPrompt(callerSession, 'Cancel this refresh')
     await settle()
     const controller = new AbortController()
@@ -154,7 +163,17 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
         return disposePending.promise
       },
     })
-    const disposed = disposeCtx.sessions.prepare(brandString<SessionId>('session-dispose'))
+    const data = await disposeCtx.sessionData.create(buildSessionHeader(brandString<SessionId>('session-dispose')))
+    let disposed: SessionInterface
+    try {
+      disposed = disposeCtx.sessions.prepareFromData(data, { mode: 'create' })
+      await data.flush()
+    } catch (error: unknown) {
+      await data.close().catch((_closeError: unknown) => {
+        // The preparation or flush failure stays primary when releasing the unreleased data also fails.
+      })
+      throw error
+    }
     const detach = disposeCtx.sessions.enter(disposed)
     disposeCtx.sessions.announce(disposed)
     disposed.append('turn/start', {
@@ -172,13 +191,13 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
 
   it('shares one fallback across concurrent refreshes', async () => {
     const ctx = await setup()
-    const seed = Session.create(brandString<SessionId>('fallback-concurrency-seed'))
+    const seed = await createUnpublishedSession(await memoryFixtureContext(), { id: brandString<SessionId>('fallback-concurrency-seed') })
     seed.append('turn/start', {
       turn: 1,
     })
     const source = appendPrompt(seed, 'Create exactly one fallback title')
     seed.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    const session = ctx.sessions.create(brandString<SessionId>('fallback-concurrency'), { seed: seed.snapshotEvents() })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('fallback-concurrency'), seed: seed.snapshotEvents() })
 
     const results = await Promise.all([
       ctx.sessionTitle.refresh(session),
@@ -200,7 +219,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
 
   it('reuses a title accepted before the queued fallback commits', async () => {
     const ctx = await setup()
-    const session = startSession(ctx, 'fallback-already-accepted')
+    const session = await startSession(ctx, 'fallback-already-accepted')
     const source = appendPrompt(session, 'Reuse the title that wins the fallback race')
 
     const refresh = ctx.sessionTitle.refresh(session)
@@ -216,7 +235,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
 
   it('lets the newest overlapping explicit refresh win', async () => {
     const ctx = await setup()
-    const session = startSession(ctx, 'refresh-order')
+    const session = await startSession(ctx, 'refresh-order')
     const source = appendPrompt(session, 'Keep the newest explicit refresh')
     await settle()
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
@@ -268,7 +287,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
     })
     const fiber = await ctx.plugin(SessionTitleService, CONFIG)
     lifecycle.fiber = fiber
-    const session = startSession(ctx, 'service-dispose-fallback')
+    const session = await startSession(ctx, 'service-dispose-fallback')
     lifecycle.session = session
     appendPrompt(session, 'Do not publish after service disposal')
 
@@ -290,7 +309,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
     await ctx.plugin(AgentRegistry)
     const fiber = await ctx.plugin(SessionTitleService, CONFIG)
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-    const session = startSession(ctx, 'service-unload-started-fallback')
+    const session = await startSession(ctx, 'service-unload-started-fallback')
     appendPrompt(session, 'Start fallback before unloading the service')
 
     await Promise.resolve()
@@ -317,7 +336,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
         return result.promise
       },
     })
-    const active = startSession(ctx, 'service-unload-active')
+    const active = await startSession(ctx, 'service-unload-active')
     const activeMessage = appendPrompt(active, 'Active provider work')
     await settle()
     const refresh = ctx.sessionTitle.refresh(active)
@@ -327,7 +346,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
     )
     await settle()
     expect(requests).toHaveLength(1)
-    const pending = startSession(ctx, 'service-unload-pending')
+    const pending = await startSession(ctx, 'service-unload-pending')
     appendPrompt(pending, 'Pending provider work')
 
     const disposal = fiber.dispose()
@@ -346,7 +365,17 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
   it('warns when a detached session prevents queued fallback publication', async () => {
     const ctx = await setup()
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-    const session = ctx.sessions.prepare(brandString<SessionId>('fallback-detach'))
+    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('fallback-detach')))
+    let session: SessionInterface
+    try {
+      session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      await data.flush()
+    } catch (error: unknown) {
+      await data.close().catch((_closeError: unknown) => {
+        // The preparation or flush failure stays primary when releasing the unreleased data also fails.
+      })
+      throw error
+    }
     const detach = ctx.sessions.enter(session)
     ctx.sessions.announce(session)
     ctx.on('session/event', (subject, event) => {
@@ -364,7 +393,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
 
   it('leaves a title absent when the byte cap cannot hold the first code point', async () => {
     const ctx = await setup({ fallbackMaxWords: 5, fallbackMaxBytes: 1, maxTitleBytes: 2 })
-    const session = startSession(ctx, 'no-code-point')
+    const session = await startSession(ctx, 'no-code-point')
     appendPrompt(session, '😀')
     await settle()
     expect(ctx.sessionTitle.get(session)).toBeUndefined()
@@ -415,14 +444,16 @@ describe('SessionTitleService Provider validation and stale scheduling', () => {
       automatic: 'all-prompts',
       generate,
     })
-    const session = startSession(ctx, 'queued-dispose')
+    const session = await startSession(ctx, 'queued-dispose')
+    // Built before any prompt: creation yields, and disposal must reach the routed request
+    // without a microtask turn in between that would start the queued generation.
+    const pending = await startSession(ctx, 'pending-provider-dispose')
     appendPrompt(session, 'Queue provider work')
     await settle()
     session.append('request/header', {
       header: { config: { provider: 'main', model: 'main' } },
       reason: 'initial',
     })
-    const pending = startSession(ctx, 'pending-provider-dispose')
     appendPrompt(pending, 'Drop pending provider work')
     await dispose()
     await settle()
@@ -439,7 +470,7 @@ describe('SessionTitleService Provider validation and stale scheduling', () => {
       automatic: 'first-prompt',
       generate: async () => result as SessionTitleProviderResult,
     })
-    const session = startSession(ctx, 'invalid-results')
+    const session = await startSession(ctx, 'invalid-results')
     const first = appendPrompt(session, 'First source')
     await settle()
     const second = appendPrompt(session, 'Second source')

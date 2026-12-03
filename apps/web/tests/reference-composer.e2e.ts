@@ -15,7 +15,7 @@ import {
   type SessionId,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { openSyntheticSession } from './synthetic-session.ts'
 import type {} from '@deepseek-ai/dsh-session-reference/types'
 import type {} from '@deepseek-ai/dsh-session-title'
 import {
@@ -68,8 +68,9 @@ async function replaceReferenceQuery(page: Page, input: Locator, text: string): 
 }
 
 /** Build one closed source session with a stable title for reference discovery. */
-function sourceSessionFixture(): string {
-  const session = Session.create(brandString<SessionId>(SOURCE_SESSION_ID))
+async function sourceSessionFixture(): Promise<string> {
+  await using fixture = await openSyntheticSession(SOURCE_SESSION_ID)
+  const { session } = fixture
   session.append('turn/start', {
     turn: 1,
   })
@@ -99,8 +100,9 @@ function sourceSessionFixture(): string {
 }
 
 /** Build one target log with the direct message durably before its recalled context. */
-function targetSessionFixture(): string {
-  const session = Session.create(brandString<SessionId>(TARGET_SESSION_ID))
+async function targetSessionFixture(): Promise<string> {
+  await using fixture = await openSyntheticSession(TARGET_SESSION_ID)
+  const { session } = fixture
   session.append('turn/start', { turn: 1 })
   const user = session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: '@Research notes what changed?' }],
@@ -156,8 +158,8 @@ describe.skipIf(MODE === 'record')('web e2e: file and session references through
   beforeAll(async () => {
     scaffold = await launchWebScaffold({})
     const targetCreatedAt = WEB_FIXTURE_TIME - 60_000
-    await seedSession(scaffold, sourceSessionFixture(), SOURCE_SESSION_ID, undefined, { createdAt: targetCreatedAt - 1 })
-    await seedSession(scaffold, targetSessionFixture(), TARGET_SESSION_ID, undefined, { createdAt: targetCreatedAt })
+    await seedSession(scaffold, await sourceSessionFixture(), SOURCE_SESSION_ID, undefined, { createdAt: targetCreatedAt - 1 })
+    await seedSession(scaffold, await targetSessionFixture(), TARGET_SESSION_ID, undefined, { createdAt: targetCreatedAt })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     await pinBrowserClock(page)

@@ -11,7 +11,7 @@ import SessionStore, { foldSurface } from '@deepseek-ai/dsh-session-store'
 import * as commandFeedback from '@deepseek-ai/dsh-command-feedback'
 import type { FeedbackRecord } from '@deepseek-ai/dsh-command-feedback/types'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
-import { unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const { USER_ID, getOrCreateAnonymousUserId } = vi.hoisted(() => {
@@ -33,8 +33,8 @@ interface Harness {
 }
 
 /** Build a live idle agent over a store-owned session, as an app's spine does. */
-function stubAgent(ctx: Context, id: string): { agent: Agent; session: Session } {
-  const session = ctx.sessions.create(brandString<SessionId>(id))
+async function stubAgent(ctx: Context, id: string): Promise<{ agent: Agent; session: Session }> {
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id) })
   let status: AgentStatus = 'idle'
   const agent: Agent = {
     id: session.id,
@@ -63,7 +63,7 @@ async function harness(): Promise<Harness> {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SessionStore)
   const plugin = await ctx.plugin(commandFeedback)
-  const { agent, session } = stubAgent(ctx, `command-feedback-${Math.random()}`)
+  const { agent, session } = await stubAgent(ctx, `command-feedback-${Math.random()}`)
   await ctx.agents.register(agent)
   return { ctx, agent, session, plugin }
 }

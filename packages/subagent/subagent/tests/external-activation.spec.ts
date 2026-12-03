@@ -13,6 +13,7 @@ import type { SubagentStartRequest, SubagentCapabilities, SubagentResult, Subage
 import { externalTestParent } from './external-activation-helpers.ts'
 import { subagentManager } from './manager-internals.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const capabilities: SubagentCapabilities = {
   agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false,
@@ -91,7 +92,7 @@ describe('external subagent activations', () => {
         signal.addEventListener('abort', () => { backend.result.resolve({ output: [], stopReason: 'aborted' }) }, { once: true })
         return backend.run
       })
-      const session = fixture.ctx.sessions.create(brandString<SessionId>('publication-parent'))
+      const session = await createLiveSession(fixture.ctx, { id: brandString<SessionId>('publication-parent') })
       const parent = { ...fixture.parent, id: session.id, session }
       const detachParent = fixture.ctx.agents.enter(parent)
       let detachReplacement: (() => void) | undefined

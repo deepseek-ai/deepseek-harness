@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import {
   runBuiltBenchmarkWorker,
@@ -363,18 +363,21 @@ describe('Session opening benchmark prerequisites', () => {
     const mount = async () => {
       const ctx = new Context()
       contexts.push(ctx)
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-      return ctx.sessionPersistence
+      return ctx
     }
     try {
       const facts = await writeSyntheticReleasedV0Session(root, { turns: 2, textDeltas: 12 })
       expect({ events: facts.events, rows: facts.rows, frames: facts.frames }).toEqual({ events: 54, rows: 28, frames: 29 })
       const original = await readFile(facts.path)
       const directory = join(root, SYNTHETIC_SESSION_DIRECTORY)
-      const persistence = await mount()
-      const read = await persistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
+      const replayCtx = await mount()
+      const read = await replayCtx.sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
       const initial = await read.read()
-      const session = Session.fromRestore(read.header.id, initial.events, read.header, read.inheritedEventCount, initial.eventState)
+      const session = replaySessionFixture(replayCtx, {
+        id: read.header.id, events: initial.events, header: read.header, inheritedEventCount: read.inheritedEventCount, eventState: initial.eventState,
+      })
       expect(read.header.version).toBe(SESSION_FORMAT_VERSION)
       expect(initial.events.filter(event => event.type === 'system/message')).toHaveLength(1)
       expect(session.deriveMessages().map(({ id, role, content }) => ({ id, role, content }))).toEqual(
@@ -388,11 +391,11 @@ describe('Session opening benchmark prerequisites', () => {
       )
       await read.close()
       expect(await readdir(directory)).toEqual([SYNTHETIC_V0_FILENAME])
-      const writer = await persistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'write')
+      const writer = await replayCtx.sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'write')
       expect((await writer.read()).events).toEqual(initial.events)
       await writer.close()
       expect(await readdir(directory)).toContain(SYNTHETIC_CURRENT_FILENAME)
-      const reopened = await (await mount()).open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
+      const reopened = await (await mount()).sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
       expect((await reopened.read()).events).toEqual(initial.events)
       await reopened.close()
       expect(await readFile(facts.path)).toEqual(original)
@@ -411,12 +414,15 @@ describe('Session opening benchmark prerequisites', () => {
     try {
       const facts = await writeSyntheticRetrySession(root, { turns: 2, retriesPerTurn: 3 })
       expect({ events: facts.events, retryEvents: facts.retryEvents, frames: facts.frames }).toEqual({ events: 33, retryEvents: 12, frames: 17 })
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
       const read = await ctx.sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
       const { events, eventState } = await read.read()
       await read.close()
       expect(events.filter(event => event.type === 'llm/retry-started')).toHaveLength(6)
-      const session = Session.fromRestore(read.header.id, events, read.header, read.inheritedEventCount, eventState)
+      const session = replaySessionFixture(ctx, {
+        id: read.header.id, events, header: read.header, inheritedEventCount: read.inheritedEventCount, eventState,
+      })
       expect(session.deriveMessages().map(({ role, content }) => ({ role, content }))).toEqual([
         { role: 'system', content: [{ type: 'text', text: 'Synthetic system prompt.' }] },
         ...[1, 2].flatMap(turn => [

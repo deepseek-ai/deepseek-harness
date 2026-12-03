@@ -23,7 +23,7 @@ import {
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
@@ -39,6 +39,7 @@ import SessionProjectionCache from '../src/index.ts'
 import { checkpointRecord, projectionCacheDomainSpec } from '../src/spec.ts'
 import type { CheckpointRecord } from '../src/spec.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
@@ -153,6 +154,7 @@ async function harness(options: HarnessOptions = {}) {
   await ctx.plugin({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
   await ctx.plugin({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.sessionProjections.register(marksUnit(options.stateVersion))
   const fiber = await ctx.plugin(SessionProjectionCache, options.config ?? { writeEveryEvents: 100, writeIntervalMs: 60_000 })
@@ -187,8 +189,8 @@ function releasableSecondaryUnit(ctx: Context) {
 /** Create a Session owned by its own fiber; disposing `owner` detaches it. */
 async function ownedSession(ctx: Context, id: SessionId) {
   let session: SessionInterface | undefined
-  const owner = await ctx.plugin(Object.assign((inner: Context) => {
-    session = inner.sessions.create(id)
+  const owner = await ctx.plugin(Object.assign(async (inner: Context) => {
+    session = await createLiveSession(inner, { id })
   }, { inject: ['sessions'] }))
   if (session === undefined) throw new Error('session was not created')
   return { session, owner }
@@ -239,7 +241,7 @@ describe('SessionProjectionCache write policy', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const id = brandString<SessionId>('turn-end')
     const created = whenWritten(ctx, id)
-    const session = ctx.sessions.create(id)
+    const session = await createLiveSession(ctx, { id })
     mark(session, ['a'])
     // The mark is throttled, so the creation cut has no marks folded.
     await created
@@ -258,7 +260,8 @@ describe('SessionProjectionCache write policy', () => {
     // a crash or a live-held fork still lists the derived value.
     const id = brandString<SessionId>('seeded')
     const created = whenWritten(ctx, id)
-    const session = ctx.sessions.create(id, {
+    const session = await createLiveSession(ctx, {
+      id,
       seed: [{ type: 'cache-test/mark', seq: 0, time: 1, data: { marks: ['seed'] } }] as SessionEvent[],
     })
     await created
@@ -273,8 +276,8 @@ describe('SessionProjectionCache write policy', () => {
     const created = whenWritten(ctx, id)
     // Sessions dispose with their owning fiber: create in a child plugin.
     let session: SessionInterface | undefined
-    const owner = await ctx.plugin(Object.assign((inner: Context) => {
-      session = inner.sessions.create(id)
+    const owner = await ctx.plugin(Object.assign(async (inner: Context) => {
+      session = await createLiveSession(inner, { id })
     }, { inject: ['sessions'] }))
     if (session === undefined) throw new Error('session was not created')
     await created
@@ -367,7 +370,7 @@ describe('SessionProjectionCache write policy', () => {
     })
     const { ctx } = await harness({ root })
     const created = whenWritten(ctx, id)
-    ctx.sessions.create(id)
+    await createLiveSession(ctx, { id })
     await created
     expect(await storedRows(root, id)).toEqual({
       'cache-test/marks': { ver: 1, seq: -1, val: null },
@@ -379,7 +382,7 @@ describe('SessionProjectionCache write policy', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const id = brandString<SessionId>('count')
     const created = whenWritten(ctx, id)
-    const session = ctx.sessions.create(id)
+    const session = await createLiveSession(ctx, { id })
     mark(session, ['1'])
     mark(session, ['2'])
     await created
@@ -395,7 +398,7 @@ describe('SessionProjectionCache write policy', () => {
     const { ctx, cache } = await harness({ config: { writeEveryEvents: 100, writeIntervalMs: 20 } })
     const write = vi.spyOn(cache, 'write').mockResolvedValue()
     vi.useFakeTimers()
-    const session = ctx.sessions.create(brandString<SessionId>('interval'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('interval') })
     write.mockClear()
     mark(session, ['slow'])
     await vi.advanceTimersByTimeAsync(19)
@@ -407,7 +410,7 @@ describe('SessionProjectionCache write policy', () => {
   it('write() on a never-dirty session checkpoints directly and rejects a non-JSON unit state', async () => {
     const { ctx, root } = await harness()
     // Never dirtied: no events — write() still lands the init-derived cut.
-    const clean = ctx.sessions.create(brandString<SessionId>('clean-write'))
+    const clean = await createLiveSession(ctx, { id: brandString<SessionId>('clean-write') })
     await ctx.sessionProjectionCache.write(clean)
     expect((await storedRows(root, clean.id))?.['cache-test/marks']).toEqual({ ver: 1, seq: -1, val: null })
     // A unit whose state violates the plain-JSON contract fails the write loud.
@@ -424,8 +427,8 @@ describe('SessionProjectionCache write policy', () => {
   it('plugin disposal clears armed interval timers and leaves cleaned sessions alone', async () => {
     vi.useFakeTimers()
     const { ctx, root, fiber } = await harness({ config: { writeEveryEvents: 100, writeIntervalMs: 5000 } })
-    const armed = ctx.sessions.create(brandString<SessionId>('armed'))
-    const cleaned = ctx.sessions.create(brandString<SessionId>('cleaned'))
+    const armed = await createLiveSession(ctx, { id: brandString<SessionId>('armed') })
+    const cleaned = await createLiveSession(ctx, { id: brandString<SessionId>('cleaned') })
     mark(armed, ['pending']) // timer armed, no write yet
     mark(cleaned, ['done'])
     endTurn(cleaned) // mandatory write; markClean leaves {pending: 0, timer: undefined} in the map
@@ -446,6 +449,7 @@ describe('SessionProjectionCache write policy', () => {
     await ctx.plugin({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
     await ctx.plugin({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.sessionProjections.register(marksUnit())
     await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 100, writeIntervalMs: 60_000 })
@@ -454,7 +458,7 @@ describe('SessionProjectionCache write policy', () => {
     // rename fail — including the creation write, so no row ever lands.
     const blocker = recordPath(root, brandString<SessionId>('fail-soft'))
     await mkdir(blocker, { recursive: true })
-    const session = ctx.sessions.create(brandString<SessionId>('fail-soft'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('fail-soft') })
     mark(session, ['x'])
     endTurn(session)
     // The failed creation/turn-end writes are fire-and-forget: wait for the
@@ -827,7 +831,7 @@ describe('SessionProjectionCache cold-read seeding', () => {
 
     // A matching row hydrates the prepared Session without a persistence read.
     const seeded = headerOf(brandString<SessionId>('prepared-seeded'))
-    const seededSession = Session.create(seeded.id, events, seeded)
+    const seededSession = await createUnpublishedSession(ctx, { id: seeded.id, seed: events, header: seeded })
     expect(cache.hydratePrepared(prepared(seededSession), events)).toEqual({
       asOfSeq: 2,
       values: { 'cache-test/marks': { marks: ['cached'] } },
@@ -836,7 +840,7 @@ describe('SessionProjectionCache cold-read seeding', () => {
     // A malformed row cannot seed the fold; hydration falls back to the
     // exact log so a valid Session stays readable.
     const fallback = headerOf(brandString<SessionId>('prepared-fallback'))
-    const fallbackSession = Session.create(fallback.id, events, fallback)
+    const fallbackSession = await createUnpublishedSession(ctx, { id: fallback.id, seed: events, header: fallback })
     hydrate.mockClear()
     expect(cache.hydratePrepared(prepared(fallbackSession), events)).toEqual({
       asOfSeq: 2,
@@ -849,7 +853,7 @@ describe('SessionProjectionCache cold-read seeding', () => {
 
     // No row at all: hydrate from init over the exact log.
     const bare = headerOf(brandString<SessionId>('prepared-bare'))
-    const bareSession = Session.create(bare.id, events, bare)
+    const bareSession = await createUnpublishedSession(ctx, { id: bare.id, seed: events, header: bare })
     expect(cache.hydratePrepared(prepared(bareSession), events)).toEqual({
       asOfSeq: 2,
       values: { 'cache-test/marks': { marks: ['fresh'] } },

@@ -1,7 +1,7 @@
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { spawnSync } from 'node:child_process'
-import { unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { release, tmpdir, version } from 'node:os'
 import { join } from 'node:path'
@@ -13,7 +13,6 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -63,11 +62,14 @@ function hostFacts(): string {
 
 let root: string | undefined
 let context: Context | undefined
+let fixtureContext: Context | undefined
 
 afterEach(async () => {
   vi.restoreAllMocks()
   await context?.fiber.dispose()
   context = undefined
+  await fixtureContext?.fiber.dispose()
+  fixtureContext = undefined
   if (root !== undefined) await rm(root, { recursive: true, force: true })
   root = undefined
 })
@@ -78,11 +80,11 @@ class PassthroughSandbox extends SandboxProvider {
   }
 }
 
-async function agent(ctx: Context, cwd: string): Promise<Agent> {
+async function agent(ctx: Context, fixtureCtx: Context, cwd: string): Promise<Agent> {
   const id = brandString<SessionId>('persistent-pwsh-loader-agent')
   const scope = ctx.plugin(() => {})
-  const session = Session.create(id, [], {
-    version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false,
+  const session = await createUnpublishedSession(fixtureCtx, {
+    id, seed: [], header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false },
   })
   const value: Agent = {
     id,
@@ -220,7 +222,9 @@ describe.skipIf(!hasPwsh)('persistent pwsh through a real cordis.yml Loader comp
       console.error(timeline.format())
     })
 
-    const owner = await agent(context, root)
+    fixtureContext = new Context()
+    await fixtureContext.plugin(MemorySessionDataService)
+    const owner = await agent(context, fixtureContext, root)
     const signal = new AbortController().signal
     const execute = (id: string, command: string) => {
       timeline.label(id)

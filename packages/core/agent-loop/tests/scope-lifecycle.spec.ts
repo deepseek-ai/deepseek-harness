@@ -18,6 +18,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function harnessWithLoop(adapter: MockAdapter = new MockAdapter([textResponse('ok')])): Promise<{ ctx: Context; loopFiber: Fiber }> {
   const ctx = new Context()
@@ -288,7 +289,7 @@ describe('agent scope lifecycle', () => {
   it('owns the inbox projection until AgentLoop unloads', async () => {
     const { ctx, loopFiber } = await harnessWithLoop()
     onTestFinished(() => ctx.fiber.dispose())
-    const cold = ctx.sessions.create(brandString<SessionId>('projection-before-any-agent'))
+    const cold = await createLiveSession(ctx, { id: brandString<SessionId>('projection-before-any-agent') })
     expect(ctx.sessionProjections.snapshot(cold).values.inbox).toEqual({ 'next-turn': [], 'next-step': [] })
     let first!: Awaited<ReturnType<typeof ctx.agents.create>>
     let second!: Awaited<ReturnType<typeof ctx.agents.create>>
@@ -319,7 +320,7 @@ describe('agent scope lifecycle', () => {
     // The released unit keeps each Session's last row and folds no event after the unload.
     expect(ctx.sessionProjections.checkpoint(second.agent.session)).toHaveProperty('inbox', row)
     expect(ctx.sessionProjections.checkpoint(cold)).toHaveProperty('inbox', coldRow)
-    expect(ctx.sessionProjections.checkpoint(ctx.sessions.create(brandString<SessionId>('projection-after-unload')))).not.toHaveProperty('inbox')
+    expect(ctx.sessionProjections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('projection-after-unload') }))).not.toHaveProperty('inbox')
   })
 
   it('agent.ctx listeners hear only their own agent (scoped dispatch end to end)', async () => {

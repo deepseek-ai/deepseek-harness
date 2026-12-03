@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
@@ -30,6 +31,15 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 const contexts: Context[] = []
 const roots: string[] = []
 const readAudits: Array<() => void> = []
+
+/** Attach a live Session to the fixture's Store without writing over the cold record in its real JSONL backend. */
+async function attachLiveSession(
+  ctx: Context, id: SessionId, meta: SessionHeader,
+): Promise<Awaited<ReturnType<typeof createLiveSession>>> {
+  const fixtures = ctx.isolate('sessionData')
+  await fixtures.plugin(MemorySessionDataService)
+  return createLiveSession(fixtures, { id, meta })
+}
 
 afterEach(async () => {
   try {
@@ -320,9 +330,9 @@ describe('Session projection discovery', () => {
     const snapshot = await fixture.ctx.sessionPersistence.stat(parent.header.id)
     vi.spyOn(fixture.ctx.sessionPersistence, 'stat')
       .mockResolvedValueOnce(snapshot)
-      .mockImplementationOnce(() => {
-        if (attached) fixture.ctx.sessions.create(parent.header.id, { meta: parent.header })
-        return Promise.resolve(undefined)
+      .mockImplementationOnce(async () => {
+        if (attached) await attachLiveSession(fixture.ctx, parent.header.id, parent.header)
+        return undefined
       })
 
     const result = await fixture.controller.projections({ sessionId: parent.header.id }, new AbortController().signal)
@@ -332,7 +342,7 @@ describe('Session projection discovery', () => {
 
   it('serves the live registry cut instead of a conflicting cached hint', async () => {
     const fixture = await harness()
-    const live = fixture.ctx.sessions.create(brandString<SessionId>('live'), { meta: { cwd: fixture.root } })
+    const live = await createLiveSession(fixture.ctx, { id: brandString<SessionId>('live'), meta: { cwd: fixture.root } })
     live.append('turn/start', { turn: 1 })
     const expected = fixture.ctx.sessionProjections.snapshot(live)
     await seedCache(fixture, live.header, 'child')
@@ -358,7 +368,7 @@ describe('Session projection discovery', () => {
     const operation = fixture.controller.projections({ sessionId: parent.header.id }, new AbortController().signal)
     try {
       await entered.promise
-      const live = fixture.ctx.sessions.create(parent.header.id, { meta: parent.header })
+      const live = await attachLiveSession(fixture.ctx, parent.header.id, parent.header)
       live.append('turn/start', { turn: 1 })
       finish.resolve(present ? snapshot : undefined)
       await expect(operation).resolves.toEqual(present

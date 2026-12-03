@@ -6,8 +6,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
 import { describe, expect, it, vi } from 'vitest'
@@ -24,6 +23,8 @@ describe.each(['pre-step', 'prepareCall'] as const)('%s context changes', (phase
       await mountAgentLoopTestDependencies(ctx, {
         workingDirectory: true, systemPrompt: { includeRuntimeContext: optional, includeHarnessIdentity: false },
       })
+      const fixtureCtx = ctx.isolate('sessionData')
+      await fixtureCtx.plugin(MemorySessionDataService)
       await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: root })
       await ctx.plugin(ApprovalService, { policy: 'never' })
       const adapter = new MockAdapter([textResponse('first reply'), textResponse('notice received')])
@@ -47,11 +48,14 @@ describe.each(['pre-step', 'prepareCall'] as const)('%s context changes', (phase
           return prepare(provider, model, signal)
         })
       }
-      ctx.on('llm/stream', (request, next) => {
-        expect(request.messages).toEqual(Session.create(agent.id, agent.session.snapshotEvents(), agent.session.header).deriveMessages())
+      ctx.on('llm/stream', async function* (request, next) {
+        const replay = await createUnpublishedSession(fixtureCtx, {
+          id: agent.id, seed: agent.session.snapshotEvents(), header: agent.session.header,
+        })
+        expect(request.messages).toEqual(replay.deriveMessages())
         expect(Object.isFrozen(request.messages)).toBe(true)
         expect(request.messages.every(message => Object.isFrozen(message))).toBe(true)
-        return next()
+        yield* next()
       })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Read the active project.' }], source: { kind: 'user' } }))
       await agent.whenIdle()

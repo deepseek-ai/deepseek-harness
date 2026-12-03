@@ -2,7 +2,7 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { type SessionId, type Session } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, type SessionId, type Session } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -79,14 +79,25 @@ async function harness(rows: readonly Row[], summaryMs = 8, workSliceMs = 8) {
     agents.set(id, agent)
     detach.set(id, () => { detachAgent(); detachSession() })
   }
-  const records: SessionRecord[] = rows.map((row) => {
-    const session = ctx.sessions.prepare(brandString<SessionId>(row.id), {
-      meta: { createdAt: 100, ...(row.cwd === false ? {} : { cwd: resolve('list-scheduling-fixture') }) },
-    })
+  const records: SessionRecord[] = []
+  for (const row of rows) {
+    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>(row.id), {
+      createdAt: 100, ...(row.cwd === false ? {} : { cwd: resolve('list-scheduling-fixture') }),
+    }))
+    let session: Session
+    try {
+      session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      await data.flush()
+    } catch (error: unknown) {
+      await data.close().catch((_closeError: unknown) => {
+        // The preparation or flush failure stays primary when releasing the unreleased data also fails.
+      })
+      throw error
+    }
     prepared.set(row.id, session)
     if (row.phase === 'live') attach(row.id)
-    return { header: session.header, live: row.phase === 'live', persisted: true }
-  })
+    records.push({ header: session.header, live: row.phase === 'live', persisted: true })
+  }
   const listSessions = vi.fn(async (_signal?: AbortSignal) => records)
   const getListMetadata = () => ({ blank: true, lastPromptAt: null })
   ctx.provide('sessionQuery', { listSessions, getListMetadata } as never)

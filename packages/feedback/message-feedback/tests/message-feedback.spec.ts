@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
-import { type SessionId } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import MessageFeedbackService from '../src/index.ts'
 import type {
@@ -84,7 +85,7 @@ describe('messageFeedback.list', () => {
   it('reads the resolved live Session projection state', async () => {
     const h = await harness()
     const { ctx, persistence } = h
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'list-live')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'list-live')
     const item = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: null }))
     await expect(ctx.messageFeedback.list(session)).resolves.toEqual({ ok: true, value: { items: [item] } })
     expect(persistence.openCalls).toEqual([])
@@ -93,7 +94,7 @@ describe('messageFeedback.list', () => {
   it('resolves a stored Session through the session lookup before reading its projection', async () => {
     const h = await harness()
     const { ctx, persistence, sessionController } = h
-    const fixture = messageFixture('stored-feedback')
+    const fixture = await messageFixture('stored-feedback')
     const item = storedFeedback(fixture.assistantMessageIds[0])
     fixture.session.append('feedback/message-put', { sessionId: fixture.session.id, item })
     persistence.persist(fixture.session)
@@ -125,7 +126,7 @@ describe('messageFeedback.put on a live Session', () => {
   it('creates, updates, and retry-reads immutable items with monotonic Host times', async () => {
     const h = await harness()
     const { ctx } = h
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'timestamps')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'timestamps')
 
     vi.useFakeTimers()
     vi.setSystemTime(1_700_000_001_000)
@@ -175,7 +176,7 @@ describe('messageFeedback.put on a live Session', () => {
 
   it('requires a null observed version to create an item', async () => {
     const h = await harness()
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'absent-version-conflict')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'absent-version-conflict')
     const before = session.snapshotEvents().length
     await expect(h.ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: staleVersion() })).resolves.toEqual({
       ok: false,
@@ -187,7 +188,7 @@ describe('messageFeedback.put on a live Session', () => {
   it('stores a category with the judgment, no-ops on the same value, and treats a changed or omitted category as material', async () => {
     const h = await harness()
     const { ctx } = h
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'categories')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'categories')
 
     const created = expectItem(await ctx.messageFeedback.put(session, {
       messageId, rating: 'negative', note: 'wrong file', category: 'task-result', ifVersion: null,
@@ -215,7 +216,7 @@ describe('messageFeedback.put on a live Session', () => {
   it('rejects blank notes and notes over the UTF-8 byte limit before touching the Session', async () => {
     const h = await harness(4)
     const { ctx, persistence } = h
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'note-limits')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'note-limits')
     const before = session.snapshotEvents().length
 
     await expect(ctx.messageFeedback.put(session, { messageId, rating: 'positive', note: ' \n\t ', ifVersion: null }))
@@ -235,7 +236,7 @@ describe('messageFeedback.put on a live Session', () => {
   it('accepts only non-empty append-origin assistant projections as targets', async () => {
     const h = await harness()
     const { ctx, persistence } = h
-    const { session, userMessageId, assistantMessageIds: [messageId], emptyAssistantMessageId } = liveMessageFixture(h, 'targets')
+    const { session, userMessageId, assistantMessageIds: [messageId], emptyAssistantMessageId } = await liveMessageFixture(h, 'targets')
     const before = session.snapshotEvents().length
     const unknown = brandString<MessageId>('unknown-message')
 
@@ -256,7 +257,7 @@ describe('serialized live mutations', () => {
   it('allows only one of two concurrent creates for the same message', async () => {
     const h = await harness()
     const { ctx, persistence } = h
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'same-item-race')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'same-item-race')
     const before = session.snapshotEvents().length
     const request: MessageFeedbackPutRequest = { messageId, rating: 'positive', ifVersion: null }
 
@@ -272,7 +273,7 @@ describe('serialized live mutations', () => {
   it('serializes complete operations for different items and keeps versions independent per message', async () => {
     const h = await harness()
     const { ctx, persistence } = h
-    const { session, assistantMessageIds: [firstId, secondId] } = liveMessageFixture(h, 'concurrent-items')
+    const { session, assistantMessageIds: [firstId, secondId] } = await liveMessageFixture(h, 'concurrent-items')
     const before = session.snapshotEvents().length
     const entered = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
@@ -317,7 +318,7 @@ describe('serialized live mutations', () => {
   it('rejects a stale put even when the current value has returned to the same state', async () => {
     const h = await harness()
     const { ctx } = h
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'put-aba')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'put-aba')
     const first = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: null }))
     const second = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'negative', ifVersion: first.version }))
     const current = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: second.version }))
@@ -331,7 +332,7 @@ describe('serialized live mutations', () => {
   it('withdraws an item, rejects a stale delete, and makes absent retries idempotent without another event', async () => {
     const h = await harness()
     const { ctx, persistence } = h
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'delete-aba')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'delete-aba')
     const created = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: null }))
     const afterCreate = session.snapshotEvents().length
 
@@ -370,10 +371,17 @@ describe('serialized live mutations', () => {
   it('keeps fork-inherited feedback with the parent and writes the child log independently', async () => {
     const h = await harness()
     const { ctx } = h
-    const parent = liveMessageFixture(h, 'feedback-parent')
+    const parent = await liveMessageFixture(h, 'feedback-parent')
     const messageId = parent.assistantMessageIds[0]
     const parentItem = expectItem(await ctx.messageFeedback.put(parent.session, { messageId, rating: 'positive', ifVersion: null }))
-    const child = ctx.sessions.fork(parent.session.id)
+    const events = parent.session.snapshotEvents()
+    const cut = events.at(-1)!.seq
+    const child = await createLiveSession(ctx, {
+      id: brandString<SessionId>('feedback-fork-child'),
+      seed: buildForkSeed(events, cut),
+      inheritedEventCount: SessionLogOffset(cut + 1),
+      meta: { cwd: h.root, isSeeded: true },
+    })
 
     // The child inherited the parent's put event verbatim, but it belongs to the parent.
     expect(feedbackEvents(child.snapshotEvents())).toEqual([{ type: 'feedback/message-put', data: { sessionId: parent.session.id, item: parentItem } }])
@@ -389,7 +397,7 @@ describe('serialized live mutations', () => {
   it('drains admitted mutations before disposal and rejects later admission', async () => {
     const h = await harness()
     const { ctx, persistence } = h
-    const { session, assistantMessageIds: [firstId, secondId] } = liveMessageFixture(h, 'dispose-quiescence')
+    const { session, assistantMessageIds: [firstId, secondId] } = await liveMessageFixture(h, 'dispose-quiescence')
     const service = ctx.messageFeedback
     const lifecycle = service as unknown as { readonly mutationAdmissionOpen: boolean }
     const started = Promise.withResolvers<undefined>()
@@ -430,7 +438,7 @@ describe('canonical message feedback history', () => {
   it('appends only material feedback events to the live and durable canonical log', async () => {
     const h = await harness()
     const { ctx, persistence } = h
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'canonical-log')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'canonical-log')
     const sessionId = session.id
     const prefix = session.snapshotEvents()
     const transcript = session.deriveMessages()
@@ -466,7 +474,7 @@ describe('canonical message feedback history', () => {
   it('propagates a durability listener failure and retries without a duplicate event', async () => {
     const h = await harness()
     const { ctx, persistence } = h
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'flush-failure')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'flush-failure')
     const before = session.snapshotEvents().length
     const failure = new Error('disk unavailable')
     const checkpoint = persistence.persist.bind(persistence)
@@ -494,7 +502,7 @@ describe('canonical message feedback history', () => {
   it('rejects when no durability listener participates and leaves the Session unpersisted', async () => {
     const h = await harness(64, { durabilityListener: false })
     const { ctx, persistence } = h
-    const { session, assistantMessageIds: [messageId] } = liveMessageFixture(h, 'no-durability-listener')
+    const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'no-durability-listener')
     const before = session.snapshotEvents().length
     await expect(ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: null }))
       .rejects.toThrow(`message-feedback: no durability listener participated for live session '${session.id}'`)
@@ -509,7 +517,7 @@ describe('Remote session activation', () => {
   it('put on a cold-stored id activates the Session, and the stored log gains the feedback event', async () => {
     const h = await harness()
     const { ctx, persistence, sessionController } = h
-    const fixture = messageFixture('cold-put-activation', { createdAt: 1_700_000_000_123, cwd: '/projects/app' })
+    const fixture = await messageFixture('cold-put-activation', { createdAt: 1_700_000_000_123, cwd: '/projects/app' })
     persistence.persist(fixture.session)
     const sessionId = fixture.session.id
     const messageId = fixture.assistantMessageIds[0]
@@ -547,7 +555,7 @@ describe('Remote session activation', () => {
   it('delete on a cold-stored id activates the Session and withdraws previously stored feedback', async () => {
     const h = await harness()
     const { ctx, persistence, sessionController } = h
-    const fixture = messageFixture('cold-delete-activation')
+    const fixture = await messageFixture('cold-delete-activation')
     const sessionId = fixture.session.id
     const item = storedFeedback(fixture.assistantMessageIds[0])
     fixture.session.append('feedback/message-put', { sessionId, item })
@@ -591,7 +599,7 @@ describe('Remote session activation', () => {
   it('rejects a Remote mutation for a stored subagent-origin fixture with the lookup ownership error and writes nothing', async () => {
     const h = await harness()
     const { ctx, persistence, sessionController } = h
-    const fixture = messageFixture('subagent-owned', {
+    const fixture = await messageFixture('subagent-owned', {
       origin: 'subagent', parentSession: brandString<SessionId>('ordinary-parent'), delegationDepth: 1,
     })
     const sessionId = fixture.session.id
@@ -612,7 +620,7 @@ describe('Remote session activation', () => {
   it('rejects with the resolver resume failure and leaves the cold-stored Session unactivated and unchanged', async () => {
     const h = await harness()
     const { ctx, persistence, sessionController } = h
-    const fixture = messageFixture('resume-failure')
+    const fixture = await messageFixture('resume-failure')
     const sessionId = fixture.session.id
     persistence.persist(fixture.session)
     const prefix = [...persistence.durable.get(sessionId)!.events]

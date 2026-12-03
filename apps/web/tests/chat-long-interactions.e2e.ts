@@ -32,7 +32,7 @@ const TARGET_CALL_2 = 'chat-scroll-088-2'
 const CONTINUE_PROMPT = 'CHAT_INTERACTION_CONTINUE Continue from this exact branch point.'
 const CONTINUE_FIRST = 'CHAT_INTERACTION_CONTINUE_FIRST'
 const CONTINUE_DONE = 'CHAT_INTERACTION_CONTINUE_DONE'
-const FIXTURE = createChatScrollFixture({
+const FIXTURE = await createChatScrollFixture({
   markerPrefix: 'INTERACTION',
   title: 'CHAT_INTERACTION long semantic identity session',
   turns: FIXTURE_TURNS,

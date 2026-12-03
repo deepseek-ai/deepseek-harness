@@ -7,6 +7,7 @@ import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { PolicyProcesses } from '../src/policy-processes.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function setup() {
   const ctx = new Context()
@@ -15,7 +16,7 @@ async function setup() {
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SandboxPolicy, { mode: 'workspace-write' })
-  const session = ctx.sessions.create(brandString<SessionId>('policy-processes'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('policy-processes') })
   const processes = new PolicyProcesses(ctx)
   const policy = ctx.sandboxPolicy.resolve({ session })
   return { ctx, session, processes, policy }
@@ -28,7 +29,7 @@ it('starts cleanup without another execution and retains the Promise for subsequ
   processes.register(policy, release)
   try {
     session.append('turn/start', { turn: 1 })
-    setSandboxMode(ctx.sessions.create(brandString<SessionId>('unrelated')), 'read-only')
+    setSandboxMode(await createLiveSession(ctx, { id: brandString<SessionId>('unrelated') }), 'read-only')
     setSandboxMode(session, 'workspace-write')
     expect(release).not.toHaveBeenCalled()
     setSandboxMode(session, 'read-only')

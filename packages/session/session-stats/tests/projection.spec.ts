@@ -21,6 +21,7 @@ import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as SessionStatsPlugin from '@deepseek-ai/dsh-session-stats'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { sessionStatsProjectionDefinition } from '@deepseek-ai/dsh-session-stats/src/projection.ts'
 import type { SessionStatsProjection } from '@deepseek-ai/dsh-session-stats/types'
 
@@ -30,7 +31,7 @@ async function harness(withStatsPlugin: boolean): Promise<{ ctx: Context; sessio
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   if (withStatsPlugin) await ctx.plugin(SessionStatsPlugin)
-  return { ctx, session: ctx.sessions.create(brandString<SessionId>('counted')) }
+  return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('counted') }) }
 }
 
 /** Close one step; returns the counted `step/end` seq. */

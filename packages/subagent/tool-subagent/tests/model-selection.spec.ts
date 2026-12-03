@@ -17,7 +17,7 @@ import SubagentRuntime, { resolveChildAgentOptions } from '@deepseek-ai/dsh-suba
 import type { SubagentStartRequest } from '@deepseek-ai/dsh-subagent'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MockAdapter } from '../../../core/agent-loop/tests/mock-adapter.ts'
@@ -41,12 +41,15 @@ const REASONING = {
 
 const PARENT_MODEL = { provider: 'alpha', model: 'parent-model', reasoningEffort: brandString<ReasoningEffortId>('high') }
 
-function parentWithRoute(
+async function parentWithRoute(
+  ctx: Context,
   options: Agent['options'] = PARENT_MODEL,
-): Agent {
+): Promise<Agent> {
   const id = brandString<SessionId>('parent-with-route')
+  const fixtureCtx = ctx.isolate('sessionData')
+  await fixtureCtx.plugin(MemorySessionDataService)
   return {
-    id, options, session: Session.create(id) as SessionInterface,
+    id, options, session: await createUnpublishedSession(fixtureCtx, { id }) as SessionInterface,
     model: {
       current: () => options.provider === undefined || options.model === undefined
         ? undefined
@@ -725,7 +728,7 @@ describe('dsh-tool-subagent model selection', () => {
     const result = await callSubagent(
       ctx,
       { description: 'same route', prompt: 'do it' },
-      { agent: parentWithRoute() },
+      { agent: await parentWithRoute(ctx) },
     )
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('does not support reasoning effort "high"')
@@ -742,7 +745,7 @@ describe('dsh-tool-subagent model selection', () => {
     const result = await callSubagent(
       ctx,
       { description: 'configured route', prompt: 'do it' },
-      { agent: parentWithRoute() },
+      { agent: await parentWithRoute(ctx) },
     )
 
     expect(result.isError).toBe(true)
@@ -769,7 +772,7 @@ describe('dsh-tool-subagent model selection', () => {
       },
     })
 
-    const configured = await callSubagent(ctx, { description: 'configured effort', prompt: 'do it' }, { agent: parentWithRoute() })
+    const configured = await callSubagent(ctx, { description: 'configured effort', prompt: 'do it' }, { agent: await parentWithRoute(ctx) })
     expect(configured.isError).toBe(true)
     expect(text(configured)).toContain('`llm` service is unavailable')
     expect(configured.error?.info).toEqual({ name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' })

@@ -8,6 +8,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { PtcCalls } from '../src/ptc-calls.ts'
 import { CodeRunFailedError } from '../src/errors.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function setup() {
   const ctx = new Context()
@@ -17,7 +18,7 @@ async function setup() {
   await ctx.plugin(SessionProjections)
   const calls = new PtcCalls(ctx)
   await ctx.plugin(SandboxPolicy, { mode: 'workspace-write' })
-  const session = ctx.sessions.create(brandString<SessionId>('ptc-calls'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('ptc-calls') })
   const policy = () => ctx.sandboxPolicy.resolve({ session })
   const signal = new AbortController().signal
   return { ctx, session, calls, policy, signal }
@@ -32,7 +33,7 @@ it('commits policy immediately, cancels existing calls, and waits for their comp
   try {
     session.append('turn/start', { turn: 1 })
     session.append('workspace-root/change', { cwd: policy().workspaceRoot })
-    setSandboxMode(ctx.sessions.create(brandString<SessionId>('another')), 'read-only')
+    setSandboxMode(await createLiveSession(ctx, { id: brandString<SessionId>('another') }), 'read-only')
     setSandboxMode(session, 'workspace-write')
     expect(oldSignal?.aborted).toBe(false)
     setSandboxMode(session, 'read-only')

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { buildSessionHeader, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionData } from '@deepseek-ai/dsh-session-data'
@@ -86,7 +86,7 @@ describe('AgentLoop.createFromData', () => {
 
   it('closes the data and keeps the construction failure when the identity is taken', async () => {
     const ctx = await loop()
-    ctx.sessions.create(id('taken'))
+    await createLiveSession(ctx, { id: id('taken') })
     const data = await ctx.sessionData.create(buildSessionHeader(id('taken')))
     const close = vi.spyOn(data, 'close').mockRejectedValue(new Error('close failed'))
     await expect(ctx.agents.createFromData(data, { mode: 'create' })).rejects.toThrow('session "taken" already exists')

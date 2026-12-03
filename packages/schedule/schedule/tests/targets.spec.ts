@@ -46,7 +46,7 @@ async function setup(tasks: ScheduleTask[], limits = LIMITS, options: Parameters
   })
   test.createSession.mockImplementation(async (request) => {
     if (request.sessionId === undefined) throw new Error('expected reserved Session id')
-    agents.set(request.sessionId, agentFor(test.ctx, request.sessionId))
+    agents.set(request.sessionId, await agentFor(test.ctx, request.sessionId))
     return { sessionId: request.sessionId }
   })
   const commit = vi.fn(async (next: ScheduleTask) => {
@@ -107,7 +107,7 @@ function keepCreatedSessionsBusy(test: Awaited<ReturnType<typeof setup>>): void 
 it('delivers to a designated Session and retains an ended receipt', async () => {
   const tasks = [task({ kind: 'session', sessionId: brandString<SessionId>('target') })]
   const test = await setup(tasks)
-  const agent = agentFor(test.ctx, 'target')
+  const agent = await agentFor(test.ctx, 'target')
   test.agents.set('target', agent)
   test.runtime.requestDrive()
   await vi.advanceTimersByTimeAsync(1000)
@@ -189,7 +189,7 @@ it('delivers the latest missed occurrence once and keeps the next occurrence on 
   const target = brandString<SessionId>('target')
   const tasks = [task({ kind: 'session', sessionId: target }, 'DTSTART:20260916T000001Z\nRRULE:FREQ=MINUTELY;COUNT=5')]
   const test = await setup(tasks)
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)
   vi.setSystemTime('2026-09-16T00:02:30Z')
   test.runtime.requestDrive()
@@ -214,7 +214,7 @@ it('keeps minutely occurrences on time when each Session flush takes time', asyn
   const target = brandString<SessionId>('target')
   const tasks = [task({ kind: 'session', sessionId: target }, 'DTSTART:20260916T000001Z\nRRULE:FREQ=MINUTELY;COUNT=4')]
   const test = await setup(tasks)
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)
   const enqueuedAt: string[] = []
   agent.followup.mockImplementation(() => { enqueuedAt.push(new Date(Date.now()).toISOString()) })
@@ -231,7 +231,7 @@ it('holds only the occurrence that falls inside the interval of a manual run', a
   const target = brandString<SessionId>('target')
   const tasks = [task({ kind: 'session', sessionId: target }, 'DTSTART:20260916T000101Z\nRRULE:FREQ=MINUTELY;COUNT=3')]
   const test = await setup(tasks)
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)
   const enqueuedAt: string[] = []
   agent.followup.mockImplementation(() => { enqueuedAt.push(new Date(Date.now()).toISOString()) })
@@ -252,7 +252,7 @@ it('delivers two tasks of one Session in one message again after a manual run he
     createRRuleScheduleRecord(brandString<ScheduleId>(id), id, 'Do work', rrule, Date.now()), { kind: 'session', sessionId: target },
   ))
   const test = await setup(tasks)
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)
   vi.setSystemTime('2026-09-16T00:00:46Z')
   expect(await test.runtime.runNow(brandString<ScheduleId>('first'))).toMatchObject({ admitted: true })
@@ -316,7 +316,7 @@ it('wakes the idle earlier Session of a new-Session task and still launches the 
     deliveryHistory: { records: [{ ...receipt, prompt: 'Do work' }], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
   })]
   const test = await setup(tasks, { ...LIMITS, newSessionIntervalMs: 60_000 })
-  const waiting = agentFor(test.ctx, previous)
+  const waiting = await agentFor(test.ctx, previous)
   const remove = vi.fn()
   Object.assign(waiting, { inbox: { ...waiting.inbox, nextTurn: [earlier], remove } })
   test.agents.set(previous, waiting)
@@ -340,7 +340,7 @@ it('falls through from an unavailable restart receipt to a fresh execution', asy
     deliveryHistory: { records: [{ ...receipt, prompt: 'Do work' }], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
   })
   const test = await setup([recovering])
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)
   test.resolve.mockResolvedValueOnce({ error: new Error('unavailable') } as never)
   expect(await test.runtime.runNow(recovering.record.id)).toMatchObject({ admitted: true })
@@ -351,7 +351,7 @@ it('refuses a manual execution whose target Session resolves after shutdown star
   const target = brandString<SessionId>('target')
   const tasks = [task({ kind: 'session', sessionId: target }, 'DTSTART:20260916T010000Z\nRRULE:FREQ=DAILY')]
   const test = await setup(tasks)
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   const resolved = Promise.withResolvers<{ agent: Agent }>()
   test.resolve.mockReturnValueOnce(resolved.promise)
   const run = test.runtime.runNow(tasks[0]!.record.id)
@@ -371,7 +371,7 @@ it.each(['session', 'new_once', 'new'] as const)('refuses a manual execution who
     status: 'paused', ...(kind === 'new' ? { pendingDelivery: { targetSessionId: target } } : {}),
   })]
   const test = await setup(tasks)
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)
   archive(test, target)
   await expect(test.runtime.runNow(tasks[0]!.record.id)).rejects.toMatchObject({
@@ -390,7 +390,7 @@ it.each(['session', 'new_once', 'new'] as const)('keeps a due %s task while its 
     : kind === 'new_once' ? { kind, sessionId: target, create: {} } : { kind, sessionId: target }, undefined,
   kind === 'new' ? { pendingDelivery: { targetSessionId: target } } : {})]
   const test = await setup(tasks)
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)
   const archived = archive(test, target)
   const warn = vi.spyOn(test.ctx.logger, 'warn')
@@ -421,7 +421,7 @@ it('runs a per-occurrence task in a fresh Session while its earlier reminder wai
     deliveryHistory: { records: [{ ...receipt, prompt: 'Do work' }], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
   })]
   const test = await setup(tasks)
-  const waiting = agentFor(test.ctx, previous)
+  const waiting = await agentFor(test.ctx, previous)
   Object.assign(waiting, { status: 'running', inbox: { ...waiting.inbox, nextTurn: [earlier] } })
   test.agents.set(previous, waiting)
   archive(test, previous)
@@ -518,7 +518,7 @@ it('keeps the timer of a failed member that restoration moved back into the futu
   test.runtime.requestDrive()
   await vi.advanceTimersByTimeAsync(1000)
   expect(test.commit).not.toHaveBeenCalled()
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   test.agents.set(target, agent)
   await vi.advanceTimersByTimeAsync(1000)
   expect(agent.followup).toHaveBeenCalledOnce()
@@ -532,7 +532,7 @@ it('creates no Session for a new-target task that a clock rollback made future b
   ), { kind: 'new', create: {} })
   const tasks = [task({ kind: 'session', sessionId: target }), fresh]
   const test = await setup(tasks)
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   test.resolve.mockImplementationOnce(async () => {
     vi.setSystemTime('2026-09-16T00:00:00Z')
     return { agent }
@@ -551,7 +551,7 @@ it('delivers the latest occurrence after a target resolution that spans several 
   const target = brandString<SessionId>('target')
   const tasks = [task({ kind: 'session', sessionId: target }, 'DTSTART:20260916T000001Z\nRRULE:FREQ=MINUTELY')]
   const test = await setup(tasks)
-  const agent = agentFor(test.ctx, target)
+  const agent = await agentFor(test.ctx, target)
   test.resolve.mockImplementationOnce(async () => {
     vi.setSystemTime('2026-09-16T00:03:30Z')
     return { agent }
@@ -596,7 +596,7 @@ it('delivers to the Session that an earlier delivery attempt created and keeps i
   const tasks = [task({ kind: 'new', create: { cwd: '/work' } }, undefined, { pendingDelivery: { targetSessionId: reserved } })]
   const test = await setup(tasks)
   const placed = await placement(test)
-  const agent = agentFor(test.ctx, reserved)
+  const agent = await agentFor(test.ctx, reserved)
   test.agents.set(reserved, agent)
   test.ctx.sessionTitle.rename(agent.session, 'Earlier name')
   test.runtime.requestDrive()

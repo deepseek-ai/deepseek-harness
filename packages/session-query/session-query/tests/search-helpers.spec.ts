@@ -11,6 +11,7 @@ import {
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import {
   buildSessionEventRecords,
@@ -294,7 +295,7 @@ describe('session-query document and filter helpers', () => {
     await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TestSessionQueryEngine)
-    const session = ctx.sessions.create(id)
+    const session = await createLiveSession(ctx, { id: id })
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'Alpha\n beta' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -312,7 +313,7 @@ it('registers exact and abstract search behavior under one ctx key', async () =>
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const fiber = await ctx.plugin(TestSessionQueryEngine)
-  const session = ctx.sessions.create(id)
+  const session = await createLiveSession(ctx, { id: id })
   await expect(ctx.sessionQuery.searchSessions({ query: 'AI' })).resolves.toEqual({ items: [] })
   await expect(ctx.sessionQuery.searchEvents({ sessionId: id, query: 'AI' }))
     .resolves.toEqual({ session: session.header, items: [] })

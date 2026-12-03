@@ -15,7 +15,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type OfficeKit from '@deepseek-ai/dsh-office-kit'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { type SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionPersistence from '@deepseek-ai/dsh-session-persistence'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -721,9 +721,25 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(AgentRegistry)
       await ctx.plugin(SessionStore)
       await ctx.plugin(SubagentRuntime)
+      // The provider has no persistence backend mounted yet: this data stays in memory and owns no handle.
+      const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('tool-catalog-team-lead'), {}), {})
+      let session: Session
+      try {
+        session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+        await data.flush()
+        ctx.effect(function* () {
+          yield ctx.sessions.enter(session)
+          ctx.sessions.announce(session)
+        }, 'gen-tool-catalog.team-lead')
+      } catch (error: unknown) {
+        await data.close().catch((closeError: unknown) => {
+          // The failed publication is the actionable cause; a failing close of the same data does not replace it.
+          ctx.logger.warn(`gen-tool-catalog: closing tool-catalog-team-lead data failed: ${String(closeError)}`)
+        })
+        throw error
+      }
       await ctx.plugin(CatalogSessionPersistence)
       await ctx.plugin(TeamService)
-      const session = ctx.sessions.create(brandString<SessionId>('tool-catalog-team-lead'))
       let agent!: Agent
       await ctx.plugin(Object.assign(async (inner: Context) => {
         agent = {

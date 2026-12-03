@@ -23,6 +23,7 @@ import type {
 } from '@deepseek-ai/dsh-session-persistence'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionObservationReader } from '../src/observation.ts'
 
@@ -75,9 +76,9 @@ interface StubCounters {
 
 interface StubHooks {
   /** Runs inside `stat` before it resolves. */
-  onStat?: () => void
+  onStat?: () => void | Promise<void>
   /** Runs inside `read` before it resolves. */
-  onRead?: () => void
+  onRead?: () => void | Promise<void>
   /** Observes the detached values returned by `read`. */
   onReadResult?: (events: SessionEvent[]) => void
   /** Replaces the read result for every open handle. */
@@ -92,14 +93,14 @@ function stubPersistence(
   counters: StubCounters,
   hooks: StubHooks = {},
 ): SessionPersistence {
-  const stat = (
+  const stat = async (
     id: SessionIdType,
     options?: SessionPersistenceStatOptions,
   ): Promise<SessionPersistenceSnapshot | undefined> => {
     counters.stat += 1
     void options
     const entry = store.get(id)
-    hooks.onStat?.()
+    await hooks.onStat?.()
     if (hooks.statFailure !== undefined) {
       // Exercise containment of a backend violating the Error rejection convention.
       // oxlint-disable-next-line typescript/prefer-promise-reject-errors
@@ -120,14 +121,14 @@ function stubPersistence(
       header: structuredClone(entry.header),
       inheritedEventCount: SessionLogOffset(0),
       access,
-      read: (
+      read: async (
         _offset?: number,
         _length?: number,
         options?: SessionHandleReadOptions,
       ): Promise<SessionHandleReadResult> => {
         counters.read += 1
         void options
-        hooks.onRead?.()
+        await hooks.onRead?.()
         if (hooks.readFailure !== undefined) {
           // oxlint-disable-next-line typescript/prefer-promise-reject-errors
           return Promise.reject(hooks.readFailure)
@@ -158,7 +159,7 @@ async function readerContext(): Promise<Context> {
 describe('SessionObservationReader live path', () => {
   it('creates independent live leases and rejects retention after disposal', async () => {
     const ctx = await readerContext()
-    const session = ctx.sessions.create(brandString<SessionId>('live-leases'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('live-leases'), meta: { cwd: '/workspace' } })
     const reader = new SessionObservationReader(ctx)
     const observed = await reader.read(session.id, { projectionMode: 'none' })
     const retained = observed.retain()
@@ -172,7 +173,7 @@ describe('SessionObservationReader live path', () => {
 
   it('computes live projections and wraps projection failures as corrupt-session errors', async () => {
     const ctx = await readerContext()
-    const session = ctx.sessions.create(brandString<SessionId>('live-projections'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('live-projections') })
     const reader = new SessionObservationReader(ctx)
 
     using observed = await reader.read(session.id)
@@ -190,7 +191,7 @@ describe('SessionObservationReader live path', () => {
 
   it('materializes live events only on first read and shares them across leases', async () => {
     const ctx = await readerContext()
-    const session = ctx.sessions.create(brandString<SessionId>('live-lazy-events'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('live-lazy-events') })
     session.append('turn/start', { turn: 1 })
     const snapshotEvents = vi.spyOn(session, 'snapshotEvents')
     const reader = new SessionObservationReader(ctx)
@@ -208,7 +209,7 @@ describe('SessionObservationReader live path', () => {
 
   it('keeps a live cut fixed when the log grows before events are first read', async () => {
     const ctx = await readerContext()
-    const session = ctx.sessions.create(brandString<SessionId>('live-fixed-cut'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('live-fixed-cut') })
     session.append('turn/start', { turn: 1 })
     const reader = new SessionObservationReader(ctx)
 
@@ -561,9 +562,12 @@ describe('SessionObservationReader cold path', () => {
     const meta = header('attached-during-read')
     const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'stale')], revision: 'r1' }]])
     const counters = { stat: 0, open: 0, read: 0 }
+    const memory = ctx.isolate('sessionData')
+    await memory.plugin(MemorySessionDataService)
     ctx.provide('sessionPersistence', stubPersistence(store, counters, {
-      onRead: () => {
-        ctx.sessions.create(meta.id, {
+      onRead: async () => {
+        await createLiveSession(memory, {
+          id: meta.id,
           meta: { createdAt: meta.createdAt, ...meta.cwd === undefined ? {} : { cwd: meta.cwd } },
         })
       },
@@ -580,9 +584,12 @@ describe('SessionObservationReader cold path', () => {
     const meta = header('attached-during-stat')
     const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'stale')], revision: 'r1' }]])
     const counters = { stat: 0, open: 0, read: 0 }
+    const memory = ctx.isolate('sessionData')
+    await memory.plugin(MemorySessionDataService)
     ctx.provide('sessionPersistence', stubPersistence(store, counters, {
-      onStat: () => {
-        ctx.sessions.create(meta.id, {
+      onStat: async () => {
+        await createLiveSession(memory, {
+          id: meta.id,
           meta: { createdAt: meta.createdAt, ...meta.cwd === undefined ? {} : { cwd: meta.cwd } },
         })
       },
@@ -887,7 +894,7 @@ describe('SessionObservationReader Session data', () => {
       wire: { viewSchema: z.number(), view: (state: number) => state },
     })
     // The synchronous store builds array data, which evaluates state definitions over its own log.
-    const live = ctx.sessions.create(brandString<SessionId>('data-live'), { meta: { cwd: '/workspace' } })
+    const live = await createLiveSession(ctx, { id: brandString<SessionId>('data-live'), meta: { cwd: '/workspace' } })
     live.append('turn/start', { turn: 1 })
     const reader = new SessionObservationReader(ctx)
     using liveObservation = await reader.read(live.id, { projectionMode: 'none' })
@@ -952,8 +959,10 @@ describe('SessionObservationReader Session data', () => {
       events: [{ ...messageEvent(0, 'gap'), seq: SessionSeq(5) }],
       revision: 'r1',
     }]])
+    const memory = ctx.isolate('sessionData')
+    await memory.plugin(MemorySessionDataService)
     ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }, {
-      onRead: () => { ctx.sessions.create(meta.id, { meta: { createdAt: meta.createdAt, cwd: '/workspace' } }) },
+      onRead: async () => { await createLiveSession(memory, { id: meta.id, meta: { createdAt: meta.createdAt, cwd: '/workspace' } }) },
     }))
     using observed = await new SessionObservationReader(ctx).read(meta.id, { projectionMode: 'none' })
     expect(observed.source).toBe('live')

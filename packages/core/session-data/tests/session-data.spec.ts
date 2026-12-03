@@ -1,7 +1,7 @@
 /** Array-backed Session data and its integration with Session construction. */
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { buildSessionHeader, checkSessionLog, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { CheckSessionLogResult, Session as SessionInterface, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import {
@@ -9,6 +9,7 @@ import {
   SESSION_DATA_SERVICE_UNAVAILABLE, SessionDataService,
 } from '@deepseek-ai/dsh-session-data'
 import type { ReadonlySessionData, SessionData, SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 
 const id = (raw: string): SessionId => brandString<SessionId>(raw)
@@ -249,7 +250,8 @@ describe('Session over SessionData', () => {
   it('constructs restored data with the store interpreters and rejects a duplicate identity', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    const live = ctx.sessions.create(id('store-data'))
+    await ctx.plugin(MemorySessionDataService)
+    const live = await createLiveSession(ctx, { id: id('store-data') })
     expect(() => ctx.sessions.prepareFromData(detached('store-data'), { mode: 'create' }))
       .toThrow('session "store-data" already exists')
     const prepared = ctx.sessions.prepareFromData(detached('store-new'), { mode: 'restore' })
@@ -286,7 +288,10 @@ describe('Session over SessionData', () => {
   })
 
   it('reads the same half-open ranges and defaults as snapshotEvents', async () => {
-    const session = Session.create(id('read-events-ranges'))
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
+    const session = await createUnpublishedSession(ctx, { id: id('read-events-ranges') })
     for (let turn = 1; turn <= 3; turn++) session.append('turn/start', { turn })
     for (const [from, to] of [[undefined, undefined], [1, undefined], [0, 2], [2, 2]] as const) {
       const fromSeq = from === undefined ? undefined : SessionLogOffset(from)
@@ -298,7 +303,10 @@ describe('Session over SessionData', () => {
   })
 
   it('captures the read range when the call starts', async () => {
-    const session = Session.create(id('read-events-capture'))
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
+    const session = await createUnpublishedSession(ctx, { id: id('read-events-capture') })
     session.append('turn/start', { turn: 1 })
     const pending = session.readEvents()
     session.append('turn/start', { turn: 2 })

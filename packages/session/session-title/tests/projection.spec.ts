@@ -9,6 +9,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionTitleService from '@deepseek-ai/dsh-session-title'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const CONFIG = { fallbackMaxWords: 8, fallbackMaxBytes: 64, maxTitleBytes: 256 }
 
@@ -19,7 +20,7 @@ async function harness(withTitleService: boolean): Promise<{ ctx: Context; sessi
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   if (withTitleService) await ctx.plugin(SessionTitleService, CONFIG)
-  return { ctx, session: ctx.sessions.create(brandString<SessionId>('titled')) }
+  return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('titled') }) }
 }
 
 function appendTitle(session: Session, title: string): SessionSeqType {

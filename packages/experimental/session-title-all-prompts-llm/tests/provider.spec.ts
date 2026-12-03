@@ -5,7 +5,16 @@ import LlmRuntime, { createUserMessage, LlmAdapter, type ReasoningEffortId, type
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -134,7 +143,7 @@ describe('all-messages LLM title provider', () => {
   it('anchors currentTitle only for an accepted provider title and keeps initial generation otherwise', async () => {
     const { ctx, adapter } = await harness()
 
-    const fallbackSession = ctx.sessions.create(brandString<SessionId>('all-source-fallback'))
+    const fallbackSession = await createLiveSession(ctx, { id: brandString<SessionId>('all-source-fallback') })
     const fallbackMessage = appendHumanPrompt(fallbackSession, '阳台种番茄和罗勒')
     await ctx.sessionTitle.refresh(fallbackSession)
     const fallbackOptions = adapter.requests.at(-1)!
@@ -143,7 +152,7 @@ describe('all-messages LLM title provider', () => {
     ]))
     expect(fallbackOptions.system).toBe(SYSTEM_BASE)
 
-    const userSession = ctx.sessions.create(brandString<SessionId>('all-source-user'))
+    const userSession = await createLiveSession(ctx, { id: brandString<SessionId>('all-source-user') })
     const userMessage = appendHumanPrompt(userSession, '阳台种番茄和罗勒')
     ctx.sessionTitle.rename(userSession, '用户标题')
     await ctx.sessionTitle.refresh(userSession)
@@ -158,7 +167,7 @@ describe('all-messages LLM title provider', () => {
     ]))
     expect(revisionOptions.system).toBe(SYSTEM_WITH_TITLE)
 
-    const foreignSession = ctx.sessions.create(brandString<SessionId>('all-source-foreign'))
+    const foreignSession = await createLiveSession(ctx, { id: brandString<SessionId>('all-source-foreign') })
     const foreignMessage = appendHumanPrompt(foreignSession, '阳台种番茄和罗勒')
     foreignSession.append('session/title', {
       title: '前一个提供方标题',
@@ -174,7 +183,7 @@ describe('all-messages LLM title provider', () => {
   })
 
   it('includes seeded history and the latest prompt while inheriting the logged request route', async () => {
-    const seeded = Session.create(brandString<SessionId>('seed-source'))
+    const seeded = await createUnpublishedSession(await memoryFixtureContext(), { id: brandString<SessionId>('seed-source') })
     seeded.append('turn/start', { turn: 1 })
     const inherited = seeded.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'inherited prompt' }], source: { kind: 'user' },
@@ -185,7 +194,8 @@ describe('all-messages LLM title provider', () => {
     seeded.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 
     const { ctx, adapter } = await harness(INHERITED_LLM_CONFIG)
-    const session = ctx.sessions.create(brandString<SessionId>('all-plugin'), {
+    const session = await createLiveSession(ctx, {
+      id: brandString<SessionId>('all-plugin'),
       seed: seeded.snapshotEvents(),
       inheritedEventCount: seeded.seq,
       meta: { parentSession: seeded.id, isSeeded: true },
@@ -228,7 +238,7 @@ describe('all-messages LLM title provider', () => {
     const adapter = new RecordingAdapter()
     ctx.llm.registerAdapter(['title-route'], adapter)
     await ctx.plugin(providerPlugin, LLM_CONFIG)
-    const session = ctx.sessions.create(brandString<SessionId>('absent-current-title'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('absent-current-title') })
     const message = appendHumanPrompt(session, '番')
 
     await ctx.sessionTitle.refresh(session)
@@ -239,7 +249,7 @@ describe('all-messages LLM title provider', () => {
 
   it('selects the route least supported reasoning effort for its own model calls', async () => {
     const { ctx, adapter } = await harness(LLM_CONFIG, ALL_TITLE_SCRIPT, ['low', 'high'])
-    const session = ctx.sessions.create(brandString<SessionId>('all-floor-effort'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('all-floor-effort') })
     appendHumanPrompt(session, 'first prompt')
 
     await ctx.sessionTitle.refresh(session)
@@ -259,7 +269,7 @@ describe('all-messages LLM title provider', () => {
       ...deltas.map((text): StreamChunk => ({ type: 'text-delta', index: 0, text })),
       { type: 'finish', reason: { kind: 'stop' } },
     ])
-    const session = ctx.sessions.create(brandString<SessionId>(`all-parse-${title}`))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(`all-parse-${title}`) })
     appendHumanPrompt(session, 'first prompt')
 
     await ctx.sessionTitle.refresh(session)
@@ -273,7 +283,7 @@ describe('all-messages LLM title provider', () => {
       { type: 'text-delta', index: 0, text: 'Title from text' },
       { type: 'finish', reason: { kind: 'tool-calls' } },
     ])
-    const toolCallsSession = toolCalls.ctx.sessions.create(brandString<SessionId>('all-tool-calls-finish'))
+    const toolCallsSession = await createLiveSession(toolCalls.ctx, { id: brandString<SessionId>('all-tool-calls-finish') })
     appendHumanPrompt(toolCallsSession, 'first prompt')
     await expect(toolCalls.ctx.sessionTitle.refresh(toolCallsSession)).rejects.toThrow(/output must contain text only/)
 
@@ -282,7 +292,7 @@ describe('all-messages LLM title provider', () => {
       { type: 'text-delta', index: 0, text: 'Partial title' },
       { type: 'finish', reason: { kind: 'max-tokens' } },
     ])
-    const maxTokensSession = maxTokens.ctx.sessions.create(brandString<SessionId>('all-max-tokens-finish'))
+    const maxTokensSession = await createLiveSession(maxTokens.ctx, { id: brandString<SessionId>('all-max-tokens-finish') })
     appendHumanPrompt(maxTokensSession, 'first prompt')
     await expect(maxTokens.ctx.sessionTitle.refresh(maxTokensSession)).rejects.toThrow(/reached maxOutputTokens/)
   })
@@ -293,7 +303,7 @@ describe('all-messages LLM title provider', () => {
       { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>('title-tool'), name: 'unexpected', argumentsDelta: '{}' },
       { type: 'finish', reason: { kind: 'stop' } },
     ])
-    const toolSession = tool.ctx.sessions.create(brandString<SessionId>('all-tool'))
+    const toolSession = await createLiveSession(tool.ctx, { id: brandString<SessionId>('all-tool') })
     appendHumanPrompt(toolSession, 'first prompt')
     await expect(tool.ctx.sessionTitle.refresh(toolSession)).rejects.toThrow(/output must contain text only/)
 
@@ -302,7 +312,7 @@ describe('all-messages LLM title provider', () => {
       { type: 'reasoning-delta', index: 0, text: 'no final title' },
       { type: 'finish', reason: { kind: 'stop' } },
     ])
-    const reasoningSession = reasoning.ctx.sessions.create(brandString<SessionId>('all-reasoning'))
+    const reasoningSession = await createLiveSession(reasoning.ctx, { id: brandString<SessionId>('all-reasoning') })
     appendHumanPrompt(reasoningSession, 'first prompt')
     await expect(reasoning.ctx.sessionTitle.refresh(reasoningSession)).rejects.toThrow(/produced no text/)
   })
@@ -323,7 +333,7 @@ describe('all-messages LLM title provider', () => {
       { type: 'text-delta', index: 0, text: '阳台种番茄与罗勒' },
       { type: 'finish', reason: { kind: 'stop' } },
     ])
-    const session = ctx.sessions.create(brandString<SessionId>('all-stability'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('all-stability') })
     const first = appendHumanPrompt(session, '我想在阳台种番茄和罗勒，请给入门建议。')
     await ctx.sessionTitle.refresh(session)
     expect(ctx.sessionTitle.get(session)?.title).toBe('阳台种番茄与罗勒')

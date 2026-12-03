@@ -10,6 +10,7 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import MessageFeedback from '@deepseek-ai/dsh-message-feedback'
 import { recordFeedback } from '@deepseek-ai/dsh-command-feedback'
@@ -80,13 +81,14 @@ async function boot(
   } as unknown as NonNullable<typeof ctx.loader.internal>
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(config).href } })
   await ctx.loader.await()
+  await ctx.plugin(MemorySessionDataService)
   expect([...ctx.loader.entries()].filter(entry => entry.fiber === undefined && !entry.disabled)).toEqual([])
   return { ctx, server }
 }
 
 it('uploads freeform feedback and message put/edit/delete through the unchanged provider route', async () => {
   const { ctx, server } = await boot({ enabled: true }, { sequence: ['invalid_request', 'success', 'success'] })
-  const session = ctx.sessions.create(brandString<SessionId>('feedback-upload'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('feedback-upload') })
   const handle = await ctx.sessionPersistence.create(session.header)
   try {
     const user = createUserMessage({ content: [{ type: 'text', text: 'Question' }], source: { kind: 'user' } })
@@ -158,7 +160,7 @@ it('uploads freeform feedback and message put/edit/delete through the unchanged 
 it('drains a Session log above the configured maxBytes across consecutive routed requests', async () => {
   const maxBytes = 4096
   const { ctx, server } = await boot({ enabled: true, maxBytes }, { sequence: ['success'], repeatLast: true })
-  const session = ctx.sessions.create(brandString<SessionId>('bounded-upload'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('bounded-upload') })
   const handle = await ctx.sessionPersistence.create(session.header)
   try {
     session.append('turn/start', { turn: 1 })
@@ -186,7 +188,7 @@ it('drains a Session log above the configured maxBytes across consecutive routed
 
 it('changes API log upload on the next request without replacing the plugin fiber', async () => {
   const { ctx, server } = await boot({ enabled: true }, { sequence: ['success'], repeatLast: true })
-  const session = ctx.sessions.create(brandString<SessionId>('live-upload-setting'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('live-upload-setting') })
   session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'Hello' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
   const entry = [...ctx.loader.entries()].find(entry => entry.options.name === '@deepseek-ai/dsh-session-log-deepseek')!
   const fiber = entry.fiber

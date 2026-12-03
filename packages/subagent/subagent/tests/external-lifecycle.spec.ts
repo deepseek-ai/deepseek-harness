@@ -11,6 +11,7 @@ import SubagentRuntime from '../src/index.ts'
 import type { SubagentStartRequest, SubagentRun, SubagentResult } from '../src/types.ts'
 import { externalTestParent } from './external-activation-helpers.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const complete: SubagentResult = { output: [], stopReason: 'completed' }
 
@@ -89,7 +90,7 @@ describe('external activation ownership', () => {
   it('cleans an external execution whose id collides with a resident Session', async () => {
     const dispose = vi.fn(() => Promise.resolve())
     const fixture = await setup(() => Promise.resolve(run('occupied-id', Promise.resolve(complete), dispose)))
-    fixture.ctx.sessions.create(brandString<SessionId>('occupied-id'))
+    await createLiveSession(fixture.ctx, { id: brandString<SessionId>('occupied-id') })
     await expect(fixture.start()).rejects.toMatchObject({ code: 'DUPLICATE_CHILD' })
     expect(dispose).toHaveBeenCalledTimes(1)
     expect(fixture.ctx.sessionProjections.snapshot(fixture.parent.session, ['subagentCatalog']).values.subagentCatalog).toEqual([])

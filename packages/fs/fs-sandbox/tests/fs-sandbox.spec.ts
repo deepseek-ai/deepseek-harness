@@ -19,7 +19,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { FsTarget } from '@deepseek-ai/dsh-fs'
 import SandboxPolicyService, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { Session } from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
@@ -35,7 +36,7 @@ let fiber: Awaited<ReturnType<Context['plugin']>>
 
 async function boot(mode: SandboxMode): Promise<void> {
   ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: workspace })
   fiber = await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
@@ -104,8 +105,8 @@ describe('workspace-write containment', () => {
 
   it('applies session grants to writes and edits until their plugin unloads', async ({ onTestFinished }) => {
     onTestFinished(() => ctx.fiber.dispose())
-    const first = Session.create(brandString<SessionId>('memory-first'))
-    const second = Session.create(brandString<SessionId>('memory-second'))
+    const first = await createUnpublishedSession(ctx, { id: brandString<SessionId>('memory-first') })
+    const second = await createUnpublishedSession(ctx, { id: brandString<SessionId>('memory-second') })
     const path = join(outside, 'memory.txt')
     const write = async (session: Session, content: string) => fs.writeText(
       await target(path), content, undefined, undefined, ctx.sandboxPolicy.resolve({ session }),

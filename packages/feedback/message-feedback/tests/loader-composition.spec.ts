@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -47,6 +48,7 @@ async function loadComposition(configPath: string): Promise<Context> {
     config: { path: pathToFileURL(configPath).href },
   })
   await ctx.loader.await()
+  await ctx.plugin(MemorySessionDataService)
   const unloaded = [...ctx.loader.entries()]
     .filter(entry => entry.fiber === undefined && !entry.disabled)
     .map(entry => entry.options.name)
@@ -85,7 +87,7 @@ describe('message feedback through a real Loader composition', () => {
     expect(remoteMethods(first.messageFeedback).map(marker => marker.method))
       .toEqual(['list', 'put', 'delete'])
 
-    const live = first.sessions.create(brandString<SessionId>('loader-feedback'), { meta: { cwd: root } })
+    const live = await createLiveSession(first, { id: brandString<SessionId>('loader-feedback'), meta: { cwd: root } })
     // The owning Agent lifecycle activates the backend writer for its published Session; from
     // here the mounted JSONL routing sends `session/event` appends and `session/flush` barriers
     // to this write handle, and the service's flush barrier waits for that listener.

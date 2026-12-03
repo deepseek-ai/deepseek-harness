@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -65,8 +65,10 @@ function providePersistence(ctx: Context, persistence: Record<string, unknown>):
   return ctx.provide('sessionPersistence', testSessionPersistence(ctx, persistence) as never)
 }
 
-function agent(ctx: Context, meta: SessionHeader): Agent {
-  const session = ctx.sessions.create(meta.id, { meta })
+async function agent(ctx: Context, meta: SessionHeader): Promise<Agent> {
+  const fixtures = ctx.isolate('sessionData')
+  await fixtures.plugin(MemorySessionDataService)
+  const session = await createLiveSession(fixtures, { id: meta.id, meta })
   return { id: meta.id, session, status: 'idle', ctx } as Agent
 }
 
@@ -121,7 +123,7 @@ describe('ApiSession Agent lookup and recovery', () => {
 
   it('projects live Agent contexts and maps missing cold identities through Typert lookup failures', async () => {
     const { ctx } = await harness()
-    const live = agent(ctx, header('live'))
+    const live = await agent(ctx, header('live'))
     await ctx.agents.register(live)
     providePersistence(ctx, {
       list: () => Promise.resolve([]),
@@ -141,7 +143,7 @@ describe('ApiSession Agent lookup and recovery', () => {
       list: () => Promise.resolve([ordinaryMeta]),
       inspect: () => Promise.resolve({ meta: ordinaryMeta, events: [] }),
     })
-    const winner = agent(ordinary.ctx, ordinaryMeta)
+    const winner = await agent(ordinary.ctx, ordinaryMeta)
     vi.spyOn(ordinary.ctx.agents, 'resume').mockImplementation(async () => {
       await ordinary.ctx.agents.register(winner)
       throw new Error('raced publication')
@@ -155,9 +157,7 @@ describe('ApiSession Agent lookup and recovery', () => {
       inspect: () => Promise.resolve({ meta: childMeta, events: [] }),
     })
     vi.spyOn(child.ctx.agents, 'resume').mockImplementation(async () => {
-      child.ctx.sessions.create(childMeta.id, {
-        meta: { ...childMeta, parentSession: brandString<SessionId>('parent'), origin: 'subagent' },
-      })
+      await agent(child.ctx, { ...childMeta, parentSession: brandString<SessionId>('parent'), origin: 'subagent' })
       throw new Error('raced child publication')
     })
     await expect(child.agents.resolveAgent(childMeta.id)).resolves.toMatchObject({
@@ -245,10 +245,8 @@ describe('ApiSession creation', () => {
       inspect: () => Promise.resolve({ meta: childMeta, events: [] }),
     })
     child.ctx.provide('agentPresets', {
-      resolve: () => {
-        child.ctx.sessions.create(childMeta.id, {
-          meta: { ...childMeta, parentSession: brandString<SessionId>('parent'), origin: 'subagent' },
-        })
+      resolve: async () => {
+        await agent(child.ctx, { ...childMeta, parentSession: brandString<SessionId>('parent'), origin: 'subagent' })
         return Promise.resolve({ id: 'standard' })
       },
       mount: () => Promise.resolve(),

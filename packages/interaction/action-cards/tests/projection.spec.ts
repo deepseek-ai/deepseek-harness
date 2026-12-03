@@ -1,13 +1,23 @@
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createUserMessage, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import {
   SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq, type SessionEvent, type SessionHeader,
 } from '@deepseek-ai/dsh-session'
-import { appendPluginRecord, Session } from '@deepseek-ai/dsh-session-store'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { actionCardProjection, type ActionCardState } from '../src/projection.ts'
 import type { ActionCardDecision, ActionCardId } from '../src/types.ts'
 import { ACTION, fixture, proposal } from './fixture.ts'
+
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
@@ -46,8 +56,8 @@ function idOf(event: SessionEvent<'assistant/message'>): ActionCardId {
   return brandString<ActionCardId>(event.data.message.id)
 }
 
-function records(...data: ActionCardDecision[]): readonly SessionEvent[] {
-  const session = Session.create(brandString<SessionId>('records'))
+async function records(...data: ActionCardDecision[]): Promise<readonly SessionEvent[]> {
+  const session = await createUnpublishedSession(await memoryFixtureContext(), { id: brandString<SessionId>('records') })
   for (const value of data) session.append('action-cards/decision', value)
   return session.snapshotEvents()
 }
@@ -130,8 +140,8 @@ it('ignores the events a forked Session inherits from its parent', () => {
   expect(forked.view.decisions).toEqual({})
 })
 
-it('records valid decisions as pending status until a status notice acknowledges them', () => {
-  const [created, malformed, dismissed] = records(
+it('records valid decisions as pending status until a status notice acknowledges them', async () => {
+  const [created, malformed, dismissed] = await records(
     { cardId: card('a'), action: 'test_action', phase: 'creating', data: { value: 1 } },
     { cardId: card('a'), action: 'test_action', phase: '' },
     { cardId: card('b'), action: 'test_action', phase: 'dismissed' },
@@ -148,8 +158,8 @@ it('records valid decisions as pending status until a status notice acknowledges
   expect(projection.apply(state, user)).toBe(state)
 })
 
-it('reads decisions that earlier builds recorded as plugin records', () => {
-  const session = Session.create(brandString<SessionId>('legacy'))
+it('reads decisions that earlier builds recorded as plugin records', async () => {
+  const session = await createUnpublishedSession(await memoryFixtureContext(), { id: brandString<SessionId>('legacy') })
   appendPluginRecord(session, 'plugin:action-cards/decision', { cardId: card('a'), action: 'test_action', phase: 'dismissed' })
   const [legacy] = session.snapshotEvents()
   const state = fold([legacy!])

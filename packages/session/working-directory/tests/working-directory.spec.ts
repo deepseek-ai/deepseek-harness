@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory, { type Config as WorkingDirectoryConfig } from '@deepseek-ai/dsh-working-directory'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -60,7 +60,8 @@ describe('Session working directories', () => {
     const child = join(f.root, 'child')
     await mkdir(child)
     await f.ctx.workingDirectory.set(f.agent, child)
-    const restored = f.ctx.sessions.create(brandString<SessionId>('restored'), {
+    const restored = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('restored'),
       meta: { cwd: f.root }, seed: f.agent.session.snapshotEvents(),
     })
     expect(f.ctx.workingDirectory.get(restored)).toBe(child)
@@ -82,8 +83,8 @@ describe('Session working directories', () => {
     // An open Session's client view carries the selection; a Session list row's summary does not.
     expect(f.ctx.sessionProjections.snapshot(session).values.workingDirectoryEnvironment).toEqual({ id: 'build', cwd: '/srv/other' })
     expect(f.ctx.sessionProjections.summaryKeys()).not.toContain('workingDirectoryEnvironment')
-    const restored = f.ctx.sessions.create(brandString<SessionId>('restored-selection'), {
-      meta: { cwd: f.root }, seed: session.snapshotEvents(),
+    const restored = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('restored-selection'), meta: { cwd: f.root }, seed: session.snapshotEvents(),
     })
     expect(f.ctx.workingDirectory.environment(restored)).toEqual({ id: 'build', cwd: '/srv/other' })
     await f.ctx.workingDirectory.set(f.agent, child)
@@ -99,8 +100,8 @@ describe('Session working directories', () => {
     f.agent.session.append('workspace-root/change', { cwd: child, environment: { id: 'build', cwd: '/srv/app' } })
     expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(child)
     await expect(f.ctx.workingDirectory.ensure(f.agent)).resolves.toBe(child)
-    const restored = f.ctx.sessions.create(brandString<SessionId>('restored-environment'), {
-      meta: { cwd: f.root }, seed: f.agent.session.snapshotEvents(),
+    const restored = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('restored-environment'), meta: { cwd: f.root }, seed: f.agent.session.snapshotEvents(),
     })
     expect(f.ctx.workingDirectory.get(restored)).toBe(child)
   })
@@ -109,11 +110,12 @@ describe('Session working directories', () => {
     await using f = await fixture()
     const directory = join(f.root, 'moved')
     await mkdir(directory)
-    const withoutOrigin = f.ctx.sessions.create(brandString<SessionId>('wire-without-origin'))
+    const withoutOrigin = await createLiveSession(f.ctx, { id: brandString<SessionId>('wire-without-origin') })
     expect(f.ctx.sessionProjections.snapshot(withoutOrigin).values.workingDirectory).toBeNull()
     expect(f.ctx.sessionProjections.snapshot(f.agent.session).values.workingDirectory).toBe(f.root)
     await f.ctx.workingDirectory.set(f.agent, directory)
-    const restored = f.ctx.sessions.create(brandString<SessionId>('wire-restored'), {
+    const restored = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('wire-restored'),
       meta: { cwd: f.root }, seed: f.agent.session.snapshotEvents(),
     })
     expect(f.ctx.agents.get(restored.id)).toBeUndefined()
