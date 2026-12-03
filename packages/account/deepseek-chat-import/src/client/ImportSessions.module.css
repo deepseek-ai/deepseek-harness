@@ -74,8 +74,9 @@
   gap: 8px;
 }
 
-/* One 88px box holds the empty drop zone and the chosen file, so choosing a
-   file does not change the dialog height. */
+/* One 88px box holds the empty drop zone, the chosen file, the account card,
+   and the sign-in prompt, so neither choosing a file nor switching the source
+   changes the dialog height. */
 .source {
   display: flex;
   align-items: center;
@@ -90,15 +91,20 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.drop {
+/* The empty drop zone, the account card, and the sign-in prompt stack a glyph
+   over two lines, so a line of one source sits where the other source has it. */
+.stack {
   flex-direction: column;
   justify-content: center;
   gap: 2px;
-  /* The icon and two text lines are 68px tall; 8px block padding keeps the zone at the shared 88px. */
+  /* The glyph and two text lines are 68px tall; 8px block padding keeps the box at the shared 88px. */
   padding-block: 8px;
+  text-align: center;
+}
+
+.drop {
   border: 1px dashed var(--dsw-alias-border-l3);
   font: inherit;
-  text-align: center;
   cursor: pointer;
 }
 
@@ -122,21 +128,22 @@
   border-color: var(--dsw-alias-state-error-primary);
 }
 
-.dropIcon {
+.stackIcon {
+  flex: none;
   margin-bottom: 4px;
   color: var(--dsw-alias-label-secondary);
 }
 
-.dragging .dropIcon {
+.dragging .stackIcon {
   color: var(--dsw-alias-state-business-primary);
 }
 
-.dropTitle {
+.stackTitle {
   font-size: 14px;
   line-height: 22px;
 }
 
-.dropHint {
+.stackHint {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
   line-height: 18px;
@@ -155,6 +162,7 @@
 }
 
 .fileName {
+  max-width: 100%;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -282,11 +290,79 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* A 4px track. The fill is the measured part of a phase; while nothing is
+   measured, two runs sweep the track from its start to its end. */
 .progress {
-  display: block;
+  position: relative;
+  overflow: hidden;
   width: 100%;
-  height: 6px;
-  accent-color: var(--dsw-alias-state-business-primary);
+  height: 4px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-border-l3);
+}
+
+.progressFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-state-business-primary);
+  transition: inline-size 0.2s ease-out;
+}
+
+/* A run is as wide as the track; its transform sets where it starts and how
+   much of the track it covers, so the sweep is composited without layout. */
+.progressRun {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  background: var(--dsw-alias-state-business-primary);
+  animation: dsh-chat-import-run 2.1s cubic-bezier(0.65, 0.815, 0.735, 0.395) infinite;
+}
+
+.progressRunLate {
+  animation: dsh-chat-import-run-late 2.1s cubic-bezier(0.165, 0.84, 0.44, 1) 1.15s infinite both;
+}
+
+/* The first run enters short and leaves long. */
+@keyframes dsh-chat-import-run {
+  from {
+    transform: translateX(-35%) scaleX(0.35);
+  }
+
+  60%,
+  to {
+    transform: translateX(100%) scaleX(0.9);
+  }
+}
+
+/* The second run enters long and leaves short, after the first has passed the middle. */
+@keyframes dsh-chat-import-run-late {
+  from {
+    transform: translateX(-200%) scaleX(2);
+  }
+
+  60%,
+  to {
+    transform: translateX(107%) scaleX(0.08);
+  }
+}
+
+/* Without motion, a fixed part of the track marks the phase as running. */
+@media (prefers-reduced-motion: reduce) {
+  .progressFill {
+    transition: none;
+  }
+
+  .progressRun {
+    transform: translateX(30%) scaleX(0.4);
+    animation: none;
+  }
+
+  .progressRunLate {
+    display: none;
+  }
 }
 
 .done {
@@ -340,35 +416,40 @@
 }
 
 /* The signed-out account source: the prompt on the left, its sign-in action on the right, in the shared 88px box. */
+/* The sign-in button is 6px taller than a title line; 6px block padding keeps the box at the shared 88px. */
 .signedOut {
-  justify-content: space-between;
+  padding-block: 6px;
 }
 
-.signedOutText {
-  min-width: 0;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 13px;
-  line-height: 20px;
-}
-
-/* The prompt wraps; its action keeps one line at its own width. */
 .signIn {
   flex: none;
   white-space: nowrap;
 }
 
-/* Placeholder portrait of the account card; the card names the account in text. */
-.accountIcon {
+/* The account's picture or a placeholder glyph, 8px larger than the upload glyph and centered on it: the block
+   margins leave the glyph's 24px of layout height, so the name and the contact sit where the upload tab has its lines. */
+.portrait {
   display: flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  overflow: hidden;
+  width: 28px;
+  height: 28px;
+  margin-block: -4px 0;
   border-radius: 50%;
   corner-shape: round;
   background: var(--dsw-alias-bg-skeleton);
   color: var(--dsw-alias-label-tertiary);
+}
+
+.portraitImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  corner-shape: round;
+  object-fit: cover;
 }
 
 /* What the user can do while the server writes the export. */

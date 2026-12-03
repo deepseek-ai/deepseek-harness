@@ -41,7 +41,9 @@ function registerUi(ctx: Context): void {
     scope.effect(() => {
       readProfile = async () => {
         const profile = await scope.remote.account.getProfile(scope.accountUi.clientMetadata(ctx.locale.getSnapshot().active))
-        return profile.ok && profile.value?.status === 'ready' ? { name: profile.value.value.name, contact: profile.value.value.contact } : null
+        if (!profile.ok || profile.value?.status !== 'ready') return null
+        const { name, contact, avatarUrl } = profile.value.value
+        return { name, contact, avatarUrl: avatarUrl ?? null }
       }
       return () => { readProfile = undefined }
     }, 'deepseek-chat-import: account profile reader')

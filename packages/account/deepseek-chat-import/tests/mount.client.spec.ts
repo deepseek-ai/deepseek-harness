@@ -232,7 +232,9 @@ it('reads the signed-in account for its card, and reports an unreadable profile 
   b.ctx.provide('remote.account', { getProfile } as never)
   const ui = accountUi(b.ctx, 'credential-stored')
   await settled()
-  expect(await face.loadAccount()).toEqual({ name: 'Ada', contact: '138****0000' })
+  expect(await face.loadAccount()).toEqual({ name: 'Ada', contact: '138****0000', avatarUrl: null })
+  profile.value.avatarUrl = 'https://cdn.example.invalid/ada.png' as never
+  expect(await face.loadAccount()).toEqual({ name: 'Ada', contact: '138****0000', avatarUrl: 'https://cdn.example.invalid/ada.png' })
   expect(ui.clientMetadata).toHaveBeenCalledWith(b.ctx.locale.getSnapshot().active)
   expect(getProfile).toHaveBeenCalledWith(CLIENT)
   for (const answer of [

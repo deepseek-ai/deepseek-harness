@@ -67,7 +67,7 @@ function observable<T>(initial: T) {
   }
 }
 
-const ADA: DeepseekChatImportAccount = { name: 'Ada', contact: '138****0000' }
+const ADA: DeepseekChatImportAccount = { name: 'Ada', contact: '138****0000', avatarUrl: null }
 
 interface BenchOptions {
   allowed?: boolean
@@ -243,13 +243,22 @@ describe('ImportSessionsRow', () => {
     const bar = () => dialog.getByRole('progressbar')
     act(() => { report?.({ phase: 'uploading', fraction: 0.375 }) })
     expect(dialog.getByRole('status').textContent).toBe('Uploading 37%')
-    expect([bar().getAttribute('value'), bar().getAttribute('max'), bar().getAttribute('aria-label')]).toEqual(['0.375', '1', 'Uploading 37%'])
+    expect([bar().getAttribute('aria-valuenow'), bar().getAttribute('aria-valuemax'), bar().getAttribute('aria-label')])
+      .toEqual(['0.375', '1', 'Uploading 37%'])
+    // The filled part of the track is the measured part of the phase.
+    const fill = (): string | undefined => bar().querySelector<HTMLElement>(':scope > span')?.style.inlineSize
+    expect([bar().childElementCount, fill()]).toEqual([1, '37.5%'])
     act(() => { report?.({ phase: 'reading' }) })
     expect(dialog.getByRole('status').textContent).toBe('Importing…')
-    expect(bar().hasAttribute('value')).toBe(false)
+    // Nothing is measured: two runs sweep the track and the bar reports no value.
+    expect([bar().hasAttribute('aria-valuenow'), bar().childElementCount, fill()]).toEqual([false, 2, ''])
+    // Before the first Session is written the Host is storing images, so the bar still sweeps.
+    act(() => { report?.({ phase: 'importing', done: 0, total: 3 }) })
+    expect(dialog.getByRole('status').textContent).toBe('Importing 0/3')
+    expect([bar().hasAttribute('aria-valuenow'), bar().childElementCount]).toEqual([false, 2])
     act(() => { report?.({ phase: 'importing', done: 1, total: 3 }) })
     expect(dialog.getByRole('status').textContent).toBe('Importing 1/3')
-    expect([bar().getAttribute('value'), bar().getAttribute('max')]).toEqual(['1', '3'])
+    expect([bar().getAttribute('aria-valuenow'), bar().getAttribute('aria-valuemax'), bar().childElementCount]).toEqual(['1', '3', 1])
     await act(async () => { pending.resolve({ ok: true, result: RESULT }) })
     expect(dialog.queryByRole('progressbar')).toBeNull()
     expect(dialog.queryByText(ONE_TIME_NOTE)).toBeNull()
@@ -498,24 +507,24 @@ describe('ImportSessionsRow', () => {
       expect(dialog.queryByRole('tablist')).toBeNull()
       const bar = () => dialog.getByRole('progressbar')
       expect(dialog.getByRole('status').textContent).toBe('Requesting your chat export…')
-      expect(bar().hasAttribute('value')).toBe(false)
+      expect(bar().hasAttribute('aria-valuenow')).toBe(false)
       const hint = /The export continues after you close this dialog/
       expect(dialog.queryByText(hint)).toBeNull()
       act(() => { report?.({ phase: 'waiting' }) })
       expect(dialog.getByRole('status').textContent).toBe('DeepSeek is exporting your chats…')
       expect(dialog.getByText(hint)).toBeTruthy()
-      expect(bar().hasAttribute('value')).toBe(false)
+      expect(bar().hasAttribute('aria-valuenow')).toBe(false)
       act(() => { report?.({ phase: 'downloading', received: 1024, total: null }) })
       expect(dialog.getByRole('status').textContent).toBe('Downloading, 1.0KB received')
-      expect(bar().hasAttribute('value')).toBe(false)
+      expect(bar().hasAttribute('aria-valuenow')).toBe(false)
       expect(dialog.queryByText(hint)).toBeNull()
       // An empty download declares a size the fraction cannot use.
       act(() => { report?.({ phase: 'downloading', received: 0, total: 0 }) })
       expect(dialog.getByRole('status').textContent).toBe('Downloading, 0B received')
-      expect(bar().hasAttribute('value')).toBe(false)
+      expect(bar().hasAttribute('aria-valuenow')).toBe(false)
       act(() => { report?.({ phase: 'downloading', received: 300, total: 800 }) })
       expect(dialog.getByRole('status').textContent).toBe('Downloading 37%')
-      expect([bar().getAttribute('value'), bar().getAttribute('max')]).toEqual(['300', '800'])
+      expect([bar().getAttribute('aria-valuenow'), bar().getAttribute('aria-valuemax')]).toEqual(['300', '800'])
       act(() => { report?.({ phase: 'importing', done: 2, total: 2 }) })
       expect(dialog.getByRole('status').textContent).toBe('Importing 2/2')
       const result = { ...RESULT, omittedByLimit: 0, skipped: [] }
@@ -562,20 +571,40 @@ describe('ImportSessionsRow', () => {
 
     it.each([
       ['a profile that cannot be read', null, 'DeepSeek account', null],
-      ['a profile without a name', { name: null, contact: 'a***@example.invalid' }, 'DeepSeek account', 'a***@example.invalid'],
-      ['a profile without a contact', { name: 'Ada', contact: null }, 'Ada', null],
+      ['a profile without a name', { name: null, contact: 'a***@example.invalid', avatarUrl: null }, 'DeepSeek account', 'a***@example.invalid'],
+      ['a profile without a contact', { name: 'Ada', contact: null, avatarUrl: null }, 'Ada', null],
     ] as const)('names the account from %s', async (_name, profile, name, contact) => {
       const { view, loadAccount } = bench({ account: SIGNED_IN, loadAccount: () => Promise.resolve(profile) })
       const dialog = await open(view)
       await act(async () => { await loadAccount.mock.results[0]?.value })
+      // The card stacks the portrait, the name, and the contact line, which keeps its height without a contact.
       const card = dialog.getByText(name).parentElement
-      expect(card?.childElementCount).toBe(contact === null ? 1 : 2)
-      if (contact !== null) expect(dialog.getByText(contact)).toBeTruthy()
+      expect(card?.childElementCount).toBe(3)
+      expect(card?.lastElementChild?.textContent).toBe(contact ?? '\u00a0')
+      expect(card?.querySelector('img')).toBeNull()
+    })
+
+    it('shows the picture of the profile, and the placeholder glyph when the picture does not load', async () => {
+      const loading = Promise.withResolvers<DeepseekChatImportAccount | null>()
+      const { view } = bench({ account: SIGNED_IN, loadAccount: () => loading.promise })
+      const dialog = await open(view)
+      const portrait = (name = 'Ada') => dialog.getByText(name).parentElement?.firstElementChild
+      // Before the profile arrives the card has no picture to show.
+      expect(portrait('DeepSeek account')?.querySelector('svg')).toBeTruthy()
+      await act(async () => { loading.resolve({ ...ADA, avatarUrl: 'https://cdn.example.invalid/ada.png' }) })
+      const picture = portrait()?.querySelector('img')
+      expect([picture?.getAttribute('src'), picture?.getAttribute('alt'), picture?.getAttribute('referrerpolicy')])
+        .toEqual(['https://cdn.example.invalid/ada.png', '', 'no-referrer'])
+      expect(portrait()?.querySelector('svg')).toBeNull()
+      if (picture === null || picture === undefined) throw new Error('the card shows no picture')
+      fireEvent.error(picture)
+      expect(portrait()?.querySelector('img')).toBeNull()
+      expect(portrait()?.querySelector('svg')).toBeTruthy()
     })
 
     it('reads the profile again for the next sign-in, and drops a profile that arrives after its card left', async () => {
       const first = Promise.withResolvers<DeepseekChatImportAccount | null>()
-      const loads = [first.promise, Promise.resolve<DeepseekChatImportAccount | null>({ name: 'Grace', contact: null })]
+      const loads = [first.promise, Promise.resolve<DeepseekChatImportAccount | null>({ name: 'Grace', contact: null, avatarUrl: null })]
       const { view, loadAccount, setAccount } = bench({ account: SIGNED_IN, loadAccount: () => loads.shift() ?? Promise.resolve(null) })
       const dialog = await open(view)
       // The account signs out before its profile arrives.

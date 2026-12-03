@@ -91,7 +91,7 @@ interface Config {
 
 这两个请求放在 `dsh-deepseek-account` 中，是仅供 Host 使用的方法 `requestChatHistoryExport()` 和 `getChatHistoryExport()`，写法与已经使用 `harnessOrigin` 的通知请求相同。账号服务因此保管 token、发送客户端身份请求头、删除被拒绝的授权，本包只拿到解释后的结果。代价是导出的路径、业务码和任务状态成为账号包的知识。备选做法是本包经 `ctx.deepseekAuth` 自己请求 Harness API；它需要账号服务对 `harnessOrigin` 放出 token，而现在只对 `inferenceOrigin` 放出，留到以后重构账号请求时再做。
 
-浏览器读取 `limits().account` 得知 Host 是否有账号服务，并读取账号设置插件的可选服务 `accountUi`、`accountSignIn` 和 `remote.account`，分别取得登录状态、登录操作和账号卡片上的名称。Host 服务或账号界面不存在时，对话框只保留上传一种来源。浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框，因此对话框出现时来源已经确定，渲染通用设置不会向 Host 发请求。
+浏览器读取 `limits().account` 得知 Host 是否有账号服务，并读取账号设置插件的可选服务 `accountUi`、`accountSignIn` 和 `remote.account`，分别取得登录状态、登录操作和账号卡片上的名称与头像。Host 服务或账号界面不存在时，对话框只保留上传一种来源。浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框，因此对话框出现时来源已经确定，渲染通用设置不会向 Host 发请求。
 
 ### 读取导出产物
 
@@ -201,7 +201,7 @@ Assistant 消息的 `source` 为 `{ kind: 'model', provider: 'deepseek-chat-expo
 ### Client
 
 - 插件的 client 面 `$mount` 自己的 `/remote` 贡献（与 `dsh-api-remote-access` 相同的自挂载方式，不进入 `dsh-api-remotes` 聚合），把 `ImportSessionsRow` 注册为 `settings.general.group.data.item` 条目。该行仅在 `useRemoteAccess('deepseekChatImport/limits')` 为真时渲染；对话框是该行的本地状态，通过 `Modal` portal 渲染，因此叠在设置面板之上，Escape 只关闭对话框。
-- 对话框用同一个 88px 高的框承载空的文件区域和已选文件，因此选择文件不改变对话框高度。导入进行中，表单换成该文件、一行状态文字和进度条，只保留“取消”一个操作。
+- 对话框用同一个 88px 高的框承载空的文件区域、已选文件、账号卡片和登录提示，因此选择文件和切换来源都不改变对话框高度。文件区域、账号卡片和登录提示都是一个图标加两行文字的纵向排列，一种来源的文字行与另一种来源的文字行位置相同。账号卡片显示账号资料里的头像；账号没有头像或头像加载失败时显示占位图标。导入进行中，表单换成该文件或账号卡片、一行状态文字和进度条，只保留“取消”一个操作。进度条按阶段中可度量的部分填充；没有可度量的部分时（包括第一个会话写入之前的导入阶段），两段滑块沿轨道滑动；系统设置了减弱动态效果时，滑动换成轨道上固定的一段。
 - ui-sidebar 声明 HOC slot `sidebar.session.action`（`scope: 'root'`，owner `{ wide: boolean }`），包裹新建会话行的内容，占用方以 `children` 收到该内容，返回它（可再包裹）并附上自己的控件。随产品发布的组合不注册占用方。
 - 服务页面上的上传使用 `XMLHttpRequest`，因为 Fetch 不提供上传进度。Host 跑在页面之外执行上下文中的页面（静态 Cloudflare Pages 预览）提供 `__DSH_TRANSPORT__.fetch`：压缩包经该载体传输，没有字节进度，直接进入读取与导入阶段。URL 是相对 `document.baseURI` 解析的 `UPLOAD_ROUTE`，因此加路径前缀的代理仍然可用。非 200 应答、没有 outcome 行的应答、不是合法协议值的行或连接失败归为 `upload-failed` 结果；抛出的错误以未知失败文案显示。
 - 载体选择没有复用 `@deepseek-ai/dsh-client-file-upload`。该包的服务会缓冲整个应答，流式 NDJSON 进度会丢失，而且它的 `post` 方法不在公开接口上；把选择留在本包内同时保住了进度行与包依赖边界。
