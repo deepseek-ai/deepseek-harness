@@ -146,7 +146,7 @@ describe('progress', () => {
 
   it.each([
     [{ error: 'busy', errorCode: 'session/agent-busy' }, 'The session is busy. Try continuing it later.'],
-    [{ error: 'held', errorCode: 'session/writer-held' }, 'Another process is using this session.'],
+    [{ error: 'held', errorCode: 'session/writer-held' }, 'Another instance of the app is using this session.'],
     [{ error: 'internal failure', errorCode: 'gateway/internal' }, 'Could not continue: internal failure'],
     [{ error: 'restore exploded' }, 'Could not continue: restore exploded'],
     [{}, 'Could not continue: '],
