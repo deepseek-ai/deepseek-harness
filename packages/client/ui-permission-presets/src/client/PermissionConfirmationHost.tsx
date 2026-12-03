@@ -1,0 +1,129 @@
+/**
+ * Shared risk confirmation modal host for every permission switch surface
+ * (composer picker, `/permission` slash popup, and General settings default).
+ * Renders the title, risk description, optional preset-owned middle content via
+ * the `permission.confirmation.content` keyed slot, the consent checkbox, and
+ * the persistent "don't ask again" checkbox.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { RiskConfirmation } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {
+  HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime,
+} from '@deepseek-ai/dsh-client-ui-slots/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import type { PendingPermissionConfirmation, PermissionSkipState } from './confirmation.ts'
+import type { PERMISSION_ACCESS_NS } from './locales.ts'
+import { resolveModeConfirmation, type PermissionModeMap } from './registry.ts'
+
+/** Owner props passed into the `permission.confirmation.content` keyed slot. */
+export interface PermissionConfirmationContentOwnerProps {
+  /** Machine preset id being confirmed (for example `'auto'`). */
+  readonly preset: string
+  /** Whether the user is switching a live session or the new-session default. */
+  readonly target: 'session' | 'default'
+  /** Dismiss the confirmation dialog without switching modes (for actions such as opening settings). */
+  readonly dismiss: () => void
+}
+
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface SlotMap {
+    /**
+     * Optional middle content rendered inside the permission confirmation
+     * dialog between its description and the acknowledgement checkbox.
+     * Keyed by permission preset id.
+     */
+    'permission.confirmation.content': {
+      kind: 'keyed'
+      scope: 'root'
+      owner: PermissionConfirmationContentOwnerProps
+    }
+  }
+}
+
+/** Business face injected into {@link PermissionConfirmationHost}. */
+export interface PermissionConfirmationHostInjected {
+  hooks: {
+    /** Active confirmation waiting for user input, or null when closed. */
+    pendingConfirmation: HostObservable<PendingPermissionConfirmation | null>
+    /** Registered mode presentation resolvers. */
+    permissionModes: HostObservable<PermissionModeMap>
+    /** Host-persisted skip-confirmation state and writability. */
+    permissionSkip: HostObservable<PermissionSkipState>
+  }
+  /** Confirm the active dialog, optionally saving `skipConfirmations` for its preset. */
+  confirm: (remember: boolean) => void
+  /** Cancel or dismiss the active dialog without switching modes. */
+  cancel: () => void
+}
+
+/** Complete props for {@link PermissionConfirmationHost}. */
+export type PermissionConfirmationHostProps =
+  PropsRuntime<'shell.overlay'>
+  & PropsRenderSlots<'permission.confirmation.content'>
+  & PropsLocale<typeof PERMISSION_ACCESS_NS>
+  & InjectFace<PermissionConfirmationHostInjected>
+
+/**
+ * Render the single shared permission confirmation dialog while a switch is pending.
+ * @param props - overlay slot props, confirmation state hooks, and callbacks.
+ * @returns the confirmation modal when open, or null when idle.
+ */
+export function PermissionConfirmationHost({
+  cancel,
+  confirm,
+  renderSlot,
+  t,
+  usePendingConfirmation,
+  usePermissionModes,
+  usePermissionSkip,
+}: PermissionConfirmationHostProps) {
+  const pending = usePendingConfirmation(state => state)
+  const modes = usePermissionModes(map => map)
+  const skipState = usePermissionSkip(state => state)
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [remembered, setRemembered] = useState(false)
+
+  useEffect(() => {
+    setAcknowledged(false)
+    setRemembered(false)
+  }, [pending])
+
+  const onConfirm = useCallback((): void => {
+    confirm(remembered)
+  }, [confirm, remembered])
+
+  const confirmation = pending === null ? undefined : resolveModeConfirmation(modes, pending.preset, pending.target)
+  const allowSkip = confirmation !== undefined && confirmation.allowSkip !== false && skipState.writable
+  const rememberLabel = t('confirm.dontRemind')
+  const remember = useMemo(
+    () => (allowSkip ? { label: rememberLabel, checked: remembered, onChange: setRemembered } : undefined),
+    [allowSkip, rememberLabel, remembered],
+  )
+
+  if (pending === null || confirmation === undefined) return null
+
+  const middle = renderSlot('permission.confirmation.content', {
+    preset: pending.preset,
+    target: pending.target,
+    dismiss: cancel,
+  }, { entryKey: pending.preset })
+
+  return (
+    <RiskConfirmation
+      open
+      title={confirmation.title}
+      description={confirmation.description}
+      acknowledgeLabel={confirmation.acknowledgeLabel ?? t('confirm.acknowledge')}
+      remember={remember}
+      cancelLabel={confirmation.cancelLabel ?? t('confirm.cancel')}
+      closeLabel={t('close')}
+      confirmLabel={confirmation.confirmLabel}
+      acknowledged={acknowledged}
+      onAcknowledgedChange={setAcknowledged}
+      onCancel={cancel}
+      onConfirm={onConfirm}
+    >
+      {middle}
+    </RiskConfirmation>
+  )
+}

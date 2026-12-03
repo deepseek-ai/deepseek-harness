@@ -524,13 +524,49 @@ describe('new-session default', () => {
     })
   })
 
-  it('fails to read a stored default outside the configured preset table until it is repaired', async () => {
+  it('allows a live dynamic preset such as Auto as default and falls back when absent', async () => {
     const ctx = await mountedStore()
-    await mountAuto(ctx)
+    let admissions = 0
+    const fiber = await mountAuto(ctx, () => { admissions += 1 })
+    expect(ctx.permissionPresets.catalog().defaultOptions.map(option => option.value))
+      .toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
+
     await configurations.get(ctx)!.update({ defaultPreset: AUTO_PRESET })
+    expect(ctx.permissionPresets.defaultPreset).toBe(AUTO_PRESET)
+    expect(ctx.permissionPresets.catalog().defaultPreset).toBe(AUTO_PRESET)
+
+    const session = (await ctx.agents.create({ sessionId: brandString<SessionId>('auto-default') })).agent.session
+    expect(admissions).toBe(1)
+    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
+
+    // Uninstalling Auto falls back to the composed default rather than breaking catalog reads.
+    await fiber.dispose()
+    expect(ctx.permissionPresets.catalog().defaultOptions.map(option => option.value))
+      .toEqual(['workspace-write', 'danger-full-access'])
+    expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
+    expect(ctx.permissionPresets.catalog().defaultPreset).toBe('workspace-write')
+
+    // A bogus configured preset still fails loud until repaired.
+    await configurations.get(ctx)!.update({ defaultPreset: 'nonexistent' })
     expect(() => ctx.permissionPresets.defaultPreset).toThrow(/unknown default preset/)
     await configurations.get(ctx)!.update({ defaultPreset: 'workspace-write' })
     expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
+  })
+
+  it('defers validating a configured Auto default at startup until its integration mounts', async () => {
+    const ctx = await mounted({ config: { defaultPreset: AUTO_PRESET } })
+    expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
+    await mountAuto(ctx)
+    expect(ctx.permissionPresets.defaultPreset).toBe(AUTO_PRESET)
+  })
+
+  it('rejects a static unknown defaultPreset or custom at startup and fails when no fallback exists', async () => {
+    await expect(mounted({ config: { defaultPreset: 'custom' } }))
+      .rejects.toThrow(/unknown default preset "custom"/)
+    await expect(mounted({ config: { defaultPreset: 'plan' } }))
+      .rejects.toThrow(/unknown preset "plan"/)
+    const noFallback = await mounted({ approvalDefault: 'never', config: { defaultPreset: AUTO_PRESET } })
+    expect(() => noFallback.permissionPresets.defaultPreset).toThrow(/unknown default preset "auto"/)
   })
 })
 

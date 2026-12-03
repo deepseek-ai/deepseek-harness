@@ -21,6 +21,9 @@
       "path": "../../client/store"
     },
     {
+      "path": "../../client/ui-permission-presets"
+    },
+    {
       "path": "../../client/ui-primitives"
     },
     {

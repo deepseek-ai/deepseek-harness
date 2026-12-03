@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-提供具名权限模式，同时设置沙箱与审批，但各执行服务仍保留自己的值。配置预设提供未来会话默认值；显式加载的 Auto 模式 integration 可以增加一个仅限当前会话的选项。客户端从进程目录读取可选项，从 Session 投影读取当前选择。不匹配任何预设的旋钮组合显示为 `custom`，用户可以离开该状态，但不能选择它。本包拥有选择与默认值；沙箱、审批和 Auto integration 拥有执行行为。
+提供具名权限模式，同时设置沙箱与审批，但各执行服务仍保留自己的值。配置预设与存活的动态贡献（如 Auto）共同提供当前会话选项与未来会话默认值。客户端从进程目录读取可选项，从 Session 投影读取当前选择。不匹配任何预设的旋钮组合显示为 `custom`，用户可以离开该状态，但不能选择它。本包拥有选择、默认值与确认跳过列表（`skipConfirmations`）；沙箱、审批和 Auto integration 拥有执行行为。
 
 ## 目录
 
@@ -48,6 +48,7 @@ kind: "package-reference"
 |---|---|---|
 | `presets` | `workspace-write`、`danger-full-access` | 预设名称 → 沙箱／审批捆绑的表 |
 | `defaultPreset` | 推断 | 固定到新会话的预设；组合默认值不匹配任何预设时必填 |
+| `skipConfirmations` | `[]` | 跳过 GUI 风险确认弹窗的预设 id 列表 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-permission-presets)是每个受支持字段及其 JSDoc 的穷尽式真源。`custom` 保留给推导出的非预设状态，`auto` 则保留给 Auto 模式 integration。挂载需要具有约束能力的 bash 执行器（会报告 `sandboxMode` 的执行器）、审批服务和 Agent 注册表。
 
@@ -61,7 +62,7 @@ kind: "package-reference"
 
 ### 会话默认值
 
-`permission` 设置命名空间为未来会话持有 `defaultPreset`，且只接受配置预设。创建 Agent 时读取它，将其应用于 Session 的沙箱模式与审批策略，并把应用的预设记录为一次 `permission/preset` 选择。之后的设置变更绝不会改变现有会话。日志中带有 `session/end-seed` 的 Session（包括从空的已存日志恢复的 Session）会保留其有效权限，并只接收缺失的持久事实，而不会接收最新用户默认值；持久化的 `auto` 身份在发布前必须存在 live Auto 注册并通过准入。
+`permission` 设置命名空间持有面向未来会话的 `defaultPreset` 以及用于跳过 GUI 风险确认弹窗的 `skipConfirmations`。`defaultPreset` 既接受配置预设，也接受存活的动态预设（如 `auto`）；若已保存的动态默认值在读取时缺失，则回退到组合默认值。创建 Agent 时读取 `defaultPreset`，必要时执行 Auto 准入，将其应用于 Session 的沙箱模式与审批策略，并把应用的预设记录为一次 `permission/preset` 选择。之后的设置变更绝不会改变现有会话。日志中带有 `session/end-seed` 的 Session（包括从空的已存日志恢复的 Session）会保留其有效权限，并只接收缺失的持久事实，而不会接收最新用户默认值；持久化的 `auto` 身份在发布前必须存在 live Auto 注册并通过准入。
 
 -----
 

@@ -4,19 +4,32 @@ import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/clien
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { allowAllAccess, bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, bindSnapshotSelector, makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
-import { PermissionRow, type PermissionRowProps } from '../src/client/PermissionRow.tsx'
-import { zh } from '../src/client/locales.ts'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
+import {
+  PermissionConfirmationHost, type PermissionConfirmationHostProps,
+} from '../src/client/PermissionConfirmationHost.tsx'
+import { PermissionRow, type PermissionRowProps } from '../src/client/PermissionRow.tsx'
+import type { PendingPermissionConfirmation, PermissionSkipState } from '../src/client/confirmation.ts'
+import { accessZh, zh } from '../src/client/locales.ts'
+import { displayPermissionPreset, FULL_ACCESS_PRESET } from '../src/client/presentation.ts'
+import { createPermissionModeRegistry, resolveModeConfirmation } from '../src/client/registry.ts'
 import { PermissionPresetSettingsController } from '../src/client/settings-store.ts'
 
 // Every fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
 const useResource = (() => ({ status: 'none' as const, value: undefined, failure: undefined, reload: () => {} })) as GlobalStandardProps['useResource']
 const usePanelInfo: GlobalStandardProps['usePanelInfo'] = selector => selector({ activePanelId: null })
 
-const catalog = { options: [], defaultPreset: 'read-only', defaultOptions: ['read-only', 'workspace-write', 'danger-full-access'].map(value => ({ value, name: value })) }
-const directory = { store: createSnapshotStore({ value: catalog }), load: () => Promise.resolve(catalog) }
+const defaultCatalog = {
+  options: [],
+  defaultPreset: 'read-only',
+  defaultOptions: ['read-only', 'workspace-write', 'danger-full-access', 'auto'].map(value => ({ value, name: value })),
+}
+const directory = {
+  store: createSnapshotStore({ value: defaultCatalog }),
+  load: () => Promise.resolve(defaultCatalog),
+}
 
 /** Controller over a real mirror derived from the same scripted context. */
 function derivedController(remote: { settings: object }) {
@@ -56,6 +69,7 @@ function ok<T>(value: T) {
 
 const dictionary: Record<string, string> = zh
 const t: PermissionRowProps['t'] = key => dictionary[key] ?? key
+const tAccess: PermissionConfirmationHostProps['t'] = makeTranslate(accessZh)
 type AttentionSnapshot = Parameters<Parameters<PermissionRowProps['useSessionStatus']>[0]>[0]
 const noAttention: AttentionSnapshot = new Map()
 const useSessionStatus: PermissionRowProps['useSessionStatus'] = selector => selector(noAttention)
@@ -69,20 +83,89 @@ const runtime = {
   ...responsiveHooks(), ...themeHooks(),
 }
 
-function mount(controller: PermissionPresetSettingsController) {
+function buildRegistry() {
+  const registry = createPermissionModeRegistry()
+  registry.register('read-only', option => ({
+    label: displayPermissionPreset('read-only', option?.name ?? 'read-only', key => t(key)),
+  }))
+  registry.register('workspace-write', option => ({
+    label: displayPermissionPreset('workspace-write', option?.name ?? 'workspace-write', key => t(key)),
+  }))
+  registry.register(FULL_ACCESS_PRESET, option => ({
+    label: displayPermissionPreset(FULL_ACCESS_PRESET, option?.name ?? FULL_ACCESS_PRESET, key => t(key)),
+    defaultConfirmation: {
+      title: t('confirm.title'),
+      description: t('confirm.description'),
+      acknowledgeLabel: t('confirm.acknowledge'),
+      cancelLabel: t('confirm.cancel'),
+      confirmLabel: t('confirm.enable'),
+    },
+  }))
+  registry.register('auto', () => ({
+    label: '自动审查',
+    badge: 'EXP',
+    confirmation: {
+      title: '确认启用自动审查（实验）？',
+      description: '自动审查不使用沙箱。',
+      acknowledgeLabel: '我已了解这些风险，并愿意继续',
+      confirmLabel: '启用自动审查',
+    },
+  }))
+  return registry
+}
+
+function mount(controller: PermissionPresetSettingsController, withRegistry = true) {
+  const registry = withRegistry ? buildRegistry() : createPermissionModeRegistry()
+  const pending = createSnapshotStore<PendingPermissionConfirmation | null>(null)
+  const skipState = createSnapshotStore<PermissionSkipState>({ skipped: new Set(), writable: true })
+  const requestConfirmation = (preset: string, onConfirm: () => void) => {
+    const conf = resolveModeConfirmation(registry.store.getSnapshot(), preset, 'default')
+    if (conf === undefined) {
+      onConfirm()
+      return false
+    }
+    pending.set({ preset, target: 'default', onConfirm })
+    return true
+  }
+  const clearConfirmation = () => {
+    if (pending.getSnapshot()?.target === 'default') pending.set(null)
+  }
+  const confirm = () => {
+    const current = pending.getSnapshot()
+    if (current === null) return
+    pending.set(null)
+    current.onConfirm()
+  }
+  const cancel = () => { pending.set(null) }
+  const hostProps = {
+    usePendingConfirmation: bindSnapshotSelector(pending),
+    usePermissionModes: bindSnapshotSelector(registry.store),
+    usePermissionSkip: bindSnapshotSelector(skipState),
+    renderSlot: () => null,
+    confirm,
+    cancel,
+    t: tAccess,
+  } as never as PermissionConfirmationHostProps
   return render(
-    <PermissionRow
-      {...runtime}
-      load={() => controller.load()}
-      select={preset => controller.select(preset)}
-      usePermission={bindSnapshotSelector(controller.store)}
-      t={t}
-    />,
+    <>
+      <PermissionRow
+        {...runtime}
+        load={() => controller.load()}
+        select={preset => controller.select(preset)}
+        requestConfirmation={requestConfirmation}
+        clearConfirmation={clearConfirmation}
+        usePermission={bindSnapshotSelector(controller.store)}
+        usePermissionModes={bindSnapshotSelector(registry.store)}
+        usePendingConfirmation={bindSnapshotSelector(pending)}
+        t={t}
+      />
+      <PermissionConfirmationHost {...hostProps} />
+    </>,
   )
 }
 
 describe('PermissionRow', () => {
-  it('loads the descriptor, opens the menu, and selects a new default', async () => {
+  it('loads the descriptor, renders dynamic registry modes including Auto, and selects a new default', async () => {
     const mutate = vi.fn(() => Promise.resolve(ok(view('workspace-write', 1))))
     const controller = derivedController({
       settings: {
@@ -95,6 +178,8 @@ describe('PermissionRow', () => {
     expect(button.getAttribute('aria-expanded')).toBe('false')
     fireEvent.click(button)
     expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent))
+      .toEqual(['仅可查看', '工作区内修改', '完全权限', '自动审查EXP'])
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => { expect(button.getAttribute('aria-expanded')).toBe('false') })
     fireEvent.click(button)
@@ -109,8 +194,9 @@ describe('PermissionRow', () => {
     expect(mutate).toHaveBeenCalledOnce()
   })
 
-  it('requires explicit acknowledgement before saving full access', async () => {
-    const mutate = vi.fn(() => Promise.resolve(ok(view('danger-full-access', 1))))
+  it('requires explicit acknowledgement before saving Full access or Auto as default', async () => {
+    const mutate = vi.fn((_ns: string, ops: { value: string }[]) =>
+      Promise.resolve(ok(view(ops[0]!.value, 1))))
     const controller = derivedController({
       settings: {
         describe: () => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: [view('read-only')] })),
@@ -123,15 +209,36 @@ describe('PermissionRow', () => {
     expect(mutate).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('dialog', { name: '确认启用完全权限？' })).toBeNull()
+
     fireEvent.click(screen.getByRole('button', { name: '仅可查看' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '完全权限' }))
     const dialog = screen.getByRole('dialog', { name: '确认启用完全权限？' })
     const enable = screen.getByRole('button', { name: '启用完全权限' })
     expect((enable as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('checkbox', { name: '我已了解风险，并愿意继续' }))
     fireEvent.click(enable)
-    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
     expect(dialog.isConnected).toBe(false)
+
+    // Auto mode is dynamically selectable as default and shares the same confirmation host.
+    fireEvent.click(await screen.findByRole('button', { name: '完全权限' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '自动审查 EXP' }))
+    expect(screen.getByRole('dialog', { name: '确认启用自动审查（实验）？' })).toBeDefined()
+    fireEvent.click(screen.getByRole('checkbox', { name: '我已了解这些风险，并愿意继续' }))
+    fireEvent.click(screen.getByRole('button', { name: '启用自动审查' }))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(2) })
+    await screen.findByRole('button', { name: '自动审查' })
+  })
+
+  it('falls back to built-in labels when no mode is registered', async () => {
+    const controller = derivedController({
+      settings: {
+        describe: () => Promise.resolve(ok({ writable: true, hasDocument: false, namespaces: [view('read-only')] })),
+        mutate: vi.fn(),
+      },
+    })
+    mount(controller, false)
+    expect(await screen.findByRole('button', { name: '仅可查看' })).toBeDefined()
   })
 
   it('hides an unavailable namespace and disables a read-only provider', async () => {

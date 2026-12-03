@@ -22,6 +22,9 @@ import type {
   PermissionCatalog, PermissionSelection,
 } from '@deepseek-ai/dsh-permission-presets/client'
 import {
+  PermissionConfirmationHost, type PermissionConfirmationHostInjected,
+} from '../src/client/PermissionConfirmationHost.tsx'
+import {
   PermissionRow, type PermissionRowInjected,
 } from '../src/client/PermissionRow.tsx'
 import { PermissionSelect } from '../src/client/PermissionSelect.tsx'
@@ -78,6 +81,7 @@ async function bench() {
   ctx.slots.register({
     name: 'root',
     children: {
+      'shell.overlay': { kind: 'list', scope: 'root' },
       'settings.general.group.display.item': { kind: 'list', scope: 'root' },
       'conversation.input.permission': { kind: 'single', scope: 'session' },
     },
@@ -150,6 +154,35 @@ async function bench() {
       .find(entry => entry.component === PermissionRow),
     permissionSelect: () => ctx.slots.entries('conversation.input.permission')
       .find(entry => entry.component === PermissionSelect),
+    confirmationHost: () => ctx.slots.entries('shell.overlay')
+      .find(entry => entry.component === PermissionConfirmationHost),
+    registerAuto: () => {
+      const stopDict = locale.register('test.auto' as never, {
+        en: {
+          label: 'Auto review',
+          description: 'Run without a sandbox after an experimental same-model review of every native tool call and PTC inner call.',
+          title: 'Enable Auto review (experimental)?',
+        },
+        zh: {
+          label: '自动审查',
+          description: '无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。',
+          title: '确认启用自动审查（实验）？',
+        },
+      } as never)
+      const tAuto = locale.bind('test.auto' as never) as (key: string) => string
+      const stopMode = ctx.permissionModes.register('auto', () => ({
+        label: tAuto('label'),
+        badge: 'EXP',
+        description: tAuto('description'),
+        confirmation: {
+          title: tAuto('title'),
+          description: 'Auto review runs without a sandbox.',
+          acknowledgeLabel: 'I understand these risks and want to continue',
+          confirmLabel: 'Enable Auto review',
+        },
+      }))
+      return () => { stopMode(); stopDict() }
+    },
   }
 }
 
@@ -183,18 +216,40 @@ describe('ui-permission browser plugin', () => {
     b.values.set(sid('s1'), { currentValue: 'workspace-write' })
     const selectInjected = injectSelect(sid('s1'))
     expect(selectInjected?.hooks.permissionCatalog.getSnapshot().value).toEqual(CATALOG)
+    selectInjected.ensureSettings()
     await expect(selectInjected.select('auto')).resolves.toBe(true)
     expect(b.commands).toEqual(['/permission auto'])
     expect(b.catalogCalls()).toBe(1)
+    const host = b.confirmationHost()!
+    expect(host.options).toEqual({ id: 'permission-confirmation' })
+    const hostInjected = host.inject?.() as PermissionConfirmationHostInjected | undefined
+    expect(hostInjected?.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+    expect(selectInjected.requestConfirmation('danger-full-access', () => {})).toBe(true)
+    expect(hostInjected?.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('danger-full-access')
+    selectInjected.clearConfirmation()
+    expect(hostInjected?.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+    expect(injected!.requestConfirmation('danger-full-access', () => {})).toBe(true)
+    expect(hostInjected?.hooks.pendingConfirmation.getSnapshot()?.target).toBe('default')
+    injected!.clearConfirmation()
+    expect(hostInjected?.hooks.pendingConfirmation.getSnapshot()).toBeNull()
   })
 
-  it('availability follows the session projection; options mark the current value active', async () => {
+  it('availability follows the session projection; options resolve through permissionModes', async () => {
     const b = await bench()
     const c = b.decoration()!
     const proj = { sessionId: sid('s1') }
     expect(c.available(proj)).toBe(false)
     b.values.set(sid('s1'), { currentValue: 'custom' })
     expect(c.available(proj)).toBe(true)
+    // Without an Auto browser plugin registered, Auto falls back cleanly to host catalog copy.
+    const unregistered = await b.popup().options(proj, new AbortController().signal)
+    expect(unregistered.find(option => option.id === 'auto')).toMatchObject({
+      label: 'Auto review',
+      detail: CATALOG.options[3]!.description,
+    })
+    expect(unregistered.find(option => option.id === 'auto')?.badge).toBeUndefined()
+
+    const unregisterAuto = b.registerAuto()
     const options = await b.popup().options(proj, new AbortController().signal)
     expect(options.map(option => option.id)).toEqual(['read-only', 'workspace-write', 'danger-full-access', 'auto'])
     expect(options.every(option => option.active !== true)).toBe(true)
@@ -203,36 +258,35 @@ describe('ui-permission browser plugin', () => {
     expect(again.find(option => option.id === 'workspace-write')?.active).toBe(true)
     expect(again.find(option => option.id === 'read-only')?.detail).toBe('Reads only.')
     expect(again.find(option => option.id === 'auto')?.detail)
-      .toBe('Automatically judge whether the agent’s actions are dangerous before they run, without a sandbox.')
-    // English built-ins use product labels; other kebab-case names title-case.
-    expect(again.map(option => option.label)).toEqual(['Read Only', 'Workspace Write', 'Full access', 'Auto'])
-    expect(again.find(option => option.id === 'danger-full-access')?.confirmation).toEqual({
+      .toBe('Run without a sandbox after an experimental same-model review of every native tool call and PTC inner call.')
+    expect(again.map(option => option.label)).toEqual(['Read Only', 'Workspace Write', 'Full access', 'Auto review'])
+    expect(again.find(option => option.id === 'auto')?.badge).toBe('EXP')
+    // Confirmation is handled by the shared overlay host rather than ui-commands SelectConfirmation.
+    expect(again.every(option => option.confirmation === undefined)).toBe(true)
+
+    expect(b.ctx.permissionModes.resolve('read-only')?.label).toBe('Read Only')
+    expect(b.ctx.permissionModes.resolve('workspace-write', { value: 'workspace-write', name: 'workspace-write', description: 'Workspace only.' })?.description).toBe('Workspace only.')
+    expect(b.ctx.permissionModes.resolve('danger-full-access', { value: 'danger-full-access', name: 'danger-full-access', description: 'Full access.' })?.description).toBe('Full access.')
+    expect(b.ctx.permissionModes.resolve('danger-full-access')?.confirmation).toEqual({
       title: 'Enable Full access?',
       description: accessEn['confirm.description'],
       acknowledgeLabel: 'I understand the risks and want to continue',
       cancelLabel: 'Cancel',
       confirmLabel: 'Enable Full access',
     })
-    expect(again.find(option => option.id === 'auto')).toMatchObject({
-      badge: 'EXP',
-      confirmation: {
-        title: 'Enable Auto permission (experimental)?',
-        description: accessEn['auto.confirm.description'],
-        acknowledgeLabel: 'I understand these risks and want to continue',
-        cancelLabel: 'Cancel',
-        confirmLabel: 'Enable Auto',
-      },
-    })
     b.locale.setLocale('zh')
     const localized = await b.popup().options(proj, new AbortController().signal)
-    expect(localized.map(option => option.label)).toEqual(['仅可查看', '工作区内修改', '完全权限', '自动'])
-    expect(localized.find(option => option.id === 'danger-full-access')?.confirmation).toEqual({
+    expect(localized.map(option => option.label)).toEqual(['仅可查看', '工作区内修改', '完全权限', '自动审查'])
+    expect(b.ctx.permissionModes.resolve('read-only')?.label).toBe('仅可查看')
+    expect(b.ctx.permissionModes.resolve('workspace-write')?.label).toBe('工作区内修改')
+    expect(b.ctx.permissionModes.resolve('danger-full-access')?.confirmation).toEqual({
       title: '确认启用完全权限？',
       description: accessZh['confirm.description'],
       acknowledgeLabel: '我已了解风险，并愿意继续',
       cancelLabel: '取消',
       confirmLabel: '启用完全权限',
     })
+    unregisterAuto()
     b.setCatalog({ ...CATALOG, options: [
       { value: 'workspace-write', name: 'Project Files' },
       { value: 'danger-full-access', name: 'Operator Mode' },
@@ -302,23 +356,59 @@ describe('ui-permission browser plugin', () => {
     await vi.waitFor(() => { expect(shell.state.getSnapshot().open).toBe(false) })
   })
 
-  it('localizes the Auto description instead of displaying host English copy', async () => {
+  it('localizes a registered Auto description instead of displaying host English copy', async () => {
     const b = await bench()
+    b.registerAuto()
     b.ctx.locale.setLocale('zh')
     const proj = { sessionId: sid('s1') }
     b.values.set(sid('s1'), { currentValue: 'workspace-write' })
     const options = await b.popup().options(proj, new AbortController().signal)
     expect(options.find(option => option.id === 'auto')?.detail)
-      .toBe('无沙箱运行，操作执行前由模型自动判断是否危险。')
+      .toBe('无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。')
   })
 
-  it('a pick submits the /permission line; rejection and unmatched throw', async () => {
+  it('gates a registered mode through the confirmation host and submits ungated picks directly', async () => {
     const b = await bench()
     const proj = { sessionId: sid('s1') }
     b.values.set(sid('s1'), { currentValue: 'workspace-write' })
+    const host = b.confirmationHost()!.inject?.() as PermissionConfirmationHostInjected | undefined
+    if (host === undefined) throw new Error('expected confirmation host face')
+
+    // Picking a gated preset opens the confirmation host and submits only after confirm.
     await b.popup().onSelect({ id: 'danger-full-access', label: 'danger-full-access' }, proj)
-    expect(b.commands).toEqual(['/permission danger-full-access'])
+    expect(b.commands).toEqual([])
+    expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('danger-full-access')
+    host.confirm(false)
+    await vi.waitFor(() => { expect(b.commands).toEqual(['/permission danger-full-access']) })
+
+    // Re-selecting the active preset skips confirmation and submits directly.
+    b.values.set(sid('s1'), { currentValue: 'danger-full-access' })
+    await b.popup().onSelect({ id: 'danger-full-access', label: 'danger-full-access' }, proj)
+    expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+    expect(b.commands).toEqual(['/permission danger-full-access', '/permission danger-full-access'])
+
+    // Dropping a preset from the catalog clears both session and default pending confirmations.
+    b.values.set(sid('s1'), { currentValue: 'workspace-write' })
+    b.registerAuto()
+    await b.popup().onSelect({ id: 'auto', label: 'auto' }, proj)
+    expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('auto')
+    b.setCatalog({ ...CATALOG, options: CATALOG.options.filter(option => option.value !== 'auto') })
+    await vi.waitFor(() => { expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull() })
+    const rowInjected = b.permissionRow()!.inject?.() as PermissionRowInjected | undefined
+    if (rowInjected === undefined) throw new Error('expected permission row face')
+    expect(rowInjected.requestConfirmation('auto', () => {})).toBe(true)
+    b.setCatalog({ ...CATALOG, defaultOptions: CATALOG.defaultOptions.filter(option => option.value !== 'auto') })
+    await vi.waitFor(() => { expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull() })
+
+    // Cancelling or failing after confirm leaves no unhandled rejection.
     b.setResult({ ok: false })
+    await b.popup().onSelect({ id: 'danger-full-access', label: 'danger-full-access' }, proj)
+    host.cancel()
+    expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+    await b.popup().onSelect({ id: 'danger-full-access', label: 'danger-full-access' }, proj)
+    host.confirm(false)
+    await Promise.resolve()
+
     await expect(b.popup().onSelect({ id: 'read-only', label: 'read-only' }, proj)).rejects.toThrow(/permission switch failed/)
     b.setResult({ ok: true, matched: false })
     await expect(b.popup().onSelect({ id: 'read-only', label: 'read-only' }, proj)).rejects.toThrow(/no \/permission command/)
@@ -327,14 +417,16 @@ describe('ui-permission browser plugin', () => {
       .rejects.toThrow(/not materialized/)
   })
 
-  it('disposal removes the decoration (HMR safety)', async () => {
+  it('disposal removes the decoration, slots, and permissionModes service (HMR safety)', async () => {
     const b = await bench()
     expect(b.decoration()).toBeDefined()
+    expect(b.confirmationHost()).toBeDefined()
     b.remote.emit('settings/document-updated', ['another', 1])
     b.remote.emit('settings/document-updated', ['permission', 1])
     await b.fiber.dispose()
     expect(b.decoration()).toBeUndefined()
     expect(b.permissionRow()).toBeUndefined()
     expect(b.permissionSelect()).toBeUndefined()
+    expect(b.confirmationHost()).toBeUndefined()
   })
 })

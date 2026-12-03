@@ -1,9 +1,16 @@
 /**
  * Browser half of Auto mode: the Tool-row mark from the `autoReview`
- * Session projection and the settings section on the bundle's Plugins page.
+ * Session projection, the settings section on the bundle's Plugins page, and
+ * the `auto` mode presentation registered into `ctx.permissionModes`.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import {
+  PermissionIconAutoReviewMedium,
+  PermissionIconAutoReviewRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
@@ -15,7 +22,7 @@ import { de, en, es, fr, ja, NS, pt, ru, zh, type AutoReviewLocaleKey } from './
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** Auto mode marks and settings. */
+    /** Auto mode marks, settings, and permission-mode copy. */
     autoReview: AutoReviewLocaleKey
   }
 }
@@ -24,9 +31,20 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 const PACKAGE = '@deepseek-ai/dsh-experimental-auto-review'
 /** Host row id of the plugin, which is also its settings namespace. */
 const ROW_ID = 'auto-review'
+/** Machine preset id announced to `ctx.permissionModes`. */
+const AUTO_PRESET = 'auto'
 
-/** Browser services the mark and settings need. */
-export const inject = ['slots', 'locale', 'configForms']
+/**
+ * Host events after which the model catalog may list other models or reasoning
+ * efforts: the same events the conversation model picker reloads on.
+ */
+const CATALOG_EVENTS = [
+  'llm/adapters-updated', 'llm/models-updated', 'settings/document-updated',
+  'credentials/record-updated', 'credentials/reference-updated',
+] as const
+
+/** Browser services the mark, settings, and mode registration need. */
+export const inject = ['slots', 'locale', 'remote', 'remote.models', 'configForms', 'permissionModes']
 
 /**
  * Register the Auto mode browser contributions.
@@ -35,6 +53,25 @@ export const inject = ['slots', 'locale', 'configForms']
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }), 'auto-review: dictionaries')
   const badge: ReviewBadgeInjected = { reviewedCall: createReviewedCallLookup() }
+  const t = ctx.locale.bind(NS)
+  ctx.effect(
+    () => ctx.permissionModes.register(AUTO_PRESET, () => ({
+      label: t('auto.label'),
+      badge: t('auto.badge'),
+      description: t('auto.description'),
+      icons: {
+        menu: PermissionIconAutoReviewRegular,
+        trigger: PermissionIconAutoReviewMedium,
+      },
+      confirmation: {
+        title: t('auto.confirm.title'),
+        description: t('auto.confirm.description'),
+        acknowledgeLabel: t('auto.confirm.acknowledge'),
+        confirmLabel: t('auto.confirm.enable'),
+      },
+    })),
+    'auto-review: mode presentation',
+  )
   ctx.slots.inject('tool.call.annotation', () => ctx.slots.register({
     name: 'tool.call.annotation', id: 'auto-review', locale: NS, inject: () => badge,
   }, ReviewBadge))

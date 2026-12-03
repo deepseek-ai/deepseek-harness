@@ -54,7 +54,10 @@ describe('permission settings store', () => {
       { id: 'read-only', label: 'Read Only' }, { id: 'workspace-write', label: 'Workspace' },
     ] })
     expect(resolveDefault({ ...view('read-only'), value: {} }).currentValue).toBe('read-only')
-    expect(() => resolveDefault(view('missing'))).toThrow('does not advertise')
+    // When a stored dynamic preset is no longer in defaultOptions, falls back to catalog.defaultPreset.
+    expect(resolveDefault(view('missing')).currentValue).toBe('read-only')
+    expect(() => permissionDefaultOf(view('missing'), { ...catalog, defaultPreset: 'absent' }))
+      .toThrow('does not advertise')
   })
 
   it('loads and writes defaultPreset with optimistic concurrency', async () => {

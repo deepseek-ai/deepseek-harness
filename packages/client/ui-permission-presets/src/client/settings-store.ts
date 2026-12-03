@@ -45,10 +45,14 @@ export function permissionDefaultOf(view: SettingsNamespaceView, catalog: Permis
   currentValue: string
   options: PermissionDefaultOption[]
 } {
-  const currentValue = (view.value as { defaultPreset?: string }).defaultPreset ?? catalog.defaultPreset
+  const configured = (view.value as { defaultPreset?: string }).defaultPreset
   const options = catalog.defaultOptions.map(option => ({
-    id: option.value, label: displayPermissionPreset(option.value, option.name),
+    id: option.value,
+    label: displayPermissionPreset(option.value, option.name),
   }))
+  const currentValue = configured !== undefined && options.some(option => option.id === configured)
+    ? configured
+    : catalog.defaultPreset
   if (!options.some(option => option.id === currentValue)) throw new Error('permission catalog does not advertise its current default')
   return { currentValue, options }
 }

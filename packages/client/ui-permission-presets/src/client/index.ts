@@ -1,48 +1,79 @@
 /**
- * Handles bare /permission and shares the composer's catalog and full-access confirmation. Submit through
- * the Host command and treat the Session projection as confirmation. Settings changes the default for
- * future Sessions only.
- * @see [The picker](../../README.md#the-picker)
+ * Permission preset plugin, browser half:
+ * - Provides the `permissionModes` registry so built-in and plugin-contributed
+ *   modes announce their selection labels, icons, badges, and confirmation copy.
+ * - Mounts one shared `PermissionConfirmationHost` in `shell.overlay` with the
+ *   `permission.confirmation.content` keyed slot for preset-owned middle content
+ *   and host-persisted `skipConfirmations` opt-outs.
+ * - Contributes the composer picker (`conversation.input.permission`), the
+ *   `/permission` slash-command popup decoration, and the General-settings
+ *   default selector (`settings.general.group.display.item`).
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import {
+  PermissionIconFullAccessMedium, PermissionIconFullAccessRegular,
+  PermissionIconReadOnlyMedium, PermissionIconReadOnlyRegular,
+  PermissionIconWorkspaceWriteMedium, PermissionIconWorkspaceWriteRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PermissionCatalog, PermissionSelection } from '@deepseek-ai/dsh-permission-presets/client'
 // Direct dependency: catalog settlements are fenced by the actual connection
 // generation rather than by a parallel domain counter.
 import type {} from '@deepseek-ai/dsh-client-connection/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-// Type-only: the settings slot types (this package registers a General row).
+// Type-only: the settings, layout, renderer, session, conversation, and remote slot/service merges.
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-// Type-only: pulls the ctx.remote merge and the forwarded-event key face
-// (the settings invalidation rides the allowlist) into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { SelectOption } from '@deepseek-ai/dsh-client-commands/client'
-import type { ClientSessionContext } from '@deepseek-ai/dsh-client-input-trigger/client'
-import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { CommandUiContract, SelectOption } from '@deepseek-ai/dsh-client-ui-commands/client'
+import type { ClientSessionContext } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { PermissionCatalogDirectory } from './catalog.ts'
-import { PermissionSelect } from './PermissionSelect.tsx'
-import type { PermissionSelectInjected } from './PermissionSelect.tsx'
-import { PermissionRow } from './PermissionRow.tsx'
-import type { PermissionRowInjected } from './PermissionRow.tsx'
+import { PermissionConfirmationController } from './confirmation.ts'
+import { PermissionConfirmationHost, type PermissionConfirmationHostInjected } from './PermissionConfirmationHost.tsx'
+import { PermissionSelect, type PermissionSelectInjected } from './PermissionSelect.tsx'
+import { PermissionRow, type PermissionRowInjected } from './PermissionRow.tsx'
 import {
-  accessEn, accessJa, accessEs, accessFr, accessDe, accessRu, accessPt, accessZh, en, ja, es, fr, de, ru, pt, PERMISSION_ACCESS_NS, zh,
+  accessDe, accessEn, accessEs, accessFr, accessJa, accessPt, accessRu, accessZh,
+  de, en, es, fr, ja, PERMISSION_ACCESS_NS, pt, ru, zh,
 } from './locales.ts'
+import { displayPermissionPreset, FULL_ACCESS_PRESET } from './presentation.ts'
 import {
-  AUTO_REVIEW_PRESET, displayPermissionPreset, FULL_ACCESS_PRESET,
-} from './presentation.ts'
+  createPermissionModeRegistry,
+  resolveModePresentation,
+  type PermissionModeMap,
+  type PermissionModeRegistry,
+} from './registry.ts'
 import { PermissionPresetSettingsController } from './settings-store.ts'
 
 export type { PermissionRowInjected, PermissionRowProps } from './PermissionRow.tsx'
 export type { PermissionCatalogState } from './catalog.ts'
+export type {
+  PendingPermissionConfirmation, PermissionSkipState,
+} from './confirmation.ts'
+export type {
+  PermissionConfirmationContentOwnerProps,
+  PermissionConfirmationHostInjected,
+  PermissionConfirmationHostProps,
+} from './PermissionConfirmationHost.tsx'
 export type { PermissionSelectInjected, PermissionSelectProps } from './PermissionSelect.tsx'
+export type {
+  PermissionModeConfirmation,
+  PermissionModeIcons,
+  PermissionModeMap,
+  PermissionModeOption,
+  PermissionModePresentation,
+  PermissionModeRegistry,
+  PermissionModeResolver,
+} from './registry.ts'
 export type {
   PermissionDefaultOption, PermissionSettingsState,
 } from './settings-store.ts'
+export { createPermissionModeRegistry, resolveModeConfirmation, resolveModePresentation } from './registry.ts'
 
 /** Required services (cordis fiber inject). */
 export const inject = [
@@ -51,9 +82,16 @@ export const inject = [
   'configForms', 'settingsSchema',
 ]
 
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Browser registry where permission modes announce their selection and confirmation UI metadata. */
+    permissionModes: PermissionModeRegistry
+  }
+}
+
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** Current-session permission picker and confirmation copy. */
+    /** Current-session permission picker and shared confirmation chrome copy. */
     'permission.access': keyof typeof accessEn
   }
 }
@@ -63,40 +101,28 @@ function selectionOf(session: SessionFace | undefined): PermissionSelection | un
   return session?.projections.faceOf('permissions').getSnapshot() as PermissionSelection | undefined
 }
 
-/** Join the process catalog with one Session's current value. */
+/** Join the process catalog with one Session's current value using the mode registry. */
 function optionsOf(
   catalog: PermissionCatalog,
   currentValue: string,
-  t: TranslateNS<typeof PERMISSION_ACCESS_NS>,
+  modes: PermissionModeMap,
 ): SelectOption[] {
-  return catalog.options
-    .map(option => ({
+  return catalog.options.map((option) => {
+    const presentation = resolveModePresentation(modes, option)
+    return {
       id: option.value,
-      label: option.value === AUTO_REVIEW_PRESET
-        ? t('auto.label')
-        : displayPermissionPreset(option.value, option.name, t),
-      ...(option.value === AUTO_REVIEW_PRESET ? { badge: t('auto.badge') } : {}),
-      ...(option.value === AUTO_REVIEW_PRESET
-        ? { detail: t('auto.description') }
-        : option.description !== undefined ? { detail: option.description } : {}),
+      label: presentation.label,
+      ...(presentation.badge === undefined ? {} : { badge: presentation.badge }),
+      ...(presentation.description === undefined ? {} : { detail: presentation.description }),
       ...(option.value === currentValue ? { active: true } : {}),
-      ...(option.value === FULL_ACCESS_PRESET || option.value === AUTO_REVIEW_PRESET
-        ? {
-          confirmation: {
-            title: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.title' : 'confirm.title'),
-            description: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.description' : 'confirm.description'),
-            acknowledgeLabel: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.acknowledge' : 'confirm.acknowledge'),
-            cancelLabel: t('confirm.cancel'),
-            confirmLabel: t(option.value === AUTO_REVIEW_PRESET ? 'auto.confirm.enable' : 'confirm.enable'),
-          },
-        }
-        : {}),
-    }))
+    }
+  })
 }
 
 /**
- * Client plugin body: register the /permission popup picker over the
- * permissions projection.
+ * Client plugin body: provide the `permissionModes` registry, mount the shared
+ * confirmation host, and wire the composer picker, `/permission` popup, and
+ * General settings default row.
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
@@ -116,7 +142,53 @@ export function apply(ctx: ClientContext): void {
     () => ctx.locale.register(PERMISSION_ACCESS_NS, accessDictionaries),
     'ui-permission: current-session dictionaries',
   )
-  const t = ctx.locale.bind(PERMISSION_ACCESS_NS)
+  ctx.effect(
+    () => ctx.locale.register('settings.permission', { zh, en, ja, es, fr, de, ru, pt }),
+    'ui-permission: settings row dictionaries',
+  )
+  const tAccess = ctx.locale.bind(PERMISSION_ACCESS_NS)
+  const tSettings = ctx.locale.bind('settings.permission')
+
+  const registry = createPermissionModeRegistry()
+  const disposeService = ctx.reflect.provide('permissionModes', registry)
+  ctx.effect(() => () => { void disposeService() }, 'ui-permission: mode registry')
+
+  ctx.effect(() => registry.register('read-only', option => ({
+    label: displayPermissionPreset('read-only', option?.name ?? 'read-only', tAccess),
+    ...(option?.description === undefined ? {} : { description: option.description }),
+    icons: { menu: PermissionIconReadOnlyRegular, trigger: PermissionIconReadOnlyMedium },
+  })), 'ui-permission: built-in read-only mode')
+
+  ctx.effect(() => registry.register('workspace-write', option => ({
+    label: displayPermissionPreset('workspace-write', option?.name ?? 'workspace-write', tAccess),
+    ...(option?.description === undefined ? {} : { description: option.description }),
+    icons: { menu: PermissionIconWorkspaceWriteRegular, trigger: PermissionIconWorkspaceWriteMedium },
+  })), 'ui-permission: built-in workspace-write mode')
+
+  ctx.effect(() => registry.register(FULL_ACCESS_PRESET, option => ({
+    label: displayPermissionPreset(FULL_ACCESS_PRESET, option?.name ?? FULL_ACCESS_PRESET, tAccess),
+    ...(option?.description === undefined ? {} : { description: option.description }),
+    icons: { menu: PermissionIconFullAccessRegular, trigger: PermissionIconFullAccessMedium },
+    confirmation: {
+      title: tAccess('confirm.title'),
+      description: tAccess('confirm.description'),
+      acknowledgeLabel: tAccess('confirm.acknowledge'),
+      cancelLabel: tAccess('confirm.cancel'),
+      confirmLabel: tAccess('confirm.enable'),
+    },
+    defaultConfirmation: {
+      title: tSettings('confirm.title'),
+      description: tSettings('confirm.description'),
+      acknowledgeLabel: tSettings('confirm.acknowledge'),
+      cancelLabel: tSettings('confirm.cancel'),
+      confirmLabel: tSettings('confirm.enable'),
+    },
+  })), 'ui-permission: built-in full-access mode')
+
+  const describe = ctx.configForms.describe()
+  const confirmations = new PermissionConfirmationController(describe, ctx, registry)
+  ctx.effect(() => () => { confirmations.dispose() }, 'ui-permission: confirmation controller')
+
   const sessionFor = (session: ClientSessionContext): SessionFace | undefined =>
     sessions.binding(session.sessionId)?.session
   const submit = async (sessionId: SessionId, preset: string): Promise<boolean> => {
@@ -139,20 +211,58 @@ export function apply(ctx: ClientContext): void {
     () => catalog.invalidations.subscribe(() => { command.dismiss('permission') }),
     'ui-permission: dismiss stale slash choices',
   )
+  ctx.effect(
+    () => catalog.store.subscribe(() => {
+      const value = catalog.store.getSnapshot().value
+      if (value === null) return
+      confirmations.clearIf((pending) => {
+        const list = pending.target === 'default' ? value.defaultOptions : value.options
+        return !list.some(option => option.value === pending.preset)
+      })
+    }),
+    'ui-permission: clear confirmation for removed preset',
+  )
 
-  ctx.effect(() => ctx.locale.register('settings.permission', { zh, en, ja, es, fr, de, ru, pt }), 'ui-permission: settings row dictionaries')
-
-  // The shared ConfigForm mirror updates after document commits and reconnects.
-  const controller = new PermissionPresetSettingsController(
-    ctx.configForms.describe(), ctx, catalog)
-  const load = (): Promise<void> => controller.load()
-  const select = (preset: string): Promise<void> => controller.select(preset)
-  const injected = (): PermissionRowInjected => ({
-    hooks: { permission: controller.store },
-    load,
-    select,
+  const confirm = (remember: boolean): void => { confirmations.confirm(remember) }
+  const cancel = (): void => { confirmations.cancel() }
+  const confirmationInjected = (): PermissionConfirmationHostInjected => ({
+    hooks: {
+      pendingConfirmation: confirmations.pending,
+      permissionModes: registry.store,
+      permissionSkip: confirmations.skipObservable,
+    },
+    confirm,
+    cancel,
   })
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay',
+    id: 'permission-confirmation',
+    locale: PERMISSION_ACCESS_NS,
+    children: {
+      'permission.confirmation.content': { kind: 'keyed', scope: 'root' },
+    },
+    inject: confirmationInjected,
+  }, PermissionConfirmationHost))
 
+  const controller = new PermissionPresetSettingsController(describe, ctx, catalog)
+  const load = (): Promise<void> => controller.load()
+  const selectDefault = (preset: string): Promise<void> => controller.select(preset)
+  const requestDefaultConfirmation = (preset: string, onConfirm: () => void): boolean =>
+    confirmations.request({ preset, target: 'default', onConfirm })
+  const clearDefaultConfirmation = (): void => {
+    confirmations.clearIf(item => item.target === 'default')
+  }
+  const injectedRow = (): PermissionRowInjected => ({
+    hooks: {
+      permission: controller.store,
+      permissionModes: registry.store,
+      pendingConfirmation: confirmations.pending,
+    },
+    load,
+    select: selectDefault,
+    requestConfirmation: requestDefaultConfirmation,
+    clearConfirmation: clearDefaultConfirmation,
+  })
   ctx.effect(() => () => { controller.dispose() }, 'ui-permission: settings row directory')
 
   ctx.slots.inject('settings.general.group.display.item', () => ctx.slots.register({
@@ -160,14 +270,27 @@ export function apply(ctx: ClientContext): void {
     id: 'permission',
     order: 0,
     locale: 'settings.permission',
-    inject: injected,
+    inject: injectedRow,
   }, PermissionRow))
 
+  const ensureSettings = (): void => { void describe.ensure() }
+  const requestSessionConfirmation = (preset: string, onConfirm: () => void): boolean =>
+    confirmations.request({ preset, target: 'session', onConfirm })
+  const clearSessionConfirmation = (): void => {
+    confirmations.clearIf(item => item.target === 'session')
+  }
   ctx.slots.inject('conversation.input.permission', () => ctx.slots.register({
     name: 'conversation.input.permission',
     locale: PERMISSION_ACCESS_NS,
     inject: (sessionId: SessionId): PermissionSelectInjected => ({
-      hooks: { permissionCatalog: catalog.store },
+      hooks: {
+        permissionCatalog: catalog.store,
+        permissionModes: registry.store,
+        pendingConfirmation: confirmations.pending,
+      },
+      ensureSettings,
+      requestConfirmation: requestSessionConfirmation,
+      clearConfirmation: clearSessionConfirmation,
       select: preset => submit(sessionId, preset),
     }),
   }, PermissionSelect))
@@ -183,9 +306,29 @@ export function apply(ctx: ClientContext): void {
       options: async (session) => {
         const selection = selectionOf(sessionFor(session))
         if (selection === undefined) throw new Error('permission presets are not available on this host')
-        return optionsOf(await catalog.load(), selection.currentValue, t)
+        const [presets] = await Promise.all([catalog.load(), describe.ensure()])
+        return optionsOf(presets, selection.currentValue, registry.store.getSnapshot())
       },
-      onSelect: (option, session) => submit(session.sessionId, option.id).then(() => undefined),
+      onSelect: (option, session) => {
+        const current = selectionOf(sessionFor(session))?.currentValue
+        if (option.id === current) return submit(session.sessionId, option.id).then(() => undefined)
+        let settled: Promise<void> | undefined
+        let asyncConfirm = false
+        const opened = confirmations.request({
+          preset: option.id,
+          target: 'session',
+          onConfirm: () => {
+            const run = submit(session.sessionId, option.id).then(() => undefined)
+            if (asyncConfirm) void run.catch(() => {})
+            else settled = run
+          },
+        })
+        if (opened) {
+          asyncConfirm = true
+          return undefined
+        }
+        return settled
+      },
     },
   }), 'ui-permission: /permission decoration')
 }

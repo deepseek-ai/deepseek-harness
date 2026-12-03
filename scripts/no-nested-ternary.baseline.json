@@ -867,13 +867,6 @@
     "2822f2b1978fa3b764d86ce4fe38c09323f61cad831e22e1a558a4437c0a6bf0": 1,
     "d3f6b3c7ba70c8694e926b0ccbecea883ec05c005c2215fa79628ae94b3d5046": 1
   },
-  "packages/client/ui-permission-presets/src/client/index.ts": {
-    "7a24662da80faf365792ed82088fdb015b1186309a75310e48257eff961b8e6a": 1,
-    "d7db12c4aad494d9bfb7792cf35546547d005e3c4f6994be08062b80b421e4c2": 1
-  },
-  "packages/client/ui-permission-presets/src/client/PermissionRow.tsx": {
-    "64fa06db95a61c820ca3289e4b456e1f5b8e61289e7c8999f0391fca430e600d": 1
-  },
   "packages/client/ui-plan/src/client/plan-definition.ts": {
     "542424d67ed28efc08f7812aa934e58c53255239b9e2d9c6abca54d82e734174": 1
   },
