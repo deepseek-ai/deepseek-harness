@@ -3202,6 +3202,19 @@ it.skipIf(MODE === 'record')('summarizes checks, reviewers, and the merge state 
   await expect.poll(() => checks.textContent(), { timeout: 20_000 }).toBe('检查3 项失败 · 1 项进行中')
   await expect.poll(() => card.locator('[data-forge-threads]').getAttribute('data-forge-threads')).toBe('1')
 
+  // Each row ends its own trailing part at the row's end and gives its value the rest. The rows share no trailing
+  // column, so the checks row, which has no trailing part, shows more of its value than the merge row beside Update branch.
+  const rows = await card.locator('[class*="rowValue"]').evaluateAll(cells => cells.map((cell) => {
+    const trailing = cell.nextElementSibling?.matches('[class*="rowTrailing"]') === true ? cell.nextElementSibling.getBoundingClientRect() : null
+    const edges = trailing === null ? null : [Math.round(trailing.left), Math.round(trailing.right)] as const
+    return { value: cell.getBoundingClientRect().width, start: edges?.[0] ?? null, end: edges?.[1] ?? null }
+  }))
+  const trailing = rows.filter(row => row.end !== null)
+  expect(trailing.length).toBeGreaterThanOrEqual(3)
+  expect(new Set(trailing.map(row => row.end)).size).toBe(1)
+  expect(new Set(trailing.map(row => row.start)).size).toBeGreaterThan(1)
+  expect(rows[0]?.value).toBeGreaterThan(rows[2]?.value ?? Infinity)
+
   // The checks menu lists what needs attention and the rest on request; the external status names no rerun.
   await checks.click()
   const menu = page.getByRole('menu')
