@@ -1,6 +1,7 @@
 /** Real profile patch behavior and reference lifetime. */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { expect, it, vi } from 'vitest'
 import { parse } from 'yaml'
 import z from '@deepseek-ai/schemastery'
@@ -36,14 +37,123 @@ it('isolates instances, hides ordinary fields, rejects invalid edits, and redact
   expect(ctx.settings.describe({ redactSecrets: true }).find(row => row.ns === 'first')!.value).toEqual({ count: 2, list: [] })
 })
 
-it('refuses an edit shadowed by a higher home layer', async () => {
-  const { ctx, home, profile } = await fixture()
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([{ id: 'default-model', config: { provider: 'test', model: 'home' } }]))
-  const before = readFileSync(profile.patchPath, 'utf8')
-  await expect(ctx.settings.update('default-model', { model: 'profile' })).rejects.toThrow('overridden')
-  expect(readFileSync(profile.patchPath, 'utf8')).toBe(before)
+it('edits the home patch when it overrides the entry and leaves the profile patch unchanged', async () => {
+  const fixed = await fixture()
+  const { home, profile, start } = fixed
+  await fixed.ctx.fiber.dispose()
+  const homePatch = join(home, 'cordis.patch.yml')
+  writeFileSync(profile.patchPath, JSON.stringify([{ id: 'default-model', config: { provider: 'test', model: 'profile' } }]))
+  // A dotfile manager may link the home patch; Windows symbolic links need extra privileges.
+  const linked = process.platform !== 'win32'
+  const homeFile = linked ? join(home, 'dotfiles.patch.yml') : homePatch
+  writeFileSync(homeFile, '# home comment\n- id: second\n  disabled: true\n- id: default-model\n  name: cordis:model\n  config: { provider: test, model: home }\n')
+  if (linked) symlinkSync(homeFile, homePatch)
+  const ctx = await start()
   expect(ctx.agentDefaultModel.currentSelection().model).toBe('home')
+  const before = readFileSync(profile.patchPath, 'utf8')
+  expect(ctx.settings.describe().find(row => row.ns === 'default-model')).toMatchObject({ base: { model: 'profile' }, user: { model: 'home' } })
+  await ctx.settings.update('default-model', { model: 'edited' })
+  expect(ctx.agentDefaultModel.currentSelection().model).toBe('edited')
+  expect(readFileSync(profile.patchPath, 'utf8')).toBe(before)
+  expect(readFileSync(homePatch, 'utf8')).toContain('# home comment')
+  expect(parse(readFileSync(homePatch, 'utf8'))).toEqual([
+    { id: 'second', disabled: true }, { id: 'default-model', name: 'cordis:model', config: { provider: 'test', model: 'edited' } },
+  ])
+  await ctx.fiber.dispose()
+  const restored = await start()
+  expect(restored.agentDefaultModel.currentSelection().model).toBe('edited')
+  await restored.settings.replace('default-model', {})
+  expect(parse(readFileSync(homePatch, 'utf8'))).toEqual([{ id: 'second', disabled: true }])
+  expect(restored.agentDefaultModel.currentSelection().model).toBe('profile')
+  expect(lstatSync(homePatch).isSymbolicLink()).toBe(linked)
 }, 15_000)
+
+it('edits the profile patch when the home row names another plugin', async () => {
+  const { ctx, home, profile } = await fixture({ hmr: false })
+  const homePatch = join(home, 'cordis.patch.yml')
+  writeFileSync(homePatch, JSON.stringify([{ id: 'default-model', name: 'cordis:other', config: { provider: 'test', model: 'home' } }]))
+  const before = readFileSync(homePatch, 'utf8')
+  await ctx.settings.update('default-model', { model: 'profile' })
+  expect(readFileSync(homePatch, 'utf8')).toBe(before)
+  expect(parse(readFileSync(profile.patchPath, 'utf8'))).toContainEqual({ id: 'default-model', name: 'cordis:model', config: { provider: 'test', model: 'profile' } })
+  expect(ctx.agentDefaultModel.currentSelection().model).toBe('profile')
+})
+
+it('resets an override whose plugin name is a YAML alias', async () => {
+  const { ctx, home } = await fixture({ hmr: false })
+  const homePatch = join(home, 'cordis.patch.yml')
+  writeFileSync(homePatch, '- id: absent\n  name: &model cordis:model\n- id: default-model\n  name: *model\n'
+    + '  config: { provider: test, model: home }\n')
+  await ctx.settings.replace('default-model', {})
+  expect(parse(readFileSync(homePatch, 'utf8'))).toEqual([{ id: 'absent', name: 'cordis:model' }])
+  expect(ctx.agentDefaultModel.currentSelection().model).toBe('original')
+})
+
+it('preserves an inserted relative plugin and refuses to edit its config even when the home patch overrides it', async () => {
+  const fixed = await fixture({ hmr: false })
+  await fixed.ctx.fiber.dispose()
+  writeFileSync(join(fixed.home, 'inserted.mjs'), 'export function apply() {}\n')
+  const name = pathToFileURL(join(fixed.home, 'inserted.mjs')).href
+  const homePatch = join(fixed.home, 'cordis.patch.yml')
+  writeFileSync(homePatch, JSON.stringify([
+    { insert: [{ id: 'inserted', name: './inserted.mjs' }] },
+    { id: 'inserted', name, config: { value: 1 } },
+    { id: 'default-model', config: { provider: 'test', model: 'home' } },
+  ]))
+  const ctx = await fixed.start()
+  const entry = ctx.configEditor.entries().find(row => row.options.id === 'inserted')!
+  const before = readFileSync(homePatch, 'utf8')
+  await expect(ctx.configEditor.edit(entry, () => ({ value: 2 }))).rejects.toThrow('overridden')
+  await expect(ctx.configEditor.edit(entry, raw => raw)).rejects.toThrow('overridden')
+  expect(readFileSync(homePatch, 'utf8')).toBe(before)
+  await ctx.settings.update('default-model', { model: 'edited' })
+  expect(parse(readFileSync(homePatch, 'utf8'))).toContainEqual({ insert: [{ id: 'inserted', name: './inserted.mjs' }] })
+  expect(entry.options.name).toBe(name)
+  expect(entry.options.config).toEqual({ value: 1 })
+  expect(ctx.agentDefaultModel.currentSelection().model).toBe('edited')
+})
+
+it('refuses a home patch edit shadowed by a command-line overlay', async () => {
+  const { ctx, home, overlayPath } = await fixture({ hmr: false, overlay: '[]\n' })
+  const homePatch = join(home, 'cordis.patch.yml')
+  writeFileSync(homePatch, JSON.stringify([{ id: 'default-model', config: { provider: 'test', model: 'home' } }]))
+  writeFileSync(overlayPath, JSON.stringify([{ id: 'default-model', config: { provider: 'test', model: 'overlay' } }]))
+  const before = readFileSync(homePatch, 'utf8')
+  await expect(ctx.settings.update('default-model', { model: 'edited' })).rejects.toThrow('overridden')
+  await expect(ctx.settings.update('default-model', { model: 'overlay' })).rejects.toThrow('overridden')
+  expect(readFileSync(homePatch, 'utf8')).toBe(before)
+  expect(ctx.agentDefaultModel.currentSelection().model).toBe('overlay')
+}, 15_000)
+
+it('does not overwrite an external home patch change made during a config edit', async () => {
+  const { ctx, home } = await fixture({ hmr: false })
+  const homePatch = join(home, 'cordis.patch.yml')
+  writeFileSync(homePatch, '- id: default-model\n  config: { provider: test, model: home }\n')
+  const externallyEdited = '- id: default-model\n  config: { provider: test, model: external }\n'
+  const entry = ctx.configEditor.entries().find(row => row.options.id === 'default-model')!
+  await expect(ctx.configEditor.edit(entry, (raw) => {
+    writeFileSync(homePatch, externallyEdited)
+    return { ...raw, model: 'edited' }
+  })).rejects.toThrow('Configuration changed during the edit')
+  expect(readFileSync(homePatch, 'utf8')).toBe(externallyEdited)
+})
+
+it('rejects a home-layer snapshot that changed during reload even if the file changed back', async () => {
+  const duringReload = vi.fn()
+  const { ctx, home } = await fixture({ hmr: false, apply: (_ctx, config) => {
+    if ((config as { ordinary: string }).ordinary === 'home') duringReload()
+  } })
+  const path = join(home, 'cordis.patch.yml')
+  const original = '- id: first\n  config: { ordinary: home, count: 3 }\n'
+  writeFileSync(path, original)
+  duringReload.mockImplementation(() => { writeFileSync(path, original + '- id: second\n  disabled: true\n') })
+  const entry = ctx.configEditor.entries().find(row => row.options.id === 'first')!
+  await expect(ctx.configEditor.edit(entry, (raw) => {
+    writeFileSync(path, original)
+    return { ...raw, count: 4 }
+  })).rejects.toThrow('Configuration changed during the edit')
+  expect(readFileSync(path, 'utf8')).toBe(original)
+})
 
 it('reads current overlay files for edits in a startup-only profile', async () => {
   const { ctx, profile, overlayPath } = await fixture({ hmr: false, overlay: '[]\n' })
@@ -170,6 +280,25 @@ it('restores the profile patch when a plugin rejects activation after validation
   await expect(ctx.configEditor.edit(entry, raw => ({ ...raw, ordinary: 'rejected' }))).rejects.toThrow()
   expect(readFileSync(profile.patchPath, 'utf8')).toBe(before)
   expect(ctx.settings.describe().find(row => row.ns === 'first')!.value).toMatchObject({ count: 2 })
+})
+
+it.each([false, true])('handles a rejected home patch edit after an external change: %s', async (external) => {
+  let afterWrite: (() => void) | undefined
+  const { ctx, home } = await fixture({ hmr: false, apply: (_ctx, config) => {
+    if ((config as { ordinary: string }).ordinary !== 'rejected') return
+    afterWrite?.()
+    throw new Error('activation refused')
+  } })
+  const homePatch = join(home, 'cordis.patch.yml')
+  const before = '- id: first\n  config: { ordinary: home, count: 4 }\n'
+  const replacement = '- id: first\n  config: { ordinary: external, count: 5 }\n'
+  writeFileSync(homePatch, before)
+  if (external) afterWrite = () => { writeFileSync(homePatch, replacement) }
+  const entry = ctx.configEditor.entries().find(row => row.options.id === 'first')!
+  const edit = ctx.configEditor.edit(entry, raw => ({ ...raw, ordinary: 'rejected' }))
+  if (external) await expect(edit).rejects.toThrow('The home patch changed')
+  else await expect(edit).rejects.toThrow()
+  expect(readFileSync(homePatch, 'utf8')).toBe(external ? replacement : before)
 })
 
 it('invalidates removed forms once and rejects writes held across entry removal', async () => {
