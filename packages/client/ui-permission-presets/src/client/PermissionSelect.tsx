@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -19,10 +19,8 @@ import type { PermissionCatalogState } from './catalog.ts'
 import { PERMISSION_ACCESS_NS } from './locales.ts'
 import {
   AUTO_REVIEW_PRESET as AUTO_REVIEW,
-  confirmationFor,
   displayPermissionPreset,
-  FULL_ACCESS_PRESET,
-  reminderOf,
+  FULL_ACCESS_PRESET as FULL_ACCESS,
 } from './presentation.ts'
 import css from './PermissionSelect.module.css'
 
@@ -32,7 +30,7 @@ import css from './PermissionSelect.module.css'
 const permissionGlyphs = new Map<string, { menu: ReactNode; trigger: ReactNode }>([
   ['read-only', { menu: <PermissionIconReadOnlyRegular />, trigger: <PermissionIconReadOnlyMedium /> }],
   ['workspace-write', { menu: <PermissionIconWorkspaceWriteRegular />, trigger: <PermissionIconWorkspaceWriteMedium /> }],
-  [FULL_ACCESS_PRESET, { menu: <PermissionIconFullAccessRegular />, trigger: <PermissionIconFullAccessMedium /> }],
+  [FULL_ACCESS, { menu: <PermissionIconFullAccessRegular />, trigger: <PermissionIconFullAccessMedium /> }],
   [AUTO_REVIEW, { menu: <PermissionIconAutoReviewRegular />, trigger: <PermissionIconAutoReviewMedium /> }],
 ])
 
@@ -67,17 +65,7 @@ export interface PermissionSelectInjected {
   hooks: {
     /** One process catalog shared with the slash popup. */
     permissionCatalog: HostObservable<PermissionCatalogState>
-    /** Whether Auto mode settings navigation is available to the current Peer. */
-    autoSettingsAvailable: HostObservable<boolean>
-    /** Review model display name of Auto mode settings; null follows the Session's model, undefined while unknown. */
-    reviewModel: HostObservable<string | null | undefined>
-    /** The Auto settings switch that skips the Auto confirmation, and its writability; undefined while unknown or unavailable. */
-    autoConfirmationSetting: HostObservable<{ readonly skipped: boolean; readonly writable: boolean } | undefined>
   }
-  /** Turn on the Auto settings choice that skips the Auto confirmation. */
-  skipAutoConfirmation: () => void
-  /** Open Auto permission mode settings on the Plugins page. */
-  openAutoSettings: () => void
   /** Submit one current-session preset through the existing command writer. */
   select: (preset: string) => Promise<boolean>
 }
@@ -89,26 +77,20 @@ export type PermissionSelectProps =
   & PropsLocale<typeof PERMISSION_ACCESS_NS>
 
 export function PermissionSelect({
-  locked, openAutoSettings, select, skipAutoConfirmation, useAutoConfirmationSetting, useAutoSettingsAvailable,
-  usePermissionCatalog, useProjection, useReviewModel, t,
+  locked, select, usePermissionCatalog, useProjection, t,
 }: PermissionSelectProps) {
   const selection = useProjection('permissions')
   const catalog = usePermissionCatalog(state => state.value)
-  const navigable = useAutoSettingsAvailable(present => present)
-  const reviewModel = useReviewModel(name => name)
-  const autoConfirmationSetting = useAutoConfirmationSetting(setting => setting)
   const [pick, setPick] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   const [confirmation, setConfirmation] = useState<string | null>(null)
   const [acknowledged, setAcknowledged] = useState(false)
-  const [remembered, setRemembered] = useState(false)
 
   useEffect(() => {
     if (!locked && selection !== undefined && catalog !== null
       && (confirmation === null || catalog.options.some(option => option.value === confirmation))) return
     setOpen(false)
     setAcknowledged(false)
-    setRemembered(false)
     setConfirmation(null)
   }, [catalog, confirmation, locked, selection])
 
@@ -119,49 +101,32 @@ export function PermissionSelect({
       .then(() => { setPick(null) })
   }, [select])
 
-  const closeMenu = useCallback((): void => { setOpen(false) }, [])
-
   const closeConfirmation = useCallback((): void => {
     setAcknowledged(false)
-    setRemembered(false)
     setConfirmation(null)
   }, [])
 
-  const reminder = useMemo(
-    () => reminderOf(autoConfirmationSetting, skipAutoConfirmation),
-    [autoConfirmationSetting, skipAutoConfirmation],
-  )
+  // The dialog opens only for the two presets that need a risk acknowledgement.
+  const confirmationPreset = confirmation === AUTO_REVIEW ? AUTO_REVIEW : FULL_ACCESS
+  const confirmSelection = useCallback((): void => {
+    closeConfirmation()
+    submit(confirmationPreset)
+  }, [closeConfirmation, confirmationPreset, submit])
+
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
 
   const choose = useCallback((id: string): void => {
     /* v8 ignore next -- the menu renders only after the selection and catalog load */
     if (selection === undefined) return
     setOpen(false)
     if (id === selection.currentValue) return
-    if (confirmationFor(id, key => t(key), { reminder }) !== undefined) {
+    if (id === FULL_ACCESS || id === AUTO_REVIEW) {
       setAcknowledged(false)
-      setRemembered(false)
       setConfirmation(id)
       return
     }
     submit(id)
-  }, [reminder, selection, submit, t])
-
-  const autoOptions = {
-    settings: navigable ? { reviewModel, open: () => { closeConfirmation(); openAutoSettings() } } : undefined,
-    // The dialog stays up for its whole decision even if another view dismisses the reminder meanwhile.
-    reminder: reminder === undefined ? undefined : { ...reminder, dismissed: false },
-  }
-  const activeConfirmation = confirmation === null ? undefined : confirmationFor(confirmation, key => t(key), autoOptions)
-
-  const remember = activeConfirmation?.remember?.onRemember
-  const confirmSelection = useCallback((): void => {
-    /* v8 ignore next -- the dialog renders only while a confirmation is open */
-    if (confirmation === null) return
-    if (remembered) remember?.()
-    closeConfirmation()
-    submit(confirmation)
-  }, [closeConfirmation, confirmation, remember, remembered, submit])
-
+  }, [selection, submit])
   if (selection === undefined || catalog === null) return null
 
   const currentValue = pick !== null && catalog.options.some(option => option.value === pick)
@@ -189,6 +154,20 @@ export function PermissionSelect({
       ...icon === undefined ? {} : { icon },
     }
   })
+
+
+  const confirmationTitle = confirmation === AUTO_REVIEW
+    ? t('auto.confirm.title')
+    : t('confirm.title')
+  const confirmationDescription = confirmation === AUTO_REVIEW
+    ? t('auto.confirm.description')
+    : t('confirm.description')
+  const confirmationAcknowledge = confirmation === AUTO_REVIEW
+    ? t('auto.confirm.acknowledge')
+    : t('confirm.acknowledge')
+  const confirmationEnable = confirmation === AUTO_REVIEW
+    ? t('auto.confirm.enable')
+    : t('confirm.enable')
 
   return (
     <>
@@ -219,26 +198,15 @@ export function PermissionSelect({
           </button>
         }
       />
-      {confirmation !== null && activeConfirmation !== undefined && (
+      {confirmation !== null && (
         <RiskConfirmation
           open
-          title={activeConfirmation.title}
-          description={activeConfirmation.description}
-          detail={activeConfirmation.detail === undefined
-            ? undefined
-            : {
-              label: activeConfirmation.detail.label,
-              value: activeConfirmation.detail.value,
-              action: { label: activeConfirmation.detail.action.label, onAction: activeConfirmation.detail.action.onSelect },
-            }}
-          note={activeConfirmation.note}
-          remember={activeConfirmation.remember === undefined
-            ? undefined
-            : { label: activeConfirmation.remember.label, checked: remembered, onChange: setRemembered }}
-          acknowledgeLabel={activeConfirmation.acknowledgeLabel}
-          cancelLabel={activeConfirmation.cancelLabel}
+          title={confirmationTitle}
+          description={confirmationDescription}
+          acknowledgeLabel={confirmationAcknowledge}
+          cancelLabel={t('confirm.cancel')}
           closeLabel={t('close')}
-          confirmLabel={activeConfirmation.confirmLabel}
+          confirmLabel={confirmationEnable}
           acknowledged={acknowledged}
           disabled={locked}
           onAcknowledgedChange={setAcknowledged}

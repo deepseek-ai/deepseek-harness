@@ -178,9 +178,9 @@ describe('PopupSelectView', () => {
 
   it('renders an optional option badge as a superscript marker', async () => {
     await mountOpen({
-      options: () => Promise.resolve([{ id: 'auto', label: 'Auto', badge: 'EXP' }]),
+      options: () => Promise.resolve([{ id: 'auto', label: 'Auto review', badge: 'EXP' }]),
     })
-    const row = screen.getByRole('option', { name: 'Auto EXP' })
+    const row = screen.getByRole('option', { name: 'Auto review EXP' })
     expect(row.querySelector('sup')?.textContent).toBe('EXP')
   })
 
@@ -327,46 +327,6 @@ describe('PopupSelectView', () => {
     expect(screen.getByLabelText('/theme 选项')).toBeTruthy()
     await act(async () => { fireEvent.click(screen.getByRole('option', { name: 'Full access' })) })
     expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(false)
-  })
-
-  it('renders a confirmation opt-out and applies it on confirm', async () => {
-    const onRemember = vi.fn()
-    const onSelect = vi.fn()
-    const option: SelectOption = {
-      ...GATED,
-      confirmation: { ...GATED.confirmation!, remember: { label: 'Don’t remind me', onRemember } },
-    }
-    await mountOpen({ options: () => Promise.resolve([option]), onSelect })
-    await act(async () => { fireEvent.click(screen.getByRole('option', { name: 'Full access' })) })
-    const remember = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Don’t remind me' })
-    fireEvent.click(remember)
-    expect(remember.checked).toBe(true)
-    fireEvent.click(screen.getByRole('checkbox', { name: 'I understand the risks' }))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Enable Full access' })) })
-    expect(onRemember).toHaveBeenCalledOnce()
-    expect(onSelect).toHaveBeenCalledOnce()
-  })
-
-  it('renders confirmation detail copy, and its action dismisses the popup and invokes the callback', async () => {
-    const onSecondary = vi.fn()
-    const onSelect = vi.fn()
-    const option: SelectOption = {
-      ...GATED,
-      confirmation: {
-        ...GATED.confirmation!,
-        detail: { label: 'Model:', value: 'Default', action: { label: 'Open settings', onSelect: onSecondary } },
-        note: 'Costs more.',
-      },
-    }
-    const { popup, consume } = await mountOpen({ options: () => Promise.resolve([option]), onSelect })
-    await act(async () => { fireEvent.click(screen.getByRole('option', { name: 'Full access' })) })
-    expect(screen.getByText('Default')).toBeTruthy()
-    expect(screen.getByText('Costs more.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }))
-    expect(onSecondary).toHaveBeenCalledOnce()
-    expect(onSelect).not.toHaveBeenCalled()
-    expect(consume).not.toHaveBeenCalled()
-    expect(popup.state.getSnapshot().open).toBe(false)
   })
 
   it('submitting shows pending, locks the search input, and further Enter/click no-op', async () => {

@@ -56,12 +56,7 @@ export const accessZh = {
   'auto.confirm.title': '确认启用自动权限（实验）？',
   'auto.confirm.description': '自动模式不启用沙箱：Agent 的命令会直接在这台机器上执行，不再逐次向你确认。执行前由另一个模型审查并拦截它判断为危险的操作，但无法拦下所有不安全的操作。',
   'auto.confirm.acknowledge': '我已了解这些风险，并愿意继续',
-  'auto.confirm.dontRemind': '下次不再提醒',
   'auto.confirm.enable': '启用自动模式',
-  'auto.confirm.settings': '前往设置',
-  'auto.confirm.reviewModel': '审查模型：',
-  'auto.confirm.reviewModel.session': '与对话相同',
-  'auto.confirm.cost': '使用与对话相同的模型会增加 40%–80% 的 token 花销',
 } satisfies Record<string, string>
 
 /** Current-session popup-gate key union. */
@@ -85,12 +80,7 @@ export const accessEn = {
   'auto.confirm.title': 'Enable Auto permission (experimental)?',
   'auto.confirm.description': 'Auto mode runs without a sandbox: the agent’s commands execute directly on this machine, without asking you for confirmation. Another model reviews them first and blocks the ones it judges dangerous, but it can’t catch every unsafe action.',
   'auto.confirm.acknowledge': 'I understand these risks and want to continue',
-  'auto.confirm.dontRemind': 'Don’t remind me next time',
   'auto.confirm.enable': 'Enable Auto',
-  'auto.confirm.settings': 'Open settings',
-  'auto.confirm.reviewModel': 'Review model:',
-  'auto.confirm.reviewModel.session': 'Same as conversation',
-  'auto.confirm.cost': 'Using the same model as the conversation adds 40–80% in token costs',
 } satisfies Record<PermissionAccessKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -207,12 +197,7 @@ export const accessJa = {
   'auto.confirm.title': '自動モード（実験的）を有効にしますか？',
   'auto.confirm.description': '自動モードはサンドボックスなしで動作し、エージェントのコマンドはこのマシン上で直接、確認を挟まずに実行されます。実行前に別のモデルが危険と判断した操作をブロックしますが、安全でない操作をすべて防げるわけではありません。',
   'auto.confirm.acknowledge': 'これらのリスクを理解したうえで続行します',
-  'auto.confirm.dontRemind': '次回から表示しない',
   'auto.confirm.enable': '自動モードを有効にする',
-  'auto.confirm.settings': '設定を開く',
-  'auto.confirm.reviewModel': 'レビューモデル：',
-  'auto.confirm.reviewModel.session': '会話と同じ',
-  'auto.confirm.cost': '会話と同じモデルを使うとトークン費用が 40〜80% 増えます',
 } satisfies Record<keyof typeof accessEn, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -233,12 +218,7 @@ export const accessEs = {
   'auto.confirm.title': '¿Habilitar el modo automático (experimental)?',
   'auto.confirm.description': 'El modo automático funciona sin zona de pruebas: los comandos del agente se ejecutan directamente en este equipo, sin pedirle confirmación. Otro modelo los revisa antes y bloquea los que considera peligrosos, pero no puede detectar todas las acciones inseguras.',
   'auto.confirm.acknowledge': 'Entiendo estos riesgos y quiero continuar',
-  'auto.confirm.dontRemind': 'No volver a recordármelo',
   'auto.confirm.enable': 'Habilitar el modo automático',
-  'auto.confirm.settings': 'Abrir ajustes',
-  'auto.confirm.reviewModel': 'Modelo de revisión:',
-  'auto.confirm.reviewModel.session': 'Igual que la conversación',
-  'auto.confirm.cost': 'Usar el mismo modelo que la conversación añade entre un 40 % y un 80 % al coste de tokens',
 } satisfies typeof accessEn
 
 /** French dictionary, checked against the English keys. */
@@ -259,12 +239,7 @@ export const accessFr = {
   'auto.confirm.title': 'Activer le mode automatique (expérimental) ?',
   'auto.confirm.description': 'Le mode automatique s’exécute sans bac à sable : les commandes de l’agent s’exécutent directement sur cette machine, sans vous demander de confirmation. Un autre modèle les examine au préalable et bloque celles qu’il juge dangereuses, mais il ne peut pas intercepter toutes les actions dangereuses.',
   'auto.confirm.acknowledge': 'Je comprends ces risques et je veux continuer',
-  'auto.confirm.dontRemind': 'Ne plus me le rappeler',
   'auto.confirm.enable': 'Activer le mode automatique',
-  'auto.confirm.settings': 'Ouvrir les réglages',
-  'auto.confirm.reviewModel': 'Modèle d’examen :',
-  'auto.confirm.reviewModel.session': 'Comme la conversation',
-  'auto.confirm.cost': 'Utiliser le même modèle que la conversation augmente le coût en jetons de 40 à 80 %',
 } satisfies typeof accessEn
 
 /** German dictionary, checked against the English keys. */
@@ -285,12 +260,7 @@ export const accessDe = {
   'auto.confirm.title': 'Automatikmodus aktivieren (experimentell)?',
   'auto.confirm.description': 'Der Automatikmodus läuft ohne Sandbox: Die Befehle des Agenten werden direkt auf diesem Rechner ausgeführt, ohne Sie um Bestätigung zu bitten. Ein weiteres Modell prüft sie vorab und blockiert, was es als gefährlich einstuft, kann aber nicht jede unsichere Aktion abfangen.',
   'auto.confirm.acknowledge': 'Ich verstehe diese Risiken und möchte fortfahren',
-  'auto.confirm.dontRemind': 'Nicht mehr erinnern',
   'auto.confirm.enable': 'Automatikmodus aktivieren',
-  'auto.confirm.settings': 'Einstellungen öffnen',
-  'auto.confirm.reviewModel': 'Prüfmodell:',
-  'auto.confirm.reviewModel.session': 'Wie im Gespräch',
-  'auto.confirm.cost': 'Die Nutzung desselben Modells wie im Gespräch erhöht die Token-Kosten um 40–80 %',
 } satisfies typeof accessEn
 
 /** Russian dictionary, checked against the English keys. */
@@ -311,12 +281,7 @@ export const accessRu = {
   'auto.confirm.title': 'Включить автоматический режим (экспериментально)?',
   'auto.confirm.description': 'В автоматическом режиме песочница не используется: команды агента выполняются напрямую на этой машине, без запроса подтверждения. Другая модель проверяет их заранее и блокирует те, что сочтёт опасными, но не может перехватить все небезопасные действия.',
   'auto.confirm.acknowledge': 'Я понимаю эти риски и хочу продолжить',
-  'auto.confirm.dontRemind': 'Больше не напоминать',
   'auto.confirm.enable': 'Включить автоматический режим',
-  'auto.confirm.settings': 'Открыть настройки',
-  'auto.confirm.reviewModel': 'Модель проверки:',
-  'auto.confirm.reviewModel.session': 'Как в диалоге',
-  'auto.confirm.cost': 'Использование той же модели, что и в диалоге, увеличивает расход токенов на 40–80 %',
 } satisfies typeof accessEn
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -337,10 +302,5 @@ export const accessPt = {
   'auto.confirm.title': 'Ativar o modo automático (experimental)?',
   'auto.confirm.description': 'O modo automático funciona sem sandbox: os comandos do agente são executados diretamente nesta máquina, sem pedir sua confirmação. Outro modelo os revisa antes e bloqueia os que julgar perigosos, mas não consegue barrar todas as ações inseguras.',
   'auto.confirm.acknowledge': 'Entendo esses riscos e quero continuar',
-  'auto.confirm.dontRemind': 'Não lembrar novamente',
   'auto.confirm.enable': 'Ativar o modo automático',
-  'auto.confirm.settings': 'Abrir configurações',
-  'auto.confirm.reviewModel': 'Modelo de revisão:',
-  'auto.confirm.reviewModel.session': 'Igual à conversa',
-  'auto.confirm.cost': 'Usar o mesmo modelo da conversa aumenta o gasto de tokens em 40%–80%',
 } satisfies typeof accessEn

@@ -26,8 +26,7 @@ export type { PopupSelectDeps, PopupSpec, PopupState, TokenSegment } from './pop
 export type { PopupSelectInjected, PopupSelectViewProps } from './PopupSelectView.tsx'
 export type {
   ActionSpec, CommandContribution, CommandDecoration, CommandUiContract, CommandUiSpec, PopupSearchLabels, PopupSelectSpec,
-  SelectConfirmation, SelectConfirmationAction, SelectConfirmationDetail, SelectConfirmationRemember, SelectOption,
-  SelectOptionGroup,
+  SelectConfirmation, SelectOption, SelectOptionGroup,
 } from './contract.ts'
 export type { CommandKey } from './locales.ts'
 

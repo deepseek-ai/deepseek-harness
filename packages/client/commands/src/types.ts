@@ -3,41 +3,10 @@ import type { ComponentType } from 'react'
 import type { ClientSessionContext } from '@deepseek-ai/dsh-client-input-trigger/client'
 import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 
-/** Auxiliary action offered beside a {@link SelectConfirmationDetail}. */
-export interface SelectConfirmationAction {
-  /** Localized button label. */
-  readonly label: string
-  /** Invoked after the popup dismisses without settling or consuming the draft. */
-  readonly onSelect: () => void
-}
-
-/** One labeled value shown below a {@link SelectConfirmation} description. */
-export interface SelectConfirmationDetail {
-  /** Localized label, including any locale-specific separator such as a trailing colon. */
-  readonly label: string
-  readonly value: string
-  /** Inline action placed after the value. */
-  readonly action: SelectConfirmationAction
-}
-
-/** Opt-out checkbox offered inside a {@link SelectConfirmation} dialog. */
-export interface SelectConfirmationRemember {
-  /** Localized checkbox label. */
-  readonly label: string
-  /** Invoked when the user confirms with the checkbox checked, before onSelect runs. */
-  readonly onRemember: () => void
-}
-
 /** Copy for an option that must be acknowledged before onSelect can run. */
 export interface SelectConfirmation {
   readonly title: string
   readonly description: string
-  /** Optional labeled value shown below the description. */
-  readonly detail?: SelectConfirmationDetail
-  /** Optional secondary note shown below the detail. */
-  readonly note?: string
-  /** Optional opt-out checkbox shown below the acknowledgement. */
-  readonly remember?: SelectConfirmationRemember
   readonly acknowledgeLabel: string
   readonly cancelLabel: string
   readonly confirmLabel: string

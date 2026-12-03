@@ -2,7 +2,7 @@
 import { createRef, useLayoutEffect, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { Button, ConnectionIndicator, Input, Menu, MenuItemButton, Modal, Pill, RiskConfirmation } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, ConnectionIndicator, Input, Menu, MenuItemButton, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { POINTER_GRACE_MS } from '../src/client/pointer-grace.ts'
 import { focusWithoutRing } from '../src/client/focus.ts'
 import buttonCss from '../src/client/Button.module.css'
@@ -977,55 +977,6 @@ describe('Modal', () => {
     expect((screen.getByRole('dialog').previousElementSibling as HTMLElement).style.backdropFilter).toBe('none')
     expect(screen.getByText('Custom body')).toBeDefined()
     expect(screen.queryByRole('button')).toBeNull()
-  })
-
-  it('renders a RiskConfirmation detail action that needs no acknowledgement, a note, and an opt-out', () => {
-    const onAction = vi.fn()
-    const onConfirm = vi.fn()
-    const onRemember = vi.fn()
-    const props = {
-      open: true,
-      title: 'Enable Auto?',
-      description: 'Another model reviews actions.',
-      acknowledgeLabel: 'I understand',
-      cancelLabel: 'Cancel',
-      closeLabel: 'Close',
-      confirmLabel: 'Enable Auto',
-      detail: { label: 'Review model:', value: 'Same as conversation', action: { label: 'Open settings', onAction } },
-      note: 'The same model costs more.',
-      remember: { label: 'Don’t remind me', checked: false, onChange: onRemember },
-      acknowledged: false,
-      onAcknowledgedChange: () => {},
-      onCancel: () => {},
-      onConfirm,
-    }
-    const view = render(<RiskConfirmation {...props} />)
-    expect(screen.getByText('Another model reviews actions.').tagName).toBe('P')
-    expect(screen.getByText('Review model:')).toBeDefined()
-    expect(screen.getByText('Same as conversation')).toBeDefined()
-    expect(screen.getByText('The same model costs more.')).toBeDefined()
-    const settings = screen.getByRole('button', { name: 'Open settings' }) as HTMLButtonElement
-    const confirm = screen.getByRole('button', { name: 'Enable Auto' }) as HTMLButtonElement
-    expect(settings.disabled).toBe(false)
-    expect(confirm.disabled).toBe(true)
-    fireEvent.click(settings)
-    expect(onAction).toHaveBeenCalledOnce()
-    expect(onConfirm).not.toHaveBeenCalled()
-    // The opt-out sits below the acknowledgement and does not unlock confirm.
-    const checkboxes = screen.getAllByRole<HTMLInputElement>('checkbox')
-    expect(checkboxes.map(box => box.labels?.[0]?.textContent)).toEqual(['I understand', 'Don’t remind me'])
-    fireEvent.click(checkboxes[1]!)
-    expect(onRemember).toHaveBeenCalledExactlyOnceWith(true)
-    expect(confirm.disabled).toBe(true)
-
-    // A detail may omit its action, and the opt-out is optional.
-    view.rerender(<RiskConfirmation
-      {...props}
-      detail={{ label: '审查模型：', value: '与对话相同' }}
-      remember={undefined}
-    />)
-    expect(screen.getAllByRole('checkbox')).toHaveLength(1)
-    expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull()
   })
 })
 

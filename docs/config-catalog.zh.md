@@ -1731,8 +1731,6 @@ export interface Config {
    * request that does not fit the review model's context window is sent once more without tool results.
    */
   omitToolResults: Volatile<boolean>
-  /** Switch a Session to Auto in the Web permission pickers without their confirmation; reviews do not read it. */
-  skipConfirmation: Volatile<boolean>
 }
 
 /** A configured route as the schema reads it; an omitted effort reads back as undefined. */

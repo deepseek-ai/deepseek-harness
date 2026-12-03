@@ -77,27 +77,6 @@ it('registers the tool mark and settings, then withdraws them', async () => {
     await vi.waitFor(() => { expect(f.modelCatalog).toHaveBeenCalledTimes(3 + events.length) })
     off()
 
-    expect(f.ctx.get('autoPermissionSettings')).toBeUndefined()
-    const openBundle = vi.fn()
-    const navFiber = f.ctx.plugin({ apply: (child: Context) => { child.provide('pluginNavigation', { openBundle, openList: vi.fn() }) } })
-    await vi.waitFor(() => { expect(f.ctx.get('autoPermissionSettings')).toBeDefined() })
-    f.ctx.autoPermissionSettings.open()
-    expect(openBundle).toHaveBeenCalledExactlyOnceWith(PACKAGE)
-    // The stub form reports no ready settings, so the review model and the reminder choice are unknown.
-    const service = f.ctx.autoPermissionSettings
-    expect(service.reviewModel.getSnapshot()).toBeUndefined()
-    expect(service.confirmationSetting.getSnapshot()).toBeUndefined()
-    const skippedChanges = vi.fn()
-    const offSkipped = service.confirmationSetting.subscribe(skippedChanges)
-    f.form.publish({ status: 'ready', value: { skipConfirmation: false } as AutoReviewSettings, writable: true })
-    expect(service.confirmationSetting.getSnapshot()).toEqual({ skipped: false, writable: true })
-    expect(skippedChanges).toHaveBeenCalledOnce()
-    offSkipped()
-    service.skipConfirmation()
-    expect(f.form.set).toHaveBeenLastCalledWith('skipConfirmation', true)
-    await navFiber.dispose()
-    expect(f.ctx.get('autoPermissionSettings')).toBeUndefined()
-
     await fiber.dispose()
     for (const name of ['tool.call.annotation', 'plugins.bundle.config'] as const) {
       expect(f.ctx.slots.entries(name)).toHaveLength(0)

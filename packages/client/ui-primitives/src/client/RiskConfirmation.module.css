@@ -1,5 +1,4 @@
 .confirmation {
-  gap: 12px;
   width: min(440px, 100%);
   max-height: 100%;
   overflow: hidden;
@@ -18,7 +17,7 @@
 }
 
 .description {
-  margin: 4px 0 0;
+  margin: 0;
   color: var(--dsw-alias-label-secondary);
   font-size: 14px;
   line-height: 22px;
@@ -26,75 +25,21 @@
   overflow-wrap: anywhere;
 }
 
-.detail {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 16px;
-  margin-top: 12px;
-  font-size: 14px;
-  line-height: 22px;
-}
-
-.detailText {
-  min-width: 0;
-}
-
-.detailLabel {
-  margin-right: 4px;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.detailValue {
-  overflow-wrap: anywhere;
-  color: var(--dsw-alias-label-primary);
-}
-
-.detailAction {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--dsw-alias-link);
-  font: inherit;
-  cursor: pointer;
-}
-
-@media (hover: hover) {
-  .detailAction:hover {
-    text-decoration: underline;
-  }
-}
-
-.note {
-  margin: 4px 0 0;
-  color: var(--dsw-alias-label-secondary);
-  font-size: 14px;
-  line-height: 22px;
-}
-
-.confirmation .acknowledgement,
-.confirmation .remember {
+.confirmation .acknowledgement {
   align-items: flex-start;
   gap: 6px;
-  margin-top: 20px;
+  margin-top: 16px;
   color: var(--dsw-alias-label-secondary);
   font-size: 14px;
   font-weight: 400;
   line-height: 20px;
 }
 
-.confirmation .remember {
-  margin-top: 8px;
-}
-
-.confirmation .acknowledgement > :first-child,
-.confirmation .remember > :first-child {
+.confirmation .acknowledgement > :first-child {
   margin-top: 3px;
 }
 
-.confirmation .acknowledgement input,
-.confirmation .remember input {
+.confirmation .acknowledgement input {
   width: 14px;
   height: 14px;
   margin: 0;

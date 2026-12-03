@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot, writeComposerDraft } from './support.ts'
+import { newEnglishPage, saveFailureShot } from './support.ts'
 import { captureAutoReviewState } from './auto-review-fixture.ts'
 
 const BUNDLE = fileURLToPath(new URL('../../../packages/experimental/auto-review', import.meta.url))
@@ -48,7 +48,7 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
   it('offers the review model and the safe-call and tool-result switches of a profile that never set them', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-auto-review-settings'))
     // A model that was never set is absent from the Host form; the page shows it as the session model.
-    expect(configured()).toEqual({ safeCalls: true, omitToolResults: false, skipConfirmation: false })
+    expect(configured()).toEqual({ safeCalls: true, omitToolResults: false })
     const section = page.locator('[data-auto-review-settings]')
     const model = section.getByRole('button', { name: 'Review model', exact: true })
     await expect.poll(() => model.textContent(), { timeout: 15_000 }).toBe('Same as conversation')
@@ -57,7 +57,6 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
     expect(await section.getByRole('button', { name: 'Reasoning effort', exact: true }).count()).toBe(0)
     expect(await section.getByRole('switch', { name: 'Allow safe calls without review', exact: true }).getAttribute('aria-checked')).toBe('true')
     expect(await section.getByRole('switch', { name: 'Review without tool results', exact: true }).getAttribute('aria-checked')).toBe('false')
-    expect(await section.getByRole('switch', { name: 'Don’t remind before switching to Auto', exact: true }).getAttribute('aria-checked')).toBe('false')
     await captureAutoReviewState(page, 'settings')
     await compareOrRefreshGolden(EXPECTED, await captureStableAria(page, '[data-auto-review-settings]', scaffold.workspaceCwd), MODE)
   }, 60_000)
@@ -81,48 +80,13 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
     await section.getByRole('switch', { name: 'Review without tool results', exact: true }).click()
     await expect.poll(configured).toMatchObject({ omitToolResults: true })
 
-    await section.getByRole('switch', { name: 'Don’t remind before switching to Auto', exact: true }).click()
-    await expect.poll(configured).toMatchObject({ skipConfirmation: true })
-
     await model.click()
     await page.getByRole('menuitem', { name: 'Same as conversation', exact: true }).click()
     await expect.poll(configured).toEqual({
-      model: null, safeCalls: false, omitToolResults: true, skipConfirmation: true,
+      model: null, safeCalls: false, omitToolResults: true,
     })
     await expect.poll(() => model.textContent()).toBe('Same as conversation')
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
-  }, 60_000)
-
-  it('turns the switch back on from the Auto confirmation, after which Auto switches without it', async () => {
-    onTestFailed(() => saveFailureShot(page, 'web-e2e-auto-review-dont-remind'))
-    const skip = page.locator('[data-auto-review-settings]')
-      .getByRole('switch', { name: 'Don’t remind before switching to Auto', exact: true })
-    await skip.click()
-    await expect.poll(configured).toMatchObject({ skipConfirmation: false })
-
-    await connectFreshWorkspace(page, scaffold.workspaceCwd)
-    const access = page.locator('button[aria-label^="Access mode"]').first()
-    await access.waitFor({ timeout: 10_000 })
-    await access.click()
-    await page.getByRole('menu').getByRole('menuitem', { name: 'Auto EXP' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Enable Auto permission (experimental)?' })
-    await dialog.waitFor({ timeout: 10_000 })
-    await dialog.getByRole('checkbox', { name: 'Don’t remind me next time' }).check()
-    await captureAutoReviewState(page, 'confirmation-dont-remind')
-    await dialog.getByRole('checkbox', { name: 'I understand these risks and want to continue' }).check()
-    await dialog.getByRole('button', { name: 'Enable Auto' }).click()
-    await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 }).toBe('Access mode, current: Auto')
-    await expect.poll(configured).toMatchObject({ skipConfirmation: true })
-
-    const input = page.locator('[data-composer-input]').first()
-    await writeComposerDraft(page, input, '/permission workspace-write')
-    await input.press('Enter')
-    await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 }).toBe('Access mode, current: Workspace Write')
-    await access.click()
-    await page.getByRole('menu').getByRole('menuitem', { name: 'Auto EXP' }).click()
-    await expect.poll(() => access.getAttribute('aria-label'), { timeout: 10_000 }).toBe('Access mode, current: Auto')
-    expect(await page.getByRole('dialog').count()).toBe(0)
-    expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 })

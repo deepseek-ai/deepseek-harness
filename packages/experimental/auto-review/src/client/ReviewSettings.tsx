@@ -1,9 +1,8 @@
 /**
  * Auto mode settings on the bundle's Plugins page: review model and, for a
  * fixed model that offers a choice, reasoning effort; the safe-call shortcut;
- * the switch that skips the Auto confirmation; and the unstable tool-result
- * switch. Each control saves its field to the `auto-review` row
- * configuration as soon as it changes.
+ * and the unstable tool-result switch. Each control saves its field to the
+ * `auto-review` row configuration as soon as it changes.
  */
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react'
 import { Button, IconChevronDownOutlineRegular, Menu, Switch, Tag, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -23,12 +22,10 @@ export interface AutoReviewSettings {
   readonly model?: AutoReviewRoute | null
   readonly safeCalls: boolean
   readonly omitToolResults: boolean
-  /** Switch to Auto without the permission pickers' confirmation. */
-  readonly skipConfirmation: boolean
 }
 
 /** Fields edited by one switch each. */
-type SwitchField = 'safeCalls' | 'omitToolResults' | 'skipConfirmation'
+type SwitchField = 'safeCalls' | 'omitToolResults'
 
 /** One field write. */
 export type AutoReviewSettingsWrite =
@@ -335,15 +332,6 @@ export function ReviewSettings({ useSettings, useCatalog, save: saveField, retry
         value={settings.safeCalls}
         label={t('settings.safe.label')}
         hint={t('settings.safe.hint')}
-        save={save}
-        disabled={disabled}
-        t={t}
-      />
-      <SwitchRow
-        field="skipConfirmation"
-        value={settings.skipConfirmation}
-        label={t('settings.skipConfirmation.label')}
-        hint={t('settings.skipConfirmation.hint')}
         save={save}
         disabled={disabled}
         t={t}

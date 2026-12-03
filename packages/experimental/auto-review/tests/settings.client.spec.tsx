@@ -32,10 +32,9 @@ const CATALOG: ModelCatalog = {
   failures: [],
 }
 
-const SETTINGS: AutoReviewSettings = { model: null, safeCalls: true, omitToolResults: false, skipConfirmation: false }
+const SETTINGS: AutoReviewSettings = { model: null, safeCalls: true, omitToolResults: false }
 const SAFE = 'Allow safe calls without review'
 const NO_RESULTS = 'Review without tool results'
-const SKIP_CONFIRMATION = 'Don’t remind before switching to Auto'
 
 function ready(value: AutoReviewSettings, writable = true): ConfigFormSnapshot<AutoReviewSettings> {
   return { status: 'ready', value, base: undefined, user: undefined, revision: 1, writable }
@@ -114,7 +113,7 @@ describe('settings section', () => {
 
   it('shows the session model when the Host form omits a model that was never set', async () => {
     const { view, save } = setup({
-      settings: ready({ safeCalls: true, omitToolResults: false, skipConfirmation: false }),
+      settings: ready({ safeCalls: true, omitToolResults: false }),
     })
     expect(view.getByRole('button', { name: 'Review model' }).textContent).toBe('Same as conversation')
     // The Session's model brings its own effort, so no effort menu is offered.
@@ -191,15 +190,6 @@ describe('settings section', () => {
     await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'omitToolResults', value: true }) })
   })
 
-  it('offers skipping the Auto confirmation as a row of its own, off, and saves the switch', async () => {
-    const { view, save } = setup()
-    const toggle = view.getByRole('switch', { name: SKIP_CONFIRMATION })
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
-    expect(view.getByText('Switch a session to Auto without the confirmation dialog.')).toBeDefined()
-    fireEvent.click(toggle)
-    await waitFor(() => { expect(save).toHaveBeenCalledWith({ field: 'skipConfirmation', value: true }) })
-  })
-
   it('shows the value being saved and locks the control until the Host answers', async () => {
     const answer = Promise.withResolvers<boolean>()
     const { view } = setup({ save: () => answer.promise })
@@ -215,11 +205,11 @@ describe('settings section', () => {
     const answer = Promise.withResolvers<boolean>()
     const { view } = setup({ save: () => answer.promise })
     const safe = view.getByRole('switch', { name: SAFE }) as HTMLButtonElement
-    const skip = view.getByRole('switch', { name: SKIP_CONFIRMATION }) as HTMLButtonElement
+    const noResults = view.getByRole('switch', { name: NO_RESULTS }) as HTMLButtonElement
     fireEvent.click(safe)
-    expect(skip.disabled).toBe(true)
+    expect(noResults.disabled).toBe(true)
     await act(async () => { answer.resolve(true); await answer.promise })
-    await waitFor(() => { expect(skip.disabled).toBe(false) })
+    await waitFor(() => { expect(noResults.disabled).toBe(false) })
   })
 
   it('closes either menu from its trigger or Escape', () => {
@@ -253,7 +243,7 @@ describe('settings section', () => {
   it('explains read-only, unavailable, and loading configurations', () => {
     const readOnly = setup({ settings: ready(SETTINGS, false) })
     expect(readOnly.view.getByText('Settings are read-only in this deployment')).toBeTruthy()
-    expect(readOnly.view.getAllByRole('switch').map(toggle => (toggle as HTMLButtonElement).disabled)).toEqual([true, true, true])
+    expect(readOnly.view.getAllByRole('switch').map(toggle => (toggle as HTMLButtonElement).disabled)).toEqual([true, true])
     cleanup()
     const unavailable = setup({ settings: { ...ready(SETTINGS), status: 'unavailable', value: undefined } })
     expect(unavailable.view.getByText(/Auto mode settings aren’t available/u)).toBeTruthy()

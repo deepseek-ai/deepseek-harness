@@ -74,8 +74,6 @@ export interface Config {
    * request that does not fit the review model's context window is sent once more without tool results.
    */
   omitToolResults: Volatile<boolean>
-  /** Switch a Session to Auto in the Web permission pickers without their confirmation; reviews do not read it. */
-  skipConfirmation: Volatile<boolean>
 }
 
 /** Config schema; every field applies at the next review without a restart. */
@@ -83,7 +81,6 @@ export const Config = z.object({
   model: z.union([routeSchema, z.const(null)]).volatile(),
   safeCalls: z.boolean().default(true).volatile(),
   omitToolResults: z.boolean().default(false).volatile(),
-  skipConfirmation: z.boolean().default(false).volatile(),
 })
 
 /** The configured fixed route without an absent effort, or null to follow the Session. */

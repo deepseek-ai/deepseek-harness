@@ -4,9 +4,6 @@
 - text: Allow safe calls without review
 - paragraph: Skip the review when every call in a response is safe, such as reading files or editing files that workspace write access allows.
 - switch "Allow safe calls without review" [checked]
-- text: Don’t remind before switching to Auto
-- paragraph: Switch a session to Auto without the confirmation dialog.
-- switch "Don’t remind before switching to Auto"
 - text: Review without tool results Unstable
 - paragraph: Leave the output of earlier tool calls out of each review. Reviews read about half as much and cost less, but the review model no longer sees what earlier calls returned or whether they ran, so its judgement is slightly less accurate.
 - switch "Review without tool results"
