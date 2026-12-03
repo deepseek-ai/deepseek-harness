@@ -3,7 +3,8 @@
  * shipped Web Loader tree, so the real account provider requests the export
  * from a loopback Platform and Harness double, the real import route downloads
  * and imports it, and the real dialog in a real Chromium shows the account and
- * the result. No model request is made.
+ * the result. A second scenario signs in from the dialog and stays in it. No
+ * model request is made.
  */
 import { createServer } from 'node:http'
 import type { IncomingHttpHeaders } from 'node:http'
@@ -19,6 +20,8 @@ import { connectFreshWorkspace, newEnglishPage, openSettings, saveFailureShot } 
 
 const OVERLAY_TEMPLATE = fileURLToPath(new URL('./fixtures/deepseek-chat-import-account/cordis.patch.yml', import.meta.url))
 const TOKEN = 'dsh_account_import_test'
+/** Authorization code the double hands to the Host callback. */
+const CODE = 'account-import-code'
 const ROUTE_TITLE = 'Bus to the city museum'
 const PACKING_TITLE = 'Day trip packing list'
 /** When the double's export task finished, in Unix seconds: 2026-11-28 13:25:06 UTC. */
@@ -59,12 +62,14 @@ function exportArchive(): Uint8Array<ArrayBuffer> {
  * Loopback double of the Platform account API, the Harness export API, and the
  * storage host behind the signed export link. The server refuses a new export
  * because it has a recent one, reports that task as running once, then as
- * finished.
+ * finished. A sign-in is approved at once: the authorization page returns the
+ * browser to the Host callback, and the code exchange answers the token.
  */
 async function mockAccountServer() {
   const requests: Array<{ path: string; headers: IncomingHttpHeaders }> = []
   let taskReads = 0
   let origin = ''
+  let signIn: { state: string; redirectUri: string } | undefined
   const archive = exportArchive()
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
@@ -75,6 +80,36 @@ async function mockAccountServer() {
     }
     if (url.pathname === '/files/export.zip') {
       res.writeHead(200, { 'content-type': 'application/zip', 'content-length': String(archive.byteLength) }).end(archive)
+      return
+    }
+    if (url.pathname === '/dsh/authorize') {
+      const callback = new URL(signIn?.redirectUri ?? '/')
+      callback.searchParams.set('code', CODE)
+      callback.searchParams.set('state', signIn?.state ?? '')
+      res.writeHead(302, { location: callback.href }).end()
+      return
+    }
+    if (url.pathname === '/dsh/authorized') {
+      res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Authorized</title>')
+      return
+    }
+    if (req.method === 'POST' && url.pathname.startsWith('/auth-api/v0/dsh/')) {
+      let body = ''
+      req.setEncoding('utf8')
+      req.on('data', (chunk: string) => { body += chunk })
+      req.on('end', () => {
+        const payload = JSON.parse(body) as Record<string, unknown>
+        if (url.pathname === '/auth-api/v0/dsh/auth_init') {
+          signIn = { state: String(payload.state), redirectUri: String(payload.redirect_uri) }
+          reply(0, { authorize_url: `${origin}/dsh/authorize?authorize_id=web`, authorize_id: 'web', expires_in: 300 })
+          return
+        }
+        if (url.pathname === '/auth-api/v0/dsh/auth_exchange' && payload.code === CODE) {
+          reply(0, { token: TOKEN, authorized_url: `${origin}/dsh/authorized` })
+          return
+        }
+        res.writeHead(404).end()
+      })
       return
     }
     if (req.headers['x-dsh-auth-token'] !== TOKEN) { res.writeHead(401).end(); return }
@@ -191,6 +226,56 @@ it('imports the signed-in account from the settings dialog and lists the importe
     expect(Object.keys(download[0]?.headers ?? {}).filter(name => name.startsWith('x-') || name === 'cookie')).toEqual([])
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
+  } finally {
+    try {
+      await browser?.close()
+    } finally {
+      await scaffold?.close()
+      await account.close()
+      await rm(root, { recursive: true, force: true })
+    }
+  }
+}, 240_000)
+
+it('stays in the import dialog while the account signs in from it', async () => {
+  const account = await mockAccountServer()
+  const root = await mkdtemp(join(tmpdir(), 'dsh-account-import-sign-in-'))
+  let scaffold: WebScaffold | undefined
+  let browser: Browser | undefined
+  try {
+    const home = join(root, 'home')
+    await mkdir(home, { recursive: true })
+    const overlay = join(root, 'account-import.overlay.yml')
+    await writeFile(overlay, (await readFile(OVERLAY_TEMPLATE, 'utf8')).replaceAll('{{origin}}', account.origin))
+    // No stored grant: the account starts signed out.
+    scaffold = await launchWebScaffold({ harnessHome: home, extraOverlayPath: overlay })
+
+    browser = await chromium.launch()
+    const page = await newEnglishPage(browser)
+    const tripwire = watchConsole(page)
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-deepseek-chat-import-sign-in'))
+    await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await connectFreshWorkspace(page, scaffold.workspaceCwd)
+    // Signed out, Settings has no Account section, so it opens on General; no section is chosen by hand.
+    await openSettings(page, 'en')
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByText('Import DeepSeek chats', { exact: true }).waitFor({ timeout: 15_000 })
+    expect(await settings.getByRole('button', { name: 'Account', exact: true }).count()).toBe(0)
+    await settings.getByRole('button', { name: 'Import', exact: true }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Import DeepSeek chats', exact: true })
+    await expect.poll(() => dialog.getByRole('tab', { selected: true }).textContent(), { timeout: 15_000 }).toBe('From account')
+    expect(await dialog.getByRole('button', { name: 'Import', exact: true }).isDisabled()).toBe(true)
+    // The double approves in the tab the page opens; the Account section then joins Settings ahead of General.
+    await dialog.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await settings.getByRole('button', { name: 'Account', exact: true }).waitFor({ timeout: 30_000 })
+
+    // Settings stays on General, so the dialog is still open and now names the account it can import.
+    await dialog.getByText('Ada', { exact: true }).waitFor({ timeout: 15_000 })
+    expect(await settings.getByRole('button', { name: 'General', exact: true }).getAttribute('aria-current')).toBe('true')
+    expect(await settings.getByRole('button', { name: 'Account', exact: true }).getAttribute('aria-current')).toBeNull()
+    await expect.poll(() => dialog.getByRole('button', { name: 'Import', exact: true }).isEnabled(), { timeout: 15_000 }).toBe(true)
+    expect(tripwire.pageErrors).toEqual([])
   } finally {
     try {
       await browser?.close()
