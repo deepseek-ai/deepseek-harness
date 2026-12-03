@@ -71,7 +71,7 @@ it.each([false, true])('delivers home identity at the fixed endpoint with accoun
   vi.stubGlobal('fetch', fetcher)
   try {
     await boot(root, CONFIG_ENDPOINT, withAccount)
-    await vi.waitFor(() => expect(fetcher).toHaveBeenCalled())
+    await vi.waitFor(() => { expect(fetcher).toHaveBeenCalled() })
     const headers = new Headers(fetcher.mock.calls[0]![1].headers)
     expect(headers.get('X-Harness-Anonymous-User-Id')).toBe((await readFile(join(root, '.anonymous-user-id'), 'utf8')).trim())
     expect(headers.has('X-Harness-User-Hash')).toBe(withAccount)

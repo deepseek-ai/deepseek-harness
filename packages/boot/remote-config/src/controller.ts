@@ -54,7 +54,7 @@ export class ConfigController {
    * @returns A disposer for this registration.
    */
   subscribe(listener: (snapshot: RemoteConfigSnapshot) => void | Promise<void>): () => void {
-    const reportFailure = () => this.log({ level: 'warn', event: 'subscriber-failed' })
+    const reportFailure = () => { this.log({ level: 'warn', event: 'subscriber-failed' }) }
     const notify = (snapshot: RemoteConfigSnapshot) => {
       try { void Promise.resolve(listener(snapshot)).catch(reportFailure) }
       catch (error) {

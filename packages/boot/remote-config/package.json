@@ -43,7 +43,8 @@
     "@types/js-yaml": "^4.0.9",
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@deepseek-ai/cordis-plugin-include": "workspace:~",
-    "@deepseek-ai/dsh-deepseek-account": "workspace:*"
+    "@deepseek-ai/dsh-deepseek-account": "workspace:*",
+    "@deepseek-ai/dsh-http-proxy": "workspace:*"
   },
   "dependencies": {
     "@deepseek-ai/dsh-timeout": "workspace:*",

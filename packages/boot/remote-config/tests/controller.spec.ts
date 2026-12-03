@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ConfigController, type RequestConfiguration } from '../src/controller.ts'
 import { Config } from '../src/config.ts'
-import { configurationSchema } from '../src/protocol.ts'
+import { configurationSchema, type RemoteConfigSnapshot } from '../src/protocol.ts'
 import type { ConfigCache, CacheEntry } from '../src/cache.ts'
 import type { ConfigLogRecord } from '../src/logger.ts'
 
@@ -188,7 +188,7 @@ it('delivers first usable values and feature changes independently of refresh me
   const cancelBroken = controller.subscribe(() => { throw new Error('consumer failed') })
   const skipped = vi.fn()
   let removeSkipped = () => {}
-  controller.subscribe(() => removeSkipped())
+  controller.subscribe(() => { removeSkipped() })
   removeSkipped = controller.subscribe(skipped)
   await settle()
   expect(skipped).toHaveBeenCalledTimes(1)
@@ -217,7 +217,7 @@ it('isolates an asynchronous rejection without delaying other subscribers', asyn
   const { controller, records } = setup(async () => ({ kind: 'success', configuration }))
   const pending = Promise.withResolvers<never>()
   controller.subscribe(() => pending.promise)
-  const observer = vi.fn()
+  const observer = vi.fn<(snapshot: RemoteConfigSnapshot) => void>()
   controller.subscribe(observer)
   await settle()
   expect(observer.mock.calls.map(([snapshot]) => snapshot.source)).toEqual(['default', 'remote'])
