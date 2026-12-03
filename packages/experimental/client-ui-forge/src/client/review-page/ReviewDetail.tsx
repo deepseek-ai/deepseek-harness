@@ -522,7 +522,7 @@ export function ReviewDetail({
           // Above the tabs, so the conflict shows on every tab and while the status is folded away.
           <div className={css.conflict} role="status" data-forge-review-conflict="">
             <ChangeRequestGlyph tone="merged" tinted={false} size={16} />
-            <span>{t('change.merge.conflicting', { base: snapshot.baseBranch })}</span>
+            <span className={css.conflictText}>{t('change.merge.conflicting', { base: snapshot.baseBranch })}</span>
           </div>
         )}
         <div className={css.tabRow}>

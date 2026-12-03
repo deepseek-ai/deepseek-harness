@@ -870,6 +870,12 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
+/* A long base branch name wraps inside the notice, as the branches of the line above do. */
+.conflictText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* The tabs, then the Status button at the row's end. The button keeps its place; tabs that do not fit scroll. */
 .tabRow {
   display: flex;
