@@ -501,8 +501,8 @@ export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends Valu
   readonly deferLoading?: true
   /** Optional positive cooperative timeout budget in milliseconds. */
   readonly timeoutMs?: number
-  /** How `execute` relates to the machine a call runs on; see {@link ToolDefinition.environmentMode}. */
-  readonly environmentMode?: ToolEnvironmentMode
+  /** How `execute` relates to the machine a call runs on; see {@link ToolDefinition.environment}. */
+  readonly environment?: ToolEnvironmentMode
   /** Existing prompt guidance; see {@link ToolDefinition.guidance}. */
   readonly guidance?: ToolGuidance
   /**
@@ -600,7 +600,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     ...(options.deferLoading === true ? { deferLoading: options.deferLoading } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     ...(options.guidance !== undefined ? { guidance: options.guidance } : {}),
-    ...(options.environmentMode !== undefined ? { environmentMode: options.environmentMode } : {}),
+    ...(options.environment !== undefined ? { environment: options.environment } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<JsonValue> {
       const violations = validate(args)
       if (violations.length > 0) throw new ToolArgsError(violations)

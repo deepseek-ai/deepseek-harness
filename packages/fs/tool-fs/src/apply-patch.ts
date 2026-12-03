@@ -41,7 +41,7 @@ export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController):
       render: (_args, value) => [{ type: 'text', text: renderPatch(value) }],
       presentationMeta: (_args, value) => patchPresentationMeta(value),
     },
-    environmentMode: 'bound',
+    environment: 'bound',
     async execute(args: ApplyPatchArgs, exec) {
       const sandboxPolicy = await sandbox.resolvePolicy('apply_patch', args, exec)
       return patchToolValue(await executePatch(ctx, sandbox, exec, { patch: args.input, sandboxPolicy }))

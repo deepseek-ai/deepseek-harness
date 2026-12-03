@@ -216,7 +216,7 @@ describe('dsh-tool-skill', () => {
     const fiber = await ctx.plugin(toolSkill)
     expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(['skill'])
     expect(await composePrefix(ctx, '/workspace')).toHaveLength(1)
-    expect(ctx.tools.get('skill')?.environmentMode).toBe('independent')
+    expect(ctx.tools.get('skill')?.environment).toBe('independent')
     expect(ctx.tools.get('skill')?.presentCall?.({ name: 'project-skill' })).toEqual({
       card: 'generic',
       title: 'Load skill project-skill',

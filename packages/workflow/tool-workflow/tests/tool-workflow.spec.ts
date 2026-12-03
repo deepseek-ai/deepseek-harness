@@ -444,7 +444,7 @@ describe('dsh-tool-workflow', () => {
     const tool = ctx.tools.get('workflow')!
     const view = tool.presentCall!({ script: SCRIPT, meta: META })
     expect(view).toMatchObject({ card: 'generic', title: 'workflow: audit', rawInput: SCRIPT })
-    expect(tool.environmentMode).toBe('independent')
+    expect(tool.environment).toBe('independent')
   })
 
   it('presentResult keeps the generic card; presentation is pure and replay-safe on malformed args', async () => {

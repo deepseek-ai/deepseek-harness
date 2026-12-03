@@ -254,8 +254,8 @@ export interface ProgramEntrySpec {
   readonly name: string
   /** Capability instructions replacing the runtime's default entry description. */
   readonly description?: string
-  /** The entry's `environmentMode`; omitted declares none. */
-  readonly environmentMode?: ToolEnvironmentMode
+  /** The entry's `environment`; omitted declares none. */
+  readonly environment?: ToolEnvironmentMode
   /** Runtime for the next program; throws when no supported runtime is available. */
   readonly runtime: () => PtcRuntime
   /** Sandbox mode of the current runtime for model-facing guidance, without failing when none is loaded. */
@@ -341,7 +341,7 @@ export function createRunCodeTransport(
   })
   const definition = defineTool({
     name: toolName,
-    ...entry.environmentMode === undefined ? {} : { environmentMode: entry.environmentMode },
+    ...entry.environment === undefined ? {} : { environment: entry.environment },
     // Getters below project the current program format; argument validation uses this static spec.
     description: TYPESCRIPT_FLAVOR.description,
     parameters: {

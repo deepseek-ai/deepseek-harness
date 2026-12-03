@@ -28,8 +28,8 @@ export interface PtcToolRegistryOptions {
   readonly description?: string
   /** Fixed TypeScript runtime; omitted reads the context's `ptcRuntime` service for each program. */
   readonly runtime?: PtcRuntime
-  /** The entry's `environmentMode`; omitted declares none, so the entry runs only on this host. */
-  readonly environmentMode?: ToolEnvironmentMode
+  /** The entry's `environment`; omitted declares none, so the entry runs only on this host. */
+  readonly environment?: ToolEnvironmentMode
   /** Program call limits; omitted fields use {@link PtcToolRegistry.Config} defaults. */
   readonly config?: Partial<Config>
 }
@@ -71,7 +71,7 @@ export class PtcToolRegistry implements ToolRegistry {
     this.entry = createRunCodeTransport(ctx, this.pipeline, config, this.calls, {
       name,
       ...options.description === undefined ? {} : { description: options.description },
-      ...options.environmentMode === undefined ? {} : { environmentMode: options.environmentMode },
+      ...options.environment === undefined ? {} : { environment: options.environment },
       runtime: runtime === undefined ? () => requirePtcRuntime(ctx) : () => runtime,
       sandboxMode: () => (runtime ?? ctx.get('ptcRuntime'))?.sandboxMode,
       bindings: exec => this.bindings(exec.agent, exec.toolStep),
@@ -228,5 +228,5 @@ export const inject = ['tools', 'systemPrompt', 'ptcRuntime']
  */
 export function apply(ctx: Context, config: Config): void {
   // A program acts on the machine its run_code call runs on.
-  new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config, environmentMode: 'bound' }).mountRoot()
+  new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config, environment: 'bound' }).mountRoot()
 }

@@ -3078,17 +3078,17 @@ describe('defineTool validation (the runtime-validation Agent Note, part 1)', ()
     expect(tool.timeoutMs).toBe(30_000)
   })
 
-  it('attaches a declared environmentMode to the definition and omits an undeclared one', () => {
+  it('attaches a declared environment mode to the definition and omits an undeclared one', () => {
     const declared = defineContentToolFixture({
-      name: 'x', description: 'd', parameters: {}, environmentMode: 'independent',
+      name: 'x', description: 'd', parameters: {}, environment: 'independent',
       async execute() { return [{ type: 'text' as const, text: 'ok' }] },
     })
-    expect(declared.environmentMode).toBe('independent')
+    expect(declared.environment).toBe('independent')
     const undeclared = defineContentToolFixture({
       name: 'x', description: 'd', parameters: {},
       async execute() { return [{ type: 'text' as const, text: 'ok' }] },
     })
-    expect(undeclared).not.toHaveProperty('environmentMode')
+    expect(undeclared).not.toHaveProperty('environment')
   })
 
   it('omits timeoutMs when not declared', () => {

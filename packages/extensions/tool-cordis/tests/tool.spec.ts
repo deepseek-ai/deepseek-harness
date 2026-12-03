@@ -60,7 +60,7 @@ it('declares discovery and valid queries parallel-safe', async () => {
     expect(tool.isConcurrencySafe?.({ query: { platform, provider: 'Service', method: 'listService' } })).toBe(true)
   }
   expect(tool.isConcurrencySafe?.({ query: {} })).toBe(false)
-  expect(tool.environmentMode).toBe('independent')
+  expect(tool.environment).toBe('independent')
 })
 
 it.each([null, {}, { platform: 'host', provider: 'Service' }, { platform: 'other', provider: 'Service', method: 'listService' }])(

@@ -982,6 +982,6 @@ export function installForkEnforcement(
  * @returns The replacement definition.
  */
 function localReplacement(deployment: ToolDefinition, execute: ToolDefinition['execute']): ToolDefinition {
-  const { environmentMode: _environmentMode, ...rest } = deployment
+  const { environment: _environment, ...rest } = deployment
   return { ...rest, execute }
 }

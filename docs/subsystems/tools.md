@@ -86,7 +86,7 @@ interface ToolDefinition extends ToolSchema {
    * that replaces `execute` declares the mode of its own body. The harness
    * runs every call on this host whatever the tool declares.
    */
-  readonly environmentMode?: ToolEnvironmentMode
+  readonly environment?: ToolEnvironmentMode
   /**
    * Pure synchronous classifier for overlap with sibling tool calls. Only
    * `true` opts in; omission, exceptions, non-`true` returns, and invalid
@@ -123,7 +123,7 @@ interface ToolDefinition extends ToolSchema {
 ```
 
 ```ts type-equiv
-/** How a tool relates to the machine a call runs on; see {@link ToolDefinition.environmentMode}. */
+/** How a tool relates to the machine a call runs on; see {@link ToolDefinition.environment}. */
 type ToolEnvironmentMode = 'bound' | 'explicit' | 'independent'
 ```
 
