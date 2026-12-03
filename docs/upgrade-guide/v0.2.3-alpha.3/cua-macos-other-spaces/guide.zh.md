@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "macOS Computer Use 在原桌面显示其他桌面的窗口，activate 只在实际发出请求时报告已派发，辅助功能未暴露的其他桌面窗口读树返回 WINDOW_ON_OTHER_SPACE。"
+description: "macOS Computer Use 在窗口所在的桌面原位显示其他桌面的窗口，activate 只在实际发出请求时报告已派发，辅助功能未暴露的其他桌面窗口读树返回 WINDOW_ON_OTHER_SPACE。"
 ---
 
 # macOS Computer Use 处理其他桌面的窗口

@@ -276,20 +276,28 @@ final class AXAccess {
                 minimized: try match.flatMap { try boolean($0, "AXMinimized") }, stageManager: shelf != nil,
                 fullSize: actual.map { StageManagerShelf.matchesWindowSize(owned.bounds, $0) } ?? false)
         }
+        func selectOtherSpace(_ candidates: [(id: UInt32, owned: WindowInfo, match: AXUIElement?)]) throws -> WindowForShow? {
+            guard let picked = try OtherSpaceWindow.select(candidates, classify: { try classify($0.owned, $0.match) }) else {
+                return nil
+            }
+            switch picked.state {
+            case .displayed: return .visible(picked.item.id)
+            case .minimized:
+                if let match = picked.item.match { return .needs(.otherSpace(picked.item.id, match)) }
+                throw elsewhere("Cannot confirm whether window \(picked.item.id) on another Space is minimized or closed.")
+            case .strip: return .expandElsewhere(picked.item.id)
+            case .unknown: throw elsewhere("Cannot confirm whether window \(picked.item.id) on another Space is minimized or closed.")
+            case .closed: return nil
+            }
+        }
         if let requested {
             let missing = NativeFailure(code: "WINDOW_UNAVAILABLE",
                 message: "The selected window is no longer available. Use app.show() to reopen the app, then select a current window from app.getWindows().")
             guard let owned = observed.first(where: { $0.windowID == requested }) else { throw missing }
             if owned.onCurrentSpace == false {
                 let match = try exposed().first { $0.id == requested }?.element
-                switch try classify(owned, match) {
-                case .displayed: return .visible(requested)
-                case .minimized: if let match { return .needs(.otherSpace(requested, match)) }
-                case .strip: return .expandElsewhere(requested)
-                case .closed: throw missing
-                case .unknown: break
-                }
-                throw elsewhere("Cannot confirm whether window \(requested) on another Space is minimized or closed.")
+                guard let selected = try selectOtherSpace([(requested, owned, match)]) else { throw missing }
+                return selected
             }
             if shelved.contains(requested) { return .needs(.shelf(requested)) }
             let match = try windows.first(where: { try windowID($0) == requested })
@@ -321,19 +329,10 @@ final class AXAccess {
         if let (id, window) = minimized { return .needs(.window(id, window)) }
         if let id = inPile ?? observed.first(where: { shelved.contains($0.windowID) })?.windowID { return .needs(.shelf(id)) }
 
-        var restorable: (UInt32, AXUIElement)?
-        var strip: UInt32?
-        for owned in observed where owned.layer == 0 && owned.onCurrentSpace == false {
-            let match = candidates.first { $0.id == owned.windowID }?.element
-            switch try classify(owned, match) {
-            case .displayed: return .visible(owned.windowID)
-            case .minimized: if restorable == nil, let match { restorable = (owned.windowID, match) }
-            case .strip: strip = strip ?? owned.windowID
-            case .closed, .unknown: continue
-            }
-        }
-        if let (id, window) = restorable { return .needs(.otherSpace(id, window)) }
-        if let id = strip { return .expandElsewhere(id) }
+        let otherSpace = observed
+            .filter { $0.layer == 0 && $0.onCurrentSpace == false }
+            .map { owned in (owned.windowID, owned, candidates.first { $0.id == owned.windowID }?.element) }
+        if let selected = try selectOtherSpace(otherSpace) { return selected }
         return .needs(.application)
     }
     /// An unsupported raise permits explicit deminimization. Other AX failures can have an unknown outcome.

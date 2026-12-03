@@ -80,6 +80,8 @@ it('states the macOS accessibility, keyboard, and mouse levels', () => {
   expect(GUIDANCE).toContain('W down, D down, D up, W up')
   const hover = GUIDANCE.split('\n').find(line => line.startsWith('- mouseMove('))
   for (const term of ['AXShowAlternateUI', 'AXShowDefaultUI', 'HOVER_UNAVAILABLE']) expect(hover).toContain(term)
+  for (const cause of ['Accessibility resolves no element at the coordinate', 'a window on another Space or a point outside every window of the app', 'no enabled element at the target or in its ancestors offers both AXShowAlternateUI and AXShowDefaultUI']) expect(hover).toContain(cause)
+  expect(hover).toContain('For a window on another Space, use a window on the current Space or ask the user to switch to its Space.')
   const click = GUIDANCE.split('\n').find(line => line.startsWith('- click('))
   expect(click).toContain('await app.getWindow(windowId), then call win.click(target)')
   expect(click).toContain('use app.invoke(id)')

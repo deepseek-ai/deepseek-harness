@@ -76,6 +76,23 @@ final class WindowPointerInput {
             : "Call app.activate(), then observe again"
     }
 
+    /// Accessibility hover fails either because no element was resolved at the coordinate or because the resolved
+    /// element and its ancestors lack alternate UI actions; a window on another Space keeps that choice with the user.
+    static func hoverUnavailableMessage(windowID: UInt32, foundElement: Bool, onCurrentSpace: Bool?) -> String {
+        let outcome = "No input was sent and the pointer did not move."
+        if !foundElement {
+            if onCurrentSpace == false {
+                return "Accessibility has no element at this point because window \(windowID) is on another Space. \(outcome) Use a window on the current Space, or ask the user to switch to the Space of window \(windowID)."
+            }
+            return "Accessibility has no element at this point in window \(windowID), or the point is outside every window of the app on the current Space. \(outcome) If window \(windowID) is on another Space, use a window on the current Space or ask the user to switch to the Space of window \(windowID); otherwise use mouseMove with an elementId of an available control, or use click or drag."
+        }
+        let missingActions = "No enabled element at this target or in its ancestors offers both AXShowAlternateUI and AXShowDefaultUI."
+        if onCurrentSpace == false {
+            return "\(missingActions) \(outcome) Window \(windowID) is on another Space; use a window on the current Space or ask the user to switch to the Space of window \(windowID)."
+        }
+        return "\(missingActions) \(outcome) Use click on an available control or performAction with an action from listActions."
+    }
+
     /// Save the exact window release before posting the down event.
     func mouseDown(owner: HeldInputs.Owner, in route: WindowRoute, button: String,
                    isolation: isolated (any Actor)? = #isolation) async throws {

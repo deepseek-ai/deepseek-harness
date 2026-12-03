@@ -32,6 +32,30 @@ enum OtherSpaceWindow: Equatable {
         case nil: return .unknown
         }
     }
+
+    private var priority: Int? {
+        switch self {
+        case .displayed: 0
+        case .minimized: 1
+        case .strip: 2
+        case .unknown: 3
+        case .closed: nil
+        }
+    }
+
+    /// Pick the highest-priority non-closed candidate lazily, stopping as soon as a `.displayed` window is found.
+    static func select<T>(_ items: [T], classify: (T) throws -> Self) rethrows -> (item: T, state: Self)? {
+        var best: (item: T, state: Self, priority: Int)?
+        for item in items {
+            let state = try classify(item)
+            guard let rank = state.priority else { continue }
+            if best == nil || rank < best!.priority {
+                best = (item, state, rank)
+                if rank == 0 { break }
+            }
+        }
+        return best.map { ($0.item, $0.state) }
+    }
 }
 
 extension AXWorker {
@@ -48,22 +72,28 @@ extension AXWorker {
                                                 afterPID: final.pid, afterWindow: final.windowID)
         }
         let animation = await ApplicationCatalog.animationDuration
-        func restoration(_ previous: (pid: Int32?, windowID: UInt32?), until: ContinuousClock.Instant) throws -> WindowRestoration {
-            guard let pid = previous.pid else { throw unavailable("Cannot identify the application to return focus to.") }
-            return try WindowRestoration(owner: owner, access: access, previousPID: pid, previousWindow: previous.windowID,
-                cancellation: cancellation, sessionState: sessionState, animation: animation, deadline: until,
+        var activeRestoration: WindowRestoration?
+        func restoration() throws -> WindowRestoration {
+            if let activeRestoration { return activeRestoration }
+            guard let pid = initial.pid else { throw unavailable("Cannot identify the application to return focus to.") }
+            let created = try WindowRestoration(owner: owner, access: access, previousPID: pid, previousWindow: initial.windowID,
+                cancellation: cancellation, sessionState: sessionState, animation: animation, deadline: deadline,
                 shelf: shelf, appScoped: requested == nil)
+            activeRestoration = created
+            return created
         }
-        let unhidden = try await unhideForShow(requested, owner: owner, access: access, cancellation: cancellation,
-                                               until: min(deadline, ContinuousClock.now + .seconds(animation)))
-        if unhidden, initial.pid != owner.pid, NativePlatform.frontPID() == owner.pid {
-            try await restoration(initial, until: deadline).restoreFocus(on: self)
+        let unhidden: Bool
+        if let ids = try hiddenWindowIDsForShow(requested, owner: owner, access: access) {
+            try await restoration().unhide(windowIDs: ids, on: self)
+            unhidden = true
+        } else {
+            unhidden = false
         }
         let id: UInt32
         switch try access.selectWindowForShow(requested, owner: owner, shelf: shelf) {
         case .visible(let shown): return result(shown, dispatched: unhidden, changed: foregroundChange())
         case .needs(let target):
-            let shown = try await restoration(initial, until: deadline).run(target, on: self, initial: initial)
+            let shown = try await restoration().run(target, on: self, initial: initial)
             return result(shown.id, dispatched: unhidden || shown.dispatched, changed: foregroundChange())
         case .expandElsewhere(let selected): id = selected
         }
@@ -77,21 +107,13 @@ extension AXWorker {
         return result(id, dispatched: true, changed: foregroundChange())
     }
 
-    /// Unhiding shows the app's windows on their own Spaces without activating the app. A request for an unknown
-    /// window leaves the app hidden.
-    private func unhideForShow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess, cancellation: CancellationLatch,
-                               until: ContinuousClock.Instant) async throws -> Bool {
+    /// Return the window IDs to wait for when the app is hidden and eligible to unhide; nil leaves the app untouched.
+    private func hiddenWindowIDsForShow(_ requested: UInt32?, owner: ProcessIdentity, access: AXAccess) throws -> [UInt32]? {
         let ids = NativePlatform.applicationWindows(owner.pid)
             .filter { window in requested.map { window.windowID == $0 } ?? (window.layer == 0) }.map(\.windowID)
         guard requested == nil || !ids.isEmpty,
-              try access.boolean(AXUIElementCreateApplication(owner.pid), "AXHidden") == true else { return false }
-        try await ApplicationCatalog.unhideForShow(owner)
-        let spaces = WindowSpaces()
-        while !ids.contains(where: { spaces.isOrderedIn($0) == true }), ContinuousClock.now < until {
-            try cancellation.check()
-            try await Task.sleep(for: .milliseconds(16))
-        }
-        return true
+              try access.boolean(AXUIElementCreateApplication(owner.pid), "AXHidden") == true else { return nil }
+        return ids
     }
 }
 
@@ -102,13 +124,6 @@ private func unavailable(_ reason: String) -> NativeFailure {
 /// Activation can switch to the Space of a window on another Space, so the advice leaves that switch to the user.
 func elsewhere(_ reason: String) -> NativeFailure {
     NativeFailure(code: "BACKGROUND_RESTORE_UNAVAILABLE", message: "\(reason) Inspect the window, or ask the user to switch to its Space.")
-}
-
-/// Sleep that completes after task cancellation, for bounded cleanup of requests already sent.
-func pauseIgnoringCancellation(milliseconds: Int) async {
-    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(milliseconds)) { continuation.resume() }
-    }
 }
 
 /// Only the window and foreground captured for this request can receive restoration actions.
@@ -176,10 +191,10 @@ private final class WindowRestoration {
                 handoffPending = false
                 return
             }
+            let handoffBy = min(deadline, ContinuousClock.now + .seconds(max(animation * 4, 1.0)))
             while NativePlatform.frontPID() == holder.pid {
-                try cancellation.check()
-                guard ContinuousClock.now < deadline else { throw unavailable("The previous application did not regain focus.") }
-                try await Task.sleep(for: .milliseconds(16))
+                guard ContinuousClock.now < handoffBy else { throw unavailable("The previous application did not regain focus.") }
+                try await cancellation.pause(milliseconds: 16)
             }
             if holder == helper { helper = nil }
             current = NativePlatform.foregroundAppWindow()
@@ -337,11 +352,37 @@ private final class WindowRestoration {
         }
     }
 
+    /// Unhide the app on its own Spaces and return focus if unhiding brought it in front, including after cancellation.
+    func unhide(windowIDs: [UInt32], on worker: isolated AXWorker) async throws {
+        try checkTarget()
+        try await withCleanup(on: worker) {
+            try await ApplicationCatalog.unhideForShow(owner)
+            let until = min(deadline, ContinuousClock.now + .seconds(animation))
+            let spaces = WindowSpaces()
+            while !windowIDs.contains(where: { spaces.isOrderedIn($0) == true }), ContinuousClock.now < until {
+                try await cancellation.pause(milliseconds: 16)
+            }
+            try await restoreFocus(on: worker)
+        }
+    }
+
+    private func withCleanup<T>(on worker: isolated AXWorker, _ body: () async throws -> T) async throws -> T {
+        do {
+            return try await body()
+        } catch {
+            try await CancellationLatch.forCleanup {
+                await releaseHelperForeground(on: worker)
+                if !handoffPending { try await restoreFocus(on: worker) }
+            }
+            throw error
+        }
+    }
+
     func run(_ selection: ShowTarget, on worker: isolated AXWorker,
              initial: (pid: Int32?, windowID: UInt32?)) async throws -> (id: UInt32, dispatched: Bool) {
         try checkTarget()
         guard NativePlatform.foregroundAppWindow() == initial else { throw unavailable("The foreground changed before restoration.") }
-        do {
+        return try await withCleanup(on: worker) {
             let dispatched: Bool
             switch selection {
             case .window(let id, let window):
@@ -392,10 +433,6 @@ private final class WindowRestoration {
                 guard let id = try await visibleAppWindow(on: worker, allowGrouping: false) else { throw unavailable("The application has no visible window after reopening.") }
                 return (id, dispatched)
             }
-        } catch {
-            await releaseHelperForeground(on: worker)
-            if !handoffPending { try await restoreFocus(on: worker) }
-            throw error
         }
     }
 

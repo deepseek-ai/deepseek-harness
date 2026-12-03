@@ -4,7 +4,7 @@
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/cua-macos-other-spaces/guide.md
 /:
   en: dc1198b1aad23baf
-  zh: c197530a515f5ed9
+  zh: 99936757b6ea58fe
 /macos-computer-use-handles-windows-on-other-spaces:
   en: c8ce81d446a86d94
   zh: ff4a74411818dc19

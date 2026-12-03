@@ -115,7 +115,8 @@ actor AXWorker {
         let hover = hovers[handle] ?? AXHover()
         hovers[handle] = hover
         guard try hover.move(to: element, in: windowID, access: ax()) else {
-            throw NativeFailure(code: "HOVER_UNAVAILABLE", message: "No enabled element at this target or in its ancestors offers both AXShowAlternateUI and AXShowDefaultUI. No input was sent and the pointer did not move. Use click on an available control or performAction with an action from listActions.")
+            throw NativeFailure(code: "HOVER_UNAVAILABLE", message: WindowPointerInput.hoverUnavailableMessage(
+                windowID: windowID, foundElement: element != nil, onCurrentSpace: WindowPointerInput.currentSpaceMembership(windowID)))
         }
         return .result(Self.mouseMoveResult(route: "accessibility", pointerMoved: false))
     }
