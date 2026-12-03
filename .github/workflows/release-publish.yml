@@ -1,8 +1,5 @@
-# Publish the dsh release sequence to npm. This workflow is manual-only
-# (workflow_dispatch) and intentionally does not listen to pull_request or push:
-# publication is an explicit, reviewed act; dsh-v* tag validation is enabled by
-# default and may be skipped through the dispatch input. It never appears as a PR check. It repacks the current tree before publishing
-# so the bytes uploaded are exactly what this dispatch produced.
+# Publish the dsh release sequence to npm and dispatch any selected companion
+# releases from the same tag. Each companion owns its approval and retry.
 name: Release publish (dsh)
 
 on:
@@ -18,6 +15,14 @@ on:
         type: boolean
         required: false
         default: false
+      publish-python:
+        description: Publish the Python SDK and runtime to public PyPI from the selected dsh-v* tag.
+        type: boolean
+        default: false
+      deploy-docs:
+        description: Deploy the documentation site from the selected dsh-v* tag.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,6 +35,48 @@ env:
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
+  dispatch-python:
+    name: Start Python release
+    if: inputs.publish-python && startsWith(github.ref, 'refs/tags/dsh-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Release (Python)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_url=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/python-release.yml/dispatches" \
+            -f ref="$GITHUB_REF_NAME" -F 'inputs[publish]=true' --jq '.html_url // empty')
+          test -n "$run_url" || {
+            echo "::error::GitHub returned no Python release run URL. Check Release (Python) before dispatching again."
+            exit 1
+          }
+          printf 'Started [Release (Python)](%s) for `%s`.\n' "$run_url" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+
+  dispatch-docs:
+    name: Start documentation deployment
+    if: inputs.deploy-docs && startsWith(github.ref, 'refs/tags/dsh-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Deploy documentation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_url=$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/docs-pages.yml/dispatches" \
+            -f ref="$GITHUB_REF_NAME" --jq '.html_url // empty')
+          test -n "$run_url" || {
+            echo "::error::GitHub returned no documentation deployment run URL. Check Deploy documentation before dispatching again."
+            exit 1
+          }
+          printf 'Started [Deploy documentation](%s) for `%s`.\n' "$run_url" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+
   cua-helper-macos:
     if: startsWith(github.ref, 'refs/tags/dsh-v') || inputs.skip-tag-check
     uses: ./.github/workflows/cua-helper-package-macos.yml
