@@ -3835,7 +3835,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'get(): RemoteConfigSnapshot',
         description: 'Read without I/O. Later reads may return different values; existing snapshots remain immutable.',
         parameters: [],
-        returns: 'Immutable current settings and last successful retrieval time.',
+        returns: 'Current immutable snapshot. For cached settings, the fetch time comes from the saved record.',
       },
       {
         signature: 'subscribe(listener: (snapshot: RemoteConfigSnapshot) => void | Promise<void>): () => void',
