@@ -18,6 +18,34 @@ import { displayPermissionPreset } from './presentation.ts'
 /** Permission's settings namespace on the host wire. */
 export const PERMISSION_SETTINGS_NS = 'permission'
 
+/**
+ * Read a normalized string list from a settings view's `skipConfirmations` field.
+ * @param value - raw `permission` namespace value from host settings.
+ * @returns non-empty preset ids whose confirmation prompts are skipped.
+ */
+export function readSkipConfirmations(value: unknown): string[] {
+  if (typeof value !== 'object' || value === null) return []
+  const raw = (value as { readonly skipConfirmations?: unknown }).skipConfirmations
+  if (!Array.isArray(raw)) return []
+  return raw.filter((item): item is string => typeof item === 'string' && item.length > 0)
+}
+
+/**
+ * Build a `skipConfirmations` settings edit appending `preset`, or undefined
+ * when `preset` is already listed.
+ * @param viewValue - raw `permission` namespace value from host settings.
+ * @param preset - machine preset id to opt out of future confirmations.
+ * @returns path edit to append `preset`, or undefined when already skipped.
+ */
+export function skipConfirmationEdit(
+  viewValue: unknown,
+  preset: string,
+): { readonly op: 'set'; readonly path: string[]; readonly value: string[] } | undefined {
+  const current = readSkipConfirmations(viewValue)
+  if (current.includes(preset)) return undefined
+  return { op: 'set', path: ['skipConfirmations'], value: [...current, preset] }
+}
+
 /** One selectable new-session default. */
 export interface PermissionDefaultOption {
   /** Preset key written to Settings. */
@@ -104,14 +132,17 @@ export class PermissionPresetSettingsController {
   }
 
   /**
-   * Persist one preset as the default for subsequently created sessions.
+   * Persist one preset as the default for subsequently created sessions,
+   * optionally appending it to `skipConfirmations` in the same settings
+   * mutation so both fields share one optimistic-concurrency revision.
    * A selection made while one is already saving is ignored — the row's
    * control is disabled during the save, so this only drops programmatic
    * double-submits rather than user intent.
    * @param preset - advertised preset key.
+   * @param options - optional `rememberSkip` flag to also persist `skipConfirmations`.
    * @returns nothing; {@link store} carries success or failure.
    */
-  async select(preset: string): Promise<void> {
+  async select(preset: string, options?: { readonly rememberSkip?: boolean }): Promise<void> {
     const state = this.store.getSnapshot()
     const view = this.describeFace.getSnapshot().view?.namespaces
       .find(entry => entry.ns === PERMISSION_SETTINGS_NS)
@@ -121,11 +152,18 @@ export class PermissionPresetSettingsController {
       draft.status = 'saving'
       draft.error = null
     })
+    const edits: Array<{ op: 'set'; path: string[]; value: string | string[] }> = [
+      { op: 'set', path: ['defaultPreset'], value: preset },
+    ]
+    if (options?.rememberSkip === true) {
+      const skipEdit = skipConfirmationEdit(view.value, preset)
+      if (skipEdit !== undefined) edits.push(skipEdit)
+    }
     let response
     try {
       response = await this.ctx.remote.settings.mutate(
         PERMISSION_SETTINGS_NS,
-        [{ op: 'set', path: ['defaultPreset'], value: preset }],
+        edits,
         view.revision,
       )
     } finally {

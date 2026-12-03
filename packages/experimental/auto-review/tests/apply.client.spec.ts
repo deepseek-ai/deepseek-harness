@@ -1,6 +1,7 @@
 /** The browser half registers every contribution on existing extension points and withdraws them with its fiber. */
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { createPermissionModeRegistry } from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { expect, it } from 'vitest'
@@ -30,16 +31,20 @@ async function fixture() {
       return () => { release?.() }
     },
   } as never)
-  ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.use(SlotRegistry)
+  const locale = new LocaleRuntime(ctx)
+  locale.setLocale('en')
+  ctx.provide('locale', locale)
+  const permissionModes = createPermissionModeRegistry()
+  ctx.provide('permissionModes', permissionModes)
+  await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'tool.call.annotation': { kind: 'list', scope: 'session', inline: true },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
   } } as never, () => null)
-  return { ctx, form }
+  return { ctx, handlers, locale, modelCatalog, form, permissionModes }
 }
 
-it('registers the tool mark and settings, then withdraws them', async () => {
+it('registers the tool mark, mode presentation, and settings, then withdraws them', async () => {
   const f = await fixture()
   try {
     const fiber = f.ctx.use({ inject: [...inject], apply })
@@ -48,6 +53,27 @@ it('registers the tool mark and settings, then withdraws them', async () => {
     const badge = badgeEntry.inject!()
     assertFace<ReviewBadgeInjected>(badge, ['reviewedCall'])
     expect(badge.reviewedCall(undefined, 'c1')).toBeUndefined()
+
+    const enMode = f.permissionModes.resolve('auto')
+    expect(enMode).toMatchObject({
+      label: 'Auto',
+      badge: 'EXP',
+      confirmation: {
+        title: 'Enable Auto permission (experimental)?',
+        confirmLabel: 'Enable Auto',
+      },
+    })
+    expect(enMode?.icons?.menu).toBeDefined()
+    expect(enMode?.icons?.trigger).toBeDefined()
+    f.locale.setLocale('zh')
+    expect(f.permissionModes.resolve('auto')).toMatchObject({
+      label: '自动',
+      badge: 'EXP',
+      confirmation: {
+        title: '确认启用自动权限（实验）？',
+        confirmLabel: '启用自动模式',
+      },
+    })
 
     const settingsEntry = f.ctx.slots.entries('plugins.bundle.config')[0]!
     expect(settingsEntry.options.key).toBe(PACKAGE)
@@ -59,6 +85,7 @@ it('registers the tool mark and settings, then withdraws them', async () => {
     expect(await settings.save(true)).toBe(false)
 
     await fiber.dispose()
+    expect(f.permissionModes.resolve('auto')).toBeUndefined()
     for (const name of ['tool.call.annotation', 'plugins.bundle.config'] as const) {
       expect(f.ctx.slots.entries(name)).toHaveLength(0)
     }

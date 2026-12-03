@@ -18,7 +18,7 @@ import {
 } from '../src/client/PermissionConfirmationHost.tsx'
 import type { PermissionCatalogState } from '../src/client/catalog.ts'
 import type { PendingPermissionConfirmation, PermissionSkipState } from '../src/client/confirmation.ts'
-import { accessZh } from '../src/client/locales.ts'
+import { accessEn, accessZh } from '../src/client/locales.ts'
 import { displayPermissionPreset, FULL_ACCESS_PRESET } from '../src/client/presentation.ts'
 import { createPermissionModeRegistry, resolveModeConfirmation } from '../src/client/registry.ts'
 
@@ -123,7 +123,7 @@ function setup(options: {
       next.add(current.preset)
       skipState.set({ ...skipState.getSnapshot(), skipped: next })
     }
-    current.onConfirm()
+    current.onConfirm(remember)
   }
   const cancel = () => {
     pending.set(null)
@@ -356,5 +356,52 @@ describe('PermissionSelect', () => {
     expect(trigger().textContent).toBe('Custom')
     act(() => { selection.set({ value: { currentValue: 'workspace-write' } }) })
     expect(trigger().textContent).toBe('工作区内修改')
+  })
+
+  it('re-renders dropdown menu labels on a live locale switch without changing the catalog or modes map', () => {
+    let activeLocale: 'en' | 'zh' = 'en'
+    const tEn: PermissionSelectProps['t'] = makeTranslate(accessEn)
+    const tZh: PermissionSelectProps['t'] = makeTranslate(accessZh)
+    const tLive: PermissionSelectProps['t'] = (key, params) =>
+      (activeLocale === 'en' ? tEn(key, params) : tZh(key, params))
+    const registry = createPermissionModeRegistry()
+    registry.register('read-only', option => ({
+      label: displayPermissionPreset('read-only', option?.name ?? 'read-only', tLive),
+    }))
+    registry.register('workspace-write', option => ({
+      label: displayPermissionPreset('workspace-write', option?.name ?? 'workspace-write', tLive),
+    }))
+    registry.register(FULL_ACCESS_PRESET, option => ({
+      label: displayPermissionPreset(FULL_ACCESS_PRESET, option?.name ?? FULL_ACCESS_PRESET, tLive),
+    }))
+    const catalog = createSnapshotStore<PermissionCatalogState>({ value: CATALOG })
+    const selection = createSnapshotStore<{ value: PermissionSelection | undefined }>({
+      value: { currentValue: 'workspace-write' },
+    })
+    const pending = createSnapshotStore<PendingPermissionConfirmation | null>(null)
+    const baseProps = {
+      locked: false,
+      ensureSettings: () => {},
+      requestConfirmation: () => false,
+      clearConfirmation: () => {},
+      select: () => Promise.resolve(true),
+      usePermissionCatalog: bindSnapshotSelector(catalog),
+      usePermissionModes: bindSnapshotSelector(registry.store),
+      usePendingConfirmation: bindSnapshotSelector(pending),
+      useProjection: (() => selection.getSnapshot().value) as PermissionSelectProps['useProjection'],
+    } as never as Omit<PermissionSelectProps, 't'>
+    const view = render(<PermissionSelect {...baseProps} t={tEn} />)
+    const enTrigger = screen.getByRole('button', { name: 'Access mode, current: Workspace Write' })
+    expect(enTrigger.textContent).toBe('Workspace Write')
+    fireEvent.click(enTrigger)
+    expect(screen.getByRole('menuitem', { name: 'Read Only' })).toBeDefined()
+    expect(screen.getByRole('menuitem', { name: 'Full access' })).toBeDefined()
+
+    // Switch active locale and pass a fresh `t` prop while keeping catalog and modes map identical.
+    activeLocale = 'zh'
+    view.rerender(<PermissionSelect {...baseProps} t={tZh} />)
+    expect(trigger().textContent).toBe('工作区内修改')
+    expect(screen.getByRole('menuitem', { name: '仅可查看' })).toBeDefined()
+    expect(screen.getByRole('menuitem', { name: '完全权限' })).toBeDefined()
   })
 })

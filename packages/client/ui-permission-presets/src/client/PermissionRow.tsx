@@ -29,10 +29,10 @@ export interface PermissionRowInjected {
   }
   /** Load the descriptor when the row first renders. */
   load: () => Promise<void>
-  /** Persist one advertised preset. */
-  select: (preset: string) => Promise<void>
+  /** Persist one advertised preset, optionally opting out of future confirmations atomically. */
+  select: (preset: string, options?: { readonly rememberSkip?: boolean }) => Promise<void>
   /** Gate a default switch behind the shared confirmation host when required. */
-  requestConfirmation: (preset: string, onConfirm: () => void) => boolean
+  requestConfirmation: (preset: string, onConfirm: (remember: boolean) => void) => boolean
   /** Dismiss any pending default-target confirmation (for example when settings lock). */
   clearConfirmation: () => void
 }
@@ -90,7 +90,7 @@ export function PermissionRow({
   const selectPreset = useCallback((id: string): void => {
     setOpen(false)
     if (id === state.currentValue) return
-    requestConfirmation(id, () => { void select(id) })
+    requestConfirmation(id, (remember) => { void select(id, { rememberSkip: remember }) })
   }, [requestConfirmation, select, state.currentValue])
 
   const items = useMemo<MenuEntry[]>(() => state.options.map((option) => {

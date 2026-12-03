@@ -47,7 +47,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-插件提供 `ctx.permissionModes`（`PermissionModeRegistry`），让内置模式和外部插件注册延迟解析的展示信息（`label`、`badge`、`description`、`icons`、`confirmation`、`defaultConfirmation`），从而不让本包耦合实验插件。唯一的 `PermissionConfirmationHost` 挂载在 `shell.overlay`，为 composer、`/permission` 与通用设置选择渲染共享的 `RiskConfirmation` 弹窗，在风险说明与同意勾选框之间提供按预设 id 键控的 `permission.confirmation.content` 插槽，并在设置文档可写时通过 `remote.settings.mutate` 把跳过记录持久化到 `permission.skipConfirmations`。通用设置行经 `ctx.configForms` 读取 `permission` 设置描述符并带乐观并发 revision 写入 `defaultPreset`；当前会话界面装饰 `/permission`（`ctx.commandUi.decorate`）并在 `conversation.input.permission` 挂载 `PermissionSelect`。一个进程级目录在首次 Remote 读取前订阅无 payload 的目录通知，只发布当前连接代际的最新完整成功快照；目录变更会清理对应预设已移除的待确认弹窗。
+插件提供 `ctx.permissionModes`（`PermissionModeRegistry`），让内置模式和外部插件注册延迟解析的展示信息（`label`、`badge`、`description`、`icons`、`confirmation`、`defaultConfirmation`），从而不让本包耦合实验插件。唯一的 `PermissionConfirmationHost` 挂载在 `shell.overlay`，为 composer、`/permission` 与通用设置选择渲染共享的 `RiskConfirmation` 弹窗，在风险说明与同意勾选框之间提供按预设 id 键控的 `permission.confirmation.content` 插槽，并在设置文档可写时通过 `remote.settings.mutate` 把跳过记录持久化到 `permission.skipConfirmations`。通用设置行经 `ctx.configForms` 读取 `permission` 设置描述符并带乐观并发 revision 写入 `defaultPreset`（勾选不再提醒时在同一条设置变更中合并写入 `skipConfirmations`）；当前会话界面装饰 `/permission`（通过 `ctx.commandUi.decorate` 的 `confirm` 门控接入共享弹窗，使取消或关闭保留草稿且提交失败可见）并在 `conversation.input.permission` 挂载 `PermissionSelect`。一个进程级目录在首次 Remote 读取前订阅无 payload 的目录通知，只发布当前连接代际的最新完整成功快照；目录重置、预设移除或模式注销都会清理对应的待确认弹窗。
 
 </details>
 

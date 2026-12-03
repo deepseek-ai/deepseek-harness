@@ -137,6 +137,7 @@ describe('PermissionConfirmationController and PermissionConfirmationHost', () =
     fireEvent.click(screen.getByRole('button', { name: 'Enable Auto' }))
 
     expect(onConfirm).toHaveBeenCalledOnce()
+    expect(onConfirm).toHaveBeenCalledWith(true)
     expect(mutate).toHaveBeenCalledWith(
       'permission',
       [{ op: 'set', path: ['skipConfirmations'], value: ['other', 'auto'] }],
@@ -147,8 +148,65 @@ describe('PermissionConfirmationController and PermissionConfirmationHost', () =
     // Next request skips the modal and calls onConfirm immediately.
     expect(controller.request({ preset: 'auto', target: 'session', onConfirm })).toBe(false)
     expect(onConfirm).toHaveBeenCalledTimes(2)
+    expect(onConfirm).toHaveBeenLastCalledWith(false)
     expect(screen.queryByRole('dialog')).toBeNull()
 
+    controller.dispose()
+  })
+
+  it('clears a pending confirmation when its mode unregisters and defers skip writes when persistSkipInConfirm is true', async () => {
+    const mutate = vi.fn(() => Promise.resolve({ ok: true as const, value: permissionView(['auto'], 2) }))
+    const ctx = {
+      remote: {
+        settings: {
+          describe: () => Promise.resolve({
+            ok: true as const,
+            value: { writable: true, hasDocument: true, namespaces: [permissionView([])] },
+          }),
+          mutate,
+        },
+      },
+    } as never
+    const mirror = new SettingsDescribeMirror(ctx)
+    await mirror.ensure()
+    const registry = createPermissionModeRegistry()
+    const unregisterAuto = registry.register('auto', () => ({
+      label: 'Auto',
+      confirmation: {
+        title: 'Enable Auto?',
+        description: 'Runs without a sandbox.',
+        confirmLabel: 'Enable Auto',
+      },
+    }))
+    const controller = new PermissionConfirmationController(mirror, ctx, registry)
+
+    // Unregistering the mode clears its open pending confirmation and runs onCancel.
+    const onCancel = vi.fn()
+    expect(controller.request({ preset: 'auto', target: 'session', onConfirm: vi.fn(), onCancel })).toBe(true)
+    expect(controller.pending.getSnapshot()?.preset).toBe('auto')
+    unregisterAuto()
+    expect(controller.pending.getSnapshot()).toBeNull()
+    expect(onCancel).toHaveBeenCalledOnce()
+
+    // Re-register and confirm with persistSkipInConfirm: controller delegates skip persistence to onConfirm.
+    registry.register('auto', () => ({
+      label: 'Auto',
+      confirmation: {
+        title: 'Enable Auto?',
+        description: 'Runs without a sandbox.',
+        confirmLabel: 'Enable Auto',
+      },
+    }))
+    const onConfirm = vi.fn()
+    expect(controller.request({
+      preset: 'auto',
+      target: 'default',
+      onConfirm,
+      persistSkipInConfirm: true,
+    })).toBe(true)
+    controller.confirm(true)
+    expect(onConfirm).toHaveBeenCalledExactlyOnceWith(true)
+    expect(mutate).not.toHaveBeenCalled()
     controller.dispose()
   })
 

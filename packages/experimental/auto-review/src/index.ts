@@ -1,5 +1,5 @@
 /**
- * Auto mode: the current-session `auto` permission preset. Before the tool
+ * Auto mode: the `auto` permission preset. Before the tool
  * calls of each model response run, a review model judges all of them
  * together from the agent's conversation; if it denies any call, none runs.
  * A response whose calls are all safe runs without a review. When the review

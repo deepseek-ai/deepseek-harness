@@ -124,9 +124,9 @@ Owns the deployment's configured permission presets, the fixed Auto integration 
 @Remote({ name: 'set' }) setPreset(request: PermissionPresetSetRequest): PermissionSelection
 
 /**
- * Publish the fixed current-session Auto preset for the calling
- * integration's effect lifetime.
- * @param admit - synchronous gate run before live Auto selection or restore.
+ * Publish the fixed Auto preset for the calling integration's effect
+ * lifetime.
+ * @param admit - synchronous gate run before live Auto selection, fresh-session default seeding, or restore.
  * @returns the async effect disposer that removes Auto.
  */
 registerAuto(admit: () => void): () => Promise<void>

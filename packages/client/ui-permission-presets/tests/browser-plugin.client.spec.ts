@@ -8,6 +8,7 @@
  * its Settings row and invalidates that row on host settings changes.
  */
 import { Context } from '@deepseek-ai/cordis'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -72,12 +73,11 @@ async function bench() {
     },
   }
   const remote = new TestRemote(ctx, { settings: mock.remote.settings, permissionPresets })
-  ctx.provide('connection', {
-    generation: {
-      getSnapshot: () => ({ id: 1, host: { home: '/host', isLoopback: true } }),
-      subscribe: () => () => {},
-    },
-  } as never)
+  const generation = createSnapshotStore<{ id: number; host: { home: string; isLoopback: boolean } } | undefined>({
+    id: 1,
+    host: { home: '/host', isLoopback: true },
+  })
+  ctx.provide('connection', { generation } as never)
   ctx.slots.register({
     name: 'root',
     children: {
@@ -89,10 +89,11 @@ async function bench() {
   await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
   let decoration: CommandDecoration | undefined
   const dismissed: string[] = []
+  const consumed = vi.fn(() => true)
   // The production dismissal path drives this controller; the plugin's own
   // contract only reaches it through `commandUi.dismiss`.
   const shell = new PopupSelectController<{ sessionId: SessionId }>({
-    consume: () => true,
+    consume: consumed,
     focusComposer: () => {},
   })
   ctx.provide('commandUi', {
@@ -129,7 +130,8 @@ async function bench() {
   await fiber.await()
   await vi.waitFor(() => { expect(catalogCalls).toBe(1) })
   return {
-    ctx, fiber, locale, values, commands, remote, dismissed,
+    ctx, fiber, locale, values, commands, remote, dismissed, consumed,
+    disconnect: () => { generation.set(undefined) },
     catalogCalls: () => catalogCalls,
     setCatalog: (value: PermissionCatalog) => {
       catalog = value
@@ -367,54 +369,101 @@ describe('ui-permission browser plugin', () => {
       .toBe('无沙箱运行；每次原生工具调用和 PTC 内层调用前由同一模型进行实验性审查。')
   })
 
-  it('gates a registered mode through the confirmation host and submits ungated picks directly', async () => {
-    const b = await bench()
-    const proj = { sessionId: sid('s1') }
-    b.values.set(sid('s1'), { currentValue: 'workspace-write' })
-    const host = b.confirmationHost()!.inject?.() as PermissionConfirmationHostInjected | undefined
-    if (host === undefined) throw new Error('expected confirmation host face')
+  it('gates /permission through the confirmation host, preserves drafts on cancel/error, and clears on drop or disconnect', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const b = await bench()
+      const proj = { sessionId: sid('s1') }
+      b.values.set(sid('s1'), { currentValue: 'workspace-write' })
+      const host = b.confirmationHost()!.inject?.() as PermissionConfirmationHostInjected | undefined
+      if (host === undefined) throw new Error('expected confirmation host face')
 
-    // Picking a gated preset opens the confirmation host and submits only after confirm.
-    await b.popup().onSelect({ id: 'danger-full-access', label: 'danger-full-access' }, proj)
-    expect(b.commands).toEqual([])
-    expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('danger-full-access')
-    host.confirm(false)
-    await vi.waitFor(() => { expect(b.commands).toEqual(['/permission danger-full-access']) })
+      // Open the real popup shell and pick a gated preset (Full access = index 2).
+      const shell = b.openShell()
+      await vi.waitFor(() => { expect(shell.state.getSnapshot().status).toBe('ready') })
 
-    // Re-selecting the active preset skips confirmation and submits directly.
-    b.values.set(sid('s1'), { currentValue: 'danger-full-access' })
-    await b.popup().onSelect({ id: 'danger-full-access', label: 'danger-full-access' }, proj)
-    expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
-    expect(b.commands).toEqual(['/permission danger-full-access', '/permission danger-full-access'])
+      // Cancel returns to the open picker without consuming the draft or submitting.
+      const cancelledPick = shell.select(2)
+      expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('danger-full-access')
+      expect(b.consumed).not.toHaveBeenCalled()
+      host.cancel()
+      await cancelledPick
+      expect(shell.state.getSnapshot()).toMatchObject({ open: true, confirming: null, error: null })
+      expect(b.commands).toEqual([])
+      expect(b.consumed).not.toHaveBeenCalled()
 
-    // Dropping a preset from the catalog clears both session and default pending confirmations.
-    b.values.set(sid('s1'), { currentValue: 'workspace-write' })
-    b.registerAuto()
-    await b.popup().onSelect({ id: 'auto', label: 'auto' }, proj)
-    expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('auto')
-    b.setCatalog({ ...CATALOG, options: CATALOG.options.filter(option => option.value !== 'auto') })
-    await vi.waitFor(() => { expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull() })
-    const rowInjected = b.permissionRow()!.inject?.() as PermissionRowInjected | undefined
-    if (rowInjected === undefined) throw new Error('expected permission row face')
-    expect(rowInjected.requestConfirmation('auto', () => {})).toBe(true)
-    b.setCatalog({ ...CATALOG, defaultOptions: CATALOG.defaultOptions.filter(option => option.value !== 'auto') })
-    await vi.waitFor(() => { expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull() })
+      // Confirm then fail submit: keeps picker open with visible error and unconsumed draft.
+      b.setResult({ ok: false })
+      const failedPick = shell.select(2)
+      expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('danger-full-access')
+      host.confirm(false)
+      await failedPick
+      expect(shell.state.getSnapshot()).toMatchObject({ open: true, confirming: null, submitting: false })
+      expect(shell.state.getSnapshot().error).toMatch(/permission switch failed/)
+      expect(b.consumed).not.toHaveBeenCalled()
 
-    // Cancelling or failing after confirm leaves no unhandled rejection.
-    b.setResult({ ok: false })
-    await b.popup().onSelect({ id: 'danger-full-access', label: 'danger-full-access' }, proj)
-    host.cancel()
-    expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
-    await b.popup().onSelect({ id: 'danger-full-access', label: 'danger-full-access' }, proj)
-    host.confirm(false)
-    await Promise.resolve()
+      // Confirm and succeed: submits command, consumes draft, and closes shell.
+      b.setResult({ ok: true, matched: true })
+      const succeededPick = shell.select(2)
+      host.confirm(false)
+      await succeededPick
+      expect(b.commands).toEqual(['/permission danger-full-access', '/permission danger-full-access'])
+      expect(b.consumed).toHaveBeenCalledOnce()
+      expect(shell.state.getSnapshot().open).toBe(false)
 
-    await expect(b.popup().onSelect({ id: 'read-only', label: 'read-only' }, proj)).rejects.toThrow(/permission switch failed/)
-    b.setResult({ ok: true, matched: false })
-    await expect(b.popup().onSelect({ id: 'read-only', label: 'read-only' }, proj)).rejects.toThrow(/no \/permission command/)
-    // An unmaterialized session throws before any submit.
-    await expect(b.popup().onSelect({ id: 'read-only', label: 'read-only' }, { sessionId: sid('ghost') }))
-      .rejects.toThrow(/not materialized/)
+      // Re-selecting the active preset skips confirmation synchronously.
+      b.values.set(sid('s1'), { currentValue: 'danger-full-access' })
+      const popupSpec = b.popup()
+      expect(popupSpec.confirm?.({ id: 'danger-full-access', label: 'danger-full-access' }, proj, new AbortController().signal)).toBe(true)
+      expect(popupSpec.confirm?.({ id: 'read-only', label: 'read-only' }, proj, new AbortController().signal)).toBe(true)
+      expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+
+      // Already-aborted signal returns false and leaves no pending confirmation behind.
+      b.values.set(sid('s1'), { currentValue: 'workspace-write' })
+      const aborted = new AbortController()
+      aborted.abort()
+      expect(popupSpec.confirm?.({ id: 'danger-full-access', label: 'danger-full-access' }, proj, aborted.signal)).toBe(false)
+      expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+
+      // Catalog invalidation while a slash confirmation is open closes both picker and modal without consuming draft.
+      b.registerAuto()
+      const shell2 = b.openShell()
+      await vi.waitFor(() => { expect(shell2.state.getSnapshot().status).toBe('ready') })
+      const invalidatedPick = shell2.select(3) // auto
+      expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('auto')
+      b.setCatalog({ ...CATALOG, options: CATALOG.options.filter(option => option.value !== 'auto') })
+      await invalidatedPick
+      expect(shell2.state.getSnapshot().open).toBe(false)
+      expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+      expect(b.consumed).toHaveBeenCalledOnce()
+
+      // Dropping a session or default preset from the catalog clears matching pending confirmations.
+      const selectInjected = b.permissionSelect()!.inject?.(sid('s1') as never) as PermissionSelectInjected | undefined
+      if (selectInjected === undefined) throw new Error('expected permission select face')
+      expect(selectInjected.requestConfirmation('auto', () => {})).toBe(true)
+      b.setCatalog({ ...CATALOG, options: CATALOG.options.filter(option => option.value !== 'auto') })
+      await vi.waitFor(() => { expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull() })
+      const rowInjected = b.permissionRow()!.inject?.() as PermissionRowInjected | undefined
+      if (rowInjected === undefined) throw new Error('expected permission row face')
+      expect(rowInjected.requestConfirmation('auto', () => {})).toBe(true)
+      b.setCatalog({ ...CATALOG, defaultOptions: CATALOG.defaultOptions.filter(option => option.value !== 'auto') })
+      await vi.waitFor(() => { expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull() })
+
+      expect(rowInjected.requestConfirmation('danger-full-access', () => {})).toBe(true)
+      expect(host.hooks.pendingConfirmation.getSnapshot()?.preset).toBe('danger-full-access')
+      b.disconnect()
+      expect(host.hooks.pendingConfirmation.getSnapshot()).toBeNull()
+
+      // Direct onSelect error paths.
+      b.setResult({ ok: false })
+      await expect(b.popup().onSelect({ id: 'read-only', label: 'read-only' }, proj)).rejects.toThrow(/permission switch failed/)
+      b.setResult({ ok: true, matched: false })
+      await expect(b.popup().onSelect({ id: 'read-only', label: 'read-only' }, proj)).rejects.toThrow(/no \/permission command/)
+      await expect(b.popup().onSelect({ id: 'read-only', label: 'read-only' }, { sessionId: sid('ghost') }))
+        .rejects.toThrow(/not materialized/)
+    } finally {
+      errSpy.mockRestore()
+    }
   })
 
   it('disposal removes the decoration, slots, and permissionModes service (HMR safety)', async () => {

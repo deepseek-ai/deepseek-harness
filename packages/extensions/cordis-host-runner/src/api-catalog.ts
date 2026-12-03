@@ -3781,8 +3781,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'registerAuto(admit: () => void): () => Promise<void>',
-        description: 'Publish the fixed current-session Auto preset for the calling integration\'s effect lifetime.',
-        parameters: [{ name: 'admit', description: 'synchronous gate run before live Auto selection or restore.' }],
+        description: 'Publish the fixed Auto preset for the calling integration\'s effect lifetime.',
+        parameters: [{ name: 'admit', description: 'synchronous gate run before live Auto selection, fresh-session default seeding, or restore.' }],
         returns: 'the async effect disposer that removes Auto.',
       },
       {

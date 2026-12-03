@@ -6,7 +6,11 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { PERMISSION_SETTINGS_NS } from './settings-store.ts'
+import {
+  PERMISSION_SETTINGS_NS,
+  readSkipConfirmations,
+  skipConfirmationEdit,
+} from './settings-store.ts'
 import { resolveModeConfirmation, type PermissionModeRegistry } from './registry.ts'
 
 /** One confirmation modal currently waiting for user acknowledgement. */
@@ -16,7 +20,12 @@ export interface PendingPermissionConfirmation {
   /** Whether the switch applies to a live session or the new-session default. */
   readonly target: 'session' | 'default'
   /** Invoked when the user confirms (or when confirmation is skipped). */
-  readonly onConfirm: () => void
+  readonly onConfirm: (remember: boolean) => void
+  /**
+   * When true, `onConfirm` persists `skipConfirmations` inside its own
+   * `permission` settings mutation instead of issuing a second concurrent write.
+   */
+  readonly persistSkipInConfirm?: boolean | undefined
   /** Invoked when the user cancels or dismisses the confirmation without switching. */
   readonly onCancel?: (() => void) | undefined
 }
@@ -34,14 +43,6 @@ const EMPTY_SKIP_STATE: PermissionSkipState = {
   writable: false,
 }
 
-/** Read a normalized string list from a settings view's `skipConfirmations` field. */
-function readSkipConfirmations(value: unknown): string[] {
-  if (typeof value !== 'object' || value === null) return []
-  const raw = (value as { readonly skipConfirmations?: unknown }).skipConfirmations
-  if (!Array.isArray(raw)) return []
-  return raw.filter((item): item is string => typeof item === 'string' && item.length > 0)
-}
-
 /**
  * Owns the single active permission confirmation dialog and its persistent
  * `skipConfirmations` list on the host `permission` settings namespace.
@@ -53,6 +54,7 @@ export class PermissionConfirmationController {
   readonly skipState: SnapshotStore<PermissionSkipState> = createSnapshotStore(EMPTY_SKIP_STATE)
 
   private readonly stopDescribe: () => void
+  private readonly stopRegistry: () => void
   private disposed = false
 
   /**
@@ -67,6 +69,10 @@ export class PermissionConfirmationController {
   ) {
     this.syncSkipState()
     this.stopDescribe = this.describeFace.subscribe(() => { this.syncSkipState() })
+    this.stopRegistry = this.registry.store.subscribe(() => {
+      this.clearIf(pending =>
+        resolveModeConfirmation(this.registry.store.getSnapshot(), pending.preset, pending.target) === undefined)
+    })
   }
 
   /** Observable view of the mirrored skip-confirmation preference. */
@@ -97,7 +103,7 @@ export class PermissionConfirmationController {
       request.target,
     )
     if (confirmation === undefined || (confirmation.allowSkip !== false && this.isSkipped(request.preset))) {
-      request.onConfirm()
+      request.onConfirm(false)
       return false
     }
     this.pending.set(request)
@@ -113,8 +119,8 @@ export class PermissionConfirmationController {
     const current = this.pending.getSnapshot()
     if (current === null) return
     this.pending.set(null)
-    if (remember) void this.persistSkip(current.preset)
-    current.onConfirm()
+    if (remember && current.persistSkipInConfirm !== true) void this.persistSkip(current.preset)
+    current.onConfirm(remember)
   }
 
   /** Cancel or dismiss the active dialog without switching modes. */
@@ -148,14 +154,13 @@ export class PermissionConfirmationController {
     const mirrored = this.describeFace.getSnapshot()
     const view = mirrored.view?.namespaces.find(entry => entry.ns === PERMISSION_SETTINGS_NS)
     if (view === undefined || mirrored.view?.writable !== true) return
-    const current = readSkipConfirmations(view.value)
-    if (current.includes(preset)) return
-    const next = [...current, preset]
+    const edit = skipConfirmationEdit(view.value, preset)
+    if (edit === undefined) return
     let response
     try {
       response = await this.ctx.remote.settings.mutate(
         PERMISSION_SETTINGS_NS,
-        [{ op: 'set', path: ['skipConfirmations'], value: next }],
+        [edit],
         view.revision,
       )
     } catch (_transportFailure) {
@@ -167,10 +172,11 @@ export class PermissionConfirmationController {
     }
   }
 
-  /** Detach the settings mirror subscription and clear any open dialog. */
+  /** Detach the settings and mode-registry subscriptions and clear any open dialog. */
   dispose(): void {
     this.disposed = true
     this.stopDescribe()
+    this.stopRegistry()
     this.pending.set(null)
   }
 

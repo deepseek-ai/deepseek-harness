@@ -1,7 +1,17 @@
 /**
- * Records preset intent even when two presets share settings. Write changed sandbox and approval values
- * through their own setters. Session-only presets cannot become defaults.
- * @see [Write path](../README.md#write-path)
+ * User-facing permission presets over the independent sandbox-mode and
+ * approval-policy knobs. A switch records the selected preset, then writes
+ * changed knobs through their canonical setters. Execution, prompt narration,
+ * and replay keep reading their knob folds. The preset event preserves user
+ * intent when two presets share a bundle. The Auto mode integration may
+ * publish one fixed preset with a synchronous admission check; while live it
+ * appears in both current-session options and selectable defaults, falling back
+ * to the composed default if selected and later absent. The read
+ * side exposes a process catalog plus the current-value-only `permissions`
+ * Session projection; the write side ships as the `/permission` command and
+ * the `set` Remote, whose Session resource the session controller's resolver
+ * names from `request.sessionId`.
+ *
  * @module dsh-permission-presets
  */
 import type {} from '@deepseek-ai/dsh-settings'
@@ -417,9 +427,9 @@ export class PermissionPresetService extends TypertRemoteService {
   }
 
   /**
-   * Publish the fixed current-session Auto preset for the calling
-   * integration's effect lifetime.
-   * @param admit - synchronous gate run before live Auto selection or restore.
+   * Publish the fixed Auto preset for the calling integration's effect
+   * lifetime.
+   * @param admit - synchronous gate run before live Auto selection, fresh-session default seeding, or restore.
    * @returns the async effect disposer that removes Auto.
    */
   registerAuto(admit: () => void): () => Promise<void> {

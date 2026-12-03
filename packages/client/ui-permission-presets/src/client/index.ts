@@ -33,7 +33,10 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { CommandUiContract, SelectOption } from '@deepseek-ai/dsh-client-ui-commands/client'
 import type { ClientSessionContext } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { PermissionCatalogDirectory } from './catalog.ts'
-import { PermissionConfirmationController } from './confirmation.ts'
+import {
+  PermissionConfirmationController,
+  type PendingPermissionConfirmation,
+} from './confirmation.ts'
 import { PermissionConfirmationHost, type PermissionConfirmationHostInjected } from './PermissionConfirmationHost.tsx'
 import { PermissionSelect, type PermissionSelectInjected } from './PermissionSelect.tsx'
 import { PermissionRow, type PermissionRowInjected } from './PermissionRow.tsx'
@@ -214,7 +217,10 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(
     () => catalog.store.subscribe(() => {
       const value = catalog.store.getSnapshot().value
-      if (value === null) return
+      if (value === null) {
+        confirmations.clearIf(() => true)
+        return
+      }
       confirmations.clearIf((pending) => {
         const list = pending.target === 'default' ? value.defaultOptions : value.options
         return !list.some(option => option.value === pending.preset)
@@ -246,9 +252,10 @@ export function apply(ctx: ClientContext): void {
 
   const controller = new PermissionPresetSettingsController(describe, ctx, catalog)
   const load = (): Promise<void> => controller.load()
-  const selectDefault = (preset: string): Promise<void> => controller.select(preset)
-  const requestDefaultConfirmation = (preset: string, onConfirm: () => void): boolean =>
-    confirmations.request({ preset, target: 'default', onConfirm })
+  const selectDefault = (preset: string, options?: { readonly rememberSkip?: boolean }): Promise<void> =>
+    controller.select(preset, options)
+  const requestDefaultConfirmation = (preset: string, onConfirm: (remember: boolean) => void): boolean =>
+    confirmations.request({ preset, target: 'default', onConfirm, persistSkipInConfirm: true })
   const clearDefaultConfirmation = (): void => {
     confirmations.clearIf(item => item.target === 'default')
   }
@@ -309,26 +316,38 @@ export function apply(ctx: ClientContext): void {
         const [presets] = await Promise.all([catalog.load(), describe.ensure()])
         return optionsOf(presets, selection.currentValue, registry.store.getSnapshot())
       },
-      onSelect: (option, session) => {
+      confirm: (option, session, signal) => {
         const current = selectionOf(sessionFor(session))?.currentValue
-        if (option.id === current) return submit(session.sessionId, option.id).then(() => undefined)
-        let settled: Promise<void> | undefined
-        let asyncConfirm = false
-        const opened = confirmations.request({
+        if (option.id === current) return true
+        let settle: ((confirmed: boolean) => void) | undefined
+        const request: PendingPermissionConfirmation = {
           preset: option.id,
           target: 'session',
-          onConfirm: () => {
-            const run = submit(session.sessionId, option.id).then(() => undefined)
-            if (asyncConfirm) void run.catch(() => {})
-            else settled = run
-          },
-        })
-        if (opened) {
-          asyncConfirm = true
-          return undefined
+          onConfirm: () => { settle?.(true) },
+          onCancel: () => { settle?.(false) },
         }
-        return settled
+        if (!confirmations.request(request)) return true
+        if (signal.aborted) {
+          confirmations.clearIf(item => item === request)
+          return false
+        }
+        return new Promise<boolean>((resolve) => {
+          let done = false
+          const onAbort = (): void => {
+            confirmations.clearIf(item => item === request)
+            finish(false)
+          }
+          const finish = (confirmed: boolean): void => {
+            if (done) return
+            done = true
+            signal.removeEventListener('abort', onAbort)
+            resolve(confirmed)
+          }
+          settle = finish
+          signal.addEventListener('abort', onAbort, { once: true })
+        })
       },
+      onSelect: (option, session) => submit(session.sessionId, option.id).then(() => undefined),
     },
   }), 'ui-permission: /permission decoration')
 }

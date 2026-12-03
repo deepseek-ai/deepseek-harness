@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import clsx from 'clsx'
 import { IconChevronDownOutlineRegular, Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
@@ -88,27 +88,27 @@ export function PermissionSelect({
     requestConfirmation(id, () => { submit(id) })
   }, [requestConfirmation, selection, submit])
 
-  const items = useMemo<MenuEntry[]>(() => {
-    if (catalog === null) return []
-    return catalog.options.map((option) => {
-      const presentation = resolveModePresentation(modes, option)
-      const MenuIcon = presentation.icons?.menu
-      return {
-        id: option.value,
-        label: presentation.badge === undefined
-          ? presentation.label
-          : (
-            <span className={css.optionLabel} aria-label={`${presentation.label} ${presentation.badge}`}>
-              <span className={css.optionLabelText}>{presentation.label}</span>
-              <span className={css.badge}>{presentation.badge}</span>
-            </span>
-          ),
-        ...MenuIcon === undefined ? {} : { icon: <MenuIcon /> },
-      }
-    })
-  }, [catalog, modes])
-
   if (selection === undefined || catalog === null) return null
+
+  // Resolve on render rather than memoizing only on [catalog, modes]: mode
+  // resolvers read the active locale lazily, so live locale switches arrive via
+  // a fresh `t` prop without replacing the registry map reference.
+  const items: MenuEntry[] = catalog.options.map((option) => {
+    const presentation = resolveModePresentation(modes, option)
+    const MenuIcon = presentation.icons?.menu
+    return {
+      id: option.value,
+      label: presentation.badge === undefined
+        ? presentation.label
+        : (
+          <span className={css.optionLabel} aria-label={`${presentation.label} ${presentation.badge}`}>
+            <span className={css.optionLabelText}>{presentation.label}</span>
+            <span className={css.badge}>{presentation.badge}</span>
+          </span>
+        ),
+      ...MenuIcon === undefined ? {} : { icon: <MenuIcon /> },
+    }
+  })
 
   const currentValue = pick !== null && catalog.options.some(option => option.value === pick)
     ? pick : selection.currentValue
