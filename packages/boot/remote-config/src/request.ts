@@ -55,7 +55,8 @@ export async function requestConfiguration(config: Config, signal: AbortSignal):
   } catch (error) {
     // Network errors may contain the complete URL; the logger receives no raw error.
     void error
-    return cancelled() ? { kind: 'cancelled' } : { kind: 'failure', reason: deadline.signal.aborted ? 'timeout' : 'network' }
+    if (cancelled()) return { kind: 'cancelled' }
+    return { kind: 'failure', reason: deadline.signal.aborted ? 'timeout' : 'network' }
   } finally {
     clearTimeout(timer)
     deadline.abort()
