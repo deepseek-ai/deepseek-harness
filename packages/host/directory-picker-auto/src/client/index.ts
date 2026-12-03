@@ -18,20 +18,12 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 // Type-only: pulls the directory-flow hole declarations and the SlotFactoryMap merges of both providers.
 import type {} from '@deepseek-ai/dsh-client-ui-directory-picker-browse/client'
 import type {} from '@deepseek-ai/dsh-client-ui-directory-picker-native/client'
-import type { DirectoryFlowSlotName } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { DIRECTORY_PICKER_BACKEND_KEY } from '../advertisement.ts'
 import { DirectoryFlow, type DirectoryFlowRouting, type DirectoryFlowSurface } from './flow.tsx'
 import { DirectoryFlowOutlet } from './outlet.tsx'
 
 /** Required services: the slot registry and, for native, the picker-access answers. */
 export const inject = ['slots', 'remoteAccess']
-
-/** The three holes carry one owner contract and one occupant. */
-const HOLES: readonly DirectoryFlowSlotName[] = [
-  'conversation.hero.workspace.directoryFlow',
-  'sidebar.workspaces.directoryFlow',
-  'workspace.picker.directoryFlow',
-]
 
 /** Read the backend kind from the page global the Host injected before serving the page. */
 function advertisedKind(): string | undefined {
@@ -56,9 +48,12 @@ function* registrations(ctx: ClientContext, surface: DirectoryFlowSurface): Gene
     scope: 'root',
     inject: (): DirectoryFlowRouting => ({ surface }),
   }, DirectoryFlow)
-  for (const hole of HOLES) {
-    yield ctx.slots.inject(hole, () => ctx.slots.register({ name: hole }, DirectoryFlowOutlet))
-  }
+  yield ctx.slots.inject('conversation.hero.workspace.directoryFlow', () =>
+    ctx.slots.register({ name: 'conversation.hero.workspace.directoryFlow' }, DirectoryFlowOutlet))
+  yield ctx.slots.inject('sidebar.workspaces.directoryFlow', () =>
+    ctx.slots.register({ name: 'sidebar.workspaces.directoryFlow' }, DirectoryFlowOutlet))
+  yield ctx.slots.inject('workspace.picker.directoryFlow', () =>
+    ctx.slots.register({ name: 'workspace.picker.directoryFlow' }, DirectoryFlowOutlet))
 }
 
 /**

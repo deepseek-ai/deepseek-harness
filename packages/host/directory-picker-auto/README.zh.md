@@ -1,5 +1,5 @@
 ---
-description: "自适应目录选择器：在启动时解析一次 Web GUI Host 的处境，挂载匹配的 native 或 browse 后端，并把这一选择通告给它的浏览器半部，由后者用匹配的 surface Factory 填充工作区目录流程。"
+description: "自适应目录选择器：在 Host 面激活时采样 Web GUI Host 的处境，挂载匹配的 native 或 browse 后端，并把这一选择通告给它的浏览器半部，由后者用匹配的 surface Factory 填充工作区目录流程。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-host-directory-picker-auto` 每次启动选择一种目录拾取交互。它的 Host 面一次性解析 Host 处境，并把匹配的 native 或 browse 后端作为内存 Loader 条目挂载。它把这一选择以一个结构化全局量的形式通告给每个渲染出的页面。随后它的浏览器面在两个常驻注册的 surface Factory 之间做出选择，并通过统一的 `directory.browser` 填充 `ui-workspace` 的三个 directory-flow slot。不新增任何目录选择请求。挂载的能力在服务生命周期内保持稳定。
+`dsh-host-directory-picker-auto` 每次 Host 面激活时选择一种目录拾取交互（正常启动只激活一次）。在该次激活中，Host 面采样 Host 处境，并把匹配的 native 或 browse 后端作为内存 Loader 条目挂载。它把这一选择以一个结构化全局量的形式通告给每个渲染出的页面。随后它的浏览器面在两个常驻注册的 surface Factory 之间做出选择，并通过统一的 `directory.browser` 填充 `ui-workspace` 的三个 directory-flow slot。不新增任何目录选择请求。该选择在本次激活内固定；Host 面之后再次激活会重新采样，而已打开的页面保留自己收到的通告。
 
 ## 目录
 
@@ -25,11 +25,11 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当同一份 web-app 组合要服务不同 Host 时组合这一行：本地工作站会话可以使用原生 chooser，远程或无头会话只能使用应用内浏览器。Host 面在启动时检查一次 Host 并挂载匹配的后端；浏览器面无需请求即可读到这一决定。
+当同一份 web-app 组合要服务不同 Host 时组合这一行：本地工作站会话可以使用原生 chooser，远程或无头会话只能使用应用内浏览器。Host 面在激活时采样 Host 并挂载匹配的后端；浏览器面无需请求即可读到这一决定。
 
 ### 如何做出选择
 
-`native` 要求所有表明操作者能看到 Host 显示器且 native 后端能为其服务的信号：没有远程 authority 信任（`allowsRemoteAuthorities` 为 false）、仅回环绑定（读自注入的 `webServer`）、非 SSH 启动（共享的 [launch-environment](../../util/launch-environment/README.zh.md) 谓词只检查继承来的非空 `SSH_CONNECTION`/`SSH_TTY`），以及可服务的显示会话——在 darwin 与 win32 上默认成立；在 linux 上需要 `DISPLAY`/`WAYLAND_DISPLAY` 且 `PATH` 中有 zenity 或 kdialog；其他平台永不成立。任何含糊情况都归为 `browse`，它在哪里都能工作。采样每次启动恰好一次。
+`native` 要求所有表明操作者能看到 Host 显示器且 native 后端能为其服务的信号：没有远程 authority 信任（`allowsRemoteAuthorities` 为 false）、仅回环绑定（读自注入的 `webServer`）、非 SSH 启动（共享的 [launch-environment](../../util/launch-environment/README.zh.md) 谓词只检查继承来的非空 `SSH_CONNECTION`/`SSH_TTY`），以及可服务的显示会话——在 darwin 与 win32 上默认成立；在 linux 上需要 `DISPLAY`/`WAYLAND_DISPLAY` 且 `PATH` 中有 zenity 或 kdialog；其他平台永不成立。任何含糊情况都归为 `browse`，它在哪里都能工作。每次 Host 面激活恰好采样一次。
 
 ### 没有运行期覆盖
 
@@ -70,7 +70,7 @@ export const DIRECTORY_PICKER_BACKEND_KEY = '__DSH_DIRECTORY_PICKER_BACKEND__'
 export interface DirectoryPickerAdvertisement { readonly kind: 'native' | 'browse' }
 ```
 
-Host 面通过 `webserver/index-inject` 监听器追加 `{ kind: 'global', name: DIRECTORY_PICKER_BACKEND_KEY, value: { kind } }`，因此该值像 `__DSH_BOOT__` 一样，在后续脚本行之前随每个渲染出的 index 页面一起到达。它可 JSON 序列化，并在 Host 进程生命周期内固定。`__DSH_DIRECTORY_PICKER__` 是桌面 preload 的桥对象，绝不能复用于此处。
+Host 面通过 `webserver/index-inject` 监听器追加 `{ kind: 'global', name: DIRECTORY_PICKER_BACKEND_KEY, value: { kind } }`，因此该值像 `__DSH_BOOT__` 一样，在后续脚本行之前随每个渲染出的 index 页面一起到达。它可 JSON 序列化，并在 Host 面的单次激活内固定。`__DSH_DIRECTORY_PICKER__` 是桌面 preload 的桥对象，绝不能复用于此处。
 
 ### 浏览器选择生命周期
 
