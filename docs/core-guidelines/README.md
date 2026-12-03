@@ -34,6 +34,8 @@ Business-domain rules do not belong here. A rule that describes what one feature
 
 ## Introduction
 
+Skills and other free-form instructions often describe a principle at a level too high and abstract to tell a reader what to do in a specific change. These guidelines adopt the C++ Core Guidelines format so that each principle becomes an actionable rule: [G.1](general.md#g1) requires every rule to give its reason, a bad or compliant example, and its enforcement, and defines optional headings for alternatives and exceptions.
+
 Before you finish a change, review the code it adds or modifies against every rule in these guidelines. Fix each violation, or state in the change why the rule does not apply. A change does not have to migrate existing code it does not otherwise touch, including existing violations that a gate records ([G.3](general.md#g3)).
 
 Cite a rule by its ID, for example "violates G.2". Read the [defensive patterns](../defensive-patterns/README.md) for the artifacts you change as well.
