@@ -154,9 +154,10 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                     else if let sample = self.latest {
                         self.latest = nil
                         self.publish(sample)
-                    } else if self.stream == nil, !self.updating, !self.selected.available {
-                        self.finish(reason: "window-closed")
                     }
+                    // ScreenCaptureKit can stop delivering frames for a closed window without reporting an error, so
+                    // the owner check runs while capturing as well as while hidden.
+                    if !self.updating, !self.selected.available { self.finish(reason: "window-closed") }
                 }
             }
         }
