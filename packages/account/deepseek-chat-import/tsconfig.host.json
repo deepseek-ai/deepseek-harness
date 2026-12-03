@@ -15,7 +15,8 @@
     "src/index.ts",
     "src/protocol.ts",
     "src/types.ts",
-    "src/upload.ts"
+    "src/upload.ts",
+    "src/zip-directory.ts"
   ],
   "references": [
     { "path": "../../../vendor/cordis" },

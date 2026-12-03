@@ -1,13 +1,17 @@
 /**
  * In-memory view of one DeepSeek chat export ZIP archive. Opening reads the
  * central directory; a streaming pass inflates only the entries it is asked
- * for, and a by-name read serves a targeted fetch of one entry.
+ * for, and a by-name read serves a targeted fetch of one entry. The directory
+ * and the by-name read follow ZIP64 records, so an archive past 4 GiB reads
+ * like a smaller one.
  */
 
 import { setImmediate as nextTurn } from 'node:timers/promises'
-import { Unzip, UnzipInflate, unzip } from 'fflate'
-import type { FlateError, Unzipped, UnzipFile, UnzipFileInfo } from 'fflate'
+import { inflate, inflateSync, Unzip, UnzipInflate } from 'fflate'
+import type { FlateError, UnzipFile } from 'fflate'
 import type { DeepseekChatImportFailureReason } from './types.ts'
+import { readZipDirectory, zipEntryData } from './zip-directory.ts'
+import type { ZipDirectoryEntry } from './zip-directory.ts'
 
 /** One entry the archive directory lists. */
 export interface ExportEntryInfo {
@@ -91,11 +95,9 @@ export interface ExportArchive {
    */
   stream(handler: ExportStreamHandler, signal: AbortSignal): Promise<void>
   /**
-   * Decompress one entry by name. Each call re-parses the whole central
-   * directory before inflating the entry, so a caller that needs several
-   * entries pays one directory scan per call; {@link ExportArchive.stream} is
-   * the linear alternative. Returns at most the size the entry declares: an
-   * entry that inflates to more is truncated to that size, while
+   * Decompress one entry by name, located through the directory read at
+   * opening. Returns at most the size the entry declares: an entry that
+   * inflates to more is truncated to that size, while
    * {@link ExportArchive.stream} reports the same condition as a size failure.
    * @param entry - archive name, such as `manifest.json` or a conversation `export_path`.
    * @param signal - cancellation; aborting terminates the decompression.
@@ -108,6 +110,8 @@ export interface ExportArchive {
 
 /** Bytes consumed from the archive before the pass yields to the event loop. */
 const SLICE_BYTES = 64 * 1024
+/** Declared uncompressed size from which a by-name read inflates off the event loop, as fflate's own archive reader does. */
+const BACKGROUND_INFLATE_BYTES = 512 * 1024
 
 /** One accepted entry whose chunks are still arriving. */
 interface Inflating {
@@ -133,45 +137,74 @@ type Finished =
  * @throws {ExportSourceError} `unreadable-archive` when the bytes are not a readable ZIP archive
  * or carry more than one entry with the same name.
  */
-export async function openExportArchive(archive: Uint8Array, maxEntryBytes: number, signal: AbortSignal): Promise<ExportArchive> {
-  const names: string[] = []
-  const directory = new Map<string, ExportEntryInfo>()
+export function openExportArchive(archive: Uint8Array, maxEntryBytes: number, signal: AbortSignal): Promise<ExportArchive> {
+  // The directory read is synchronous; its failure still arrives as a rejection.
+  return new Promise((resolve) => { resolve(open(archive, maxEntryBytes, signal)) })
+}
+
+function open(archive: Uint8Array, maxEntryBytes: number, signal: AbortSignal): ExportArchive {
+  signal.throwIfAborted()
+  let entries: ZipDirectoryEntry[]
   try {
-    await unzipAsync(archive, (file) => {
-      names.push(file.name)
-      directory.set(file.name, { name: file.name, size: file.size, originalSize: file.originalSize, compression: file.compression })
-      return false
-    }, signal)
+    entries = readZipDirectory(archive)
   } catch (error) {
-    signal.throwIfAborted()
     throw new ExportSourceError('unreadable-archive', 'the uploaded file is not a readable ZIP archive', { cause: error })
   }
-  // `read` selects by name, so duplicate names would inflate every match and
-  // bypass the per-entry limit; the streaming pass relies on unique names too.
-  const unique = new Set<string>()
-  for (const name of names) {
-    if (unique.has(name)) throw new ExportSourceError('unreadable-archive', `the archive has more than one entry named ${name}`)
-    unique.add(name)
+  // `read` selects by name, so duplicate names would bypass the per-entry
+  // limit of the entry they shadow; the streaming pass relies on unique names too.
+  const located = new Map<string, ZipDirectoryEntry>()
+  const directory = new Map<string, ExportEntryInfo>()
+  for (const entry of entries) {
+    if (located.has(entry.name)) throw new ExportSourceError('unreadable-archive', `the archive has more than one entry named ${entry.name}`)
+    located.set(entry.name, entry)
+    directory.set(entry.name, { name: entry.name, size: entry.size, originalSize: entry.originalSize, compression: entry.compression })
   }
   return {
     stream: (handler, streamSignal) => streamEntries(archive, directory, maxEntryBytes, handler, streamSignal),
-    read: async (entry, readSignal) => {
-      let rejected: ExportEntryError | undefined
-      let files: Unzipped
+    read: async (name, readSignal) => {
+      readSignal.throwIfAborted()
+      const entry = located.get(name)
+      if (entry === undefined) return undefined
+      const rejected = entrySizeError(entry, maxEntryBytes)
+      if (rejected !== undefined) throw rejected
       try {
-        files = await unzipAsync(archive, (file) => {
-          if (file.name !== entry) return false
-          rejected = entrySizeError(file, maxEntryBytes)
-          return rejected === undefined
-        }, readSignal)
+        return await inflateEntry(zipEntryData(archive, entry), entry, readSignal)
       } catch (error) {
         readSignal.throwIfAborted()
-        throw new ExportEntryError(`${entry} cannot be decompressed`, false, { cause: error })
+        throw new ExportEntryError(`${name} cannot be decompressed`, false, { cause: error })
       }
-      if (rejected !== undefined) throw rejected
-      return files[entry]
     },
   }
+}
+
+/**
+ * Inflate the compressed bytes of one entry that passed the size checks.
+ * @param data - the entry's compressed bytes.
+ * @param entry - directory record of the entry.
+ * @param signal - cancellation; aborting terminates a background inflation.
+ * @returns the entry bytes, at most as many as the entry declares when it is inflated on the event loop.
+ * @throws {Error} for a damaged stream or a compression method other than stored and deflated.
+ */
+function inflateEntry(data: Uint8Array, entry: ZipDirectoryEntry, signal: AbortSignal): Promise<Uint8Array> {
+  if (entry.compression === 0) return Promise.resolve(data.slice())
+  if (entry.compression !== 8) return Promise.reject(new Error(`unknown compression method ${entry.compression}`))
+  if (entry.originalSize < BACKGROUND_INFLATE_BYTES) {
+    // A fixed output buffer stops the inflation at the declared size.
+    return new Promise((resolve) => { resolve(inflateSync(data, { out: new Uint8Array(entry.originalSize) })) })
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => {
+      terminate()
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- Cancellation preserves the exact caller-provided reason.
+      reject(signal.reason)
+    }
+    const terminate = inflate(data, { size: entry.originalSize }, (error, bytes) => {
+      signal.removeEventListener('abort', onAbort)
+      if (error === null) resolve(bytes)
+      else reject(error)
+    })
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 /**
@@ -273,7 +306,7 @@ function sizeFailure(entry: Inflating, maxEntryBytes: number): ExportEntryError 
  * Why one entry exceeds the per-entry limit or disagrees with its declared
  * size; undefined when the entry is acceptable.
  */
-function entrySizeError(entry: UnzipFileInfo, maxEntryBytes: number): ExportEntryError | undefined {
+function entrySizeError(entry: ExportEntryInfo, maxEntryBytes: number): ExportEntryError | undefined {
   if (entry.originalSize > maxEntryBytes) {
     return new ExportEntryError(
       `${entry.name} declares ${entry.originalSize} uncompressed bytes, more than the ${maxEntryBytes}-byte entry limit`, true)
@@ -281,32 +314,10 @@ function entrySizeError(entry: UnzipFileInfo, maxEntryBytes: number): ExportEntr
   if (entry.size > maxEntryBytes) {
     return new ExportEntryError(`${entry.name} stores ${entry.size} bytes, more than the ${maxEntryBytes}-byte entry limit`, true)
   }
-  // A ZIP_STORED entry is copied by its compressed size, which fflate takes
-  // as-is; the declared and stored sizes must therefore agree.
+  // A ZIP_STORED entry is copied by its compressed size; the declared and
+  // stored sizes must therefore agree.
   if (entry.compression === 0 && entry.size !== entry.originalSize) {
     return new ExportEntryError(`${entry.name} declares ${entry.originalSize} uncompressed bytes but stores ${entry.size} bytes`, false)
   }
   return undefined
-}
-
-/**
- * Promise form of fflate's asynchronous `unzip`. The filter sees each central
- * directory record, including its declared `originalSize`, before anything is
- * inflated.
- */
-function unzipAsync(archive: Uint8Array, filter: (file: UnzipFileInfo) => boolean, signal: AbortSignal): Promise<Unzipped> {
-  return new Promise((resolve, reject) => {
-    signal.throwIfAborted()
-    const onAbort = (): void => {
-      terminate()
-      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- Cancellation preserves the exact caller-provided reason.
-      reject(signal.reason)
-    }
-    const terminate = unzip(archive, { filter }, (error, files) => {
-      signal.removeEventListener('abort', onAbort)
-      if (error === null) resolve(files)
-      else reject(error)
-    })
-    signal.addEventListener('abort', onAbort, { once: true })
-  })
 }

@@ -789,8 +789,8 @@ describe('image attachments', () => {
     expect(stored).toHaveLength(1)
     expect(saveImage).toHaveBeenCalledTimes(8)
     // Only the manifest and the index are read by name: the images arrive in
-    // the streaming image pass, so the number of central-directory scans does
-    // not grow with the number of archive entries or images.
+    // the streaming image pass, so the number of by-name reads does not grow
+    // with the number of archive entries or images.
     expect(archiveReads).toEqual(['manifest.json', 'chat_session_index.json'])
   })
 

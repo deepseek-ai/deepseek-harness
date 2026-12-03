@@ -55,7 +55,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `maxSessions` | `1000` | 一次导入最多写入的会话数，按导出索引中最近更新的顺序取会话。 |
-| `maxUploadBytes` | `536870912`（512 MiB） | 一次上传或账号下载可携带的最大导出压缩包；导入期间整个压缩包保存在内存中。 |
+| `maxUploadBytes` | `5368709120`（5 GiB） | 一次上传或账号下载可携带的最大导出压缩包；导入期间整个压缩包保存在内存中。DeepSeek 导出 API 写出的压缩包不超过 5 GB，默认值可以接收它写出的每一份导出。 |
 | `maxEntryBytes` | `268435456`（256 MiB） | 压缩包中单个条目声明的最大解压后大小；更大的条目永远不会被解压。 |
 | `maxTitleBytes` | `80` | 导入标题的最大 UTF-8 字节数；应与组合中 session-title 的 `maxTitleBytes` 保持一致。 |
 | `exportPollIntervalMs` | `3000` | 账号导入：两次读取服务端导出任务之间的等待时间。 |
@@ -114,7 +114,8 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 | [`src/upload.ts`](src/upload.ts) | `createUploadRoute()` 与 `createAccountRoute()`：请求校验、流式 NDJSON 应答与取消 |
 | [`src/account-export.ts`](src/account-export.ts) | `downloadAccountExport()`：请求导出、等待导出任务，以及有界的下载 |
 | [`src/bounded-body.ts`](src/bounded-body.ts) | `readBounded()`：把一个 HTTP 请求体或响应体读入内存，以字节数为上限 |
-| [`src/archive.ts`](src/archive.ts) | `openExportArchive()`：ZIP 中央目录、只解压调用方所需条目（受 `maxEntryBytes` 约束）的流式扫描，以及按名读取单个条目 |
+| [`src/zip-directory.ts`](src/zip-directory.ts) | `readZipDirectory()` 与 `zipEntryData()`：ZIP 中央目录和单个条目的压缩字节，按 64 位位置读取，超过 4 GiB 的压缩包也能列出并定位条目 |
+| [`src/archive.ts`](src/archive.ts) | `openExportArchive()`：条目名唯一的条目目录、只解压调用方所需条目（受 `maxEntryBytes` 约束）的流式扫描，以及按名读取单个条目 |
 | [`src/format.ts`](src/format.ts) | zod 校验 `manifest.json`、会话文件和本包映射的 fragment 类型 |
 | [`src/conversation.ts`](src/conversation.ts) | 纯函数 `selectBranch()` 与 `convertConversation()`：消息树到种子事件 |
 | [`src/importer.ts`](src/importer.ts) | `importDeepseekChatExport()`：索引选择、图片扫描、会话扫描、写入与附加工作区 |
@@ -172,11 +173,11 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **压缩包保存在内存中**——导入期间整个上传内容保存在 Host 内存中，受 `maxUploadBytes` 约束，另加一个转换后的会话、同一时间的一张图片条目，以及已保存图片的引用；同一 Host 一次只运行一个导入。索引未选中的会话和图片都不会被解压。
+- **压缩包保存在内存中**——导入期间整个上传内容保存在 Host 内存中，受 `maxUploadBytes` 约束，另加一个转换后的会话、同一时间的一张图片条目，以及已保存图片的引用；同一 Host 一次只运行一个导入。索引未选中的会话和图片都不会被解压。Host 需要与压缩包大小相当的空闲内存：达到默认上限的导出在导入结束前占用约 5 GiB。
 - **同步解压**——流式扫描用 fflate 的 `UnzipInflate` 同步解压每个选中的条目。声明很小的 `originalSize` 却携带高压缩比数据的条目会一直解压到条目结束，`maxEntryBytes` 只阻止这些字节被保留。构造出来的压缩包可以让 Host 长时间忙于解压，之后该条目才被拒绝。
 - **重复的本地文件头**——重复检测只覆盖中央目录。第二个本地文件头改成已有条目名时不会被发现，因此压缩包可以交付比索引列出的更多的会话，写入数量也没有额外限制。
 - **压缩包损坏时的部分写入**——压缩包结构在部分条目交付之后损坏时，会以 `unreadable-archive` 失败，而那些会话已经写入；失败应答不会列出它们。
-- **`read()` 截断**——`ExportArchive.read` 最多返回条目声明的大小，解压结果更大时截断到该大小；`stream` 把同一情况报告为大小失败。manifest、索引与补位会话按名读取，因此其中一项可能被截断。每次按名读取还会重新解析整个中央目录：manifest 与索引各付一次，补位会话再付一次。
+- **`read()` 截断**——`ExportArchive.read` 最多返回条目声明的大小，解压结果更大时截断到该大小；`stream` 把同一情况报告为大小失败。manifest、索引与补位会话按名读取，因此其中一项可能被截断。
 - **通道形态下没有上传百分比**——页面经 `__DSH_TRANSPORT__.fetch` 携带压缩包时不报告字节进度，对话框只显示读取与导入阶段。
 - **只支持一种导出结构**——导入器针对 2026-11-12 结构：`current_message_id`、`stage_id`、工具状态、链接与查找字段以及新的记录类型。该结构新增的字段按可选读取，因此更旧的 v3 压缩包仍能导入，但它不是支持目标。
 - **不支持目录和 Host 路径**——不能导入解压后的导出目录或 Host 路径；来源只有上传的 ZIP 和账号导出。
@@ -197,6 +198,6 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 <details>
 <summary>维护者工作上下文——点击展开</summary>
 
-`tests/conversation.host.spec.ts` 覆盖映射规则，`tests/archive.host.spec.ts` 覆盖压缩包视图，`tests/upload.host.spec.ts` 覆盖两条路由，`tests/account-export.host.spec.ts` 覆盖请求导出、等待与下载，`tests/importer.host.spec.ts` 用合成 ZIP 覆盖编排，`tests/resume.host.spec.ts` 覆盖经生产 agent loop 继续对话，`tests/composition.host.spec.ts` 覆盖 Loader 组合，`tests/*.client.spec.*` 覆盖设置行、对话框、上传与挂载。`apps/web/tests/deepseek-chat-import-account.e2e.ts` 在随发行版交付的 Web 组合中、面向本机回环的账号服务器驱动账号导入。keyless Web 快照 `snapshots/web/deepseek-chat-import/`（驱动为 `apps/web/tests/deepseek-chat-import.e2e.ts`）经路由导入一个合成导出，并以一轮录制的模型回复继续其中一个导入的会话。修改 fragment 映射时，在同一变更中更新 Agent Note 中的映射表。
+`tests/conversation.host.spec.ts` 覆盖映射规则，`tests/archive.host.spec.ts` 覆盖压缩包视图，`tests/zip-directory.host.spec.ts` 覆盖带 ZIP64 记录的目录读取，`tests/upload.host.spec.ts` 覆盖两条路由，`tests/account-export.host.spec.ts` 覆盖请求导出、等待与下载，`tests/importer.host.spec.ts` 用合成 ZIP 覆盖编排，`tests/resume.host.spec.ts` 覆盖经生产 agent loop 继续对话，`tests/composition.host.spec.ts` 覆盖 Loader 组合，`tests/*.client.spec.*` 覆盖设置行、对话框、上传与挂载。`apps/web/tests/deepseek-chat-import-account.e2e.ts` 在随发行版交付的 Web 组合中、面向本机回环的账号服务器驱动账号导入。keyless Web 快照 `snapshots/web/deepseek-chat-import/`（驱动为 `apps/web/tests/deepseek-chat-import.e2e.ts`）经路由导入一个合成导出，并以一轮录制的模型回复继续其中一个导入的会话。修改 fragment 映射时，在同一变更中更新 Agent Note 中的映射表。
 
 </details>

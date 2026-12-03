@@ -67,7 +67,8 @@ export default class DeepseekChatImportService extends TypertRemoteService {
   static Config: Schema<Config> = Schema.object({
     maxSessions: Schema.natural().min(1).default(1000)
       .description('Most Sessions one import writes, choosing the conversations the export index lists as most recently updated.'),
-    maxUploadBytes: Schema.natural().min(1).default(512 * 1024 * 1024)
+    // The DeepSeek export API writes archives of at most 5 GB, so the default accepts every export it can produce.
+    maxUploadBytes: Schema.natural().min(1).default(5 * 1024 * 1024 * 1024)
       .description('Largest export archive, in bytes, one upload or account download may carry; '
         + 'the whole archive is held in memory while it is imported.'),
     maxEntryBytes: Schema.natural().min(1).default(256 * 1024 * 1024)

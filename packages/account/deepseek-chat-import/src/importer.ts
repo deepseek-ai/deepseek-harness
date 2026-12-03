@@ -143,9 +143,8 @@ interface MetadataReasons {
  * converted conversation is seed-validated with `Session.create` before it is
  * written; a conversation that fails is reported in `skipped`, the next older
  * conversation the index lists takes its place, and the others continue. That
- * replacement is read by name, so `ExportArchive.read` re-parses the central
- * directory once for it and a further image pass collects its images; neither
- * cost grows with the number of images.
+ * replacement is read by name and a further image pass collects its images, so
+ * its cost does not grow with the number of images.
  * @param deps - storage, Workspace, and id services.
  * @param request - archive bytes, target Workspace, limits, and progress callback.
  * @param signal - cancellation, checked between steps; written Sessions remain.
@@ -286,8 +285,7 @@ export async function importDeepseekChatExport(
   /**
    * Read one ranked conversation by name, collect the images it references
    * with one image pass, and write it. This path serves the conversations a
-   * failure pulled in after the conversation pass; `read` re-parses the central
-   * directory once for the conversation file.
+   * failure pulled in after the conversation pass.
    */
   async function attemptRow(row: RankedRow, rank: number): Promise<boolean> {
     await assertWorkspace()

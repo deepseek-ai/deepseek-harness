@@ -48,7 +48,8 @@ Web 组合挂载该能力：`dsh-web-app` 在每个 Web 和桌面端 profile 中
 | `src/account-export.ts` | `downloadAccountExport(account, request, signal)`：请求导出、等待导出任务，以及有界的下载 |
 | `src/bounded-body.ts` | `readBounded(source, limit, signal)`：把一个 HTTP 请求体或响应体读入内存，以字节数为上限 |
 | `src/format.ts` | 用 zod 校验 `manifest.json`、`chat_sessions/{id}.json` 和本包映射的 fragment 类型；未知 fragment 类型原样保留给转换器忽略 |
-| `src/archive.ts` | `openExportArchive(bytes, maxEntryBytes, signal)`：ZIP 中央目录、只解压调用方所需条目的流式扫描，以及按名读取单个条目 |
+| `src/zip-directory.ts` | `readZipDirectory(bytes)` 与 `zipEntryData(bytes, entry)`：ZIP 中央目录和单个条目的压缩字节，按 64 位位置读取 |
+| `src/archive.ts` | `openExportArchive(bytes, maxEntryBytes, signal)`：条目名唯一的条目目录、只解压调用方所需条目的流式扫描，以及按名读取单个条目 |
 | `src/conversation.ts` | 纯函数 `selectBranch(file)` 与 `convertConversation(file, options)`：消息树到种子事件 |
 | `src/importer.ts` | `importDeepseekChatExport(deps, request, signal)`：索引选择、图片扫描、会话扫描、写入与附加工作区 |
 | `src/upload.ts` | `createUploadRoute(handler)`：请求校验、有界缓存、流式应答与取消 |
@@ -64,7 +65,7 @@ Web 组合挂载该能力：`dsh-web-app` 在每个 Web 和桌面端 profile 中
 interface Config {
   /** Most Sessions one import writes, choosing the conversations the export index lists as most recently updated; default 1000. */
   maxSessions: number
-  /** Largest export archive, in bytes, one upload may carry; default 512 MiB. */
+  /** Largest export archive, in bytes, one upload may carry; default 5 GiB. */
   maxUploadBytes: number
   /** Largest declared uncompressed size, in bytes, of one archive entry; default 256 MiB. */
   maxEntryBytes: number
@@ -93,11 +94,11 @@ interface Config {
 
 ### 读取导出产物
 
-- `openExportArchive` 用 fflate 的异步 `unzip` 和一个不接受任何条目的 filter 读取中央目录，打开阶段不解压任何条目。不是可读 ZIP 的字节报 `unreadable-archive`。条目名必须唯一：按名读取按名字选择，重名会让所有同名条目一起解压，绕过逐条上限；重名同样报 `unreadable-archive`。重复检测只覆盖中央目录：第二个本地文件头改成已有条目名时不会被发现，因此扫描可以交付比索引列出的更多的会话，写入数量也没有额外限制。
+- `openExportArchive` 用本包自己的 `readZipDirectory` 读取一次中央目录，打开阶段不解压任何条目。它会读取 ZIP64 结束记录和 ZIP64 扩展字段：超过 4 GiB 的压缩包用它们保存目录位置和靠后条目的位置；fflate 的 `unzip` 把这些位置当作 32 位数值读取，列不出这样的压缩包。不是可读 ZIP 的字节报 `unreadable-archive`。条目名必须唯一：按名读取和流式扫描都按名字查找条目声明的大小，重名会让一个条目按另一个条目的大小接受检查；重名同样报 `unreadable-archive`。重复检测只覆盖中央目录：第二个本地文件头改成已有条目名时不会被发现，因此扫描可以交付比索引列出的更多的会话，写入数量也没有额外限制。
 - `manifest.json` 与 `chat_session_index.json` 在扫描前按名读取。`manifest.json` 缺失或损坏分别报 `missing-manifest` 或 `unreadable-archive`；索引缺失、损坏或无法解析报 `missing-index`；条目超过 `maxEntryBytes` 报 `too-large`；`export_format_version` 不是 3 报 `unsupported-version`。
 - 随后一次流式扫描按压缩包顺序只解压被选中的会话条目，并在每 64 KiB 压缩包字节之间让出事件循环。解压是同步的（`UnzipInflate`），因此一个分块的输出在扫描让出之前就已产生；声明很小、实际解压超过 `maxEntryBytes` 的条目会一直解压到条目结束，上限此时只阻止字节被保留，而不阻止这部分工作。中央目录在解压前给出每个条目声明的大小：超过 `maxEntryBytes` 的条目不会被解压；未压缩（stored）条目声明的大小与实际字节不一致时按损坏拒绝。接受的条目整块累积后交付；产出超过条目声明大小或 `maxEntryBytes` 时拒绝。
 - 每个选中会话的图片由单独一次流式扫描在任何会话被解析之前保存。该扫描只解压 `chat_sessions/{id}_files/…` 中 id 属于索引所选会话的条目，一次一个，并记录每条目的已保存引用或失败原因。由于它先运行，压缩包条目顺序不影响结果，会话扫描也不再按名读取任何图片。
-- 按名读取用于 manifest、索引与补位会话。每次调用都会重新解析整个中央目录，因此一个补位会话会为其会话文件多出一次目录扫描；它的图片由再一次图片扫描收集，而不是每张图片读取一次。它最多返回条目声明的大小，解压结果更大时截断；扫描把同一情况报告为大小失败。
+- 按名读取用于 manifest、索引与补位会话，三者都通过打开时读到的目录定位；补位会话的图片由再一次图片扫描收集，而不是每张图片读取一次。它最多返回条目声明的大小，解压结果更大时截断；扫描把同一情况报告为大小失败。
 - 会话来源是 `chat_sessions/` 下直接的 `*.json` 条目（不进入 `*_files/` 子目录）。索引未选中的条目不会被解压。选中的会话在到达时解析并转换；超过上限、已损坏、不是 JSON，或未通过 zod 校验与转换的会话记入 `skipped`。
 
 ### 选择会话
@@ -223,7 +224,8 @@ Assistant 消息的 `source` 为 `{ kind: 'model', provider: 'deepseek-chat-expo
 | 层 | 文件 | 覆盖 |
 |---|---|---|
 | 纯转换 | `tests/conversation.host.spec.ts` | `current_message_id` 选择与 id 最大兜底；按 id 线性化；REQUEST / THINK / RESPONSE；`stage_id` 与搜索/打开网页的 step 切分；失败、未完成与缺少状态的搜索；图搜与无地址的打开网页丢弃；页内查找、部分读取、提示均丢弃；Markdown 链接行；被排除回答的 turn-error 与固定错误码；丢弃被内容过滤的轮次；首个与后续 turn 的空文本块；标题规范化；伪造文件卡片；无效树。输出经 `Session.create` 校验，并用 `deriveMessages` 断言模型历史 |
-| 压缩包 | `tests/archive.host.spec.ts` | 列出条目、单条目读取按声明大小截断、流式扫描、用高压缩比条目验证声明大小上限、声明大小不实、重复条目名、stored 条目大小不一致、损坏条目、取消 |
+| 压缩包 | `tests/archive.host.spec.ts` | 列出条目、单条目读取按声明大小截断、流式扫描、用高压缩比条目验证声明大小上限、声明大小不实、重复条目名、stored 条目大小不一致、损坏条目、取消、按名读取 stored 条目和较大的 deflate 条目、经 ZIP64 目录按名读取 |
+| ZIP 目录 | `tests/zip-directory.host.spec.ts` | 条目记录与数据位置；ZIP64 结束记录与定位记录；只含位置、只含大小或三者都有的 ZIP64 扩展字段；其他扩展字段；UTF-8 与 Latin-1 条目名；压缩包注释；缺少结束记录、ZIP64 记录、目录记录或本地文件头；数据被截断 |
 | 编排 | `tests/importer.host.spec.ts` | 带进度地从旧到新导入最近 K 个；携带全部新字段的 2026-11-12 合成归档；超限、损坏与无效的会话文件；失败后补足上限；补位链在某候选无效后继续；附加失败；工作区被移除；压缩包级失败；取消；图片由图片扫描保存（与压缩包顺序无关）或写成伪造文件卡片，主路径不按名读取图片 |
 | 路由 | `tests/upload.host.spec.ts` | 请求校验；`too-large`；按声明长度分配缓冲区；一次一个导入；NDJSON 行；由应答、请求与卸载触发的取消 |
 | 恢复 | `tests/resume.host.spec.ts` | 生产 agent loop 继续导入的会话；模型请求包含导入的历史，不含被撤回的轮次 |
@@ -237,7 +239,9 @@ Assistant 消息的 `source` 为 `{ kind: 'model', provider: 'deepseek-chat-expo
 
 **在所选工作区中列出导出文件。** 用户先把 ZIP 放进某个工作区目录，再从 Host 端列表中选择。用户否决了这一方案，选择直接从浏览器上传文件。
 
-**把上传暂存到磁盘。** 把上传写进临时文件可以去掉内存上限，但要增加清理逻辑、留下崩溃残留，并在 Host 上多出一份私有数据。压缩包只保存在内存中，受 `maxUploadBytes` 约束，服务一次只运行一个导入。
+**把上传暂存到磁盘。** 把上传写进临时文件可以去掉内存上限，但要增加清理逻辑、留下崩溃残留，并在 Host 上多出一份私有数据。压缩包只保存在内存中，受 `maxUploadBytes` 约束，服务一次只运行一个导入。默认上限与导出 API 的 5 GB 上限一致，因此一次导入在结束前最多占用约 5 GiB 的 Host 内存；本地用一份 4.49 GiB 的导出实测，峰值 5.14 GiB，出结果后 20 秒内回到 0.50 GiB。
+
+**用另一个 ZIP 库读取目录。** yauzl 和 zip.js 都能读取 ZIP64 记录，但没有任何 workspace 包依赖它们；流式扫描仍然使用 fflate 的 `Unzip`（它能正确走完超过 4 GiB 的压缩包），换库之后导入会同时带着两个 ZIP 读取器。缺少的只是目录和单个条目的位置，在 `src/zip-directory.ts` 里约 110 行。
 
 **在写入任何会话之前解压并校验全部会话。** 这能让“被拒绝的导出不写入任何内容”对转换失败也成立，但要同时在内存中保留所有会话文件和转换后的日志，并在整个导入期间阻塞事件循环。跟随 `chat_session_index.json` 的两次流式扫描：一次在不解析任何会话的情况下保存选中会话的图片，另一次在会话到达时逐个转换并写入。
 

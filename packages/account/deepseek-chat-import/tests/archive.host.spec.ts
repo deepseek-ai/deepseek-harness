@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { ExportSourceError, openExportArchive } from '../src/archive.ts'
 import type { ExportArchive, ExportEntryInfo, ExportStreamHandler } from '../src/archive.ts'
 import {
-  damagedZip, duplicateNameZip, localCompressedSizeZip, localNameZip, misdeclaredZip,
+  damagedZip, duplicateNameZip, localCompressedSizeZip, localNameZip, misdeclaredZip, writtenZip,
 } from './helpers/zip.ts'
 
 const LIMIT = 1024
@@ -90,6 +90,51 @@ describe('openExportArchive', () => {
     await expect(archive.read('chat_sessions/a.json', live())).rejects.toMatchObject({
       name: 'ExportEntryError', oversized: false, message: 'chat_sessions/a.json cannot be decompressed',
     })
+  })
+
+  it('reads a stored entry by name as a copy of its bytes', async () => {
+    const bytes = zipSync({ 'chat_sessions/a_files/photo.jpg': [new Uint8Array([9, 8, 7]), { level: 0 }] })
+    const archive = await openExportArchive(bytes, LIMIT, live())
+    const data = await archive.read('chat_sessions/a_files/photo.jpg', live())
+    expect([...data ?? []]).toEqual([9, 8, 7])
+    // The result does not alias the archive.
+    expect(data?.buffer).not.toBe(bytes.buffer)
+  })
+
+  it('reads an entry past the background-inflation size by name, and reports a damaged one', async () => {
+    const text = 'compressible '.repeat(50_000)
+    const bytes = zipSync({ 'chat_sessions/big.json': [strToU8(text), { level: 9 }] })
+    const archive = await openExportArchive(bytes, 1024 * 1024, live())
+    expect(decode(await archive.read('chat_sessions/big.json', live()))).toBe(text)
+    // The deflate stream follows the local header, which ends with the name.
+    const name = Buffer.from('chat_sessions/big.json')
+    const damaged = new Uint8Array(bytes)
+    damaged.fill(0xff, Buffer.from(damaged).indexOf(name) + name.length, Buffer.from(damaged).indexOf(name) + name.length + 4)
+    await expect((await openExportArchive(damaged, 1024 * 1024, live())).read('chat_sessions/big.json', live())).rejects.toMatchObject({
+      name: 'ExportEntryError', oversized: false, message: 'chat_sessions/big.json cannot be decompressed',
+    })
+  })
+
+  it('reports an entry whose compression method it cannot read, or whose data lies outside the archive', async () => {
+    const unknown = await openExportArchive(writtenZip([{ name: strToU8('a.json'), data: strToU8('{}'), method: 99 }]), LIMIT, live())
+    await expect(unknown.read('a.json', live())).rejects.toMatchObject({ name: 'ExportEntryError', message: 'a.json cannot be decompressed' })
+    const bytes = writtenZip([{ name: strToU8('a.json'), data: strToU8('{}') }])
+    // The directory record's position field, 42 bytes into the record, names a place without a local header.
+    const record = Buffer.from(bytes).indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))
+    new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).setUint32(record + 42, 4, true)
+    const misplaced = await openExportArchive(bytes, LIMIT, live())
+    await expect(misplaced.read('a.json', live())).rejects.toMatchObject({ name: 'ExportEntryError', message: 'a.json cannot be decompressed' })
+  })
+
+  it('reads an archive whose directory is given by ZIP64 records', async () => {
+    const archive = await openExportArchive(writtenZip([
+      { name: strToU8('manifest.json'), data: strToU8('{"export_format_version":3}') },
+      { name: strToU8('chat_session_index.json'), data: strToU8('[]'), zip64: 'offset' },
+    ], { zip64: true }), LIMIT, live())
+    expect(decode(await archive.read('chat_session_index.json', live()))).toBe('[]')
+    const record = await pass(archive)
+    expect(record.offered).toEqual(['manifest.json', 'chat_session_index.json'])
+    expect(decode(record.delivered.get('manifest.json'))).toBe('{"export_format_version":3}')
   })
 
   it('refuses an oversized entry before inflating it', async () => {
