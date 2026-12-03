@@ -74,7 +74,7 @@ Seatbelt、bwrap 和 Landlock 在 `workspace-write` 下包含策略显式指定�
 
 ### 平台 profile
 
-bwrap profile 组合只读宿主根目录、全新 `/dev` 与私有 PID 命名空间中的 `/proc`——命令可管理其后代，但看不到宿主进程，因此 procfs 魔法链接无法绕过挂载；`workspace-write` 另加临时的 `/tmp` 与工作区与每个显式额外根目录的可写绑定挂载。[历史私有 PID 笔记](../../../.agents/notes/archived/bug-fix/2026-08-06-bwrap-private-pid-namespace.md)记录该边界。
+bwrap profile 来自 [`dsh-util-bwrap`](../../util/bwrap/README.zh.md)：只读宿主根目录、全新 `/dev` 与私有 PID 命名空间中的 `/proc`，在 `workspace-write` 下另加临时的 `/tmp` 与工作区及每个显式额外根目录的可写绑定挂载。
 
 `@deepseek-ai/node-addon-system/landlock-run` API 提供平台 launcher、功能探测与授权词汇；此提供方只做模式到授权的映射，把路径解析与探测解析保留在带版本的 binary 中。
 
@@ -88,14 +88,14 @@ Windows 档为每个工作区保留一个确定性写入 SID 和常驻 ACE，同
 
 ### 拒绝与 runner 失败方言
 
-每个 runner 的内核都有自己的拒绝方言，随每次包装以 `denialSignatures` 携带，`runnerFailureRules` 则给出每个 runner 的致命签名，因此消费方先分类 runner 拒绝，再检查拒绝签名。精确的字符串与退出码位于 [`src/index.ts`](src/index.ts)。
+每个 runner 的内核都有自己的拒绝方言，随每次包装以 `denialSignatures` 携带，`runnerFailureRules` 则给出每个 runner 的致命签名，因此消费方先分类 runner 拒绝，再检查拒绝签名。精确的字符串与退出码位于 [`src/index.ts`](src/index.ts)，bwrap 的值除外，它们归 `dsh-util-bwrap` 所有。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：runner 链选择、功能探测、逐调用包装、ACL 授权生命周期 |
-| [`src/profiles.ts`](src/profiles.ts) | 各平台 profile 构建器：bwrap 挂载、Landlock 授权、Seatbelt SBPL |
+| [`src/profiles.ts`](src/profiles.ts) | Landlock 授权与 Seatbelt SBPL profile 构建器；bwrap profile 来自 `dsh-util-bwrap` |
 
 </details>
 
@@ -104,12 +104,13 @@ Windows 档为每个工作区保留一个确定性写入 SID 和常驻 ACE，同
 <a id="further-exploration"></a>
 ## 进一步探索
 
-先从子系统参考文档了解共享词汇，再看 seam 约定、消费方与 win32 档。
+先从子系统参考文档了解共享词汇，再看 seam 约定、消费方以及 win32 与 bwrap 档。
 
 - [进程沙箱子系统](../../../docs/subsystems/sandbox.zh.md)——模式、逐调用策略与分类方言。
 - [沙箱 seam 包](../sandbox/README.zh.md)——本提供方实现的服务约定。
 - [Bash 沙箱执行器](../../shell/bash-sandbox/README.zh.md)——受限的 bash 消费方。
 - [Windows ACL 受限令牌档](../sandbox-windows-acl/README.zh.md)——本提供方挂载的 win32 后端。
+- [Bubblewrap 参数](../../util/bwrap/README.zh.md)——Linux `bwrap` 档的 bwrap profile 与诊断。
 - [历史子进程沙箱决策](../../../.agents/notes/archived/feature/2026-07-06-sandbox.md)——能力边界与 runner 选择语义。
 
 -----

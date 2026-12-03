@@ -466,6 +466,8 @@
     { "path": "./packages/util/file-drag" },
     { "path": "./packages/util/code-language" },
     { "path": "./packages/util/output-retention" },
+    { "path": "./packages/util/bwrap" },
+    { "path": "./packages/util/file-operations" },
     { "path": "./packages/util/atomic-write" },
     { "path": "./packages/attachment/attachment" },
     { "path": "./packages/attachment/attachment-local" },
