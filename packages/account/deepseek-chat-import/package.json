@@ -62,7 +62,7 @@
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "fflate": "^0.8.2",
+    "yauzl": "^3.4.0",
     "zod": "4.6.6"
   },
   "peerDependencies": {
@@ -112,7 +112,9 @@
     "@deepseek-ai/dsh-web": "workspace:*",
     "@deepseek-ai/dsh-workspace": "workspace:*",
     "@testing-library/react": "^16.3.3",
+    "@types/yauzl": "^3.4.0",
     "clsx": "^2.0.0",
+    "fflate": "^0.8.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

@@ -8,12 +8,12 @@
   "files": [
     "src/account-export.ts",
     "src/archive.ts",
-    "src/bounded-body.ts",
     "src/conversation.ts",
     "src/format.ts",
     "src/importer.ts",
     "src/index.ts",
     "src/protocol.ts",
+    "src/staged-archive.ts",
     "src/types.ts",
     "src/upload.ts"
   ],
