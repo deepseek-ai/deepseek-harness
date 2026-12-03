@@ -64,7 +64,7 @@ ScreenCaptureKit 在 macOS 14.2 及以上包含子窗口，并把选中的窗口
 
 Client 注册一个 `shell.overlay` 条目，在 portal 到文档 body 的图层中渲染预览。ui-theme 没有 z-index 刻度，因此该图层自行声明层叠层级 65：高于右侧栏浮窗（60），低于窄窗口抽屉和 DockKit 菜单（70）。`CastFloats` 发布每个已显示采集的矩形、层叠顺序以及用户是否移动或缩放过该预览，并在采集离开时删除这一项。摆放时按其他预览的实际绘制尺寸计算。窗口变小时，预览在窗口内按适配后的尺寸绘制，不改写记录的矩形。窗口宽高比到达或变化时，用户未移动或缩放过的预览按新尺寸重新摆放，若新尺寸在原位置仍放得下则保持原位；移动或缩放过的预览保持左上角和长边不变。
 
-在具有 D3D11 的 Windows 交互式桌面上构建 helper 和 Desktop 原生模块后，可从 MSVC 开发者终端在仓库根目录运行 `node --test packages/experimental/app-cast/native/tests/windows-capture.test.mjs`。 在 macOS 上，从具有屏幕录制权限的终端以同样方式运行 `node --test packages/experimental/app-cast/native/tests/macos-capture.test.mjs`；缺少该权限时测试会跳过。
+在具有 D3D11 的 Windows 交互式桌面上构建 helper 和 Desktop 原生模块后，可从 MSVC 开发者终端在仓库根目录运行 `node --test packages/experimental/app-cast/native/tests/windows-capture.test.mjs`。在 macOS 上，从具有屏幕录制权限的终端以同样方式运行 `node --test packages/experimental/app-cast/native/tests/macos-capture.test.mjs`；缺少该权限时测试会跳过。
 
 </details>
 
