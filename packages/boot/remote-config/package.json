@@ -42,12 +42,14 @@
     "@deepseek-ai/dsh-storage-json": "workspace:*",
     "@types/js-yaml": "^4.0.9",
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
-    "@deepseek-ai/cordis-plugin-include": "workspace:~"
+    "@deepseek-ai/cordis-plugin-include": "workspace:~",
+    "@deepseek-ai/dsh-deepseek-account": "workspace:*"
   },
   "dependencies": {
     "@deepseek-ai/dsh-timeout": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "js-yaml": "^4.3.2",
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "@deepseek-ai/dsh-anonymous-user-id": "workspace:*"
   }
 }

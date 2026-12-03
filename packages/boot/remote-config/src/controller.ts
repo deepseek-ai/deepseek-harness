@@ -112,6 +112,7 @@ export class ConfigController {
     const cancelled = () => signal.aborted
     try {
       try {
+        // TODO: Before serving account-specific values, scope cache reuse and in-flight responses to the requesting identity.
         const saved = await this.cache.load()
         if (saved?.endpoint === this.config.endpoint && !cancelled()) {
           this.persisted = saved.configuration

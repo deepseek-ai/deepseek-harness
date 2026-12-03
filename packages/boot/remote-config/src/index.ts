@@ -1,5 +1,8 @@
 /** Read-only remote configuration service; consumers decide whether and how to use its values. */
 import { Context, Service } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-deepseek-account'
+import { getOrCreateAnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
+import { requestConfiguration } from './request.ts'
 import { DomainCache } from './cache.ts'
 import { ConfigController } from './controller.ts'
 import { bridgeLogger, type ConfigLogger } from './logger.ts'
@@ -32,7 +35,11 @@ export class RemoteConfig extends Service {
   constructor(ctx: Context, config: Config, logger: ConfigLogger = bridgeLogger(ctx.logger)) {
     super(ctx, 'remoteConfig')
     ctx.effect(() => {
-      this.controller = new ConfigController(config, new DomainCache(ctx.storageDomain), logger)
+      this.controller = new ConfigController(config, new DomainCache(ctx.storageDomain), logger,
+        (settings, signal) => requestConfiguration(settings, signal, {
+          anonymousId: getOrCreateAnonymousUserId,
+          userId: async () => (await ctx.get('deepseekAccount')?.getDeviceIdentity())?.userId,
+        }))
       return () => this.controller.stop()
     })
   }
