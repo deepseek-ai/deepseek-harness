@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -210,7 +211,7 @@ describe('ApiSession Agent lookup and recovery', () => {
   it('retains resume diagnostics without a persistence service', async () => {
     const { ctx, agents } = await harness()
     const meta = header('memory-only-resume')
-    ctx.sessions.create(meta.id, { meta })
+    await createLiveSession(ctx, { id: meta.id, meta })
     vi.spyOn(ctx.agents, 'resume').mockRejectedValue(new Error('factory unavailable'))
     await expect(agents.resolveAgent(meta.id)).resolves.toMatchObject({
       error: { code: 'gateway/internal', message: expect.stringContaining('factory unavailable') as string },

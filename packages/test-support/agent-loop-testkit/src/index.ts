@@ -26,6 +26,9 @@ export { createInboxStub, unsupportedInbox } from './inbox.ts'
 export { unsupportedModel } from './model.ts'
 export { provideWorkingDirectoryFixture } from './working-directory-fixture.ts'
 export { MemorySessionDataService } from './session-data.ts'
+export type { DecodedSessionLog } from './session-data.ts'
+export { createLiveSession, createUnpublishedSession, replaySessionFixture } from './session-fixtures.ts'
+export type { LiveSessionOptions, ReplaySessionFixtureOptions, UnpublishedSessionOptions } from './session-fixtures.ts'
 
 interface DriverInbox extends Inbox {
   claim(target: InboxTarget, turn: number): UserMessage[]
