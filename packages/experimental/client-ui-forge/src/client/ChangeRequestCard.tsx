@@ -540,7 +540,24 @@ export function FinishedRow({ snapshot, now, t }: {
 }
 
 /**
- * The aggregate review outcome of an open change request in words, with its tone.
+ * The review outcome in words. A code host reports no decision where no rule requires a review; the reviewers asked
+ * there are awaited all the same, so the words name the first of them and count the others.
+ */
+function reviewWords(snapshot: ChangeRequestSnapshot, t: Translate): string {
+  if (snapshot.reviewDecision === 'none') {
+    const asked = snapshot.reviewers.filter(reviewer => reviewer.requested)
+    const [first] = asked
+    if (first !== undefined) {
+      return asked.length === 1 ? t('change.review.waiting', { login: first.login })
+        : t('change.review.waitingMore', { login: first.login, count: asked.length - 1 })
+    }
+  }
+  return t(REVIEW[snapshot.reviewDecision])
+}
+
+/**
+ * The aggregate review outcome of an open change request in words, with its tone. Without a decision, the outcome
+ * names a reviewer whose review is requested, and says that none is requested only when that is so.
  * @param snapshot - the snapshot.
  * @param t - forge panel copy.
  * @returns the outcome and its tone.
@@ -549,7 +566,7 @@ export function reviewOutcome(
   snapshot: ChangeRequestSnapshot, t: Translate,
 ): { readonly value: string; readonly tone: string | undefined } {
   return {
-    value: t(REVIEW[snapshot.reviewDecision]),
+    value: reviewWords(snapshot, t),
     tone: snapshot.reviewDecision === 'changes-requested' ? 'error' : snapshot.reviewDecision === 'approved' ? 'success' : undefined,
   }
 }

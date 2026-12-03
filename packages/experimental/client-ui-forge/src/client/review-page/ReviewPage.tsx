@@ -133,6 +133,7 @@ interface DetailPaneProps {
   readonly read: StreamRead<ForgeReviewChangeRequest>
   readonly tab: ReviewTab
   readonly listHidden: boolean
+  readonly statusHidden: boolean
   readonly now: number
   readonly locale: string
   readonly cardActions: ChangeRequestActions
@@ -150,7 +151,7 @@ interface DetailPaneProps {
  * @returns the detail.
  */
 function DetailPane({
-  url, read, tab, listHidden, now, locale, cardActions, conversationId, onConversation, unseenQuotes, coarsePointer, page,
+  url, read, tab, listHidden, statusHidden, now, locale, cardActions, conversationId, onConversation, unseenQuotes, coarsePointer, page,
 }: DetailPaneProps): ReactNode {
   const { actions, changes, chat, quoteReview, quoteThread, readDescription, readActivity, addComment, renderSlot } = page
   const { SessionProvider, useStore, t } = page
@@ -174,6 +175,7 @@ function DetailPane({
   const tabbed = useCallback((value: ReviewTab): void => { actions.tabbed(value) }, [actions])
   const openedCommit = useCallback((sha: string): void => { actions.openedCommit(url, sha) }, [actions, url])
   const toggledList = useCallback((): void => { actions.toggledList() }, [actions])
+  const toggledStatus = useCallback((): void => { actions.toggledStatus() }, [actions])
   const back = useCallback((): void => { actions.select(null) }, [actions])
   const showChangesTab = useCallback((frame: ForgeReviewChangeRequest): ReactNode => (
     <ReviewChanges frame={frame} visible={tab === 'changes'} changes={quoteChanges} useStore={useStore} actions={actions} t={t} />
@@ -191,6 +193,8 @@ function DetailPane({
       onOpenCommit={openedCommit}
       listHidden={listHidden}
       onToggleList={toggledList}
+      statusHidden={statusHidden}
+      onToggleStatus={toggledStatus}
       onBack={back}
       now={now}
       locale={locale}
@@ -221,6 +225,7 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
   const selected = useStore(state => state.selected)
   const tab = useStore(state => state.tab)
   const listHidden = useStore(state => state.listHidden)
+  const statusHidden = useStore(state => state.statusHidden)
   const folded = useStore(state => state.folded)
   const scope = useStore(state => state.scope)
   const repository = scopeRepository(scope)
@@ -301,6 +306,7 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
               read={detail}
               tab={tab}
               listHidden={listHidden}
+              statusHidden={statusHidden}
               now={now}
               locale={locale}
               cardActions={cardActions}

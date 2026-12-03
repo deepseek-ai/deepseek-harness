@@ -1,11 +1,13 @@
 /**
  * The review page's detail of one change request: its header with state, repository, labels, title, author, times, and
  * branches; the merge action beside the actions that open the change request on its code host, copy its link, and read
- * it again; and the summary, changes, and chat tabs. The summary shows the description and the activity beside the
- * status column. While the change request is read, a skeleton of the same layout stands in for it.
+ * it again; a notice of a conflict with the base branch; and the summary, changes, and chat tabs with the Status button
+ * at the end of their row. The summary shows the description and the activity, beside the status column where the
+ * detail is wide enough and the reader has not folded the column away; elsewhere the Status button opens the status
+ * blocks in a panel over the tab. While the change request is read, a skeleton of the same layout stands in for it.
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconCheckOutlineRegular, IconChevronLeftOutlineRegular, IconCopyOutlineRegular, IconEllipsisOutlineRegular,
@@ -18,13 +20,14 @@ import type {
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ForgeReviewChangeRequest } from '../../types.ts'
 import loading from '../ChangesLoading.module.css'
-import { ChangeRequestPrimary, type ChangeRequestActions } from '../ChangeRequestCard.tsx'
+import { ChangeRequestPrimary, ChecksMark, type ChangeRequestActions } from '../ChangeRequestCard.tsx'
 import { openOnLabel } from '../forge-copy.ts'
 import { formatAgo } from '../format.ts'
 import { ChangeRequestGlyph, ForgeGlyph } from '../glyphs.tsx'
 import { RefreshGlyph } from '../RefreshGlyph.tsx'
 import type { StreamRead } from './host-stream.ts'
 import type { ForgePanelKey, NS } from '../locales.ts'
+import { useOverlayDismiss } from '../overlay-dismiss.ts'
 import { descriptionMarkdown } from './review-lists.ts'
 import type { ReviewTab } from './review-store.ts'
 import { ReviewActivity } from './ReviewActivity.tsx'
@@ -54,6 +57,12 @@ const FAILURE: Record<ForgeFailure['code'], ForgePanelKey> = {
 
 const TAB_ORDER: readonly ReviewTab[] = ['summary', 'changes', 'chat']
 
+/**
+ * Least width of the detail, in pixels, at which the status column docks beside the summary. The column takes up to
+ * 340px and a 24px gap, so a narrower detail would leave the description under about 400px: 276px in a 680px detail.
+ */
+const DOCK_MIN = 800
+
 /** What the summary tab reads and writes on the code host. */
 export interface ReviewSummaryFace {
   /** Read the description and labels of a change request. */
@@ -80,6 +89,10 @@ export interface ReviewDetailProps extends ReviewSummaryFace {
   readonly listHidden: boolean
   /** Hide or show the list column. */
   readonly onToggleList: () => void
+  /** Whether the reader folded the status column away, where the detail is wide enough to show it beside the summary. */
+  readonly statusHidden: boolean
+  /** Fold the status column away, or show it again. */
+  readonly onToggleStatus: () => void
   /** Leave the detail for the list, where the page shows one column. */
   readonly onBack: () => void
   /** Current epoch milliseconds for relative times. */
@@ -138,6 +151,30 @@ function useDescription(url: string, updatedAt: string | null, read: ReviewDetai
   }, [expireAt])
   const current = state !== null && state.key.startsWith(`${url}\n`) ? state : null
   return { description: current?.description ?? null, failure: current?.failure ?? null, retry: () => { setAttempt(value => value + 1) } }
+}
+
+/**
+ * Measure the tab panel: whether it is wide enough to dock the status column, as a value that renders again when it
+ * changes, and its height, as the custom property `--forge-review-panel-height` on the panel, which bounds the docked
+ * column. Both are measured before the first paint and on every resize.
+ * @returns the function that takes the panel element, and whether the column docks.
+ */
+function usePanelRoom(): { readonly attach: (element: HTMLElement | null) => void; readonly wide: boolean } {
+  const [element, attach] = useState<HTMLElement | null>(null)
+  const [wide, setWide] = useState(false)
+  useLayoutEffect(() => {
+    if (element === null) return
+    const measure = (): void => {
+      const { width, height } = element.getBoundingClientRect()
+      setWide(width >= DOCK_MIN)
+      element.style.setProperty('--forge-review-panel-height', `${height}px`)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => { observer.disconnect() }
+  }, [element])
+  return { attach, wide }
 }
 
 /** The button that marks a draft ready for review. */
@@ -257,10 +294,8 @@ function LinkActions({ url, forge, actions, onRefresh, t }: {
   )
 }
 
-/** The summary tab: the description and the activity beside the card rows. */
-function Summary({
-  frame, snapshot, description, readActivity, addComment, onOpenChanges, onOpenCommit, now, locale, actions, coarsePointer, t,
-}: {
+/** The summary tab: the description and the activity, beside the docked status column when there is one. */
+function Summary({ frame, snapshot, description, readActivity, addComment, onOpenChanges, onOpenCommit, now, actions, status, t }: {
   readonly frame: ForgeReviewChangeRequest
   readonly snapshot: ChangeRequestSnapshot
   readonly description: ReturnType<typeof useDescription>
@@ -269,9 +304,9 @@ function Summary({
   readonly onOpenChanges: () => void
   readonly onOpenCommit: ReviewDetailProps['onOpenCommit']
   readonly now: number
-  readonly locale: string
   readonly actions: ChangeRequestActions
-  readonly coarsePointer: boolean
+  /** The docked status column, or null while the status is folded away or opens over the tab. */
+  readonly status: ReactNode
   readonly t: Translate
 }): ReactNode {
   const labels = useMemo(() => ({
@@ -284,9 +319,8 @@ function Summary({
   }), [t])
   const read = description.description
   const markdown = useMemo(() => read === null ? null : descriptionMarkdown(read.body, read.images), [read])
-  const name = t('change.number', { number: frame.ref.number })
   return (
-    <div className={css.summary}>
+    <div className={clsx(css.summary, status !== null && css.summaryDocked)}>
       <div className={css.document}>
         <section aria-label={t('reviewPage.description')}>
           <h3 className={css.caption}>{t('reviewPage.description')}</h3>
@@ -308,10 +342,7 @@ function Summary({
           read={readActivity} comment={addComment} onOpenChanges={onOpenChanges} onOpenCommit={onOpenCommit} openLink={actions.openLink}
           now={now} markdown={labels} t={t} />
       </div>
-      <aside className={css.facts} aria-label={t('reviewPage.status')}>
-        <ReviewStatus frame={frame} snapshot={snapshot} name={name} now={now} actions={actions} locale={locale}
-          coarsePointer={coarsePointer} t={t} />
-      </aside>
+      {status}
     </div>
   )
 }
@@ -322,12 +353,25 @@ function Summary({
  * @returns the detail.
  */
 export function ReviewDetail({
-  url, read, tab, onTab, onOpenCommit, listHidden, onToggleList, onBack, now, locale, actions, readDescription, readActivity, addComment,
-  onAddHost, renderChanges, renderChat, unseenQuotes, coarsePointer, t,
+  url, read, tab, onTab, onOpenCommit, listHidden, onToggleList, statusHidden, onToggleStatus, onBack, now, locale, actions,
+  readDescription, readActivity, addComment, onAddHost, renderChanges, renderChat, unseenQuotes, coarsePointer, t,
 }: ReviewDetailProps): ReactNode {
   const frame = read.frame
   const snapshot = frame?.snapshot ?? null
   const description = useDescription(url, snapshot?.updatedAt ?? null, readDescription)
+  const room = usePanelRoom()
+  // The status docks beside the summary where the detail has the width; on the other tabs and in a narrower detail the
+  // Status button opens it over the tab instead.
+  const docks = tab === 'summary' && room.wide
+  const [floating, setFloating] = useState(false)
+  const statusShown = docks ? !statusHidden : floating
+  const statusToggle = useRef<HTMLButtonElement>(null)
+  const statusFloat = useRef<HTMLDivElement>(null)
+  const statusId = useId()
+  const closeFloating = useCallback((): void => { setFloating(false) }, [])
+  const dismiss = useOverlayDismiss(!docks && floating, closeFloating, statusFloat, statusToggle)
+  // The floating panel belongs to the tab and the width it opened at.
+  useEffect(() => { setFloating(false) }, [tab, docks])
   const listToggle = (
     <>
       <button type="button" className={clsx(css.iconButton, css.backButton)} aria-label={t('reviewPage.back')} onClick={onBack}>
@@ -364,8 +408,8 @@ export function ReviewDetail({
             </div>
             <HeaderSkeleton />
           </header>
-          <div className={css.panel}>
-            <div className={css.summary}>
+          <div ref={room.attach} className={css.panel}>
+            <div className={clsx(css.summary, room.wide && !statusHidden && css.summaryDocked)}>
               <div className={css.document}>
                 <section aria-label={t('reviewPage.description')}>
                   <h3 className={css.caption}>{t('reviewPage.description')}</h3>
@@ -376,7 +420,7 @@ export function ReviewDetail({
                   <ActivitySkeleton />
                 </section>
               </div>
-              <StatusSkeleton />
+              {room.wide && !statusHidden && <StatusSkeleton />}
             </div>
           </div>
         </div>
@@ -417,6 +461,19 @@ export function ReviewDetail({
   const name = t('change.number', { number })
   const created = description.description === null ? undefined : formatAgo(description.description.createdAt, now, t)
   const updated = formatAgo(snapshot.updatedAt, now, t)
+  const statusLabel = t('change.status')
+  // The detail's header says that the head conflicts with its base, so the blocks leave that out.
+  const blocks = (
+    <ReviewStatus frame={frame} snapshot={snapshot} name={name} now={now} actions={actions} locale={locale}
+      coarsePointer={coarsePointer} conflict={false} t={t} />
+  )
+  const docked = docks && !statusHidden
+    ? <aside id={statusId} className={css.facts} aria-label={t('reviewPage.status')}>{blocks}</aside>
+    : null
+  const toggleStatus = (): void => {
+    if (docks) onToggleStatus()
+    else setFloating(!floating)
+  }
   const tabLabel = (value: ReviewTab): ReactNode => value === 'changes'
     ? <>{t('reviewPage.tab.changes')}<span className={css.added}>{`+${snapshot.additions.toLocaleString(locale)}`}</span>
       <span className={css.deleted}>{`−${snapshot.deletions.toLocaleString(locale)}`}</span></>
@@ -461,24 +518,49 @@ export function ReviewDetail({
           <span aria-hidden="true">·</span>
           <span className={css.branches}>{`${snapshot.headBranch} → ${snapshot.baseBranch}`}</span>
         </div>
-        <div className={css.tabs} role="tablist" aria-label={t('reviewPage.tabs')}>
-          {TAB_ORDER.map(value => (
-            <button key={value} type="button" role="tab" className={css.tab} aria-selected={tab === value} id={`forge-review-tab-${value}`}
-              aria-controls="forge-review-panel" onClick={() => { onTab(value) }}>
-              {tabLabel(value)}
+        {snapshot.state === 'open' && snapshot.mergeability === 'conflicting' && (
+          // Above the tabs, so the conflict shows on every tab and while the status is folded away.
+          <div className={css.conflict} role="status" data-forge-review-conflict="">
+            <ChangeRequestGlyph tone="merged" tinted={false} size={16} />
+            <span>{t('change.merge.conflicting', { base: snapshot.baseBranch })}</span>
+          </div>
+        )}
+        <div className={css.tabRow}>
+          <div className={css.tabs} role="tablist" aria-label={t('reviewPage.tabs')}>
+            {TAB_ORDER.map(value => (
+              <button key={value} type="button" role="tab" className={css.tab} aria-selected={tab === value} id={`forge-review-tab-${value}`}
+                aria-controls="forge-review-panel" onClick={() => { onTab(value) }}>
+                {tabLabel(value)}
+              </button>
+            ))}
+          </div>
+          {/* The tooltip names the button only where the narrow row draws it as its checks mark. */}
+          <Tooltip label={statusLabel} side="bottom" align="end" portal delayMs={500} disabled={statusShown} onlyWhenClipped>
+            <button ref={statusToggle} type="button" className={css.statusToggle} aria-expanded={statusShown}
+              aria-controls={statusShown ? statusId : undefined} data-forge-review-status-toggle={docks ? 'docked' : 'floating'}
+              onClick={toggleStatus} onPointerDownCapture={dismiss.onPointerDownCapture} onKeyDown={dismiss.onKeyDown}>
+              <ChecksMark snapshot={snapshot} />
+              <span className={css.statusToggleLabel}>{statusLabel}</span>
             </button>
-          ))}
+          </Tooltip>
         </div>
       </header>
-      <div className={clsx(css.panel, tab !== 'summary' && css.panelFill)} role="tabpanel" id="forge-review-panel"
-        aria-labelledby={`forge-review-tab-${tab}`}>
-        {tab === 'summary' && (
-          <Summary frame={frame} snapshot={snapshot} description={description} readActivity={readActivity} addComment={addComment}
-            onOpenChanges={openChanges} onOpenCommit={onOpenCommit} now={now} locale={locale} actions={actions}
-            coarsePointer={coarsePointer} t={t} />
+      <div className={css.panelHost}>
+        <div ref={room.attach} className={clsx(css.panel, tab !== 'summary' && css.panelFill)} role="tabpanel" id="forge-review-panel"
+          aria-labelledby={`forge-review-tab-${tab}`}>
+          {tab === 'summary' && (
+            <Summary frame={frame} snapshot={snapshot} description={description} readActivity={readActivity} addComment={addComment}
+              onOpenChanges={openChanges} onOpenCommit={onOpenCommit} now={now} actions={actions} status={docked} t={t} />
+          )}
+          <div className={css.changes} hidden={tab !== 'changes'}>{renderChanges(frame)}</div>
+          {tab === 'chat' && renderChat(frame)}
+        </div>
+        {!docks && floating && (
+          <div ref={statusFloat} id={statusId} className={css.statusFloat} role="group" aria-label={t('reviewPage.status')} tabIndex={-1}
+            data-forge-review-status-float="" onPointerDownCapture={dismiss.onPointerDownCapture} onKeyDown={dismiss.onKeyDown}>
+            {blocks}
+          </div>
         )}
-        <div className={css.changes} hidden={tab !== 'changes'}>{renderChanges(frame)}</div>
-        {tab === 'chat' && renderChat(frame)}
       </div>
     </div>
   )

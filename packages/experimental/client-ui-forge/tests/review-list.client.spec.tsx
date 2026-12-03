@@ -397,13 +397,17 @@ describe('ReviewList search', () => {
     expect(searching.props.onSearch).toHaveBeenCalledWith('')
     cleanup()
 
+    // A link opens its change request and leaves the box, where it would search the lists, which hold no links.
     const url = 'https://github.com/octo/demo/pull/9'
     const pasted = renderList({ frame: frame(), query: ` ${url} ` })
     fireEvent.click(pasted.view.getByRole('button', { name: `Open ${url}` }))
+    expect(pasted.props.onSelect).toHaveBeenCalledExactlyOnceWith(url)
+    expect(pasted.props.onSearch).toHaveBeenCalledExactlyOnceWith('')
     fireEvent.keyDown(pasted.view.getByRole('textbox'), { key: 'Enter' })
     expect(pasted.props.onSelect).toHaveBeenCalledTimes(2)
-    expect(pasted.props.onSelect).toHaveBeenNthCalledWith(1, url)
-    expect(pasted.props.onSelect).toHaveBeenNthCalledWith(2, url)
+    expect(pasted.props.onSelect).toHaveBeenLastCalledWith(url)
+    expect(pasted.props.onSearch).toHaveBeenCalledTimes(2)
+    expect(pasted.props.onSearch).toHaveBeenLastCalledWith('')
   })
 })
 

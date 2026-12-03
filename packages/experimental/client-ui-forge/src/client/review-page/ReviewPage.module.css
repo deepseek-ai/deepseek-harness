@@ -88,7 +88,7 @@
 .iconButton:focus-visible,
 .item:focus-visible,
 .sectionHeader:focus-visible,
-.tab:focus-visible,
+.statusToggle:focus-visible,
 .labelMore:focus-visible,
 .openUrl:focus-visible,
 .repository:focus-visible {
@@ -858,10 +858,64 @@
   overflow-wrap: anywhere;
 }
 
+/* A conflict with the base branch, between the header's facts and its tabs: the tint of the status blocks' error card. */
+.conflict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 6px 10px;
+  border-radius: var(--dsw-radius-md, 8px);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* The tabs, then the Status button at the row's end. The button keeps its place; tabs that do not fit scroll. */
+.tabRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 8px;
+}
+
 .tabs {
   display: flex;
+  flex: 0 1 auto;
   gap: 4px;
-  margin-top: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* Outlined, so it does not read as one more tab. */
+.statusToggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.statusToggle[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .statusToggle:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .tab {
@@ -883,6 +937,12 @@
   font-weight: 600;
 }
 
+/* Inside the tab, where the scrolling tab list does not cut it. */
+.tab:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
 /* The case-sensitive forms of the UI font centre `+` and `−` on the digits; its default forms sit lower. */
 .added,
 .deleted {
@@ -896,6 +956,15 @@
 
 .deleted {
   color: var(--dsw-alias-state-error-primary);
+}
+
+/* Holds the scrolling tab panel and positions the floating status over it. */
+.panelHost {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .panel {
@@ -921,10 +990,15 @@
 
 .summary {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   align-items: start;
   padding: 16px 20px 24px;
+}
+
+/* The status column docks beside the document only where the detail measures wide enough for both. */
+.summaryDocked {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
 }
 
 .document {
@@ -947,6 +1021,40 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+/* Docked, the status stays in view while the description and the activity scroll under it; blocks taller than the
+   panel, whose height the detail measures, scroll inside the column. */
+.summaryDocked > .facts {
+  position: sticky;
+  top: 16px;
+  max-height: calc(var(--forge-review-panel-height, 100vh) - 32px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* The status over a tab: an opaque card at the panel's top trailing corner, as the status panel of a Session's changes
+   view is, above the changes view's sticky file headers (z-index 2) and its floating thread list (3). */
+.statusFloat {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  inset-inline-end: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - 16px);
+  padding: 10px;
+  overflow: auto;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.statusFloat:focus {
+  outline: none;
 }
 
 /* The activity under the description: one line per commit run, review, and change of state, and a card per comment. */
@@ -1350,12 +1458,6 @@ button.activityLine:focus-visible,
   white-space: nowrap;
 }
 
-@container forge-review (max-width: 960px) {
-  .summary {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @container forge-review (max-width: 880px) {
   .page {
     grid-template-columns: minmax(0, 1fr);
@@ -1391,6 +1493,19 @@ button.activityLine:focus-visible,
 
   .summary {
     padding: 12px;
+  }
+}
+
+/* A phone-width page draws a Status button that has a checks mark as the mark alone. The label keeps its place in the
+   accessibility tree at no width, which also tells the button's tooltip that the text is cut off. */
+@container forge-review (max-width: 520px) {
+  .statusToggle:has(> [data-forge-check]) {
+    gap: 0;
+  }
+
+  .statusToggle > [data-forge-check] + .statusToggleLabel {
+    width: 0;
+    overflow: hidden;
   }
 }
 

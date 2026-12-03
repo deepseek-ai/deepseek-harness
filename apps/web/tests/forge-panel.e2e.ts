@@ -313,6 +313,7 @@ if (args[0] === 'api' && args[1] === 'graphql') {
       reviewRequests: reviewing, latestReviews: overview.latestReviews ?? none, latestOpinionatedReviews: overview.latestOpinionatedReviews ?? none,
       closingIssuesReferences: overview.closingIssues ?? none,
       ...overview.mergeable === undefined ? {} : { mergeable: overview.mergeable },
+      ...overview.reviewDecision === undefined ? {} : { reviewDecision: overview.reviewDecision },
     },
     9: {
       id: 'pull-9', number: 9, url: 'https://github.com/octo/demo/pull/9', title: 'Add the merge button', state: state.mergedAt === null ? 'OPEN' : 'MERGED',
@@ -1027,6 +1028,107 @@ it.skipIf(MODE === 'record')('keeps the link actions in the detail header, folds
   await expect.poll(async () => (await detail.locator('header > div').first().boundingBox())?.height).toBe(32)
   await more.click()
   expect(await page.getByRole('menu').getByRole('menuitem').allTextContents()).toEqual(['在 GitHub 中打开', '复制变更请求链接', '刷新状态'])
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
+it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it over a narrow one, states a conflict above the tabs, and empties the search after a pasted link', async () => {
+  const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-review-status', 'normal', {
+    lists: { 'review-requested': [7], 'authored': [9], 'involved': [7, 9] },
+  })
+  // Pull request 7 conflicts with its base and waits for one requested reviewer, on whom the code host has no decision yet.
+  await writeFile(join(root, 'overview.json'), JSON.stringify({
+    viewerPermission: 'WRITE', checks: OVERVIEW.checks, mergeable: 'CONFLICTING', reviewDecision: null,
+    reviewRequests: { totalCount: 1, nodes: [{ asCodeOwner: false, requestedReviewer: { __typename: 'User', login: 'lin-reviewer', avatarUrl: null } }] },
+  }))
+  // The scaffold expects its recorded model call to be consumed, so the borrowed conversation runs first.
+  const { settled } = await sendPrompt(page, scaffold)
+  await settled
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '代码评审', exact: true }).click()
+  await page.locator(`[data-forge-review-item="${PULL}"]`).first().click()
+  const detail = page.locator(`[data-forge-review-detail="${PULL}"]`)
+  await detail.getByRole('heading', { level: 1, name: 'Add the pull request panel' }).waitFor()
+  const toggle = detail.locator('[data-forge-review-status-toggle]')
+  const column = detail.getByRole('complementary', { name: '状态', exact: true })
+  const floating = detail.getByRole('group', { name: '状态', exact: true })
+  const description = detail.getByRole('region', { name: '描述', exact: true })
+  const rect = async (locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> => {
+    const box = await locator.boundingBox()
+    if (box === null) throw new Error('the element has no box')
+    return box
+  }
+  const mode = async (): Promise<(string | null)[]> =>
+    [await toggle.getAttribute('data-forge-review-status-toggle'), await toggle.getAttribute('aria-expanded')]
+
+  // A wide detail docks the status in a column to the right of the description; the Status button ends the tab row.
+  await column.waitFor()
+  expect(await mode()).toEqual(['docked', 'true'])
+  const docked = { description: await rect(description), column: await rect(column), tabs: await rect(detail.getByRole('tablist')), toggle: await rect(toggle) }
+  expect(docked.column.x).toBeGreaterThanOrEqual(docked.description.x + docked.description.width)
+  expect(Math.abs(docked.toggle.y + docked.toggle.height / 2 - (docked.tabs.y + docked.tabs.height / 2))).toBeLessThanOrEqual(2)
+  expect(docked.toggle.x + docked.toggle.width).toBeGreaterThan(docked.column.x)
+  // The conflict is stated once, between the header and the tabs, and the column leaves its merge block out.
+  const conflict = detail.locator('[data-forge-review-conflict]')
+  expect(await conflict.innerText()).toBe('与 main 有冲突')
+  const notice = await rect(conflict)
+  expect(notice.y + notice.height).toBeLessThanOrEqual(docked.tabs.y)
+  expect(await detail.locator('[data-forge-review-merge]').count()).toBe(0)
+  // The reviewers' heading names whom the request waits for.
+  expect(await column.locator('[data-forge-review-reviewers] h3').textContent()).toBe('评审等待 lin-reviewer')
+
+  // Folded from the button, the column leaves its width to the description; the button brings it back.
+  await toggle.click()
+  await column.waitFor({ state: 'detached' })
+  expect(await mode()).toEqual(['docked', 'false'])
+  expect((await rect(description)).width).toBeGreaterThan(docked.description.width + docked.column.width)
+  await toggle.click()
+  await column.waitFor()
+
+  // A detail narrower than the column needs draws no column: the description takes the width and the button opens the status over it.
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect.poll(mode).toEqual(['floating', 'false'])
+  expect(await column.count()).toBe(0)
+  const narrow = await rect(description)
+  expect(narrow.width).toBeGreaterThan(500)
+  await toggle.click()
+  await floating.waitFor()
+  expect(await mode()).toEqual(['floating', 'true'])
+  const over = { panel: await rect(floating), detail: await rect(detail), toggle: await rect(toggle) }
+  expect(over.panel.y).toBeGreaterThanOrEqual(over.toggle.y + over.toggle.height)
+  expect(over.panel.x + over.panel.width).toBeLessThanOrEqual(over.detail.x + over.detail.width)
+  expect(over.panel.y + over.panel.height).toBeLessThanOrEqual(over.detail.y + over.detail.height)
+  expect((await rect(description)).width).toBe(narrow.width)
+  expect(await floating.evaluate(panel => panel === document.activeElement)).toBe(true)
+  // Escape closes it with the focus back on its button; so does a press on the page beside it.
+  await page.keyboard.press('Escape')
+  await floating.waitFor({ state: 'detached' })
+  expect(await toggle.evaluate(button => button === document.activeElement)).toBe(true)
+  await toggle.click()
+  await floating.waitFor()
+  await detail.getByRole('heading', { level: 1 }).click()
+  await floating.waitFor({ state: 'detached' })
+
+  // Another tab keeps the conflict above it and opens the status from the same button, whatever the width.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await column.waitFor()
+  await detail.getByRole('tab', { name: /^变更/ }).click()
+  await detail.locator('[data-forge-changes="change"]').waitFor()
+  expect(await mode()).toEqual(['floating', 'false'])
+  expect(await conflict.isVisible()).toBe(true)
+  await toggle.click()
+  await floating.locator('[data-forge-review-checks]').waitFor()
+  await page.keyboard.press('Escape')
+  await floating.waitFor({ state: 'detached' })
+
+  // A pasted link opens its pull request and leaves the search box, so the lists show again.
+  const list = page.locator('[data-forge-review-list]')
+  const search = list.getByRole('textbox')
+  await search.fill(DRAFT)
+  await search.press('Enter')
+  await page.locator(`[data-forge-review-detail="${DRAFT}"]`).getByRole('heading', { level: 1 }).waitFor()
+  expect(await search.inputValue()).toBe('')
+  expect(await list.locator('[data-forge-review-item]').count()).toBeGreaterThan(0)
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })

@@ -34,6 +34,7 @@ import type {
   ForgeChangeRequestDiff, ForgeDiffFile, ForgeExtensionState, ForgeReviewChangeRequest, ForgeReviewFrame,
 } from '../src/types.ts'
 import { entry, ready, ref, snapshot } from './client-fixtures.client.ts'
+import { stubPanelRoom } from './panel-room.client.ts'
 import { description, failedList, fed, frame, host, list, prUrl, reviewed, summary, type Fed } from './review-fixtures.client.ts'
 import type { ReviewRepository } from '../src/client/review-page/review-lists.ts'
 import { reviewThread } from './thread-fixtures.client.ts'
@@ -50,6 +51,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   localStorage.clear()
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
 })
@@ -402,6 +405,27 @@ describe('ReviewPage detail', () => {
     expect(b.store.getSnapshot().selected).toBeNull()
     expect(b.detail().disposed).toHaveBeenCalledOnce()
     expect(b.view.getByText('Select a change request')).toBeTruthy()
+  })
+
+  it('keeps the folded status column in the page store, and empties the search box once a pasted link is opened', async () => {
+    stubPanelRoom()
+    const b = renderPage()
+    await select(b)
+    const column = (): HTMLElement | null => b.view.queryByRole('complementary', { name: 'Status' })
+    expect(column()).not.toBeNull()
+    fireEvent.click(b.view.getByRole('button', { name: 'Status' }))
+    expect(b.store.getSnapshot().statusHidden).toBe(true)
+    expect(column()).toBeNull()
+    fireEvent.click(b.view.getByRole('button', { name: 'Status' }))
+    expect(b.store.getSnapshot().statusHidden).toBe(false)
+    expect(column()).not.toBeNull()
+
+    const other = prUrl(9)
+    const search = b.view.getByRole('textbox')
+    fireEvent.change(search, { target: { value: other } })
+    expect(b.store.getSnapshot().query).toBe(other)
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(b.store.getSnapshot()).toMatchObject({ selected: other, query: '' })
   })
 
   it('embeds the changes view of the change request, opened from its card, and keeps its pending comments until it is left', async () => {

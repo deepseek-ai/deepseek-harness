@@ -3,13 +3,14 @@
  * the change request's status blocks in a panel over the view, where the Session panel's card is out of sight.
  */
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChangeRequestSnapshot } from '@deepseek-ai/dsh-experimental-forge/types'
 import { ChecksMark } from './ChangeRequestCard.tsx'
 import type { NS } from './locales.ts'
 import { useMinuteClock } from './minute-clock.ts'
+import { useOverlayDismiss } from './overlay-dismiss.ts'
 import { ReviewStatus, type StatusActions } from './review-page/ReviewStatus.tsx'
 import type { ChangeRequestEntry } from './status.ts'
 import css from './ChangeStatus.module.css'
@@ -58,33 +59,12 @@ export function ChangeStatus({ entry, snapshot, locale, coarsePointer, actions, 
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
-  // Set by a press that React routes through this control, which includes the menus its blocks portal elsewhere.
-  const pressedInside = useRef(false)
   const id = useId()
-  useEffect(() => {
-    if (!open) return
-    // The press that opened the panel went through this control before the listener below existed to clear its mark.
-    pressedInside.current = false
-    panel.current?.focus({ preventScroll: true })
-    // React hears a press at its root, before the document does.
-    const onPointerDown = (): void => {
-      if (pressedInside.current) pressedInside.current = false
-      else setOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    return () => { document.removeEventListener('pointerdown', onPointerDown) }
-  }, [open])
-  const onKeyDown = (event: KeyboardEvent): void => {
-    if (event.key !== 'Escape' || !open) return
-    // A menu that a block opened closes itself first.
-    if (event.target instanceof Element && event.target.closest('[role="menu"], [data-menu-popup]') !== null) return
-    event.stopPropagation()
-    setOpen(false)
-    button.current?.focus()
-  }
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const dismiss = useOverlayDismiss(open, close, panel, button)
   const label = t('change.status')
   return (
-    <span className={css.control} onPointerDownCapture={() => { pressedInside.current = true }} onKeyDown={onKeyDown}>
+    <span className={css.control} onPointerDownCapture={dismiss.onPointerDownCapture} onKeyDown={dismiss.onKeyDown}>
       {/* The tooltip names the button only where the header folded it to its mark. */}
       <Tooltip label={label} side="bottom" portal delayMs={500} disabled={open} onlyWhenClipped>
         <button ref={button} type="button" className={css.toggle} aria-expanded={open} aria-controls={open ? id : undefined}

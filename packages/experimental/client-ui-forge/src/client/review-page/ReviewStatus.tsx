@@ -239,15 +239,19 @@ export interface StatusProps {
  * Render the status blocks.
  * @param props - the change request, its snapshot, how rows name it, the current time, the actions, the number
  * locale, whether the page's primary pointer is coarse, which keeps the reviewer search from focusing its field,
- * whether the changed lines show, which the changes view itself leaves out, and copy.
+ * whether the changed lines show, which the changes view itself leaves out, whether the merge block shows a conflict
+ * with the base, which a surface that says so elsewhere leaves out unless the block offers the branch update, and copy.
  * @returns the blocks.
  */
-export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coarsePointer, lines = true, t }: StatusProps & {
+export function ReviewStatus({
+  frame, snapshot, name, now, actions, locale, coarsePointer, lines = true, conflict = true, t,
+}: StatusProps & {
   readonly name: string
   readonly now: number
   readonly locale: string
   readonly coarsePointer: boolean
   readonly lines?: boolean | undefined
+  readonly conflict?: boolean | undefined
 }): ReactNode {
   const changes = lines && <ChangesRow entry={frame} snapshot={snapshot} name={name} actions={actions} locale={locale} t={t} />
   if (snapshot.state !== 'open') {
@@ -265,13 +269,17 @@ export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coar
       </>
     )
   }
+  const conflicting = snapshot.mergeability === 'conflicting'
+  const updatable = snapshot.branchUpdates.length > 0 && actions.updateBranch !== undefined
   return (
     <>
-      <div className={css.statusCard} data-tone={snapshot.mergeability === 'conflicting' ? 'error' : undefined} data-forge-review-merge="">
-        <div className={css.statusRows}>
-          <MergeStateRow entry={frame} snapshot={snapshot} updateBranch={actions.updateBranch} t={t} />
+      {(conflict || !conflicting || updatable) && (
+        <div className={css.statusCard} data-tone={conflicting ? 'error' : undefined} data-forge-review-merge="">
+          <div className={css.statusRows}>
+            <MergeStateRow entry={frame} snapshot={snapshot} updateBranch={actions.updateBranch} t={t} />
+          </div>
         </div>
-      </div>
+      )}
       {/* A new head starts both blocks afresh: their folds, and the checks read for the previous head. */}
       <Checks key={`checks:${snapshot.headSha}`} frame={frame} snapshot={snapshot} actions={actions} t={t} />
       <Reviewers key={`reviewers:${snapshot.headSha}`} frame={frame} snapshot={snapshot} actions={actions}
