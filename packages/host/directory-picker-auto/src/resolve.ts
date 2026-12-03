@@ -7,9 +7,10 @@
  */
 
 import { isLoopbackHost, type Config as HttpServerConfig } from '@deepseek-ai/dsh-host-webserver'
+import type { DirectoryPickerKind } from './types.ts'
 
 /** Concrete interaction backend the resolver chooses between. */
-export type DirectoryPickerBackendKind = 'native' | 'browse'
+export type DirectoryPickerBackendKind = DirectoryPickerKind
 
 /** Environment keys the resolution reads (a `process.env` subset). */
 export type DirectoryPickerEnv = Readonly<

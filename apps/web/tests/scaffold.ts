@@ -452,12 +452,6 @@ export interface LaunchOptions {
   }
   /** Reuse an existing harness home so a second Host can verify user settings across origins. */
   harnessHome?: string
-  /**
-   * Directory-picker pair composed in place of the shipped automatic row: `browse`, the default, mounts the in-app
-   * dialog, and `native` mounts the operating-system chooser with no browse row. A `native` scenario must never start a
-   * directory flow, because a pick opens a chooser window on the test host.
-   */
-  directoryPicker?: 'browse' | 'native'
 }
 
 /** Dispose the booted tree and remove the owned temp roots and overlay file, reporting every independent cleanup failure. */
@@ -669,34 +663,23 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     // Preserve the composed surface-context choice because a patch replaces
     // the row's complete config.
     { id: 'web-runtime', config: { surfaceContext, openBrowser: false, printUrl: false } },
-    ...publicHost === undefined && options.remoteAuthority === undefined
-      ? []
-      : [{
-        id: 'connection',
-        config: {
-          trustedHosts: [
-            ...publicHost === undefined ? [] : [publicHost],
-            ...options.remoteAuthority === undefined ? [] : [options.remoteAuthority],
-          ],
-        },
-      }],
+    {
+      id: 'connection',
+      config: {
+        trustedHosts: [
+          ...publicHost === undefined ? [] : [publicHost],
+          ...options.remoteAuthority === undefined ? [] : [options.remoteAuthority],
+          // The shipped adaptive directory picker resolves browse whenever the
+          // deployment trusts a non-loopback authority. The lane's goldens are
+          // interaction-specific (workspace-management drives the in-app browse
+          // dialog a Playwright page can drive), so this test-only trusted host
+          // makes every host resolve browse deterministically. It authorizes no
+          // real browser origin; loopback pages keep their normal trust path.
+          'directory-picker.preview.invalid',
+        ],
+      },
+    },
     { id: 'credentials', config: { dshHome: harnessHome } },
-    // The shipped directory-picker row is the -auto chooser, which resolves
-    // the interaction from the RUNNING host (display, SSH launch, bind). The
-    // lane's goldens are interaction-specific (workspace-management drives
-    // the in-app browse dialog), so pin one pair deterministically on every
-    // host, -browse unless the scenario asks for -native: patch `name` is an
-    // assertion, not an override, hence the disable+insert pair.
-    { id: 'directory-picker', disabled: true },
-    { insert: options.directoryPicker === 'native'
-      ? [
-        { id: 'directory-picker-native', name: '@deepseek-ai/dsh-host-directory-picker-native' },
-        { id: 'ui-directory-picker-native', name: '@deepseek-ai/dsh-client-ui-directory-picker-native' },
-      ]
-      : [
-        { id: 'directory-picker-browse', name: '@deepseek-ai/dsh-host-directory-picker-browse' },
-        { id: 'ui-directory-picker-browse', name: '@deepseek-ai/dsh-client-ui-directory-picker-browse' },
-      ] },
     // Ordinary scenarios exclude host-dependent application discovery. The
     // Open In scenario supplies launch facts that suppress every native probe.
     { id: 'open-in-app', disabled: options.openInAppEnvironment === undefined },
