@@ -368,7 +368,7 @@ test.each([['win32', 'dsh-app-cast-helper.exe'], ['darwin', 'dsh-app-cast-helper
       await f.access('42')()
       await f.state('streaming')
     } finally { Object.defineProperty(process, 'platform', descriptor) }
-    expect(f.spawned).toEqual([fileURLToPath(new URL(`../native/bin/${executable}`, import.meta.url))])
+    expect(f.spawned).toEqual([fileURLToPath(new URL(`../native/bin/${platform}-${process.arch}/${executable}`, import.meta.url))])
   })
 
 test('a helper exit fails its previews and the next access starts another helper', async () => {

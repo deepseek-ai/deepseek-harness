@@ -1,6 +1,11 @@
-/** Build the platform window-capture helper against LibreOffice Kit’s frame-forwarding producer SDK. */
+/**
+ * Build the platform window-capture helper against LibreOffice Kit’s frame-forwarding producer SDK into
+ * `native/bin/<platform>-<arch>/`, with the build record Desktop packaging checks beside it (`dsh.native` in package.json).
+ */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -27,17 +32,28 @@ function run(command, commandArgs, cwd = root) {
 }
 
 if (!existsSync(library)) throw new Error('app-cast: SDK static library is missing: ' + library)
-const bin = resolve(root, 'bin')
+const target = process.platform + '-' + arch
+const bin = resolve(root, 'bin', target)
 mkdirSync(bin, { recursive: true })
+
+/** Write the record Desktop packaging compares with the helper before signing it. */
+function record(output) {
+  const sha256 = createHash('sha256').update(readFileSync(output)).digest('hex')
+  writeFileSync(resolve(bin, 'dsh-app-cast-helper.json'), JSON.stringify({ platform: target, sha256 }) + '\n')
+}
 if (process.platform === 'win32') {
   if (process.env.VSCMD_ARG_TGT_ARCH !== arch) throw new Error('app-cast: run in the MSVC developer environment for ' + arch)
+  // The object file stays out of the output directory, which packaging copies whole.
+  const scratch = mkdtempSync(resolve(tmpdir(), 'dsh-app-cast-'))
   const output = resolve(bin, 'dsh-app-cast-helper.exe')
   run('cl', [
     '/nologo', '/std:c++17', '/EHsc', '/MD', '/O2', '/utf-8', '/D_WIN32_WINNT=0x0A00',
     '/I' + dirname(resolve(sdkRoot, sdk.header)), resolve(root, 'windows/Main.cpp'),
-    '/Fo' + resolve(bin, 'Main.obj'), '/Fe' + output, library,
+    '/Fo' + resolve(scratch, 'Main.obj'), '/Fe' + output, library,
     '/link', 'windowsapp.lib', 'd3d11.lib', 'd3dcompiler.lib', 'dxgi.lib', 'user32.lib', 'advapi32.lib', 'bcrypt.lib', 'version.lib',
   ])
+  rmSync(scratch, { recursive: true, force: true })
+  record(output)
   console.log('app-cast: built ' + output)
   process.exit(0)
 }
@@ -50,5 +66,7 @@ run('xcrun', [
   ...sources.map(name => resolve(root, 'Sources', name)), library, '-lc++', '-lbsm',
   ...frameworks.flatMap(name => ['-framework', name]), '-o', output,
 ])
+// Ad-hoc signing lets a source build run; Desktop packaging re-signs the helper with the application's identity.
 run('codesign', ['-s', '-', '-f', output])
+record(output)
 console.log('app-cast: built ' + output)

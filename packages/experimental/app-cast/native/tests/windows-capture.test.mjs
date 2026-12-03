@@ -59,7 +59,7 @@ test('a visible cast reports its window, redraws during resizing, settles at the
         addon.release(receiver.native, event.deliveryId)
       }
     }, addon.createBudget(bytes), identity.adapter, 3000)
-    helper = launch(path('../bin/dsh-app-cast-helper.exe'), message => messages.push(message))
+    helper = launch(path(`../bin/win32-${process.arch}/dsh-app-cast-helper.exe`), message => messages.push(message))
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'start', cast: 'test', tx: receiver.tx, windowId: identity.windowId,
       frameRate: 30, resizeSettleMs: 500, connectTimeoutMs: 3000 }) + '\n')
     await until(() => messages.some(message => message.id === 'start'), 'capture start answered')

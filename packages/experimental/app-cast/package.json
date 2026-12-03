@@ -45,7 +45,7 @@
     "native/Sources",
     "native/windows",
     "native/build.mjs",
-    "native/bin/dsh-app-cast-helper*",
+    "native/bin/*/dsh-app-cast-helper*",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -71,6 +71,12 @@
         "@deepseek-ai/dsh-client-ui-sidebar-right"
       ],
       "platform": "web"
+    },
+    "native": {
+      "build": "native/build.mjs",
+      "executables": [
+        "native/bin/{platform}-{arch}/dsh-app-cast-helper{exe}"
+      ]
     }
   },
   "peerDependencies": {

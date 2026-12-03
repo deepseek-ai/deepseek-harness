@@ -30,7 +30,7 @@ kind: "package-reference"
 
 插件需要已构建的原生 helper、Desktop GPU 帧转发和 CUA provider。缺少 helper 或 GPU 通道不可用时会报错。原生录屏权限仍由操作系统控制。单帧丢失记录在诊断中；终结性的显示失败会在预览中提示。
 
-helper 链接 LibreOffice Kit 提供的原生生产端 SDK。启动开发组合前，从仓库根目录构建 helper：
+helper 链接 LibreOffice Kit 提供的原生生产端 SDK。包在 `dsh.native` 中声明了它，因此 `pnpm run dev:desktop` 和 Desktop 打包会为目标平台把它构建到 `native/bin/<platform>-<arch>/`，并写入构建记录；打包在用应用的身份签名 helper 之前核对该记录。在 Windows 上，构建在目标架构的 MSVC 开发者环境中运行。手动构建时，从仓库根目录运行：
 
 ```sh
 node packages/experimental/app-cast/native/build.mjs
@@ -88,6 +88,8 @@ Client 注册一个 `shell.overlay` 条目，在 portal 到文档 body 的图层
 - 首次连接需要等待原生采集提供首帧，耗时很短的操作可能在首帧前完成。
 
 - 共享同一 profile 的另一个 Host 保存的撤销不会立即关闭本 Host 的预览；这些预览在轮次结束时关闭。
+
+- 打包的 Desktop 尚不携带 helper：该 bundle 不在安装包内，打包找不到需要构建的 `dsh.native` 声明。把它作为可选 bundle 随安装包发布需要一个经批准的插件图标。
 
 - helper 只在开始采集时解析窗口所属进程。如果窗口在此之前关闭且操作系统复用了它的标识，预览会显示当前持有该标识的窗口，直到轮次结束；预览不需要单独授权（[决策记录](../../../.agents/notes/implemented/architecture/2026-11-30-app-cast-window-access-events.zh.md)）。
 

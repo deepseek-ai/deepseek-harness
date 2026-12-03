@@ -30,7 +30,7 @@ Drag the picture to move a preview. Dragging past a window edge meets resistance
 
 The plugin requires a built native helper, Desktop GPU frame forwarding, and a CUA provider. A missing helper or unavailable GPU transport produces an error. Native screen-recording permission remains an operating-system requirement. An individual dropped frame is reported in diagnostics; a terminal display failure appears in the preview.
 
-The helper links against the native producer SDK shipped with LibreOffice Kit. Build it from the repository root before launching the development composition:
+The helper links against the native producer SDK shipped with LibreOffice Kit. The package declares it in `dsh.native`, so `pnpm run dev:desktop` and Desktop packaging build it for the target into `native/bin/<platform>-<arch>/`, with a build record that packaging checks before signing the helper with the application. On Windows the build runs in the MSVC developer environment for the target. To build it by hand, run from the repository root:
 
 ```sh
 node packages/experimental/app-cast/native/build.mjs
@@ -88,6 +88,8 @@ Target and viewport updates do not modify model requests or their cached prefixe
 - A short operation can finish before a new capture produces its first frame.
 
 - A revocation saved by another Host that shares the profile does not close this Host's previews immediately; they close when the turn ends.
+
+- The packaged Desktop does not yet carry the helper: the bundle is not part of the installation, so packaging finds no `dsh.native` declaration to build. Shipping it as an optional bundle needs an approved plugin icon.
 
 - The helper resolves a window's owning process only when its capture starts. If the window closes and the operating system reuses its identifier before then, the preview shows the window that now holds the identifier until the turn ends; previews need no separate consent ([decision](../../../.agents/notes/implemented/architecture/2026-11-30-app-cast-window-access-events.md)).
 
