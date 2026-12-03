@@ -9,7 +9,7 @@ import { createPermissionParameters } from './permission-guide.ts'
 import { nativeHostArchitecture, prepareNativeExecutable, type SourceSigning } from './native-build.ts'
 import { createSharedNativeChannel } from './shared-native.ts'
 import type { NativeChannelFactory } from '@deepseek-ai/dsh-cua/native-client'
-import { watchActivity } from './recent-activity.ts'
+import { watchWindowActivity } from './recent-activity.ts'
 import { AX_TRAVERSAL_MAX } from './ax-limits.ts'
 import { macosGuidance } from './guidance.ts'
 export { GUIDANCE } from './guidance.ts'
@@ -45,6 +45,8 @@ export interface Config extends CuaConfig {
   activateBackoffMs: number
   /** Milliseconds between takeover checks while system input is in flight or remains held. */
   systemInputPollMs: number
+  /** Maximum wait for all desktop input to pause before a new system gesture, in milliseconds. */
+  systemInputBackoffMs: number
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
   /**
@@ -59,6 +61,7 @@ export const Config = Schema.object({
   ...CuaConfigFields,
   recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(60_000),
   userActiveThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(500),
+  systemInputBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(1000),
   systemInputPollMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(50),
   userActiveBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(2000),
   activateThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(1000),
@@ -84,7 +87,7 @@ export const Config = Schema.object({
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const createChannel: NativeChannelFactory = (owner, native) => createSharedNativeChannel(owner, native, config)
-  const backend = { createChannel, ...watchActivity(ctx),
+  const backend = { createChannel, ...config.recentActivityWindowMs === 'off' ? {} : { windowRead: watchWindowActivity(ctx) },
     heldInputState: true,
     getGuidance: (kind: 'raw' | 'standalone', systemInput: boolean) => macosGuidance(kind, config.recentActivityWindowMs !== 'off', systemInput), capabilities: CAPABILITIES,
     acceptsPidSelector: true, permissionParameters: createPermissionParameters(config.permissionPollIntervalMs) }

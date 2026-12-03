@@ -70,23 +70,25 @@ final class SystemInputEvents: @unchecked Sendable {
 }
 
 @MainActor final class DesktopInputActivity {
-    private let sample: @MainActor (SystemInputEvents.Scope) -> SystemInputEvents.Sample?
     private let configuration: HelperConfiguration
+    private let sample: @MainActor (SystemInputEvents.Scope) -> SystemInputEvents.Sample?
     private let now: () -> ContinuousClock.Instant
+    private let uptime: () -> Double
     private let backoff: (Duration) async throws -> Void
-    private var reportedThrough = -Double.infinity
-    private var dispatchedAfterWait: [JSONValue] = []
 
     init(configuration: HelperConfiguration, sample: @escaping @MainActor (SystemInputEvents.Scope) -> SystemInputEvents.Sample?,
-         now: @escaping () -> ContinuousClock.Instant = { .now },
+         now: @escaping () -> ContinuousClock.Instant = { .now }, uptime: @escaping () -> Double = { ProcessInfo.processInfo.systemUptime },
          backoff: @escaping (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.configuration = configuration
         self.sample = sample
         self.now = now
+        self.uptime = uptime
         self.backoff = backoff
     }
 
     enum Protection { case background, window, system }
+    enum Gap { case success(JSONValue), failed }
+    typealias Submit = (_ check: @escaping @MainActor () throws -> Double) async throws -> JSONValue
 
     static func protection(_ method: String, params: RequestParameters) -> Protection {
         if method == "activate" || method == "show" { return .window }
@@ -94,64 +96,47 @@ final class SystemInputEvents: @unchecked Sendable {
         return params.values["useSystemInput"] == .bool(true) ? .system : .background
     }
 
-    /// Each check runs after acquiring the desktop slot. A busy result releases it before sleeping.
-    func perform(_ method: String, id: String, protection: Protection,
-                 submit: (_ check: @escaping @MainActor () throws -> Void) async throws -> JSONValue) async throws -> JSONValue {
-        struct Busy: Error { let observedThrough: Double }
-        let activation = method == "activate"
-        let quietMs = activation ? configuration.activateThresholdMs : configuration.userActiveThresholdMs
-        let threshold = Double(quietMs) / 1000
-        let check: @MainActor () throws -> Void = {
-            if protection != .background, let input = self.sample(protection == .window ? .keyboard : .all), input.age < threshold {
-                if protection == .system {
-                    self.reportedThrough = max(self.reportedThrough, input.observedThrough)
-                    throw NativeFailure(code: "USER_ACTIVE", message: "The user is actively using this Mac. \(method) was not performed.")
-                }
-                throw Busy(observedThrough: input.observedThrough)
-            }
+    /// Check immediately, then at fixed quiet intervals through the wait deadline. Each attempt checks under the desktop slot.
+    func findGap(quietFor: Int = 500, maxWait: Int = 2000, type: SystemInputEvents.Scope = .all,
+                 submit: Submit = { check in _ = try check(); return .null }) async throws -> Gap {
+        struct Busy: Error {}
+        let quiet = Double(quietFor) / 1000
+        let check: @MainActor () throws -> Double = {
+            // Preserve input arriving during the final query when arming takeover detection.
+            let handoff = self.uptime()
+            if let input = self.sample(type), input.age < quiet { throw Busy() }
+            return handoff
         }
-        var lastBusy: Busy
-        do { return try await submit(check) } catch let busy as Busy { lastBusy = busy }
-        let budgetMs = activation ? configuration.activateBackoffMs : configuration.userActiveBackoffMs
-        let deadline = now() + .milliseconds(budgetMs)
-        for _ in 0..<4 {
-            let remaining = now().duration(to: deadline)
-            guard remaining > .zero else { break }
-            try await backoff(min(.milliseconds(quietMs), remaining))
+        let deadline = now() + .milliseconds(maxWait)
+        var waitBudget = Duration.milliseconds(maxWait)
+        while true {
             try Task.checkCancellation()
-            do {
-                let result = try await submit(check)
-                let dispatched = activation ? result["foreground"]["activationRequested"] : result["dispatched"]
-                if dispatched == .bool(true) {
-                    dispatchedAfterWait.append(.object(["id": .string(id), "method": .string(method)]))
-                    reportedThrough = max(reportedThrough, lastBusy.observedThrough)
-                }
-                return result
-            } catch let busy as Busy {
-                lastBusy = busy
+            do { return .success(try await submit(check)) } catch is Busy {
+                let remaining = min(waitBudget, now().duration(to: deadline))
+                guard remaining > .zero else { return .failed }
+                let interval = min(.milliseconds(quietFor), remaining)
+                try await backoff(interval)
+                waitBudget -= interval
             }
         }
-        reportedThrough = max(reportedThrough, lastBusy.observedThrough)
-        throw NativeFailure(code: "USER_ACTIVE", message: "Recent keyboard activity on this Mac. \(method) was not performed.")
     }
 
-    /// Report newly observed input and identify dispatched retries since the last model step.
-    func take(lookbackMs: Int?) -> JSONValue {
-        var fields: [String: JSONValue] = ["dispatchedAfterWait": .array(dispatchedAfterWait)]
-        dispatchedAfterWait.removeAll()
-        if let lookbackMs, let input = sample(.all), input.age <= Double(lookbackMs) / 1000,
-           input.occurredAt > reportedThrough {
-            fields["ageSeconds"] = .number(input.age.rounded(.down))
-            reportedThrough = input.observedThrough
+    func perform(_ method: String, protection: Protection, submit: Submit) async throws -> JSONValue {
+        let timing: (quiet: Int, budget: Int, scope: SystemInputEvents.Scope)
+        switch protection {
+        case .background: return try await submit { self.uptime() }
+        case .system: timing = (configuration.userActiveThresholdMs, configuration.systemInputBackoffMs, .all)
+        case .window:
+            timing = method == "activate" ? (configuration.activateThresholdMs, configuration.activateBackoffMs, .keyboard)
+                : (configuration.userActiveThresholdMs, configuration.userActiveBackoffMs, .keyboard)
         }
-        return .object(fields)
+        switch try await findGap(quietFor: timing.quiet, maxWait: timing.budget, type: timing.scope, submit: submit) {
+        case .success(let result): return result
+        case .failed:
+            let input = protection == .system ? "user input" : "keyboard activity"
+            throw NativeFailure(code: "USER_ACTIVE", message: "Recent \(input) on this Mac. \(method) was not performed.")
+        }
     }
-
-    func reported(_ interruption: SystemInputWatch.Interruption) {
-        reportedThrough = max(reportedThrough, interruption.observedThrough)
-    }
-
-    func clear() { dispatchedAfterWait.removeAll() }
 }
 
 extension CGEventSource {

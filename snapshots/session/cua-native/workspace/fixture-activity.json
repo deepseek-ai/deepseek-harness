@@ -5,7 +5,8 @@
     "ageSeconds": 8
   },
   {
-    "source": "desktop",
+    "windowId": "7",
+    "source": "external-input",
     "ageSeconds": 4
   }
 ]

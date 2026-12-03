@@ -40,7 +40,7 @@ async function untilAbort<T>(operation: Promise<T>, signal: AbortSignal): Promis
 }
 
 type ActivityConfig = Pick<Config, 'recentActivityWindowMs' | 'userActiveThresholdMs' | 'userActiveBackoffMs' | 'systemInputPollMs'
-  | 'activateThresholdMs' | 'activateBackoffMs'>
+  | 'activateThresholdMs' | 'activateBackoffMs' | 'systemInputBackoffMs'>
 
 class SharedNativeChannel implements NativeChannel {
   readonly stdin: Writable
@@ -221,7 +221,7 @@ class SharedNativeChannel implements NativeChannel {
       socket.write(JSON.stringify({ type: 'hello', protocol: 1, runtimeKey,
         config: { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, maxClickHoldMs,
           screenshotTimeoutMs, timeoutMs, graceMs, recentActivityWindowMs: this.activity.recentActivityWindowMs,
-          systemInputPollMs: this.activity.systemInputPollMs,
+          systemInputPollMs: this.activity.systemInputPollMs, systemInputBackoffMs: this.activity.systemInputBackoffMs,
           activateThresholdMs: this.activity.activateThresholdMs, activateBackoffMs: this.activity.activateBackoffMs,
           userActiveThresholdMs: this.activity.userActiveThresholdMs, userActiveBackoffMs: this.activity.userActiveBackoffMs } }) + '\n')
     })

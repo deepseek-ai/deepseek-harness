@@ -1,4 +1,4 @@
-// Window interests and Agent activity belong to the observing helper connection for one turn.
+// Window interests and input metadata belong to the observing helper connection for one turn.
 import Foundation
 import Darwin
 
@@ -14,7 +14,8 @@ struct ActivityTarget: Hashable, Sendable {
         var lastReport: UInt64?
         var lastOwnUse: UInt64?
         var armed = true
-        var otherAgent: UInt64?
+        // Keep only the latest timestamp per source for the window activity notice.
+        var events: [String: UInt64] = [:]
     }
     private struct Client {
         let lookback: UInt64
@@ -22,10 +23,22 @@ struct ActivityTarget: Hashable, Sendable {
     }
     private var clients: [UUID: Client] = [:]
     private let now: () -> UInt64
-    init(now: @escaping () -> UInt64 = { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }) {
+    private let uptime: () -> UInt64
+
+    init(now: @escaping () -> UInt64 = { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) },
+         uptime: @escaping () -> UInt64 = { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }) {
         self.now = now
+        self.uptime = uptime
+    }
+    /// Quartz timestamps exclude sleep. Preserve their delivery delay on the clock used for expiry.
+    func recordExternal(_ target: ActivityTarget, eventUptime: UInt64) {
+        let awake = uptime()
+        let current = now()
+        guard awake >= eventUptime, current >= awake - eventUptime else { return }
+        record(target, owner: nil, at: current - (awake - eventUptime))
     }
     func connect(_ owner: UUID, lookbackMs: Int) { clients[owner] = Client(lookback: UInt64(lookbackMs) * 1_000_000) }
+    var hasInterests: Bool { clients.values.contains { $0.windows.values.contains(where: \.armed) } }
     func disconnect(_ owner: UUID) { clients.removeValue(forKey: owner) }
     func clear(_ owner: UUID) { clients[owner]?.windows.removeAll() }
     /// Arm before sampling the window so input during a slow read can invalidate its result.
@@ -55,8 +68,12 @@ struct ActivityTarget: Hashable, Sendable {
             throw error
         }
     }
-    func record(_ target: ActivityTarget, owner: UUID, at time: UInt64? = nil) {
+    func isTracked(_ process: ProcessIdentity) -> Bool {
+        clients.values.contains { $0.windows.contains { $0.key.process == process && $0.value.armed } }
+    }
+    func record(_ target: ActivityTarget, owner: UUID?, at time: UInt64? = nil) {
         let time = time ?? now()
+        let source = owner == nil ? "external-input" : "agent"
         for id in clients.keys {
             guard let window = clients[id]?.windows[target] else { continue }
             if id == owner {
@@ -65,8 +82,8 @@ struct ActivityTarget: Hashable, Sendable {
                     clients[id]?.windows[target]?.since = time
                     clients[id]?.windows[target]?.armed = true
                 }
-            } else if window.armed && time > window.since && time >= (window.otherAgent ?? 0) {
-                clients[id]?.windows[target]?.otherAgent = time
+            } else if window.armed && time > window.since && time >= (window.events[source] ?? 0) {
+                clients[id]?.windows[target]?.events[source] = time
             }
         }
     }
@@ -79,16 +96,17 @@ struct ActivityTarget: Hashable, Sendable {
             guard window.armed, window.handle == handle, let observedAt = observations[String(target.windowID)] else { continue }
             if let reported = window.lastReport, max(observedAt, window.lastOwnUse ?? 0) <= reported {
                 clients[owner]?.windows[target]?.armed = false
-                clients[owner]?.windows[target]?.otherAgent = nil
+                clients[owner]?.windows[target]?.events.removeAll()
                 continue
             }
-            if let input = window.otherAgent, input > observedAt, time >= input, time - input <= client.lookback {
-                rows.append(.object(["windowId": .string(String(target.windowID)), "source": .string("agent"),
+            for source in ["agent", "external-input"] {
+                guard let input = window.events[source], input > observedAt, time >= input, time - input <= client.lookback else { continue }
+                rows.append(.object(["windowId": .string(String(target.windowID)), "source": .string(source),
                                      "ageSeconds": .number(Double((time - input) / 1_000_000_000))]))
                 clients[owner]?.windows[target]?.lastReport = time
                 clients[owner]?.windows[target]?.armed = false
             }
-            clients[owner]?.windows[target]?.otherAgent = nil
+            clients[owner]?.windows[target]?.events.removeAll()
         }
         return rows
     }

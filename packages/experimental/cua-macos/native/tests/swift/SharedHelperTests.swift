@@ -20,12 +20,14 @@ private func hello(overrides: [String: JSONValue] = [:]) throws -> Data {
 
 @Test func admitsPerConnectionConfiguration() throws {
     let configuration = try HelperConfiguration(hello: hello(), runtimeKey: runtimeKey)
+    #expect(configuration.systemInputBackoffMs == 1000)
     #expect(configuration.userActiveThresholdMs == 500 && configuration.userActiveBackoffMs == 2000 && configuration.systemInputPollMs == 50)
     #expect(configuration.activateThresholdMs == 1000 && configuration.activateBackoffMs == 4000)
     let custom = try HelperConfiguration(hello: hello(overrides: [
         "userActiveThresholdMs": .number(125), "userActiveBackoffMs": .number(750), "systemInputPollMs": .number(15),
-        "activateThresholdMs": .number(250), "activateBackoffMs": .number(900),
+        "systemInputBackoffMs": .number(975), "activateThresholdMs": .number(250), "activateBackoffMs": .number(900),
     ]), runtimeKey: runtimeKey)
+    #expect(custom.systemInputBackoffMs == 975)
     #expect(custom.activateThresholdMs == 250 && custom.activateBackoffMs == 900)
     #expect(custom.userActiveThresholdMs == 125 && custom.userActiveBackoffMs == 750 && custom.systemInputPollMs == 15)
     #expect(configuration.maxRequestBytes == 4096)
@@ -65,6 +67,7 @@ private func hello(overrides: [String: JSONValue] = [:]) throws -> Data {
     ("screenshotTimeoutMs", .number(0)), ("timeoutMs", .string("8000")), ("graceMs", .number(-1)),
     ("recentActivityWindowMs", .number(0)), ("recentActivityWindowMs", .bool(false)), ("recentActivityWindowMs", .string("disabled")),
     ("systemInputPollMs", .number(0)), ("systemInputPollMs", .number(0.5)),
+    ("systemInputBackoffMs", .number(0)), ("systemInputBackoffMs", .number(0.5)),
     ("activateThresholdMs", .number(0)), ("activateThresholdMs", .number(1.5)),
     ("activateBackoffMs", .number(-1)), ("activateBackoffMs", .number(2147483648)),
     ("userActiveThresholdMs", .number(0)), ("userActiveThresholdMs", .number(0.5)),

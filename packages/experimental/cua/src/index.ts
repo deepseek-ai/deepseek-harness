@@ -205,8 +205,6 @@ export interface CuaBackend {
   acceptsPidSelector?: boolean
   /** Opt in to connection-scoped getHeldInputs and releaseHeldInputs; omission preserves the provider's existing protocol. */
   heldInputState?: boolean
-  /** Observe the Agent connection when an authorized operation reaches native dispatch. */
-  nativeCall?: (agent: Agent, client: NativeClient) => void
   /** Registers a window read. The returned receipt handler sees the native reply only after Host decoding succeeds. */
   windowRead?: (read: CuaWindowRead) => (reply: JsonValue) => void
   /**
@@ -345,10 +343,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             ? { maxElements: config.maxElements, maxDepth: config.maxDepth, ...params }
             : method === 'drag' ? { ...params, durationMs: config.dragDurationMs, steps: config.dragSteps }
               : params
-      const requestNative = () => {
-        backend.nativeCall?.(agent, client)
-        return client.request(method, nativeParams, signal, execution.callId)
-      }
+      const requestNative = () => client.request(method, nativeParams, signal, execution.callId)
       const confirmRead = (request.method === 'getState' || request.method === 'screenshot') && request.params.windowId
         ? backend.windowRead?.({ agent, client, access, appHandle: request.params.appHandle as CuaAppHandle,
           windowId: request.params.windowId })

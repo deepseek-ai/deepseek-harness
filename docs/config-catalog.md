@@ -1068,7 +1068,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-cua`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/cua/src/index.ts:516`](../packages/experimental/cua/src/index.ts)
+- `source`: [`packages/experimental/cua/src/index.ts:511`](../packages/experimental/cua/src/index.ts)
 
 ```ts config-catalog
 /** Settings owned by the ui-cua profile entry. */
@@ -1103,6 +1103,8 @@ export interface Config extends CuaConfig {
   activateBackoffMs: number
   /** Milliseconds between takeover checks while system input is in flight or remains held. */
   systemInputPollMs: number
+  /** Maximum wait for all desktop input to pause before a new system gesture, in milliseconds. */
+  systemInputBackoffMs: number
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
   /**

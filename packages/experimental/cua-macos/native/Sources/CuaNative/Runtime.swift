@@ -55,13 +55,14 @@ struct HelperConfiguration: Sendable {
     var userActiveThresholdMs = 500
     var userActiveBackoffMs = 2000
     var systemInputPollMs = 50
+    var systemInputBackoffMs = 1000
     var recentActivityWindowMs: Int? = 60_000
     var timeoutSeconds: Double = 30
     var screenshotTimeoutSeconds: Double = 5
     private static let timingOptions = [
         "userActiveThresholdMs": "--user-active-threshold-ms", "userActiveBackoffMs": "--user-active-backoff-ms",
         "activateThresholdMs": "--activate-threshold-ms", "activateBackoffMs": "--activate-backoff-ms",
-        "systemInputPollMs": "--system-input-poll-ms",
+        "systemInputPollMs": "--system-input-poll-ms", "systemInputBackoffMs": "--system-input-backoff-ms",
     ]
 
     init(arguments: [String]) throws {
@@ -77,7 +78,7 @@ struct HelperConfiguration: Sendable {
                     throw RequestParameters.invalid("Recent activity window must be off or an integer from 1 to 2147483647 milliseconds")
                 }
                 recentActivityWindowMs = value
-            case "--user-active-threshold-ms", "--user-active-backoff-ms", "--activate-threshold-ms", "--activate-backoff-ms", "--system-input-poll-ms":
+            case "--user-active-threshold-ms", "--user-active-backoff-ms", "--activate-threshold-ms", "--activate-backoff-ms", "--system-input-poll-ms", "--system-input-backoff-ms":
                 guard let value = Int(text), (1...2147483647).contains(value) else {
                     throw RequestParameters.invalid("\(key) must be an integer from 1 to 2147483647 milliseconds")
                 }
@@ -86,6 +87,7 @@ struct HelperConfiguration: Sendable {
                 case "--user-active-backoff-ms": userActiveBackoffMs = value
                 case "--activate-threshold-ms": activateThresholdMs = value
                 case "--activate-backoff-ms": activateBackoffMs = value
+                case "--system-input-backoff-ms": systemInputBackoffMs = value
                 default: systemInputPollMs = value
                 }
             case "--max-click-hold-ms":

@@ -61,7 +61,9 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 <a id="request-protocol"></a>
 ## 请求协议
 
-每条连接通过 `recentActivityWindowMs` 指定回看时长，默认 60000 毫秒，也可设为 `"off"`。Host 通过已授权应用的句柄调用 `takeWindowActivity` 查询其他 Agent 的窗口操作，通过 `takeDesktopActivity` 查询整台电脑最近的键鼠输入并取走等待后实际派发的窗口动作对应的请求 ID 和方法名。本轮结束时调用 `clearWindowActivity` 清理状态。握手中的 `userActiveThresholdMs` 和 `userActiveBackoffMs` 默认分别为 500、2000 毫秒，`activateThresholdMs` 和 `activateBackoffMs` 默认分别为 1000、4000 毫秒。这四项都接受正的 32 位整数。`systemInputPollMs` 默认 50 毫秒，仅在执行系统输入或仍持有系统键鼠时生效。系统手势和桌面活动提醒使用 `kCGAnyInputEventType`。激活或显示窗口只查询 `keyDown`、`keyUp` 和 `flagsChanged`。所有连接按计时器共享 helper 最近的投递时间及投递前观察到的用户输入时间。
+每条连接通过握手字段 `recentActivityWindowMs` 或参数 `--recent-activity-window-ms` 设置回看时长，默认 60000 毫秒，填 `"off"` 可关闭。为判断先前观察到的窗口是否可能发生变化，启用的连接在内存中按窗口和来源保留最近一次活动的时间。外部输入监听器通过进程和窗口 ID 判断点击或滚动属于哪个窗口，处理后即丢弃事件。Host 在每个已授权的应用句柄下调用 `takeWindowActivity` 查询观察过的窗口，并在本轮结束时调用 `clearWindowActivity`。所有窗口都停止等待提醒时，helper 卸载共享监听器。
+
+窗口活动与输入准入分别处理。helper 通过 Quartz 查询键盘或整机输入距今的时间。`userActiveThresholdMs`、`userActiveBackoffMs`、`activateThresholdMs`、`activateBackoffMs` 和 `systemInputBackoffMs` 控制各类动作的空闲窗口和最长等待时间。新手势以最后一次成功检查为交接点。已持有的输入沿用原交接点，每 `systemInputPollMs` 毫秒以及派发检查点检测新的用户输入。
 
 操作帧为 `{ "id": "opaque request id", "method": "method name", "params": {} }`。对应回复只包含 `result` 或 `error: {code, message}` 中的一项；无效信封返回 `INVALID_REQUEST`，ID 为 null。每条连接同时最多发送一个操作。`{ "type": "cancel", "id": "request id" }` 取消该请求，迟到的取消不会产生额外回复。`protocol.schema.json` 定义操作字段。
 
@@ -178,7 +180,7 @@ Blender 键盘检查使用 `python3 packages/experimental/cua-macos/native/tests
 
 隔离的 Electron/Chromium 检查使用 `python3 packages/experimental/cua-macos/native/tests/electron_e2e.py --electron /absolute/path/to/Electron.app/Contents/MacOS/Electron`。省略 `--electron` 时使用桌面工作区已安装的运行时，检查不下载 Electron。渲染器禁用 Node 集成，启用上下文隔离和 Chromium 沙箱，使用独立 userData/sessionData/log 目录及本地 fixture 页面。渲染器的点击/输入事件通过主进程写出独立观察，测试动作仍通过原生 helper 执行。AX 轮询等待 Chromium 辅助功能启用后的真实控件。原生和 Electron 子进程组由测试持有，在删除临时文件前停止。可选产物包含仅有 fixture 的截图和私有请求记录。
 
-运行 `python3 packages/experimental/cua-macos/native/tests/capabilities_e2e.py --helper /absolute/helper --artifacts /private/evidence`，通过隔离的 AppKit 接收方验证未运行应用的发现和启动、Unicode 选区、多行纯文本/HTML 粘贴、带修饰键的中键手势、W 和 D 同时按住时的事件顺序及数字键盘键码。需要已有辅助功能/屏幕录制权限，接收方实际状态与分派结果分开记录。添加 `--system-input-only` 可验证系统点击、快捷键、前台接收窗口观察到的独立按键状态，以及取消后的鼠标和修饰键释放。添加 `--keyboard-only` 可用后台窗口验证 W、D 同时按住两秒、单独释放 D 和收尾时释放 W。添加 `--click-only` 可在后台测试窗口中验证按住时长、AX 路由和取消、超时后的松开事件，不发送键盘或剪贴板输入。 使用 `--drag-only` 可验证后台目标在按下前被拒绝，以及前台拖动的事件顺序、按键状态和两轴位移。测试在第一次移动后取消，核对只在最后投递的位置释放一次。 使用 `--toggle-only` 可检查三种按键各自的按下和松开、指针移出后的松开，以及调用前后的光标位置。在空闲的测试桌面上，此用例还会验证接收方收到的系统点击、指针移动和快捷键不会产生用户活动提醒。
+运行 `python3 packages/experimental/cua-macos/native/tests/capabilities_e2e.py --helper /absolute/helper --artifacts /private/evidence`，通过隔离的 AppKit 接收方验证未运行应用的发现和启动、Unicode 选区、多行纯文本/HTML 粘贴、带修饰键的中键手势、W 和 D 同时按住时的事件顺序及数字键盘键码。需要已有辅助功能/屏幕录制权限，接收方实际状态与分派结果分开记录。添加 `--system-input-only` 可验证系统点击、快捷键、前台接收窗口观察到的独立按键状态，以及取消后的鼠标和修饰键释放。添加 `--keyboard-only` 可用后台窗口验证 W、D 同时按住两秒、单独释放 D 和收尾时释放 W。添加 `--click-only` 可在后台测试窗口中验证按住时长、AX 路由和取消、超时后的松开事件，不发送键盘或剪贴板输入。 使用 `--drag-only` 可验证后台目标在按下前被拒绝，以及前台拖动的事件顺序、按键状态和两轴位移。测试在第一次移动后取消，核对只在最后投递的位置释放一次。 使用 `--toggle-only` 可检查三种按键各自的按下和松开、指针移出后的松开，以及调用前后的光标位置。
 
 运行 `python3 packages/experimental/cua-macos/native/tests/paste_e2e.py --artifacts /private/evidence`，验证自有 AppKit 应用在后台接收 Paste 动作但不读取数据时返回 `PASTE_NOT_CONSUMED`，以及前台读取同一次粘贴后成功。测试要求 Mac 已解锁并已授予辅助功能权限，只激活自有的两个应用，并独立记录收到的动作和文本以核对 helper 回复。
 

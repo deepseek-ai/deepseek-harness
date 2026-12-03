@@ -123,7 +123,6 @@ function createApplicationState(socket, record, application, captureBroker, conn
   const activityFile = new URL('./fixture-activity.json', import.meta.url)
   const activity = existsSync(activityFile) ? JSON.parse(readFileSync(activityFile, 'utf8')) : undefined
   const pendingActivity = new Set(activity ?? [])
-  const delayedDispatches = []
   const snapshots = new Map()
   const heldInputs = new Map()
   const observedWindows = new Set()
@@ -296,6 +295,9 @@ function createApplicationState(socket, record, application, captureBroker, conn
       application.value += params.text
       return { dispatched: true }
     }
+    if (method === 'pressKey' && params.useSystemInput && existsSync(new URL('./fixture-system-input-busy', import.meta.url))) {
+      refuse('USER_ACTIVE', 'Recent user input on this Mac. pressKey was not performed.')
+    }
     if (method === 'sendKeyEvent' || method === 'toggleMouse') {
       const input = method === 'sendKeyEvent'
         ? { kind: 'key', key: params.key, appHandle: params.appHandle, mode: params.useSystemInput ? 'system' : 'application' }
@@ -312,14 +314,7 @@ function createApplicationState(socket, record, application, captureBroker, conn
   return (requestId, method, params) => {
     if (method === 'clearWindowActivity') {
       pendingActivity.clear()
-      delayedDispatches.length = 0
       return null
-    }
-    if (method === 'takeDesktopActivity') {
-      const row = [...pendingActivity].find(row => row.source === 'desktop' && observedWindows.size)
-      if (row) pendingActivity.delete(row)
-      const dispatchedAfterWait = delayedDispatches.splice(0)
-      return { dispatchedAfterWait, ...row && { ageSeconds: row.ageSeconds } }
     }
     if (method === 'takeWindowActivity') {
       const rows = [...pendingActivity].filter(row => observedWindows.has(row.windowId) && row.windowId in params.observations)
@@ -327,13 +322,6 @@ function createApplicationState(socket, record, application, captureBroker, conn
       return rows
     }
     const result = call(requestId, method, params)
-    if (method === 'activate' ? result?.foreground.activationRequested : method === 'show' && result?.dispatched) {
-      const delayed = [...pendingActivity].find(row => row.source === 'after-wait' && row.method === method)
-      if (delayed) {
-        delayedDispatches.push({ id: requestId, method })
-        pendingActivity.delete(delayed)
-      }
-    }
     return result && params.windowId && (method === 'getState' || method === 'screenshot')
       ? { ...result, activityObservedAt: '1' } : result
   }

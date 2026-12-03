@@ -91,7 +91,8 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 
 const config = {
   permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000,
-  userActiveThresholdMs: 500, userActiveBackoffMs: 2000, activateThresholdMs: 1000, activateBackoffMs: 4000, systemInputPollMs: 50,
+  userActiveThresholdMs: 500, userActiveBackoffMs: 2000, activateThresholdMs: 1000, activateBackoffMs: 4000,
+  systemInputPollMs: 50, systemInputBackoffMs: 1000,
   blockSystemInput: false, requireSystemInputApproval: true,
   agentPreset: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
@@ -104,7 +105,8 @@ const { helperPath: _helperPath, ...automaticConfig } = config
 it('keeps the activity lookback macOS-owned and validates integer milliseconds', () => {
   expect(NativeProvider.Config({})).toMatchObject({ recentActivityWindowMs: 60_000, userActiveThresholdMs: 500,
     userActiveBackoffMs: 2000, activateThresholdMs: 1000, activateBackoffMs: 4000 })
-  for (const key of ['userActiveThresholdMs', 'userActiveBackoffMs', 'activateThresholdMs', 'activateBackoffMs', 'systemInputPollMs']) {
+  for (const key of ['userActiveThresholdMs', 'userActiveBackoffMs', 'activateThresholdMs', 'activateBackoffMs',
+    'systemInputPollMs', 'systemInputBackoffMs']) {
     for (const invalid of [0, -1, 0.5, 2 ** 31]) expect(() => NativeProvider.Config({ [key]: invalid })).toThrow()
   }
   expect(NativeProvider.Config({ recentActivityWindowMs: 1001 }).recentActivityWindowMs).toBe(1001)
@@ -266,11 +268,12 @@ it('delivers window activity at the next accepted step and clears it at turn end
   await read('7', '99')
   native.request.mockResolvedValueOnce([
     { windowId: '7', source: 'agent', ageSeconds: 1 },
-  ]).mockResolvedValueOnce({ ageSeconds: 0, dispatchedAfterWait: [] })
+    { windowId: '7', source: 'external-input', ageSeconds: 0 },
+  ])
   expect(await step()).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
-    text: '<system-reminder>\nActivity from another agent was last detected on window 7, 1 second ago.\nUser input was last detected on this Mac less than a second ago.\nYour actions may have been influenced.\n</system-reminder>',
+    text: '<system-reminder>\nActivity from another agent was last detected on window 7, 1 second ago.\nActivity from a user or an automated program was last detected on window 7, less than a second ago.\nYour actions may have been influenced.\n</system-reminder>',
   }] }] })
-  expect(native.request).toHaveBeenCalledWith('takeWindowActivity', { appHandle: 'app-one', observations: { '7': '101' } }, expect.any(AbortSignal))
+  expect(native.request).toHaveBeenLastCalledWith('takeWindowActivity', { appHandle: 'app-one', observations: { '7': '101' } }, expect.any(AbortSignal))
   expect(await step()).toMatchObject({ messages: [] })
   native.request.mockRejectedValueOnce(new NativeError('NATIVE_BUSY', 'Another request is in flight'))
   expect(await step()).toMatchObject({ messages: [] })
@@ -289,53 +292,6 @@ it('delivers window activity at the next accepted step and clears it at turn end
   expect(native.request).not.toHaveBeenCalled()
 })
 
-it('reports dispatched retries once without a preceding window read', async () => {
-  const f = await setup()
-  await selectApplication(f)
-  const controller = new AbortController()
-  native.request.mockImplementationOnce(() => { controller.abort(); return Promise.reject(new Error('cancelled query')) })
-  const step = (signal = new AbortController().signal) => f.ctx.waterfall('agent/pre-step', {
-    agent: f.handle.agent, messages: [], turn: 1, step: 2,
-    modelSelection: { provider: 'test', model: 'test' }, signal,
-  }, async () => ({ kind: 'enter' as const, messages: [] }))
-  expect(await step(controller.signal)).toMatchObject({ messages: [] })
-  native.request.mockResolvedValueOnce({ dispatchedAfterWait: [{ id: 'raw:ptc:4', method: 'activate' }] })
-  expect(JSON.stringify(await step())).toContain('Dispatched after waiting for keyboard input to pause: activate (call')
-  expect(await step()).toMatchObject({ messages: [] })
-})
-
-it('groups delayed calls per program and switches from ordinals to counts at four', async () => {
-  const f = await setup(undefined, PTC_MODES[0])
-  await selectApplication(f)
-  const delayed: { id: string; method: string }[] = []
-  native.request.mockImplementation(async (method, _params, _signal, id) => {
-    if (method === 'takeDesktopActivity') return { dispatchedAfterWait: delayed.splice(0).reverse() }
-    if (method === 'listApps') return []
-    if (id && (method === 'activate' || method === 'show')) delayed.push({ id, method })
-    return { dispatched: true }
-  })
-  for (const [name, methods] of Object.entries({
-    first: ['listApps', 'activate', 'show', 'activate'],
-    second: ['show', 'activate', 'show', 'activate'],
-  })) {
-    const code = methods.map(method =>
-      `await tools.cua({ method: '${method}', params: ${method === 'listApps' ? '{}' : "{appHandle: 'app-one'}"} });`).join('\n')
-    const result = await executeModelToolFixture(f.ctx, { agent: f.handle.agent, callId: brandString<ToolCallId>(name),
-      name: 'run_code', arguments: { code, description: name }, signal: new AbortController().signal })
-    expect(result.isError).toBe(false)
-  }
-  const result = await f.ctx.waterfall('agent/pre-step', { agent: f.handle.agent, messages: [], turn: 1, step: 2,
-    modelSelection: { provider: 'test', model: 'test' }, signal: new AbortController().signal,
-  }, async () => ({ kind: 'enter' as const, messages: [] }))
-  const content = result.kind === 'enter' ? result.messages.at(-1)?.content[0] : undefined
-  expect(content?.type === 'text' && content.text).toContain(
-    'Program "first" dispatched after waiting for keyboard input to pause: #2 activate, #3 show, #4 activate.',
-  )
-  expect(content?.type === 'text' && content.text).toContain(
-    'Program "second" dispatched after waiting for keyboard input to pause: activate (2), show (2).',
-  )
-})
-
 it.each([
   { method: 'activate', caught: false }, { method: 'activate', caught: true }, { method: 'pressKey', caught: false },
 ])('reports a user interruption only through PTC ($method, caught: $caught)', async ({ method, caught }) => {
@@ -345,7 +301,6 @@ it.each([
     : 'User input interrupted pressKey on this Mac. Some input may already have been dispatched. Inspect the current state before retrying.'
   const sent: string[] = []
   native.request.mockImplementation(async (op) => {
-    if (op === 'takeDesktopActivity') return { dispatchedAfterWait: [] }
     sent.push(op)
     if (op === method) throw new NativeError('USER_ACTIVE', message)
     return { dispatched: true }
@@ -399,7 +354,7 @@ it.each(PTC_MODES)('holds a key across $mode programs in the same turn', async (
   expect(native.cleanup).not.toHaveBeenCalled()
   f.handle.agent.cancel({ kind: 'user' })
   await f.handle.agent.whenIdle()
-  expect(native.cleanup.mock.calls).toEqual([['clearWindowActivity', {}]])
+  expect(native.cleanup).not.toHaveBeenCalled()
 })
 
 it('rejects a relative helper path before publishing computer-use operations', async () => {

@@ -74,6 +74,7 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `userActiveBackoffMs` | `2000` | Maximum time in milliseconds to wait for keyboard input to pause before `show`. |
 | `activateThresholdMs` | `1000` | Required keyboard quiet time and recheck interval for `activate`, in milliseconds. |
 | `activateBackoffMs` | `4000` | Maximum time in milliseconds to wait for keyboard input to pause before `activate`. |
+| `systemInputBackoffMs` | `1000` | Maximum wait for a quiet interval before dispatching system input, in milliseconds. |
 | `systemInputPollMs` | `50` | Interval between checks for user input during system gestures and while a system key or mouse button remains held. |
 | `connectTimeoutMs` | `5000` | Deadline for connecting to or starting the shared helper. |
 | `permissionPollIntervalMs` | `1000` | Interval in milliseconds between permission and position checks while the native guide is open. |
@@ -88,11 +89,11 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `dragDurationMs` / `dragSteps` | `400` / `20` | Duration and movement segments for a drag. |
 | `textEventIntervalMs` | `0.25` | Delay after each Unicode down/up event, from 0 to 999 ms. Keystroke timing is independent. |
 
-After a CUA call, the next scheduled model step can receive a system reminder about recent user input anywhere on this Mac. After a window accessibility read or screenshot, the helper also reports other Agents that acted on that window. Each input is reported once within the configured lookback. The helper queries the time since any keyboard, mouse or tablet input with one Quartz call, without reading the event contents.
+After a window accessibility read or screenshot, the plugin warns the Agent when other input may have changed the window. Before the next scheduled model step, it checks for activity since the start of the last successfully delivered read, within the configured lookback. Each window can produce one notice until the Agent uses it again. Watches end with the turn or connection.
 
-By default, level 1 system input (`useSystemInput: true`) returns `USER_ACTIVE` immediately if the last user input was less than 0.5 seconds ago. A new user input during a gesture or a retained hold interrupts the operation and releases the connection’s system inputs. Level 2 `activate` requires one second without keyboard activity and level 3 `show` requires half a second. Key presses, releases and modifier changes count. Mouse and scroll events do not delay these window actions. Both check immediately and, if busy, recheck at their respective quiet intervals up to four times. The first quiet check dispatches the action. If input remains recent, the action returns `USER_ACTIVE`. Default wait budgets are four and two seconds respectively. Explicit releases and cleanup bypass the wait. These protections apply when activity history is off.
+The external input listener subscribes only to mouse button presses and scrolling. For a watched window, the helper keeps the latest timestamp per source (another Agent or external input) in memory. The activity notice sent to the model and recorded in the Session contains only the window ID, source and elapsed time. The listener does not record keystrokes, typed text, pointer coordinates or scroll distances.
 
-For each program, the next model step lists the submission ordinal and method for up to three window actions dispatched after waiting. For four or more it gives counts by method. Ordinals include every submitted tool binding in that program. Refusals and interrupted gestures are reported through tool errors.
+Before dispatch, `show` needs 500 ms of keyboard silence within 2 seconds, `activate` needs 1 second of keyboard silence within 4 seconds, and `useSystemInput: true` needs 500 ms without any desktop input within 1 second by default. Each checks immediately, at its quiet interval while busy, and at the deadline. The first quiet check admits the action, including the first system action after approval. Continued activity returns `USER_ACTIVE`. New user input during a system gesture or hold interrupts it and releases the connection’s system inputs. Releases and cleanup bypass admission. Disabling window activity notices still permits these checks.
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cua-macos) lists all fields. Native tool calls use `{method, params}`; the complete method-specific schema is exposed to the model. `getApp` returns the `appHandle` used by every app-targeted operation, and `app.getWindow(windowId)` returns the object that owns screenshots and pointer input.
 
@@ -278,7 +279,7 @@ Explicit downs from sendKeyEvent and toggleMouse remain held across programs and
 
 click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, and toggleMouse are primitive operations. For complex action combinations, decompose convenience operations into sequences of primitive operations supported by the current platform.
 
-Recent activity notices report other agents on observed windows and user input anywhere on this Mac. Recheck the window if your next action depends on its state.
+Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
 ```
 
 #### Token effect

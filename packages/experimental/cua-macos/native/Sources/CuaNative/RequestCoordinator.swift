@@ -29,6 +29,7 @@ struct AXReadDelivery {
     private let capture: WindowCapture
     private let permissions: SystemPermissions
     private let connectionID: UUID
+    private let inputMonitor: ExternalInputMonitor
     private let activity: RecentActivity
     private let systemInput: SystemInputSession
     private let desktopInput: DesktopInputActivity
@@ -52,7 +53,7 @@ struct AXReadDelivery {
 
     init(configuration: HelperConfiguration, capture: WindowCapture, channel: SharedSocket,
          cancellation: CancellationLatch, scheduler: RequestScheduler, writer: JSONLWriter, permissions: SystemPermissions, connectionID: UUID,
-         activity: RecentActivity,
+         activity: RecentActivity, inputMonitor: ExternalInputMonitor,
          onClose: @escaping @MainActor @Sendable () -> Void,
          onFatal: @escaping @Sendable (NativeFailure, Double) -> Void) {
         self.configuration = configuration
@@ -62,8 +63,8 @@ struct AXReadDelivery {
         let systemEvents = scheduler.heldInputs.systemEvents
         self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.latest)
         self.systemInput = SystemInputSession(connection: connectionID, held: scheduler.heldInputs, latch: cancellation,
-                                              pollMs: configuration.systemInputPollMs, sample: { systemEvents.latest(.all) },
-                                              report: desktopInput.reported)
+                                              pollMs: configuration.systemInputPollMs, sample: { systemEvents.latest(.all) })
+        self.inputMonitor = inputMonitor
         self.activity = activity
         if let lookback = configuration.recentActivityWindowMs { activity.connect(connectionID, lookbackMs: lookback) }
         self.cancellation = cancellation
@@ -140,9 +141,7 @@ struct AXReadDelivery {
                 let params = try RequestParameters(request)
                 if request.method == "screenshot" { try self.capture.requireAvailable() }
                 let result: JSONValue
-                if request.method == "takeDesktopActivity" {
-                    result = desktopInput.take(lookbackMs: configuration.recentActivityWindowMs)
-                } else if request.method == "takeWindowActivity" || request.method == "clearWindowActivity" {
+                if request.method == "takeWindowActivity" || request.method == "clearWindowActivity" {
                     // This query reads in-memory history and must not wait for another client's desktop operation.
                     if request.method == "takeWindowActivity" {
                         guard let values = params.values["observations"]?.object else { throw RequestParameters.invalid("Missing window observations") }
@@ -153,18 +152,15 @@ struct AXReadDelivery {
                         result = .array(activity.take(owner: connectionID, handle: try params.string("appHandle"), observations: observations))
                     } else {
                         activity.clear(connectionID)
-                        desktopInput.clear()
                         result = .null
                     }
                 } else {
-                    let submittedAt = ProcessInfo.processInfo.systemUptime
                     let protection = DesktopInputActivity.protection(request.method, params: params)
-                    result = try await desktopInput.perform(request.method, id: request.id, protection: protection) { check in
+                    result = try await desktopInput.perform(request.method, protection: protection) { check in
                         try await self.scheduler.perform(cancellation: self.cancellation) {
                             control.startOperation()
                             return try await self.systemInput.run(method: request.method, protection: protection,
                                 releasing: ["sendKeyEvent", "toggleMouse"].contains(request.method) && params.values["direction"] == .string("up"),
-                                submittedAt: submittedAt,
                                 check: check, cancel: self.cancelRequest) {
                                 try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
                             }
@@ -240,6 +236,8 @@ struct AXReadDelivery {
         let target = configuration.recentActivityWindowMs != nil && params.contains("appHandle")
             ? await worker.activityTarget(params) : nil
         if let target, request.method == "getState" || request.method == "screenshot" {
+            inputMonitor.start()
+            defer { if !activity.hasInterests { inputMonitor.stop() } }
             return try await activity.withObservation(target, handle: params.string("appHandle"), owner: connectionID) {
                 try await self.dispatch(request, params: params, deadline: deadline, trace: trace)
             }
@@ -247,6 +245,7 @@ struct AXReadDelivery {
         let result = try await dispatch(request, params: params, deadline: deadline, trace: trace)
         if let target, result["dispatched"] == .bool(true) {
             activity.record(target, owner: connectionID)
+            if activity.hasInterests { inputMonitor.start() }
         }
         return result
     }

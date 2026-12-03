@@ -9,7 +9,6 @@ struct SystemInputWatch: Sendable {
 
     struct Interruption: Error {
         let method: String
-        let observedThrough: Double
         var failure: NativeFailure {
             NativeFailure(code: "USER_ACTIVE", message: "User input interrupted \(method) on this Mac. Some input may already have been dispatched. Inspect the current state before retrying.")
         }
@@ -17,7 +16,7 @@ struct SystemInputWatch: Sendable {
 
     func interruption() -> Interruption? {
         guard let input = sample(), input.occurredAt > since else { return nil }
-        return Interruption(method: method, observedThrough: input.observedThrough)
+        return Interruption(method: method)
     }
 }
 
@@ -28,24 +27,22 @@ struct SystemInputWatch: Sendable {
     private let latch: CancellationLatch
     private let interval: Duration
     private let sample: @Sendable () -> SystemInputEvents.Sample?
-    private let report: (SystemInputWatch.Interruption) -> Void
     private var watch: SystemInputWatch?
     private var poll: Task<Void, Never>?
     private var cancelActive: ((NativeFailure) -> Void)?
     private var pending: NativeFailure?
 
     init(connection: UUID, held: HeldInputs, latch: CancellationLatch, pollMs: Int,
-         sample: @escaping @Sendable () -> SystemInputEvents.Sample?, report: @escaping (SystemInputWatch.Interruption) -> Void) {
+         sample: @escaping @Sendable () -> SystemInputEvents.Sample?) {
         self.connection = connection
         self.held = held
         self.latch = latch
         interval = .milliseconds(pollMs)
         self.sample = sample
-        self.report = report
     }
 
-    func run(method: String, protection: DesktopInputActivity.Protection, releasing: Bool, submittedAt: Double,
-             check: () throws -> Void, cancel: @escaping (NativeFailure) -> Void,
+    func run(method: String, protection: DesktopInputActivity.Protection, releasing: Bool,
+             check: () throws -> Double, cancel: @escaping (NativeFailure) -> Void,
              operation: () async throws -> JSONValue) async throws -> JSONValue {
         if method == "releaseHeldInputs" {
             let result = try await operation()
@@ -69,11 +66,10 @@ struct SystemInputWatch: Sendable {
         }
         do {
             if !releasing, let interruption = watch?.interruption() { throw interruption }
-            try check()
+            let handoff = try check()
             if protection == .system {
-                let next = SystemInputWatch(method: method, since: watch?.since ?? submittedAt, sample: sample)
+                let next = SystemInputWatch(method: method, since: watch?.since ?? handoff, sample: sample)
                 if let interruption = next.interruption() {
-                    report(interruption)
                     throw NativeFailure(code: "USER_ACTIVE", message: "The user is actively using this Mac. \(method) was not performed.")
                 }
                 watch = next
@@ -125,7 +121,6 @@ struct SystemInputWatch: Sendable {
     }
 
     private func release(_ interruption: SystemInputWatch.Interruption) -> NativeFailure {
-        report(interruption)
         do { try held.release(connection: connection, systemOnly: true) }
         catch let error as NativeFailure { return error }
         catch { return NativeFailure(code: "INPUT_CLEANUP_FAILED", message: error.localizedDescription) }
