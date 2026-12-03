@@ -20,6 +20,8 @@ flowchart LR
   pkg_client_ui_plugin_recommendations["client-ui-plugin-recommendations"]
   pkg_deepseek_chat_import["deepseek-chat-import"]
   svc_deepseekChatImport["ctx.deepseekChatImport<br/>DeepSeek chat export import"]
+  pkg_session_auto_resume["session-auto-resume"]
+  svc_sessionAutoResume["ctx.sessionAutoResume<br/>Startup Session resumption"]
   pkg_headless["headless"]
   svc_headlessStartup["ctx.headlessStartup<br/>Headless invocation options"]
   pkg_im["im"]
@@ -506,6 +508,7 @@ flowchart LR
   pkg_sandbox_windows_acl --> svc_skills
   pkg_schedule --> svc_schedule
   pkg_session --> svc_sessions
+  pkg_session_auto_resume --> svc_sessionAutoResume
   pkg_session_data --> svc_sessionData
   pkg_session_data_persisted --> svc_sessionData
   pkg_session_log_deepseek --> svc_deepseekLlmApiExtensions
@@ -771,6 +774,7 @@ flowchart LR
 | `ctx.actionCards` | `service` | [`action-cards`](../packages/interaction/action-cards) | - | [`creation-recommendations`](../packages/extensions/creation-recommendations), [`client-ui-action-cards`](../packages/client/ui-action-cards) | - | 负责卡片状态、用户操作和状态通知；各卡片种类注册自己的动作和处理器。 |
 | `ctx.pluginRecommendations` | `service` | [`plugin-recommendations`](../packages/extensions/plugin-recommendations) | - | [`client-ui-plugin-recommendations`](../packages/client/ui-plugin-recommendations) | - | 读取官方插件卡片的当前目录文本，并在用户点击后通过配置插件管理器启用该插件。 |
 | `ctx.deepseekChatImport` | `service` | [`deepseek-chat-import`](../packages/experimental/deepseek-chat-import) | - | - | - | 提供仅 owner 可用的上传路由，把 DeepSeek 会话导出的每个对话导入为一个会话，并提供浏览器先行检查的上传上限。 |
+| `ctx.sessionAutoResume` | `service` | [`session-auto-resume`](../packages/experimental/session-auto-resume) | - | - | - | 继续上一次 Host 进程中断的会话，并提供恢复卡片的视图与决定。 |
 | `ctx.headlessStartup` | `core` | [`headless`](../packages/bundle/headless) | - | [`headless`](../packages/bundle/headless) | - | 将解析后的任务和运行选项提供给无界面运行器及其 sandbox-policy 配置。 |
 | `ctx.im` | `service` | [`im`](../packages/experimental/im) | - | [`im-session-commands`](../packages/experimental/im-session-commands), [`im-connector`](../packages/experimental/im-connector), [`client-ui-im-connector`](../packages/experimental/client-ui-im-connector) | - | Owns durable intake, the hosted sessions of every admitted chat, and explicitly authorized reads and publications. |
 | `ctx.imConnector` | `service` | [`im-connector`](../packages/experimental/im-connector) | - | [`im-connector-lark`](../packages/experimental/im-connector-lark), [`im-connector-qq`](../packages/experimental/im-connector-qq), [`client-ui-im-connector`](../packages/experimental/client-ui-im-connector) | - | Owns bot records and secrets, runs each enabled bot as an adapter under its platform plugin, and provides its admission rule. |

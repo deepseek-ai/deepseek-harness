@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Automatische Sitzungsfortsetzung",
+    "description": "Setzt die Sitzungen fort, die ein Neustart von DSH unterbrochen hat, und fragt zuerst nach, wenn der vorherige DSH-Prozess kurz nach dem Start beendet wurde.",
+    "detail": "docs/DETAIL.md"
+  }
+}

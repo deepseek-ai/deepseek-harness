@@ -1181,6 +1181,33 @@ type SessionLogUploadExclusion = (request: SessionLogUploadRequest) => boolean
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxsessionautoresume--sessionautoresume"></a>
+
+### `ctx.sessionAutoResume` — `SessionAutoResume`
+
+Host service behind the `sessionAutoResume` Remote namespace.
+
+```ts cordis-catalog
+/**
+ * Stream the current startup candidates: one view on open, then one after
+ * each coalesced change, until the carrier closes the stream or the service stops.
+ * @param signal - cancellation owned by the Remote stream carrier.
+ * @returns whole-view frames.
+ */
+@Remote({ mode: 'stream' }) async *watch(signal: AbortSignal): AsyncIterable<SessionAutoResumeView>
+
+/**
+ * Apply one user decision. Resumed Sessions join the restoration queue;
+ * dismissed undecided Sessions are forgotten durably; dismissed settled
+ * items leave this run's report; acknowledged earlier runs' reports are
+ * deleted. Ids in any other state are ignored.
+ * @param decision - Sessions to resume and to clear, and earlier runs to close.
+ */
+@Remote decide(decision: SessionAutoResumeDecision): void
+```
+
+Source: [`packages/experimental/session-auto-resume/src/index.ts`](../../packages/experimental/session-auto-resume/src/index.ts)
+
 <a id="ctxsessioncontroller--sessioncontroller"></a>
 
 ### `ctx.sessionController` — `SessionController`

@@ -207,6 +207,7 @@ const claudeCodeTestingAliases = {
 // entry, before `vi.mock` can answer it, so the jsdom assembly suites need a resolvable stand-in.
 const liveshareRemoteBuild = fileURLToPath(new URL('./packages/experimental/liveshare/lib/typert.remote-client.js', import.meta.url))
 const chatImportRemoteBuild = fileURLToPath(new URL('./packages/experimental/deepseek-chat-import/lib/typert.remote-client.js', import.meta.url))
+const autoResumeRemoteBuild = fileURLToPath(new URL('./packages/experimental/session-auto-resume/lib/typert.remote-client.js', import.meta.url))
 const hmrRemoteBuild = fileURLToPath(new URL('./packages/client/hmr/lib/typert.remote-client.js', import.meta.url))
 const connectorsRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-connectors/lib/typert.remote-client.js', import.meta.url))
 const sidechatRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-sidechat/lib/typert.remote-client.js', import.meta.url))
@@ -225,6 +226,9 @@ const generatedRemoteAliases = {
   },
   ...existsSync(sidechatRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-client-ui-sidechat/remote': fileURLToPath(new URL('./packages/experimental/client-ui-sidechat/tests/generated-remote-stub.ts', import.meta.url)),
+  },
+  ...existsSync(autoResumeRemoteBuild) ? {} : {
+    '@deepseek-ai/dsh-session-auto-resume/remote': fileURLToPath(new URL('./packages/experimental/session-auto-resume/tests/generated-remote-stub.ts', import.meta.url)),
   },
 }
 const testingAliases = { ...claudeCodeTestingAliases, ...generatedRemoteAliases }

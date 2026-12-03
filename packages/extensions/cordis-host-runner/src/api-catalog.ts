@@ -3976,6 +3976,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'sessionAutoResume',
+    summary: 'Host service behind the `sessionAutoResume` Remote namespace.',
+    description: 'Host service behind the `sessionAutoResume` Remote namespace.',
+    methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *watch(signal: AbortSignal): AsyncIterable<SessionAutoResumeView>',
+        description: 'Stream the current startup candidates: one view on open, then one after each coalesced change, until the carrier closes the stream or the service stops.',
+        parameters: [{ name: 'signal', description: 'cancellation owned by the Remote stream carrier.' }],
+        returns: 'whole-view frames.',
+      },
+      {
+        signature: '@Remote decide(decision: SessionAutoResumeDecision): void',
+        description: 'Apply one user decision. Resumed Sessions join the restoration queue; dismissed undecided Sessions are forgotten durably; dismissed settled items leave this run\'s report; acknowledged earlier runs\' reports are deleted. Ids in any other state are ignored.',
+        parameters: [{ name: 'decision', description: 'Sessions to resume and to clear, and earlier runs to close.' }],
+      },
+    ],
+  },
+  {
     key: 'sessionController',
     summary: 'Host service backing the generated `ctx.remote.session` namespace.',
     description: 'Host service backing the generated `ctx.remote.session` namespace.',
@@ -11295,6 +11313,38 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionAttachmentValue',
     declaration: 'export interface SessionAttachmentValue {\n    readonly attachment: ImageAttachmentRef;\n    readonly data: string;\n}',
+  },
+  {
+    name: 'SessionAutoResumeDecision',
+    declaration: 'export interface SessionAutoResumeDecision {\n    resume: SessionId[];\n    dismiss: SessionId[];\n    acknowledge?: SessionAutoResumeRunId[];\n}',
+  },
+  {
+    name: 'SessionAutoResumeEarlierRun',
+    declaration: 'export interface SessionAutoResumeEarlierRun {\n    runId: SessionAutoResumeRunId;\n    startedAt: number;\n    items: SessionAutoResumeReportItem[];\n}',
+  },
+  {
+    name: 'SessionAutoResumeItem',
+    declaration: 'export interface SessionAutoResumeItem {\n    sessionId: SessionId;\n    title?: string;\n    status: SessionAutoResumeStatus;\n    error?: string;\n    errorCode?: string;\n}',
+  },
+  {
+    name: 'SessionAutoResumePreviousRun',
+    declaration: 'export type SessionAutoResumePreviousRun = \'settled\' | \'unsettled\';',
+  },
+  {
+    name: 'SessionAutoResumeReportItem',
+    declaration: 'export interface SessionAutoResumeReportItem {\n    sessionId: SessionId;\n    title?: string;\n    status: \'resumed\' | \'failed\';\n    error?: string;\n    errorCode?: string;\n}',
+  },
+  {
+    name: 'SessionAutoResumeRunId',
+    declaration: 'export type SessionAutoResumeRunId = Branded<\'SessionAutoResumeRunId\'>;',
+  },
+  {
+    name: 'SessionAutoResumeStatus',
+    declaration: 'export type SessionAutoResumeStatus = \'awaiting-decision\' | \'queued\' | \'resuming\' | \'resumed\' | \'failed\';',
+  },
+  {
+    name: 'SessionAutoResumeView',
+    declaration: 'export interface SessionAutoResumeView {\n    previousRun: SessionAutoResumePreviousRun;\n    selectionLimit: number;\n    items: SessionAutoResumeItem[];\n    earlierRuns: SessionAutoResumeEarlierRun[];\n}',
   },
   {
     name: 'SessionAvailability',

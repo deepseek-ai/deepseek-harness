@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session auto-resume",
+    "description": "Continues the sessions a DSH restart interrupted, and asks first when the previous DSH process stopped soon after starting.",
+    "detail": "docs/DETAIL.md"
+  }
+}

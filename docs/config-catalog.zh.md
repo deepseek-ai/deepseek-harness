@@ -4001,6 +4001,34 @@ export interface RuntimeProcessEvents {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-sdk-jsonrpc-server -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-auto-resume -->
+<a id="deepseek-aidsh-session-auto-resume"></a>
+
+## `@deepseek-ai/dsh-session-auto-resume`
+
+- `inject`: `agents` · `sessions` · `storageDomain` · `sessionController` · `sessionProjections` · `typert`
+- `source`: [`packages/experimental/session-auto-resume/src/index.ts:59`](../packages/experimental/session-auto-resume/src/index.ts)
+
+```ts config-catalog
+/** Startup policies and restoration limits. */
+export interface Config {
+  /** What to do with interrupted Sessions after a previous Host process that settled. */
+  policy: SessionAutoResumePolicy
+  /** What to do with interrupted Sessions after a previous Host process that stopped before settling. */
+  unsettledPolicy: SessionAutoResumePolicy
+  /** Milliseconds after startup and after the latest restoration start before the process counts as settled. */
+  settleMs: number
+  /** Most Sessions restored at the same time. */
+  concurrency: number
+  /** Most undecided Sessions the recovery card lists one by one; above it the user continues all or none. */
+  selectionLimit: number
+}
+
+/** What startup does with an interrupted Session: restore and continue it, list it for a decision, or forget it. */
+export type SessionAutoResumePolicy = 'resume' | 'ask' | 'off'
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-auto-resume -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-log-deepseek -->
 <a id="deepseek-aidsh-session-log-deepseek"></a>
 

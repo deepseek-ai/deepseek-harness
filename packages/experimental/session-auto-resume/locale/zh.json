@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "会话续跑",
+    "description": "DSH 重启后继续被中断的会话；上一次 DSH 进程启动后很快退出时先询问你。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

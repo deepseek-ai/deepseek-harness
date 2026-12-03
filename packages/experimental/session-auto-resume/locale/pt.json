@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Retomada automática de sessões",
+    "description": "Continua as sessões interrompidas por uma reinicialização do DSH e pergunta antes quando o processo anterior do DSH parou logo após iniciar.",
+    "detail": "docs/DETAIL.md"
+  }
+}

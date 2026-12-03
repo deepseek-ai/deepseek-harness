@@ -108,6 +108,7 @@ describe('release families', () => {
       '@deepseek-ai/dsh-read-aloud-bundle',
       '@deepseek-ai/dsh-read-aloud',
       '@deepseek-ai/dsh-sandbox-policy-git',
+      '@deepseek-ai/dsh-session-auto-resume',
       '@deepseek-ai/dsh-experimental-session-inspector',
       '@deepseek-ai/dsh-experimental-session-search',
       '@deepseek-ai/dsh-session-title-all-prompts-llm',

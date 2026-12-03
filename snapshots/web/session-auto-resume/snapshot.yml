@@ -1,0 +1,8 @@
+version: 1
+scenario: session-auto-resume
+profile: web
+composition: web-session-auto-resume
+recording: authored
+header:
+  class: web-session-auto-resume
+  pin: true

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Reanudación automática de sesiones",
+    "description": "Continúa las sesiones que interrumpió un reinicio de DSH y pregunta primero cuando el proceso anterior de DSH se detuvo poco después de iniciarse.",
+    "detail": "docs/DETAIL.md"
+  }
+}

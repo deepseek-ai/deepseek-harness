@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Reprise automatique des sessions",
+    "description": "Poursuit les sessions interrompues par un redémarrage de DSH et demande d’abord lorsque le processus DSH précédent s’est arrêté peu après son démarrage.",
+    "detail": "docs/DETAIL.md"
+  }
+}
