@@ -26,7 +26,8 @@ export class RemoteConfig extends Service {
   /**
    * @param ctx Host service and lifetime owner.
    * @param config Validated request and scheduling settings.
-   * @param logger Optional sink; omitted to bridge the owning context's logger.
+   * @param logger Optional diagnostic sink for direct construction. Cordis Loader supplies only ctx and config,
+   * so loaded plugins forward module-defined records to the owning context's logger.
    */
   constructor(ctx: Context, config: Config, logger: ConfigLogger = bridgeLogger(ctx.logger)) {
     super(ctx, 'remoteConfig')
