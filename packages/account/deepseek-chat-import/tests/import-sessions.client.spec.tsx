@@ -77,7 +77,7 @@ interface BenchOptions {
   /** Account source state; the import is not offered unless a test says so. */
   account?: Partial<DeepseekChatImportAccountSource>
   loadAccount?: () => Promise<DeepseekChatImportAccount | null>
-  refreshAccountSource?: () => Promise<void>
+  readHostLimits?: () => Promise<number | null>
 }
 
 function bench(options: BenchOptions = {}) {
@@ -102,16 +102,16 @@ function bench(options: BenchOptions = {}) {
   })
   const loadAccount = vi.fn(options.loadAccount ?? (() => Promise.resolve(ADA)))
   const signIn = vi.fn()
-  const refreshAccountSource = vi.fn(options.refreshAccountSource ?? (() => Promise.resolve()))
+  const readHostLimits = vi.fn(options.readHostLimits ?? (() => Promise.resolve<number | null>(1000)))
   // The common vocabulary supplies the default Workspace's name, as the lookup chain does in the application.
   const t = makeTranslate(en, { 'workspace.defaultName': 'Default workspace' })
   const props: ImportSessionsRowProps = {
-    ...standard, importArchive, importAccount, loadAccount, signIn, refreshAccountSource, renderFactorySlot, t,
+    ...standard, importArchive, importAccount, loadAccount, signIn, readHostLimits, renderFactorySlot, t,
     useAccountSource: accountSource.use, formatTime: time => `time ${time}`,
   }
   const rendered = render(<ImportSessionsRow {...props} />)
   return {
-    view: rendered, useRemoteAccess, importArchive, importAccount, loadAccount, signIn, refreshAccountSource,
+    view: rendered, useRemoteAccess, importArchive, importAccount, loadAccount, signIn, readHostLimits,
     setAccount: (next: Partial<DeepseekChatImportAccountSource>) => {
       act(() => { accountSource.set({ offered: true, signedIn: false, canSignIn: true, ...next }) })
     },
@@ -150,7 +150,8 @@ function dragLeave(target: HTMLElement, to: Element) {
 /** The note shown before an import starts. */
 const ONE_TIME_NOTE = 'The import runs once. Later chats on the DeepSeek website are not synced automatically.'
 /** The note's second line: a repeated import duplicates the first. */
-const REPEAT_NOTE = 'Every import brings all conversations, so importing again creates duplicate sessions.'
+const LIMIT_NOTE = 'Each import takes the most recently updated conversations, up to a limit of 1000.'
+const REPEAT_NOTE = 'Importing again creates duplicate sessions.'
 
 /** The level of one result line, read from its class. */
 function summaryLevel(line: Element): 'result' | 'failed' | 'note' {
@@ -171,21 +172,21 @@ afterEach(cleanup)
 
 describe('ImportSessionsRow', () => {
   it('renders nothing for a Peer without import access', () => {
-    const { view, useRemoteAccess, refreshAccountSource } = bench({ allowed: false })
+    const { view, useRemoteAccess, readHostLimits } = bench({ allowed: false })
     expect(view.container.childElementCount).toBe(0)
     expect(useRemoteAccess).toHaveBeenCalledWith('deepseekChatImport/limits')
-    expect(refreshAccountSource).not.toHaveBeenCalled()
+    expect(readHostLimits).not.toHaveBeenCalled()
   })
 
   it('shows the title, the description, and the action that opens the dialog', async () => {
-    const { view, refreshAccountSource } = bench()
+    const { view, readHostLimits } = bench()
     expect(view.getByText('Import DeepSeek chats')).toBeTruthy()
     expect(view.getByText('Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DSH.')).toBeTruthy()
     expect(view.queryByRole('dialog')).toBeNull()
     // Rendering the row sends the Host nothing; opening the import asks once.
-    expect(refreshAccountSource).not.toHaveBeenCalled()
+    expect(readHostLimits).not.toHaveBeenCalled()
     const dialog = await open(view)
-    expect(refreshAccountSource).toHaveBeenCalledOnce()
+    expect(readHostLimits).toHaveBeenCalledOnce()
     // Without the account import the dialog has one source and no tabs.
     expect(dialog.queryByRole('tablist')).toBeNull()
     expect(dialog.queryByRole('tabpanel')).toBeNull()
@@ -194,19 +195,27 @@ describe('ImportSessionsRow', () => {
     const noteLines = dialog.getByText(ONE_TIME_NOTE).parentElement
     expect(noteLines?.previousElementSibling?.getAttribute('data-icon')).toBe('dsw-icon-warning-outline-regular')
     // The two sentences are separate lines of one note.
-    expect([...noteLines?.children ?? []].map(line => line.textContent)).toEqual([ONE_TIME_NOTE, REPEAT_NOTE])
+    expect([...noteLines?.children ?? []].map(line => line.textContent)).toEqual([ONE_TIME_NOTE, LIMIT_NOTE, REPEAT_NOTE])
   })
 
   it('opens the dialog once the Host has said whether it imports from the account', async () => {
-    const answer = Promise.withResolvers<undefined>()
-    const { view, setAccount } = bench({ refreshAccountSource: () => answer.promise })
+    const answer = Promise.withResolvers<number | null>()
+    const { view, setAccount } = bench({ readHostLimits: () => answer.promise })
     fireEvent.click(view.getByRole('button', { name: 'Import' }))
     expect(view.queryByRole('dialog')).toBeNull()
     setAccount({ signedIn: true })
-    await act(async () => { answer.resolve(undefined) })
-    // The sources are settled when the dialog appears: it opens on the account.
+    await act(async () => { answer.resolve(25) })
+    // The sources are settled when the dialog appears: it opens on the account, and names the Host's session limit.
     const dialog = within(view.getByRole('dialog', { name: 'Import DeepSeek chats' }))
     expect(dialog.getByRole('tab', { name: 'From account' }).getAttribute('aria-selected')).toBe('true')
+    expect(dialog.getByText('Each import takes the most recently updated conversations, up to a limit of 25.')).toBeTruthy()
+  })
+
+  it('leaves the session limit out of the notes when the Host could not be asked', async () => {
+    const { view } = bench({ readHostLimits: () => Promise.resolve(null) })
+    const dialog = await open(view)
+    const noteLines = dialog.getByText(ONE_TIME_NOTE).parentElement
+    expect([...noteLines?.children ?? []].map(line => line.textContent)).toEqual([ONE_TIME_NOTE, REPEAT_NOTE])
   })
 
   it('uploads the chosen file into the chosen workspace and summarizes the result', async () => {

@@ -73,7 +73,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 - `READ_LINK` 记录按链接页面逐行写成 Markdown 链接 `[title](url)`；缺少标题时以 URL 作为链接文本，缺少 URL 时只写标题。`PARTIAL_FILE_READ`、`TOOL_FIND`、`TIP` 和 `CONTENT_RISK` 记录不导入，官网同样不把它们显示为回答正文。
 - 回答被内容过滤撤回（`CONTENT_FILTER`）的提问与该回答一起略去：两者都不显示，模型也看不到。没有其他 turn 的会话不导入。
 - 其他状态不是 `FINISHED` 的回答、模板回答以及没有可导入内容的回答不进入模型上下文；该 turn 以错误行结束，显示原因与固定的 `DEEPSEEK_EXPORT_*` 代码。提问保留。
-- 再次导入同一导出会再写入一组会话。账号导入每次都带来全部最近的会话，所以第二次导入会与第一次重复。开始导入之前，对话框在“导入到”下方说明这一点。
+- 再次导入同一导出会再写入一组会话。账号导入每次都带来最近更新的对话，最多 `maxSessions` 个，所以第二次导入会与第一次重复。开始导入之前，对话框在“导入到”下方说明一次最多导入多少个对话，以及再次导入会产生重复的会话。
 - 账号导入写入的会话与上传同一份导出完全相同。导出中保存账号资料的 `user.json` 不被读取。
 
 ### 失败
@@ -129,7 +129,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 账号导入
 
-浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先调用 `requestChatHistoryExport()`，再每隔 `exportPollIntervalMs` 读取一次 `getChatHistoryExport()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。失败、不存在或已过期的任务会再请求一次。令牌、Harness API 地址和业务码由账号服务负责，本包只解释结果。完成的任务带有签名链接，Host 不带账号令牌和任何账号请求头去下载，读入一个以 `maxUploadBytes` 为上限的缓冲区。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
+浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，`maxSessions` 字段是对话框提示里写出的上限，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先调用 `requestChatHistoryExport()`，再每隔 `exportPollIntervalMs` 读取一次 `getChatHistoryExport()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。失败、不存在或已过期的任务会再请求一次。令牌、Harness API 地址和业务码由账号服务负责，本包只解释结果。完成的任务带有签名链接，Host 不带账号令牌和任何账号请求头去下载，读入一个以 `maxUploadBytes` 为上限的缓冲区。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
 
 ### 事件映射
 

@@ -60,10 +60,11 @@ export interface DeepseekChatImportInjected {
   /** Account import availability and sign-in state, observed through a framework hook. */
   readonly hooks: { accountSource: HostObservable<DeepseekChatImportAccountSource> }
   /**
-   * Ask the Host whether it can import from the account.
-   * @returns settles once `accountSource` reflects the answer, or once the question failed; it never rejects.
+   * Ask the Host what it can import.
+   * @returns the most Sessions one import writes, once `accountSource` reflects the answer, or null when the question
+   * failed; it never rejects.
    */
-  readonly refreshAccountSource: () => Promise<void>
+  readonly readHostLimits: () => Promise<number | null>
   /**
    * Read the signed-in account's display identity.
    * @returns the identity, or null when it cannot be read.
@@ -115,13 +116,14 @@ type Translate = ImportSessionsRowProps['t']
  * @returns the row, or nothing when the Peer may not import.
  */
 export function ImportSessionsRow(props: ImportSessionsRowProps) {
-  const { useRemoteAccess, refreshAccountSource, t } = props
+  const { useRemoteAccess, readHostLimits, t } = props
   const allowed = useRemoteAccess('deepseekChatImport/limits')
-  const [open, setOpen] = useState(false)
+  /** The open dialog with the session limit the Host named for it, or null while the dialog is closed. */
+  const [dialog, setDialog] = useState<{ readonly maxSessions: number | null } | null>(null)
   if (!allowed) return null
   // The Host is asked when the user opens the import, and the dialog waits for the answer, so its sources do not
   // change under the user.
-  const openDialog = (): void => { void refreshAccountSource().then(() => { setOpen(true) }) }
+  const openDialog = (): void => { void readHostLimits().then((maxSessions) => { setDialog({ maxSessions }) }) }
   return (
     <div className={css.row}>
       <div className={css.rowText}>
@@ -129,7 +131,7 @@ export function ImportSessionsRow(props: ImportSessionsRowProps) {
         <div className={css.rowDescription}>{t('settings.description')}</div>
       </div>
       <button type="button" className={css.rowAction} onClick={openDialog}>{t('settings.action')}</button>
-      {open && <ImportDialog {...props} onClose={() => { setOpen(false) }} />}
+      {dialog !== null && <ImportDialog {...props} maxSessions={dialog.maxSessions} onClose={() => { setDialog(null) }} />}
     </div>
   )
 }
@@ -172,8 +174,8 @@ function isZip(file: File): boolean {
 
 function ImportDialog({
   importArchive, importAccount, loadAccount, signIn, formatTime, useAccountSource, renderFactorySlot, useSessions, useWorkspaces,
-  onClose, t,
-}: ImportSessionsRowProps & { onClose: () => void }) {
+  maxSessions, onClose, t,
+}: ImportSessionsRowProps & { maxSessions: number | null; onClose: () => void }) {
   const account = useAccountSource(state => state)
   const workspaces = useWorkspaces(state => state.items)
   const currentSessionId = useSessions(state => Object.values(state.byId)
@@ -424,6 +426,7 @@ function ImportDialog({
           <IconWarningOutlineRegular size={12} className={css.noteIcon} />
           <span className={css.noteLines}>
             <span>{t('dialog.oneTimeNote')}</span>
+            {maxSessions !== null && <span>{t('dialog.limitNote', { count: String(maxSessions) })}</span>}
             <span>{t('dialog.repeatNote')}</span>
           </span>
         </p>

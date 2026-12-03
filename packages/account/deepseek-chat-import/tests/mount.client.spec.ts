@@ -39,7 +39,7 @@ afterEach(async () => {
 
 async function fixture(
   limits: RemoteResult<DeepseekChatImportLimits> | (() => Promise<RemoteResult<DeepseekChatImportLimits>>)
-    = { ok: true, value: { maxUploadBytes: 8, account: true } },
+    = { ok: true, value: { maxUploadBytes: 8, maxSessions: 500, account: true } },
   refreshed: () => Promise<void> = () => Promise.resolve(),
 ) {
   const ctx = new Context()
@@ -166,7 +166,8 @@ it('offers the account import once the Host has the account service and the page
   const b = await fixture()
   await mountImport(b.ctx, contribution)
   expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false })
-  await injected(b.ctx).refreshAccountSource()
+  // The answer also carries the Host's session limit for the dialog.
+  expect(await injected(b.ctx).readHostLimits()).toBe(500)
   // The Host can export, but this page has no account UI to supply the sign-in.
   expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false })
   const ui = accountUi(b.ctx, undefined)
@@ -194,27 +195,27 @@ it('offers the account import once the Host has the account service and the page
 })
 
 it('does not offer the account import when the Host has no account service or the limits cannot be read', async () => {
-  const absent = await fixture({ ok: true, value: { maxUploadBytes: 8, account: false } })
+  const absent = await fixture({ ok: true, value: { maxUploadBytes: 8, maxSessions: 500, account: false } })
   await mountImport(absent.ctx, contribution)
   accountUi(absent.ctx, 'credential-stored')
-  await injected(absent.ctx).refreshAccountSource()
+  await injected(absent.ctx).readHostLimits()
   expect(source(absent.ctx)).toEqual({ offered: false, signedIn: true, canSignIn: false })
   const refused = await fixture({ ok: false, error: new RemoteError('deepseekChatImport/owner-only', 'only the owner may import', {}) })
   await mountImport(refused.ctx, contribution)
   accountUi(refused.ctx, 'credential-stored')
-  await injected(refused.ctx).refreshAccountSource()
+  expect(await injected(refused.ctx).readHostLimits()).toBeNull()
   expect(source(refused.ctx).offered).toBe(false)
   const broken = await fixture(() => Promise.reject(new Error('gateway closed')))
   await mountImport(broken.ctx, contribution)
   const warn = vi.spyOn(broken.ctx.logger, 'warn').mockImplementation(() => {})
-  await injected(broken.ctx).refreshAccountSource()
+  expect(await injected(broken.ctx).readHostLimits()).toBeNull()
   expect(warn).toHaveBeenCalledWith('deepseek-chat-import: reading the import limits failed', new Error('gateway closed'))
   // A read that fails because the plugin left is not reported.
   const pending = Promise.withResolvers<RemoteResult<DeepseekChatImportLimits>>()
   const leaving = await fixture(() => pending.promise)
   const dispose = await mountImport(leaving.ctx, contribution)
   const silent = vi.spyOn(leaving.ctx.logger, 'warn').mockImplementation(() => {})
-  const asked = injected(leaving.ctx).refreshAccountSource()
+  const asked = injected(leaving.ctx).readHostLimits()
   await dispose()
   pending.reject(new Error('aborted'))
   await asked

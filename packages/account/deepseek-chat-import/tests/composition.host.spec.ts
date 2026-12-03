@@ -177,8 +177,8 @@ it('imports an uploaded archive through the registered route into a chosen Works
     } satisfies RemoteInvocation,
   }).deepseekChatImport
   // This composition mounts no account service, so the account import is not offered.
-  expect(ctx.get('deepseekChatImport')?.limits(signal)).toEqual({ maxUploadBytes: 4096, account: false })
-  expect(as({ kind: 'owner' }).limits(signal)).toEqual({ maxUploadBytes: 4096, account: false })
+  expect(ctx.get('deepseekChatImport')?.limits(signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: false })
+  expect(as({ kind: 'owner' }).limits(signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: false })
   expect(() => as({ kind: 'test-guest', guest: 'viewer' }).limits(signal))
     .toThrow(expect.objectContaining({ code: 'deepseekChatImport/owner-only', message: 'only the owner may import DeepSeek chat exports' }))
   expect(routes.get(UPLOAD_PATH)).toMatchObject({ methods: ['POST'], requestBody: 'streaming' })
@@ -300,7 +300,7 @@ it('imports the export of the signed-in account through the registered account r
   closers.push(host.close)
   const account = scriptedAccount({ requests: ['exists'], tasks: [{ status: 'running' }, finishedTask(host.url, 1_700_000_000_000)] })
   const { ctx, workspace, workspacePath, postAccount } = await boot(undefined, account.source)
-  expect(ctx.get('deepseekChatImport')?.limits(new AbortController().signal)).toEqual({ maxUploadBytes: 4096, account: true })
+  expect(ctx.get('deepseekChatImport')?.limits(new AbortController().signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: true })
 
   const answer = await lines(await postAccount())
   const last = answer.at(-1)

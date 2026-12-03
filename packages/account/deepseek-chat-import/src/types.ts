@@ -64,6 +64,8 @@ export interface DeepseekChatImportResult {
 export interface DeepseekChatImportLimits {
   /** Largest export archive, in bytes, one upload or account download may carry. */
   maxUploadBytes: number
+  /** Most Sessions one import writes, choosing the conversations updated most recently. */
+  maxSessions: number
   /** Whether the Host has the DeepSeek account service, which the account import asks for the export. */
   account: boolean
 }

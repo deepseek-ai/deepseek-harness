@@ -147,7 +147,8 @@ export default class DeepseekChatImportService extends TypertRemoteService {
    * Report what the browser reads before it offers an import. Only the owner
    * may import, so every other principal is refused.
    * @param signal - Client cancellation or Remote withdrawal.
-   * @returns the largest accepted archive size, and whether the Host can import from the DeepSeek account.
+   * @returns the largest accepted archive size, the most Sessions one import writes, and whether the Host can import
+   * from the DeepSeek account.
    * @throws {RemoteError} `deepseekChatImport/owner-only` for a caller that is not the owner.
    */
   @Remote
@@ -156,7 +157,11 @@ export default class DeepseekChatImportService extends TypertRemoteService {
     if (principalOf(this.ctx.invocation) !== undefined) {
       throw new RemoteError('deepseekChatImport/owner-only', 'only the owner may import DeepSeek chat exports', {})
     }
-    return { maxUploadBytes: this.config.maxUploadBytes, account: this.ctx.get('deepseekAccount') !== undefined }
+    return {
+      maxUploadBytes: this.config.maxUploadBytes,
+      maxSessions: this.config.maxSessions,
+      account: this.ctx.get('deepseekAccount') !== undefined,
+    }
   }
 
   private claim(): ImportClaim | undefined {
