@@ -19,7 +19,9 @@ name: plugin-compat-publish
 # in-house runner that reaches the internal GitLab and the market index. Its token comes from the
 # `plugin-compat-internal` environment, which admits only the default branch, and reaches only the
 # analyze-internal step, which fetches the plugins with it and removes it before the analysis reads
-# the declarations; the job writes nothing but its own artifact. The publish-internal job then
+# the declarations; the job writes nothing but its own artifact. The in-house runners are persistent
+# VMs that also run pull request jobs when ci.yml fails over to them, so code such a job left on a VM
+# could read the token; that risk is accepted for a read-only token. The publish-internal job then
 # publishes that artifact as a comment of its own, like the publish job.
 
 on:
