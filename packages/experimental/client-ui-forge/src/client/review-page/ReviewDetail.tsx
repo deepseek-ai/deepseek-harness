@@ -11,12 +11,12 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import clsx from 'clsx'
 import {
-  Button, IconCheckOutlineRegular, IconChevronLeftOutlineRegular, IconCopyOutlineRegular, IconEllipsisOutlineRegular,
-  IconPanelLeftOutlineRegular, MarkdownText, Menu, Tooltip, type MenuEntry,
+  Button, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconCopyOutlineRegular,
+  IconEllipsisOutlineRegular, IconPanelLeftOutlineRegular, MarkdownText, Menu, MenuItemButton, Tooltip, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  ChangeRequestActivity, ChangeRequestDescription, ChangeRequestSnapshot, ForgeDescription, ForgeFailure,
+  ChangeRequestActivity, ChangeRequestDescription, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeDescription, ForgeFailure,
 } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ForgeReviewChangeRequest } from '../../types.ts'
@@ -24,7 +24,7 @@ import loading from '../ChangesLoading.module.css'
 import { ChangeRequestPrimary, StatusMark, type ChangeRequestActions } from '../ChangeRequestCard.tsx'
 import { openOnLabel } from '../forge-copy.ts'
 import { formatAgo } from '../format.ts'
-import { ChangeRequestGlyph, ForgeGlyph } from '../glyphs.tsx'
+import { ChangeRequestGlyph, CheckGlyph, ForgeGlyph } from '../glyphs.tsx'
 import { RefreshGlyph } from '../RefreshGlyph.tsx'
 import type { StreamRead } from './host-stream.ts'
 import type { ForgePanelKey, NS } from '../locales.ts'
@@ -35,7 +35,7 @@ import { ReviewActivity } from './ReviewActivity.tsx'
 import { ReviewLabels } from './ReviewLabels.tsx'
 import { ActivitySkeleton, DescriptionSkeleton, HeaderSkeleton, StatusSkeleton } from './ReviewSkeleton.tsx'
 import { ReviewStatus } from './ReviewStatus.tsx'
-import { TONE_LABEL, toneOf } from '../status.ts'
+import { TONE_LABEL, type ChangeRequestTone } from '../status.ts'
 import css from './ReviewPage.module.css'
 
 type Translate = PropsLocale<typeof NS>['t']
@@ -200,6 +200,95 @@ function StatusRegion({ region, opener, children }: {
     if (region.current?.contains(document.activeElement) === true) opener.current?.focus({ preventScroll: true })
   }, [region, opener])
   return children
+}
+
+/** The states the state menu lists, in its order. */
+const MENU_STATES = ['draft', 'open', 'closed'] as const
+
+/** The state each change of state leads to. */
+const STATE_AFTER: Record<ChangeRequestStateChange, typeof MENU_STATES[number]> = {
+  ready: 'open',
+  reopen: 'open',
+  draft: 'draft',
+  close: 'closed',
+}
+
+/**
+ * The state chip of the detail header: where the change request is in its life. Where the code host lets the reader
+ * change the state and the surface can ask for it, the chip opens the state menu; any other chip only names the state.
+ */
+function StateChip({ frame, snapshot, name, changeState, t }: {
+  readonly frame: ForgeReviewChangeRequest
+  readonly snapshot: ChangeRequestSnapshot
+  readonly name: string
+  readonly changeState: ChangeRequestActions['changeState']
+  readonly t: Translate
+}): ReactNode {
+  const life = snapshot.state === 'open' && snapshot.draft ? 'draft' : snapshot.state
+  const changes = snapshot.stateChanges ?? []
+  const body = <><ChangeRequestGlyph tone={life} size={14} />{t(TONE_LABEL[life])}</>
+  if (changeState === undefined || changes.length === 0) return <span className={css.stateChip} data-tone={life}>{body}</span>
+  return <StateMenu frame={frame} life={life} changes={changes} name={name} changeState={changeState} t={t}>{body}</StateMenu>
+}
+
+/**
+ * The state chip as a menu of the states, with the current one checked. Choosing another state asks the code host for
+ * the change at once, except that closing waits for a second, confirming row.
+ */
+function StateMenu({ frame, life, changes, name, changeState, children, t }: {
+  readonly frame: ForgeReviewChangeRequest
+  readonly life: ChangeRequestTone
+  readonly changes: readonly ChangeRequestStateChange[]
+  readonly name: string
+  readonly changeState: NonNullable<ChangeRequestActions['changeState']>
+  readonly children: ReactNode
+  readonly t: Translate
+}): ReactNode {
+  const [open, setOpen] = useState(false)
+  // Whether the reader chose Closed and the menu waits for the confirmation.
+  const [closing, setClosing] = useState(false)
+  // One request at a time: the chip stays disabled until the previous one settles.
+  const [busy, setBusy] = useState(false)
+  const close = useCallback((): void => {
+    setOpen(false)
+    setClosing(false)
+  }, [])
+  const run = useCallback((change: ChangeRequestStateChange): void => {
+    close()
+    setBusy(true)
+    void changeState(frame, change).finally(() => { setBusy(false) })
+  }, [changeState, close, frame])
+  const select = useCallback((id: string): void => {
+    const change = changes.find(candidate => STATE_AFTER[candidate] === id)
+    if (change === 'close') setClosing(true)
+    else if (change === undefined) setClosing(false)
+    else run(change)
+  }, [changes, run])
+  const confirmClose = useCallback((): void => { run('close') }, [run])
+  const items = useMemo((): MenuEntry[] => MENU_STATES
+    .filter(state => state === life || changes.some(change => STATE_AFTER[change] === state))
+    .map(state => ({ id: state, label: t(TONE_LABEL[state]) })), [changes, life, t])
+  return (
+    <Menu
+      open={open}
+      onClose={close}
+      portal
+      items={items}
+      selectedId={closing ? 'closed' : life}
+      onSelect={select}
+      anchor={(
+        <button type="button" className={clsx(css.stateChip, css.stateChipButton)} data-tone={life} aria-haspopup="menu" aria-expanded={open}
+          disabled={busy} data-forge-review-state="" onClick={() => { if (open) close(); else setOpen(true) }}>
+          {children}
+          <IconChevronDownOutlineRegular size={12} />
+        </button>
+      )}
+    >
+      {closing && (
+        <MenuItemButton separatorBefore danger onSelect={confirmClose}>{t('reviewPage.closeConfirm', { name })}</MenuItemButton>
+      )}
+    </Menu>
+  )
 }
 
 /** The button that marks a draft ready for review. */
@@ -482,7 +571,6 @@ export function ReviewDetail({
       </div>
     )
   }
-  const tone = toneOf(snapshot)
   const { repository, number } = frame.ref
   const name = t('change.number', { number })
   const created = description.description === null ? undefined : formatAgo(description.description.createdAt, now, t)
@@ -515,10 +603,7 @@ export function ReviewDetail({
       <header className={css.detailHeader}>
         <div className={css.detailBar}>
           {listToggle}
-          <span className={css.stateChip} data-tone={tone}>
-            <ChangeRequestGlyph tone={tone} size={14} />
-            {t(TONE_LABEL[tone])}
-          </span>
+          <StateChip frame={frame} snapshot={snapshot} name={name} changeState={actions.changeState} t={t} />
           <a className={css.repository} href={snapshot.url} target="_blank" rel="noreferrer"
             onClick={(event) => { event.preventDefault(); actions.openLink(snapshot.url) }}>
             <span className={css.repositoryName}>{`${repository.owner}/${repository.name}`}</span>
@@ -556,13 +641,12 @@ export function ReviewDetail({
               </button>
             ))}
           </div>
-          {/* The tooltip names the button only where the narrow row draws it as its mark. */}
-          <Tooltip label={statusLabel} side="bottom" align="end" portal delayMs={500} disabled={statusShown} onlyWhenClipped>
-            <button ref={statusToggle} type="button" className={css.statusToggle} aria-expanded={statusShown}
+          {/* The button is its mark alone, so the tooltip and the accessible name say what it opens. */}
+          <Tooltip label={statusLabel} side="bottom" align="end" portal delayMs={500} disabled={statusShown}>
+            <button ref={statusToggle} type="button" className={css.statusToggle} aria-label={statusLabel} aria-expanded={statusShown}
               aria-controls={statusShown ? statusId : undefined} data-forge-review-status-toggle={docks ? 'docked' : 'floating'}
               onClick={toggleStatus} onPointerDownCapture={dismiss.onPointerDownCapture} onKeyDown={dismiss.onKeyDown}>
-              <StatusMark snapshot={snapshot} />
-              <span className={css.statusToggleLabel}>{statusLabel}</span>
+              {snapshot.state === 'open' ? <StatusMark snapshot={snapshot} size={16} /> : <CheckGlyph state="neutral" size={16} />}
             </button>
           </Tooltip>
         </div>

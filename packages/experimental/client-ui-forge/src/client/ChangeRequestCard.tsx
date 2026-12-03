@@ -20,7 +20,8 @@ import {
 import type { PanelDetailsProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  AutoMergeRequest, ChangeRequestAutoMerge, ChangeRequestSnapshot, CheckState, ChecksRollup, ForgeFailure, MergeMethod, MergeRequest,
+  AutoMergeRequest, ChangeRequestAutoMerge, ChangeRequestSnapshot, ChangeRequestStateChange, CheckState, ChecksRollup, ForgeFailure,
+  MergeMethod, MergeRequest,
 } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { ForgePanelChangeRequest } from '../types.ts'
 import {
@@ -53,6 +54,8 @@ export interface ChangeRequestActions extends OverviewActions {
   readonly remove?: ((entry: ChangeRequestEntry) => void) | undefined
   /** Mark a draft ready for review; settles once the outcome is reported. */
   readonly markReady?: ((entry: ChangeRequestEntry) => Promise<void>) | undefined
+  /** Change the state of the change request; settles once the outcome is reported. */
+  readonly changeState?: ((entry: ChangeRequestEntry, change: ChangeRequestStateChange) => Promise<void>) | undefined
   /** Merge the change request as `request` describes; settles once the outcome is reported. */
   readonly merge?: ((entry: ChangeRequestEntry, request: MergeRequest) => Promise<void>) | undefined
   /** Turn the code host's automatic merge on or off as `request` describes; settles once the outcome is reported. */
@@ -209,10 +212,14 @@ function ChecksMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot | n
  * status: the worst of the merge state, the checks, and the review of an open change request, and nothing for a
  * finished one, whose own glyph already says how it ended.
  * @param props.snapshot - the latest snapshot.
+ * @param props.size - width and height in pixels, 12 by default.
  * @returns the glyph, or null.
  */
-export function StatusMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot }): ReactNode {
-  return snapshot.state === 'open' ? <CheckGlyph state={overallStatus(snapshot)} size={12} /> : null
+export function StatusMark({ snapshot, size = 12 }: {
+  readonly snapshot: ChangeRequestSnapshot
+  readonly size?: number | undefined
+}): ReactNode {
+  return snapshot.state === 'open' ? <CheckGlyph state={overallStatus(snapshot)} size={size} /> : null
 }
 
 /**

@@ -2536,6 +2536,11 @@
     },
     {
       "doc": "docs/subsystems/forge.md",
+      "symbol": "ChangeRequestStateChange",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
       "symbol": "CheckState",
       "source": "packages/experimental/forge/src/types.ts"
     },

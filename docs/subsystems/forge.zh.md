@@ -129,6 +129,12 @@ interface ForgeProvider {
   readiness(host: string, signal: AbortSignal): Promise<ForgeReadiness>
   /** Mark a draft change request ready for review, resolving to undefined once the host accepted it. */
   markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+  /**
+   * Change the state of a change request, resolving to undefined once the host accepted it; `ready` is the change of
+   * {@link ForgeProvider.markReady}. Omission declares that the provider makes no other change of state, and its
+   * snapshots then carry no `stateChanges`.
+   */
+  changeState?(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
   /** Merge a change request while its head is still `request.headSha`, resolving to undefined once merged. */
   merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
   /**
@@ -296,6 +302,15 @@ type ChangeRequestState = 'open' | 'closed' | 'merged'
 ```
 
 ```ts type-equiv
+/**
+ * A change of state that a reader asks the code host to make to a change request: `ready` marks a draft ready for
+ * review, `draft` turns an open one back into a draft, `close` closes an open one without merging it, and `reopen`
+ * opens a closed one again.
+ */
+type ChangeRequestStateChange = 'ready' | 'draft' | 'close' | 'reopen'
+```
+
+```ts type-equiv
 /** Normalized outcome of one status check. */
 type CheckState = 'pending' | 'success' | 'failure' | 'neutral' | 'skipped' | 'cancelled'
 ```
@@ -351,6 +366,11 @@ interface ChangeRequestSnapshot {
   readonly state: ChangeRequestState
   /** Whether the author marked the change request as a draft. */
   readonly draft: boolean
+  /**
+   * The changes of state the signed-in user can ask the host for now, which follow the state and the user's rights; a
+   * merged change request has none. Omitted by a provider without {@link ForgeProvider.changeState}.
+   */
+  readonly stateChanges?: readonly ChangeRequestStateChange[]
   /** Author login, or null when the host hides it. */
   readonly author: string | null
   /** Branch that carries the proposed commits. */
@@ -521,7 +541,7 @@ interface ChangeRequestKnownState extends Pick<ChangeRequestBrief, 'state' | 'me
 
 ## 变更请求操作
 
-`ctx.forge.markReady` 把草稿标记为可评审，`ctx.forge.merge` 只在 head 仍是用户确认的提交时合并变更请求。主机拒绝时，两者都 resolve 为 `ForgeActionFailure` 而不是抛错，并在结束后立即轮询被监听的变更请求。快照的 `mergeReady` 与 `mergeMethods` 告诉消费方何时提供合并、可用哪些合并方式；GitHub 如何给出这两项由 [GitHub 提供方 README](../../packages/experimental/forge-github/README.zh.md#use-this-package) 说明。
+`ctx.forge.markReady` 把草稿标记为可评审，`ctx.forge.changeState` 请具备该操作的提供方做一次状态变更（`ready`、`draft`、`close` 或 `reopen`），`ctx.forge.merge` 只在 head 仍是用户确认的提交时合并变更请求。主机拒绝时，它们都 resolve 为 `ForgeActionFailure` 而不是抛错，并在结束后立即轮询被监听的变更请求。快照的 `mergeReady` 与 `mergeMethods` 告诉消费方何时提供合并、可用哪些合并方式；GitHub 如何给出这两项由 [GitHub 提供方 README](../../packages/experimental/forge-github/README.zh.md#use-this-package) 说明。
 
 ```ts type-equiv
 /** A merge the user confirmed for the head commit they saw. */
@@ -2011,6 +2031,16 @@ async readiness(repository: Pick<ForgeRepository, 'forge' | 'host'>, signal: Abo
 async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
 
 /**
+ * Change the state of a change request, then poll it at once when it is watched.
+ * @param ref - change request served by a registered provider.
+ * @param change - the change of state to ask the host for.
+ * @param signal - cancellation of the request.
+ * @returns undefined once the host accepted the change, or why it did not; a provider that changes no state fails.
+ * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+ */
+async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+
+/**
  * Merge a change request while its head is still `request.headSha`, then
  * poll it at once when it is watched.
  * @param ref - change request served by a registered provider.
@@ -2551,6 +2581,17 @@ Serves the forge panel. Following a Session inspects the checkout of its current
  * `forgePanel/action-unknown` with the host's reason.
  */
 @Remote async reviewMarkReady(url: string, signal: AbortSignal): Promise<void>
+
+/**
+ * Change the state of a change request the review page shows: mark a draft ready, turn it back into a draft, close
+ * it, or reopen it.
+ * @param url - web URL of the change request.
+ * @param change - the change of state.
+ * @param signal - request cancellation.
+ * @throws `forgePanel/unrecognized-url` when no provider serves the URL; `forgePanel/action-failed` or
+ * `forgePanel/action-unknown` with the host's reason.
+ */
+@Remote async reviewChangeState(url: string, change: ChangeRequestStateChange, signal: AbortSignal): Promise<void>
 
 /**
  * Merge a change request the review page shows while its head is still `headSha`.

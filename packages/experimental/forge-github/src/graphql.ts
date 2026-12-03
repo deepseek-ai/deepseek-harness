@@ -4,7 +4,7 @@ import type { Branded } from '@deepseek-ai/dsh-brand'
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   ChangeRequestAutoMerge, ChangeRequestBrief, ChangeRequestCheck, ChangeRequestKey, ChangeRequestRef, ChangeRequestReviewer,
-  ChangeRequestSnapshot, CheckState, ChecksRollup,
+  ChangeRequestSnapshot, ChangeRequestStateChange, CheckState, ChecksRollup,
   ForgeCheckId, ForgeFailure, ForgeRepository, Mergeability, MergeMethod, ReviewDecision, ReviewVerdict,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { z } from 'zod'
@@ -39,6 +39,7 @@ function pullRequestFields(threads: number): string {
   return `id number url title state isDraft updatedAt closedAt
   author { login }
   headRefName headRefOid baseRefName baseRefOid additions deletions mergeable mergeStateStatus reviewDecision viewerCanUpdateBranch
+  viewerCanUpdate viewerCanClose viewerCanReopen
   canBeRebased
   viewerCanEnableAutoMerge viewerCanDisableAutoMerge isMergeQueueEnabled autoMergeRequest { mergeMethod enabledBy { login } }
   reviewThreads(first: ${threads}) { ${THREAD_FIELDS} }
@@ -180,6 +181,9 @@ const pullRequestSchema = z.object({
   mergeStateStatus: z.string(),
   reviewDecision: z.string().nullable(),
   viewerCanUpdateBranch: z.boolean(),
+  viewerCanUpdate: z.boolean(),
+  viewerCanClose: z.boolean(),
+  viewerCanReopen: z.boolean(),
   canBeRebased: z.boolean(),
   viewerCanEnableAutoMerge: z.boolean(),
   viewerCanDisableAutoMerge: z.boolean(),
@@ -630,6 +634,7 @@ function toSnapshot(
     title: node.title,
     state: changeRequestState(node.state),
     draft: node.isDraft,
+    stateChanges: stateChanges(node),
     author: node.author?.login ?? null,
     headBranch: node.headRefName,
     headSha: node.headRefOid,
@@ -742,6 +747,21 @@ function autoMergeOf(node: PullRequestNode): ChangeRequestAutoMerge {
     enabledBy: request?.enabledBy?.login ?? null,
     canEnable: node.viewerCanEnableAutoMerge && !node.isMergeQueueEnabled,
     canDisable: node.viewerCanDisableAutoMerge,
+  }
+}
+
+/**
+ * The changes of state GitHub accepts from the viewer now: a draft becomes ready and a ready pull request a draft for
+ * whoever may edit it, an open one closes, and a closed one reopens.
+ */
+function stateChanges(node: PullRequestNode): ChangeRequestStateChange[] {
+  switch (node.state) {
+    case 'OPEN': {
+      const flag: ChangeRequestStateChange = node.isDraft ? 'ready' : 'draft'
+      return [...node.viewerCanUpdate ? [flag] : [], ...node.viewerCanClose ? ['close' as const] : []]
+    }
+    case 'CLOSED': return node.viewerCanReopen ? ['reopen'] : []
+    case 'MERGED': return []
   }
 }
 

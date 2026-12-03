@@ -489,6 +489,18 @@ describe('GitHub provider actions', () => {
     expect(gh.calls).toEqual([['pr', 'ready', '7', '--repo', 'ghe.corp.example/team/svc']])
   })
 
+  it.each([
+    ['ready', ['ready']],
+    ['draft', ['ready', '--undo']],
+    ['close', ['close']],
+    ['reopen', ['reopen']],
+  ] as const)('makes the change of state %s through gh pr', async (change, command) => {
+    const gh = fakeGh(() => output(''))
+
+    await expect(provider(gh.run).changeState(pull(7), change, signal)).resolves.toBeUndefined()
+    expect(gh.calls).toEqual([['pr', ...command, '7', '--repo', 'github.com/octo/demo']])
+  })
+
   it('merges a pull request through the REST merge endpoint with the confirmed head', async () => {
     const gh = fakeGh(() => output({ sha: 'd'.repeat(40), merged: true, message: 'Pull Request successfully merged' }))
 

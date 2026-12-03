@@ -293,6 +293,7 @@ async function base() {
     reviewComment: vi.fn(async (_url: string, _body: string): Promise<RemoteResult<void>> => OK),
     reviewPoll: vi.fn(async (_url: string): Promise<RemoteResult<void>> => OK),
     reviewMarkReady: vi.fn(async (_url: string): Promise<RemoteResult<void>> => OK),
+    reviewChangeState: vi.fn(async (_url: string, _change: string): Promise<RemoteResult<void>> => OK),
     reviewMerge: vi.fn(async (_url: string, _method: string, _headSha: string): Promise<RemoteResult<void>> => OK),
     reviewSetAutoMerge: vi.fn(async (_url: string, _request: AutoMergeRequest): Promise<RemoteResult<void>> => OK),
     reviewChecks: vi.fn(async (_url: string, _headSha: string, _signal: AbortSignal): Read<ChangeRequestSnapshot> =>
@@ -1835,6 +1836,23 @@ describe('mountForgePanel review page card actions', () => {
     f.forgePanel.reviewMarkReady.mockResolvedValueOnce(result)
     await f.actions.markReady?.(entry(7, snapshot(7, { draft: true })))
     expect(f.forgePanel.reviewMarkReady).toHaveBeenCalledWith(url)
+    expect(f.notice()).toMatchObject(notice)
+    await f.dispose()
+  })
+
+  it.each([
+    ['ready', OK, { key: 'toast.markedReady', tone: 'success', params: { name: '#7' } }],
+    ['draft', OK, { key: 'toast.convertedToDraft', tone: 'success', params: { name: '#7' } }],
+    ['close', OK, { key: 'toast.closed', tone: 'success', params: { name: '#7' } }],
+    ['reopen', OK, { key: 'toast.reopened', tone: 'success', params: { name: '#7' } }],
+    ['ready', REFUSED.refused, { key: 'toast.markReadyFailed', tone: 'failure', params: { message: 'Pull Request is not mergeable' } }],
+    ['close', REFUSED.refused, { key: 'toast.stateChangeFailed', tone: 'failure', params: { message: 'Pull Request is not mergeable' } }],
+    ['reopen', REFUSED.unknown, { key: 'toast.actionUnknown', tone: 'failure', params: { name: '#7' } }],
+  ] as const)('asks for the change of state %s by its URL and reports the outcome', async (change, result, notice) => {
+    const f = await card()
+    f.forgePanel.reviewChangeState.mockResolvedValueOnce(result)
+    await f.actions.changeState?.(entry(7, snapshot(7)), change)
+    expect(f.forgePanel.reviewChangeState).toHaveBeenCalledWith(url, change)
     expect(f.notice()).toMatchObject(notice)
     await f.dispose()
   })

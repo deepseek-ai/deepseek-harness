@@ -3,7 +3,8 @@
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestActivity, ChangeRequestDescription, ChangeRequestIssue, ChangeRequestKey,
-  ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeCommitList, ForgeFailure, ForgeProvider, ForgeReadiness,
+  ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure, ForgeCommitList, ForgeFailure, ForgeProvider,
+  ForgeReadiness,
   ForgeRepository, ForgeRerunRequest, ForgeReviewData, ForgeReviewerCandidate, ForgeReviewersRequest, ForgeReviewRequest,
   ForgeReviewResult, ForgeReviewWrite, ForgeReviewWriteResult, ForgeViewerCapability, ForgeViewerFilter, ForgeViewerList,
   ForgeViewerQuery, MergeRequest,
@@ -35,6 +36,14 @@ const CLOSING_ISSUES = 25
 
 /** Open merge requests a head lookup returns. */
 const HEAD_LOOKUP = 20
+
+/** The GraphQL mutation, with the input field it sets, that makes each change of state. */
+const STATE_MUTATION: Record<ChangeRequestStateChange, readonly [mutation: string, input: string]> = {
+  ready: ['mergeRequestSetDraft', 'draft: false'],
+  draft: ['mergeRequestSetDraft', 'draft: true'],
+  close: ['mergeRequestUpdate', 'state: CLOSED'],
+  reopen: ['mergeRequestUpdate', 'state: OPEN'],
+}
 
 /** Bounds of the provider's reads and caches. */
 export interface GitLabLimits {
@@ -251,10 +260,20 @@ export class GitLabProvider implements ForgeProvider {
 
   /** Mark a draft merge request ready through the GraphQL `mergeRequestSetDraft` mutation; a ready one stays ready. */
   async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
+    return await this.changeState(ref, 'ready', signal)
+  }
+
+  /**
+   * Change a merge request's state through GraphQL: its draft flag with `mergeRequestSetDraft`, and closing and
+   * reopening with `mergeRequestUpdate`.
+   */
+  async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const refused = this.writable(ref, null)
     if (refused !== undefined) return refused
-    const query = 'mutation($path: ID!, $iid: String!) { mergeRequestSetDraft(input: { projectPath: $path, iid: $iid, draft: false }) { errors } }'
-    const written = await this.api.mutate(ref.repository.host, query, { path: checkedProject(ref), iid: String(ref.number) }, 'mergeRequestSetDraft', signal)
+    const [mutation, input] = STATE_MUTATION[change]
+    const query = `mutation($path: ID!, $iid: String!) { ${mutation}(input: { projectPath: $path, iid: $iid, ${input} }) { errors } }`
+    const variables = { path: checkedProject(ref), iid: String(ref.number) }
+    const written = await this.api.mutate(ref.repository.host, query, variables, mutation, signal)
     return 'ok' in written ? undefined : written
   }
 

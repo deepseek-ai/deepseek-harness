@@ -92,6 +92,16 @@ if (args[0] === 'pr' && args[1] === 'ready' && args[2] === '9') {
   process.stderr.write('Pull request octo/demo#9 is marked as "ready for review"\\n')
   process.exit(0)
 }
+if (args[0] === 'pr' && args[1] === 'ready' && args[2] === '--undo' && args[3] === '9') {
+  state.ready = false
+  save()
+  process.exit(0)
+}
+if (args[0] === 'pr' && (args[1] === 'close' || args[1] === 'reopen') && args[2] === '9') {
+  state.closedAt = args[1] === 'close' ? new Date().toISOString() : null
+  save()
+  process.exit(0)
+}
 if (args[0] === 'api' && args[5] === 'repos/octo/demo/pulls/9/merge') {
   state.mergedAt = new Date().toISOString()
   save()
@@ -296,9 +306,13 @@ if (args[0] === 'api' && args[1] === 'graphql') {
   const requested = (state.requested ?? []).map(login => ({ asCodeOwner: false, requestedReviewer: { __typename: 'User', login, avatarUrl: null } }))
   const requests = overview.reviewRequests ?? none
   const reviewing = { totalCount: requests.totalCount + requested.length, nodes: [...requests.nodes, ...requested] }
+  // Merged wins over closed, as on GitHub, where a merged pull request is never reported as closed.
+  const closed9 = (state.closedAt ?? null) === null ? 'OPEN' : 'CLOSED'
+  const state9 = state.mergedAt === null ? closed9 : 'MERGED'
   const pulls = {
     7: {
       id: 'pull-7', number: 7, url: 'https://github.com/octo/demo/pull/7', title: 'Add the pull request panel', state: 'OPEN', isDraft: false,
+      viewerCanUpdate: false, viewerCanClose: false, viewerCanReopen: false,
       updatedAt: '2026-10-09T00:00:00Z', closedAt: null, author: { login: 'octo' }, headRefName: 'feat', headRefOid: 'a'.repeat(40), baseRefOid: BASE,
       baseRefName: 'main', additions: 128, deletions: 14, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED',
       reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ isResolved: false }] },
@@ -316,8 +330,9 @@ if (args[0] === 'api' && args[1] === 'graphql') {
       ...overview.reviewDecision === undefined ? {} : { reviewDecision: overview.reviewDecision },
     },
     9: {
-      id: 'pull-9', number: 9, url: 'https://github.com/octo/demo/pull/9', title: 'Add the merge button', state: state.mergedAt === null ? 'OPEN' : 'MERGED',
-      isDraft: !state.ready, updatedAt: '2026-10-09T00:00:00Z', closedAt: state.mergedAt, author: { login: 'octo' },
+      id: 'pull-9', number: 9, url: 'https://github.com/octo/demo/pull/9', title: 'Add the merge button', state: state9,
+      isDraft: !state.ready, updatedAt: '2026-10-09T00:00:00Z', closedAt: state.mergedAt ?? state.closedAt ?? null, author: { login: 'octo' },
+      viewerCanUpdate: true, viewerCanClose: true, viewerCanReopen: true,
       headRefName: 'feat/merge', headRefOid: heads()[9], baseRefName: 'main', baseRefOid: BASE, additions: 30, deletions: 2, mergeable: 'MERGEABLE',
       mergeStateStatus: state.ready ? 'CLEAN' : 'BLOCKED', reviewDecision: 'APPROVED',
       reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
@@ -1152,6 +1167,66 @@ it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it o
   await page.locator(`[data-forge-review-detail="${DRAFT}"]`).getByRole('heading', { level: 1 }).waitFor()
   expect(await search.inputValue()).toBe('')
   expect(await list.locator('[data-forge-review-item]').count()).toBeGreaterThan(0)
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
+it.skipIf(MODE === 'record')('changes a pull request\'s state from the state chip of the review page: ready, draft again, closed after a confirmation, and reopened', async () => {
+  const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-review-state', 'normal', {
+    lists: { 'review-requested': [7], 'authored': [9], 'involved': [7, 9] },
+  })
+  // The scaffold expects its recorded model call to be consumed, so the borrowed conversation runs first.
+  const { settled } = await sendPrompt(page, scaffold)
+  await settled
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '代码评审', exact: true }).click()
+
+  // Pull request 7 gives the viewer no right to change its state, so its chip only names the state.
+  await page.locator(`[data-forge-review-item="${PULL}"]`).first().click()
+  const plain = page.locator(`[data-forge-review-detail="${PULL}"]`)
+  await plain.getByRole('heading', { level: 1, name: 'Add the pull request panel' }).waitFor()
+  expect(await plain.locator('[data-forge-review-state]').count()).toBe(0)
+  expect(await plain.locator('header').getByText('已打开', { exact: true }).isVisible()).toBe(true)
+
+  // Pull request 9 is the viewer's to change: a draft at first.
+  await page.locator(`[data-forge-review-item="${DRAFT}"]`).first().click()
+  const detail = page.locator(`[data-forge-review-detail="${DRAFT}"]`)
+  const chip = detail.locator('[data-forge-review-state]')
+  const menu = page.getByRole('menu')
+  const state = async (): Promise<string> => (await chip.innerText()).trim()
+  const choose = async (name: string): Promise<void> => {
+    await chip.click()
+    await menu.getByRole('menuitem', { name, exact: true }).click()
+  }
+  await chip.waitFor()
+  expect(await state()).toBe('草稿')
+  await chip.click()
+  expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['草稿', '已打开', '已关闭'])
+  await page.keyboard.press('Escape')
+
+  await choose('已打开')
+  await expect.poll(state).toBe('已打开')
+  await choose('草稿')
+  await expect.poll(state).toBe('草稿')
+  // Closing waits for the confirming row.
+  await choose('已关闭')
+  await menu.getByRole('menuitem', { name: '关闭 #9', exact: true }).waitFor()
+  expect(await state()).toBe('草稿')
+  await menu.getByRole('menuitem', { name: '关闭 #9', exact: true }).click()
+  await expect.poll(state).toBe('已关闭')
+  // A closed pull request can only be opened again, and it comes back as the draft it was.
+  await chip.click()
+  expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['已打开', '已关闭'])
+  await menu.getByRole('menuitem', { name: '已打开', exact: true }).click()
+  await expect.poll(state).toBe('草稿')
+
+  const calls = (await readFile(join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[])
+  expect(calls.filter(call => call[0] === 'pr' && call[1] !== 'view')).toEqual([
+    ['pr', 'ready', '9', '--repo', 'github.com/octo/demo'],
+    ['pr', 'ready', '--undo', '9', '--repo', 'github.com/octo/demo'],
+    ['pr', 'close', '9', '--repo', 'github.com/octo/demo'],
+    ['pr', 'reopen', '9', '--repo', 'github.com/octo/demo'],
+  ])
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })

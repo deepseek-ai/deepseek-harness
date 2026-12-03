@@ -8,7 +8,8 @@ import { backoffDelay, nextPollDelay } from './schedule.ts'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestActivity, ChangeRequestBrief, ChangeRequestBriefListener, ChangeRequestBriefUpdate,
   ChangeRequestDescription, ChangeRequestKey,
-  ChangeRequestKnownState, ChangeRequestListener, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestUpdate, ChangeRequestWatchOptions,
+  ChangeRequestKnownState, ChangeRequestListener, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ChangeRequestUpdate,
+  ChangeRequestWatchOptions,
   Config,
   ForgeCommitList, ForgeActionFailure, ForgeDescription, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRegistrationHandle,
   ForgeRepository, ForgeRerunRequest,
@@ -311,6 +312,19 @@ export class ForgeService extends Service {
       (provider, operation) => provider.markReady(ref, operation))
     this.refresh(ref)
     return failure
+  }
+
+  /**
+   * Change the state of a change request, then poll it at once when it is watched.
+   * @param ref - change request served by a registered provider.
+   * @param change - the change of state to ask the host for.
+   * @param signal - cancellation of the request.
+   * @returns undefined once the host accepted the change, or why it did not; a provider that changes no state fails.
+   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   */
+  async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
+    return await this.act(ref, signal, provider => provider.changeState?.bind(provider), 'changes no state',
+      (action, operation) => action(ref, change, operation))
   }
 
   /**

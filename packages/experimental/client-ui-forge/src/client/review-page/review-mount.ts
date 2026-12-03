@@ -18,7 +18,8 @@ import type {} from '@deepseek-ai/dsh-experimental-client-ui-forge/remote'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ChangeRequestActions } from '../ChangeRequestCard.tsx'
 import type { ForgePanelKey } from '../locales.ts'
-import { actionReporter } from '../action-notices.ts'
+import type { ChangeRequestStateChange } from '@deepseek-ai/dsh-experimental-forge/types'
+import { actionReporter, type ActionNoticeKeys } from '../action-notices.ts'
 import { NS } from '../locales.ts'
 import { ReviewQueue } from '../review-queue.ts'
 import { createReviewStore } from './review-store.ts'
@@ -43,6 +44,14 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 function folderName(path: string): string {
   const parts = path.split(/[\\/]+/).filter(part => part !== '')
   return (parts.at(-1) ?? '').toLowerCase()
+}
+
+/** The notices of each change of state: its success, and the code host's refusal. */
+const STATE_NOTICES: Record<ChangeRequestStateChange, ActionNoticeKeys> = {
+  ready: { done: 'toast.markedReady', failed: 'toast.markReadyFailed' },
+  draft: { done: 'toast.convertedToDraft', failed: 'toast.stateChangeFailed' },
+  close: { done: 'toast.closed', failed: 'toast.stateChangeFailed' },
+  reopen: { done: 'toast.reopened', failed: 'toast.stateChangeFailed' },
 }
 
 /** Main panel and navigation row id of the review page. */
@@ -88,7 +97,10 @@ export function registerReviewPage(ctx: Context, deps: ReviewPageDeps): void {
     copyLink: copyText,
     retry: async () => { settled(await remote.reviewPoll(url), 'toast.refreshFailed') },
     markReady: async (entry) => {
-      reportAction(entry, await remote.reviewMarkReady(url), { done: 'toast.markedReady', failed: 'toast.markReadyFailed' })
+      reportAction(entry, await remote.reviewMarkReady(url), STATE_NOTICES.ready)
+    },
+    changeState: async (entry, change) => {
+      reportAction(entry, await remote.reviewChangeState(url, change), STATE_NOTICES[change])
     },
     merge: async (entry, request) => {
       reportAction(entry, await remote.reviewMerge(url, request.method, request.headSha),

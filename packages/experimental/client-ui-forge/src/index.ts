@@ -8,7 +8,7 @@ import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateMethod, ChangeRequestActivity, ChangeRequestDescription, ChangeRequestKey, ChangeRequestRef,
   ChangeRequestReviewer,
-  ChangeRequestSnapshot, ChangeRequestUpdate, ForgeActionFailure, ForgeCommitList,
+  ChangeRequestSnapshot, ChangeRequestStateChange, ChangeRequestUpdate, ForgeActionFailure, ForgeCommitList,
   ForgeFailure,
   ForgeLineComment, ForgeReadiness, ForgeRerunRequest, ForgeReviewChange, ForgeReviewData, ForgeReviewerCandidate, ForgeReviewRequest,
   ForgeReviewResult, ForgeReviewWrite, ForgeReviewWriteResult, ForgeViewedFiles, ForgeViewedRequest, MergeMethod,
@@ -621,6 +621,22 @@ export class ForgePanelController extends TypertRemoteService {
   async reviewMarkReady(url: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     const failure = await this.home.forge.markReady(this.served(url).ref, signal)
+    if (failure !== undefined) throw actionError(failure)
+  }
+
+  /**
+   * Change the state of a change request the review page shows: mark a draft ready, turn it back into a draft, close
+   * it, or reopen it.
+   * @param url - web URL of the change request.
+   * @param change - the change of state.
+   * @param signal - request cancellation.
+   * @throws `forgePanel/unrecognized-url` when no provider serves the URL; `forgePanel/action-failed` or
+   * `forgePanel/action-unknown` with the host's reason.
+   */
+  @Remote
+  async reviewChangeState(url: string, change: ChangeRequestStateChange, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const failure = await this.home.forge.changeState(this.served(url).ref, change, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 

@@ -359,6 +359,107 @@ describe('ReviewDetail header', () => {
   })
 })
 
+describe('ReviewDetail state', () => {
+  const chipOf = (b: ReturnType<typeof renderDetail>): HTMLElement => {
+    const chip = b.view.container.querySelector<HTMLElement>(`.${css.stateChip}`)
+    if (chip === null) throw new Error('no state chip')
+    return chip
+  }
+  /** The rows of the open state menu: each row's text, and whether it carries the check of the chosen state. */
+  const rows = (): (readonly [string | null, boolean])[] =>
+    within(document.body).queryAllByRole('menuitem').map(row => [row.textContent, row.querySelector('svg') !== null] as const)
+  const choose = (name: string): void => { fireEvent.click(within(document.body).getByRole('menuitem', { name })) }
+  /** Render #7 with a snapshot and the action that changes its state. */
+  function stated(overrides: Partial<ChangeRequestSnapshot>, changeState: NonNullable<ChangeRequestActions['changeState']> = vi.fn(async () => {})) {
+    const frame = changed(overrides)
+    const b = renderDetail({ read: stream(frame), actions: { openLink: vi.fn(), copyLink: vi.fn(), retry: vi.fn(), changeState } })
+    return { ...b, frame, changeState, chip: chipOf(b) }
+  }
+
+  it('names where the change request is in its life, whatever holds it up', () => {
+    const named = (overrides: Partial<ChangeRequestSnapshot>): (string | null)[] => {
+      const chip = chipOf(renderDetail({ read: stream(changed(overrides)) }))
+      const facts = [chip.textContent, chip.getAttribute('data-tone'), chip.tagName]
+      cleanup()
+      return facts
+    }
+    // Failed checks and a conflict show on the Status button; the chip stays Open.
+    expect(named({ checksRollup: 'failure', mergeability: 'conflicting' })).toEqual(['Open', 'open', 'SPAN'])
+    expect(named({ draft: true })).toEqual(['Draft', 'draft', 'SPAN'])
+    expect(named({ state: 'merged', draft: true, closedAt: '2026-10-09T00:00:00Z' })).toEqual(['Merged', 'merged', 'SPAN'])
+    expect(named({ state: 'closed', closedAt: '2026-10-09T00:00:00Z' })).toEqual(['Closed', 'closed', 'SPAN'])
+  })
+
+  it('only names the state where no change of state is on offer', () => {
+    // The code host lists changes, and the surface has no action for them.
+    expect(chipOf(renderDetail({ read: stream(changed({ stateChanges: ['draft', 'close'] })) })).tagName).toBe('SPAN')
+    cleanup()
+    // The surface has the action, and the reader has no right to any change.
+    expect(stated({ stateChanges: [] }).chip.tagName).toBe('SPAN')
+    cleanup()
+    expect(stated({}).chip.tagName).toBe('SPAN')
+  })
+
+  it('lists the states a draft can move to and marks it ready at once', async () => {
+    const pending = deferred<undefined>()
+    const b = stated({ draft: true, stateChanges: ['ready', 'close'] }, vi.fn(async () => { await pending.promise }))
+    expect([b.chip.tagName, b.chip.getAttribute('aria-haspopup'), b.chip.getAttribute('aria-expanded')]).toEqual(['BUTTON', 'menu', 'false'])
+    fireEvent.click(b.chip)
+    expect(b.chip.getAttribute('aria-expanded')).toBe('true')
+    expect(rows()).toEqual([['Draft', true], ['Open', false], ['Closed', false]])
+
+    choose('Open')
+    expect(b.changeState).toHaveBeenCalledExactlyOnceWith(b.frame, 'ready')
+    expect(rows()).toEqual([])
+    // One request at a time.
+    expect(b.chip.hasAttribute('disabled')).toBe(true)
+    pending.settle(undefined)
+    await settle()
+    expect(b.chip.hasAttribute('disabled')).toBe(false)
+  })
+
+  it('closes only after a second, confirming row, which another choice or closing the menu takes back', async () => {
+    const b = stated({ stateChanges: ['draft', 'close'] })
+    fireEvent.click(b.chip)
+    expect(rows()).toEqual([['Draft', false], ['Open', true], ['Closed', false]])
+    choose('Closed')
+    expect(b.changeState).not.toHaveBeenCalled()
+    expect(rows()).toEqual([['Draft', false], ['Open', false], ['Closed', true], ['Close #7', false]])
+    // The current state takes the choice back.
+    choose('Open')
+    expect(rows()).toEqual([['Draft', false], ['Open', true], ['Closed', false]])
+    // So does closing the menu, from its button here.
+    choose('Closed')
+    fireEvent.click(b.chip)
+    expect(rows()).toEqual([])
+    fireEvent.click(b.chip)
+    expect(rows()).toEqual([['Draft', false], ['Open', true], ['Closed', false]])
+
+    choose('Closed')
+    choose('Close #7')
+    expect(b.changeState).toHaveBeenCalledExactlyOnceWith(b.frame, 'close')
+    expect(rows()).toEqual([])
+    await settle()
+  })
+
+  it('turns an open change request into a draft, and reopens a closed one', async () => {
+    const open = stated({ stateChanges: ['draft', 'close'] })
+    fireEvent.click(open.chip)
+    choose('Draft')
+    expect(open.changeState).toHaveBeenCalledExactlyOnceWith(open.frame, 'draft')
+    await settle()
+    cleanup()
+
+    const closed = stated({ state: 'closed', closedAt: '2026-10-09T00:00:00Z', stateChanges: ['reopen'] })
+    fireEvent.click(closed.chip)
+    // A closed change request cannot become a draft directly, so the menu leaves that state out.
+    expect(rows()).toEqual([['Open', false], ['Closed', true]])
+    choose('Open')
+    expect(closed.changeState).toHaveBeenCalledExactlyOnceWith(closed.frame, 'reopen')
+    await settle()
+  })
+})
+
 describe('ReviewDetail conflict', () => {
   it('states a conflict with the base in the status blocks, docked or over the tab, and nowhere in the header', () => {
     const conflicting = changed({ mergeability: 'conflicting' })
@@ -407,7 +508,7 @@ describe('ReviewDetail status', () => {
     expect(floating(b)).toBeNull()
   })
 
-  it('marks the Status button with the worst of the merge state, the checks, and the review, and with nothing once the change request is finished', () => {
+  it('marks the Status button with the worst of the merge state, the checks, and the review, and with a neutral mark once the change request is finished', () => {
     const passed = { checksRollup: 'success', checks: [check('lint')] } as const
     const mark = (frame: ForgeReviewChangeRequest): string | null | undefined => {
       const outcome = toggleOf(renderDetail({ read: stream(frame) })).querySelector('[data-forge-check]')?.getAttribute('data-forge-check')
@@ -420,7 +521,7 @@ describe('ReviewDetail status', () => {
     expect(mark(changed({ ...passed, reviewDecision: 'changes-requested' }))).toBe('failure')
     expect(mark(changed({ ...passed, reviewDecision: 'review-required' }))).toBe('pending')
     expect(mark(changed({ checksRollup: 'pending', checks: [check('lint', { state: 'pending' })], reviewDecision: 'approved' }))).toBe('pending')
-    expect(mark(changed({ ...passed, state: 'merged', closedAt: '2026-10-09T00:00:00Z' }))).toBeUndefined()
+    expect(mark(changed({ ...passed, state: 'merged', closedAt: '2026-10-09T00:00:00Z' }))).toBe('neutral')
   })
 
   it('opens the status over the tab of a narrow detail, and closes it on a press elsewhere, on Escape, and from its button', () => {
