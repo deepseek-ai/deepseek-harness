@@ -38,14 +38,14 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 1. 在 DeepSeek 官网导出全部会话，下载 `deepseek_data-*.zip` 文件。
 2. 打开“设置 → 通用设置”，在“数据管理”下点击“导入 DeepSeek 会话”一行的“导入”。
 3. 对话框有下文所述的两种来源时，先选择“上传 ZIP 文件”。把 ZIP 文件拖到虚线区域，或点击该区域选择文件；区域随后显示文件名与大小，“重新选择”或再次拖入可替换文件。文件名不以 `.zip` 结尾、浏览器也未报告为 ZIP 压缩包的文件会被直接拒绝，不上传。在“导入到”中保留预选的当前会话所在工作区，或选择其他工作区，或选择“添加工作区…”添加一个目录。其下方的一行提示说明导入是一次性的：之后在 DeepSeek 官网的对话不会同步过来。
-4. 点击“导入”。对话框随后显示该文件、一行状态文字和进度条，只保留“取消”一个操作。在服务页面上，进度条显示上传百分比；如果页面通过自己的传输通道携带压缩包，则没有字节进度，进度条直接从 Host 读取压缩包开始。两种情况下随后都显示写入会话时的“正在导入 n/K”；关闭对话框会取消请求。
+4. 点击“导入”。对话框随后显示该文件、一行状态文字和进度条，只保留“取消”一个操作。在服务页面上，进度条显示上传百分比；如果页面通过自己的传输通道携带压缩包，则没有字节进度，进度条直接从 Host 读取压缩包开始。两种情况下随后都显示写入会话时的“正在导入 n/K”。进度条按阶段中可度量的部分填充；没有可度量的部分时改为滑动，包括第一个会话写入之前的导入阶段。关闭对话框会取消请求。
 5. 对话框报告导入了多少个会话、导入到哪个工作区。这一行下方用较小的字依次列出：多少个会话无法导入（错误色），多少个较早的会话超出上限。无论导入以何种方式结束，会话列表都会刷新，失败或取消之前已写入的会话随之出现。
 
 ### 从 DeepSeek 账号导入
 
 Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框多出第二个来源“从账号导入”，打开后默认选中它，无论是否已登录账号。两者缺一时，对话框只有上传一种来源。
 
-1. 按上文打开对话框，“从账号导入”已被选中。卡片显示已登录的账号；没有登录时显示“登录”，点击后打开 DeepSeek 登录对话框。
+1. 按上文打开对话框，“从账号导入”已被选中。卡片显示已登录账号的头像、名称和掩码后的联系方式；没有登录时显示“登录”，点击后打开 DeepSeek 登录对话框。
 2. 选择工作区，点击“导入”。Host 请求 DeepSeek 导出该账号的会话，等待导出完成，下载导出文件，再按上传压缩包的方式导入。对话框依次显示各阶段：请求导出、等待 DeepSeek、下载百分比，然后是“正在导入 n/K”。
 3. 在 DeepSeek 写导出期间关闭对话框，只停止本 Host 上的等待。再次点击“导入”会接着等待同一次导出，或在它完成后直接下载。
 4. 距上一次导出不久时，DeepSeek 可能拒绝重新导出。这时导入使用上一次的导出，结果中多一行说明该导出的生成时间，之后的新会话不在其中。
@@ -55,7 +55,8 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `maxSessions` | `1000` | 一次导入最多写入的会话数，按导出索引中最近更新的顺序取会话。 |
-| `maxUploadBytes` | `536870912`（512 MiB） | 一次上传或账号下载可携带的最大导出压缩包；导入期间整个压缩包保存在内存中。 |
+| `maxUploadBytes` | `5368709120`（5 GiB） | 一次上传或账号下载可携带的最大导出压缩包。DeepSeek 导出 API 写出的压缩包不超过 5 GB，默认值可以接收它写出的每一份导出。 |
+| `stagingDirectory` | 系统临时目录下的 `dsh-deepseek-chat-import` | 导入期间暂存压缩包的目录，需要容纳一份 `maxUploadBytes` 大小的压缩包。暂存文件没有文件名，导入结束或 Host 进程退出时其空间被释放。系统临时目录可能由内存支撑，所以随产品发布的 Web 与 Desktop 组合把它设为 `$DSH_HOME/cache/deepseek-chat-import`。补丁给这一行设置 `config` 时会替换整份配置，要保留该目录就需要重新写出这个字段。 |
 | `maxEntryBytes` | `268435456`（256 MiB） | 压缩包中单个条目声明的最大解压后大小；更大的条目永远不会被解压。 |
 | `maxTitleBytes` | `80` | 导入标题的最大 UTF-8 字节数；应与组合中 session-title 的 `maxTitleBytes` 保持一致。 |
 | `exportPollIntervalMs` | `3000` | 账号导入：两次读取服务端导出任务之间的等待时间。 |
@@ -72,16 +73,16 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 - `READ_LINK` 记录按链接页面逐行写成 Markdown 链接 `[title](url)`；缺少标题时以 URL 作为链接文本，缺少 URL 时只写标题。`PARTIAL_FILE_READ`、`TOOL_FIND`、`TIP` 和 `CONTENT_RISK` 记录不导入，官网同样不把它们显示为回答正文。
 - 回答被内容过滤撤回（`CONTENT_FILTER`）的提问与该回答一起略去：两者都不显示，模型也看不到。没有其他 turn 的会话不导入。
 - 其他状态不是 `FINISHED` 的回答、模板回答以及没有可导入内容的回答不进入模型上下文；该 turn 以错误行结束，显示原因与固定的 `DEEPSEEK_EXPORT_*` 代码。提问保留。
-- 再次导入同一导出会再写入一组会话。账号导入每次都带来全部最近的会话，所以第二次导入会与第一次重复。开始导入之前，对话框在“导入到”下方说明这一点。
+- 再次导入同一导出会再写入一组会话。账号导入每次都带来最近更新的对话，最多 `maxSessions` 个，所以第二次导入会与第一次重复。开始导入之前，对话框在“导入到”下方说明一次最多导入多少个对话，以及再次导入会产生重复的会话。
 - 账号导入写入的会话与上传同一份导出完全相同。导出中保存账号资料的 `user.json` 不被读取。
 
 ### 失败
 
-在流式扫描之前检测到的失败不写入任何内容。每个会话在写入前都完成转换，并经 `Session.create` 校验种子；失败的会话被跳过，不影响其他会话。压缩包结构在扫描中途损坏时，会以 `unreadable-archive` 失败，而在那之前交付的会话已经写入；失败应答不会列出它们。对话框在文件区域下方显示每种原因的本地化说明，并在原因属于下表前六项（压缩包本身的缺陷）时把该区域的边框标为错误色；Host 报告的 `too-large` 失败改为显示 Host 自己的说明，其中给出它所应用的上限。
+在第一遍扫描之前检测到的失败不写入任何内容；压缩包的目录在那之前整体读完，所以目录损坏的压缩包会被拒绝，不写入任何内容。每个会话在写入前都完成转换，并经 `Session.create` 校验种子；失败的会话或条目读不出来的会话被跳过，不影响其他会话。对话框在文件区域下方显示每种原因的本地化说明，并在原因属于下表前六项（压缩包本身的缺陷）时把该区域的边框标为错误色；Host 报告的 `too-large` 失败改为显示 Host 自己的说明，其中给出它所应用的上限。
 
 | 原因 | 何时出现 |
 |---|---|
-| `too-large` | 文件或账号导出超过 `maxUploadBytes`，或某条目声明或实际存储的字节数超过 `maxEntryBytes`（包括 `manifest.json` 与 `chat_session_index.json`）；浏览器先检查文件大小，Host 读到 `maxUploadBytes` 即停止，超过 `maxEntryBytes` 的条目永远不会被解压。 |
+| `too-large` | 文件或账号导出超过 `maxUploadBytes`，或某条目声明的字节数超过 `maxEntryBytes`（包括 `manifest.json` 与 `chat_session_index.json`）；浏览器先检查文件大小，Host 把暂存文件写到 `maxUploadBytes` 即停止，超过 `maxEntryBytes` 的条目永远不会被读取。 |
 | `unreadable-archive` | 文件不是可读取的 ZIP 压缩包，`manifest.json` 已损坏，未压缩（stored）条目声明的大小与其实际字节数不一致，或有两个中央目录条目同名。 |
 | `missing-manifest` | 压缩包中没有 `manifest.json`。 |
 | `missing-index` | 压缩包中没有可读取的 `chat_session_index.json`。 |
@@ -95,6 +96,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 | `export-failed` | 账号导入：服务端未能写出导出，导入再次请求后仍然如此。 |
 | `export-timeout` | 账号导入：服务端没有在 `exportWaitTimeoutMs` 内完成导出。导出仍会继续，之后的导入会接着等待它。 |
 | `download-failed` | 账号导入：已完成的导出无法下载。 |
+| `staging-failed` | Host 无法在 `stagingDirectory` 中创建或写入暂存文件，例如磁盘已满。 |
 
 超过上限、已损坏、无法解析或转换的会话文件，以及无法存储的会话，会被跳过并计入结果；Host 日志写明原因。压缩包无法提供的图片成为文件卡片，Host 日志同样写明。取消时已写入的会话保留。
 
@@ -112,9 +114,9 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 |---|---|
 | [`src/protocol.ts`](src/protocol.ts) | 上传路径 `/api/deepseek-chat-import/archive`、账号导入路径 `/api/deepseek-chat-import/account` 及它们相对文档的形式 |
 | [`src/upload.ts`](src/upload.ts) | `createUploadRoute()` 与 `createAccountRoute()`：请求校验、流式 NDJSON 应答与取消 |
-| [`src/account-export.ts`](src/account-export.ts) | `downloadAccountExport()`：请求导出、等待导出任务，以及有界的下载 |
-| [`src/bounded-body.ts`](src/bounded-body.ts) | `readBounded()`：把一个 HTTP 请求体或响应体读入内存，以字节数为上限 |
-| [`src/archive.ts`](src/archive.ts) | `openExportArchive()`：ZIP 中央目录、只解压调用方所需条目（受 `maxEntryBytes` 约束）的流式扫描，以及按名读取单个条目 |
+| [`src/account-export.ts`](src/account-export.ts) | `downloadAccountExport()`：请求导出、等待导出任务，以及下载到暂存目录的有界下载 |
+| [`src/staged-archive.ts`](src/staged-archive.ts) | `stageBody()`：把一个 HTTP 请求体或响应体写入暂存目录中一个没有文件名的文件，以字节数为上限 |
+| [`src/archive.ts`](src/archive.ts) | `openExportArchive()`：经文件描述符用 yauzl 读取压缩包目录、只读取调用方所需条目（受 `maxEntryBytes` 约束）的扫描，以及按名读取单个条目 |
 | [`src/format.ts`](src/format.ts) | zod 校验 `manifest.json`、会话文件和本包映射的 fragment 类型 |
 | [`src/conversation.ts`](src/conversation.ts) | 纯函数 `selectBranch()` 与 `convertConversation()`：消息树到种子事件 |
 | [`src/importer.ts`](src/importer.ts) | `importDeepseekChatExport()`：索引选择、图片扫描、会话扫描、写入与附加工作区 |
@@ -127,7 +129,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 账号导入
 
-浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先调用 `requestChatHistoryExport()`，再每隔 `exportPollIntervalMs` 读取一次 `getChatHistoryExport()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。失败、不存在或已过期的任务会再请求一次。令牌、Harness API 地址和业务码由账号服务负责，本包只解释结果。完成的任务带有签名链接，Host 不带账号令牌和任何账号请求头去下载，读入一个以 `maxUploadBytes` 为上限的缓冲区。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
+浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，`maxSessions` 字段是对话框提示里写出的上限，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先调用 `requestChatHistoryExport()`，再每隔 `exportPollIntervalMs` 读取一次 `getChatHistoryExport()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。失败、不存在或已过期的任务会再请求一次。令牌、Harness API 地址和业务码由账号服务负责，本包只解释结果。完成的任务带有签名链接，Host 不带账号令牌和任何账号请求头去下载，读入一个以 `maxUploadBytes` 为上限的缓冲区。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
 
 ### 事件映射
 
@@ -135,7 +137,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 写入
 
-导入不创建 live Agent，一次只处理一个会话。索引选出会话后，第一遍流式扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在会话到达时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `Session.create()` 做与 live 会话相同的种子校验；`sessionPersistence.create()` 写入 header 与事件，句柄 flush 后关闭。投影缓存的 `coldSnapshot()` 刷新侧栏读取的标题与活动时间，`attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志不含 `session/end-seed`；首次打开时普通恢复路径追加它。导入在会话之间让出事件循环。冷写入不发 `session/created`，所以浏览器在每次尝试后都调用 `sessions.refresh()`。
+导入不创建 live Agent，一次只处理一个会话。索引选出会话后，对暂存压缩包的第一遍扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在读到会话时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `Session.create()` 做与 live 会话相同的种子校验；`sessionPersistence.create()` 写入 header 与事件，句柄 flush 后关闭。投影缓存的 `coldSnapshot()` 刷新侧栏读取的标题与活动时间，`attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志不含 `session/end-seed`；首次打开时普通恢复路径追加它。导入在会话之间让出事件循环。冷写入不发 `session/created`，所以浏览器在每次尝试后都调用 `sessions.refresh()`。
 
 </details>
 
@@ -172,11 +174,8 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **压缩包保存在内存中**——导入期间整个上传内容保存在 Host 内存中，受 `maxUploadBytes` 约束，另加一个转换后的会话、同一时间的一张图片条目，以及已保存图片的引用；同一 Host 一次只运行一个导入。索引未选中的会话和图片都不会被解压。
-- **同步解压**——流式扫描用 fflate 的 `UnzipInflate` 同步解压每个选中的条目。声明很小的 `originalSize` 却携带高压缩比数据的条目会一直解压到条目结束，`maxEntryBytes` 只阻止这些字节被保留。构造出来的压缩包可以让 Host 长时间忙于解压，之后该条目才被拒绝。
-- **重复的本地文件头**——重复检测只覆盖中央目录。第二个本地文件头改成已有条目名时不会被发现，因此压缩包可以交付比索引列出的更多的会话，写入数量也没有额外限制。
-- **压缩包损坏时的部分写入**——压缩包结构在部分条目交付之后损坏时，会以 `unreadable-archive` 失败，而那些会话已经写入；失败应答不会列出它们。
-- **`read()` 截断**——`ExportArchive.read` 最多返回条目声明的大小，解压结果更大时截断到该大小；`stream` 把同一情况报告为大小失败。manifest、索引与补位会话按名读取，因此其中一项可能被截断。每次按名读取还会重新解析整个中央目录：manifest 与索引各付一次，补位会话再付一次。
+- **压缩包暂存在磁盘上**——整个压缩包写入 `stagingDirectory` 中一个没有文件名的文件，再从那里读取，因此导入需要与压缩包大小相当的空闲磁盘空间（最多 `maxUploadBytes`），空间不足时以 `staging-failed` 失败。Host 内存中同一时间只有一个条目（受 `maxEntryBytes` 约束），另加一个转换后的会话和已保存图片的引用；同一 Host 一次只运行一个导入。索引未选中的条目不会被读取。删除已打开文件的文件名是 POSIX 系统的标准行为，已在 macOS 上运行过；Windows 上没有运行过。
+- **目录缺陷会拒绝整个压缩包**——yauzl 在打开压缩包时校验每一条目录记录。stored 条目的两个大小不一致，或条目名是绝对路径、含有 `..` 段时，整个导入以 `unreadable-archive` 失败，而不是只跳过该条目。
 - **通道形态下没有上传百分比**——页面经 `__DSH_TRANSPORT__.fetch` 携带压缩包时不报告字节进度，对话框只显示读取与导入阶段。
 - **只支持一种导出结构**——导入器针对 2026-11-12 结构：`current_message_id`、`stage_id`、工具状态、链接与查找字段以及新的记录类型。该结构新增的字段按可选读取，因此更旧的 v3 压缩包仍能导入，但它不是支持目标。
 - **不支持目录和 Host 路径**——不能导入解压后的导出目录或 Host 路径；来源只有上传的 ZIP 和账号导出。
@@ -197,6 +196,6 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 <details>
 <summary>维护者工作上下文——点击展开</summary>
 
-`tests/conversation.host.spec.ts` 覆盖映射规则，`tests/archive.host.spec.ts` 覆盖压缩包视图，`tests/upload.host.spec.ts` 覆盖两条路由，`tests/account-export.host.spec.ts` 覆盖请求导出、等待与下载，`tests/importer.host.spec.ts` 用合成 ZIP 覆盖编排，`tests/resume.host.spec.ts` 覆盖经生产 agent loop 继续对话，`tests/composition.host.spec.ts` 覆盖 Loader 组合，`tests/*.client.spec.*` 覆盖设置行、对话框、上传与挂载。`apps/web/tests/deepseek-chat-import-account.e2e.ts` 在随发行版交付的 Web 组合中、面向本机回环的账号服务器驱动账号导入。keyless Web 快照 `snapshots/web/deepseek-chat-import/`（驱动为 `apps/web/tests/deepseek-chat-import.e2e.ts`）经路由导入一个合成导出，并以一轮录制的模型回复继续其中一个导入的会话。修改 fragment 映射时，在同一变更中更新 Agent Note 中的映射表。
+`tests/conversation.host.spec.ts` 覆盖映射规则，`tests/archive.host.spec.ts` 覆盖基于暂存文件的压缩包视图，`tests/upload.host.spec.ts` 覆盖两条路由与暂存，`tests/account-export.host.spec.ts` 覆盖请求导出、等待与下载，`tests/importer.host.spec.ts` 用合成 ZIP 覆盖编排，`tests/resume.host.spec.ts` 覆盖经生产 agent loop 继续对话，`tests/composition.host.spec.ts` 覆盖 Loader 组合，`tests/*.client.spec.*` 覆盖设置行、对话框、上传与挂载。`apps/web/tests/deepseek-chat-import-account.e2e.ts` 在随发行版交付的 Web 组合中、面向本机回环的账号服务器驱动账号导入。keyless Web 快照 `snapshots/web/deepseek-chat-import/`（驱动为 `apps/web/tests/deepseek-chat-import.e2e.ts`）经路由导入一个合成导出，并以一轮录制的模型回复继续其中一个导入的会话。修改 fragment 映射时，在同一变更中更新 Agent Note 中的映射表。
 
 </details>

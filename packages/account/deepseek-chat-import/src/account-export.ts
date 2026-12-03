@@ -1,13 +1,15 @@
 /**
  * Account source of an import: ask the DeepSeek account service to export the
  * signed-in account's chat history, follow the export task until the server
- * finishes it, and download the ZIP into memory. Nothing is written to disk.
+ * finishes it, and download the ZIP into an unnamed file of the staging
+ * directory.
  */
 
 import { setTimeout as delay } from 'node:timers/promises'
 import type { AccountClientMetadata, ChatHistoryExport, ChatHistoryExportRequestOutcome } from '@deepseek-ai/dsh-deepseek-account/types'
 import { ExportSourceError } from './archive.ts'
-import { readBounded } from './bounded-body.ts'
+import { stageBody } from './staged-archive.ts'
+import type { StagedArchive } from './staged-archive.ts'
 
 /** The account-service operations an account import calls; the `deepseekAccount` service satisfies it. */
 export interface AccountExportSource {
@@ -35,8 +37,10 @@ export interface AccountExportRequest {
   readonly pollIntervalMs: number
   /** Longest wait for the server to finish the export, in milliseconds. */
   readonly waitTimeoutMs: number
-  /** Largest accepted export, in bytes; the whole export is held in memory. */
+  /** Largest accepted export, in bytes. */
   readonly maxBytes: number
+  /** Directory the download is staged in. */
+  readonly stagingDirectory: string
   /** Reports that the export was requested, then each wait for the server. */
   readonly onState: (state: 'requesting' | 'waiting') => void
   /** Reports the bytes downloaded so far and the declared size, or null when the download declared none. */
@@ -45,8 +49,8 @@ export interface AccountExportRequest {
 
 /** A downloaded account export. */
 export interface AccountExportArchive {
-  /** Complete ZIP bytes. */
-  readonly archive: Uint8Array
+  /** The staged ZIP file, which the caller closes. */
+  readonly archive: StagedArchive
   /** When the server finished the export, in Unix milliseconds. */
   readonly exportedAt: number
   /** Whether the server refused a new export, so this is the one it already had. */
@@ -74,9 +78,9 @@ function next(task: Exclude<ChatHistoryExport, { status: 'finished' }>): 'wait' 
  * @param account - account-service operations.
  * @param request - limits and progress callbacks.
  * @param signal - cancels the wait and the download; the server-side export continues.
- * @returns the ZIP bytes and when the server finished the export.
+ * @returns the staged ZIP file and when the server finished the export.
  * @throws {ExportSourceError} `signed-out`, `no-chat-account`, `account-request-failed`, `export-failed`,
- *   `export-timeout`, `download-failed`, or `too-large`.
+ *   `export-timeout`, `download-failed`, `staging-failed`, or `too-large`.
  */
 export async function downloadAccountExport(
   account: AccountExportSource, request: AccountExportRequest, signal: AbortSignal,
@@ -118,9 +122,9 @@ export async function downloadAccountExport(
   }
 }
 
-/** Fetch the signed link into memory, bounded by the request's byte limit. */
-async function download(url: string, request: AccountExportRequest, signal: AbortSignal): Promise<Uint8Array> {
-  let archive: Uint8Array | undefined
+/** Fetch the signed link into the staging directory, bounded by the request's byte limit. */
+async function download(url: string, request: AccountExportRequest, signal: AbortSignal): Promise<StagedArchive> {
+  let archive: StagedArchive | undefined
   try {
     // The link is signed, so the request carries neither the account token nor any account header.
     const response = await fetch(url, { signal })
@@ -128,7 +132,7 @@ async function download(url: string, request: AccountExportRequest, signal: Abor
       await response.body?.cancel()
       throw new ExportSourceError('download-failed', `the export download answered HTTP ${response.status}`)
     }
-    archive = await readBounded(response, request.maxBytes, signal, request.onDownload)
+    archive = await stageBody(request.stagingDirectory, response, request.maxBytes, signal, request.onDownload)
   } catch (error) {
     signal.throwIfAborted()
     if (error instanceof ExportSourceError) throw error

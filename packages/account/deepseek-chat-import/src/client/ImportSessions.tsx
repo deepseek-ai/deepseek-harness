@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } fr
 import clsx from 'clsx'
 import {
   Button, fileSizeText, FileTypeIcon, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconFolderCloseRegular,
-  IconUploadOutlineMedium, IconUserOutlineRegular, IconWarningOutlineRegular, Modal, SegmentedTabs,
+  IconUploadOutlineMedium, IconUserOutlineMedium, IconUserOutlineRegular, IconWarningOutlineRegular, Modal, SegmentedTabs,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -51,6 +51,8 @@ export interface DeepseekChatImportAccount {
   readonly name: string | null
   /** Masked phone number or email address. */
   readonly contact: string | null
+  /** URL of the profile picture, or null when the account has none. */
+  readonly avatarUrl: string | null
 }
 
 /** Callbacks injected by the plugin apply closure. */
@@ -58,10 +60,11 @@ export interface DeepseekChatImportInjected {
   /** Account import availability and sign-in state, observed through a framework hook. */
   readonly hooks: { accountSource: HostObservable<DeepseekChatImportAccountSource> }
   /**
-   * Ask the Host whether it can import from the account.
-   * @returns settles once `accountSource` reflects the answer, or once the question failed; it never rejects.
+   * Ask the Host what it can import.
+   * @returns the most Sessions one import writes, once `accountSource` reflects the answer, or null when the question
+   * failed; it never rejects.
    */
-  readonly refreshAccountSource: () => Promise<void>
+  readonly readHostLimits: () => Promise<number | null>
   /**
    * Read the signed-in account's display identity.
    * @returns the identity, or null when it cannot be read.
@@ -113,13 +116,14 @@ type Translate = ImportSessionsRowProps['t']
  * @returns the row, or nothing when the Peer may not import.
  */
 export function ImportSessionsRow(props: ImportSessionsRowProps) {
-  const { useRemoteAccess, refreshAccountSource, t } = props
+  const { useRemoteAccess, readHostLimits, t } = props
   const allowed = useRemoteAccess('deepseekChatImport/limits')
-  const [open, setOpen] = useState(false)
+  /** The open dialog with the session limit the Host named for it, or null while the dialog is closed. */
+  const [dialog, setDialog] = useState<{ readonly maxSessions: number | null } | null>(null)
   if (!allowed) return null
   // The Host is asked when the user opens the import, and the dialog waits for the answer, so its sources do not
   // change under the user.
-  const openDialog = (): void => { void refreshAccountSource().then(() => { setOpen(true) }) }
+  const openDialog = (): void => { void readHostLimits().then((maxSessions) => { setDialog({ maxSessions }) }) }
   return (
     <div className={css.row}>
       <div className={css.rowText}>
@@ -127,7 +131,7 @@ export function ImportSessionsRow(props: ImportSessionsRowProps) {
         <div className={css.rowDescription}>{t('settings.description')}</div>
       </div>
       <button type="button" className={css.rowAction} onClick={openDialog}>{t('settings.action')}</button>
-      {open && <ImportDialog {...props} onClose={() => { setOpen(false) }} />}
+      {dialog !== null && <ImportDialog {...props} maxSessions={dialog.maxSessions} onClose={() => { setDialog(null) }} />}
     </div>
   )
 }
@@ -144,7 +148,7 @@ type ImportSource = 'account' | 'file'
 /** What a started import reads: the chosen archive, or the account its card names. */
 type ImportOrigin =
   | { readonly source: 'file'; readonly file: File }
-  | { readonly source: 'account'; readonly name: string; readonly contact: string | null }
+  | { readonly source: 'account'; readonly name: string; readonly contact: string | null; readonly avatarUrl: string | null }
 
 type DialogState =
   | { readonly phase: 'editing'; readonly error: DialogFailure | null }
@@ -170,8 +174,8 @@ function isZip(file: File): boolean {
 
 function ImportDialog({
   importArchive, importAccount, loadAccount, signIn, formatTime, useAccountSource, renderFactorySlot, useSessions, useWorkspaces,
-  onClose, t,
-}: ImportSessionsRowProps & { onClose: () => void }) {
+  maxSessions, onClose, t,
+}: ImportSessionsRowProps & { maxSessions: number | null; onClose: () => void }) {
   const account = useAccountSource(state => state)
   const workspaces = useWorkspaces(state => state.items)
   const currentSessionId = useSessions(state => Object.values(state.byId)
@@ -292,7 +296,7 @@ function ImportDialog({
         <div className={css.form}>
           {state.origin.source === 'file'
             ? <ChosenFile file={state.origin.file} />
-            : <AccountCard name={state.origin.name} contact={state.origin.contact} />}
+            : <AccountCard name={state.origin.name} contact={state.origin.contact} avatarUrl={state.origin.avatarUrl} />}
           <div className={css.progressBlock}>
             <div className={css.progressText} role="status">{progressText}</div>
             <ProgressBar progress={state.progress} label={progressText} />
@@ -304,8 +308,8 @@ function ImportDialog({
   }
   const { error } = state
   const accountName = profile?.name ?? t('dialog.accountFallback')
-  const accountContact = profile?.contact ?? null
-  const origin = importOrigin(source, account.signedIn, { name: accountName, contact: accountContact }, file)
+  const accountCard = { name: accountName, contact: profile?.contact ?? null, avatarUrl: profile?.avatarUrl ?? null }
+  const origin = importOrigin(source, account.signedIn, accountCard, file)
   const dropTitle = t(dragging ? 'dialog.dropActive' : 'dialog.drop')
   const tabId = (value: ImportSource) => `${ids}-source-${value}`
   const panel = account.offered ? { role: 'tabpanel', id: `${ids}-source`, 'aria-labelledby': tabId(source) } : {}
@@ -343,26 +347,27 @@ function ImportDialog({
         )}
         <div className={css.sourceBlock} {...panel}>
           {source === 'account' && (account.signedIn
-            ? <AccountCard name={accountName} contact={accountContact} />
+            ? <AccountCard {...accountCard} />
             : (
-              <div className={clsx(css.source, css.signedOut)}>
-                <span className={css.signedOutText}>{t('dialog.accountSignedOut')}</span>
-                {account.canSignIn && <Button className={css.signIn} variant="outline" onClick={signIn}>{t('dialog.signIn')}</Button>}
+              <div className={clsx(css.source, css.stack, css.signedOut)}>
+                <IconUserOutlineMedium size={20} className={css.stackIcon} />
+                {account.canSignIn && <Button className={css.signIn} variant="outline" size="sm" onClick={signIn}>{t('dialog.signIn')}</Button>}
+                <span className={css.stackHint}>{t('dialog.accountSignedOut')}</span>
               </div>
             ))}
           {source === 'file' && (file === null
             ? (
               <button
                 type="button"
-                className={clsx(css.source, css.drop, dragging && css.dragging, error?.file === true && css.invalid)}
+                className={clsx(css.source, css.stack, css.drop, dragging && css.dragging, error?.file === true && css.invalid)}
                 aria-describedby={`${ids}-hint`}
                 data-modal-autofocus
                 onClick={() => { fileInput.current?.click() }}
                 {...dropTarget}
               >
-                <IconUploadOutlineMedium size={20} className={css.dropIcon} />
-                <span className={css.dropTitle}>{dropTitle}</span>
-                <span className={css.dropHint} id={`${ids}-hint`}>{t('dialog.dropHint')}</span>
+                <IconUploadOutlineMedium size={20} className={css.stackIcon} />
+                <span className={css.stackTitle}>{dropTitle}</span>
+                <span className={css.stackHint} id={`${ids}-hint`}>{t('dialog.dropHint')}</span>
               </button>
             )
             : (
@@ -421,6 +426,7 @@ function ImportDialog({
           <IconWarningOutlineRegular size={12} className={css.noteIcon} />
           <span className={css.noteLines}>
             <span>{t('dialog.oneTimeNote')}</span>
+            {maxSessions !== null && <span>{t('dialog.limitNote', { count: String(maxSessions) })}</span>}
             <span>{t('dialog.repeatNote')}</span>
           </span>
         </p>
@@ -456,16 +462,29 @@ function ChosenFile({ file, invalid = false, dragging = false, dropTarget, child
   )
 }
 
-/** The signed-in account in the same box as the chosen archive: a placeholder portrait, the name, and the masked contact. */
-function AccountCard({ name, contact }: { name: string; contact: string | null }) {
+/**
+ * The signed-in account, stacked like the empty drop zone: the portrait where the upload glyph is, then the name and
+ * the masked contact. The contact line keeps its height before the profile arrives, so the card does not shift.
+ */
+function AccountCard({ name, contact, avatarUrl }: { name: string; contact: string | null; avatarUrl: string | null }) {
   return (
-    <div className={css.source}>
-      <span className={css.accountIcon}><IconUserOutlineRegular size={16} /></span>
-      <div className={css.fileText}>
-        <span className={css.fileName} title={name}>{name}</span>
-        {contact !== null && <span className={css.fileSize}>{contact}</span>}
-      </div>
+    <div className={clsx(css.source, css.stack)}>
+      <AccountPortrait avatarUrl={avatarUrl} />
+      <span className={css.fileName} title={name}>{name}</span>
+      <span className={css.fileSize}>{contact ?? '\u00a0'}</span>
     </div>
+  )
+}
+
+/** The account's picture; an account without one, or a picture that does not load, shows the placeholder glyph. */
+function AccountPortrait({ avatarUrl }: { avatarUrl: string | null }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  return (
+    <span className={css.portrait}>
+      {avatarUrl !== null && avatarUrl !== failedUrl
+        ? <img className={css.portraitImage} src={avatarUrl} alt="" referrerPolicy="no-referrer" onError={() => { setFailedUrl(avatarUrl) }} />
+        : <IconUserOutlineRegular size={16} />}
+    </span>
   )
 }
 
@@ -474,16 +493,16 @@ function AccountCard({ name, contact }: { name: string; contact: string | null }
  * What the chosen source would import.
  * @param source - the selected source.
  * @param signedIn - whether a DeepSeek account is signed in.
- * @param card - the account's name and contact as its card shows them.
+ * @param card - the account's name, contact, and picture as its card shows them.
  * @param file - the chosen archive, or null before one is chosen.
  * @returns the origin, or null while the account is signed out or no archive is chosen.
  */
 function importOrigin(
-  source: ImportSource, signedIn: boolean, card: { name: string; contact: string | null }, file: File | null,
+  source: ImportSource, signedIn: boolean, card: { name: string; contact: string | null; avatarUrl: string | null }, file: File | null,
 ): ImportOrigin | null {
   if (source === 'account') {
     if (!signedIn) return null
-    return { source: 'account', name: card.name, contact: card.contact }
+    return { source: 'account', ...card }
   }
   if (file === null) return null
   return { source: 'file', file }
@@ -506,21 +525,40 @@ function runningText(progress: ImportProgress, t: Translate): string {
   }
 }
 
-/** The measured part of a phase, or nothing for a phase without a known end, which the bar shows as indeterminate. */
-function progressValue(progress: ImportProgress): { value: number; max: number } | Record<string, never> {
+/**
+ * The measured part of a phase, or undefined while nothing is measured: a phase without a known end, and the import
+ * before its first Session is written, when the Host is still storing images.
+ */
+function progressValue(progress: ImportProgress): { value: number; max: number } | undefined {
   switch (progress.phase) {
     case 'uploading': return { value: progress.fraction, max: 1 }
-    case 'downloading': return progress.total === null || progress.total === 0 ? {} : { value: progress.received, max: progress.total }
-    case 'importing': return { value: progress.done, max: progress.total }
+    case 'downloading': return progress.total === null || progress.total === 0 ? undefined : { value: progress.received, max: progress.total }
+    case 'importing': return progress.done === 0 ? undefined : { value: progress.done, max: progress.total }
     case 'reading':
     case 'requesting':
-    case 'waiting': return {}
+    case 'waiting': return undefined
   }
 }
 
-/** Upload or download fraction, Sessions written of the target, or an indeterminate bar while the Host or the server works. */
+/**
+ * Upload or download fraction, or Sessions written of the target, as a filled part of the track; while nothing is
+ * measured, two runs sweep the track instead.
+ */
 function ProgressBar({ progress, label }: { progress: ImportProgress; label: string }) {
-  return <progress className={css.progress} aria-label={label} {...progressValue(progress)} />
+  const measured = progressValue(progress)
+  if (measured === undefined) {
+    return (
+      <div className={css.progress} role="progressbar" aria-label={label}>
+        <span className={css.progressRun} />
+        <span className={clsx(css.progressRun, css.progressRunLate)} />
+      </div>
+    )
+  }
+  return (
+    <div className={css.progress} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={measured.max} aria-valuenow={measured.value}>
+      <span className={css.progressFill} style={{ inlineSize: `${(measured.value / measured.max) * 100}%` }} />
+    </div>
+  )
 }
 
 function failureText(outcome: Extract<DeepseekChatImportOutcome, { ok: false }>, t: Translate): string {
@@ -542,6 +580,7 @@ function failureText(outcome: Extract<DeepseekChatImportOutcome, { ok: false }>,
     case 'export-failed': return t('error.export-failed')
     case 'export-timeout': return t('error.export-timeout')
     case 'download-failed': return t('error.download-failed')
+    case 'staging-failed': return t('error.staging-failed')
     case 'upload-failed': return t('error.upload-failed', { message: outcome.message })
     case 'request-failed': return t('error.request-failed', { message: outcome.message })
     case 'unknown': return t('error.unknown', { message: outcome.message })

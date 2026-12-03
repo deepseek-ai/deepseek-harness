@@ -1322,7 +1322,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote limits(signal: AbortSignal): DeepseekChatImportLimits',
         description: 'Report what the browser reads before it offers an import. Only the owner may import, so every other principal is refused.',
         parameters: [{ name: 'signal', description: 'Client cancellation or Remote withdrawal.' }],
-        returns: 'the largest accepted archive size, and whether the Host can import from the DeepSeek account.',
+        returns: 'the largest accepted archive size, the most Sessions one import writes, and whether the Host can import from the DeepSeek account.',
         throws: ['{RemoteError} `deepseekChatImport/owner-only` for a caller that is not the owner.'],
       },
     ],
@@ -8077,7 +8077,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DeepseekChatImportLimits',
-    declaration: 'export interface DeepseekChatImportLimits {\n    maxUploadBytes: number;\n    account: boolean;\n}',
+    declaration: 'export interface DeepseekChatImportLimits {\n    maxUploadBytes: number;\n    maxSessions: number;\n    account: boolean;\n}',
   },
   {
     name: 'DeepSeekLlmApiExtensionMap',

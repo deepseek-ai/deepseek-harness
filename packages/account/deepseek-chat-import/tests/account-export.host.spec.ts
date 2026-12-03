@@ -1,8 +1,16 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { strToU8 } from 'fflate'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { downloadAccountExport } from '../src/account-export.ts'
-import type { AccountExportRequest, AccountExportSource } from '../src/account-export.ts'
+import type { AccountExportArchive, AccountExportRequest, AccountExportSource } from '../src/account-export.ts'
 import { CLIENT, fileHost, finishedTask, scriptedAccount } from './helpers/account-source.ts'
+import { fileBytes } from './helpers/staged.ts'
+
+let STAGING = ''
+beforeAll(async () => { STAGING = await mkdtemp(join(tmpdir(), 'dsh-chat-import-staging-')) })
+afterAll(async () => { await rm(STAGING, { recursive: true, force: true }) })
 
 const closers: Array<() => Promise<void>> = []
 afterEach(async () => { while (closers.length > 0) await closers.pop()?.() })
@@ -19,7 +27,7 @@ function run(source: AccountExportSource, options: Partial<AccountExportRequest>
   const states: string[] = []
   const downloads: Array<[number, number | null]> = []
   const exported = downloadAccountExport(source, {
-    client: CLIENT, pollIntervalMs: 1, waitTimeoutMs: 5_000, maxBytes: 64,
+    client: CLIENT, pollIntervalMs: 1, waitTimeoutMs: 5_000, maxBytes: 64, stagingDirectory: STAGING,
     onState: (state) => { states.push(state) },
     onDownload: (received, total) => { downloads.push([received, total]) },
     ...options,
@@ -27,7 +35,14 @@ function run(source: AccountExportSource, options: Partial<AccountExportRequest>
   return { exported, states, downloads }
 }
 
-const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
+/** Read a downloaded export as text and close its staged file. */
+async function text(exported: AccountExportArchive): Promise<string> {
+  try {
+    return new TextDecoder().decode(fileBytes(exported.archive.fd))
+  } finally {
+    await exported.archive.close()
+  }
+}
 
 describe('downloadAccountExport', () => {
   it('requests an export, waits for the server to finish it, and downloads the link without account headers', async () => {
@@ -38,7 +53,7 @@ describe('downloadAccountExport', () => {
     })
     const { exported, states, downloads } = run(account.source)
     const result = await exported
-    expect([text(result.archive), result.exportedAt, result.reused]).toEqual(['zip-bytes', 1_700_000_000_000, false])
+    expect([await text(result), result.exportedAt, result.reused]).toEqual(['zip-bytes', 1_700_000_000_000, false])
     expect(states).toEqual(['requesting', 'waiting', 'waiting'])
     expect(downloads.at(-1)).toEqual([9, 9])
     expect(account.calls).toEqual([['request', CLIENT], ['task', CLIENT], ['task', CLIENT], ['task', CLIENT]])
@@ -49,7 +64,8 @@ describe('downloadAccountExport', () => {
   it('downloads the export the server already has when it refuses a new one', async () => {
     const host = await serving('earlier')
     const { exported, states } = run(scriptedAccount({ requests: ['exists'], tasks: [finishedTask(host.url)] }).source)
-    expect(await exported).toMatchObject({ reused: true, exportedAt: 1_795_872_306_000 })
+    const result = await exported
+    expect([await text(result), result.reused, result.exportedAt]).toEqual(['earlier', true, 1_795_872_306_000])
     expect(states).toEqual(['requesting'])
   })
 
@@ -84,7 +100,7 @@ describe('downloadAccountExport', () => {
     const account = scriptedAccount({ requests: ['exists', 'created'], tasks: [{ status }, { status: 'running' }, finishedTask(host.url)] })
     const result = await run(account.source).exported
     // The second request started a new export, so the result is not a reused one.
-    expect([text(result.archive), result.reused]).toEqual(['second', false])
+    expect([await text(result), result.reused]).toEqual(['second', false])
     expect(account.calls.map(([operation]) => operation)).toEqual(['request', 'task', 'request', 'task', 'task'])
   })
 
@@ -147,8 +163,17 @@ describe('downloadAccountExport', () => {
     }
     // Without a declared length the reports carry no total.
     const { exported, downloads } = run(scriptedAccount({ requests: ['exists'], tasks: [finishedTask(chunked.url)] }).source)
-    expect(text((await exported).archive)).toBe('12345')
+    expect(await text(await exported)).toBe('12345')
     expect(downloads.at(-1)).toEqual([5, null])
+  })
+
+  it('reports a staging directory it cannot write as a staging failure, not as a failed download', async () => {
+    const host = await serving('zip-bytes')
+    const blocked = join(STAGING, 'a-file')
+    await writeFile(blocked, 'not a directory')
+    await expect(run(scriptedAccount({ requests: ['exists'], tasks: [finishedTask(host.url)] }).source, { stagingDirectory: join(blocked, 'staging') }).exported)
+      .rejects.toMatchObject({ reason: 'staging-failed', message: expect.stringContaining('the archive could not be stored in the staging directory: ') as string })
+    await rm(blocked)
   })
 
   it('ends the download when the import is cancelled', async () => {

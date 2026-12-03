@@ -1,11 +1,11 @@
 /**
- * Import of a complete DeepSeek chat export held in memory into a
+ * Import of a complete DeepSeek chat export in a staged file into a
  * caller-chosen Workspace, one conversation at a time.
  *
- * `chat_session_index.json` selects the conversations to import. One streaming
- * pass then stores the images of every chosen conversation and a second
- * converts and writes each chosen conversation as its entry arrives. Nothing
- * is inflated for a conversation the index did not choose.
+ * `chat_session_index.json` selects the conversations to import. One pass
+ * over the archive then stores the images of every chosen conversation and a
+ * second converts and writes each chosen conversation as its entry is read.
+ * Nothing is read for a conversation the index did not choose.
  */
 
 import { stat } from 'node:fs/promises'
@@ -84,8 +84,8 @@ export interface DeepseekChatImportLimits {
 
 /** One import request. */
 export interface DeepseekChatImportRequest {
-  /** Complete export ZIP bytes. */
-  readonly archive: Uint8Array
+  /** Descriptor of the export ZIP file, open for reading; the caller closes it after the import settles. */
+  readonly archiveFd: number
   /** Workspace receiving the Sessions. */
   readonly workspace: DeepseekChatImportWorkspace
   /** Session count and size limits. */
@@ -135,17 +135,16 @@ interface MetadataReasons {
  *
  * Failures detected before the passes (an unreadable archive, a missing or
  * unreadable manifest or index, an oversized manifest or index entry, no
- * conversation) write nothing; an archive whose structure breaks during a pass
- * fails with `unreadable-archive` after the Sessions delivered before the break
- * were written. One streaming pass stores the images of every chosen
+ * conversation) write nothing; an entry that cannot be read during a pass is
+ * one skipped conversation or one image reported as not stored. One pass
+ * stores the images of every chosen
  * conversation before any conversation is parsed; a second converts each chosen
- * conversation as its entry arrives and looks the stored references up. Each
+ * conversation as its entry is read and looks the stored references up. Each
  * converted conversation is seed-validated with `Session.create` before it is
  * written; a conversation that fails is reported in `skipped`, the next older
  * conversation the index lists takes its place, and the others continue. That
- * replacement is read by name, so `ExportArchive.read` re-parses the central
- * directory once for it and a further image pass collects its images; neither
- * cost grows with the number of images.
+ * replacement is read by name and a further image pass collects its images, so
+ * its cost does not grow with the number of images.
  * @param deps - storage, Workspace, and id services.
  * @param request - archive bytes, target Workspace, limits, and progress callback.
  * @param signal - cancellation, checked between steps; written Sessions remain.
@@ -158,7 +157,7 @@ export async function importDeepseekChatExport(
   signal: AbortSignal,
 ): Promise<DeepseekChatImportResult> {
   const { limits, workspace } = request
-  const archive = await openExportArchive(request.archive, limits.maxEntryBytes, signal)
+  const archive = await openExportArchive(request.archiveFd, limits.maxEntryBytes, signal)
   const skipped: DeepseekChatImportSkip[] = []
   const report = (item: DeepseekChatImportSkip): void => {
     skipped.push(item)
@@ -286,8 +285,7 @@ export async function importDeepseekChatExport(
   /**
    * Read one ranked conversation by name, collect the images it references
    * with one image pass, and write it. This path serves the conversations a
-   * failure pulled in after the conversation pass; `read` re-parses the central
-   * directory once for the conversation file.
+   * failure pulled in after the conversation pass.
    */
   async function attemptRow(row: RankedRow, rank: number): Promise<boolean> {
     await assertWorkspace()
@@ -314,9 +312,9 @@ export async function importDeepseekChatExport(
 }
 
 /**
- * Store the images of the chosen conversations in one streaming pass, keyed by
+ * Store the images of the chosen conversations in one pass, keyed by
  * entry name. Only `chat_sessions/{id}_files/…` entries whose id is one of
- * `conversations` are inflated, one at a time; a conversation entry is skipped.
+ * `conversations` are read, one at a time; a conversation entry is skipped.
  * Each handled entry records either the stored reference or why it was not
  * stored, so the conversation pass can warn with that reason.
  * @param deps - services, for the attachment store.
@@ -339,7 +337,7 @@ async function storeImages(
       const conversation = imageConversationIdOf(entry.name)
       if (conversation === undefined || !conversations.has(conversation)) return false
       if (imageMediaTypeOf(entry.name) !== undefined) return true
-      // The entry is never inflated; the conversation pass reports the type
+      // The entry is never read; the conversation pass reports the type
       // only if the selected branch references it.
       stored.set(entry.name, { stored: false, reason: 'unsupported image type' })
       return false
@@ -391,7 +389,7 @@ function convertWithStoredImages(
 }
 
 /**
- * Read one metadata entry the import needs before the streaming pass.
+ * Read one metadata entry the import needs before the first pass.
  * @param archive - open archive.
  * @param name - entry name to read.
  * @param reasons - failure category when the entry is absent or unreadable.

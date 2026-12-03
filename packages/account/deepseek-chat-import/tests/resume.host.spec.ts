@@ -14,6 +14,7 @@ import { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { importDeepseekChatExport } from '../src/importer.ts'
+import { archiveFile } from './helpers/staged.ts'
 
 const BASE = Date.UTC(2026, 10, 11, 2, 0, 0)
 const at = (ms: number): string => new Date(BASE + ms).toISOString()
@@ -82,7 +83,7 @@ it('continues an imported conversation with its finished history and without exc
     createId: () => randomUUID(),
     warn: (message) => { throw new Error(message) },
   }, {
-    archive,
+    archiveFd: await archiveFile(archive),
     workspace: { id: 'workspace', path: workspace, attachSession: () => Promise.resolve() },
     limits: { maxSessions: 10, maxEntryBytes: 1024 * 1024, maxTitleBytes: 80 },
     onProgress: () => {},

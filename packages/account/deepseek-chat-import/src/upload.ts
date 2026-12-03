@@ -2,17 +2,18 @@
  * Import routes. The upload route takes one authenticated POST carrying the
  * complete export archive; the account route takes one POST naming a
  * Workspace and obtains the archive from the signed-in DeepSeek account.
- * Either archive is held in memory, imported, and released when the import
- * ends. The answer streams `application/x-ndjson` lines and one outcome line.
- * Nothing from the archive is written to disk.
+ * Either archive is staged in an unnamed file of the staging directory,
+ * imported from there, and freed when the import ends. The answer streams
+ * `application/x-ndjson` lines and one outcome line.
  */
 
 import { z } from 'zod'
 import { downloadAccountExport } from './account-export.ts'
 import type { AccountExportSource } from './account-export.ts'
 import { ExportSourceError } from './archive.ts'
-import { readBounded } from './bounded-body.ts'
 import type { DeepseekChatImportWorkspace } from './importer.ts'
+import { stageBody } from './staged-archive.ts'
+import type { StagedArchive } from './staged-archive.ts'
 import type {
   DeepseekChatImportFailureReason, DeepseekChatImportLine, DeepseekChatImportResponse, DeepseekChatImportResult,
 } from './types.ts'
@@ -29,6 +30,8 @@ export interface ImportClaim {
 export interface UploadRouteHandler {
   /** Largest accepted archive, in bytes. */
   readonly maxUploadBytes: number
+  /** Directory an archive is staged in while it is imported. */
+  readonly stagingDirectory: string
   /**
    * Take the service's single import slot.
    * @returns the claim, or undefined while another import holds it.
@@ -41,15 +44,15 @@ export interface UploadRouteHandler {
    */
   workspace(workspaceId: string): DeepseekChatImportWorkspace | undefined
   /**
-   * Import one buffered archive.
-   * @param archive - complete archive bytes.
+   * Import one staged archive.
+   * @param archiveFd - descriptor of the staged archive file, which the route closes after the import settles.
    * @param workspace - resolved target.
    * @param onProgress - Sessions imported so far and the Sessions the import tries to write.
    * @param signal - request lifetime joined with the claim.
    * @returns the import summary.
    */
   import(
-    archive: Uint8Array, workspace: DeepseekChatImportWorkspace, onProgress: (done: number, total: number) => void, signal: AbortSignal,
+    archiveFd: number, workspace: DeepseekChatImportWorkspace, onProgress: (done: number, total: number) => void, signal: AbortSignal,
   ): Promise<DeepseekChatImportResult>
   /**
    * Report an import failure that is neither an archive failure nor a cancellation.
@@ -119,12 +122,16 @@ export function createUploadRoute(handler: UploadRouteHandler): (request: Reques
       }
       const cancel = new AbortController()
       const signal = AbortSignal.any([claim.signal, request.signal, cancel.signal])
-      const archive = await readBounded(request, handler.maxUploadBytes, signal)
+      let archive: StagedArchive | undefined
+      try {
+        archive = await stageBody(handler.stagingDirectory, request, handler.maxUploadBytes, signal)
+      } catch (error) {
+        if (error instanceof ExportSourceError) return failure(error.reason, error.message)
+        throw error
+      }
       if (archive === undefined) return failure('too-large', `the archive exceeds ${handler.maxUploadBytes} bytes`)
       streaming = true
-      return answer(handler, claim, cancel, signal, async send => ({
-        ok: true, value: await handler.import(archive, workspace, (done, total) => { send({ type: 'progress', done, total }) }, signal),
-      }))
+      return answer(handler, claim, cancel, signal, send => importStaged(handler, archive, workspace, send, signal))
     } finally {
       if (!streaming) claim.release()
     }
@@ -162,6 +169,7 @@ export function createAccountRoute(handler: AccountRouteHandler): (request: Requ
           pollIntervalMs: handler.pollIntervalMs,
           waitTimeoutMs: handler.waitTimeoutMs,
           maxBytes: handler.maxUploadBytes,
+          stagingDirectory: handler.stagingDirectory,
           onState: (state) => { send({ type: 'export', state }) },
           onDownload: (received, total) => {
             if (received - reported < DOWNLOAD_LINE_BYTES && received !== total) return
@@ -169,12 +177,27 @@ export function createAccountRoute(handler: AccountRouteHandler): (request: Requ
             send({ type: 'download', received, total })
           },
         }, signal)
-        const value = await handler.import(exported.archive, workspace, (done, total) => { send({ type: 'progress', done, total }) }, signal)
+        const { value } = await importStaged(handler, exported.archive, workspace, send, signal)
         return exported.reused ? { ok: true, value, reusedExportAt: exported.exportedAt } : { ok: true, value }
       })
     } finally {
       if (!streaming) claim.release()
     }
+  }
+}
+
+/** Import one staged archive, report its progress as lines, and close the staged file when the import settles. */
+async function importStaged(
+  handler: Pick<UploadRouteHandler, 'import'>,
+  archive: StagedArchive,
+  workspace: DeepseekChatImportWorkspace,
+  send: (line: DeepseekChatImportLine) => void,
+  signal: AbortSignal,
+): Promise<{ ok: true; value: DeepseekChatImportResult }> {
+  try {
+    return { ok: true, value: await handler.import(archive.fd, workspace, (done, total) => { send({ type: 'progress', done, total }) }, signal) }
+  } finally {
+    await archive.close()
   }
 }
 
