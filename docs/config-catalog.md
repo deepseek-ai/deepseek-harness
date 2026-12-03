@@ -3007,10 +3007,14 @@ export type PiAiModality = Model<Api>['input'][number]
 /**
  * Selectable reasoning efforts for one model: each key is a level the model
  * offers (and selectors show), and its value is the wire spelling dispatch
- * sends for it. `off` alone may leave its value empty — "supported, send
- * nothing" — because for most providers not thinking is the parameter's
- * absence; every other declared level must name a wire value. A level absent
- * from the dict is not offered.
+ * sends for it. Declaring `off` states that the model can turn reasoning off;
+ * it alone may leave its value empty, and pi-ai then sends the protocol's own
+ * instruction: `reasoning.effort: "none"` on the Responses protocols,
+ * `thinking: {type: "disabled"}` on Anthropic Messages, and on Chat
+ * Completions nothing unless `compat.thinkingFormat` selects a vendor form.
+ * Every other declared level must name a wire value. A level absent from the
+ * dict is not offered, and a model without `off` receives no reasoning
+ * parameter when a request names no effort.
  */
 export type PiAiReasoningEfforts = Partial<Record<ModelThinkingLevel, string | null>>
 
