@@ -1,8 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { SESSION_FORMAT_VERSION, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { scheduleDomain } from '@deepseek-ai/dsh-schedule'
 import { createSessionFormatCatalogWithChildren } from '@deepseek-ai/dsh-session-format-catalog'
 import {
@@ -162,7 +163,10 @@ describe('WebWorker preview VFS example', () => {
     }
   })
 
-  it('restores the main production log with paging and tool coverage', () => {
+  it('restores the main production log with paging and tool coverage', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
     const { meta, inheritedEventCount, events } = readSession(VFS_EXAMPLE_SESSION_IDS.main)
     expect(meta).toMatchObject({
       id: VFS_EXAMPLE_SESSION_IDS.main,
@@ -172,13 +176,13 @@ describe('WebWorker preview VFS example', () => {
     })
     expect(events.map(event => event.seq)).toEqual(events.map((_, index) => index))
     expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
-    expect(() => Session.fromRestore(
-      brandString<SessionId>(meta.id),
+    expect(() => replaySessionFixture(ctx, {
+      id: brandString<SessionId>(meta.id),
       events,
-      meta,
+      header: meta,
       inheritedEventCount,
-      'detached',
-    )).not.toThrow()
+      eventState: 'detached',
+    })).not.toThrow()
 
     const messages = events.filter(event =>
       (event.type === 'user/message' || event.type === 'assistant/message') && event.surfaceOp === 'append')
@@ -272,7 +276,10 @@ describe('WebWorker preview VFS example', () => {
     expect(textOf(tail)).toContain('fixture-authored demonstration data, not a live model run')
   })
 
-  it('restores one-shot and continuable child Sessions with durable descriptors', () => {
+  it('restores one-shot and continuable child Sessions with durable descriptors', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
     const expected = [
       [VFS_EXAMPLE_SESSION_IDS.oneShot, 'one-shot'],
       [VFS_EXAMPLE_SESSION_IDS.continuable, 'continuable'],
@@ -290,13 +297,13 @@ describe('WebWorker preview VFS example', () => {
       expect(events.map(event => event.seq)).toEqual(events.map((_, index) => index))
       expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
       expect(foldSubagentDescriptor(events.slice(inheritedEventCount))).toMatchObject({ mode })
-      expect(() => Session.fromRestore(
-        brandString<SessionId>(meta.id),
+      expect(() => replaySessionFixture(ctx, {
+        id: brandString<SessionId>(meta.id),
         events,
-        meta,
+        header: meta,
         inheritedEventCount,
-        'detached',
-      )).not.toThrow()
+        eventState: 'detached',
+      })).not.toThrow()
     }
   })
 })

@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include, { parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
 import * as SshConfigEnvironment from '@deepseek-ai/dsh-environment-ssh-config'
@@ -19,7 +20,6 @@ import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as ToolEnvironment from '@deepseek-ai/dsh-tool-environment'
@@ -101,6 +101,7 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
   })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  await ctx.plugin(MemorySessionDataService)
   return { ctx, profile, local }
 }
 
@@ -129,7 +130,7 @@ describe('Environment bundle', () => {
     expect(ctx.toolEnvironments.hosts().map(host => [host.handle, host.local])).toEqual([['local', true], ['ssh-dev', false]])
     expect(ctx.tools.getAll().map(tool => tool.name)).not.toContain('change_host')
 
-    const session = Session.create(brandString<SessionId>('environment-bundle'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('environment-bundle') })
     await expect(ctx.environmentOption.state(session, AbortSignal.timeout(5_000))).resolves.toEqual({
       hosts: [{ handle: 'ssh-dev', displayName: 'dev' }], selection: null, startDirectory: local,
     })

@@ -26,6 +26,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as SessionLogDeepSeek from '@deepseek-ai/dsh-session-log-deepseek'
 import * as Messages from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { DeepSeekFilesClient } from '../src/files-api.ts'
 import { MESSAGES_FILES_BETA } from '../src/messages-api.ts'
 import { assemble, options, user, sourceModuleLoader } from './helpers.ts'
@@ -194,7 +195,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('DeepSeek Messages real API', () 
     await ctx.loader.await()
     const packagePath = createRequire(import.meta.url).resolve('@deepseek-ai/dsh-plugin-package-inventory-deepseek/package.json')
     const packageIdentity = JSON.parse(await readFile(packagePath, 'utf8')) as { name: string; version: string }
-    const session = ctx.sessions.create(brandString<SessionId>(`real-messages-extensions-${randomUUID()}`))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(`real-messages-extensions-${randomUUID()}`) })
     session.append('turn/start', { turn: 1 })
     const fetchImpl = globalThis.fetch
     let afterSeq: number = -1

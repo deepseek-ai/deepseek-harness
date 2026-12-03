@@ -21,6 +21,7 @@ import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { projectToolSchema, type ToolExecutionMode, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { outsideTempWorkspaceParent } from '../../../../scripts/snapshot-workspace-parent.ts'
 import {
   ImChatKey, ImMessageKey, ImSourceId, type ImBinding, type ImChat, type ImConfig, type ImHistory, type ImMessage,
@@ -849,7 +850,7 @@ describe('im_read_file', () => {
       im.media.items.set('1.2', {
         ref, file: { type: 'file', attachment: attachment as never }, mime: 'application/pdf', bytes: 3, data,
       })
-      const session = ctx.sessions.create(SessionId('im-session'), { meta: { cwd: workspace } })
+      const session = await createLiveSession(ctx, { id: SessionId('im-session'), meta: { cwd: workspace } })
       setSandboxMode(session, 'read-only')
 
       const denied = await executeToolFixture(ctx, {
@@ -896,7 +897,7 @@ describe('im_read_file', () => {
       im.media.items.set('1.2', {
         ref, file: { type: 'file', attachment: attachment as never }, mime: 'application/pdf', bytes: 3, data,
       })
-      const session = ctx.sessions.create(SessionId('im-session'), { meta: { cwd: sessionDir } })
+      const session = await createLiveSession(ctx, { id: SessionId('im-session'), meta: { cwd: sessionDir } })
       const agent = { id: session.id, session } as Agent
 
       // Staging inside the session's own workspace succeeds even though the deployment fallback points elsewhere.

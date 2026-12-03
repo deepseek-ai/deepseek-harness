@@ -12,6 +12,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionTitleService, { foldSessionTitle } from '@deepseek-ai/dsh-session-title'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const CONFIG = {
   fallbackMaxWords: 5,
@@ -26,21 +27,16 @@ afterEach(async () => {
 })
 
 async function appendPersistedTitle(ctx: Context, id: SessionId): Promise<void> {
-  const session = ctx.sessions.create(id)
-  const handle = await ctx.sessionPersistence.create(session.header)
-  try {
-    session.append('turn/start', {
-      turn: 1,
-    })
-    session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: 'Persist this session title' }],
-      source: { kind: 'user' },
-    }), { surfaceOp: 'append' })
-    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    await ctx.sessionTitle.refresh(session)
-  } finally {
-    await handle.close()
-  }
+  const session = await createLiveSession(ctx, { id })
+  session.append('turn/start', {
+    turn: 1,
+  })
+  session.append('user/message', createUserMessage({
+    content: [{ type: 'text', text: 'Persist this session title' }],
+    source: { kind: 'user' },
+  }), { surfaceOp: 'append' })
+  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  await ctx.sessionTitle.refresh(session)
 }
 
 async function expectPersistedTitle(ctx: Context, id: SessionId): Promise<void> {

@@ -1,11 +1,13 @@
 import { Context, FiberState } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ApprovalService, { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 
@@ -41,7 +43,7 @@ describe('approval state', () => {
   it('keeps only the current policy and turn flag after a long history', async () => {
     const { ctx } = await harness()
     await ctx.plugin(ApprovalService)
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-long-history') })
     setApprovalPolicy(session, 'ask')
     session.append('turn/start', { turn: 1 })
     for (let turn = 1; turn <= 1_000; turn++) {
@@ -63,7 +65,7 @@ describe('approval state', () => {
     await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await owner
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-registry-wait') })
     setApprovalPolicy(session, 'ask')
     session.append('turn/start', { turn: 1 })
     setApprovalPolicy(session, 'never')
@@ -76,7 +78,7 @@ describe('approval state', () => {
   it('rebuilds policy and turn state before a replacement service becomes ready without replaying decisions', async () => {
     const { ctx } = await harness()
     const owner = await ctx.plugin(ApprovalService)
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-replacement-rebuild') })
     expect(ctx.approval.overrideOf(session)).toBeUndefined()
     await expect(ctx.approval.request({ agent: agentFor(session), toolName: 'echo' })).rejects.toThrow('outside an open turn')
 
@@ -117,7 +119,7 @@ describe('approval state', () => {
   it('uses the retained reader for current reads and releases the unit with the service', async () => {
     const { ctx } = await harness()
     const service = await ctx.plugin(ApprovalService)
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-retained-reader') })
     setApprovalPolicy(session, 'never')
     expect(ctx.approval.overrideOf(session)).toBe('never')
     const read = vi.spyOn(session, 'eventAt')
@@ -133,7 +135,7 @@ describe('approval state', () => {
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     // The released unit keeps its last row and folds no event after the unload.
     expect(ctx.sessionProjections.checkpoint(session)).toHaveProperty('approvalState', row)
-    expect(ctx.sessionProjections.checkpoint(ctx.sessions.create())).not.toHaveProperty('approvalState')
+    expect(ctx.sessionProjections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('approval-after-unit-release') }))).not.toHaveProperty('approvalState')
     await ctx.plugin(ApprovalService)
     expect(ctx.approval.overrideOf(session)).toBe('never')
     expect(ctx.sessionProjections.checkpoint(session)['approvalState']?.val).toEqual({ policy: 'never', turnOpen: false })
@@ -146,7 +148,7 @@ describe('approval state', () => {
     const fiber = ctx.plugin(ApprovalService)
     await registration.entered
     expect(fiber.state).toBe(FiberState.LOADING)
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-registration-wait') })
     setApprovalPolicy(session, 'never')
     const loadingPrompt = await ctx.systemPrompt.assemble({ agent: agentFor(session) })
     expect(loadingPrompt.contexts).not.toContainEqual(expect.objectContaining({ name: 'approval:policy' }))
@@ -182,7 +184,7 @@ describe('approval state', () => {
   it('provides the same policy when the optional prompt service loads or restarts later', async () => {
     const { ctx } = await harness()
     await ctx.plugin(ApprovalService)
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-late-prompt') })
     setApprovalPolicy(session, 'never')
     const promptOwner = await ctx.plugin(SystemPrompt)
     const context = { agent: agentFor(session) }
@@ -198,7 +200,7 @@ describe('approval state', () => {
   it('withdraws the service while its required registry is unavailable', async () => {
     const { ctx, registry } = await harness()
     await ctx.plugin(ApprovalService)
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-registry-withdrawn') })
     setApprovalPolicy(session, 'never')
     expect(ctx.approval.overrideOf(session)).toBe('never')
     await registry.dispose()
@@ -206,7 +208,7 @@ describe('approval state', () => {
 
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.fiber.await()
-    const next = ctx.sessions.create()
+    const next = await createLiveSession(ctx, { id: brandString<SessionId>('approval-registry-restored') })
     setApprovalPolicy(next, 'ask')
     expect(ctx.approval.overrideOf(next)).toBe('ask')
     expect(ctx.sessionProjections.checkpoint(next)['approvalState']?.val).toEqual({ policy: 'ask', turnOpen: false })
@@ -220,7 +222,7 @@ describe('approval state', () => {
     const registration = deferRegistration()
     const fiber = ctx.plugin(ApprovalService)
     await registration.entered
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-handle-after-dispose') })
     setApprovalPolicy(session, 'never')
     const row = ctx.sessionProjections.checkpoint(session)['approvalState']
     const unloading = fiber.dispose()
@@ -228,7 +230,7 @@ describe('approval state', () => {
     await unloading
     session.append('turn/start', { turn: 1 })
     expect(ctx.sessionProjections.checkpoint(session)).toHaveProperty('approvalState', row)
-    expect(ctx.sessionProjections.checkpoint(ctx.sessions.create())).not.toHaveProperty('approvalState')
+    expect(ctx.sessionProjections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('approval-after-service-unload') }))).not.toHaveProperty('approvalState')
     expect(ctx.get('approval')).toBeUndefined()
     const prompt = await ctx.systemPrompt.assemble({ agent: agentFor(session) })
     expect(prompt.contexts).not.toContainEqual(expect.objectContaining({ name: 'approval:policy' }))

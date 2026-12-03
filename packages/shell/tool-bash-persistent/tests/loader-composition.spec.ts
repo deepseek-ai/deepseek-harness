@@ -1,18 +1,17 @@
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import TerminalSessionService from '@deepseek-ai/dsh-terminal'
@@ -30,6 +29,14 @@ import * as ToolBashPersistent from '@deepseek-ai/dsh-tool-bash-persistent'
 let root: string | undefined
 let context: Context | undefined
 
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
+
 afterEach(async () => {
   await context?.fiber.dispose()
   context = undefined
@@ -46,8 +53,8 @@ class PassthroughSandbox extends SandboxProvider {
 async function agent(ctx: Context, cwd: string): Promise<Agent> {
   const id = brandString<SessionId>('persistent-bash-loader-agent')
   const scope = ctx.plugin(() => {})
-  const session = Session.create(id, [], {
-    version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false,
+  const session = await createUnpublishedSession(await memoryFixtureContext(), {
+    id, seed: [], header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false },
   })
   const value: Agent = {
     id,

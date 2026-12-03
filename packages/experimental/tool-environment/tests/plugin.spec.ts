@@ -9,13 +9,13 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
-import { appendPluginRecord, Session } from '@deepseek-ai/dsh-session-store'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool, projectToolSchema, RUN_CODE_NAME, type ToolEnvironmentId, type ToolEnvironmentTarget, type ToolExecution } from '@deepseek-ai/dsh-tools'
@@ -69,6 +69,7 @@ async function boot(config: Partial<ToolEnvironment.Config> = {}, root: 'native'
   directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-environment-')))
   const ctx = new Context()
   context = ctx
+  await ctx.plugin(MemorySessionDataService)
   LOCAL = directory
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
@@ -90,8 +91,9 @@ async function boot(config: Partial<ToolEnvironment.Config> = {}, root: 'native'
 
 async function agent(ctx: Context, seed?: readonly SessionEvent[]): Promise<Agent> {
   const id = brandString<SessionId>(`tool-environment-agent-${++nextId}`)
+  const session = await createUnpublishedSession(ctx, { id, ...seed === undefined ? {} : { seed } })
   const value: Agent = {
-    id, options: {}, session: Session.create(id, seed), model: unsupportedModel(), inbox: unsupportedInbox(),
+    id, options: {}, session, model: unsupportedModel(), inbox: unsupportedInbox(),
     status: 'idle', ctx: ctx.plugin(() => {}).ctx,
     followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
     runMaintenance: task => task(new AbortController().signal),

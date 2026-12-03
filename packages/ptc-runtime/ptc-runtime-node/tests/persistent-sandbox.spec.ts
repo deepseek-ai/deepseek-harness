@@ -11,6 +11,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mountRuntime } from './setup.ts'
 import type { Config } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** Both retained REPL evaluators: Node's REPL and the scoped REPL. */
 const repls = [
@@ -100,7 +101,7 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
     const { ctx, cwd, runtime, owner } = await setup('workspace-write', repl)
     const lost = vi.fn()
     ctx.on('ptc-runtime/state-lost', ({ owner: stateOwner }) => { lost(stateOwner) })
-    const session = ctx.sessions.create(brandString<SessionId>('retained-policy-change'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('retained-policy-change'), meta: { cwd } })
     const run = (program: string) => runtime.run(runtime.resolve({
       program, bindings: [], stateOwner: owner, sandboxPolicy: ctx.sandboxPolicy.resolve({ session }),
     }))
@@ -122,7 +123,7 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
     const { ctx, cwd, runtime, owner } = await setup('read-only', repl)
     const lost = vi.fn()
     ctx.on('ptc-runtime/state-lost', ({ owner: stateOwner }) => { lost(stateOwner) })
-    const session = ctx.sessions.create(brandString<SessionId>('temporary-policy'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('temporary-policy'), meta: { cwd } })
     const standing = ctx.sandboxPolicy.resolve({ session })
     const run = (program: string) => runtime.run(runtime.resolve({ program, bindings: [], stateOwner: owner, sandboxPolicy: standing }))
     expect((await run('const retained = 7; retained')).value).toBe(7)
@@ -141,7 +142,7 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
 
   it('preserves the current execution context for bindings in a reused REPL', async () => {
     const { ctx, cwd, runtime, owner } = await setup('workspace-write', repl)
-    const session = ctx.sessions.create(brandString<SessionId>('binding-context'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('binding-context'), meta: { cwd } })
     const context = new AsyncLocalStorage<string>()
     const run = (program: string) => runtime.run(runtime.resolve({ program, stateOwner: owner,
       sandboxPolicy: ctx.sandboxPolicy.resolve({ session }),
@@ -219,7 +220,7 @@ it.skipIf(process.platform === 'win32').each([...repls, retainedScript].flatMap(
   const extra = join(root, 'extra')
   await mkdir(extra)
   const target = join(extra, 'memory.txt')
-  const session = ctx.sessions.create(brandString<SessionId>('first-launch-grants'), { meta: { cwd } })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('first-launch-grants'), meta: { cwd } })
   const request = { bindings: [], stateOwner: owner }
   const remove = change === 'remove' ? ctx.sandboxPolicy.registerWritableRoot(session, extra) : undefined
   const spawn = vi.spyOn(ctx.subprocess, 'spawn')
@@ -247,7 +248,7 @@ it.skipIf(process.platform === 'win32').each([...repls, retainedScript].flatMap(
 
 it.each([{ executionMode: 'per-call' } as const, ...repls])('cancels active $executionMode execution with scoped REPL $replScoped after a synchronous policy change', async (config) => {
   const { ctx, cwd, runtime, owner } = await setup('workspace-write', config)
-  const session = ctx.sessions.create(brandString<SessionId>('active-execution'), { meta: { cwd } })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('active-execution'), meta: { cwd } })
   const entered = Promise.withResolvers<undefined>()
   const pending = runtime.run(runtime.resolve({ program: 'await tools.ready({}); await new Promise(() => {})',
     stateOwner: owner, sandboxPolicy: ctx.sandboxPolicy.resolve({ session }),

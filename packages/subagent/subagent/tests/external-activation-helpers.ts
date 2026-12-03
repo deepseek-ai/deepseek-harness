@@ -9,7 +9,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { unsupportedModel, createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedModel, createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SubagentActivation, SubagentStartRequest } from '../src/types.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -34,7 +34,8 @@ function parentStore(ctx: Context): Promise<WeakMap<Agent, Agent>> {
 /** Register a parent with a real Session and an observable, non-driving Inbox. */
 export async function externalTestParent(ctx: Context, cwd?: string): Promise<Agent> {
   await parentStore(ctx)
-  const session = ctx.sessions.create(brandString<SessionId>(randomUUID()), {
+  const session = await createLiveSession(ctx, {
+    id: brandString<SessionId>(randomUUID()),
     meta: cwd === undefined ? {} : { cwd },
   })
   const inbox = createInboxStub()

@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -39,7 +40,8 @@ async function composed(withTitles = true): Promise<Context> {
   // registers an idle agent stub over it.
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = ctx.sessions.create(options.sessionId, {
+      const session = await createLiveSession(ctx, {
+        id: options.sessionId,
         ...options.seed === undefined ? {} : { seed: [...options.seed] },
         ...options.meta === undefined ? {} : { meta: options.meta },
       })
@@ -55,7 +57,7 @@ async function composed(withTitles = true): Promise<Context> {
 
 /** Register one live agent whose log holds `turns` completed turns. */
 async function liveAgent(ctx: Context, id: string, turns: number): Promise<Session> {
-  const session = ctx.sessions.create(sid(id), { meta: { cwd: '/proj' } })
+  const session = await createLiveSession(ctx, { id: sid(id), meta: { cwd: '/proj' } })
   for (let turn = 1; turn <= turns; turn++) {
     session.append('turn/start', { turn })
     session.append('user/message', createUserMessage({

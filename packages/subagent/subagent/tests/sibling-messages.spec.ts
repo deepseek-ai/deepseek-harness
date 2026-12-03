@@ -7,9 +7,9 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
@@ -173,18 +173,26 @@ describe('tree-wide messages', () => {
     const { ctx, parent } = await setup({})
     expect(ctx.subagents.rootOf(parent)).toBe(parent)
     expect(() => ctx.subagents.rootOf({ ...parent })).toThrow(expect.objectContaining({ code: 'UNAUTHORIZED' }))
-    const source = ctx.sessions.create(brandString<SessionId>('fork-source'), { meta: { origin: 'subagent', parentSession: parent.id } })
+    const source = await createLiveSession(ctx, { id: brandString<SessionId>('fork-source'), meta: { origin: 'subagent', parentSession: parent.id } })
     source.append('turn/start', { turn: 1 })
     source.append('subagent/descriptor', { version: SUBAGENT_DESCRIPTOR_VERSION, mode: 'one-shot', provider: 'spawn', label: 'source' })
     source.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    const fork = ctx.sessions.fork(source, undefined, brandString<SessionId>('ordinary-fork'))
+    const sourceEvents = source.snapshotEvents()
+    const sourceCut = sourceEvents.at(-1)!.seq
+    const fork = await createLiveSession(ctx, {
+      id: brandString<SessionId>('ordinary-fork'),
+      seed: buildForkSeed(sourceEvents, sourceCut),
+      inheritedEventCount: SessionLogOffset(sourceCut + 1),
+      meta: { isSeeded: true },
+    })
     const caller = { ...parent, id: fork.id, session: fork }
     onTestFinished(ctx.agents.enter(caller))
     expect(ctx.subagents.rootOf(caller)).toBe(caller)
     for (const [id, parentSession] of [
       ['orphan', undefined], ['offline-parent', brandString<SessionId>('absent')], ['cycle', brandString<SessionId>('cycle')],
     ] as const) {
-      const session = ctx.sessions.create(brandString<SessionId>(id), {
+      const session = await createLiveSession(ctx, {
+        id: brandString<SessionId>(id),
         meta: { origin: 'subagent', ...parentSession === undefined ? {} : { parentSession } },
       })
       const child = { ...parent, id: session.id, session }

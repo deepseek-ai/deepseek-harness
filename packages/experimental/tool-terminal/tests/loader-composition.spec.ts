@@ -1,7 +1,7 @@
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -12,7 +12,6 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -43,10 +42,10 @@ class PassthroughSandbox extends SandboxProvider {
   }
 }
 
-async function agent(ctx: Context): Promise<Agent> {
+async function agent(ctx: Context, fixtureCtx: Context): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>('pty-loader-agent')
-  const session = Session.create(id)
+  const session = await createUnpublishedSession(fixtureCtx, { id })
   const value: Agent = {
     id, options: {}, session, model: unsupportedModel(),
     inbox: unsupportedInbox(),
@@ -127,7 +126,9 @@ suite('terminal real Loader composition through cordis.yml', () => {
     await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
     await context.loader.await()
 
-    const owner = await agent(context)
+    const fixtureCtx = context.isolate('sessionData')
+    await fixtureCtx.plugin(MemorySessionDataService)
+    const owner = await agent(context, fixtureCtx)
     const signal = new AbortController().signal
     const spawn = await executeToolFixture(context, {
       signal, callId: brandString<ToolCallId>('spawn'), name: 'terminal_open', arguments: { type: 'shell', name: 'main', cwd: root }, agent: owner,

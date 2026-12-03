@@ -11,7 +11,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
 import * as LocalEnvironment from '@deepseek-ai/dsh-environment-local'
@@ -21,7 +21,6 @@ import LlmRuntime, { LlmAdapter, ToolCallId, type GenerateOptions, type LlmModel
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -163,13 +162,14 @@ async function boot(): Promise<Booted> {
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href } })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  await ctx.plugin(MemorySessionDataService)
   return { ctx, local, remote }
 }
 
 async function agent(ctx: Context): Promise<Agent> {
   const id = brandString<SessionId>('tool-environment-loader')
   const value: Agent = {
-    id, options: { provider: 'visual', model: 'vision-model' }, session: Session.create(id), model: unsupportedModel(), inbox: unsupportedInbox(),
+    id, options: { provider: 'visual', model: 'vision-model' }, session: await createUnpublishedSession(ctx, { id }), model: unsupportedModel(), inbox: unsupportedInbox(),
     status: 'idle', ctx: ctx.plugin(() => {}).ctx,
     followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
     runMaintenance: task => task(new AbortController().signal),

@@ -3,7 +3,9 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  createLiveSession, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type LlmAttemptId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
@@ -33,7 +35,7 @@ describe('SessionController facade', () => {
     await mountAgentLoopTestHarness(ctx)
     const gateway: Partial<TypertGatewayService> = { getPendingRemoteEvents: () => [] }
     ctx.provide('typertGateway', gateway as TypertGatewayService)
-    const session = ctx.sessions.create(brandString<SessionId>('assistant-interleave'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('assistant-interleave'), meta: { cwd: '/workspace' } })
     const partial: Partial<Agent> = { id: session.id, session, status: 'running', ctx }
     const agent = partial as Agent
     const entered = Promise.withResolvers<undefined>()
@@ -75,7 +77,7 @@ describe('SessionController facade', () => {
     ctx.provide('typertGateway', gateway as TypertGatewayService)
     const controller = await createSessionTestController(ctx, defaults)
     const sessionId = brandString<SessionId>('passive-facade')
-    ctx.sessions.create(sessionId, { meta: { cwd: '/workspace' } })
+    await createLiveSession(ctx, { id: sessionId, meta: { cwd: '/workspace' } })
     const address = { kind: 'session' as const, sessionId }
     const signal = new AbortController().signal
 
@@ -136,7 +138,10 @@ describe('SessionController facade', () => {
     ctx.on('api-session/error', failure)
     ctx.on('api-session/activity', activity)
 
-    const session = ctx.sessions.create(sessionId, { meta: header })
+    // The read-only persistence double supplies no write handle; these live observations use this test's in-memory data scope.
+    const fixtures = ctx.isolate('sessionData')
+    await fixtures.plugin(MemorySessionDataService)
+    const session = await createLiveSession(fixtures, { id: sessionId, meta: header })
     const agent = {
       id: sessionId,
       session,
@@ -177,7 +182,8 @@ describe('SessionController facade', () => {
     expect(ctx.sessionProjections.snapshot(session).values.modelSelection).toEqual({
       lastUsed: { provider: 'fixture', model: 'fixture-model' }, next: { provider: 'fixture', model: 'fixture-model' },
     })
-    const unowned = ctx.sessions.create(brandString<SessionId>('controller-unowned'), {
+    const unowned = await createLiveSession(fixtures, {
+      id: brandString<SessionId>('controller-unowned'),
       meta: { cwd: '/workspace' },
     })
     unowned.append('request/header', {

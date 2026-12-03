@@ -2,8 +2,9 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { SessionLogOffset, type Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, SessionLogOffset, type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type {} from '@deepseek-ai/dsh-experimental-worktree'
 
 declare module '@deepseek-ai/dsh-session/types' {
@@ -21,11 +22,12 @@ import { EnvironmentSelection } from '../src/selection.ts'
 async function setup(): Promise<{ ctx: Context; session: Session }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(LocalFileSystem, { cwd: '/local' })
   await ctx.plugin(WorkingDirectory, { defaultDirectory: '/local' })
-  return { ctx, session: ctx.sessions.create() }
+  return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('tool-environment-selection') }) }
 }
 
 describe('environment selection', () => {
@@ -86,7 +88,13 @@ describe('environment selection', () => {
     const expected = { cwds: { build: '/srv/a', test: '/srv/t' }, worktreeUsed: true }
     expect(restored.checkpoint.toolEnvironment!.val).toEqual(ctx.sessionProjections.checkpoint(session).toolEnvironment!.val)
     expect(restored.checkpoint.toolEnvironment!.val).toEqual(expected)
-    const fork = ctx.sessions.fork(session, undefined, brandString<SessionId>('selection-fork'))
+    const cut = events.at(-1)!.seq
+    const fork = await createLiveSession(ctx, {
+      id: brandString<SessionId>('selection-fork'),
+      seed: buildForkSeed(events, cut),
+      inheritedEventCount: SessionLogOffset(cut + 1),
+      meta: { ...session.header.cwd === undefined ? {} : { cwd: session.header.cwd }, isSeeded: true },
+    })
     expect(selection.selected(fork)).toEqual({ id: 'test', cwd: '/srv/t' })
     expect(selection.cwd(fork, 'build')).toBe('/srv/a')
     expect(selection.worktreeUsed(fork)).toBe(true)

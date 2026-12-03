@@ -8,6 +8,7 @@ import type { ForgePanelState } from '../src/index.ts'
 import { bench, follow, git, pullUrl, repository, scratch, shellTurn } from './harness.ts'
 import type { Bench, Follower } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const cleanups: (() => Promise<void>)[] = []
 
@@ -75,7 +76,7 @@ describe('forgePanel change request reviews', () => {
     await follower.until(state => polledAt(state, pullUrl(7)))
 
     await expect(panel.ctx.forgePanel.changeRequestReview(panel.session, pullUrl(7), HEAD, false, signal)).resolves.toEqual(review(HEAD))
-    const other = panel.ctx.sessions.create(brandString<SessionId>('forge-review-other'), { meta: { cwd: repo } })
+    const other = await createLiveSession(panel.ctx, { id: brandString<SessionId>('forge-review-other'), meta: { cwd: repo } })
     panel.ctx.forgeSession.track(other, pullUrl(7))
     await expect(panel.ctx.forgePanel.changeRequestReview(other, pullUrl(7), HEAD, false, signal)).resolves.toEqual(review(HEAD))
     expect(readReview).toHaveBeenCalledTimes(1)

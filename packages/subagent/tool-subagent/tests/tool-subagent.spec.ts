@@ -14,7 +14,7 @@ import { TOOL_ABORTED_BEFORE_DISPATCH } from '@deepseek-ai/dsh-tools'
 import { assembleContextFor } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import type { SubagentStartRequest } from '@deepseek-ai/dsh-subagent'
@@ -31,7 +31,6 @@ import * as Subagent from '@deepseek-ai/dsh-subagent'
 import * as Tools from '@deepseek-ai/dsh-tools'
 import * as Schemastery from '@deepseek-ai/schemastery'
 import { type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import {
   callSubagent,
   disposeSetupProvider,
@@ -47,7 +46,9 @@ async function projectedContext(): Promise<Context> {
   const ctx = ownContext(new Context())
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(AgentLoop, { agents: [] })
-  return ctx
+  const fixtureCtx = ctx.isolate('sessionData')
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
 }
 
 /** Read the model-visible delegation paragraphs, excluding empty sections. */
@@ -556,7 +557,7 @@ describe('dsh-tool-subagent', () => {
     await ctx.plugin(SubagentRuntime)
     const backend = await mock.mountScriptedProvider(ctx, { name: 'mock' })
     await ctx.plugin(tool, { provider: 'mock' })
-    const session = Session.create(brandString<SessionId>('delegation-guidance'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('delegation-guidance') })
     const admit = async () => {
       const assembly = await ctx.systemPrompt.assemble({ session })
       for (const { message, intent } of assembly.systemUpdates(false)) session.append('system/message', { turn: 1, step: 1, message }, intent)
@@ -609,7 +610,7 @@ describe('dsh-tool-subagent', () => {
       maxDepth: 'provider-managed',
     })
     expect(ctx.tools.getAll().some(s => s.name === 'subagent')).toBe(true)
-    const session = Session.create(brandString<SessionId>('tool-subagent-disposal'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('tool-subagent-disposal') })
     const initial = await ctx.systemPrompt.assemble({ session })
     expect(initial.sections.some(s => s.name === 'tool:subagent')).toBe(true)
     for (const message of admittedMessages(initial)) {

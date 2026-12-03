@@ -3,7 +3,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 export const name = 'session-reference-source-fixture'
@@ -13,8 +13,10 @@ export const inject = ['sessions']
  * Create a live source without publishing a persisted agent session.
  * @param ctx - fixture composition.
  */
-export function apply(ctx: Context): void {
-  const source = Session.create(brandString<SessionId>('reference-source'))
+export async function apply(ctx: Context): Promise<void> {
+  const fixtureCtx = ctx.isolate('sessionData')
+  await fixtureCtx.plugin(MemorySessionDataService)
+  const source = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('reference-source') })
   source.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'EARLY_SOURCE_FACT\n' + 'Historical detail 界.\n'.repeat(30)
       + 'x'.repeat(4096) + 'GIANT_LINE_MIDDLE_FACT' + 'y'.repeat(4096) }],

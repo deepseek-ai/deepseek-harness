@@ -103,6 +103,7 @@
     "tests/focus-rings.e2e.ts",
     "tests/document-hooks.e2e.ts",
     "tests/chat-scroll-fixture.ts",
+    "tests/synthetic-session.ts",
     "tests/trajectory-virtualization.e2e.ts",
     "tests/lifecycle-chrome.e2e.ts",
     "tests/reasoning-preview.e2e.ts",

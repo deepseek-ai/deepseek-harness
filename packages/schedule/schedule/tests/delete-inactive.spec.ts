@@ -70,7 +70,7 @@ it('removes ended tasks across Sessions with their saved deliveries and keeps ac
     target: { kind: 'session', sessionId: armedSession }, record: armed, status: 'active',
   })])
   const { ctx, service, resolve } = test
-  const agents = [agentFor(ctx, firstSession), agentFor(ctx, secondSession)]
+  const agents = [await agentFor(ctx, firstSession), await agentFor(ctx, secondSession)]
   for (const agent of agents) await ctx.agents.register(agent)
   const changed = vi.fn()
   ctx.on('schedule/changed', changed)

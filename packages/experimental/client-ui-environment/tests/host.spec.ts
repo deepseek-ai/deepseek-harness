@@ -8,12 +8,13 @@ import { tmpdir } from 'node:os'
 import { basename, parse, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { EnvironmentHandle } from '@deepseek-ai/dsh-environment'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import type { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as ToolEnvironment from '@deepseek-ai/dsh-tool-environment'
@@ -41,8 +42,9 @@ const LOCAL_HOST: ToolEnvironmentHost = { handle: 'local', displayName: 'Local m
 const BUILD_HOST: ToolEnvironmentHost = { handle: 'build', displayName: 'Build host', local: false }
 const CI_HOST: ToolEnvironmentHost = { handle: 'ci', displayName: 'CI host', local: false }
 
-function newSession(): Session {
-  return Session.create(brandString<SessionId>(`environment-${++sessions}`))
+async function newSession(): Promise<Session> {
+  if (context === undefined) throw new Error('no Context is booted for this test')
+  return await createUnpublishedSession(context, { id: brandString<SessionId>(`environment-${++sessions}`) })
 }
 
 /**
@@ -57,6 +59,7 @@ async function boot(services: {
 }): Promise<EnvironmentOptionService> {
   const ctx = new Context()
   context = ctx
+  await ctx.plugin(MemorySessionDataService)
   if (services.workingDirectory !== undefined) ctx.provide('workingDirectory', services.workingDirectory)
   if (services.toolEnvironments !== undefined) ctx.provide('toolEnvironments', services.toolEnvironments)
   if (services.environments !== undefined) ctx.provide('environments', services.environments)
@@ -115,7 +118,7 @@ describe('state', () => {
   it('lists the execution environments with the Session\'s local directory, and no selection on the local machine', async () => {
     const { service } = hostService([LOCAL_HOST, BUILD_HOST, CI_HOST])
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
-    await expect(remote.state(newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
+    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
       hosts: [
         { handle: 'build', displayName: 'Build host' },
         { handle: 'ci', displayName: 'CI host' },
@@ -129,20 +132,20 @@ describe('state', () => {
     const selection = { host: 'build', cwd: '/srv/app' }
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { selection })
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
-    const state = await remote.state(newSession(), AbortSignal.timeout(5_000))
+    const state = await remote.state(await newSession(), AbortSignal.timeout(5_000))
     expect(state.selection).toEqual(selection)
   })
 
   it('lists no hosts while the Host runs no tool-environment service', async () => {
     const remote = await boot({ workingDirectory: workingDirectory() })
-    await expect(remote.state(newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
+    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
       hosts: [], selection: null, startDirectory: local,
     })
   })
 
   it('refuses to describe a Session the Host cannot locate', async () => {
     const remote = await boot({})
-    await expect(remote.state(newSession(), AbortSignal.timeout(5_000))).rejects.toMatchObject({
+    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/unavailable',
       message: 'this Host runs no working-directory service',
     })
@@ -152,7 +155,7 @@ describe('state', () => {
     const remote = await boot({ workingDirectory: workingDirectory() })
     const controller = new AbortController()
     controller.abort(new Error('cancelled'))
-    await expect(remote.state(newSession(), controller.signal)).rejects.toThrow('cancelled')
+    await expect(remote.state(await newSession(), controller.signal)).rejects.toThrow('cancelled')
   })
 })
 
@@ -299,7 +302,7 @@ describe('setSelection', () => {
   it('records the host and directory the Session\'s following tool calls run in', async () => {
     const { service, targets } = hostService([LOCAL_HOST, BUILD_HOST])
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
-    await expect(remote.setSelection(newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).resolves.toEqual({
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).resolves.toEqual({
       host: 'build', cwd: '/srv/app',
     })
     expect(targets).toEqual([{ host: 'build', cwd: '/srv/app' }])
@@ -308,11 +311,11 @@ describe('setSelection', () => {
   it('refuses a host it does not list, writing nothing', async () => {
     const { service, targets } = hostService([LOCAL_HOST, BUILD_HOST])
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
-    await expect(remote.setSelection(newSession(), 'local', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+    await expect(remote.setSelection(await newSession(), 'local', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/unknown-host',
       details: { handle: 'local' },
     })
-    await expect(remote.setSelection(newSession(), 'ghost', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+    await expect(remote.setSelection(await newSession(), 'ghost', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/unknown-host',
     })
     expect(targets).toEqual([])
@@ -322,7 +325,7 @@ describe('setSelection', () => {
     const failure = new HarnessError('This Session has used the worktree plugin', 'HOST_SWITCH_AFTER_WORKTREE')
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
-    await expect(remote.setSelection(newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/refused',
       message: 'This Session has used the worktree plugin',
       details: { host: 'build' },
@@ -333,7 +336,7 @@ describe('setSelection', () => {
     const failure = new HarnessError('the host cannot check the directory', 'ENVIRONMENT_UNREACHABLE')
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
-    await expect(remote.setSelection(newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/unavailable',
       message: 'the host cannot check the directory',
     })
@@ -342,7 +345,7 @@ describe('setSelection', () => {
   it('reports a failure that is not a harness error as unavailable', async () => {
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure: 'nothing listens' })
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
-    await expect(remote.setSelection(newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/unavailable',
       message: 'nothing listens',
     })
@@ -350,7 +353,7 @@ describe('setSelection', () => {
 
   it('refuses to record while the Host runs no tool-environment service', async () => {
     const remote = await boot({ workingDirectory: workingDirectory() })
-    await expect(remote.setSelection(newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/unavailable',
       message: 'this Host runs no tool-environment service',
     })
@@ -361,7 +364,7 @@ describe('setSelection', () => {
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
     const controller = new AbortController()
     controller.abort(new Error('cancelled'))
-    await expect(remote.setSelection(newSession(), 'build', '/srv/app', controller.signal)).rejects.toThrow('cancelled')
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', controller.signal)).rejects.toThrow('cancelled')
   })
 })
 
@@ -379,8 +382,8 @@ describe('a cancelled selection', () => {
       },
     }
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
-    await expect(remote.setSelection(newSession(), 'build', '/srv/app', selection.signal)).rejects.toThrow('cancelled')
-    await expect(remote.clearSelection(newSession(), clearing.signal)).rejects.toThrow('cancelled')
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', selection.signal)).rejects.toThrow('cancelled')
+    await expect(remote.clearSelection(await newSession(), clearing.signal)).rejects.toThrow('cancelled')
   })
 })
 
@@ -388,7 +391,7 @@ describe('clearSelection', () => {
   it('returns the Session\'s tool calls to the local machine', async () => {
     const { service, targets } = hostService([LOCAL_HOST, BUILD_HOST])
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
-    await expect(remote.clearSelection(newSession(), AbortSignal.timeout(5_000))).resolves.toBeUndefined()
+    await expect(remote.clearSelection(await newSession(), AbortSignal.timeout(5_000))).resolves.toBeUndefined()
     expect(targets).toEqual([undefined])
   })
 
@@ -396,7 +399,7 @@ describe('clearSelection', () => {
     const failure = new HarnessError('This Session has used the worktree plugin', 'HOST_SWITCH_AFTER_WORKTREE')
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
-    await expect(remote.clearSelection(newSession(), AbortSignal.timeout(5_000))).rejects.toMatchObject({
+    await expect(remote.clearSelection(await newSession(), AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/refused',
       details: { host: null },
     })
@@ -407,7 +410,7 @@ describe('clearSelection', () => {
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
     const controller = new AbortController()
     controller.abort(new Error('cancelled'))
-    await expect(remote.clearSelection(newSession(), controller.signal)).rejects.toThrow('cancelled')
+    await expect(remote.clearSelection(await newSession(), controller.signal)).rejects.toThrow('cancelled')
   })
 })
 
@@ -418,6 +421,7 @@ describe('a Session\'s recorded selection', () => {
     local = directory
     const ctx = new Context()
     context = ctx
+    await ctx.plugin(MemorySessionDataService)
     ctx.provide('environments', inProcessRegistry([environmentInfo('build', 'Build host')]))
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: '' })
@@ -428,7 +432,7 @@ describe('a Session\'s recorded selection', () => {
     await ctx.plugin(EnvironmentOptionService)
     const remote = ctx.get('environmentOption')
     if (remote === undefined) throw new Error('the execution-environment service did not register')
-    const session = newSession()
+    const session = await newSession()
 
     const committed = await remote.setSelection(session, 'build', join(directory, 'project'), AbortSignal.timeout(10_000))
     expect(committed).toEqual({ host: 'build', cwd: join(directory, 'project') })

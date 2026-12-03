@@ -5,16 +5,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createAssistantMessage, createUserMessage, isAgentLoopRequest } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionLogOffset, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import * as values from '@deepseek-ai/dsh-util-values'
 import { inboxProjectionDefinition } from '../src/inbox.ts'
 import { ReactLoopAgent } from '../src/agent.ts'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+
+/** An isolated child of `ctx` whose Memory-backed `sessionData` serves unpublished fixtures; `ctx`'s own provider is untouched. */
+async function memoryFixtureContext(ctx: Context): Promise<Context> {
+  const fixtureCtx = ctx.isolate('sessionData')
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 const cleanups: (() => Promise<void>)[] = []
 afterEach(async () => {
@@ -50,7 +56,8 @@ describe('loop-owned request freezing', () => {
   it('adopts restored identities, freezes nested messages at dispatch, and leaves event wrappers mutable', async () => {
     const { ctx, loopCtx } = await harness(new MockAdapter([textResponse('one'), textResponse('two'), textResponse('three'), textResponse('four')]))
     const id = brandString<SessionId>('restored-freeze')
-    const seed = Session.create(id)
+    const fixtureCtx = await memoryFixtureContext(ctx)
+    const seed = await createUnpublishedSession(fixtureCtx, { id })
     seed.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'restored user' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -67,9 +74,10 @@ describe('loop-owned request freezing', () => {
     const assistantEvent = events.find(event => event.type === 'assistant/message')!
     Object.freeze(userEvent.data)
     const freeze = vi.spyOn(values, 'deepFreeze')
-    const session = Session.fromRestore(id, events, {
-      id, version: SESSION_FORMAT_VERSION, createdAt: 1, cwd: '/test', isSeeded: false,
-    }, SessionLogOffset(0), 'detached')
+    const session = replaySessionFixture(fixtureCtx, {
+      id, events, header: { id, version: SESSION_FORMAT_VERSION, createdAt: 1, cwd: '/test', isSeeded: false },
+      inheritedEventCount: SessionLogOffset(0), eventState: 'detached',
+    })
     const before = session.deriveMessages()
     expect(before[0]).toBe(userEvent.data)
     expect(before[1]).toBe(assistantEvent.data.message)

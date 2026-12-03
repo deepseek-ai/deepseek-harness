@@ -1,5 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
@@ -42,9 +43,9 @@ function controllerAgents(
 
 /** A creation outcome that publishes `sessionId` in `cwd` as a stand-in Agent. */
 function publishedSession(ctx: Context, sessionId: SessionId) {
-  return (request: ApiSessionCreateRequest): Promise<ApiSessionCreated> => {
-    const session = ctx.sessions.create(sessionId, { meta: { cwd: request.cwd } })
-    return Promise.resolve({ agent: { id: session.id, session, status: 'idle', ctx } as Agent, agentPreset: undefined })
+  return async (request: ApiSessionCreateRequest): Promise<ApiSessionCreated> => {
+    const session = await createLiveSession(ctx, { id: sessionId, meta: { cwd: request.cwd } })
+    return { agent: { id: session.id, session, status: 'idle', ctx } as Agent, agentPreset: undefined }
   }
 }
 
@@ -226,7 +227,7 @@ describe('Session fork failures', () => {
   it('rejects a Session with no completed turn', async () => {
     const ctx = await baseContext()
     ctx.provide('workspaceRegistry', { list: () => [] } as never)
-    const source = ctx.sessions.create(brandString<SessionId>('empty-source'))
+    const source = await createLiveSession(ctx, { id: brandString<SessionId>('empty-source') })
     const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
 
     await expectFailure(controller.fork({ sessionId: source.id }), 'session/fork-unavailable')

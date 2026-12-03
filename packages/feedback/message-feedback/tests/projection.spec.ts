@@ -11,6 +11,7 @@ import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import { buildSessionHeader, SessionLogOffset, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { MessageFeedbackItem, MessageFeedbackVersion } from '../src/types.ts'
 import { messageFeedbackProjection, type MessageFeedbackState } from '../src/message-feedback-projection.ts'
 
@@ -141,9 +142,10 @@ describe('messageFeedbackProjection', () => {
     const ctx = new Context()
     try {
       await ctx.plugin(SessionStore)
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       const handle = await ctx.sessionProjections.register(messageFeedbackProjection)
-      const session = ctx.sessions.create(brandString<SessionId>('projection-registry'))
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('projection-registry') })
       expect(handle.stateOf(session)).toEqual({ owner: session.id, items: [], targets: [] })
       session.append('turn/start', { turn: 1 })
       session.append('step/start', { turn: 1, step: 1 })

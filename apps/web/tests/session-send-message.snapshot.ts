@@ -6,6 +6,7 @@ import { expect, it } from 'vitest'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { prepareSessionSnapshotFixtureForComparison } from '@deepseek-ai/dsh-llm-replay'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import {
   fixtureContext, formatSystemPromptSnapshot, formatToolSchemasSnapshot, normalizeSessionSnapshots,
@@ -54,7 +55,8 @@ it.skipIf(MODE === 'record')('delivers Web Session messages through the Session 
     expect(ctx.agents.get(TARGET)).toBeUndefined()
 
     // An attached child of another root is unavailable through ordinary Session routing.
-    const subagentTarget = ctx.sessions.create(SUBAGENT_TARGET, {
+    const subagentTarget = await createLiveSession(ctx, {
+      id: SUBAGENT_TARGET,
       meta: { cwd: targetCwd, origin: 'subagent', parentSession: TARGET },
     })
     const subagentEvents = subagentTarget.snapshotEvents()

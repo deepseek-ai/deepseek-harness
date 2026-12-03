@@ -8,6 +8,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId, LlmRuntime } from '@deepseek-ai/dsh-llm'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AcpModelControl } from '../src/model-control.ts'
 
 /** Minimal LLM catalog/runtime double for pure standard-option tests. */
@@ -45,7 +46,7 @@ async function createControl(runtime: LlmRuntime, initial?: ModelSelection) {
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
-  const session = ctx.sessions.create(brandString<SessionId>('model-control'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('model-control') })
   const options = initial ?? {}
   const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
   const model = new AgentModel(() => projection.stateOf(session), session, options)

@@ -5,6 +5,7 @@ import { SessionId, SessionSeq, type SessionEvent, type TurnEndReason } from '@d
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { autoResumeDomain, CONTINUATION_TEXT, turnProjection, wasInterrupted } from '../src/domain.ts'
 import SessionAutoResumeService from '../src/index.ts'
 import type SessionAutoResume from '../src/index.ts'
@@ -87,10 +88,11 @@ describe('turn projection', () => {
 describe('running markers', () => {
   it('marks ordinary Sessions while a Turn is open or was cancelled by disposal', async () => {
     const run = await start({})
-    const session = run.ctx.sessions.create(sid('tracked'))
-    const child = run.ctx.sessions.create(sid('child'), { meta: { origin: 'subagent' } })
+    const session = await createLiveSession(run.ctx, { id: sid('tracked') })
+    const child = await createLiveSession(run.ctx, { id: sid('child'), meta: { origin: 'subagent' } })
     child.append('turn/start', { turn: 1 })
-    run.ctx.sessions.create(sid('unmarked')).append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const unmarked = await createLiveSession(run.ctx, { id: sid('unmarked') })
+    unmarked.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     session.append('turn/start', { turn: 1 })
     await vi.waitFor(async () => { expect((await stored(run.pool)).running).toEqual(['tracked']) })
     session.append('turn/end', { turn: 1, reason: disposed })
@@ -105,7 +107,7 @@ describe('running markers', () => {
 
   it('records the Session title in its marker and follows title changes', async () => {
     const run = await start({})
-    const session = run.ctx.sessions.create(sid('titled'))
+    const session = await createLiveSession(run.ctx, { id: sid('titled') })
     const title = (text: string) => { session.append('session/title', { title: text, messageSeqs: [], source: { kind: 'fallback' } }) }
     title('Before the Turn')
     await new Promise(resolve => setTimeout(resolve, 20))
@@ -127,11 +129,11 @@ describe('running markers', () => {
   it('marks a Turn that starts while the service starts', async () => {
     const opened = Promise.withResolvers<undefined>()
     let held: ReturnType<typeof holdOpen> | undefined
-    let session: ReturnType<Context['sessions']['create']> | undefined
+    let session: Awaited<ReturnType<typeof createLiveSession>> | undefined
     const run = await harness({
       expectActive: false,
-      beforeService: (ctx) => {
-        session = ctx.sessions.create(sid('early'))
+      beforeService: async (ctx) => {
+        session = await createLiveSession(ctx, { id: sid('early') })
         session.append('session/title', { title: 'Early', messageSeqs: [], source: { kind: 'fallback' } })
         held = holdOpen(ctx, opened.promise)
       },
@@ -148,7 +150,7 @@ describe('running markers', () => {
     const run = await start({})
     const warn = vi.spyOn(run.ctx.logger, 'warn')
     run.pool.failNextWrites = 1
-    const session = run.ctx.sessions.create(sid('flaky'))
+    const session = await createLiveSession(run.ctx, { id: sid('flaky') })
     session.append('turn/start', { turn: 1 })
     await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith('session-auto-resume: storage write failed', expect.any(Error)) })
     session.append('turn/start', { turn: 2 })
@@ -238,7 +240,8 @@ describe('disposal', () => {
     contexts.push(run.ctx)
     const warn = vi.spyOn(run.ctx.logger, 'warn')
     await vi.waitFor(() => { expect(held?.mock.calls).toHaveLength(1) })
-    run.ctx.sessions.create(sid('early')).append('turn/start', { turn: 1 })
+    const early = await createLiveSession(run.ctx, { id: sid('early') })
+    early.append('turn/start', { turn: 1 })
     opening.reject(new Error('storage offline'))
     await expect(run.fiber.await()).rejects.toThrow('storage offline')
     await new Promise(resolve => setTimeout(resolve, 20))
@@ -345,9 +348,9 @@ describe('startup', () => {
       seed: { running: { a: { title: 'Alpha' }, b: {} }, settled: true },
       logs: { a: 'open', b: 'open' },
       beforeService: (ctx, { resolveAgent }) => {
-        resolveAgent.mockImplementation((sessionId) => {
-          if (sessionId === 'b') return Promise.resolve({ error: new RemoteError('session/agent-busy', 'busy', { reason: 'busy' }) })
-          return Promise.resolve({ agent: liveAgent(ctx, sessionId) })
+        resolveAgent.mockImplementation(async (sessionId) => {
+          if (sessionId === 'b') return { error: new RemoteError('session/agent-busy', 'busy', { reason: 'busy' }) }
+          return { agent: await liveAgent(ctx, sessionId) }
         })
       },
     })
@@ -498,7 +501,7 @@ describe('startup', () => {
     const run = await start({
       seed: { running: ['busy'], settled: true },
       logs: { busy: 'open' },
-      beforeService: (ctx) => { liveAgent(ctx, 'busy', 'running') },
+      beforeService: async (ctx) => { await liveAgent(ctx, 'busy', 'running') },
     })
     const watch = frames(run.service)
     await vi.waitFor(() => { expect(watch.seen.length).toBeGreaterThan(0) })
@@ -528,7 +531,7 @@ describe('startup', () => {
       beforeService: (ctx, { resolveAgent }) => {
         resolveAgent.mockImplementation(async (sessionId) => {
           await restore.promise
-          return { agent: liveAgent(ctx, sessionId) }
+          return { agent: await liveAgent(ctx, sessionId) }
         })
       },
     })
@@ -573,7 +576,7 @@ describe('startup', () => {
       beforeService: (ctx, { resolveAgent }) => {
         resolveAgent.mockImplementation(async (sessionId) => {
           await restore.promise
-          agent = liveAgent(ctx, sessionId, via === 'running' ? 'running' : 'idle')
+          agent = await liveAgent(ctx, sessionId, via === 'running' ? 'running' : 'idle')
           return { agent }
         })
       },
@@ -629,7 +632,7 @@ describe('startup', () => {
       beforeService: (ctx, { resolveAgent }) => {
         resolveAgent.mockImplementation(async (sessionId) => {
           await restore.promise
-          agent = liveAgent(ctx, sessionId)
+          agent = await liveAgent(ctx, sessionId)
           return { agent }
         })
       },

@@ -8,10 +8,9 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { AgentRegistry } from '@deepseek-ai/dsh-agent'
 import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
 import * as persistence from '@deepseek-ai/dsh-session-persistence-sqlite'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SqliteSessionHandle } from '../../../session/session-persistence-sqlite/src/sqlite.ts'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { createSessionTestRemote } from './test-remote.ts'
@@ -144,7 +143,10 @@ it('does not publish a child after a parent flush failure and allows a later for
 
 it('keeps cold read repairs in the child segment when the parent continues before creation', async () => {
   const { ctx, remote, root } = await fixture()
-  const parent = Session.create(SessionId('cold-parent'))
+  const memoryCtx = new Context()
+  onTestFinished(() => memoryCtx.fiber.dispose())
+  await memoryCtx.plugin(MemorySessionDataService)
+  const parent = await createUnpublishedSession(memoryCtx, { id: SessionId('cold-parent') })
   parent.append('turn/start', { turn: 1 })
   const writer = await ctx.sessionPersistence.create(parent.header)
   try { await writer.append(parent.snapshotEvents()) } finally { await writer.close() }

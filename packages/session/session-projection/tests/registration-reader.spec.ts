@@ -1,6 +1,8 @@
 /** Retained readers follow Session events independently of registry participation. */
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
@@ -25,9 +27,10 @@ async function setup() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const owner = await ctx.plugin(Object.assign(function registrationOwner() {}, { inject: ['sessionProjections'] }))
-  const session = ctx.sessions.create()
+  const session = await createLiveSession(ctx, { id: SessionId('registration-reader-retained') })
   return { ctx, owner, session }
 }
 
@@ -69,7 +72,7 @@ describe('retained projection readers', () => {
     expect(unrelatedInit).toHaveBeenCalledTimes(initialized.unrelated)
     expect(unrelatedApply).toHaveBeenCalledTimes(applied.unrelated)
 
-    const other = ctx.sessions.create()
+    const other = await createLiveSession(ctx, { id: SessionId('registration-reader-other') })
     const otherReader = count.readerFor(other)
     other.append('turn/start', { turn: 1 })
     expect(otherReader()).toBe(1)
@@ -156,7 +159,7 @@ describe('retained projection readers', () => {
     expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
     // The checkpoint carries the released unit's cell as the retained reader last advanced it.
     expect(ctx.sessionProjections.checkpoint(session)).toEqual({ 'test/reader': { ver: 1, seq: 1, val: 2 } })
-    const later = ctx.sessions.create()
+    const later = await createLiveSession(ctx, { id: SessionId('registration-reader-later') })
     later.append('turn/start', { turn: 1 })
     expect(handle.stateOf(later)).toBe(1)
   })

@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { execa } from 'execa'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { afterAll, beforeAll, expect, it, onTestFinished, vi } from 'vitest'
 import {
   boot, composeEntries, initProfile, loadProfileDirectory, readProfilePatches, readProfileManifest,
@@ -30,9 +30,17 @@ import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { formatPluginMention } from '../src/grammar.ts'
 import { isolateGitCommandLineConfig } from './git-environment.ts'
+
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 // These cases install through real Git and pnpm, so the host's command-line configuration group must not reach their children.
 let restoreGitCommandLineConfig: () => void
@@ -2671,9 +2679,9 @@ it('describes each cited bundle from its full-listing record', async () => {
   expect(all.some(bundle => bundle.readOnlyReason !== undefined)).toBe(true)
   expect(all.some(bundle => bundle.availability === 'missing')).toBe(true)
   const id = SessionId('cited-plugin-records')
-  const session: SessionInterface = Session.create(
-    id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
-  )
+  const session: SessionInterface = await createUnpublishedSession(await memoryFixtureContext(), {
+    id, header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
+  })
   const agent = { id, ctx, session } as Agent
   for (const bundle of [...all, { name: 'not-listed' }]) {
     const cited = createUserMessage({
@@ -2717,9 +2725,9 @@ it('still enters a cited step when the profile cannot be read, describing the re
   const { ctx, dir, profile } = await fixture('startup')
   writeFileSync(join(dir, 'package.json'), '{')
   const id = SessionId('cited-plugin-unreadable')
-  const session: SessionInterface = Session.create(
-    id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
-  )
+  const session: SessionInterface = await createUnpublishedSession(await memoryFixtureContext(), {
+    id, header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
+  })
   const agent = { id, ctx, session } as Agent
   const cited = createUserMessage({
     source: { kind: 'user' },
@@ -2738,9 +2746,9 @@ it('still enters a cited step when the profile cannot be read, describing the re
 it('expands a cited installed bundle into model context before the step', async () => {
   const { ctx, dir, profile } = await fixture('startup')
   const id = SessionId('cited-plugin')
-  const session: SessionInterface = Session.create(
-    id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
-  )
+  const session: SessionInterface = await createUnpublishedSession(await memoryFixtureContext(), {
+    id, header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd: profile.cwd },
+  })
   const agent = { id, ctx, session } as Agent
   const cited = createUserMessage({
     source: { kind: 'user' },

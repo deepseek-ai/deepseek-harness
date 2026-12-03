@@ -19,6 +19,7 @@ import {
 } from './harness.ts'
 import type { Runtime } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const cleanups: (() => Promise<void>)[] = []
 
@@ -43,7 +44,7 @@ async function folded(): Promise<{ ctx: Context; session: Session; state: () => 
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const states = await ctx.sessionProjections.register(forgeWorktreeProjection)
-  const session = ctx.sessions.create(brandString<SessionId>('forge-worktree-projection'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('forge-worktree-projection') })
   return { ctx, session, state: () => states.stateOf(session) }
 }
 

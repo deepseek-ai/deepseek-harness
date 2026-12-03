@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed, interruptedTurnClosers, SessionLogOffset, SessionSeq, type SessionId, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -23,7 +23,15 @@ import { SessionAlreadyExistsError, type SessionHandle } from '@deepseek-ai/dsh-
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
+
+/** An isolated child of `ctx` whose Memory-backed `sessionData` serves unpublished fixtures; `ctx`'s own provider is untouched. */
+async function memoryFixtureContext(ctx: Context): Promise<Context> {
+  const fixtureCtx = ctx.isolate('sessionData')
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -72,9 +80,9 @@ async function removeSessionLocks(dir: string): Promise<void> {
   }
 }
 
-/** Seed one stored session through the persistence seam (header minted by the store). */
-async function seedStoredSession(ctx: Context, sessionId: SessionId, events: readonly SessionEvent[]): Promise<void> {
-  const detached = ctx.sessions.prepare(sessionId)
+/** Seed one stored session through the persistence seam (header minted by `createUnpublishedSession` on a fixture Context). */
+async function seedStoredSession(ctx: Context, fixtureCtx: Context, sessionId: SessionId, events: readonly SessionEvent[]): Promise<void> {
+  const detached = await createUnpublishedSession(fixtureCtx, { id: sessionId })
   const handle = await ctx.sessionPersistence.create(detached.header)
   await handle.append(events)
   await handle.close()
@@ -99,7 +107,7 @@ async function persistSession(sessionId: SessionId): Promise<string> {
     { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
     { type: 'turn/end', seq: SessionSeq(1), time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
   ]
-  await seedStoredSession(ctx, sessionId, seed)
+  await seedStoredSession(ctx, await memoryFixtureContext(ctx), sessionId, seed)
   await ctx.fiber.dispose()
   return root
 }
@@ -526,7 +534,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     // Lifecycle 1: store an interrupted log — an open turn with no turn/end.
     const sessionId = brandString<SessionId>('interrupted-resume')
     const { ctx: ctx1, root } = await persistentHarness(new MockAdapter([]))
-    await seedStoredSession(ctx1, sessionId, [
+    await seedStoredSession(ctx1, await memoryFixtureContext(ctx1), sessionId, [
       { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
     ])
     // A read returns the PHYSICAL validated log: no synthetic closers.
@@ -562,7 +570,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     if (alreadyReturned) {
       seed.push({ type: 'agent/inbox/spliced', seq: SessionSeq(4), time: 5, data: { target: 'next-turn', start: 0, inserted: [lost] } })
     }
-    await seedStoredSession(ctx1, sessionId, seed)
+    await seedStoredSession(ctx1, await memoryFixtureContext(ctx1), sessionId, seed)
     await ctx1.fiber.dispose()
 
     // Lifecycle 2: the repair closes the Turn interrupted; the return follows, visible at agent/created.
@@ -595,7 +603,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       { type: 'turn/start', seq: SessionSeq(1), time: 2, data: { turn: 1 } },
       { type: 'agent/inbox/spliced', seq: SessionSeq(2), time: 3, data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] } },
     ]
-    await seedStoredSession(ctx1, parentId, stored)
+    await seedStoredSession(ctx1, await memoryFixtureContext(ctx1), parentId, stored)
     const repaired = [...stored, ...interruptedTurnClosers(stored)]
     expect(repaired.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'interrupted' } } })
     const seed = buildForkSeed(repaired, SessionSeq(repaired.length - 1))
@@ -616,7 +624,8 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
 
     // Lifecycle 2: a stored fork that never ran a turn resumes without reviving the claim either.
     const storedForkId = brandString<SessionId>('stored-fork')
-    const detached = ctx1.sessions.prepare(storedForkId, { seed, inheritedEventCount, meta: { isSeeded: true } })
+    const fixtureCtx = await memoryFixtureContext(ctx1)
+    const detached = await createUnpublishedSession(fixtureCtx, { id: storedForkId, seed, inheritedEventCount, meta: { isSeeded: true } })
     const forkHandle = await ctx1.sessionPersistence.create(detached.header, { inheritedEventCount })
     await forkHandle.append(detached.snapshotEvents())
     await forkHandle.close()
@@ -633,7 +642,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
   it('resume closes an interrupted tool call durably: tool/result, step/end, turn/end', async () => {
     const sessionId = brandString<SessionId>('interrupted-tool-resume')
     const { ctx: ctx1, root } = await persistentHarness(new MockAdapter([]))
-    await seedStoredSession(ctx1, sessionId, [
+    await seedStoredSession(ctx1, await memoryFixtureContext(ctx1), sessionId, [
       { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
       { type: 'step/start', seq: SessionSeq(1), time: 1, data: { turn: 1, step: 1 } },
       { type: 'assistant/message', seq: SessionSeq(2), time: 2, surfaceOp: 'append', data: {
@@ -674,7 +683,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const root = await mkdtemp(join(tmpdir(), 'dsh-resume-torn-'))
     dirs.push(root)
     const ctx1 = await mountPersistentHarness(root, new MockAdapter([]), 'none')
-    await seedStoredSession(ctx1, sessionId, [
+    await seedStoredSession(ctx1, await memoryFixtureContext(ctx1), sessionId, [
       { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
     ])
     await ctx1.fiber.dispose()
@@ -849,7 +858,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const sessionId = brandString<SessionId>('resume-inbox-' + failure)
     const { ctx } = await persistentHarness(new MockAdapter([]))
     const pending = createUserMessage({ content: [{ type: 'text', text: 'queued before restart' }], source: { kind: 'user' } })
-    await seedStoredSession(ctx, sessionId, [{
+    await seedStoredSession(ctx, await memoryFixtureContext(ctx), sessionId, [{
       type: 'agent/inbox/spliced', seq: SessionSeq(0), time: 1,
       data: { target: 'next-step', start: 0, inserted: [pending] },
     }])
@@ -1236,7 +1245,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     expect(a2.session.snapshotEvents().length).toBe(events1.length + 1)
     expect(a2.session.firstLiveSeq).toBe(events1.length)
     expect(a2.session.snapshotEvents().at(-1)?.type).toBe('session/end-seed')
-    const replay = Session.create(brandString<SessionId>('replay'), events1)
+    const replay = await createUnpublishedSession(await memoryFixtureContext(ctx2), { id: brandString<SessionId>('replay'), seed: events1 })
     expect(a2.session.deriveMessages()).toEqual(replay.deriveMessages())
 
     // …and a new turn continues numbering (turn 2) with contiguous seqs.
@@ -1444,7 +1453,7 @@ describe('creation and resume cancellation edges', () => {
     const run = async (suffix: string, reason: unknown): Promise<unknown> => {
       const sessionId = brandString<SessionId>(`late-abort-${suffix}`)
       const { ctx: seedCtx, root } = await persistentHarness(new MockAdapter([]))
-      await seedStoredSession(seedCtx, sessionId, [
+      await seedStoredSession(seedCtx, await memoryFixtureContext(seedCtx), sessionId, [
         { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
       ])
       await seedCtx.fiber.dispose()

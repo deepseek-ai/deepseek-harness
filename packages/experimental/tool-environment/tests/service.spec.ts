@@ -8,11 +8,11 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { appendPluginRecord, Session } from '@deepseek-ai/dsh-session-store'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-experimental-worktree'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -42,6 +42,7 @@ async function boot(config: Partial<ToolEnvironment.Config> = {}): Promise<Conte
   directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-environments-')))
   const ctx = new Context()
   context = ctx
+  await ctx.plugin(MemorySessionDataService)
   LOCAL = directory
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
@@ -59,7 +60,7 @@ async function boot(config: Partial<ToolEnvironment.Config> = {}): Promise<Conte
 async function agent(ctx: Context): Promise<Agent> {
   const id = brandString<SessionId>(`tool-environments-agent-${++nextCall}`)
   const value: Agent = {
-    id, options: {}, session: Session.create(id), model: unsupportedModel(), inbox: unsupportedInbox(),
+    id, options: {}, session: await createUnpublishedSession(ctx, { id }), model: unsupportedModel(), inbox: unsupportedInbox(),
     status: 'idle', ctx: ctx.plugin(() => {}).ctx,
     followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
     runMaintenance: task => task(new AbortController().signal),

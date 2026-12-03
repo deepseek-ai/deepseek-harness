@@ -1,7 +1,7 @@
 /** Host auto-resume tests use real Session, Session projection, Agent, and domain storage services with scripted restoration. */
 import { Context, FiberState, type Fiber } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionController } from '@deepseek-ai/dsh-api-session-controller'
 import { SessionId, type TurnEndReason } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -30,8 +30,9 @@ export type LiveAgent = Agent & { readonly followup: Mock<Agent['followup']> }
  * @param status - Agent status the registry reports.
  * @returns the entered Agent.
  */
-export function liveAgent(ctx: Context, id: string, status: Agent['status'] = 'idle'): LiveAgent {
-  const session = ctx.sessions.get(SessionId(id)) ?? ctx.sessions.create(SessionId(id))
+export async function liveAgent(ctx: Context, id: string, status: Agent['status'] = 'idle'): Promise<LiveAgent> {
+  const sessionId = SessionId(id)
+  const session = ctx.sessions.get(sessionId) ?? await createLiveSession(ctx, { id: sessionId })
   const agent = {
     id: session.id, session, ctx: ctx.extend(), options: {}, status, inbox: unsupportedInbox(),
     send() {}, followup: vi.fn(), steer() {}, inject() {}, cancel() {},
@@ -56,7 +57,7 @@ export interface HarnessOptions {
   /** Whether the service must start; false returns its fiber unchecked. */
   readonly expectActive?: boolean
   /** Adjust the scripted services before the service starts. */
-  readonly beforeService?: (ctx: Context, scripted: Scripted) => void
+  readonly beforeService?: (ctx: Context, scripted: Scripted) => void | Promise<void>
 }
 
 /** Scripted restoration. */
@@ -83,6 +84,7 @@ export interface HarnessRun {
 export async function harness(options: HarnessOptions = {}): Promise<HarnessRun> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(Storage)
@@ -105,21 +107,21 @@ export async function harness(options: HarnessOptions = {}): Promise<HarnessRun>
   }
   // Appended before the service observes events, as a log the previous Host process wrote.
   for (const [id, last] of Object.entries(options.logs ?? {})) {
-    const session = ctx.sessions.create(SessionId(id))
+    const session = await createLiveSession(ctx, { id: SessionId(id) })
     session.append('turn/start', { turn: 1 })
     if (last !== 'open') session.append('turn/end', { turn: 1, reason: last })
   }
   const agents = new Map<string, LiveAgent>()
-  const resolveAgent: Scripted['resolveAgent'] = vi.fn((sessionId: SessionId) => {
-    const agent = agents.get(sessionId) ?? liveAgent(ctx, sessionId)
+  const resolveAgent: Scripted['resolveAgent'] = vi.fn(async (sessionId: SessionId) => {
+    const agent = agents.get(sessionId) ?? await liveAgent(ctx, sessionId)
     agents.set(sessionId, agent)
-    return Promise.resolve({ agent })
+    return { agent }
   })
   ctx.provide('sessionController', { resolveAgent } as never)
   ctx.provide('typert', {} as never)
   const flush = vi.fn(() => {})
   if (options.flushed !== false) ctx.on('session/flush', flush)
-  options.beforeService?.(ctx, { resolveAgent })
+  await options.beforeService?.(ctx, { resolveAgent })
   const fiber = ctx.plugin(SessionAutoResume, { ...DEFAULT_CONFIG, ...options.config })
   if (options.expectActive !== false) {
     await fiber.await()

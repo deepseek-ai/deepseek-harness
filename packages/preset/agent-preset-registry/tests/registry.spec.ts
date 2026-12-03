@@ -12,6 +12,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const contexts: Context[] = []
 afterEach(async () => { for (const ctx of contexts.splice(0)) await ctx.fiber.dispose() })
@@ -259,7 +260,7 @@ it('mounts without a default and fails only a caller that names no preset', asyn
 
   expect(ctx.agentPresets.defaultId).toBeUndefined()
   expect(await ctx.agentPresets.list()).toEqual([])
-  const session = ctx.sessions.create(brandString<SessionId>('no-default'), { meta: { agentPreset: 'recorded' } })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('no-default'), meta: { agentPreset: 'recorded' } })
   expect(ctx.agentPresets.presetForSession(session)).toBe('recorded')
   for (const request of [() => ctx.agentPresets.resolve(), () => ctx.agentPresets.acquireScope()]) {
     await expect(request()).rejects.toMatchObject({ code: 'agent-preset/no-default', details: { available: [] } })

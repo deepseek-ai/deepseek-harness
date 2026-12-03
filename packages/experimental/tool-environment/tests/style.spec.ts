@@ -1,9 +1,10 @@
 /** The environment styles over a native root's entries, and definition copying. */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool, type ToolEnvironmentId, type ToolDefinition, type ToolExecutionInput } from '@deepseek-ai/dsh-tools'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
@@ -20,7 +21,6 @@ const tool = (name: string, environment?: 'bound' | 'explicit' | 'independent'):
   execute: () => Promise.resolve(null),
 })
 
-const session = Session.create(brandString<SessionId>('root'))
 const input = (agent?: Agent): ToolExecutionInput => ({
   name: 'x', callId: ToolCallId('x'), arguments: {}, signal: new AbortController().signal, ...agent === undefined ? {} : { agent },
 })
@@ -28,7 +28,11 @@ const input = (agent?: Agent): ToolExecutionInput => ({
 const agentOf = (sole: Agent['session']): Agent => ({ session: sole }) as Agent
 
 describe('environment styles', () => {
-  it('binds each entry once to the Session selection, leaving explicit and independent entries unchanged', () => {
+  it('binds each entry once to the Session selection, leaving explicit and independent entries unchanged', async () => {
+    const fixtureCtx = new Context()
+    onTestFinished(() => fixtureCtx.fiber.dispose())
+    await fixtureCtx.plugin(MemorySessionDataService)
+    const session = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('root') })
     const target = { id: brandString<ToolEnvironmentId>('build'), cwd: '/srv' }
     // Keyed by the Session interface, which is what an Agent carries; the store's class only creates them.
     const selected = new Map<Agent['session'], typeof target>([[session, target]])

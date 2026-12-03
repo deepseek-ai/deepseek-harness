@@ -5,11 +5,13 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, CreateAgentFromDataOptions, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  MemorySessionDataService, createLiveSession, createUnpublishedSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { type ToolCallId, createMessage, createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import { TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq, checkSessionLog } from '@deepseek-ai/dsh-session'
+import { TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { appendInheritedSeedMarker } from '@deepseek-ai/dsh-session-data'
 import type { SessionData, SessionDataCreateOptions } from '@deepseek-ai/dsh-session-data'
@@ -54,7 +56,8 @@ async function composed(workspaces: readonly Workspace[] = []): Promise<Context>
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = ctx.sessions.create(options.sessionId, {
+      const session = await createLiveSession(ctx, {
+        id: options.sessionId,
         ...options.seed === undefined ? {} : { seed: [...options.seed] },
         ...options.meta === undefined ? {} : { meta: options.meta },
         ...options.inheritedEventCount === undefined
@@ -134,7 +137,17 @@ describe('sessions.fork', () => {
   ] as const)('forks cold history with allowMigration=$allowMigration and format=$status', async ({ allowMigration, status }) => {
     const ctx = await composed()
     try {
-      const source = ctx.sessions.prepare(sid('current-cold'), { meta: { cwd: '/proj' } })
+      const data = await ctx.sessionData.create(buildSessionHeader(sid('current-cold'), { cwd: '/proj' }))
+      let source: Session
+      try {
+        source = ctx.sessions.prepareFromData(data, { mode: 'create' })
+        await data.flush()
+      } catch (error: unknown) {
+        await data.close().catch((_closeError: unknown) => {
+          // The preparation or flush failure stays primary when releasing the unreleased data also fails.
+        })
+        throw error
+      }
       const detach = ctx.effect(() => ctx.sessions.enter(source))
       ctx.sessions.announce(source)
       source.append('turn/start', { turn: 1 })
@@ -170,7 +183,10 @@ describe('sessions.fork', () => {
     const ctx = await composed()
     try {
       const sourceId = sid('requires-migration')
-      const source = ctx.sessions.prepare(sourceId, { meta: { cwd: '/proj' } })
+      const memoryCtx = new Context()
+      onTestFinished(() => memoryCtx.fiber.dispose())
+      await memoryCtx.plugin(MemorySessionDataService)
+      const source = await createUnpublishedSession(memoryCtx, { id: sourceId, meta: { cwd: '/proj' } })
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
         revision: brandString<SessionPersistenceRevision>('test:requires-migration'),
@@ -242,7 +258,10 @@ describe('sessions.fork', () => {
     const ctx = await composed()
     try {
       const sourceId = sid('attached-during-stat')
-      const source = ctx.sessions.prepare(sourceId, { meta: { cwd: '/proj' } })
+      const memoryCtx = new Context()
+      onTestFinished(() => memoryCtx.fiber.dispose())
+      await memoryCtx.plugin(MemorySessionDataService)
+      const source = await createUnpublishedSession(memoryCtx, { id: sourceId, meta: { cwd: '/proj' } })
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
         revision: brandString<SessionPersistenceRevision>('test:attaching-source'),

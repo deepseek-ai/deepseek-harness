@@ -96,7 +96,7 @@ it('reserves one stable default destination across reads, restart, creation, and
   const second = await saved.open()
   expect(await second.service.view({ id })).toEqual(before)
   expect(await readFile(saved.file, 'utf8')).toBe(saved.bytes)
-  const agent = agentFor(second.ctx, reserved)
+  const agent = await agentFor(second.ctx, reserved)
   second.resolve.mockResolvedValueOnce({ error: new RemoteError('session/not-found', 'missing Session', { sessionId: reserved }) }).mockResolvedValue({ agent })
   expect(await second.service.run({ id })).toMatchObject({ target: { kind: 'session', sessionId: reserved } })
   expect(second.createSession).toHaveBeenCalledTimes(1)
@@ -123,7 +123,7 @@ it('retains the original destinations and unavailable-history flag before retarg
 it('delivers an existing Cron rule normally with Vixie day-of-month/day-of-week OR semantics', async () => {
   const saved = await store({ record: { ...cron, scheduledAt: '2026-10-01T09:00:00.000Z' }, sessionId: 'original' })
   const test = await saved.open()
-  const agent = agentFor(test.ctx, 'original')
+  const agent = await agentFor(test.ctx, 'original')
   test.resolve.mockResolvedValue({ agent })
   await vi.advanceTimersByTimeAsync(Date.parse('2026-10-01T09:00:00Z') - NOW)
   expect(agent.followup).toHaveBeenCalledTimes(1)

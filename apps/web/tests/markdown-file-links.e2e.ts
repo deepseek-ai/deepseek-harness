@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { openSyntheticSession } from './synthetic-session.ts'
 import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import type {} from '@deepseek-ai/dsh-session-title'
 import {
@@ -31,8 +31,9 @@ async function reloadPreview(page: Page, column: Locator, absolutePath: string):
 }
 
 /** Build live test input with a parent-path link and a read result naming the same Host file. */
-function parentPathFixture(path: string): string {
-  const session = Session.create(brandString<SessionId>('parent-file-links-source'))
+async function parentPathFixture(path: string): Promise<string> {
+  await using fixture = await openSyntheticSession('parent-file-links-source')
+  const { session } = fixture
   session.append('turn/start', { turn: 1 })
   const user = session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'Read the parent-path file and link lines 24 and 30.' }], source: { kind: 'user' },
@@ -78,8 +79,9 @@ function parentPathFixture(path: string): string {
  * Build settled turns for a Session that moves between directories: each turn moves the Session
  * to its `cwd`, when it names one, before the assistant writes `reply`.
  */
-function movedDirectoryFixture(title: string, turns: readonly { readonly cwd?: string; readonly reply: string }[]): string {
-  const session = Session.create(brandString<SessionId>('moved-directory-links-source'))
+async function movedDirectoryFixture(title: string, turns: readonly { readonly cwd?: string; readonly reply: string }[]): Promise<string> {
+  await using fixture = await openSyntheticSession('moved-directory-links-source')
+  const { session } = fixture
   for (const [index, { cwd, reply }] of turns.entries()) {
     const turn = index + 1
     session.append('turn/start', { turn })
@@ -287,7 +289,7 @@ describe('web e2e: Markdown file links', () => {
     const path = `../${basename(scaffold.workspaceCwd)}/parent.txt`
     await writeFile(join(scaffold.workspaceCwd, 'parent.txt'),
       Array.from({ length: 60 }, (_, i) => `parent line ${i + 1}\n`).join(''))
-    const id = await seedSession(scaffold, parentPathFixture(path), 'parent-file-links')
+    const id = await seedSession(scaffold, await parentPathFixture(path), 'parent-file-links')
     await page.reload({ waitUntil: 'load' })
     const workspace = page.getByRole('treeitem').first()
     await workspace.waitFor()
@@ -338,7 +340,7 @@ describe('web e2e: Markdown file links', () => {
     await writeFile(join(worktree, 'notes.txt'), 'worktree checkout\n')
     // Only the worktree holds the image, so it loads only when resolved from the Session's current directory.
     await writeFile(join(worktree, 'chart.png'), PNG)
-    const id = await seedSession(scaffold, movedDirectoryFixture('Changed directory links', [
+    const id = await seedSession(scaffold, await movedDirectoryFixture('Changed directory links', [
       { cwd: '{{cwd}}/.agents/worktrees/w', reply: '[Worktree notes](notes.txt)\n\n![Worktree chart](chart.png)' },
     ]), 'changed-directory-file-links')
     await page.reload({ waitUntil: 'load' })
@@ -367,7 +369,7 @@ describe('web e2e: Markdown file links', () => {
     await mkdir(worktree, { recursive: true })
     await writeFile(join(scaffold.workspaceCwd, 'pinned.txt'), 'original checkout\n')
     await writeFile(join(worktree, 'pinned.txt'), 'worktree checkout\n')
-    const id = await seedSession(scaffold, movedDirectoryFixture('Moved directory links', [
+    const id = await seedSession(scaffold, await movedDirectoryFixture('Moved directory links', [
       {
         cwd: '{{cwd}}/.agents/worktrees/pinned',
         reply: '[Worktree file](<{{cwd}}/.agents/worktrees/pinned/pinned.txt>) · [Relative file](pinned.txt)',

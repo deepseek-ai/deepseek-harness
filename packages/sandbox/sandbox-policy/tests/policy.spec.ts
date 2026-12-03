@@ -7,13 +7,14 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import type { Session } from '@deepseek-ai/dsh-session-store'
 import SandboxPolicyService, { SANDBOX_MODES, setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
@@ -27,14 +28,26 @@ async function mounted(config: { mode?: 'read-only' | 'workspace-write' | 'dange
   return ctx
 }
 
-function session(id: string, cwd?: string): Session {
+let fixtureCtx: Context
+beforeEach(async () => {
+  fixtureCtx = new Context()
+  await fixtureCtx.plugin(MemorySessionDataService)
+})
+afterEach(async () => {
+  await fixtureCtx.fiber.dispose()
+})
+
+async function session(ctx: Context, id: string, cwd?: string): Promise<Session> {
   const sessionId = brandString<SessionId>(id)
-  return Session.create(sessionId, undefined, {
-    version: SESSION_FORMAT_VERSION,
+  return createUnpublishedSession(ctx, {
     id: sessionId,
-    createdAt: 0,
-    isSeeded: false,
-    ...cwd === undefined ? {} : { cwd },
+    header: {
+      version: SESSION_FORMAT_VERSION,
+      id: sessionId,
+      createdAt: 0,
+      isSeeded: false,
+      ...cwd === undefined ? {} : { cwd },
+    },
   })
 }
 
@@ -77,7 +90,8 @@ describe('SandboxPolicyService', () => {
     const cwd = '/invalid\0session'
     const ctx = await mounted({ mode: 'workspace-write', workspaceRoot: '/ws' })
     try {
-      expect(() => ctx.sandboxPolicy.resolve({ session: session('sess-invalid-cwd', cwd) })).toThrow(expect.objectContaining({
+      const invalid = await session(fixtureCtx, 'sess-invalid-cwd', cwd)
+      expect(() => ctx.sandboxPolicy.resolve({ session: invalid })).toThrow(expect.objectContaining({
         name: 'SandboxInvalidRootError',
         code: 'SANDBOX_INVALID_ROOT',
         message: `Invalid sandbox workspace root ${JSON.stringify(cwd)}: the Session working directory must be an absolute execution-world path without NUL bytes`,
@@ -120,8 +134,8 @@ describe('SandboxPolicyService', () => {
 
   it('resolves each session mode and cwd together without changing the fallback', async () => {
     const ctx = await mounted({ mode: 'workspace-write', workspaceRoot: '/fallback' })
-    const first = session('sess-first', '/projects/first')
-    const second = session('sess-second', '/projects/second')
+    const first = await session(fixtureCtx, 'sess-first', '/projects/first')
+    const second = await session(fixtureCtx, 'sess-second', '/projects/second')
     setSandboxMode(second, 'read-only')
 
     expect(ctx.sandboxPolicy.resolve({ session: first })).toEqual({
@@ -155,7 +169,7 @@ describe('SandboxPolicyService', () => {
       const cwd = `${link}${sep}..`
       const ctx = await mounted({ mode: 'workspace-write', workspaceRoot: '/fallback' })
 
-      expect(ctx.sandboxPolicy.resolve({ session: session('sess-symlink-parent', cwd) })).toEqual({
+      expect(ctx.sandboxPolicy.resolve({ session: await session(fixtureCtx, 'sess-symlink-parent', cwd) })).toEqual({
         mode: 'workspace-write',
         workspaceRoot: cwd,
         sessionId: 'sess-symlink-parent',
@@ -167,7 +181,7 @@ describe('SandboxPolicyService', () => {
 
   it('lets an approved mode outrank the session mode while retaining its root', async () => {
     const ctx = await mounted({ workspaceRoot: '/fallback' })
-    const active = session('sess-approved', '/projects/approved')
+    const active = await session(fixtureCtx, 'sess-approved', '/projects/approved')
     setSandboxMode(active, 'read-only')
     expect(ctx.sandboxPolicy.resolve({ session: active, mode: 'danger-full-access' })).toEqual({
       mode: 'danger-full-access',
@@ -178,7 +192,7 @@ describe('SandboxPolicyService', () => {
 
   it('uses the configured root when a session has no cwd', async () => {
     const ctx = await mounted({ workspaceRoot: '/fallback' })
-    expect(ctx.sandboxPolicy.resolve({ session: session('sess-no-cwd') }).workspaceRoot).toBe('/fallback')
+    expect(ctx.sandboxPolicy.resolve({ session: await session(fixtureCtx, 'sess-no-cwd') }).workspaceRoot).toBe('/fallback')
   })
 
   it('rejects a mode outside the closed vocabulary at load', async () => {
@@ -198,7 +212,7 @@ describe('SandboxPolicyService', () => {
     await ctx.plugin(SystemPrompt)
     const fiber = await ctx.plugin(SandboxPolicyService, {})
     expect(ctx.sandboxPolicy).toBeDefined()
-    expect(await policyContext(ctx, session('sess-hmr'))).toContain('read-only')
+    expect(await policyContext(ctx, await session(fixtureCtx, 'sess-hmr'))).toContain('read-only')
     await fiber.dispose()
     expect(ctx.get('sandboxPolicy')).toBeUndefined()
     expect((await ctx.systemPrompt.assemble()).contexts.find(context => context.name === 'sandbox:policy')).toBeUndefined()
@@ -209,8 +223,8 @@ describe('session writable-root registrations', () => {
   it('isolates live Sessions, preserves configured roots, and detaches resolved policies', async ({ onTestFinished }) => {
     const ctx = await mounted({ mode: 'workspace-write', additionalWritableRoots: ['/shared'] })
     onTestFinished(() => ctx.fiber.dispose())
-    const first = session('first', '/workspace')
-    const second = session('second', '/workspace')
+    const first = await session(fixtureCtx, 'first', '/workspace')
+    const second = await session(fixtureCtx, 'second', '/workspace')
     const before = ctx.sandboxPolicy.resolve({ session: first })
     const remove = ctx.sandboxPolicy.registerWritableRoot(first, '/memory')
     const granted = ctx.sandboxPolicy.resolve({ session: first })
@@ -220,7 +234,7 @@ describe('session writable-root registrations', () => {
     expect(before.additionalWritableRoots).toEqual(['/shared'])
     expect(ctx.sandboxPolicy.resolve({ session: second }).additionalWritableRoots).toEqual(['/shared'])
     expect(ctx.sandboxPolicy.resolve().additionalWritableRoots).toEqual(['/shared'])
-    const resumed = Session.create(first.id, first.snapshotEvents(), first.header)
+    const resumed = await createUnpublishedSession(fixtureCtx, { id: first.id, seed: first.snapshotEvents(), header: first.header })
     expect(ctx.sandboxPolicy.resolve({ session: resumed }).additionalWritableRoots).toEqual(['/shared'])
 
     remove()
@@ -231,7 +245,7 @@ describe('session writable-root registrations', () => {
   it('keeps duplicate grants independently owned across plugin unload and explicit disposal', async ({ onTestFinished }) => {
     const ctx = await mounted({ mode: 'workspace-write', additionalWritableRoots: ['/shared'] })
     onTestFinished(() => ctx.fiber.dispose())
-    const active = session('duplicates')
+    const active = await session(fixtureCtx, 'duplicates')
     const fiber = await ctx.plugin({
       inject: ['sandboxPolicy'],
       apply(scope: Context) {
@@ -255,7 +269,7 @@ describe('session writable-root registrations', () => {
   it.each(['relative/memory', '/memory\0invalid'])('rejects an invalid directory without installing a grant: %j', async (directory) => {
     const ctx = await mounted()
     try {
-      const active = session('invalid')
+      const active = await session(fixtureCtx, 'invalid')
       expect(() => ctx.sandboxPolicy.registerWritableRoot(active, directory)).toThrow('absolute execution-world paths')
       expect(ctx.sandboxPolicy.resolve({ session: active }).additionalWritableRoots).toBeUndefined()
     } finally {
@@ -267,7 +281,7 @@ describe('session writable-root registrations', () => {
     const ctx = await mounted({ mode: 'workspace-write' })
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SystemPrompt)
-    const active = session('context', '/workspace')
+    const active = await session(fixtureCtx, 'context', '/workspace')
     const before = await ctx.systemPrompt.assemble({ agent: agentFor(active) })
     const remove = ctx.sandboxPolicy.registerWritableRoot(active, '/memory')
     const after = await ctx.systemPrompt.assemble({ agent: agentFor(active) })
@@ -302,7 +316,7 @@ describe('sandbox:policy request context', () => {
       'danger-full-access': 'Current DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.',
     } as const
 
-    expect(await policyContext(ctx, session(`sess-${mode}`, '/projects/../projects/current'))).toBe(expected[mode])
+    expect(await policyContext(ctx, await session(fixtureCtx, `sess-${mode}`, '/projects/../projects/current'))).toBe(expected[mode])
   })
 
   it('renders explicit extra writable directories under workspace-write', async () => {
@@ -311,7 +325,7 @@ describe('sandbox:policy request context', () => {
       workspaceRoot: '/fallback',
       additionalWritableRoots: ['/projects/shared/.git', '/projects/shared/worktrees'],
     })
-    expect(await policyContext(ctx, session('sess-extra', '/projects/current'))).toBe(
+    expect(await policyContext(ctx, await session(fixtureCtx, 'sess-extra', '/projects/current'))).toBe(
       `Current DSH file policy: workspace-write. Any available operation enforced by the DSH file sandbox may modify files under the session workspace: ${JSON.stringify('/projects/current')}. Additional writable directories: ["/projects/shared/.git","/projects/shared/worktrees"]. On Windows, these additional grants apply to file tools only, not sandboxed processes. Some platform temporary areas may also be writable.`,
     )
   })
@@ -322,14 +336,14 @@ describe('sandbox:policy request context', () => {
       workspaceRoot: '/fallback',
       additionalWritableRoots: ['/projects/shared/.git'],
     })
-    expect(await policyContext(ctx, session('sess-readonly-extra', '/projects/current'))).toBe(
+    expect(await policyContext(ctx, await session(fixtureCtx, 'sess-readonly-extra', '/projects/current'))).toBe(
       'Current DSH file policy: read-only. Any available operation enforced by the DSH file sandbox cannot modify files in the standing mode. Do not refuse a required modification from this policy alone: try an available tool normally and follow any denial and escalation guidance it returns.',
     )
   })
 
   it('keeps the complete rendered prompt byte-stable across TMPDIR changes', async () => {
     const ctx = await promptMounted({ mode: 'workspace-write' })
-    const active = session('sess-tmpdir-stability', '/projects/current')
+    const active = await session(fixtureCtx, 'sess-tmpdir-stability', '/projects/current')
     const previous = process.env.TMPDIR
     try {
       process.env.TMPDIR = '/tmp/first-host-temp'
@@ -349,7 +363,7 @@ describe('sandbox:policy request context', () => {
 
   it('reflects the latest durable switch on the next assembly and stays byte-stable otherwise', async () => {
     const ctx = await promptMounted()
-    const active = session('sess-switch', '/projects/current')
+    const active = await session(fixtureCtx, 'sess-switch', '/projects/current')
     const first = await policyContext(ctx, active)
     expect(await policyContext(ctx, active)).toBe(first)
 
@@ -363,9 +377,9 @@ describe('sandbox:policy request context', () => {
   })
 
   it('reconstructs resumed policy from the session log and omits diagnostics without an agent', async () => {
-    const active = session('sess-resume', '/projects/current')
+    const active = await session(fixtureCtx, 'sess-resume', '/projects/current')
     setSandboxMode(active, 'workspace-write')
-    const resumed = Session.create(active.id, active.snapshotEvents(), active.header)
+    const resumed = await createUnpublishedSession(fixtureCtx, { id: active.id, seed: active.snapshotEvents(), header: active.header })
     const ctx = await promptMounted({ mode: 'read-only' })
 
     expect(await policyContext(ctx, resumed)).toContain('workspace-write')
@@ -380,15 +394,15 @@ describe('the sandbox/mode session kit', () => {
 
   it('the sandboxMode projection folds to the last switch, or null without one', async () => {
     const ctx = await mounted()
-    const session = Session.create(brandString<SessionId>('sess-fold'))
+    const session = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('sess-fold') })
     expect(ctx.sessionProjections.checkpoint(session).sandboxMode?.val).toBeNull()
     setSandboxMode(session, 'workspace-write')
     setSandboxMode(session, 'read-only')
     expect(ctx.sessionProjections.checkpoint(session).sandboxMode?.val).toBe('read-only')
   })
 
-  it('setSandboxMode appends exactly one sandbox/mode event per switch', () => {
-    const session = Session.create(brandString<SessionId>('sess-write'))
+  it('setSandboxMode appends exactly one sandbox/mode event per switch', async () => {
+    const session = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('sess-write') })
     setSandboxMode(session, 'danger-full-access')
     const modeEvents = session.snapshotEvents().filter(e => e.type === 'sandbox/mode')
     expect(modeEvents).toHaveLength(1)

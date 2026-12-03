@@ -2594,9 +2594,6 @@
     "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 1,
     "76b1ae71385a799fec32596431c5f00a9c0f319bfbe89268502c02d0f6419384": 1
   },
-  "packages/goal/goal/tests/goal.spec.ts": {
-    "4ca8ad3ee3e991abd41cf548756781bc11d8ae9c137afa56f3df6c5d9ba40b03": 1
-  },
   "packages/goal/tool-goal/src/index.ts": {
     "8aabdb59a931e49312058f33060a1407762e49fedf62e310554d79825080b93b": 1,
     "8e91e2e4d644ac38ed760d6b82a4955cbdddd0e7b80a333cbe3a528af7af749b": 1
@@ -2856,10 +2853,6 @@
   },
   "packages/session/session-persistence-jsonl/tests/content-admission.spec.ts": {
     "3f484bdceec45bc3770a3dcce3bd69cfcdf4b79209a236cb67e5e18839e96489": 1
-  },
-  "packages/session/session-persistence-jsonl/tests/fork-delivery.spec.ts": {
-    "53074ffdb30332e67d557bbc2bb2a95970750c35154d2473f2090f3af56bfd63": 1,
-    "75e20e8013ff37caec334c2e079929e82fa82a1205c7dc19880c5acb0dd3d04c": 1
   },
   "packages/session/session-persistence-jsonl/tests/generation.spec.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,

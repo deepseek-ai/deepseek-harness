@@ -38,7 +38,7 @@ import { executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-t
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import ApprovalService, { type ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
 import { withEscalationHint } from '../src/environment.ts'
 
@@ -282,6 +282,7 @@ async function setup(options: {
 /** Owns the Sessions of the calling Agents, so an approval request appends its audit events to a live log. */
 const sessionHost = new Context()
 await sessionHost.plugin(SessionStore)
+await sessionHost.plugin(MemorySessionDataService)
 afterAll(() => sessionHost.fiber.dispose())
 let sessions = 0
 
@@ -293,7 +294,7 @@ let sessions = 0
  */
 async function callingAgent(context: Context): Promise<Agent> {
   const id = brandString<SessionId>(`environment-sandbox-session-${++sessions}`)
-  const session = sessionHost.sessions.create(id)
+  const session = await createLiveSession(sessionHost, { id })
   session.append('turn/start', { turn: 1 })
   const agent = { id, ctx: context.plugin(() => {}).ctx, session } as Agent
   if (context.get('agents') !== undefined) await context.agents.register(agent)

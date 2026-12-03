@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -16,7 +15,7 @@ import type {
   JobErrorCode, JobEvent, JobEventFilter, JobHandle, JobHooks, JobKind, JobOutcome, JobOutputSource, JobSpec, JobView,
 } from '@deepseek-ai/dsh-jobs'
 import LocalJobRegistry, { type Config as JobsConfig } from '@deepseek-ai/dsh-jobs-local'
-import { unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 vi.mock('node:crypto', async (importOriginal) => {
@@ -35,7 +34,7 @@ declare module '@deepseek-ai/dsh-jobs' {
 
 const agentScopeDisposers = new WeakMap<Agent, () => Promise<void>>()
 
-function stubAgent(ctx: Context, rawId: string, presetScope?: ScopeKey): Agent {
+async function stubAgent(ctx: Context, rawId: string, presetScope?: ScopeKey): Promise<Agent> {
   const id = brandString<SessionId>(rawId)
   const scopeFiber = ctx.plugin(() => {})
   // `presetScope` reproduces what `agentPresets.compose` does: the agent gets
@@ -47,7 +46,9 @@ function stubAgent(ctx: Context, rawId: string, presetScope?: ScopeKey): Agent {
     bindScopeParent(key, presetScope)
     agentCtx = createScope(scopeFiber.ctx, key).ctx
   }
-  const session = Session.create(id)
+  const fixtureCtx = ctx.isolate('sessionData')
+  await fixtureCtx.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(fixtureCtx, { id })
   const agent = {
     id,
     options: {},
@@ -76,7 +77,7 @@ async function disposeAgentScope(agent: Agent): Promise<void> {
 
 /** Register a stub agent so the registry can resolve it as a live owner. */
 async function liveAgent(ctx: Context, rawId: string, presetScope?: ScopeKey): Promise<Agent> {
-  const agent = stubAgent(ctx, rawId, presetScope)
+  const agent = await stubAgent(ctx, rawId, presetScope)
   await ctx.agents.register(agent)
   return agent
 }
@@ -314,7 +315,7 @@ describe('LocalJobRegistry.start', () => {
 
   it('buckets by exact owner: a same-session replacement and the unowned bucket count separately', async () => {
     const ctx = await harness({ maxConcurrentJobsPerOwner: 1 })
-    const oldOwner = stubAgent(ctx, 'shared-session')
+    const oldOwner = await stubAgent(ctx, 'shared-session')
     const detachOld = await ctx.agents.register(oldOwner)
     const oldTask = producer({ owner: oldOwner })
     ctx.jobs.start(oldTask.spec)
@@ -325,7 +326,7 @@ describe('LocalJobRegistry.start', () => {
     // The session id resolves to whichever agent is live now; a replacement
     // instance starts with its own bucket even while the old job runs on.
     await detachOld()
-    const replacement = stubAgent(ctx, 'shared-session')
+    const replacement = await stubAgent(ctx, 'shared-session')
     await ctx.agents.register(replacement)
     expect(() => ctx.jobs.start(producer({ owner: replacement }).spec)).not.toThrow()
 
@@ -743,7 +744,7 @@ describe('LocalJobRegistry owner isolation', () => {
   it('fences every view operation to the owning session and keeps unowned jobs open', async () => {
     const ctx = await harness()
     const owner = await liveAgent(ctx, 'owner')
-    const other = stubAgent(ctx, 'other')
+    const other = await stubAgent(ctx, 'other')
 
     const owned = ctx.jobs.start(producer({ owner }).spec)
     const open = ctx.jobs.start(producer().spec)
@@ -792,7 +793,7 @@ describe('LocalJobRegistry owner isolation', () => {
 
   it('rejects a session without a live agent and attaches cleanup once it has one', async () => {
     const ctx = await harness()
-    const ghost = stubAgent(ctx, 'ghost') // never registered in ctx.agents
+    const ghost = await stubAgent(ctx, 'ghost') // never registered in ctx.agents
 
     // Owner resolution precedes registry mutation and cleanup attachment.
     expect(() => ctx.jobs.start(producer({ owner: ghost }).spec))
@@ -821,10 +822,10 @@ describe('LocalJobRegistry owner isolation', () => {
 
   it('binds a session id to the agent that is live now, and reads stay keyed by that id', async () => {
     const ctx = await harness()
-    const staleOwner = stubAgent(ctx, 'owner')
+    const staleOwner = await stubAgent(ctx, 'owner')
     const unregisterStale = await ctx.agents.register(staleOwner)
     await unregisterStale()
-    const currentOwner = stubAgent(ctx, 'owner')
+    const currentOwner = await stubAgent(ctx, 'owner')
     await ctx.agents.register(currentOwner)
 
     const current = producer({ owner: currentOwner })
@@ -911,7 +912,7 @@ describe('LocalJobRegistry owner cleanup', () => {
 
   it('does not let an old scope cleanup cancel a same-session replacement job', async () => {
     const ctx = await harness()
-    const oldOwner = stubAgent(ctx, 'owner')
+    const oldOwner = await stubAgent(ctx, 'owner')
     const detachOld = await ctx.agents.register(oldOwner)
     const cancels: string[] = []
 
@@ -930,7 +931,7 @@ describe('LocalJobRegistry owner cleanup', () => {
 
     start('old job')
     await detachOld()
-    const replacement = stubAgent(ctx, 'owner')
+    const replacement = await stubAgent(ctx, 'owner')
     await ctx.agents.register(replacement)
     const replacementId = start('replacement job')
 
