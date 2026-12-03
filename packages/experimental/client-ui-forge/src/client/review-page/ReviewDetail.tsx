@@ -1,10 +1,11 @@
 /**
  * The review page's detail of one change request: its header with state, repository, labels, title, author, times, and
  * branches; the merge action beside the actions that open the change request on its code host, copy its link, and read
- * it again; a notice of a conflict with the base branch; and the summary, changes, and chat tabs with the Status button
- * at the end of their row. The summary shows the description and the activity, beside the status column where the
- * detail is wide enough and the reader has not folded the column away; elsewhere the Status button opens the status
- * blocks in a panel over the tab. While the change request is read, a skeleton of the same layout stands in for it.
+ * it again; and the summary, changes, and chat tabs with the Status button at the end of their row, which carries the
+ * worst outcome of the merge state, the checks, and the review. The summary shows the description and the activity,
+ * beside the status column where the detail is wide enough and the reader has not folded the column away; elsewhere
+ * the Status button opens the status blocks in a panel over the tab. While the change request is read, a skeleton of
+ * the same layout stands in for it.
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -20,7 +21,7 @@ import type {
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { ForgeReviewChangeRequest } from '../../types.ts'
 import loading from '../ChangesLoading.module.css'
-import { ChangeRequestPrimary, ChecksMark, type ChangeRequestActions } from '../ChangeRequestCard.tsx'
+import { ChangeRequestPrimary, StatusMark, type ChangeRequestActions } from '../ChangeRequestCard.tsx'
 import { openOnLabel } from '../forge-copy.ts'
 import { formatAgo } from '../format.ts'
 import { ChangeRequestGlyph, ForgeGlyph } from '../glyphs.tsx'
@@ -462,10 +463,9 @@ export function ReviewDetail({
   const created = description.description === null ? undefined : formatAgo(description.description.createdAt, now, t)
   const updated = formatAgo(snapshot.updatedAt, now, t)
   const statusLabel = t('change.status')
-  // The detail's header says that the head conflicts with its base, so the blocks leave that out.
   const blocks = (
     <ReviewStatus frame={frame} snapshot={snapshot} name={name} now={now} actions={actions} locale={locale}
-      coarsePointer={coarsePointer} conflict={false} t={t} />
+      coarsePointer={coarsePointer} t={t} />
   )
   const docked = docks && !statusHidden
     ? <aside id={statusId} className={css.facts} aria-label={t('reviewPage.status')}>{blocks}</aside>
@@ -518,13 +518,6 @@ export function ReviewDetail({
           <span aria-hidden="true">·</span>
           <span className={css.branches}>{`${snapshot.headBranch} → ${snapshot.baseBranch}`}</span>
         </div>
-        {snapshot.state === 'open' && snapshot.mergeability === 'conflicting' && (
-          // Above the tabs, so the conflict shows on every tab and while the status is folded away.
-          <div className={css.conflict} role="status" data-forge-review-conflict="">
-            <ChangeRequestGlyph tone="merged" tinted={false} size={16} />
-            <span className={css.conflictText}>{t('change.merge.conflicting', { base: snapshot.baseBranch })}</span>
-          </div>
-        )}
         <div className={css.tabRow}>
           <div className={css.tabs} role="tablist" aria-label={t('reviewPage.tabs')}>
             {TAB_ORDER.map(value => (
@@ -534,12 +527,12 @@ export function ReviewDetail({
               </button>
             ))}
           </div>
-          {/* The tooltip names the button only where the narrow row draws it as its checks mark. */}
+          {/* The tooltip names the button only where the narrow row draws it as its mark. */}
           <Tooltip label={statusLabel} side="bottom" align="end" portal delayMs={500} disabled={statusShown} onlyWhenClipped>
             <button ref={statusToggle} type="button" className={css.statusToggle} aria-expanded={statusShown}
               aria-controls={statusShown ? statusId : undefined} data-forge-review-status-toggle={docks ? 'docked' : 'floating'}
               onClick={toggleStatus} onPointerDownCapture={dismiss.onPointerDownCapture} onKeyDown={dismiss.onKeyDown}>
-              <ChecksMark snapshot={snapshot} />
+              <StatusMark snapshot={snapshot} />
               <span className={css.statusToggleLabel}>{statusLabel}</span>
             </button>
           </Tooltip>

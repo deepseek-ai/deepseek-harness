@@ -33,9 +33,21 @@ function renderControl(value: ChangeRequestSnapshot = snapshot(7)) {
 }
 
 describe('ChangeStatus', () => {
-  it('shows the checks outcome on its button and opens the status blocks, without the changed lines, with the keyboard', () => {
+  it('shows the worst of the merge state, the checks, and the review on its button', () => {
+    const mark = (value: ChangeRequestSnapshot): string | null | undefined => {
+      const outcome = renderControl(value).button.querySelector('[data-forge-check]')?.getAttribute('data-forge-check')
+      cleanup()
+      return outcome
+    }
+    expect(mark(snapshot(7, { checksRollup: 'failure', checks: [check('lint', { state: 'failure' })] }))).toBe('failure')
+    // Passed checks do not hide a conflict or a review that is still awaited.
+    expect(mark(snapshot(7, { checksRollup: 'success', checks: [check('lint')], mergeability: 'conflicting' }))).toBe('failure')
+    expect(mark(snapshot(7, { checksRollup: 'success', checks: [check('lint')], reviewDecision: 'review-required' }))).toBe('pending')
+    expect(mark(snapshot(7, { checksRollup: 'success', checks: [check('lint')], reviewDecision: 'approved' }))).toBe('success')
+  })
+
+  it('opens the status blocks, without the changed lines, with the keyboard', () => {
     const c = renderControl(snapshot(7, { checksRollup: 'failure', checks: [check('lint', { state: 'failure' })] }))
-    expect(c.button.querySelector('svg')).not.toBeNull()
     expect(c.button.getAttribute('aria-expanded')).toBe('false')
     expect(c.button.hasAttribute('aria-controls')).toBe(false)
     expect(c.panel()).toBeNull()

@@ -858,24 +858,6 @@
   overflow-wrap: anywhere;
 }
 
-/* A conflict with the base branch, between the header's facts and its tabs: the tint of the status blocks' error card. */
-.conflict {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 6px 10px;
-  border-radius: var(--dsw-radius-md, 8px);
-  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
-  color: var(--dsw-alias-state-error-primary);
-}
-
-/* A long base branch name wraps inside the notice, as the branches of the line above do. */
-.conflictText {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 /* The tabs, then the Status button at the row's end. The button keeps its place; tabs that do not fit scroll. */
 .tabRow {
   display: flex;
@@ -1502,7 +1484,7 @@ button.activityLine:focus-visible,
   }
 }
 
-/* A phone-width page draws a Status button that has a checks mark as the mark alone. The label keeps its place in the
+/* A phone-width page draws a Status button that has a mark as the mark alone. The label keeps its place in the
    accessibility tree at no width, which also tells the button's tooltip that the text is cut off. */
 @container forge-review (max-width: 520px) {
   .statusToggle:has(> [data-forge-check]) {

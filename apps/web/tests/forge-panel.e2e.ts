@@ -302,7 +302,7 @@ if (args[0] === 'api' && args[1] === 'graphql') {
       updatedAt: '2026-10-09T00:00:00Z', closedAt: null, author: { login: 'octo' }, headRefName: 'feat', headRefOid: 'a'.repeat(40), baseRefOid: BASE,
       baseRefName: 'main', additions: 128, deletions: 14, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED',
       reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ isResolved: false }] },
-      commits: { nodes: [{ commit: { statusCheckRollup: { id: 'rollup-7', state: 'FAILURE', contexts: overview.checks ?? {
+      commits: { nodes: [{ commit: { statusCheckRollup: { id: 'rollup-7', state: overview.checksState ?? 'FAILURE', contexts: overview.checks ?? {
         pageInfo: { hasNextPage: true, endCursor: 'checks-100' },
         nodes: Array.from({ length: 100 }, (_, i) => check('lint', 'FAILURE', '2026-10-08T00:00:42Z', i + 1)),
       } } } }] },
@@ -1032,15 +1032,18 @@ it.skipIf(MODE === 'record')('keeps the link actions in the detail header, folds
   expect(tripwire.warnings).toEqual([])
 })
 
-it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it over a narrow one, states a conflict above the tabs, and empties the search after a pasted link', async () => {
+it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it over a narrow one, marks its button with the worst of merge, checks, and review, and empties the search after a pasted link', async () => {
   const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-review-status', 'normal', {
     lists: { 'review-requested': [7], 'authored': [9], 'involved': [7, 9] },
   })
-  // Pull request 7 conflicts with its base and waits for one requested reviewer, on whom the code host has no decision yet.
-  await writeFile(join(root, 'overview.json'), JSON.stringify({
-    viewerPermission: 'WRITE', checks: OVERVIEW.checks, mergeable: 'CONFLICTING', reviewDecision: null,
+  // Pull request 7 passed its checks, conflicts with its base, and waits for one requested reviewer, on whom the code host has no
+  // decision yet.
+  const waiting = {
+    viewerPermission: 'WRITE', checksState: 'SUCCESS', reviewDecision: null,
+    checks: { pageInfo: OVERVIEW.checks.pageInfo, nodes: OVERVIEW.checks.nodes.filter(node => 'conclusion' in node && node.conclusion === 'SUCCESS') },
     reviewRequests: { totalCount: 1, nodes: [{ asCodeOwner: false, requestedReviewer: { __typename: 'User', login: 'lin-reviewer', avatarUrl: null } }] },
-  }))
+  }
+  await writeFile(join(root, 'overview.json'), JSON.stringify({ ...waiting, mergeable: 'CONFLICTING' }))
   // The scaffold expects its recorded model call to be consumed, so the borrowed conversation runs first.
   const { settled } = await sendPrompt(page, scaffold)
   await settled
@@ -1068,12 +1071,14 @@ it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it o
   expect(docked.column.x).toBeGreaterThanOrEqual(docked.description.x + docked.description.width)
   expect(Math.abs(docked.toggle.y + docked.toggle.height / 2 - (docked.tabs.y + docked.tabs.height / 2))).toBeLessThanOrEqual(2)
   expect(docked.toggle.x + docked.toggle.width).toBeGreaterThan(docked.column.x)
-  // The conflict is stated once, between the header and the tabs, and the column leaves its merge block out.
-  const conflict = detail.locator('[data-forge-review-conflict]')
-  expect(await conflict.innerText()).toBe('与 main 有冲突')
-  const notice = await rect(conflict)
-  expect(notice.y + notice.height).toBeLessThanOrEqual(docked.tabs.y)
-  expect(await detail.locator('[data-forge-review-merge]').count()).toBe(0)
+  // The button's mark is the worst of the three blocks: the checks passed, and the conflict, which the column's first block states,
+  // fails it.
+  const mark = async (): Promise<string | null> => await toggle.locator('[data-forge-check]').getAttribute('data-forge-check')
+  expect(await mark()).toBe('failure')
+  expect(await column.locator('> *').first().getAttribute('data-forge-review-merge')).toBe('')
+  expect(await column.locator('[data-forge-review-merge]').innerText()).toContain('与 main 有冲突')
+  expect(await column.locator('[data-forge-review-checks] h3').innerText()).toContain('全部通过')
+  expect(await detail.locator('header').innerText()).not.toContain('冲突')
   // The reviewers' heading names whom the request waits for.
   expect(await column.locator('[data-forge-review-reviewers] h3').textContent()).toBe('评审等待 lin-reviewer')
 
@@ -1109,17 +1114,21 @@ it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it o
   await detail.getByRole('heading', { level: 1 }).click()
   await floating.waitFor({ state: 'detached' })
 
-  // Another tab keeps the conflict above it and opens the status from the same button, whatever the width.
+  // Another tab opens the status, the conflict first, from the same button, whatever the width.
   await page.setViewportSize({ width: 1440, height: 900 })
   await column.waitFor()
   await detail.getByRole('tab', { name: /^变更/ }).click()
   await detail.locator('[data-forge-changes="change"]').waitFor()
   expect(await mode()).toEqual(['floating', 'false'])
-  expect(await conflict.isVisible()).toBe(true)
   await toggle.click()
   await floating.locator('[data-forge-review-checks]').waitFor()
+  expect(await floating.locator('> *').first().innerText()).toContain('与 main 有冲突')
   await page.keyboard.press('Escape')
   await floating.waitFor({ state: 'detached' })
+  // Without the conflict, the review that is still awaited keeps the mark from the checks' success.
+  await writeFile(join(root, 'overview.json'), JSON.stringify(waiting))
+  await detail.getByRole('button', { name: '刷新状态', exact: true }).click()
+  await expect.poll(mark).toBe('pending')
 
   // A pasted link opens its pull request and leaves the search box, so the lists show again.
   const list = page.locator('[data-forge-review-list]')

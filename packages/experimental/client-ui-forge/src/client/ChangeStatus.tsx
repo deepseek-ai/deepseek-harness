@@ -1,13 +1,14 @@
 /**
- * The status control in the header of a change request's changes view: a button with the checks outcome that opens
- * the change request's status blocks in a panel over the view, where the Session panel's card is out of sight.
+ * The status control in the header of a change request's changes view: a button with the worst outcome of the merge
+ * state, the checks, and the review, which opens the change request's status blocks in a panel over the view, where
+ * the Session panel's card is out of sight.
  */
 
 import { useCallback, useId, useRef, useState, type ReactNode } from 'react'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChangeRequestSnapshot } from '@deepseek-ai/dsh-experimental-forge/types'
-import { ChecksMark } from './ChangeRequestCard.tsx'
+import { StatusMark } from './ChangeRequestCard.tsx'
 import type { NS } from './locales.ts'
 import { useMinuteClock } from './minute-clock.ts'
 import { useOverlayDismiss } from './overlay-dismiss.ts'
@@ -69,7 +70,7 @@ export function ChangeStatus({ entry, snapshot, locale, coarsePointer, actions, 
       <Tooltip label={label} side="bottom" portal delayMs={500} disabled={open} onlyWhenClipped>
         <button ref={button} type="button" className={css.toggle} aria-expanded={open} aria-controls={open ? id : undefined}
           data-forge-change-status="" onClick={() => { setOpen(!open) }}>
-          <ChecksMark snapshot={snapshot} />
+          <StatusMark snapshot={snapshot} />
           <span className={css.label}>{label}</span>
         </button>
       </Tooltip>

@@ -250,26 +250,6 @@ describe('ReviewStatus reviewers', () => {
     expect(heading([reviewer('mona', { requested: true })], 'review-required')).toBe('ReviewReview required')
   })
 
-  it('leaves a conflict out of the merge block for a surface that says so elsewhere, unless the block offers the branch update', () => {
-    const blocks = (value: ChangeRequestSnapshot, actions: Partial<ChangeRequestActions> = {}): (string | undefined)[] => {
-      const view = render(
-        <ReviewStatus frame={reviewed(7, value)} snapshot={value} name="#7" now={NOW} actions={{ openLink: vi.fn(), ...actions }} locale="en"
-          coarsePointer={false} conflict={false} t={t} />,
-      )
-      const names = [...view.container.children].map(child => Object.keys((child as HTMLElement).dataset).find(key => key.startsWith('forgeReview')))
-      cleanup()
-      return names
-    }
-    const updateBranch = vi.fn<NonNullable<ChangeRequestActions['updateBranch']>>(async () => {})
-    expect(blocks(snapshot(7, { mergeability: 'conflicting' }))).toEqual(['forgeReviewChecks', 'forgeReviewReviewers', 'forgeReviewChanges'])
-    expect(blocks(snapshot(7))[0]).toBe('forgeReviewMerge')
-    expect(blocks(snapshot(7, { mergeability: 'conflicting', branchUpdates: ['merge'] }), { updateBranch })[0]).toBe('forgeReviewMerge')
-    // Behind its base without the action, the block would only repeat the conflict.
-    expect(blocks(snapshot(7, { mergeability: 'conflicting', branchUpdates: ['merge'] }))[0]).toBe('forgeReviewChecks')
-    // By default the blocks state the conflict themselves.
-    expect(renderStatus(snapshot(7, { mergeability: 'conflicting' })).block('merge').getAttribute('data-tone')).toBe('error')
-  })
-
   it('shows only the outcome when there is no reviewer and no review can be requested', () => {
     const b = renderStatus(snapshot(7, { canRequestReviews: true }), { requestReviews: vi.fn(async () => {}) })
     expect(b.block('reviewers').querySelector('h3')?.textContent).toBe('ReviewNo review requested')

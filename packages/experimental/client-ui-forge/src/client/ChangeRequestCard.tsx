@@ -32,7 +32,7 @@ import { ChangeRequestGlyph, CheckGlyph, ForgeGlyph } from './glyphs.tsx'
 import type { ForgePanelKey, NS } from './locales.ts'
 import type { ForgeChangeRequestCardActionsProps } from './slots.ts'
 import {
-  ciSummary, flagOf, mergeBlockers, numberOf, TONE_LABEL, toneOf, type ChangeRequestEntry, type ChangeRequestTone,
+  ciSummary, flagOf, mergeBlockers, numberOf, overallStatus, TONE_LABEL, toneOf, type ChangeRequestEntry, type ChangeRequestTone,
 } from './status.ts'
 import css from './Forge.module.css'
 
@@ -190,17 +190,29 @@ function finished(snapshot: ChangeRequestSnapshot, now: number, t: Translate): s
 }
 
 /**
- * Render the checks outcome of a change request as one glyph: a spinner before the first read, the combined outcome of
- * an open change request that has checks, and nothing for a finished one, whose own glyph already says how it ended.
+ * Render the checks outcome of a change request as one glyph on its card's line, whose rows state the review and the
+ * merge state: a spinner before the first read, the combined outcome of an open change request that has checks, and
+ * nothing for a finished one, whose own glyph already says how it ended.
  * @param props.snapshot - the latest snapshot, or null before the first read.
  * @returns the glyph, or null.
  */
-export function ChecksMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot | null }): ReactNode {
+function ChecksMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot | null }): ReactNode {
   if (snapshot === null) return <StateDot state="ongoing" size={12} />
   if (snapshot.state !== 'open') return null
   const ci = ciSummary(snapshot)
   if (ci.kind === 'none') return null
   return <CheckGlyph state={ci.kind === 'cancelled' ? 'cancelled' : ROLLUP[snapshot.checksRollup]} size={12} />
+}
+
+/**
+ * Render the outcome of everything a change request's status shows as one glyph, for the button that opens that
+ * status: the worst of the merge state, the checks, and the review of an open change request, and nothing for a
+ * finished one, whose own glyph already says how it ended.
+ * @param props.snapshot - the latest snapshot.
+ * @returns the glyph, or null.
+ */
+export function StatusMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot }): ReactNode {
+  return snapshot.state === 'open' ? <CheckGlyph state={overallStatus(snapshot)} size={12} /> : null
 }
 
 /**

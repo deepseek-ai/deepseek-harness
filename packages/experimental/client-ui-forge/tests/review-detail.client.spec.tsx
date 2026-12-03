@@ -359,36 +359,20 @@ describe('ReviewDetail header', () => {
   })
 })
 
-describe('ReviewDetail conflict notice', () => {
-  const notice = (b: ReturnType<typeof renderDetail>): HTMLElement | null => b.view.container.querySelector('[data-forge-review-conflict]')
-
-  it('says above the tabs, on every tab, that an open change request conflicts with its base, and leaves that out of the status blocks', () => {
-    const b = renderDetail({ read: stream(changed({ mergeability: 'conflicting' })) })
-    const shown = notice(b)
-    expect([shown?.getAttribute('role'), shown?.textContent]).toEqual(['status', 'Conflicts with main'])
-    expect(shown?.closest('header')).not.toBeNull()
-    expect((shown?.compareDocumentPosition(b.view.getByRole('tablist')) ?? 0) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
-    const status = b.view.getByRole('complementary', { name: 'Status' })
-    expect(status.querySelector('[data-forge-review-merge]')).toBeNull()
-    expect(status.querySelector('[data-forge-review-checks]')).not.toBeNull()
-    b.rerender({ tab: 'changes', read: stream(changed({ mergeability: 'conflicting' })) })
-    expect(notice(b)?.textContent).toBe('Conflicts with main')
-  })
-
-  it('shows no notice without a conflict or once the change request is finished, and keeps the merge block', () => {
-    const b = renderDetail()
-    expect(notice(b)).toBeNull()
-    expect(b.view.getByRole('complementary', { name: 'Status' }).querySelector('[data-forge-review-merge]')?.textContent).toContain('No conflicts')
-    b.rerender({ read: stream(changed({ mergeability: 'conflicting', state: 'merged', closedAt: '2026-10-09T00:00:00Z' })) })
-    expect(notice(b)).toBeNull()
-  })
-
-  it('keeps the merge block beside the notice while the block offers the branch update', () => {
-    const updateBranch = vi.fn<NonNullable<ChangeRequestActions['updateBranch']>>(async () => {})
-    const b = renderDetail({ read: stream(changed({ mergeability: 'conflicting', branchUpdates: ['merge'] })) })
-    b.rerender({ read: stream(changed({ mergeability: 'conflicting', branchUpdates: ['merge'] })), actions: { ...b.actions, updateBranch } })
-    expect(notice(b)).not.toBeNull()
-    expect(b.view.getByRole('complementary', { name: 'Status' }).querySelector('[data-forge-update-branch]')).not.toBeNull()
+describe('ReviewDetail conflict', () => {
+  it('states a conflict with the base in the status blocks, docked or over the tab, and nowhere in the header', () => {
+    const conflicting = changed({ mergeability: 'conflicting' })
+    const b = renderDetail({ read: stream(conflicting) })
+    const merge = (): Element | null => b.view.container.querySelector('[data-forge-review-merge]')
+    expect(merge()?.textContent).toContain('Conflicts with main')
+    expect(merge()?.closest('aside')).toBe(b.view.getByRole('complementary', { name: 'Status' }))
+    expect(b.view.container.querySelector('header')?.textContent).not.toContain('Conflicts')
+    // On another tab the blocks, the conflict first, open from the Status button.
+    b.rerender({ tab: 'changes', read: stream(conflicting) })
+    expect(merge()).toBeNull()
+    fireEvent.click(b.view.getByRole('button', { name: 'Status' }))
+    expect(b.view.getByRole('group', { name: 'Status' }).firstElementChild).toBe(merge())
+    expect(merge()?.textContent).toContain('Conflicts with main')
   })
 })
 
@@ -402,9 +386,9 @@ describe('ReviewDetail status', () => {
     const failing = changed({ checksRollup: 'failure', checks: [check('lint', { state: 'failure' })] })
     const b = renderDetail({ read: stream(failing) })
     const toggle = toggleOf(b)
-    // The button follows the tab list in its row and carries the checks outcome.
+    // The button follows the tab list in its row and carries the worst outcome of what the status shows.
     expect(toggle.previousElementSibling).toBe(b.view.getByRole('tablist'))
-    expect(toggle.querySelector('svg')).not.toBeNull()
+    expect(toggle.querySelector('[data-forge-check]')?.getAttribute('data-forge-check')).toBe('failure')
     expect([toggle.getAttribute('data-forge-review-status-toggle'), toggle.getAttribute('aria-expanded')]).toEqual(['docked', 'true'])
     expect(toggle.getAttribute('aria-controls')).toBe(docked(b)?.id)
     expect(summary(b)?.matches(`.${css.summaryDocked}`)).toBe(true)
@@ -421,6 +405,22 @@ describe('ReviewDetail status', () => {
     // Folded away, the blocks are not drawn anywhere.
     expect(b.view.container.querySelector('[data-forge-review-checks]')).toBeNull()
     expect(floating(b)).toBeNull()
+  })
+
+  it('marks the Status button with the worst of the merge state, the checks, and the review, and with nothing once the change request is finished', () => {
+    const passed = { checksRollup: 'success', checks: [check('lint')] } as const
+    const mark = (frame: ForgeReviewChangeRequest): string | null | undefined => {
+      const outcome = toggleOf(renderDetail({ read: stream(frame) })).querySelector('[data-forge-check]')?.getAttribute('data-forge-check')
+      cleanup()
+      return outcome
+    }
+    expect(mark(changed({ ...passed, reviewDecision: 'approved' }))).toBe('success')
+    // Passed checks hide neither a conflict, nor requested changes, nor a review that is still awaited.
+    expect(mark(changed({ ...passed, reviewDecision: 'approved', mergeability: 'conflicting' }))).toBe('failure')
+    expect(mark(changed({ ...passed, reviewDecision: 'changes-requested' }))).toBe('failure')
+    expect(mark(changed({ ...passed, reviewDecision: 'review-required' }))).toBe('pending')
+    expect(mark(changed({ checksRollup: 'pending', checks: [check('lint', { state: 'pending' })], reviewDecision: 'approved' }))).toBe('pending')
+    expect(mark(changed({ ...passed, state: 'merged', closedAt: '2026-10-09T00:00:00Z' }))).toBeUndefined()
   })
 
   it('opens the status over the tab of a narrow detail, and closes it on a press elsewhere, on Escape, and from its button', () => {
