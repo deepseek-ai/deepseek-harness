@@ -297,6 +297,53 @@ describe('ui-session-panel browser half', () => {
     release()
   })
 
+  it('notifies subscribers once with the complete snapshot when sources publish synchronously inside observe', async () => {
+    const { ctx } = await bench()
+    const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
+    const syncSource = (id: string) => ({
+      id,
+      icon: Glyph,
+      title: () => id,
+      observe: (_sessionId: SessionId, publish: (activities: readonly SessionActivity[]) => void) => {
+        publish([{ id: `${id}-0`, status: 'running' }])
+        return () => {}
+      },
+    } satisfies SessionActivitySource)
+    const disposeFirst = ctx.sessionActivities.registerSource(syncSource('first'))
+    const disposeSecond = ctx.sessionActivities.registerSource(syncSource('second'))
+    const snapshots: (readonly string[] | undefined)[] = []
+    const off = toggle.hooks.island.subscribe(() => {
+      snapshots.push(toggle.hooks.island.getSnapshot().get(SID)?.map(part => `${part.id}:${part.count}`))
+    })
+    const release = toggle.watchIsland(SID)
+    expect(snapshots).toEqual([['first:1', 'second:1']])
+    // A third synchronous source joining a held Session also notifies once, after its observation is stored.
+    const disposeThird = ctx.sessionActivities.registerSource(syncSource('third'))
+    expect(snapshots).toEqual([['first:1', 'second:1'], ['first:1', 'second:1', 'third:1']])
+    off()
+    release()
+    disposeThird()
+    disposeSecond()
+    disposeFirst()
+  })
+
+  it('releases open observations once on disposal and ignores late releases or post-disposal holds', async () => {
+    const { ctx, fiber } = await bench()
+    const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
+    const jobs = source('jobs')
+    ctx.sessionActivities.registerSource(jobs.source)
+    const release = toggle.watchIsland(SID)
+    await fiber.dispose()
+    expect(jobs.released).toHaveBeenCalledExactlyOnceWith(SID)
+    // A late React unmount cleanup does not call the observation releaser a second time.
+    release()
+    expect(jobs.released).toHaveBeenCalledExactlyOnceWith(SID)
+    // A hold after disposal starts no new observation and returns a safe no-op release.
+    const lateRelease = toggle.watchIsland(SID)
+    expect(jobs.source.observe).toHaveBeenCalledTimes(1)
+    lateRelease()
+  })
+
   it('gives the project row the Host facts and follows connection resets', async () => {
     const { ctx, host } = await bench()
     const row = faceOf(ctx, 'conversation.session.panel.environment.row', 'project') as ProjectRowInjected

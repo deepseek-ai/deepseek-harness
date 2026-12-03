@@ -245,7 +245,7 @@
     animation: none;
   }
 
-  .disc {
+  .disc[data-active] {
     display: none;
   }
 }

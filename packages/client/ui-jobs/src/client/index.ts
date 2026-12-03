@@ -30,9 +30,6 @@ export type { JobsSectionProps, JobsSectionInjected } from './JobsSection.tsx'
 /** Required services: the jobs rosters, observations, and kill, the slot registry, and dictionaries. */
 export const inject = ['jobs', 'slots', 'locale']
 
-/** Id of the Session panel section, which the activity source shares so its island part takes the section's place. */
-const SECTION_ID = 'background-jobs'
-
 /**
  * The Session activity status of each job status. A killed job ended on
  * request, and a completed job ended on its own whatever its exit code; both
@@ -57,7 +54,7 @@ export function apply(ctx: ClientContext): void {
   // The Session panel provides the service; the section below does not wait for it.
   ctx.inject(['sessionActivities'], (scope) => {
     scope.effect(() => scope.sessionActivities.registerSource({
-      id: SECTION_ID,
+      id: 'background-jobs',
       icon: IconLayersOutlineRegular,
       title: () => t('list.aria'),
       // The section may not be mounted while the source reports, so each report
@@ -79,7 +76,7 @@ export function apply(ctx: ClientContext): void {
     'conversation.session.panel.section',
     () => ctx.slots.register({
       name: 'conversation.session.panel.section',
-      id: SECTION_ID,
+      id: 'background-jobs',
       // After change requests (100) and subagents (200).
       order: 300,
       label: () => t('list.aria'),

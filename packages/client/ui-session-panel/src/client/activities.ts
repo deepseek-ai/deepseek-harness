@@ -137,11 +137,14 @@ class Observation {
    * @param changed - called after the source published a list that differs from its last.
    */
   constructor(readonly source: SessionActivitySource, sessionId: SessionId, changed: () => void) {
+    // Callers notify once after storing every new observation, so synchronous initial publishes stay quiet.
+    let initializing = true
     this.release = source.observe(sessionId, (activities) => {
       if (sameActivities(this.activities, activities)) return
       this.activities = activities
-      changed()
+      if (!initializing) changed()
     })
+    initializing = false
   }
 
   /**
@@ -180,6 +183,7 @@ export class SessionActivityHub implements SessionActivities {
   private readonly offSections: () => void
   private cache: SessionIsland = new Map()
   private dirty = true
+  private disposed = false
 
   /**
    * Follow the section roster, which orders the island's parts.
@@ -224,6 +228,7 @@ export class SessionActivityHub implements SessionActivities {
    * @returns the idempotent release for this hold.
    */
   hold(sessionId: SessionId): () => void {
+    if (this.disposed) return () => {}
     const key = String(sessionId)
     let held = this.held.get(key)
     if (held === undefined) {
@@ -235,11 +240,12 @@ export class SessionActivityHub implements SessionActivities {
     this.changed()
     let released = false
     return () => {
-      if (released) return
+      if (released || this.disposed) return
       released = true
       held.refs -= 1
       if (held.refs > 0) return
       for (const observation of held.observations.values()) observation.release()
+      held.observations.clear()
       this.held.delete(key)
       this.changed()
     }
@@ -247,9 +253,11 @@ export class SessionActivityHub implements SessionActivities {
 
   /** Release every open report and stop following the roster. */
   dispose(): void {
+    this.disposed = true
     this.offSections()
     for (const held of this.held.values()) {
       for (const observation of held.observations.values()) observation.release()
+      held.observations.clear()
     }
     this.held.clear()
     this.sources.clear()

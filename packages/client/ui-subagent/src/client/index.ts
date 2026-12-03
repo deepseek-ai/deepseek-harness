@@ -43,9 +43,6 @@ export type {
  */
 export const inject = ['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight', 'uiSession', 'uiSession.sessionStatus']
 
-/** Id of the Session panel section, which the activity source shares so its island part takes the section's place. */
-const SECTION_ID = 'subagents'
-
 /** Claim the composer when the child mode does not allow follow-ups. */
 function selectReadOnlySubagent(owner: ComposerChainProps): SubagentReadOnlyMatch | null {
   const subagent = owner.session?.subagent
@@ -67,7 +64,7 @@ export function apply(ctx: ClientContext): void {
   // The Session panel provides the service; the entries below do not wait for it.
   ctx.inject(['sessionActivities'], (scope) => {
     scope.effect(() => scope.sessionActivities.registerSource({
-      id: SECTION_ID,
+      id: 'subagents',
       icon: IconAgentPresetOutlineRegular,
       title: () => t('section.title'),
       // The section may not be mounted while the source reports, so each report
@@ -128,7 +125,7 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('conversation.session.panel.section', function* () {
     yield ctx.slots.register({
       name: 'conversation.session.panel.section',
-      id: SECTION_ID,
+      id: 'subagents',
       // After change requests (100), before shared tasks (250).
       order: 200,
       label: () => t('section.title'),
@@ -138,7 +135,7 @@ export function apply(ctx: ClientContext): void {
     }, SubagentsSection)
     yield ctx.slots.register({
       name: 'conversation.session.panel.section.actions',
-      key: SECTION_ID,
+      key: 'subagents',
       locale: NS,
     }, SubagentsProgress)
   })
