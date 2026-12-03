@@ -235,7 +235,9 @@ it.skipIf(process.platform === 'win32').each(companions)(
     const step = workflow('release-publish.yml').jobs[jobId]!.steps[0]!
     expect(step.env).toEqual({ GH_TOKEN: '${{ github.token }}' })
     const dir = mkdtempSync(join(tmpdir(), 'dsh-dispatch-'))
-    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+    onTestFinished(() => {
+      rmSync(dir, { recursive: true, force: true })
+    })
     const summary = join(dir, 'summary')
     const tag = 'dsh-v0.2.3-alpha.4'
     const url = `https://github.com/${repository}/actions/runs/123`
