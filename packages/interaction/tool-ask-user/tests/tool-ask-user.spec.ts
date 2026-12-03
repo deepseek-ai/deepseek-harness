@@ -699,6 +699,7 @@ describe('ask_user_question tool', () => {
     await ctx.plugin(UserQuestionService)
     const fiber = await ctx.plugin(toolAskUser)
     expect(ctx.tools.get('ask_user_question')).toBeDefined()
+    expect(ctx.tools.get('ask_user_question')?.environmentMode).toBe('independent')
 
     await fiber.dispose()
 

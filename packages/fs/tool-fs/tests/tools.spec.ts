@@ -191,6 +191,11 @@ describe('registration', () => {
     expect(ctx.tools.getAll().map(s => s.name).sort()).toEqual(['apply_patch', 'edit', 'read', 'write'])
   })
 
+  it('declares every file tool bound to the machine its call runs on', async () => {
+    const { ctx } = await setup()
+    for (const name of ['read', 'write', 'edit', 'apply_patch']) expect(ctx.tools.get(name)?.environmentMode).toBe('bound')
+  })
+
   it.each([
     { name: 'write', fields: ['content'], hint: 'Provide `file_path` before `content` in the arguments.' },
     { name: 'edit', fields: ['old_string', 'new_string'], hint: 'Provide `file_path` before `old_string` and `new_string` in the arguments.' },

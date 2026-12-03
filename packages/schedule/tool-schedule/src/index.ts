@@ -371,6 +371,7 @@ function registerScheduleTools(ctx: Context): void {
 
   ctx.tools.register(defineTool({
     name: 'schedule_create',
+    environmentMode: 'independent',
     guidance,
     description: CREATE_DESCRIPTION,
     parameters: {
@@ -394,6 +395,7 @@ function registerScheduleTools(ctx: Context): void {
 
   ctx.tools.register(defineTool({
     name: 'schedule_list',
+    environmentMode: 'independent',
     description: LIST_DESCRIPTION,
     parameters: {
       active: {
@@ -419,6 +421,7 @@ function registerScheduleTools(ctx: Context): void {
 
   ctx.tools.register(defineTool({
     name: 'schedule_view',
+    environmentMode: 'independent',
     description: VIEW_DESCRIPTION,
     parameters: {
       id: { type: 'string', required: true, description: 'Task id.' },
@@ -435,6 +438,7 @@ function registerScheduleTools(ctx: Context): void {
 
   ctx.tools.register(defineTool({
     name: 'schedule_edit',
+    environmentMode: 'independent',
     guidance,
     description: EDIT_DESCRIPTION,
     parameters: {

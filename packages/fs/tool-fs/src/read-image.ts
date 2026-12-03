@@ -316,6 +316,7 @@ export function applyReadImageTool(ctx: Context): void {
     // Content-addressed attachment writes are idempotent, so concurrent reads
     // of the same file cannot conflict.
     isConcurrencySafe: () => true,
+    environmentMode: 'bound',
     async execute(args, exec) {
       if (args.file_path.trim().length === 0) throw new ToolArgsError(['file_path must be a non-empty string'])
 

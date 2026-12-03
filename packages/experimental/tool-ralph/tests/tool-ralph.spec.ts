@@ -411,6 +411,7 @@ describe('dsh-tool-ralph', () => {
     expect(section?.text).toContain('worker reports, not independent evaluation')
     const tool = ctx.tools.get('ralph')!
     expect(tool.description).toContain('worker reports completion')
+    expect(tool.environmentMode).toBe('independent')
     expect(tool.presentCall!({ objective: 'Finish it.' })).toEqual({
       card: 'generic',
       title: 'ralph',

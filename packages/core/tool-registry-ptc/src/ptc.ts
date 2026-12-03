@@ -337,6 +337,8 @@ export function createRunCodeTransport(
   })
   const definition = defineTool({
     name: toolName,
+    // A program acts on the machine its run_code call runs on.
+    environmentMode: 'bound',
     // Getters below project the current program format; argument validation uses this static spec.
     description: TYPESCRIPT_FLAVOR.description,
     parameters: {

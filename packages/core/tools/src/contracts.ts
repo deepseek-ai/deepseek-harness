@@ -105,6 +105,17 @@ export interface ToolDefinition extends ToolSchema {
    */
   readonly guidance?: ToolGuidance
   /**
+   * How `execute` relates to the machine a call runs on, for a registry that
+   * runs calls on other machines. `'bound'`: it reads or writes the machine
+   * the call runs on. `'explicit'`: it names the machines it acts on in its own
+   * arguments. `'independent'`: it reads and writes no machine, such as a
+   * planning or question tool. Omitted: it runs only on this host. The
+   * declaration describes `execute`, so a copy that replaces `execute`
+   * declares the support of its own body. The harness runs every call on this
+   * host whatever the tool declares.
+   */
+  readonly environmentMode?: ToolEnvironmentSupport
+  /**
    * Pure synchronous classifier for overlap with sibling tool calls. Only
    * `true` opts in; omission, exceptions, non-`true` returns, and invalid
    * `defineTool` arguments are exclusive. This metadata is never model-visible.
@@ -151,6 +162,9 @@ export class ToolCompositionError extends HarnessError {
     this.name = 'ToolCompositionError'
   }
 }
+
+/** How a tool relates to the machine a call runs on; see {@link ToolDefinition.environmentMode}. */
+export type ToolEnvironmentSupport = 'bound' | 'explicit' | 'independent'
 
 /** The completed outcome handed to {@link ToolDefinition.presentResult}. */
 export interface ToolResult {

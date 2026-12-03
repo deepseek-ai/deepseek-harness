@@ -270,6 +270,12 @@ describe('registration', () => {
     expect(ctx.tools.get('grep')?.isConcurrencySafe?.({ pattern: 'x' })).toBe(true)
   })
 
+  it('declares glob and grep bound to the machine their call runs on', async () => {
+    const { ctx } = await setup()
+    expect(ctx.tools.get('glob')?.environmentMode).toBe('bound')
+    expect(ctx.tools.get('grep')?.environmentMode).toBe('bound')
+  })
+
   it('stays pending until ctx.subprocess exists (inject)', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)

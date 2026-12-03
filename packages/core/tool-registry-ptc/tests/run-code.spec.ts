@@ -119,6 +119,8 @@ describe('included PTC registry', () => {
     expect(body).toHaveBeenCalledOnce()
     expect(unrelated).not.toHaveBeenCalled()
     expect(Object.isFrozen(definition.parameters)).toBe(false)
+    // A program acts on the machine its run_code call runs on.
+    expect(schema.environmentMode).toBe('bound')
   })
 
   it('preserves approval rejection and guard identity for unregistered nested tools', async () => {
