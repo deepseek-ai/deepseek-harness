@@ -169,7 +169,7 @@ it('reads reduced motion when asked, attaches frames through the frame service a
     await f.mount()
     const layer = f.layer()
     expect(layer.reducedMotion()).toBe(true)
-    const detach = layer.attach(document.createElement('div'), { kind: 'desktop', rx: brandString<FrameRxId>('rx-a') }, vi.fn())
+    const detach = layer.attach(document.createElement('div'), { rx: brandString<FrameRxId>('rx-a') }, vi.fn())
     expect(f.connect).toHaveBeenCalledWith('rx-a')
     detach()
     f.remote.streams.end('appCast/events')

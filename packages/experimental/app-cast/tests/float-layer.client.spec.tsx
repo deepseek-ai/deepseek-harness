@@ -31,7 +31,7 @@ const Portal: ReturnType<FloatLayerProps['useDocumentPortal']> = ({ children }) 
 function streaming(id: string, rx = `rx-${id}`): AppCastState {
   return {
     id: brandString<AppCastId>(id), visit: 1, active: false, status: 'streaming',
-    window: { appName: 'App', title: id, width: 1600, height: 900 }, media: { kind: 'desktop', rx: brandString<FrameRxId>(rx) },
+    window: { appName: 'App', title: id, width: 1600, height: 900 }, media: { rx: brandString<FrameRxId>(rx) },
   }
 }
 
@@ -191,7 +191,7 @@ it('records nothing for a press released in place, another pointer, a secondary 
 it('attaches the frames once per receive channel and shows a failure that ends the display', () => {
   const f = setup([streaming('a')])
   const [element, media, failed] = f.attach.mock.calls[0] ?? []
-  expect(media).toEqual({ kind: 'desktop', rx: 'rx-a' })
+  expect(media).toEqual({ rx: 'rx-a' })
   expect(element !== undefined && panel('App · a').contains(element)).toBe(true)
   f.show([{ ...streaming('a'), active: true }])
   expect(f.attach).toHaveBeenCalledOnce()

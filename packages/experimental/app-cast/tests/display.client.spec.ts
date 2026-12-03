@@ -7,7 +7,7 @@ import type { FrameRx, FrameRxEvent } from '@deepseek-ai/dsh-frame-forwarding/cl
 import { frameAttacher } from '../src/client/display.ts'
 import type { AppCastMedia } from '../src/types.ts'
 
-const media: AppCastMedia = { kind: 'desktop', rx: brandString<FrameRxId>('rx-1') }
+const media: AppCastMedia = { rx: brandString<FrameRxId>('rx-1') }
 
 function fixture() {
   const listeners: Array<(event: FrameRxEvent) => void> = []

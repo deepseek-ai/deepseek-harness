@@ -71,7 +71,7 @@ export class DesktopCapture {
       if (!started.success) throw new HelperError('native-error', 'Application capture helper returned invalid window metadata.')
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- The capture can end while the native start is pending.
       if (!signal.aborted && !deliveryError) {
-        display.ready({ kind: 'desktop', rx: channel.rx }, started.data)
+        display.ready({ rx: channel.rx }, started.data)
         await ended.promise
       }
       if (deliveryError) throw deliveryError

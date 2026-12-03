@@ -12,9 +12,9 @@ export interface AppCastWindow {
   readonly width: number
   readonly height: number
 }
-/** Presentation instructions issued by the active capture transport. */
+/** Where the Client finds a capture's frames. */
 export interface AppCastMedia {
-  readonly kind: 'desktop'
+  /** Desktop frame-forwarding receive channel carrying the capture. */
   readonly rx: FrameRxId
 }
 
