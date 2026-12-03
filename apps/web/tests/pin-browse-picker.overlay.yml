@@ -2,8 +2,10 @@
 # adaptive directory picker resolve the in-browser dialog. It selects browse
 # whenever the deployment trusts a non-loopback authority; otherwise a
 # loopback bind with a local display resolves to the native OS chooser, an
-# interaction a Playwright page cannot drive. The test-only trusted host
-# authorizes no real browser origin and mirrors apps/web/tests/scaffold.ts.
+# interaction a Playwright page cannot drive. The test-only trusted host is
+# appended to the invocation's own trusted hosts so login and Remote-access
+# origins keep working; it authorizes no real browser origin. Mirrors
+# apps/web/tests/scaffold.ts.
 - id: connection
   config:
-    trustedHosts: ['directory-picker.preview.invalid']
+    trustedHosts: !!js ctx.webStartup.trustedHosts.concat(['directory-picker.preview.invalid'])

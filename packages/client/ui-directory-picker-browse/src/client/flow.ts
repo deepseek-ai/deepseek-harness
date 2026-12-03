@@ -122,9 +122,10 @@ export type DirectoryBrowserDialogDefinitionProps = DirectoryBrowserDialogProps 
  * @param props - owner input props plus the injected namespace translator.
  * @returns the dialog element (renders nothing while closed).
  */
-export function DirectoryBrowserDialog({ createDirectory, t, ...props }: DirectoryBrowserDialogDefinitionProps): ReactElement {
+export function DirectoryBrowserDialog(props: DirectoryBrowserDialogDefinitionProps): ReactElement {
+  const { createDirectory, t, ...input } = props
   return createElement(DirectoryBrowser, {
-    ...props,
+    ...input,
     labels: labelsOf(t),
     ...(createDirectory === undefined ? {} : { create: createOf(createDirectory, t) }),
   })
