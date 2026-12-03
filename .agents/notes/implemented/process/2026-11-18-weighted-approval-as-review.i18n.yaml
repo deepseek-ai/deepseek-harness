@@ -2,21 +2,21 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-11-18-weighted-approval-as-review.md
-/agent-note-weighted-approval-gains-a-machine-account-review-pilot:
-  en: c6a5d889d14efbe5
-  zh: 1b1a25ebc0168111
-/agent-note-weighted-approval-gains-a-machine-account-review-pilot/problem:
-  en: 2a87c77b30e564fd
-  zh: e08d6e5504951a31
-/agent-note-weighted-approval-gains-a-machine-account-review-pilot/decision:
-  en: 220acaecfda134fb
-  zh: 1f4a8d9b4993c172
-/agent-note-weighted-approval-gains-a-machine-account-review-pilot/verification:
-  en: fd554b4a0e4a2c70
-  zh: cfce79a58de9d75e
-/agent-note-weighted-approval-gains-a-machine-account-review-pilot/alternatives-considered:
-  en: 796c02ed94b0b9bb
-  zh: eacb57acd31bc11b
-/agent-note-weighted-approval-gains-a-machine-account-review-pilot/consequences:
-  en: aa233d55dd4f8049
-  zh: c8532bb22cded9a4
+/agent-note-enforce-weighted-approval-with-a-required-team-review:
+  en: 42094cefdeb9a6ba
+  zh: 421ebcef3acebcc5
+/agent-note-enforce-weighted-approval-with-a-required-team-review/problem:
+  en: c43f1c7b6b4ddf8e
+  zh: fadb2a9a3cec8270
+/agent-note-enforce-weighted-approval-with-a-required-team-review/decision:
+  en: ffe9f6664a0dd06c
+  zh: 27ae29f0d6fe0004
+/agent-note-enforce-weighted-approval-with-a-required-team-review/verification:
+  en: f2c3dfff2e602de7
+  zh: 2bccf51d34db8006
+/agent-note-enforce-weighted-approval-with-a-required-team-review/alternatives-considered:
+  en: 57db1e519f8baef0
+  zh: 51aa31675e9ffbe6
+/agent-note-enforce-weighted-approval-with-a-required-team-review/consequences:
+  en: 25fde1d49a25166a
+  zh: dbcf0c99930786a5
