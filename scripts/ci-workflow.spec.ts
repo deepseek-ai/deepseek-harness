@@ -1501,6 +1501,7 @@ describe('Python release workflows', () => {
       },
     })
     expect(authorize.run).toContain('[ "$REPOSITORY" = "$PYPI_PUBLISHER_REPOSITORY" ]')
+    expect(authorize.run).toContain('[ "$REF_TYPE" = tag ] && [ "$REF_NAME" = "dsh-v$REPOSITORY_VERSION" ]')
     const checkContents = validate.steps.filter(isRecord).find(step => step.name === 'Check release contents')
     expect(checkContents?.env).toEqual({ VERSION: '${{ steps.version.outputs.version }}' })
     expect(checkContents?.run).toContain('release["verify_release_contents"](Path("dist"), os.environ["VERSION"])')
