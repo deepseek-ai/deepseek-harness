@@ -1,11 +1,10 @@
-/** Producer-to-UI regression for shell results bounded by the real spill policy. */
+/** Host producer regression: shell results bounded by the real spill policy, observed on the tool result and the PTC dispatch log. */
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { PtcInspectableValue, PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcRunRequest, PtcRunSpec, PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
 import { estimateContent } from '@deepseek-ai/dsh-token-meter/estimate'
@@ -13,6 +12,7 @@ import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import { Session } from '@deepseek-ai/dsh-session-store'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { type SpillLocator, SpillStore, type SaveTextSpill, type SpillRef } from '@deepseek-ai/dsh-spill'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import * as SpillPolicy from '@deepseek-ai/dsh-spill-policy'
@@ -20,9 +20,7 @@ import { formatSpillNotice } from '@deepseek-ai/dsh-spill-policy/notice'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { describe, expect, it } from 'vitest'
-import { isSpilledShellCall, terminalCardModel } from '../src/client/tool/models/terminal-card-model.ts'
 
 const spillReference = {
   locator: brandString<SpillLocator>('/spill/shell.txt'),
@@ -47,6 +45,7 @@ const shellArgs = { command: 'fixture-output', description: 'Return shell output
 async function executeShell(text: string, nested: boolean, name = 'bash', maxInlineTokens = 256) {
   const ctx = new Context()
   try {
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -98,32 +97,17 @@ async function executeShell(text: string, nested: boolean, name = 'bash', maxInl
     })
     expect(result.isError).toBe(false)
     if (result.isError) throw new Error('shell fixture execution failed')
-
-    let block: ToolResultNode
+    const saves = (ctx.spillStore as MemorySpillStore).saves
     if (nested) {
       expect(result.value).toMatchObject({ logs: ['true'] })
       const dispatches = session.snapshotEvents().filter(event => event.type === 'tool/ptc-dispatch')
       expect(dispatches).toHaveLength(1)
-      const event = dispatches[0]!
-      block = {
-        kind: 'tool-result', seq: event.seq, time: event.time, callTime: null,
-        callId: event.data.subCallId, parentCallId: event.data.parentCallId,
-        name: event.data.name, args: PartialArguments.fromText(JSON.stringify(event.data.arguments)),
-        call: { name: event.data.name, argsRaw: JSON.stringify(event.data.arguments) },
-        content: event.data.content, isError: event.data.isError, subCalls: [],
-      }
-    } else {
-      expect(result.value).toEqual([{ type: 'text', text }])
-      block = {
-        kind: 'tool-result', seq: 1, time: 1, callTime: null, callId,
-        name, args: PartialArguments.fromText(JSON.stringify(shellArgs)),
-        call: { name, argsRaw: JSON.stringify(shellArgs) },
-        content: result.content, isError: result.isError, subCalls: [],
-      }
+      const dispatch = dispatches[0]!
+      expect(dispatch.data.isError).toBe(false)
+      return { content: dispatch.data.content, callId: dispatch.data.subCallId, saves }
     }
-    expect(block.isError).toBe(false)
-    const saves = (ctx.spillStore as MemorySpillStore).saves
-    return { block, saves }
+    expect(result.value).toEqual([{ type: 'text', text }])
+    return { content: result.content, callId, saves }
   } finally {
     await ctx.fiber.dispose()
   }
@@ -132,51 +116,50 @@ async function executeShell(text: string, nested: boolean, name = 'bash', maxInl
 describe.each([
   { location: 'root', nested: false },
   { location: 'nested', nested: true },
-])('$location spill-policy shell terminal fallback', ({ nested }) => {
+])('$location spill-policy shell result retention', ({ nested }) => {
   describe.each(['bash', 'pwsh'])('%s', (name) => {
     it.each([
       { outcome: 'nonzero exit', marker: '\n[exit code: 7]' },
       { outcome: 'terminating signal', marker: '\n[killed by signal: SIGTERM]' },
       { outcome: 'markerless output', marker: '' },
-    ])('keeps a spilled $outcome result generic', async ({ marker }) => {
+    ])('replaces a spilled $outcome result with a bounded preview and saves the original', async ({ marker }) => {
       const original = 'HEAD 雪\n'.repeat(200) + marker
-      const { block, saves } = await executeShell(original, nested, name)
+      const { content, callId: spilledCallId, saves } = await executeShell(original, nested, name)
       expect(saves).toHaveLength(1)
       expect(saves[0]!.input).toMatchObject({
         owner: { sessionId: 'spill-terminal' },
-        source: { toolName: name, callId: block.callId, label: nested ? 'dispatch' : 'result' },
+        source: { kind: 'tool', toolName: name, callId: spilledCallId, label: nested ? 'dispatch' : 'result' },
         content: original,
       })
       expect(saves[0]!.bytes).toEqual(Buffer.from(original, 'utf8'))
-      expect(block.content).not.toEqual([{ type: 'text', text: original }])
-      expect(block.content).toHaveLength(1)
-      const preview = block.content[0]!
+      expect(content).not.toEqual([{ type: 'text', text: original }])
+      expect(content).toHaveLength(1)
+      const preview = content[0]!
       if (preview.type !== 'text') throw new Error('expected a plain-text spill preview')
-      expect(estimateContent(block.content)).toBeLessThanOrEqual(256)
+      expect(estimateContent(content)).toBeLessThanOrEqual(256)
       expect(preview.text).toContain('HEAD')
       if (marker !== '') expect(preview.text).toContain(marker)
-      expect(terminalCardModel(block)).toBeNull()
-      expect(isSpilledShellCall(block)).toBe(true)
     })
 
-    it('keeps a notice-only result generic when no preview fits', async () => {
+    it('emits only the formatted spill notice when no preview fits', async () => {
       const original = '雪'.repeat(1_000) + '\n[exit code: 9]'
       const notice = formatSpillNotice({ kind: 'exact', count: Buffer.byteLength(original, 'utf8') }, spillReference)
-      const { block, saves } = await executeShell(original, nested, name, estimateContent([{ type: 'text', text: notice }]))
-      expect(block.content).toEqual([{ type: 'text', text: notice }])
+      const { content, callId: spilledCallId, saves } = await executeShell(original, nested, name, estimateContent([{ type: 'text', text: notice }]))
+      expect(content).toEqual([{ type: 'text', text: notice }])
       expect(saves).toHaveLength(1)
+      expect(saves[0]!.input).toMatchObject({
+        owner: { sessionId: 'spill-terminal' },
+        source: { kind: 'tool', toolName: name, callId: spilledCallId, label: nested ? 'dispatch' : 'result' },
+        content: original,
+      })
       expect(saves[0]!.bytes).toEqual(Buffer.from(original, 'utf8'))
-      expect(terminalCardModel(block)).toBeNull()
-      expect(isSpilledShellCall(block)).toBe(true)
     })
 
-    it('retains a terminal card when the result fits without spilling', async () => {
+    it('retains inline terminal text when the result fits without spilling', async () => {
       const original = 'short output\n[exit code: 7]'
-      const { block, saves } = await executeShell(original, nested, name)
+      const { content, saves } = await executeShell(original, nested, name)
       expect(saves).toHaveLength(0)
-      expect(block.content).toEqual([{ type: 'text', text: original }])
-      expect(terminalCardModel(block)?.card).toMatchObject({ output: 'short output', exitCode: 7 })
-      expect(isSpilledShellCall(block)).toBe(false)
+      expect(content).toEqual([{ type: 'text', text: original }])
     })
   })
 })

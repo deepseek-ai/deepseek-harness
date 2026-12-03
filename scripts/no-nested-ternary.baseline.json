@@ -1555,7 +1555,7 @@
   "packages/client/ui-tool/src/client/tool/toolviews/web-row.tsx": {
     "f5bfc0eadd16dcfa5c3074015f34d60a28e9ad5fdecd914735605c2057c5a1ab": 1
   },
-  "packages/client/ui-tool/tests/spill-policy-terminal.client.spec.ts": {
+  "packages/client/ui-tool/tests/spill-policy-terminal.host.spec.ts": {
     "dcf4c6a3f915ce3ee723322b0b08ecabea40f5e50b4e1753b1afffa03a29ae49": 1
   },
   "packages/client/ui-trajectory/src/client/layout.ts": {

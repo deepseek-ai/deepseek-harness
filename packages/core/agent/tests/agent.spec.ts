@@ -1,11 +1,10 @@
-import { unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context, Service, symbols } from '@deepseek-ai/cordis'
-import { buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader } from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { Session } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
@@ -22,9 +21,20 @@ import type {
 } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-function detachedData(rawId: string): SessionData {
+/**
+ * Create writable full-function Session data through the mounted `sessionData`
+ * provider, as a production caller receives it from its own service. The test
+ * still owns the data and closes it when the test finishes.
+ * @param ctx - context with a `sessionData` provider mounted.
+ * @param rawId - identity of the new Session.
+ * @returns the flushed data.
+ */
+async function serviceData(ctx: Context, rawId: string): Promise<SessionData> {
   const id = brandString<SessionId>(rawId)
-  return new ArraySessionData(checkSessionLog(id, buildSessionHeader(id), undefined, undefined, 'snapshot'))
+  const data = await ctx.sessionData.create(buildSessionHeader(id))
+  await data.flush()
+  onTestFinished(() => data.close())
+  return data
 }
 
 function stubAgent(rawId: string, overrides: Partial<Agent> = {}): Agent {
@@ -347,13 +357,13 @@ describe('AgentRegistry factory seam', () => {
 
   it('requires a factory and delegates through the calling context', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('s') })).rejects.toThrow(/no agent factory/)
     const { factory, calls } = stubFactory()
     ctx.agents.setFactory(factory)
-    const data = detachedData('data-s')
+    const data = await serviceData(ctx, 'data-s')
 
     let callerFiber: Context['fiber'] | undefined
     await ctx.plugin(Object.assign(async (inner: Context) => {
@@ -372,10 +382,11 @@ describe('AgentRegistry factory seam', () => {
 
   it('closes handed-over data when no factory is registered', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
-    const data = detachedData('orphan-s')
+    // The Registry takes ownership of handed-over data and closes it on this failure, so the test registers no cleanup of its own.
+    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('orphan-s')))
     const close = vi.spyOn(data, 'close').mockRejectedValue(new Error('close failed'))
     await expect(ctx.agents.createFromData(data, { mode: 'create' })).rejects.toThrow(/no agent factory/)
     expect(close).toHaveBeenCalledOnce()
@@ -397,7 +408,7 @@ describe('AgentRegistry factory seam', () => {
 
   it('canonicalizes an already traced Service before tracing it for the caller', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const states = new WeakMap<object, string[]>()
@@ -430,7 +441,7 @@ describe('AgentRegistry factory seam', () => {
     ctx.agents.setFactory(traced)
     await ctx.agents.create({ sessionId: brandString<SessionId>('create-s') })
     await ctx.agents.resume({ resumeSessionId: brandString<SessionId>('resume-s') })
-    await ctx.agents.createFromData(detachedData('data-s'), { mode: 'create' })
+    await ctx.agents.createFromData(await serviceData(ctx, 'data-s'), { mode: 'create' })
     const raw = (traced as unknown as { [symbols.original]?: TracedFactory })[symbols.original]
     expect(states.get(raw!)).toEqual(['create', 'resume', 'createFromData'])
   })
