@@ -62,7 +62,7 @@ async function bench(advertised: unknown = ABSENT, providers: 'both' | 'none' = 
 }
 
 async function declareHoles(runtime: SlotTestRuntime): Promise<void> {
-  await runtime.declare(Object.fromEntries(HOLES.map(name => [name, { kind: 'single', scope: 'root' }])) as never)
+  await runtime.declare(Object.fromEntries(HOLES.map(name => [name, { kind: 'single', scope: 'root' }])))
 }
 
 const FLOW = 'factory:directory.browser'

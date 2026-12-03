@@ -118,7 +118,14 @@ export function EnvironmentOption({
   // A Host with nothing to choose offers no control, and no dead chip whose only action fails.
   if (snapshot.state.selection === null && snapshot.state.hosts.length === 0) return null
   return (
-    <ReadyOption state={snapshot.state} listDirectories={listDirectories} select={select} clear={clear} t={t} renderFactorySlot={renderFactorySlot} />
+    <ReadyOption
+      state={snapshot.state}
+      listDirectories={listDirectories}
+      select={select}
+      clear={clear}
+      t={t}
+      renderFactorySlot={renderFactorySlot}
+    />
   )
 }
 

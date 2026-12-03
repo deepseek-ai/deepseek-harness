@@ -2,8 +2,8 @@
  * The New Session execution-environment option alongside the adaptive directory picker. The scaffold makes the
  * adaptive row resolve browse through a test-only trusted host, so no OS chooser can open on any host. Both picking
  * surfaces are always-registered Factory providers in this architecture; only the browse backend is mounted. The
- * option loads, and choosing an environment opens its own directory browser from ui-primitives. The scenario never
- * starts a Workspace directory flow.
+ * option loads, and choosing an environment opens its own directory browser through the reusable
+ * directory.browser.dialog Factory. The scenario never starts a Workspace directory flow.
  */
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'

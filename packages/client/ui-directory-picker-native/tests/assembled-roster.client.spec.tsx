@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-/** Whole-client boot over the real web-app browser roster: both picking surfaces register unconditionally, and the adaptive picker occupies the directory flows only from the boot advertisement. */
+/**
+ * Whole-client boot over the real web-app browser roster: both provider
+ * Factories register unconditionally, and auto occupies the flows from the boot advertisement.
+ */
 import { afterEach, expect, vi } from 'vitest'
 import { cleanup } from '@testing-library/react'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
