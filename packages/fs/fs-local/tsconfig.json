@@ -7,9 +7,6 @@
   "include": ["src"],
   "references": [
     {
-      "path": "../../util/brand"
-    },
-    {
       "path": "../fs-patch"
     },
     {
@@ -26,6 +23,9 @@
     },
     {
       "path": "../fs"
+    },
+    {
+      "path": "../../util/file-operations"
     }
   ]
 }
