@@ -178,9 +178,14 @@ export interface FileOperationResults {
  * @param env - the machine the file lives on.
  * @returns the operation's {@link FileOperationResults} entry.
  */
-export async function fileOperation(request: FileOperationRequest, env: FileOperationEnv): Promise<unknown> {
+export async function fileOperation<R extends FileOperationRequest>(request: R, env: FileOperationEnv): Promise<FileOperationResults[R['op']]>
+export async function fileOperation(
+  request: FileOperationRequest, env: FileOperationEnv,
+): Promise<FileOperationResults[keyof FileOperationResults]> {
   const { fs, path: P } = env
   const hooks = env.hooks ?? {}
+  // Each case returns through this, so its value is checked against the result its operation declares.
+  const result = <K extends keyof FileOperationResults>(_op: K, value: FileOperationResults[K]): FileOperationResults[K] => value
   const fail = (code: string, message: string, cause?: unknown): Error =>
     Object.assign(new Error(message), cause === undefined ? { code } : { code, cause })
   const codeOf = (error: unknown): unknown => (error as { code?: unknown } | null)?.code
@@ -484,11 +489,18 @@ export async function fileOperation(request: FileOperationRequest, env: FileOper
       throw failure
     }
   }
-  const remove = async (path: string, display: string): Promise<void> => {
+  /** Remove one file, returning the failure a delete throws and a move reports, or null once the file is gone. */
+  const remove = async (path: string, display: string): Promise<{
+    readonly code: 'FS_PERMISSION_DENIED' | 'FS_IO_ERROR'
+    readonly message: string
+    readonly cause: unknown
+  } | null> => {
     try {
       await (hooks.removeFile ?? fs.rm)(path)
+      return null
     } catch (error) {
-      throw fail(permission(error) ? 'FS_PERMISSION_DENIED' : 'FS_IO_ERROR', `cannot delete "${display}": ${messageOf(error)}`, error)
+      const code = permission(error) ? 'FS_PERMISSION_DENIED' : 'FS_IO_ERROR'
+      return { code, message: `cannot delete "${display}": ${messageOf(error)}`, cause: error }
     }
   }
 
@@ -541,10 +553,10 @@ export async function fileOperation(request: FileOperationRequest, env: FileOper
   }
 
   switch (request.op) {
-    case 'resolve': return resolveTarget(request.cwd ?? env.cwd, request.path)
+    case 'resolve': return result('resolve', await resolveTarget(request.cwd ?? env.cwd, request.path))
     case 'stat': {
       const info = await probe(request.path)
-      return info === null ? null : describe(info)
+      return result('stat', info === null ? null : describe(info))
     }
     case 'list': {
       const { path, display } = request
@@ -574,17 +586,17 @@ export async function fileOperation(request: FileOperationRequest, env: FileOper
         entries.push({ name, display: displayPath(display, name), real, info: child === null ? null : describe(child) })
       }
       checkAborted('list')
-      return entries
+      return result('list', entries)
     }
     case 'lstat': {
       if (request.path.trim().length === 0) throw fail('FS_NOT_FOUND', 'file_path must be a non-empty string')
       const info = await probe(displayPath(request.cwd ?? env.cwd, request.path), false)
-      return info === null ? null : describe(info)
+      return result('lstat', info === null ? null : describe(info))
     }
     case 'read': {
       const { path, display } = request
       await statRegular(path, display)
-      return decode(await readFile(path, display, 'read'), 'read', display)
+      return result('read', decode(await readFile(path, display, 'read'), 'read', display))
     }
     case 'text': {
       // One step of a streamed read: the same NUL sample and UTF-8 rule a whole-file read applies.
@@ -601,11 +613,11 @@ export async function fileOperation(request: FileOperationRequest, env: FileOper
         const rest = joined.slice(joined.length - cut)
         if (cut > 0 && !unfinishedSequence(rest)) continue
         try {
-          return {
+          return result('text', {
             // Only the stream's first step may start with a byte order mark to drop, as a whole-file read drops it.
             text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: offset - tail.length > 0 }).decode(joined.subarray(0, joined.length - cut)),
             tail: rest,
-          }
+          })
         } catch (_invalidCut) {
           // A shorter prefix may decode, or the failure is not a character boundary; `cut` grows by one byte.
         }
@@ -637,6 +649,8 @@ export async function fileOperation(request: FileOperationRequest, env: FileOper
       } catch (error) {
         throw classify('read', display, error)
       }
+      // A cancellation that arrives while the last read reaches the end still fails the read.
+      checkAborted('read')
       if (total > maxBytes) throw fail('FS_TOO_LARGE', `cannot read "${display}": content exceeds the ${maxBytes}-byte limit`)
       const content = new Uint8Array(total)
       let at = 0
@@ -644,7 +658,7 @@ export async function fileOperation(request: FileOperationRequest, env: FileOper
         content.set(chunk, at)
         at += chunk.length
       }
-      return content
+      return result('bytes', content)
     }
     case 'write': {
       const { path, display, content, expected, basisMaxBytes } = request
@@ -655,7 +669,7 @@ export async function fileOperation(request: FileOperationRequest, env: FileOper
       await publish(path, display, content, existing === null ? undefined : Number(existing.mode & 0o777n), {
         createIfAbsent: expected?.kind === 'createIfAbsent',
       })
-      return { operation: existing === null ? 'create' : 'update', version: await versionAfter(path), before }
+      return result('write', { operation: existing === null ? 'create' : 'update', version: await versionAfter(path), before })
     }
     case 'edit': {
       const { path, display, edit, expected } = request
@@ -664,19 +678,19 @@ export async function fileOperation(request: FileOperationRequest, env: FileOper
       const { content: before, crlf } = await readForEdit(path, display)
       const after = literalEdit(before, edit, display)
       await publish(path, display, restore(after, crlf), Number(existing.mode & 0o777n))
-      return { version: await versionAfter(path), before, after }
+      return result('edit', { version: await versionAfter(path), before, after })
     }
     case 'load': {
       const { path, display, verb, expected, destination } = request
       const existing = await requireFile(path, display, verb, expected)
       if (destination !== undefined) await writeTarget(destination.path, destination.display, destination.expected)
-      return { ...await readForEdit(path, display), version: versionOf(existing) }
+      return result('load', { ...await readForEdit(path, display), version: versionOf(existing) })
     }
     case 'store': {
       const { path, display, verb, content, crlf, version } = request
       const existing = await requireFile(path, display, verb, version)
       await publish(path, display, restore(content, crlf), Number(existing.mode & 0o777n))
-      return { version: await versionAfter(path) }
+      return result('store', { version: await versionAfter(path) })
     }
     case 'delete': {
       const { path, display, expected, basisMaxBytes } = request
@@ -684,8 +698,9 @@ export async function fileOperation(request: FileOperationRequest, env: FileOper
       const before = await basis(path, basisMaxBytes)
       await hooks.inspectBeforeMutation?.(path)
       checkAborted('delete')
-      await remove(path, display)
-      return { before }
+      const failure = await remove(path, display)
+      if (failure !== null) throw fail(failure.code, failure.message, failure.cause)
+      return result('delete', { before })
     }
     case 'move': {
       const { source, sourceDisplay, sourceVersion, destination, destinationDisplay, content, crlf, expected, basisMaxBytes } = request
@@ -700,13 +715,11 @@ export async function fileOperation(request: FileOperationRequest, env: FileOper
       await publish(destination, destinationDisplay, stored, Number(sourceInfo.mode & 0o777n), {
         createIfAbsent: expected?.kind === 'createIfAbsent', existingDestination: existing !== null, cancellable: false,
       })
-      const moved = { operation: existing === null ? 'create' : 'update', version: await versionAfter(destination), before }
-      try {
-        await remove(source, sourceDisplay)
-      } catch (error) {
-        return { ...moved, sourceFailure: { code: codeOf(error), message: messageOf(error) } }
-      }
-      return { ...moved, sourceFailure: null }
+      const operation = existing === null ? 'create' : 'update'
+      const version = await versionAfter(destination)
+      const failure = await remove(source, sourceDisplay)
+      const sourceFailure = failure === null ? null : { code: failure.code, message: failure.message }
+      return result('move', { operation, version, before, sourceFailure })
     }
   }
 }

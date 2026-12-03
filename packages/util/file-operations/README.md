@@ -46,7 +46,7 @@ import {
 async function run<R extends FileOperationRequest>(request: R, signal?: AbortSignal): Promise<FileOperationResults[R['op']]> {
   try {
     const env = { fs, path, platform: process.platform, cwd: process.cwd(), ...signal === undefined ? {} : { signal } }
-    return await fileOperation(request, env) as FileOperationResults[R['op']]
+    return await fileOperation(request, env)
   } catch (error) {
     throw fileOperationError(error)
   }

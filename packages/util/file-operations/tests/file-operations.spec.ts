@@ -11,7 +11,7 @@ import { describe, expect, it, vi, type TestContext } from 'vitest'
 import { FsTargetKey } from '@deepseek-ai/dsh-fs'
 import {
   fileOperation, fileOperationError, fileOperations,
-  type FileOperationEnv, type FileOperationHooks, type FileOperationRequest, type FileOperationResults, type FileOperationRunner,
+  type FileOperationEnv, type FileOperationHooks, type FileOperationRequest, type FileOperationRunner,
 } from '@deepseek-ai/dsh-util-file-operations'
 
 /** A directory owned by one test and removed when it finishes. */
@@ -28,7 +28,7 @@ const machine = (dir: string, hooks?: FileOperationHooks): FileOperationEnv =>
 /** A runner on {@link machine} that rejects with `FsError`s. */
 const runnerIn = (dir: string): FileOperationRunner => async <R extends FileOperationRequest>(request: R, signal?: AbortSignal) => {
   try {
-    return await fileOperation(request, { ...machine(dir), ...signal === undefined ? {} : { signal } }) as FileOperationResults[R['op']]
+    return await fileOperation(request, { ...machine(dir), ...signal === undefined ? {} : { signal } })
   } catch (error) {
     throw fileOperationError(error)
   }
@@ -44,6 +44,28 @@ describe('fileOperation', () => {
     const machineFs = Object.assign({ ...fs }, { readFile: vi.fn().mockRejectedValue(denied) })
     await expect(fileOperation({ op: 'read', path: file, display: file }, { ...machine(dir), fs: machineFs })).rejects.toMatchObject({
       code: 'FS_PERMISSION_DENIED', message: `cannot read "${file}": permission denied`,
+    })
+  })
+
+  it('fails a byte read cancelled while its last read reaches the end of the file', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'a.bin')
+    await writeFile(file, 'abc')
+    const controller = new AbortController()
+    const open = async (target: string, flags: string): Promise<fs.FileHandle> => {
+      const handle = await fs.open(target, flags)
+      const read = async (buffer: Uint8Array, offset: number, length: number, position: null): Promise<fs.FileReadResult<Uint8Array>> => {
+        const outcome = await handle.read(buffer, offset, length, position)
+        // The end of the file arrives together with the cancellation.
+        if (outcome.bytesRead === 0) controller.abort()
+        return outcome
+      }
+      return Object.assign(Object.create(handle) as fs.FileHandle, { read })
+    }
+    const machineFs = Object.assign({ ...fs }, { open })
+    const env = { ...machine(dir), fs: machineFs, signal: controller.signal }
+    await expect(fileOperation({ op: 'bytes', path: file, display: file, maxBytes: 1024 }, env)).rejects.toMatchObject({
+      code: 'FS_ABORTED', message: 'read aborted',
     })
   })
 

@@ -64,7 +64,7 @@ export async function localFileOperation<R extends FileOperationRequest>(
         copyFileDacl: copyFileDaclWin32, replaceFile: replaceFileWin32, ...hooks,
       },
       ...signal === undefined ? {} : { signal },
-    }) as FileOperationResults[R['op']]
+    })
   } catch (error) {
     throw fileOperationError(error)
   }
