@@ -37,7 +37,12 @@ export function apply(ctx, config = {}) {
       try {
         agent.cancel({ kind: 'user' })
       } catch (error) {
-        if (error !== failure) throw error
+        // `emit()` aggregates listener errors, so the veto arrives as an
+        // AggregateError carrying this fixture's failure; any other error is
+        // still a real mismatch.
+        const isolated = error === failure
+          || (error instanceof AggregateError && error.errors.includes(failure))
+        if (!isolated) throw error
         rejected = true
       }
     } finally {

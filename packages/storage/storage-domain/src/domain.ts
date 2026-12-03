@@ -276,7 +276,11 @@ export class DomainImpl {
       // listeners inline and nothing else runs in the try. The event is a
       // notification, not a transaction participant — the commit point has
       // passed, so containment (with a log) is the only correct outcome.
-      this.ctx.logger.warn(`domain '${this.name}': domain/changed listener failed: ${String(error)}`)
+      // emit aggregates every listener failure, so its members are the only
+      // record of which listeners failed.
+      /* v8 ignore next -- the dispatch contract throws AggregateError */
+      const members = error instanceof AggregateError ? ` [${error.errors.map(String).join('; ')}]` : ''
+      this.ctx.logger.warn(`domain '${this.name}': domain/changed listener failed: ${String(error)}${members}`)
     }
   }
 

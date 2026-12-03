@@ -842,7 +842,11 @@ export class SessionStore extends Service implements SessionStoreInterface {
       const callbacks = collectSessionCallbacks(this.ctx, [entry.carrier, 'session/disposed', entry.session])
       invokeContainedSessionObservers(this.ctx, 'session/disposed', entry.id, callbackArgs, callbacks)
     } catch (error: unknown) {
-      this.ctx.logger.warn(`session "${entry.id}": session/disposed dispatch threw: ${String(error)}`)
+      // `emit()` aggregates listener failures; name their messages. Any other
+      // thrown value keeps its own text so the containment log never throws.
+      /* v8 ignore next -- the dispatch contract throws AggregateError */
+      const members = error instanceof AggregateError ? ` [${error.errors.map(String).join('; ')}]` : ''
+      this.ctx.logger.warn(`session "${entry.id}": session/disposed dispatch threw: ${String(error)}${members}`)
     }
   }
 

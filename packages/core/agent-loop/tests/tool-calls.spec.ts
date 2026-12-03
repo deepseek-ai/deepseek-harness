@@ -800,7 +800,11 @@ describe('tool-call scheduler: failure quiescence', () => {
 
     expect(errors).toHaveLength(1)
     expect(errors[0]).toBeInstanceOf(AggregateError)
-    expect(errors[0]).toMatchObject({ cause: failure, errors: [failure, recoveryFailure] })
+    const schedulerError = errors[0] as AggregateError
+    expect(schedulerError).toMatchObject({ cause: failure })
+    expect(schedulerError.errors[0]).toBe(failure)
+    expect(schedulerError.errors[1]).toBeInstanceOf(AggregateError)
+    expect((schedulerError.errors[1] as AggregateError).errors).toEqual([recoveryFailure])
     expect(events(agent).filter(event => event.type === 'tool/result')).toEqual([])
     expect(events(agent).at(-1)).toMatchObject({ data: { reason: { kind: 'error', error: { code: 'UNKNOWN' } } } })
   })

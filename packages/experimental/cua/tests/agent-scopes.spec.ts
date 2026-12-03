@@ -402,6 +402,29 @@ it('ignores a queued raw creation listener after optional CUA unload', async () 
   } finally { resume.resolve(); await creating }
 })
 
+it('ignores an Agent creation that completes while the provider unloads', async () => {
+  const { ctx, create } = await setup()
+  const mounted = await ctx.plugin(provider, {})
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  const resume: PromiseWithResolvers<void> = Promise.withResolvers()
+  const register = vi.spyOn(ctx.tools, 'register')
+  onTestFinished(() => { register.mockRestore() })
+  ctx.on('agent/created', async () => { entered.resolve(); await resume.promise }, { prepend: true })
+  const creating = create('unload-window-raw', 'ptc')
+  try {
+    await entered.promise
+    const disposing = mounted.dispose()
+    // Resume the suspended serial creation inside the unload window: `closing`
+    // is already true, but the listener is unregistered only after the awaited
+    // dependent fibers settle, so it still runs and must not register tools.
+    resume.resolve()
+    await disposing
+    const handle = await creating
+    expect(register).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'cua' }))
+    expect(await cuaPrompts(ctx, handle.agent)).toEqual([])
+  } finally { resume.resolve(); await creating }
+})
+
 it('finishes Agent creation when optional CUA unloads during private readiness', async () => {
   const { ctx, create } = await setup()
   const mounted = await ctx.plugin(provider, {})

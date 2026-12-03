@@ -912,14 +912,14 @@ getAll(scope?: ScopeKey): readonly ToolDefinition[]
  * registered directly in a root skips the scope's conflict check, so another
  * definition registered under its name through `ctx.tools` is accepted and
  * the next `ctx.tools.getAll()` throws. Selecting or unloading a root emits
- * `tools/change`; an observer that throws fails the selection, which
- * restores the scope's earlier selection, or none, and emits `tools/change`
- * again.
+ * `tools/change`; every observer runs, and an observer that throws fails the
+ * selection, which restores the scope's earlier selection, or none, and
+ * emits `tools/change` again.
  * @param registry - initialized root owned by the contributing plugin.
  * @returns the effect disposer. Unloading leaves the selection unavailable until it is replaced.
  * @throws Error when the calling scope already has a live root.
  * @throws ToolCompositionError when the root's own entries conflict with the registrations, or when the root reads `ctx.tools`.
- * @throws the error a `tools/change` observer throws for the selection.
+ * @throws an `AggregateError` whose `errors` holds the observer failures when a `tools/change` observer fails the selection.
  */
 setRoot(registry: ToolRegistry): () => void
 
@@ -988,7 +988,7 @@ Source: [`packages/core/tools/src/index.ts`](../../packages/core/tools/src/index
 
 #### `tools/change` — emit
 
-A tool was registered or unregistered, a registry inclusion changed, a scoped restriction changed, or a root registry was selected or unloaded. Entries an included registry adds or removes later do not emit this event. When `ctx.tools` emits it for a registration, inclusion, restriction, or root selection, a listener that throws fails that contribution, which is undone and emits this event again; a removal is not undone. Another producer may handle a listener failure differently, for example by logging it. Unfiltered registry notification: scoped listeners receive changes from every scope because a global contribution can affect every agent's next assembly.
+A tool was registered or unregistered, a registry inclusion changed, a scoped restriction changed, or a root registry was selected or unloaded. Entries an included registry adds or removes later do not emit this event. When `ctx.tools` emits it for a registration, inclusion, restriction, or root selection, every listener runs; the listener failures are rethrown together as an `AggregateError`, which fails that contribution, undoes it, and emits this event again; a removal is not undone. Another producer may handle a listener failure differently, for example by logging it. Unfiltered registry notification: scoped listeners receive changes from every scope because a global contribution can affect every agent's next assembly.
 
 ```ts cordis-catalog
 /**
@@ -996,9 +996,10 @@ A tool was registered or unregistered, a registry inclusion changed, a scoped re
  * scoped restriction changed, or a root registry was selected or unloaded.
  * Entries an included registry adds or removes later do not emit this
  * event. When `ctx.tools` emits it for a registration, inclusion,
- * restriction, or root selection, a listener that throws fails that
- * contribution, which is undone and emits this event again; a removal is
- * not undone. Another producer may handle a listener failure differently,
+ * restriction, or root selection, every listener runs; the listener
+ * failures are rethrown together as an `AggregateError`, which fails that
+ * contribution, undoes it, and emits this event again; a removal is not
+ * undone. Another producer may handle a listener failure differently,
  * for example by logging it. Unfiltered
  * registry notification: scoped listeners receive changes from every scope
  * because a global contribution can affect every agent's next assembly.

@@ -1,3 +1,5 @@
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+
 import { bindSubagentActivation, dropActivation } from './manager-internals.ts'
 import { mountWorkingDirectoryFixture } from './working-directory-fixture.ts'
 import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
@@ -225,7 +227,9 @@ describe('SubagentRuntime', () => {
   it('rolls registration back when provider-added throws', async () => {
     const { ctx, subagents } = await service()
     ctx.on('subagent/provider-added', () => { throw new Error('added boom') })
-    expect(() => { subagents.registerProvider(new StubProvider('alpha')) }).toThrow('added boom')
+    expect(() => { subagents.registerProvider(new StubProvider('alpha')) }).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('added boom') })]),
+    }))
     expect(subagents.getProvider('alpha')).toBeUndefined()
   })
 
