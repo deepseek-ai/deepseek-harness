@@ -1,13 +1,15 @@
 /** Capture lifecycle evidence with deterministic native command barriers. */
 import { PassThrough, Writable } from 'node:stream'
 import { existsSync } from 'node:fs'
+import { connect } from 'node:net'
+import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { CuaWindowAccessEvent } from '@deepseek-ai/dsh-cua'
+import type { CuaCompanionRequest, CuaWindowAccessEvent } from '@deepseek-ai/dsh-cua'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FrameChannel, FrameRxId, FrameTx, FrameForwardingService } from '@deepseek-ai/dsh-frame-forwarding'
@@ -34,6 +36,7 @@ function fixture(maxWindowsPerSession = 3) {
   const ctx = new Context()
   const commands: Record<string, unknown>[] = []
   const spawned: string[] = []
+  const specs: Parameters<SubprocessRuntime['spawn']>[0][] = []
   const timeline: string[] = []
   const exits: Array<() => void> = []
   const processes: PassThrough[] = []
@@ -55,6 +58,7 @@ function fixture(maxWindowsPerSession = 3) {
       done.resolve({ exitCode: 0, signal: null })
     }
     spawned.push(spec.argv[0]!)
+    specs.push(spec)
     timeline.push(`spawn ${index}`)
     exits.push(exit)
     processes.push(stdout)
@@ -70,6 +74,45 @@ function fixture(maxWindowsPerSession = 3) {
       terminate: exit, waitForExit: () => done.promise.then(() => true) }
   }
   const subprocess = { spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime
+  /** Connect to the Host's socket as the companion the Computer Use helper started, and answer like the helper process. */
+  function companion(path: string): void {
+    const index = processes.length
+    const socket = connect(path), stdout = new PassThrough()
+    let exited = false, buffer = ''
+    const exit = (): void => {
+      if (!exited) timeline.push(`exit ${index}`)
+      exited = true
+      socket.end()
+    }
+    timeline.push(`spawn ${index}`)
+    exits.push(exit)
+    processes.push(stdout)
+    stdout.pipe(socket)
+    socket.on('error', () => {})
+    socket.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString()
+      let newline: number
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        const command = JSON.parse(buffer.slice(0, newline)) as Record<string, unknown>
+        buffer = buffer.slice(newline + 1)
+        commands.push(command); handler(command)
+      }
+    })
+    socket.on('end', () => { if (waitForShutdown) void waitForShutdown().then(exit); else exit() })
+    socket.on('connect', () => { stdout.write(JSON.stringify({ event: 'ready', protocol: 1 }) + '\n') })
+  }
+  const launches: CuaCompanionRequest[] = []
+  const holds: AbortSignal[] = []
+  /** Provide the Computer Use launcher; it starts the fixture companion unless `refuse` names the failure. */
+  function launcher(refuse?: Error): void {
+    ctx.provide('cuaCompanionLauncher', { launch: async (request, signal) => {
+      launches.push(request)
+      holds.push(signal)
+      if (refuse) throw refuse
+      companion(request.socket)
+      return { pid: 4242 }
+    } })
+  }
   let channel = 0
   const frames = {
     capabilities: vi.fn(async () => ({ supported: true })),
@@ -117,7 +160,8 @@ function fixture(maxWindowsPerSession = 3) {
       if (found) return found
     }
   }
-  return { ctx, service, frames, events, commands, spawned, timeline, exits, warn, access, next, until, state, send, answer,
+  return { ctx, service, frames, events, commands, spawned, specs, timeline, exits, warn, access, next, until, state, send, answer,
+    launcher, launches, holds,
     starts: () => commands.filter(command => command.op === 'start'),
     stops: () => commands.filter(command => command.op === 'stop'),
     sessionEvent: (type: SessionEvent['type'], id = session) => { ctx.emit('session/event', { id } as Session, { type } as SessionEvent) },
@@ -395,8 +439,39 @@ test.each([['win32', 'dsh-app-cast-helper.exe'], ['darwin', 'dsh-app-cast-helper
       await f.access('42')()
       await f.state('streaming')
     } finally { Object.defineProperty(process, 'platform', descriptor) }
-    expect(f.spawned).toEqual([fileURLToPath(new URL(`../native/bin/${platform}-${process.arch}/${executable}`, import.meta.url))])
+    const path = fileURLToPath(new URL(`../native/bin/${platform}-${process.arch}/${executable}`, import.meta.url))
+    expect(f.specs).toEqual([{ argv: [path], cwd: dirname(path), stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }, graceMs: 10_000 }])
   })
+
+test('the Computer Use helper starts the capture helper as its companion over a socket the Host listens on', async () => {
+  const f = fixture()
+  f.launcher()
+  await f.next()
+  await f.access('42')()
+  const shown = await f.state('streaming')
+  const path = fileURLToPath(new URL(`../native/bin/${process.platform}-${process.arch}/dsh-app-cast-helper${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
+  expect(f.launches).toMatchObject([{ executable: path, arguments: [] }])
+  expect(f.launches[0]?.socket).toMatch(/dsh-app-cast-[0-9a-f]{12}\.sock$/u)
+  expect(f.spawned).toEqual([])
+  expect(f.holds[0]?.aborted).toBe(false)
+  await f.service.dismiss(shown.id, shown.visit)
+  // Ending the companion's input ends it; its exit releases the hold on the Computer Use helper.
+  await vi.waitFor(() => { expect(f.holds[0]?.aborted).toBe(true) })
+  expect(f.timeline).toEqual(['spawn 0', 'exit 0'])
+  expect(f.stops()).toEqual([expect.objectContaining({ cast: shown.id })])
+})
+
+test('a refused companion start fails the preview with the helper\'s reason', async () => {
+  const f = fixture()
+  f.launcher(Object.assign(new Error('Companion executable is not signed by this application\'s team'), { code: 'COMPANION_REJECTED' }))
+  await f.next()
+  await f.access('42')()
+  const [failed] = await f.until(states => states[0]?.status === 'failed')
+  expect(failed?.failure).toEqual({ code: 'capture-failed',
+    detail: 'Application capture helper could not start: Companion executable is not signed by this application\'s team' })
+  expect(f.holds[0]?.aborted).toBe(true)
+  expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-1')
+})
 
 test('a helper exit fails its previews and the next access starts another helper', async () => {
   const f = fixture()

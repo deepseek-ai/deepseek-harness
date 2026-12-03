@@ -353,3 +353,40 @@ export interface CuaApi {
    */
   getApp(selector: string): Promise<CuaApp>
 }
+
+/** What a Host asks the platform helper to start as a companion: a process that runs with the helper's system grants. */
+export interface CuaCompanionRequest {
+  /**
+   * Absolute path of the executable. The helper runs only an executable signed by its own team; an ad-hoc signed
+   * helper runs any validly signed executable.
+   */
+  readonly executable: string
+  /** Arguments after the executable name. */
+  readonly arguments: readonly string[]
+  /**
+   * Path of a socket the Host listens on. The helper connects it and hands the companion that connection as its
+   * standard input and output.
+   */
+  readonly socket: string
+}
+
+/** A companion the platform helper started. */
+export interface CuaCompanion {
+  /** Process identifier of the companion. */
+  readonly pid: number
+}
+
+/**
+ * Optional platform capability: start a Host-supplied executable as a child of the platform helper, so the operating
+ * system attributes the companion's capture and input to the helper application and its grants cover the companion.
+ */
+export interface CuaCompanionLauncher {
+  /**
+   * Start one companion. The helper keeps serving this Host until `signal` aborts, so the helper application stays
+   * alive and responsible for the companion for that long; the companion itself runs until its own input ends.
+   * @param request - Executable, arguments and the socket that carries the companion's standard streams.
+   * @param signal - Abandons a pending start; once started, releases the Host's hold on the helper.
+   * @returns The started companion; a refused or failed start rejects with the native error, whose `code` names the cause.
+   */
+  launch(request: CuaCompanionRequest, signal: AbortSignal): Promise<CuaCompanion>
+}

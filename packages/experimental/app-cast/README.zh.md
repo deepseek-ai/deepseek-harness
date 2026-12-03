@@ -28,7 +28,7 @@ kind: "package-reference"
 
 拖动画面可移动预览。拖出窗口边缘时有阻尼，松手后预览回弹到窗口内；系统要求减少动态效果时，预览停在边缘。拖动四角可围绕对角等比缩放，长边范围为 240–720 px，且每个方向不超过窗口的 60%。按下预览会将其置于最前。悬停在预览上或用键盘聚焦关闭按钮时显示该按钮；关闭单个预览后，下一次访问同一窗口时会重新显示。达到上限时优先替换最久未访问的空闲窗口。轮次结束时关闭全部预览。在 Computer use 插件详情里关闭该行即可停用预览，Computer use 本身不受影响。
 
-插件需要已构建的原生 helper、Desktop GPU 帧转发和 CUA provider，缺少任一项时在预览中说明原因。缺少屏幕录制授权时预览显示本地化说明、Computer use 权限页入口和重试。单帧丢失记录在诊断中；终结性的显示失败会在预览中提示。
+两个平台上采集 helper 都是本包自己的进程。macOS 上由 Computer use 的 helper 应用把它作为伴随进程启动：操作系统把子进程的屏幕采集归属于启动它的应用，因此 Computer use 已有的屏幕录制授权即可覆盖预览，DSH Desktop 自身不需要授权。缺少授权时预览显示本地化说明、Computer use 权限页入口和重试。Windows 没有按应用的授权，直接启动 helper。插件还需要已构建的 helper、Desktop GPU 帧转发和 CUA provider，缺少任一项时在预览中说明原因。单帧丢失记录在诊断中；终结性的显示失败会在预览中提示。
 
 helper 链接 LibreOffice Kit 提供的原生生产端 SDK。包在 `dsh.native` 中声明了它，因此 `pnpm run dev:desktop` 和 Desktop 打包会为目标平台把它构建到 `native/bin/<platform>-<arch>/`，并写入构建记录；打包在用应用的身份签名 helper 之前核对该记录。在 Windows 上，构建在目标架构的 MSVC 开发者环境中运行。手动构建时，从仓库根目录运行：
 

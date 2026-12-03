@@ -1,17 +1,15 @@
-/** Native helper process lifecycle over a scripted subprocess handle and a fake clock. */
+/** Native helper process lifecycle over a scripted process handle and a fake clock. */
 import { once } from 'node:events'
-import { join } from 'node:path'
 import { PassThrough, Writable } from 'node:stream'
-import type { SubprocessHandle, SubprocessOutcome, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import type { SubprocessHandle, SubprocessOutcome } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Helper } from '../src/helper.ts'
 
-type HelperEvent = Parameters<ConstructorParameters<typeof Helper>[3]>[0]
+type HelperEvent = Parameters<ConstructorParameters<typeof Helper>[2]>[0]
 type HelperFixture = ReturnType<typeof spawnHelper>
 
 /** Readiness, command and shutdown deadline of every helper in this file. */
 const timeout = 1_000
-const executable = join('helpers', 'bin', 'dsh-app-cast-helper')
 const ready = { event: 'ready', protocol: 1 }
 
 const cleanup: Array<() => Promise<void>> = []
@@ -67,11 +65,9 @@ function spawnHelper(script: Script = {}) {
   const stdout = script.stdout === false ? undefined : new PassThrough()
   const handle: SubprocessHandle = { stdin, stdout, stderr: undefined, control: undefined, collected: {}, done: done.promise, terminate,
     waitForExit: () => range.promise }
-  const spawn = vi.fn<SubprocessRuntime['spawn']>(() => handle)
   const events: HelperEvent[] = []
   const exited = vi.fn()
-  const helper = new Helper({ spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime, executable, timeout,
-    (event) => { events.push(event) }, exited)
+  const helper = new Helper(handle, timeout, (event) => { events.push(event) }, exited)
   cleanup.push(async () => {
     const closed = helper.close()
     exit()
@@ -85,7 +81,7 @@ function spawnHelper(script: Script = {}) {
     stdout!.write(chunk)
     await consumed
   }
-  return { helper, spawn, terminate, exited, events, input, done, range, exit, stdin, stdout, emit,
+  return { helper, terminate, exited, events, input, done, range, exit, stdin, stdout, emit,
     /** Resolves with the next command written to the input pipe; take it before issuing that command. */
     written: () => write.promise,
     send: (message: object) => emit(`${JSON.stringify(message)}\n`) }
@@ -105,12 +101,6 @@ async function inFlight(f: HelperFixture, message: string): Promise<{ failed: Pr
   await written
   return { failed }
 }
-
-test('starts the executable in its own directory with piped control streams and the helper deadline as grace', () => {
-  const f = spawnHelper()
-  expect(f.spawn).toHaveBeenCalledExactlyOnceWith({ argv: [executable], cwd: join('helpers', 'bin'),
-    stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }, graceMs: timeout })
-})
 
 test('sends commands once ready and settles each one from the reply that carries its id', async () => {
   const f = spawnHelper()
@@ -254,10 +244,10 @@ test('a helper exit fails its commands in flight, ignores later output and refus
   expect(f.exited).toHaveBeenCalledOnce()
 })
 
-test('a helper that cannot start fails the commands that wait for its readiness', async () => {
+test.each([new Error('spawn ENOENT'), 'spawn ENOENT'])('a helper that cannot start fails the commands that wait for its readiness (%s)', async (cause) => {
   const f = spawnHelper()
-  const failed = expect(f.helper.request({ op: 'list' })).rejects.toMatchObject(nativeFailure('Application capture helper could not start.'))
-  f.done.reject(new Error('spawn ENOENT'))
+  const failed = expect(f.helper.request({ op: 'list' })).rejects.toMatchObject(nativeFailure('Application capture helper could not start: spawn ENOENT'))
+  f.done.reject(cause)
   await failed
   expect(f.exited).toHaveBeenCalledOnce()
   // The failure cleared the readiness deadline.

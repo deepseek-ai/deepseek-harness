@@ -1,11 +1,14 @@
 /** Desktop capture helper and its GPU receive channels. */
 import { existsSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-cua'
 import type {} from '@deepseek-ai/dsh-frame-forwarding'
 import type {} from '@deepseek-ai/dsh-subprocess'
+import { startCompanion } from './companion.ts'
 import { AppCastError, failureOf } from './failure.ts'
-import { Helper } from './helper.ts'
+import { Helper, type HelperProcess } from './helper.ts'
 import { HelperError, startResultSchema } from './protocol.ts'
 import type { Config } from './config.ts'
 import type { AppCastId, AppCastMedia, AppCastWindow } from './types.ts'
@@ -116,7 +119,7 @@ export class DesktopCapture {
     const path = fileURLToPath(new URL(`../native/bin/${process.platform}-${process.arch}/dsh-app-cast-helper${suffix}`, import.meta.url))
       .replace(/([\\/])app\.asar(?=[\\/])/u, '$1app.asar.unpacked')
     if (!existsSync(path)) throw new AppCastError('capture-unavailable', 'The application capture helper has not been built.')
-    const helper = new Helper(this.ctx.subprocess, path, this.config.helperTimeoutMs, (event) => {
+    const helper = new Helper(this.start(path), this.config.helperTimeoutMs, (event) => {
       const producer = this.producers.get(event.cast as AppCastId)
       if (!producer || producer.helper !== helper) return
       if (event.event === 'resized') producer.display.resize(event.width, event.height)
@@ -132,4 +135,14 @@ export class DesktopCapture {
     return helper
   }
 
+  /**
+   * Where the platform's Computer Use helper holds the screen-capture grant, it starts the capture helper as its
+   * companion so the grant covers previews; elsewhere the helper is Desktop's own child.
+   */
+  private start(path: string): HelperProcess {
+    const launcher = this.ctx.get('cuaCompanionLauncher')
+    if (launcher) return startCompanion(launcher, path)
+    return this.ctx.subprocess.spawn({ argv: [path], cwd: dirname(path),
+      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }, graceMs: this.config.helperTimeoutMs })
+  }
 }

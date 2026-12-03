@@ -19,7 +19,7 @@ import { withHeldInputGuidance, withSystemInputGuidance } from './guidance.ts'
 import { CuaPermissionStore } from './permission-store.ts'
 import { ApplicationAuthorizationResult, installCuaAccess } from './access.ts'
 import type { CuaApplicationGrant, CuaApplicationId, CuaSystemPermission } from './access-types.ts'
-import type { CuaAppHandle, CuaOperation, CuaStartupCapabilities, CuaWindowAccessEvent } from './types.ts'
+import type { CuaAppHandle, CuaCompanionLauncher, CuaOperation, CuaStartupCapabilities, CuaWindowAccessEvent } from './types.ts'
 import { ApplicationIcon, AppResult, NativeScreenshotResult, Request, SystemInputRequest, ScreenshotResult } from './protocol.ts'
 import { CuaConfigFields, type CuaScreenshotTargetConfig, type CuaStandaloneRunCodeConfig } from './config.ts'
 import { fixedScreenshotTarget, installCuaTools } from './tool-registration.ts'
@@ -33,7 +33,7 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 export { CuaAccess } from './access.ts'
-export type { CuaStartupCapabilities, CuaWindowAccessEvent } from './types.ts'
+export type { CuaCompanion, CuaCompanionLauncher, CuaCompanionRequest, CuaStartupCapabilities, CuaWindowAccessEvent } from './types.ts'
 export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */
@@ -222,8 +222,9 @@ export interface CuaBackend {
  * @param ctx - Provider context with computer-use, subprocess, tools, prompt, and Agent services.
  * @param config - Validated resource limits and live application grants.
  * @param backend - Platform-owned executable, connection factory, and instructions.
+ * @returns The native connection configuration, for provider-owned connections beyond the Agent's.
  */
-export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend): void {
+export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend): NativeClientConfig {
   const { helperPath } = backend
   const preference = ctx.get('cuaInputPreference')
   const blocked = () => config.blockSystemInput ?? preference?.blocked.get() ?? true
@@ -259,6 +260,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       yield installCuaRuntime(ctx, config, backend, native, access, backend.capabilities.systemInput === true && !blocked())
     }
   }, 'dsh-cua.provider')
+  return native
 }
 
 function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend, native: NativeClientConfig,
@@ -525,6 +527,8 @@ declare module '@deepseek-ai/cordis' {
       entry: Context['fiber']['entry']
       onChange: (listener: () => void) => () => void
     }
+    /** Companion launch of the loaded platform provider; absent where its helper holds no grant worth sharing. */
+    cuaCompanionLauncher: CuaCompanionLauncher
   }
 }
 

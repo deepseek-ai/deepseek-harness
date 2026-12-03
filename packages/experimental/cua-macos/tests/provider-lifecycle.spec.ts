@@ -1130,11 +1130,14 @@ it('prepares the selected native component before registering CUA and creates no
   expect(native.prepare).toHaveBeenCalledTimes(1)
   expect(native.prepare.mock.calls[0]![0].sourceSigning).toBe('ad-hoc')
   expect(native.instances).toHaveLength(0)
+  // The companion launcher opens a connection only when a Host starts a companion.
+  expect(f.ctx.get('cuaCompanionLauncher')).toBeDefined()
   await f.execute()
   expect(native.instances).toHaveLength(1)
   const signal = native.prepare.mock.calls[0]![0].signal
   await f.ctx.fiber.dispose()
   expect(signal.aborted).toBe(true)
+  expect(f.ctx.get('cuaCompanionLauncher')).toBeUndefined()
 })
 
 it('adds an installation-owned bridge URL when persistent PTC is available', async () => {

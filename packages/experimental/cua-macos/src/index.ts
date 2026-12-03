@@ -8,6 +8,7 @@ import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
 import { createPermissionParameters } from './permission-guide.ts'
 import { nativeHostArchitecture, prepareNativeExecutable, type SourceSigning } from './native-build.ts'
 import { createSharedNativeChannel } from './shared-native.ts'
+import { createCompanionLauncher } from './companions.ts'
 import type { NativeChannelFactory } from '@deepseek-ai/dsh-cua/native-client'
 import { watchWindowActivity } from './recent-activity.ts'
 import { AX_TRAVERSAL_MAX } from './ax-limits.ts'
@@ -93,24 +94,28 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     heldInputState: true,
     getGuidance: (kind: 'raw' | 'standalone', systemInput: boolean) => macosGuidance(kind, config.recentActivityWindowMs !== 'off', systemInput, config.inputGap), capabilities: CAPABILITIES,
     acceptsPidSelector: true, permissionParameters: createPermissionParameters(config.permissionPollIntervalMs) }
-  if (config.helperPath !== undefined) {
-    if (!isAbsolute(config.helperPath)) throw new Error('macOS CUA helperPath must be absolute')
-    installCua(ctx, config, { helperPath: config.helperPath, ...backend })
-    return
+  let helperPath = config.helperPath
+  if (helperPath !== undefined) {
+    if (!isAbsolute(helperPath)) throw new Error('macOS CUA helperPath must be absolute')
+  } else {
+    const architecture = nativeHostArchitecture(process.platform, process.arch)
+    const controller = new AbortController()
+    const prepared = prepareNativeExecutable({
+      packageRoot: resolve(fileURLToPath(new URL('..', import.meta.url))),
+      architecture, sourceSigning: config.sourceSigning, subprocess: ctx.subprocess,
+      timeoutMs: config.buildTimeoutMs, graceMs: config.graceMs, signal: controller.signal,
+    })
+    ctx.effect(() => async () => {
+      controller.abort()
+      // The Loader receives preparation failures through apply; disposal only awaits quiescence.
+      await prepared.catch(() => {})
+    }, 'cua-macos.native-preparation')
+    helperPath = await prepared
+    controller.signal.throwIfAborted()
   }
-  const architecture = nativeHostArchitecture(process.platform, process.arch)
-  const controller = new AbortController()
-  const prepared = prepareNativeExecutable({
-    packageRoot: resolve(fileURLToPath(new URL('..', import.meta.url))),
-    architecture, sourceSigning: config.sourceSigning, subprocess: ctx.subprocess,
-    timeoutMs: config.buildTimeoutMs, graceMs: config.graceMs, signal: controller.signal,
-  })
-  ctx.effect(() => async () => {
-    controller.abort()
-    // The Loader receives preparation failures through apply; disposal only awaits quiescence.
-    await prepared.catch(() => {})
-  }, 'cua-macos.native-preparation')
-  const helperPath = await prepared
-  controller.signal.throwIfAborted()
-  installCua(ctx, config, { helperPath, ...backend })
+  const native = installCua(ctx, config, { helperPath, ...backend })
+  // The helper application owns the Screen Recording grant; a companion it starts captures under that grant.
+  const companions = createCompanionLauncher(ctx, native, createChannel, ctx.logger)
+  ctx.provide('cuaCompanionLauncher', companions)
+  ctx.effect(() => () => companions.dispose(), 'cua-macos.companions')
 }

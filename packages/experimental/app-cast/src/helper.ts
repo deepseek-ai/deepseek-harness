@@ -1,17 +1,22 @@
 /** One managed helper process, with a readiness handshake and correlated JSON requests. */
 import { randomUUID } from 'node:crypto'
-import { dirname } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
-import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import type { z } from 'zod'
 import { HelperError, messageSchema } from './protocol.ts'
 
 type Message = z.infer<typeof messageSchema>
 type Event = Extract<Message, { event: 'ended' | 'resized' }>
 
+/**
+ * The helper process as this Host reaches it: Desktop's own child over its pipes, or a companion the platform helper
+ * started whose standard streams arrive over a socket.
+ */
+export type HelperProcess = Pick<SubprocessHandle, 'stdin' | 'stdout' | 'done' | 'terminate' | 'waitForExit'>
+
 /** Owns the process through managed-range quiescence; stdin EOF requests cooperative capture shutdown. */
 export class Helper {
-  private readonly handle: SubprocessHandle
+  private readonly handle: HelperProcess
   private readonly pending = new Map<string, ReturnType<typeof Promise.withResolvers<Record<string, unknown>>>>()
   private readonly ready = Promise.withResolvers<undefined>()
   private readonly decoder = new StringDecoder('utf8')
@@ -21,14 +26,12 @@ export class Helper {
   private closing: Promise<void> | undefined
   private readonly timer: ReturnType<typeof setTimeout>
 
-  /** @param subprocess Managed process service. @param path Native helper executable.
-   * @param timeout Readiness, command and shutdown deadline. @param event Validated capture notification.
-   * @param exited Terminal process notification.
+  /** @param handle Started helper process. @param timeout Readiness, command and shutdown deadline.
+   * @param event Validated capture notification. @param exited Terminal process notification.
    */
-  constructor(subprocess: SubprocessRuntime, path: string, private readonly timeout: number,
+  constructor(handle: HelperProcess, private readonly timeout: number,
     private readonly event: (event: Event) => void, private readonly exited: () => void) {
-    this.handle = subprocess.spawn({ argv: [path], cwd: dirname(path),
-      stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }, graceMs: timeout })
+    this.handle = handle
     this.timer = setTimeout(() => { this.fail(new HelperError('native-error', 'Application capture helper did not become ready.')) }, timeout)
     void this.ready.promise.catch((_error: unknown) => {
       // Requests observe readiness failures; exits before a request must not produce unhandled rejections.
@@ -37,7 +40,10 @@ export class Helper {
     this.handle.stdout?.on('error', () => { this.fail(new HelperError('native-error', 'Application capture helper output failed.')) })
     this.handle.stdin?.on('error', () => { this.fail(new HelperError('native-error', 'Application capture helper input failed.')) })
     void this.handle.done.then(() => { this.fail(new HelperError('native-error', 'Application capture helper exited.')) },
-      () => { this.fail(new HelperError('native-error', 'Application capture helper could not start.')) })
+      (error: unknown) => {
+        const detail = error instanceof Error ? error.message : String(error)
+        this.fail(new HelperError('native-error', `Application capture helper could not start: ${detail}`))
+      })
   }
 
   private read(text: string): void {

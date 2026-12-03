@@ -32,6 +32,7 @@ enum NativeProtocol {
         "sendKeyEvent": ["appHandle", "direction", "key", "useSystemInput", "windowId"],
         "setValue": ["appHandle", "elementId", "snapshotId", "value", "windowId"],
         "show": ["appHandle", "windowId"],
+        "spawnCompanion": ["arguments", "executable", "socket"],
         "takeWindowActivity": ["readKey"],
         "toggleMouse": ["appHandle", "direction", "mouseButton", "useSystemInput", "windowId"],
         "typeText": ["appHandle", "text", "windowId"],

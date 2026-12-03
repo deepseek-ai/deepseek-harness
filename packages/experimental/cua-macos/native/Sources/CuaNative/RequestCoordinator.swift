@@ -142,6 +142,11 @@ struct AXReadDelivery {
                     let key = try params.optionalString("readKey")
                     if let key, UUID(uuidString: key) == nil { throw RequestParameters.invalid("Invalid window activity read key") }
                     result = .array(activity.take(owner: connectionID, readKey: key.flatMap(UUID.init(uuidString:))))
+                } else if request.method == "spawnCompanion" {
+                    // Starting a child touches no desktop state, so it does not wait for another client's operation.
+                    let pid = try CompanionLaunch.start(executable: params.string("executable"), arguments: params.strings("arguments"),
+                                                        socket: params.string("socket"))
+                    result = .object(["pid": .number(Double(pid))])
                 } else {
                     let protection = DesktopInputActivity.protection(request.method, params: params)
                     result = try await desktopInput.perform(request.method, protection: protection) { deadline, check in

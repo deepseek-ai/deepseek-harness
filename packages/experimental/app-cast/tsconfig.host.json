@@ -11,6 +11,7 @@
     "src/types.ts",
     "src/protocol.ts",
     "src/helper.ts",
+    "src/companion.ts",
     "src/desktop-capture.ts",
     "src/failure.ts"
   ],

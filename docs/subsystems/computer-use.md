@@ -156,6 +156,25 @@ Browser controls for provider-owned native permission and application decisions.
 
 Source: [`packages/experimental/cua/src/access.ts`](../../packages/experimental/cua/src/access.ts)
 
+<a id="ctxcuacompanionlauncher--cuacompanionlauncher"></a>
+
+### `ctx.cuaCompanionLauncher` — `CuaCompanionLauncher`
+
+Optional platform capability: start a Host-supplied executable as a child of the platform helper, so the operating system attributes the companion's capture and input to the helper application and its grants cover the companion.
+
+```ts cordis-catalog
+/**
+ * Start one companion. The helper keeps serving this Host until `signal` aborts, so the helper application stays
+ * alive and responsible for the companion for that long; the companion itself runs until its own input ends.
+ * @param request - Executable, arguments and the socket that carries the companion's standard streams.
+ * @param signal - Abandons a pending start; once started, releases the Host's hold on the helper.
+ * @returns The started companion; a refused or failed start rejects with the native error, whose `code` names the cause.
+ */
+launch(request: CuaCompanionRequest, signal: AbortSignal): Promise<CuaCompanion>
+```
+
+Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
+
 <a id="ctxcuaprograms--cuaprograms"></a>
 
 ### `ctx.cuaPrograms` — `CuaPrograms`

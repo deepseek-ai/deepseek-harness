@@ -175,6 +175,8 @@ Element clicks use opaque element IDs from the current snapshot. Left clicks sup
 
 The shared helper's `HeldInputs` records connection, process generation, application/window and actual input route before dispatch. One lock orders posts, state queries and releases. Program middleware queries native state after successful execution and defers a logged reminder to the outer tool result. Failure and cancellation close input admission and await `releaseHeldInputs` using an independent bounded request. Native connection shutdown cancels and joins in-flight work before fallback release. A killed host relies on that disconnect path; host callbacks cannot be guaranteed.
 
+Through `cuaCompanionLauncher`, a Host asks the helper application to start an executable as its own child (`spawnCompanion`), with a socket the Host listens on as the child's standard input and output. The operating system attributes the child's screen capture and input to the helper application, so its Accessibility and Screen Recording grants cover the companion and the Host needs no grant of its own. The helper admits only executables signed by its own team; an ad-hoc signed source build admits any validly signed executable. The connection that started a companion stays open until the Host releases it, which keeps the helper application running and responsible for the companion. Application casting captures its previews this way.
+
 <details>
 <summary>Dispatch and resource ownership</summary>
 
