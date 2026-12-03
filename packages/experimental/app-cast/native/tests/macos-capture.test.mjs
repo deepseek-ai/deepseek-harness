@@ -86,6 +86,14 @@ test('a visible cast arrives at the preview size, pauses while the preview resiz
     source.child.stdin.write('u\n')
     await until(() => frames.filter(frame => frame.version === version && frame.width === 220).length >= 2,
       'a new frame of the static window arrives at the capture size')
+    // A viewport off the window's aspect ratio leaves floored dimensions: 190 wide against an ideal 142.5 high is
+    // forwarded as 190x142 whatever the display scale, from the settled redraw and from a fresh capture alike.
+    viewport(190)
+    const floored = () => frames.filter(frame => frame.version === version && frame.width === 190 && frame.height === 142)
+    await until(() => floored().length >= 1, 'off-ratio viewport redrawn at its floored capture size')
+    const settledFrames = floored().length
+    source.child.stdin.write('u\n')
+    await until(() => floored().length > settledFrames, 'a new frame off the window aspect ratio arrives at its floored capture size')
     source.child.stdin.write('c\n')
     await until(() => closed, 'source window closed')
     await until(() => messages.some(message => message.event === 'ended' && message.reason === 'window-closed'),

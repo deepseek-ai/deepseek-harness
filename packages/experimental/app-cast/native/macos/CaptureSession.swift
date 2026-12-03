@@ -122,7 +122,9 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         }
     }
 
-    /// WindowServer scales the window into frames of exactly this size; the size keeps the window's aspect ratio.
+    /// WindowServer scales the window into frames of exactly this size. Flooring leaves the width and height each up
+    /// to a pixel off the window's aspect ratio; stretching into the requested size instead of preserving the ratio
+    /// keeps WindowServer from letterboxing a dark edge into the frame. The D3D11 path on Windows stretches the same way.
     private func configuration(width: Int, height: Int) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
         configuration.width = width
