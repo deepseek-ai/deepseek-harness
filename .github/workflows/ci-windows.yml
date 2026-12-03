@@ -58,7 +58,6 @@ jobs:
         working-directory: publisher-isolated/apps/desktop-publisher
         run: node --import tsx tests/isolated-install.mjs
 
-  # Native builds and process tests block pull requests independently of coverage.
   # Observational checks reuse the successful build and remain non-blocking.
   # Dependabot PRs are excluded from the self-hosted pool and stay queued for
   # the hosted runner.
@@ -255,9 +254,8 @@ jobs:
   # Merging blobs and checking thresholds runs after both coverage shards
   # succeed. The merge converts every shard's V8 coverage to per-file reports
   # and needs several GB of heap, so it uses an 8-vCPU runner like the Linux
-  # report lane. A failed shard skips this job; windows-coverage and its
-  # report stay outside `windows checks passed`, so the per-file result remains
-  # visible without blocking.
+  # report lane. A failed shard skips this job; either result fails
+  # `windows checks passed`.
   windows-coverage-report:
     needs: windows-coverage
     if: github.event_name == 'pull_request'
@@ -376,9 +374,7 @@ jobs:
 
   # Stable required check for the Windows lanes, with the same semantics as
   # ci.yml's "all checks passed": every blocking job in THIS workflow is
-  # listed in `needs`. windows-coverage and its report stay outside the
-  # verdict, so the per-file result remains visible without blocking. The
-  # bookkeeping job follows the Linux failover switch like the CI verdict.
+  # listed in `needs`. The bookkeeping job follows the Linux failover switch.
   windows-checks-passed:
     name: windows checks passed
     runs-on: >-
@@ -387,7 +383,7 @@ jobs:
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
-    needs: [windows-publisher, windows-build, windows-native-tests]
+    needs: [windows-publisher, windows-build, windows-coverage, windows-coverage-report, windows-native-tests]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     steps:
       - name: Fail if any needed job did not succeed

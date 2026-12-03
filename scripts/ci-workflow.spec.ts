@@ -215,8 +215,6 @@ describe('CI workflow', () => {
     expect(Object.keys(ci.jobs).filter(id => !bookkeeping.includes(id) && !covered.has(id))).toEqual([])
     expect(blocking).not.toContain('node-24-bench-report')
     expect(blocking).not.toContain('node-24-coverage')
-    expect(blocking).not.toContain('windows-coverage')
-    expect(blocking).not.toContain('windows-coverage-report')
     // Every blocking lane must contribute to a branch-protection verdict.
     expect(blocking.sort()).toEqual([
       'node-24',
@@ -232,6 +230,8 @@ describe('CI workflow', () => {
       'python-runtime',
       'python-sdk',
       'windows-build',
+      'windows-coverage',
+      'windows-coverage-report',
       'windows-native-tests',
       'windows-publisher',
     ])
@@ -792,9 +792,7 @@ describe('CI workflow', () => {
     expect(serialGate!.env).toMatchObject({ DSH_COVERAGE_TEST_TIMEOUT_MS: '90000' })
 
     expect(aggregate.needs).not.toContain('windows')
-    // windows-coverage and its report are temporarily non-blocking while
-    // Windows ACP half-close tests are stabilized; observational stays out too.
-    expect(windowsAggregate.needs).toEqual(['windows-publisher', 'windows-build', 'windows-native-tests'])
+    expect(windowsAggregate.needs).toEqual(['windows-publisher', 'windows-build', 'windows-coverage', 'windows-coverage-report', 'windows-native-tests'])
     expect(windowsAggregate.name).toBe('windows checks passed')
     expect(windowsAggregate['runs-on']).toBe(aggregate['runs-on'])
     expect(windowsAggregate.if).toBe(aggregate.if)
