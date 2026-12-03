@@ -58,9 +58,18 @@ async function writeSkill(root: string, name: string, description: string, body:
   await writeFile(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`)
 }
 
-async function setup(home: string, config: toolSkill.Config = {}): Promise<Context> {
+async function setup(
+  home: string, config: toolSkill.Config = {},
+  environment?: (session: Session) => { readonly id: string; readonly cwd: string } | undefined,
+): Promise<Context> {
   const ctx = new Context()
-  provideWorkingDirectoryFixture(ctx, home)
+  if (environment === undefined) provideWorkingDirectoryFixture(ctx, home)
+  else {
+    ctx.provide('workingDirectory', {
+      ensure: (agent: Agent) => Promise.resolve(agent.session.header.cwd ?? home),
+      environment,
+    })
+  }
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
@@ -229,6 +238,51 @@ describe('dsh-tool-skill', () => {
 
     toolSkill.apply(ctx)
     expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(['skill'])
+  })
+
+  it('looks skills up in the checkout of the selected tool environment for the catalog, loads, and invocations', async () => {
+    const home = await tempDir('tool-environment-lookup')
+    // The interface an Agent carries, which the store's class satisfies.
+    const selected = new Set<Agent['session']>()
+    const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined)
+    const lookups: { cwd?: string | undefined; environment?: string | undefined }[] = []
+    const candidate = (environment: string | undefined) => ({
+      name: 'checkout-skill',
+      description: environment === undefined ? 'Local checkout skill' : `Checkout skill on ${environment}`,
+      invocation: { modelInvocable: true, userInvocable: true },
+      source: 'project-agents',
+      provider: 'checkout-probe',
+      rank: 10,
+      locator: environment ?? 'local',
+    })
+    ctx.skills.registerProvider(() => ({
+      name: 'checkout-probe',
+      async list({ cwd, environment }) {
+        lookups.push({ cwd, environment })
+        return [candidate(environment)]
+      },
+      async get(found, { environment }) {
+        const where = environment ?? 'local'
+        return { ...candidate(environment), content: `Body from ${String(found.locator)} read in ${where}.` }
+      },
+    }))
+    const agent = agentForCwd('/workspace/local')
+    selected.add(agent.session)
+
+    const catalog = JSON.stringify(await composePrefixForAgent(ctx, agent))
+    expect(catalog).toContain('Checkout skill on build')
+    const loaded = await executeToolFixture(ctx, {
+      signal: testToolSignal, callId: brandString<ToolCallId>('checkout-load'), name: 'skill', arguments: { name: 'checkout-skill' }, agent,
+    })
+    expect(JSON.stringify(loaded.content)).toContain('Body from build read in build.')
+    const invoked = await proposeStep(ctx, agent, [createUserMessage({ content: [{ type: 'text', text: '/checkout-skill' }], source: { kind: 'user' } })])
+    if (invoked.kind !== 'enter') throw new Error('expected enter')
+    expect(JSON.stringify(invoked.messages.at(-1)?.content)).toContain('Body from build read in build.')
+    expect(lookups.every(lookup => lookup.cwd === '/srv/app' && lookup.environment === 'build')).toBe(true)
+
+    selected.delete(agent.session)
+    expect(JSON.stringify(await composePrefixForAgent(ctx, agent))).toContain('Local checkout skill')
+    expect(lookups.at(-1)).toEqual({ cwd: '/workspace/local', environment: undefined })
   })
 
   it('forwards the step abort signal to skill discovery', async () => {

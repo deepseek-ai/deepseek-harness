@@ -873,6 +873,11 @@
     },
     {
       "doc": "docs/subsystems/tools.md",
+      "symbol": "ToolCallParent",
+      "source": "packages/core/tools/src/contracts.ts"
+    },
+    {
+      "doc": "docs/subsystems/tools.md",
       "symbol": "ToolExecution",
       "source": "packages/core/tools/src/contracts.ts"
     },

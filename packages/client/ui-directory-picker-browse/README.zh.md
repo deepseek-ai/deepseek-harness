@@ -39,9 +39,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-对话框是 680×500 的 Miller 分栏视图（在较矮或较窄的视口中限制尺寸），经 `ctx.workspaces` 驱动宿主的 `listDirectory` 与 `createDirectory` 原语。三处注册经嵌套的 `ctx.slots.inject()` 调用作为一次事务性效果安装，因为每个声明条目或 Factory 都可能晚些激活或替换其声明；对话框文案注册在本包自己的 locale 命名空间下，让两份字典作为一个单元落地。浏览类失败留在对话框自己的提示区内，因此本填充从不驱动持有方的 `onError` 分支。node 半部是一个空 `apply`，让插件留在宿主名单上。
-
-New folder 和 Cancel 操作使用共享 [Button](../ui-primitives/README.zh.md) 的内侧细描边，保留布局边框，并使小数宽度的按钮保持完整描边。
+对话框是共享的 [`DirectoryBrowser`](../ui-primitives/README.zh.md#component-catalog) 控件，一个 680×500 的 Miller 分栏视图（在较矮或较窄的视口中限制尺寸），经 `ctx.uiWorkspace` 驱动宿主的 `listDirectory` 与 `createDirectory` 原语。三处注册经嵌套的 `ctx.slots.inject()` 调用作为一次事务性效果安装，因为每个声明条目或 Factory 都可能晚些激活或替换其声明。对话框文案位于本包的 `directory-browser` locale 命名空间，其字典通过一次调用完成注册，并作为控件的 label 传入。浏览类失败留在对话框自己的提示区内，因此本填充从不驱动持有方的 `onError` 分支。node 半部是一个空 `apply`，让插件留在宿主名单上。
 
 </details>
 
@@ -55,6 +53,7 @@ New folder 和 Cancel 操作使用共享 [Button](../ui-primitives/README.zh.md)
 - [dsh-host-directory-picker-browse](../../host/directory-picker-browse/README.zh.md)——本表面驱动的目录列出后端。
 - [ui-workspace](../ui-workspace/README.zh.md)——声明目录流程槽位并拥有拾取对话。
 - [ui-directory-picker-native](../ui-directory-picker-native/README.zh.md)——面向本地部署的原生操作系统选择器替代方案。
+- [ui-primitives](../ui-primitives/README.zh.md#component-catalog)——本表面渲染的 `DirectoryBrowser` 控件。
 - [Web 客户端架构](../../../docs/subsystems/web-client.zh.md)——浏览器插件行如何加载并注册槽位。
 
 -----

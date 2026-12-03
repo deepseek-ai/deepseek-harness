@@ -51,6 +51,10 @@ export { observeComposition } from './keyboard-composition.ts'
 export { focusWithoutRing, isMobileDevice } from './focus.ts'
 export { closeTopModal, isBehindModal, modalSelector, useModalLayer } from './useModalLayer.ts'
 export { Modal } from './Modal.tsx'
+export { DirectoryBrowser } from './DirectoryBrowser.tsx'
+export type {
+  DirectoryBrowserCreate, DirectoryBrowserEntry, DirectoryBrowserLabels, DirectoryBrowserListing, DirectoryBrowserProps,
+} from './DirectoryBrowser.tsx'
 export { RiskConfirmation } from './RiskConfirmation.tsx'
 export type { RiskConfirmationProps } from './RiskConfirmation.tsx'
 export { ConnectionIndicator } from './ConnectionIndicator.tsx'

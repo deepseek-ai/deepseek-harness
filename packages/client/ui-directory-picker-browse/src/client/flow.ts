@@ -6,10 +6,11 @@
 import { createElement } from 'react'
 import type { ReactElement } from 'react'
 import type { DirectoryListing } from '@deepseek-ai/dsh-api-remotes/client'
-import type { Translate } from '@deepseek-ai/dsh-client-locale/client'
+import { DirectoryBrowser } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the owner contract of the directory-flow holes.
 import type { DirectoryFlowOwnerProps } from '@deepseek-ai/dsh-client-ui-workspace/client'
-import { DirectoryBrowser } from './DirectoryBrowser.tsx'
+import type { NS } from './locales.ts'
 
 /** Injected face: the browse wire calls and copy the dialog drives (bound in apply's closure). */
 export interface BrowseFlowInjected {
@@ -18,7 +19,7 @@ export interface BrowseFlowInjected {
   /** Create one child directory under an existing parent. */
   createDirectory: (path: string, name: string) => Promise<string>
   /** Localized dialog copy (this package's namespace). */
-  t: Translate
+  t: TranslateNS<typeof NS>
 }
 
 /**
@@ -31,12 +32,31 @@ export interface BrowseFlowInjected {
  * @returns the dialog element (renders nothing while closed).
  */
 export function BrowseDirectoryFlow(props: DirectoryFlowOwnerProps & BrowseFlowInjected): ReactElement {
+  const { t } = props
   return createElement(DirectoryBrowser, {
     open: props.open,
     busy: props.busy,
     listDirectory: props.listDirectory,
-    createDirectory: props.createDirectory,
-    t: props.t,
+    create: {
+      directory: props.createDirectory,
+      labels: {
+        newFolder: t('browser.newFolder'),
+        folderName: t('browser.folderName'),
+        untitledFolder: t('browser.untitledFolder'),
+        createIn: name => t('browser.createIn', { name }),
+        create: t('browser.create'),
+      },
+    },
+    labels: {
+      title: t('browser.title'),
+      home: t('browser.home'),
+      cancel: t('browser.cancel'),
+      open: t('browser.open'),
+      editPath: t('browser.editPath'),
+      loading: t('browser.loading'),
+      truncated: t('browser.truncated'),
+      showHidden: t('browser.showHidden'),
+    },
     onOpen: props.onPicked,
     onClose: props.onCancel,
   })

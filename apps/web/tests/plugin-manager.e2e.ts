@@ -1065,6 +1065,35 @@ describe('web e2e: plugin manager', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('lists no card for the environment option, disabled or enabled', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-environment-hidden'))
+    const name = '@deepseek-ai/dsh-client-ui-environment'
+    const enabled = async (): Promise<boolean | undefined> =>
+      (await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === name)?.enabled
+    expect(await enabled()).toBe(false)
+    let panel = await openPluginsPanel()
+    await panel.locator('[data-plugin-group="extensions"] [data-plugin-package]').first().waitFor()
+    expect(await panel.locator(`[data-plugin-package="${name}"]`).count()).toBe(0)
+    expect(await panel.getByText('环境', { exact: true }).count()).toBe(0)
+    try {
+      // A deployment enables it in its configuration; the Plugins list still shows no card for it.
+      await scaffold.ctx.pluginManager.setBundleEnabled(name, true)
+      expect(await enabled()).toBe(true)
+      panel = await openPluginsPanel()
+      await panel.locator('[data-plugin-group="extensions"] [data-plugin-package]').first().waitFor()
+      expect(await panel.locator(`[data-plugin-package="${name}"]`).count()).toBe(0)
+      await panel.getByRole('button', { name: '更多', exact: true }).click()
+      await panel.getByRole('heading', { name: '实验性插件', exact: true, level: 1 }).waitFor()
+      await panel.locator('[data-plugin-group="more"] [data-plugin-package]').first().waitFor()
+      expect(await panel.locator(`[data-plugin-package="${name}"]`).count()).toBe(0)
+      await panel.getByRole('button', { name: '返回插件', exact: true }).click()
+    } finally {
+      await scaffold.ctx.pluginManager.setBundleEnabled(name, false)
+    }
+    expect(await enabled()).toBe(false)
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
   it('keeps off-state switch thumbs light in both themes', async () => {
     // The off-state thumb must stay light so an operable toggle cannot read as
     // disabled, whose only other difference is reduced opacity.

@@ -3,29 +3,29 @@ import type { Context } from '@deepseek-ai/cordis'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { FsTarget, FsTargetKey, FsVersion, FsWriteIntent } from '@deepseek-ai/dsh-fs'
 import { parsePatch } from '@deepseek-ai/dsh-fs-patch'
-import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { remediateFsError } from '../error.ts'
+import type { CallFiles } from '../environment.ts'
+import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { FsSandboxController } from '../sandbox.ts'
-import { sessionResolveOptions } from '../session-cwd.ts'
 import type { PatchExecutionRequest, PatchFailure, PatchOperationRecord, PatchPlan, PlannedOperation } from './types.ts'
 
 /**
  * Resolve every operation without dropping repeated aliases or splitting moves.
- * @param ctx - filesystem service owner.
+ * @param files - the files of the call's environment, with its working directory and signal.
  * @param sandbox - filesystem diagnostic mapper.
- * @param exec - session cwd and execution signal.
  * @param request - raw patch and resolved per-call policy.
  * @returns resolved operations sharing one target per canonical key, plus resolution refusals.
  */
 export async function planPatch(
-  ctx: Context, sandbox: FsSandboxController, exec: ToolExecution, request: PatchExecutionRequest,
+  files: CallFiles, sandbox: FsSandboxController, request: PatchExecutionRequest,
 ): Promise<PatchPlan> {
   const parsed = parsePatch(request.patch)
   const targets = new Map<FsTargetKey, FsTarget>()
   const resolve = async (path: string): Promise<FsTarget> => {
-    const target = await ctx.fs.resolve(path, await sessionResolveOptions(ctx, exec))
+    const target = await files.fs.resolve(path, files.resolveOptions)
     const prior = targets.get(target.targetKey)
     if (prior) return prior
     targets.set(target.targetKey, target)
@@ -61,7 +61,7 @@ export async function planPatch(
       }
     } catch (error) {
       if (!(error instanceof FsError)) throw error
-      result.refusals.push({ operation: record, failure: patchFailure(sandbox, request.sandboxPolicy, error, failurePath) })
+      result.refusals.push({ operation: record, failure: patchFailure(sandbox, request.policy, error, failurePath) })
     }
   }
   return result

@@ -75,6 +75,8 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
   '@deepseek-ai/dsh-deque': ['Deque'],
   // Pure rendering of the caller's own value; no shared class identity or module state.
   '@deepseek-ai/dsh-error': ['errorMessage'],
+  // Each consumer defines its own file operations over its own registry instance; nothing shares identity.
+  '@deepseek-ai/dsh-fs-env': ['EnvironmentFiles'],
   // Builds a dispatcher from the resolved proxy policy; the caller owns and closes it.
   '@deepseek-ai/dsh-http-proxy': ['createRouteDispatcher'],
   // The Liveshare wire codec and identity helpers are stateless functions over caller-owned values.

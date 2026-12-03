@@ -1411,6 +1411,40 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'environmentOption',
+    summary: 'Serves the New Session execution-environment option.',
+    description: 'Serves the New Session execution-environment option. The environments and the Session\'s selection come from `ctx.toolEnvironments`, whose `set()` validates the environment and its directory and appends the Session\'s `workspace-root/change`; the directory menu reads the environment through EnvironmentFiles.',
+    methods: [
+      {
+        signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<EnvironmentState>',
+        description: 'Read what the option shows for one Session: the execution environments its tool calls can run on, its current selection, and the directory its directory menu starts at. A Host without the tool-environment service answers no environments, which leaves the option hidden.',
+        parameters: [{ name: 'session', description: 'Session whose tool execution the option describes.' }, { name: 'signal', description: 'request cancellation.' }],
+        returns: 'the environments, the selection, and the Session\'s local directory.',
+        throws: ['RemoteError `environmentOption/unavailable` when the Host runs no working-directory service.'],
+      },
+      {
+        signature: '@Remote async listDirectories(handle: string, path: string, signal: AbortSignal): Promise<EnvironmentListing>',
+        description: 'List one directory of an execution environment, as the browser dialog lists it.',
+        parameters: [{ name: 'handle', description: 'environment handle from {@link EnvironmentState.hosts}.' }, { name: 'path', description: 'absolute directory to list.' }, { name: 'signal', description: 'aborts the read.' }],
+        returns: 'the canonical directory, its breadcrumb ancestry, and its direct subdirectories in name order.',
+        throws: ['RemoteError `environmentOption/unknown-host` when no environment has the handle, `environmentOption/not-a-directory` when the path is missing or is not a directory, or `environmentOption/unavailable` when the environment cannot be reached or the Host runs no environment registry.'],
+      },
+      {
+        signature: '@Remote async setSelection(session: Session, handle: string, cwd: string, signal: AbortSignal): Promise<EnvironmentSelection>',
+        description: 'Record the execution environment and directory one Session\'s following tool calls run in. The Session\'s local directory does not move: relative tool paths resolve against `cwd` in that environment instead.',
+        parameters: [{ name: 'session', description: 'Session whose tool calls move.' }, { name: 'handle', description: 'environment handle from {@link EnvironmentState.hosts}.' }, { name: 'cwd', description: 'absolute directory in that environment.' }, { name: 'signal', description: 'request cancellation.' }],
+        returns: 'the committed selection, with the canonical directory the environment reported.',
+        throws: ['RemoteError `environmentOption/unknown-host` when no environment has the handle, `environmentOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree plugin, or `environmentOption/unavailable` when the environment could not check the directory or the Host runs no tool-environment service.'],
+      },
+      {
+        signature: '@Remote async clearSelection(session: Session, signal: AbortSignal): Promise<void>',
+        description: 'Record that one Session\'s following tool calls run on the local machine, which keeps the Session\'s local directory. A Session already on the local machine records nothing.',
+        parameters: [{ name: 'session', description: 'Session whose tool calls return to the local machine.' }, { name: 'signal', description: 'request cancellation.' }],
+        throws: ['RemoteError `environmentOption/refused` when the Host refuses the change, such as for a Session that has used the worktree plugin, or `environmentOption/unavailable` when the Host runs no tool-environment service.'],
+      },
+    ],
+  },
+  {
     key: 'environments',
     summary: 'Owner of environment registrations and of one daemon connection per environment.',
     description: 'Owner of environment registrations and of one daemon connection per environment. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.',
@@ -1443,6 +1477,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read the current registration\'s public metadata.',
         parameters: [{ name: 'handle', description: 'provider-owned environment identifier.' }],
         returns: 'its handle and display name; throws when the environment is unavailable.',
+      },
+      {
+        signature: 'async capabilities(handle: EnvironmentHandle, options: { readonly signal: AbortSignal }): Promise<EnvironmentCapabilities>',
+        description: 'Read what one environment\'s daemon can enforce: its platform, its working directory and its sandbox capability. Opens or reuses the environment\'s connection, so the facts are those of the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.',
+        parameters: [{ name: 'handle', description: 'provider-owned environment identifier.' }, { name: 'options', description: 'cancellation while the connection opens.' }],
+        returns: 'the daemon\'s platform, working directory and sandbox capability.',
+        throws: ['{EnvironmentError} `ENVIRONMENT_UNREACHABLE` when the daemon cannot be reached, `ENVIRONMENT_DISPOSED` after disposal, and a transport\'s own `HarnessError`.'],
       },
       {
         signature: 'define<A extends EnvironmentValue, T, H extends EnvironmentHandlers = Record<never, never>>( fn: EnvironmentFunction<A, NoInfer<H>>, options: EnvironmentDefineOptions<T, H>, ): EnvironmentRunner<A, T>',
@@ -4813,19 +4854,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async list(options: SkillViewOptions = {}): Promise<SkillSummary[]>',
         description: 'List invocation-neutral skill summaries for a workspace. Consumers apply model or user invocation policy at their operational boundary. Lookup options and provider candidates are readonly same-process values borrowed throughout discovery.',
-        parameters: [{ name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` selects project roots, and `signal` cancels discovery.' }],
+        parameters: [{ name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` and `environment` select project roots, and `signal` cancels discovery. A lookup that names an `environment` is never served from or stored in the catalog cache.' }],
         returns: 'all sorted winning summaries.',
       },
       {
         signature: 'async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot>',
         description: 'Observe the current invocation-neutral catalog and whether discovery completed within a stable revision. Incomplete observations are never cached, allowing consumers to retain last-good state and retry on their next request boundary.',
-        parameters: [{ name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` selects project roots, and `signal` cancels discovery.' }],
+        parameters: [{ name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` and `environment` select project roots, and `signal` cancels discovery. A lookup that names an `environment` is never served from or stored in the catalog cache.' }],
         returns: 'sorted summaries plus discovery-completeness state.',
       },
       {
         signature: 'async get(name: string, options: SkillViewOptions = {}): Promise<SkillDefinition | undefined>',
         description: 'Load and validate the winning candidate, passing its opaque discovery locator back to the provider. Cancellation is rechecked after selection, including cache hits, and raced against loading so an uncooperative provider cannot hang the caller.',
-        parameters: [{ name: 'name', description: 'kebab-case skill name.' }, { name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` selects workspace-sensitive skills, and `signal` cancels work.' }],
+        parameters: [{ name: 'name', description: 'kebab-case skill name.' }, { name: 'options', description: 'view options; `scope` selects the viewing agent\'s layers, `cwd` and `environment` select workspace-sensitive skills, and `signal` cancels work.' }],
         returns: 'the full skill, including body content, or `undefined`.',
       },
     ],
@@ -5508,6 +5549,33 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'toolEnvironments',
+    summary: 'Reads and records the host a Session\'s tool calls run on.',
+    description: 'Reads and records the host a Session\'s tool calls run on.',
+    methods: [
+      {
+        signature: 'hosts(): readonly ToolEnvironmentHost[]',
+        description: 'List the hosts a Session\'s tool calls can run on, as configured right now.',
+        parameters: [],
+        returns: 'the local host first, then the registered environments in registration order.',
+        throws: ['EnvironmentAliasConflictError when a registered environment handle equals the local alias.'],
+      },
+      {
+        signature: 'selectionOf(session: Session): ToolEnvironmentSelection | undefined',
+        description: 'Read the host one Session\'s following tool calls run on.',
+        parameters: [{ name: 'session', description: 'Session whose selection is read.' }],
+        returns: 'the selected host and directory, or undefined while the local host is selected.',
+      },
+      {
+        signature: 'async set(session: Session, target: ToolEnvironmentSelection | undefined): Promise<ToolEnvironmentSelection | undefined>',
+        description: 'Record the host one Session\'s following tool calls run on. The switch style reads it for every call prepared afterwards, so a Host plugin can select a host for a new Session; the Session\'s local working directory is kept.',
+        parameters: [{ name: 'session', description: 'Session whose selection changes.' }, { name: 'target', description: 'host and absolute directory in it, or undefined to select the local host.' }],
+        returns: 'the committed selection, or undefined for the local host.',
+        throws: ['WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local directories.', 'ToolEnvironmentSelectionError when the host is the local one, the directory is not absolute, or the host reports no such directory.', 'EnvironmentAliasConflictError when a registered environment handle equals the local alias.', 'the caller\'s abort reason.'],
+      },
+    ],
+  },
+  {
     key: 'toolResultPruner',
     summary: 'Deterministic head/middle/tail pruning for current tool-result surface nodes.',
     description: 'Deterministic head/middle/tail pruning for current tool-result surface nodes.',
@@ -5584,6 +5652,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'registry', description: 'initialized root owned by the contributing plugin.' }],
         returns: 'the effect disposer. Unloading leaves the selection unavailable until it is replaced.',
         throws: ['Error when the calling scope already has a live root.', 'ToolCompositionError when the root\'s own entries conflict with the registrations, or when the root reads `ctx.tools`.', 'the error a `tools/change` observer throws for the selection.'],
+      },
+      {
+        signature: 'setEnvironments(registry: ToolRegistry): () => void',
+        description: 'Select the environment registry for the calling scope and the scopes below it without their own. `ctx.tools` includes the root each viewing scope selects in it, resolved at every query, so it stays above any root the scope selects, including one that loads later or reloads; lookups, declarations, and calls then go through it. It offers the root\'s entries in execution environments, such as copies with `resolveEnvironment` whose `origin` names the root\'s definition, and must not read `ctx.tools`. Selecting or removing it emits `tools/change`.',
+        parameters: [{ name: 'registry', description: 'the environment registry; its `include()` receives, once, a view of the root each scope selects.' }],
+        returns: 'the effect disposer that removes the registry and its inclusion.',
+        throws: ['Error when the calling scope already has an environment registry.', 'ToolCompositionError when the registry reads `ctx.tools` or offers conflicting entries for the calling scope\'s root.'],
       },
       {
         signature: 'async execute(input: ToolBatchInput): Promise<ToolBatchResult>',
@@ -5943,6 +6018,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read the committed directory without filesystem I/O: where relative paths resolve, and the workspace root of everything that follows the Session\'s checkout.',
         parameters: [{ name: 'session', description: 'Session whose directory is requested.' }],
         returns: 'the directory of the last Host move, the original project before any, or the deployment default when none is recorded.',
+      },
+      {
+        signature: 'environment(session: Session): { readonly id: string; readonly cwd: string } | undefined',
+        description: 'Read the tool environment the Session\'s last `workspace-root/change` selected, without I/O. Project discovery that follows the Agent\'s tool calls reads its files there instead of in get.',
+        parameters: [{ name: 'session', description: 'Session whose selection is requested.' }],
+        returns: 'the environment handle and its absolute directory, or undefined while the local environment is selected.',
       },
       {
         signature: 'ensure(agent: Agent, signal?: AbortSignal): Promise<string>',
@@ -6560,7 +6641,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'fs/delete-intent\'(target: FsTarget, actor: object | undefined, next: () => { version: FsVersion } | undefined | Promise<{ version: FsVersion } | undefined>): Promise<{ version: FsVersion } | undefined>',
     summary: 'Single-slot decision for FileSystem.deleteFile; the first returned guard wins.',
     description: 'Single-slot decision for FileSystem.deleteFile; the first returned guard wins. Calling next() delegates to an unconditional deletion.',
-    parameters: [{ name: 'target', description: 'the resolved source about to be removed.' }, { name: 'actor', description: 'the opaque tool-execution context used to select observed state.' }],
+    parameters: [{ name: 'target', description: 'the resolved source about to be removed.' }, { name: 'actor', description: 'the opaque tool-execution context used to select observed state. When it is a tool execution whose `environment` is set, the target belongs to that environment\'s files, not `ctx.fs`.' }],
   },
   {
     name: 'fs/edit-intent',
@@ -6568,7 +6649,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'fs/edit-intent\'(target: FsTarget, actor: object | undefined, next: () => { version: FsVersion } | undefined | Promise<{ version: FsVersion } | undefined>): Promise<{ version: FsVersion } | undefined>',
     summary: 'Single-slot decision for the next FileSystem.editText.',
     description: 'Single-slot decision for the next FileSystem.editText. Calling `next()` yields an unconditional edit; the first returned guard wins.',
-    parameters: [{ name: 'target', description: 'the resolved target about to be edited.' }, { name: 'actor', description: 'the opaque tool-execution context the decider keys off.' }],
+    parameters: [{ name: 'target', description: 'the resolved target about to be edited.' }, { name: 'actor', description: 'the opaque tool-execution context the decider keys off. When it is a tool execution whose `environment` is set, the target belongs to that environment\'s files, not `ctx.fs`.' }],
   },
   {
     name: 'fs/observed',
@@ -6576,7 +6657,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'fs/observed\'(target: FsTarget, observation: FsObservation, actor: object | undefined): void',
     summary: 'Record an authoritative positive or negative observation.',
     description: 'Record an authoritative positive or negative observation. Listeners must be synchronous recorders: throws fail the tool call and returned promises are not awaited.',
-    parameters: [{ name: 'target', description: 'the target whose presence or absence was observed.' }, { name: 'observation', description: 'present with its version, or confirmed absent.' }, { name: 'actor', description: 'the observing tool-execution context; undefined records nothing useful.' }],
+    parameters: [{ name: 'target', description: 'the target whose presence or absence was observed.' }, { name: 'observation', description: 'present with its version, or confirmed absent.' }, { name: 'actor', description: 'the observing tool-execution context; undefined records nothing useful. When it is a tool execution whose `environment` is set, the target belongs to that environment\'s files, not `ctx.fs`.' }],
   },
   {
     name: 'fs/write-intent',
@@ -6584,7 +6665,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'fs/write-intent\'(target: FsTarget, actor: object | undefined, next: () => FsWriteIntent | undefined | Promise<FsWriteIntent | undefined>): Promise<FsWriteIntent | undefined>',
     summary: 'Single-slot decision for the next FileSystem.writeText.',
     description: 'Single-slot decision for the next FileSystem.writeText. Calling `next()` yields the bare provider\'s unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.',
-    parameters: [{ name: 'target', description: 'the resolved target about to be written.' }, { name: 'actor', description: 'the opaque tool-execution context the decider keys off.' }],
+    parameters: [{ name: 'target', description: 'the resolved target about to be written.' }, { name: 'actor', description: 'the opaque tool-execution context the decider keys off. When it is a tool execution whose `environment` is set, the target belongs to that environment\'s files, not `ctx.fs`.' }],
   },
   {
     name: 'goal/activation-changed',
@@ -8415,6 +8496,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EnterWorktreeRequest {\n    name: string;\n}',
   },
   {
+    name: 'EnvironmentCapabilities',
+    declaration: 'export interface EnvironmentCapabilities {\n    readonly platform: string;\n    readonly cwd: string;\n    readonly sandbox: EnvironmentSandboxCapability;\n}',
+  },
+  {
     name: 'EnvironmentChannel',
     declaration: 'export interface EnvironmentChannel {\n    readonly input: Readable;\n    readonly output: Writable;\n    readonly security: EnvironmentChannelSecurity;\n    readonly ended: Promise<Error>;\n    close(): void;\n}',
   },
@@ -8428,15 +8513,23 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EnvironmentContext',
-    declaration: 'export interface EnvironmentContext<H extends EnvironmentHandlers = Record<never, never>> {\n    readonly fs: typeof fs;\n    readonly path: typeof path;\n    readonly cwd: string;\n    readonly platform: string;\n    readonly signal: AbortSignal;\n    readonly limits: EnvironmentLimits;\n    exec(argv: readonly string[], options?: {\n        readonly cwd?: string;\n        readonly input?: string;\n    }): Promise<EnvironmentExecResult>;\n    readonly origin: {\n        readonly [K in keyof H & string]: (...params: Parameters<H[K]> extends [\n        ] ? [\n        ] : undefined extends Parameters<H[K]>[0] ? [\n            params?: OriginParams<Parameters<H[K]>[0]> | undefined\n        ] : [\n            params: OriginParams<Parameters<H[K]>[0]>\n        ]) => Promise<OriginCallResult<Awaited<ReturnType<H[K]>>>>;\n    };\n}',
+    declaration: 'export interface EnvironmentContext<H extends EnvironmentHandlers = Record<never, never>> {\n    readonly fs: typeof fs;\n    readonly path: typeof path;\n    readonly cwd: string;\n    readonly platform: string;\n    readonly ripgrep?: string;\n    readonly sandbox: EnvironmentSandbox;\n    readonly signal: AbortSignal;\n    readonly limits: EnvironmentLimits;\n    exec(argv: readonly string[], options?: {\n        readonly cwd?: string;\n        readonly input?: string;\n    }): Promise<EnvironmentExecResult>;\n    readonly origin: {\n        readonly [K in keyof H & string]: (...params: Parameters<H[K]> extends [\n        ] ? [\n        ] : undefined extends Parameters<H[K]>[0] ? [\n            params?: OriginParams<Parameters<H[K]>[0]> | undefined\n        ] : [\n            params: OriginParams<Parameters<H[K]>[0]>\n        ]) => Promise<OriginCallResult<Awaited<ReturnType<H[K]>>>>;\n    };\n}',
   },
   {
     name: 'EnvironmentDefineOptions',
     declaration: 'export type EnvironmentDefineOptions<T, H extends EnvironmentHandlers = Record<never, never>> = {\n    readonly result: z.ZodType<T>;\n    readonly handlers?: H;\n} & (keyof H extends never ? unknown : {\n    readonly handlers: H;\n});',
   },
   {
+    name: 'EnvironmentDirectory',
+    declaration: 'export interface EnvironmentDirectory {\n    readonly name: string;\n    readonly path: string;\n    readonly hidden: boolean;\n}',
+  },
+  {
     name: 'EnvironmentExecResult',
-    declaration: 'export interface EnvironmentExecResult {\n    readonly exitCode: number | null;\n    readonly signal: string | null;\n    readonly stdout: string;\n    readonly stderr: string;\n}',
+    declaration: 'export interface EnvironmentExecResult {\n    readonly exitCode: number | null;\n    readonly signal: string | null;\n    readonly stdout: string;\n    readonly stderr: string;\n    readonly stdoutTruncated: boolean;\n    readonly stderrTruncated: boolean;\n    readonly sandbox?: EnvironmentExecSandbox;\n}',
+  },
+  {
+    name: 'EnvironmentExecSandbox',
+    declaration: 'export interface EnvironmentExecSandbox {\n    readonly mode: SandboxMode;\n    readonly enforcement?: EnvironmentSandboxEnforcement;\n    readonly denied: boolean;\n}',
   },
   {
     name: 'EnvironmentFunction',
@@ -8449,6 +8542,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EnvironmentHandlers',
     declaration: 'export type EnvironmentHandlers = Readonly<Record<string, EnvironmentHostHandler<never>>>;',
+  },
+  {
+    name: 'EnvironmentHost',
+    declaration: 'export interface EnvironmentHost {\n    readonly handle: string;\n    readonly displayName: string;\n}',
   },
   {
     name: 'EnvironmentHostHandler',
@@ -8467,12 +8564,40 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EnvironmentLimits {\n    readonly maxMessageBytes: number;\n}',
   },
   {
+    name: 'EnvironmentListing',
+    declaration: 'export interface EnvironmentListing {\n    readonly path: string;\n    readonly root: string;\n    readonly crumbs: readonly EnvironmentDirectory[];\n    readonly directories: readonly EnvironmentDirectory[];\n    readonly truncated: boolean;\n}',
+  },
+  {
     name: 'EnvironmentOpenContext',
     declaration: 'export interface EnvironmentOpenContext {\n    readonly signal: AbortSignal;\n    readonly killGraceMs: number;\n    readonly confirm?: (question: EnvironmentConfirmation) => Promise<boolean>;\n}',
   },
   {
     name: 'EnvironmentRunner',
-    declaration: 'export type EnvironmentRunner<A extends EnvironmentValue, T> = (handle: EnvironmentHandle, args: A, options: {\n    readonly signal: AbortSignal;\n    readonly confirm?: (question: EnvironmentConfirmation) => Promise<boolean>;\n}) => Promise<T>;',
+    declaration: 'export type EnvironmentRunner<A extends EnvironmentValue, T> = (handle: EnvironmentHandle, args: A, options: {\n    readonly signal: AbortSignal;\n    readonly awaitStop?: boolean;\n    readonly confirm?: (question: EnvironmentConfirmation) => Promise<boolean>;\n    readonly sandbox?: SandboxExecutionPolicy;\n}) => Promise<T>;',
+  },
+  {
+    name: 'EnvironmentSandbox',
+    declaration: 'export interface EnvironmentSandbox {\n    readonly mode: SandboxMode;\n    readonly enforcement: EnvironmentSandboxEnforcement;\n    readonly workspaceRoot: string;\n    readonly additionalWritableRoots: readonly string[];\n    canWrite(absolutePath: string): Promise<boolean>;\n}',
+  },
+  {
+    name: 'EnvironmentSandboxCapability',
+    declaration: 'export interface EnvironmentSandboxCapability {\n    readonly runners: readonly EnvironmentSandboxRunner[];\n    readonly enforcement: EnvironmentSandboxEnforcement;\n}',
+  },
+  {
+    name: 'EnvironmentSandboxEnforcement',
+    declaration: 'export type EnvironmentSandboxEnforcement = \'full\' | \'none\';',
+  },
+  {
+    name: 'EnvironmentSandboxRunner',
+    declaration: 'export type EnvironmentSandboxRunner = \'bwrap\' | \'landlock\';',
+  },
+  {
+    name: 'EnvironmentSelection',
+    declaration: 'export interface EnvironmentSelection {\n    readonly host: string;\n    readonly cwd: string;\n}',
+  },
+  {
+    name: 'EnvironmentState',
+    declaration: 'export interface EnvironmentState {\n    readonly hosts: readonly EnvironmentHost[];\n    readonly selection: EnvironmentSelection | null;\n    readonly startDirectory: string;\n}',
   },
   {
     name: 'EnvironmentTransport',
@@ -12180,7 +12305,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillLookupOptions',
-    declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
+    declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly environment?: string | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
   },
   {
     name: 'SkillProvider',
@@ -12855,20 +12980,40 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ToolCallKind = \'read\' | \'edit\' | \'delete\' | \'move\' | \'search\' | \'execute\' | \'fetch\' | \'other\';',
   },
   {
+    name: 'ToolCallParent',
+    declaration: 'export interface ToolCallParent {\n    readonly token: ToolExecutionToken;\n    readonly environment: ToolEnvironmentTarget | undefined;\n}',
+  },
+  {
     name: 'ToolCallView',
     declaration: 'export type ToolCallView = GenericCallView | TerminalCallView | DiffCallView;',
   },
   {
     name: 'ToolDefinition',
-    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    readonly guidance?: ToolGuidance;\n    readonly environment?: ToolEnvironmentMode;\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
+    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    readonly guidance?: ToolGuidance;\n    readonly environment?: ToolEnvironmentMode;\n    readonly origin?: ToolDefinition;\n    resolveEnvironment?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolEnvironmentTarget | undefined;\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
   },
   {
     name: 'ToolDispatchExecution',
     declaration: 'export interface ToolDispatchExecution extends Omit<ToolExecution, \'signal\'> {\n    signal: AbortSignal;\n}',
   },
   {
+    name: 'ToolEnvironmentHost',
+    declaration: 'export interface ToolEnvironmentHost {\n    readonly handle: string;\n    readonly displayName: string;\n    readonly local: boolean;\n    readonly platform?: string;\n}',
+  },
+  {
+    name: 'ToolEnvironmentId',
+    declaration: 'export type ToolEnvironmentId = Branded<\'ToolEnvironmentId\'>;',
+  },
+  {
     name: 'ToolEnvironmentMode',
     declaration: 'export type ToolEnvironmentMode = \'bound\' | \'explicit\' | \'independent\';',
+  },
+  {
+    name: 'ToolEnvironmentSelection',
+    declaration: 'export interface ToolEnvironmentSelection {\n    readonly host: string;\n    readonly cwd: string;\n}',
+  },
+  {
+    name: 'ToolEnvironmentTarget',
+    declaration: 'export interface ToolEnvironmentTarget {\n    readonly id: ToolEnvironmentId;\n    readonly cwd?: string;\n}',
   },
   {
     name: 'ToolErrorInfo',
@@ -12876,7 +13021,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolExecution',
-    declaration: 'export interface ToolExecution extends ToolExecutionInput {\n    readonly rootCallId: ToolCallId;\n    readonly token: ToolExecutionToken;\n    readonly definition?: ToolDefinition;\n}',
+    declaration: 'export interface ToolExecution extends ToolExecutionInput {\n    readonly rootCallId: ToolCallId;\n    readonly token: ToolExecutionToken;\n    readonly definition?: ToolDefinition;\n    readonly environment?: ToolEnvironmentTarget;\n}',
   },
   {
     name: 'ToolExecutionFailure',
@@ -12884,7 +13029,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolExecutionInput',
-    declaration: 'export interface ToolExecutionInput {\n    readonly callId: ToolCallId;\n    readonly rootCallId?: ToolCallId;\n    readonly name: string;\n    readonly schema?: ToolSchema;\n    readonly arguments: unknown;\n    readonly agent?: Agent;\n    readonly toolStep?: ToolStep;\n    readonly parent?: ToolExecutionToken;\n    readonly signal: AbortSignal;\n}',
+    declaration: 'export interface ToolExecutionInput {\n    readonly callId: ToolCallId;\n    readonly rootCallId?: ToolCallId;\n    readonly name: string;\n    readonly schema?: ToolSchema;\n    readonly arguments: unknown;\n    readonly agent?: Agent;\n    readonly toolStep?: ToolStep;\n    readonly parent?: ToolCallParent;\n    readonly signal: AbortSignal;\n}',
   },
   {
     name: 'ToolExecutionResult',
@@ -12972,7 +13117,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolsService',
-    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
+    declaration: 'export class ToolsService extends Service implements ToolRegistry {\n    static inject;\n    static Config;\n    constructor(ctx: Context);\n    register(tool: ToolDefinition): () => void;\n    include(registry: Pick<ToolRegistry, \'get\' | \'getAll\'>): () => void;\n    restrict(filter: ToolRestriction): () => void;\n    get(name: string, scope?: ScopeKey): ToolDefinition | undefined;\n    getAll(scope?: ScopeKey): readonly ToolDefinition[];\n    setRoot(registry: ToolRegistry): () => void;\n    setEnvironments(registry: ToolRegistry): () => void;\n    async execute(input: ToolBatchInput): Promise<ToolBatchResult>;\n    guard(guard: ToolGuard): () => void;\n    checkGuards(exec: ToolExecution): ToolGuardDenial | undefined;\n}',
   },
   {
     name: 'ToolStep',

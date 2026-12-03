@@ -3,6 +3,7 @@
 import type * as fs from 'node:fs/promises'
 import type * as path from 'node:path'
 import type { Readable, Writable } from 'node:stream'
+import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { EnvironmentHandle } from './handle.ts'
 
 /**
@@ -43,16 +44,98 @@ export interface EnvironmentInfo {
   readonly displayName: string
 }
 
+/**
+ * A runner a daemon can select to confine a run's commands, in the same vocabulary as the local sandbox backends.
+ * This version ships `bwrap` only; a daemon on a host with no usable runner reports none.
+ */
+export type EnvironmentSandboxRunner = 'bwrap' | 'landlock'
+
+/**
+ * Whether a daemon can wrap a confined run's commands: `full` when a usable runner covers every promised file effect of
+ * a command, `none` when none is usable there. A runner that covers them only partly is not usable, so there is no
+ * intermediate state. The run's own file writes are fenced by the daemon's file guard either way.
+ */
+export type EnvironmentSandboxEnforcement = 'full' | 'none'
+
+/** What one daemon can enforce for a confined run, negotiated by the handshake that opens its connection. */
+export interface EnvironmentSandboxCapability {
+  /** Runners usable on the daemon machine, in preference order; empty when none is usable there. */
+  readonly runners: readonly EnvironmentSandboxRunner[]
+  /** Whether a confined run's commands can run wrapped: `full` with a usable runner, otherwise `none`. */
+  readonly enforcement: EnvironmentSandboxEnforcement
+}
+
+/** What a daemon reports about itself: the facts a caller needs before it can confine a run there. */
+export interface EnvironmentCapabilities {
+  /** The daemon machine's `process.platform`. */
+  readonly platform: string
+  /** The daemon's working directory, as the workspace root of a call that names no directory. */
+  readonly cwd: string
+  /** The confinement the daemon can enforce. */
+  readonly sandbox: EnvironmentSandboxCapability
+}
+
+/**
+ * The sandbox facts of one `exec` call: the mode the run holds, how completely a runner enforced this command, and
+ * whether this command's own failure was a refused file effect.
+ */
+export interface EnvironmentExecSandbox {
+  /** The mode the run's commands execute under. */
+  readonly mode: SandboxMode
+  /**
+   * The selected runner's enforcement of this command's file effects; absent when the command ran unwrapped under
+   * `danger-full-access`.
+   */
+  readonly enforcement?: EnvironmentSandboxEnforcement
+  /** Whether this command exited non-zero having reported a file effect the runner's policy refused. */
+  readonly denied: boolean
+}
+
+/**
+ * The sandbox policy of one run, as the daemon enforces it. Read-only: a run reads its own facts and cannot widen them.
+ * Every `exec` call is wrapped by a runner that agrees with the file guard, or refused with `SANDBOX_UNAVAILABLE`
+ * before it spawns where no runner is usable.
+ */
+export interface EnvironmentSandbox {
+  /** The file-effect mode this run executes under; `danger-full-access` when the caller named no policy. */
+  readonly mode: SandboxMode
+  /**
+   * Whether a runner wraps this run's commands: `full` when one does, `none` when the run is unconfined or each of its
+   * commands is refused because no runner is usable. The file guard fences a confined run's writes either way.
+   */
+  readonly enforcement: EnvironmentSandboxEnforcement
+  /** Absolute root the run may write under in `workspace-write`; the path the caller named. */
+  readonly workspaceRoot: string
+  /** Additional absolute roots the run may also write under in `workspace-write`; empty when none were named. */
+  readonly additionalWritableRoots: readonly string[]
+  /**
+   * Tell whether this run may write one path under its own policy, resolving the real path first.
+   * @param absolutePath - the path to test; a relative path resolves against the daemon's working directory.
+   * @returns whether a write there is permitted; `true` for every path under `danger-full-access`, and `false` for
+   * every path under `read-only`.
+   */
+  canWrite(absolutePath: string): Promise<boolean>
+}
+
 /** Outcome of one daemon-side child process; a non-zero exit is not an error. */
 export interface EnvironmentExecResult {
   /** Exit code; null when a signal ended the process. */
   readonly exitCode: number | null
   /** Terminating signal; null after a normal exit. */
   readonly signal: string | null
-  /** Complete standard output decoded as UTF-8. */
+  /** Standard output decoded as UTF-8: all of it, or its last bytes when {@link stdoutTruncated}. */
   readonly stdout: string
-  /** Complete standard error decoded as UTF-8. */
+  /** Standard error decoded as UTF-8: all of it, or its last bytes when {@link stderrTruncated}. */
   readonly stderr: string
+  /** Whether earlier standard output was discarded to keep the result within the message limit. */
+  readonly stdoutTruncated: boolean
+  /** Whether earlier standard error was discarded to keep the result within the message limit. */
+  readonly stderrTruncated: boolean
+  /**
+   * The command's sandbox facts, present on every result this daemon returns: `danger-full-access` with `denied` false
+   * and no `enforcement` when no runner confined the command.
+   */
+  readonly sandbox?: EnvironmentExecSandbox
 }
 
 /** Structured clone preserves undefined; a void annotation can discard any value. */
@@ -72,7 +155,16 @@ export type EnvironmentHandlers = Readonly<Record<string, EnvironmentHostHandler
  * `Buffer`, `TextEncoder` and `URL`, created in the worker's realm and shared by the runs on that worker.
  */
 export interface EnvironmentContext<H extends EnvironmentHandlers = Record<never, never>> {
-  /** The daemon machine's `node:fs/promises`. */
+  /**
+   * The daemon machine's `node:fs/promises`, fenced by this run's sandbox policy: every write-class operation resolves
+   * the real path first and refuses a target outside the policy's writable roots with a `SANDBOX_DENIED` error. A path
+   * that escapes through `..`, a symlink or a hardlink is refused by its resolved path, and a path given as a string, a
+   * file URL or a byte buffer is fenced alike. A handle opened for reading cannot change content, but its metadata
+   * members are fenced too. Reads are never refused, and `danger-full-access` skips the check. The resolved path is
+   * checked and the caller's path is then mutated, so another run of the same connection that swaps a path for a symlink
+   * between the two still writes where that symlink points; a single connection serves one run at a time, and closing
+   * that residue needs the mutation itself to use the resolved path.
+   */
   readonly fs: typeof fs
   /** The daemon machine's `node:path`. */
   readonly path: typeof path
@@ -80,16 +172,26 @@ export interface EnvironmentContext<H extends EnvironmentHandlers = Record<never
   readonly cwd: string
   /** The daemon machine's `process.platform`. */
   readonly platform: string
+  /**
+   * Absolute path on the daemon machine of the ripgrep executable the daemon was started with (`--ripgrep`); absent
+   * when its provider installed none.
+   */
+  readonly ripgrep?: string
+  /** This run's sandbox policy, read-only; a run cannot widen it. */
+  readonly sandbox: EnvironmentSandbox
   /** Aborts when the host cancels the run or the connection closes. */
   readonly signal: AbortSignal
   /** Bounds of this connection, the registry's {@link EnvironmentLimits}. */
   readonly limits: EnvironmentLimits
   /**
-   * Run one program on the daemon machine without a shell. Standard output and error together are limited to
-   * `limits.maxMessageBytes`; exceeding it kills the process and rejects. The run's result must also fit that limit.
+   * Run one program on the daemon machine without a shell, reading its output until it exits. Each stream keeps
+   * its last `floor((limits.maxMessageBytes - 4096) / 4)` bytes, so a result that returns both streams fits one
+   * message; earlier bytes are discarded and the stream's truncation flag is set. The run's result must also fit
+   * that limit. Only the run's cancellation or end, or the connection closing, ends the process early.
    * @param argv - program and arguments.
-   * @param options - working directory and complete standard input.
-   * @returns exit facts and complete output.
+   * @param options - working directory and complete standard input; without `input`, standard input is the null
+   * device.
+   * @returns exit facts and the retained output of each stream.
    */
   exec(argv: readonly string[], options?: { readonly cwd?: string; readonly input?: string }): Promise<EnvironmentExecResult>
   /**

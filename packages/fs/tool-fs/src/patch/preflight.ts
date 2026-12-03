@@ -3,11 +3,11 @@ import type { Context } from '@deepseek-ai/cordis'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { FsInfo, FsTarget, FsTargetKey } from '@deepseek-ai/dsh-fs'
 import { applyHunks } from '@deepseek-ai/dsh-fs-patch'
-import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import type { CallFiles } from '../environment.ts'
+import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { FsSandboxController } from '../sandbox.ts'
-import { sessionResolveOptions } from '../session-cwd.ts'
 import { destinationIntent, patchFailure, sourceIntent } from './plan.ts'
 import type { PatchFailure, PatchRefusal, PlannedOperation } from './types.ts'
 
@@ -23,14 +23,15 @@ class Preflight {
   private readonly states = new Map<FsTargetKey, SimulatedFile>()
 
   constructor(
-    private readonly ctx: Context, private readonly sandbox: FsSandboxController, private readonly exec: ToolExecution,
+    private readonly ctx: Context, private readonly files: CallFiles,
+    private readonly sandbox: FsSandboxController, private readonly exec: ToolExecution,
     private readonly policy: SandboxExecutionPolicy | undefined,
   ) {}
 
   private async state(target: FsTarget): Promise<SimulatedFile> {
     const known = this.states.get(target.targetKey)
     if (known) return known
-    const info = await this.ctx.fs.stat(target, this.exec.signal)
+    const info = await this.files.fs.stat(target, this.exec.signal)
     const state = { exists: info !== undefined, info, touched: false }
     this.states.set(target.targetKey, state)
     return state
@@ -64,7 +65,7 @@ class Preflight {
 
   private async content(state: SimulatedFile, target: FsTarget): Promise<string> {
     if (state.content === undefined) {
-      const text = await this.ctx.fs.readText(target, this.exec.signal)
+      const text = await this.files.fs.readText(target, this.exec.signal)
       // readText samples only a prefix for NUL bytes; the mutation path rejects any NUL.
       if (text.includes('\0')) throw new FsError(`cannot patch "${target.displayPath}": binary file`, 'FS_NOT_TEXT')
       state.content = text.replace(/\r\n/g, '\n')
@@ -91,7 +92,7 @@ class Preflight {
       throw new FsError(`cannot move "${operation.target.displayPath}" to itself`, 'FS_SAME_TARGET')
     }
     if (operation.kind === 'delete' || operation.kind === 'move') {
-      const info = await this.ctx.fs.lstat(operation.rawPath, await sessionResolveOptions(this.ctx, this.exec))
+      const info = await this.files.fs.lstat(operation.rawPath, this.files.resolveOptions, this.exec.signal)
       if (info?.type === 'symlink') return { code: 'PATCH_SYMLINK_SOURCE',
         message: `cannot ${operation.kind} "${operation.target.displayPath}": path is a symbolic link — operate on its target path instead` }
     }
@@ -136,7 +137,8 @@ class Preflight {
 /**
  * Collect every independent preflight refusal while simulating only admitted operations.
  * Sandbox containment is the provider's decision at commit, as for write and edit.
- * @param ctx - filesystem service owner; reads never emit observations.
+ * @param ctx - intent dispatcher; reads never emit observations.
+ * @param files - the files of the call's environment.
  * @param sandbox - model-facing denial mapper.
  * @param exec - observation actor and cancellation signal.
  * @param policy - resolved confinement policy used to label refusals.
@@ -144,10 +146,10 @@ class Preflight {
  * @returns refused operations in patch order; any refusal forbids the commit phase.
  */
 export async function preflightPatch(
-  ctx: Context, sandbox: FsSandboxController, exec: ToolExecution, policy: SandboxExecutionPolicy | undefined,
+  ctx: Context, files: CallFiles, sandbox: FsSandboxController, exec: ToolExecution, policy: SandboxExecutionPolicy | undefined,
   operations: readonly PlannedOperation[],
 ): Promise<PatchRefusal[]> {
-  const preflight = new Preflight(ctx, sandbox, exec, policy)
+  const preflight = new Preflight(ctx, files, sandbox, exec, policy)
   const refusals: PatchRefusal[] = []
   for (const operation of operations) {
     const failure = await preflight.check(operation)

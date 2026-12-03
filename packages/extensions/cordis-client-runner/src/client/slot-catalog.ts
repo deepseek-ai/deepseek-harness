@@ -1566,6 +1566,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'factory \'conversation.content\' (client-ui-conversation), so it exists while that definition is registered',
     occupants: [
+      'client-ui-environment EnvironmentOption',
       'experimental-client-ui-forge WorktreeToggle id \'forge-panel.worktree\'',
     ],
     replaceRisk: 'none',
@@ -2913,6 +2914,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     declaredBy: 'an entry in \'conversation.session.panel.section\' (client-ui-session-panel), so it exists while that entry is mounted',
     occupants: [
       'client-ui-session-panel ProjectRow id \'project\'',
+      'client-ui-environment EnvironmentRow',
       'experimental-client-ui-forge CheckoutRow id \'forge.checkout\'',
       'experimental-client-ui-forge LocalChangesRow id \'forge.local\'',
       'experimental-client-ui-forge ConnectionRow id \'forge.connection\'',

@@ -165,6 +165,26 @@ describe('workspace-changes in a repository', () => {
     expect(await diff(0)).toBeUndefined()
   })
 
+  it('ignores file-tool calls bound to a non-local environment', async () => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    const processPath = vi.spyOn(ctx.fs, 'processPath')
+    const session = ctx.sessions.create(brandString<SessionId>('remote'), { meta: { cwd } })
+    startTurn(session, 1)
+    await settle(ctx, session)
+    // The remote target names a local path, so a capture would list it as an ignored file.
+    const target = await ctx.fs.resolve('.env', { cwd })
+    const actor = { agent: { session }, name: 'write', arguments: {}, environment: 'build-host' }
+    await ctx.waterfall('tools/pre-execute', actor as never, () => Promise.resolve(undefined as never))
+    await ctx.waterfall('fs/write-intent', target, actor, () => undefined)
+    await writeFile(join(cwd, '.env'), 'A=1\n')
+    toolCall(session, 1, 'write', { file_path: '.env', content: 'A=1\n' })
+    endTurn(session, 1)
+    await settle(ctx, session)
+    expect(processPath).not.toHaveBeenCalled()
+    expect(changes(ctx, session)).toEqual([])
+  })
+
   it('records nothing and stays quiet about captures for a working directory that no longer exists', async () => {
     const root = await scratchDir('dsh-workspace-changes-gone-', cleanups)
     const cwd = join(root, 'gone')

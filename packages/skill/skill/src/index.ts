@@ -107,6 +107,11 @@ export type SkillRegistration = Omit<SkillDefinition, 'invocation' | 'provider'>
 export interface SkillLookupOptions {
   /** Workspace selector for the current lookup. */
   readonly cwd?: string | undefined
+  /**
+   * Handle of the non-local tool environment whose filesystem holds `cwd`; undefined for the host's own files.
+   * Providers read workspace-sensitive skills there and keep reading host-installed skills on the host.
+   */
+  readonly environment?: string | undefined
   /** Abort discovery or loading work for the current caller. */
   readonly signal?: AbortSignal | undefined
 }
@@ -256,7 +261,7 @@ export interface SkillProvider {
    * plugins register synchronously during `apply()`; remote initialization,
    * authentication, and discovery are awaited inside this method. Implementations
    * should settle promptly when `options.signal` aborts.
-   * @param options - lookup options; `cwd` selects workspace-sensitive skills and `signal` cancels work.
+   * @param options - lookup options; `cwd` and `environment` select workspace-sensitive skills and `signal` cancels work.
    * @returns provider candidates as a complete-array shorthand, or an explicit
    *   observation when usable candidates came from incomplete discovery.
    */
@@ -264,7 +269,7 @@ export interface SkillProvider {
   /**
    * Load a complete skill body for a previously listed candidate.
    * @param candidate - the winning candidate originally returned by this provider.
-   * @param options - lookup options; `cwd` selects workspace-sensitive skills and `signal` cancels work.
+   * @param options - lookup options; `cwd` and `environment` select workspace-sensitive skills and `signal` cancels work.
    * @returns the full skill body, or `undefined` if it is no longer loadable.
    */
   readonly get: (candidate: SkillCandidate, options: SkillLookupOptions) => Promise<SkillDefinition | undefined>
@@ -468,7 +473,8 @@ export class SkillRegistry extends Service {
    * model or user invocation policy at their operational boundary. Lookup
    * options and provider candidates are readonly same-process values borrowed
    * throughout discovery.
-   * @param options - view options; `scope` selects the viewing agent's layers, `cwd` selects project roots, and `signal` cancels discovery.
+   * @param options - view options; `scope` selects the viewing agent's layers, `cwd` and `environment` select project roots, and
+   *   `signal` cancels discovery. A lookup that names an `environment` is never served from or stored in the catalog cache.
    * @returns all sorted winning summaries.
    */
   async list(options: SkillViewOptions = {}): Promise<SkillSummary[]> {
@@ -479,7 +485,8 @@ export class SkillRegistry extends Service {
    * Observe the current invocation-neutral catalog and whether discovery completed within a stable revision.
    * Incomplete observations are never cached, allowing consumers to retain last-good state and
    * retry on their next request boundary.
-   * @param options - view options; `scope` selects the viewing agent's layers, `cwd` selects project roots, and `signal` cancels discovery.
+   * @param options - view options; `scope` selects the viewing agent's layers, `cwd` and `environment` select project roots, and
+   *   `signal` cancels discovery. A lookup that names an `environment` is never served from or stored in the catalog cache.
    * @returns sorted summaries plus discovery-completeness state.
    */
   async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot> {
@@ -498,7 +505,7 @@ export class SkillRegistry extends Service {
    * loading so an uncooperative provider cannot hang the caller.
    * @param name - kebab-case skill name.
    * @param options - view options; `scope` selects the viewing agent's layers,
-   *   `cwd` selects workspace-sensitive skills, and `signal` cancels work.
+   *   `cwd` and `environment` select workspace-sensitive skills, and `signal` cancels work.
    * @returns the full skill, including body content, or `undefined`.
    */
   async get(name: string, options: SkillViewOptions = {}): Promise<SkillDefinition | undefined> {
@@ -529,7 +536,9 @@ export class SkillRegistry extends Service {
       // recompose re-parents an existing scope without touching this registry,
       // and only a chain-bearing key makes the next read see the new preset.
       const key = this.collectCacheKey(options.cwd, scopeChainOf(options.scope), revision)
-      const cached = this.collectCache.get(key)
+      // No provider watches a non-local environment's files, so a lookup there is discovered again each time.
+      const remote = options.environment !== undefined
+      const cached = remote ? undefined : this.collectCache.get(key)
       if (cached !== undefined) return { entries: cached, cacheable: true }
 
       const result = await this.collectFresh(options)
@@ -541,7 +550,7 @@ export class SkillRegistry extends Service {
         }
         return { entries: result.entries, cacheable: false }
       }
-      if (result.cacheable) {
+      if (result.cacheable && !remote) {
         this.collectCache.set(key, result.entries)
         if (this.collectCache.size > this.collectCacheMaxEntries) {
           const oldest = this.collectCache.keys().next() as IteratorYieldResult<string>

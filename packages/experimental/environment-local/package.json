@@ -37,6 +37,7 @@
     "@deepseek-ai/dsh-subprocess": "workspace:*"
   },
   "dependencies": {
+    "@deepseek-ai/dsh-util-ripgrep": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6"
   },

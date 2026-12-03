@@ -33,6 +33,15 @@
       "path": "../../fs/fs"
     },
     {
+      "path": "../../fs/fs-local"
+    },
+    {
+      "path": "../../fs/fs-env"
+    },
+    {
+      "path": "../../experimental/environment"
+    },
+    {
       "path": "../../util/home-paths"
     },
     {

@@ -183,6 +183,14 @@ export interface EscalationApproval<A = object, C = string> {
   signal?: AbortSignal
 }
 
+/** The execution environment an escalated call runs in, as the approval prompt names it. */
+export interface EscalationEnvironment {
+  /** The environment's display name. */
+  readonly name: string
+  /** The absolute directory on that machine the call runs in. */
+  readonly directory: string
+}
+
 /** One escalation request, as {@link approveEscalation} judges it. */
 export interface EscalationRequest {
   /** The requested target mode (schema-pinned to {@link ESCALATION_TARGETS} when advertised). */
@@ -193,6 +201,11 @@ export interface EscalationRequest {
   effectiveMode: SandboxMode
   /** The family's noun for the escalated action in user-facing texts (`command` for bash, `operation` for fs). */
   subject: string
+  /**
+   * The execution environment the call runs in, which the prompt and the audit reason name; absent for a call on this
+   * host. The approval is asked on this host either way, before the call reaches that machine.
+   */
+  environment?: EscalationEnvironment
 }
 
 /**
@@ -208,7 +221,7 @@ export interface EscalationRequest {
  * @returns the granted mode, consumed by the one call that asked.
  */
 export async function approveEscalation<A, C>(request: EscalationRequest, approval: EscalationApproval<A, C>): Promise<SandboxMode> {
-  const { requestedMode: mode, effectiveMode, justification, subject } = request
+  const { requestedMode: mode, effectiveMode, justification, subject, environment } = request
   if (mode === effectiveMode || (WIDER_MODES[mode] ?? []).includes(effectiveMode)) return effectiveMode
   // Widening is an EXECUTION check against the call's effective mode —
   // deliberately not a schema constraint (the enum is the closed target
@@ -237,8 +250,10 @@ export async function approveEscalation<A, C>(request: EscalationRequest, approv
     agent: approval.agent,
     toolName: approval.toolName,
     callId: approval.callId,
-    reason: `escalate sandbox to ${mode}: ${justification}`,
-    displayReason: escalationDisplayReason(mode, justification),
+    reason: environment === undefined
+      ? `escalate sandbox to ${mode}: ${justification}`
+      : `escalate sandbox to ${mode} on ${environment.name} in ${environment.directory}: ${justification}`,
+    displayReason: escalationDisplayReason(mode, justification, environment),
     ...approval.signal ? { signal: approval.signal } : {},
   })
   switch (outcome) {

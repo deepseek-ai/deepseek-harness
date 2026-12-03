@@ -121,12 +121,13 @@ export class PtcToolRegistry implements ToolRegistry {
   }
 
   /**
-   * Test whether a model step declares this registry's program entry.
+   * Test whether a model step declares this registry's program entry, or an
+   * entry an environment registry derived from it.
    * @param toolStep - assembled step, or undefined outside a model step.
    * @returns whether prompt guidance for this entry applies.
    */
   declaredBy(toolStep: ToolStep | undefined): boolean {
-    return toolStep?.declares(this.entry) === true
+    return toolStep?.declarations.some(declared => derivesFrom(declared, this.entry)) === true
   }
 
   /**
@@ -229,4 +230,12 @@ export const inject = ['tools', 'systemPrompt', 'ptcRuntime']
 export function apply(ctx: Context, config: Config): void {
   // A program acts on the machine its run_code call runs on.
   new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config, environment: 'bound' }).mountRoot()
+}
+
+/** Whether an entry is `definition` or was derived from it through `origin`. */
+function derivesFrom(entry: ToolDefinition | undefined, definition: ToolDefinition): boolean {
+  for (let current = entry; current !== undefined; current = current.origin) {
+    if (current === definition) return true
+  }
+  return false
 }

@@ -2906,7 +2906,6 @@
     "4cb8ffcd165f68805e066a4d6d2a3fedfb612864f8b963e18326f7ce35f5b723": 1
   },
   "packages/shell/tool-bash/src/index.ts": {
-    "4bace9232509c36b0f02ee4b82aa9c2554f6772b2ab5b2284a7bd98f45e4f383": 1,
     "f5c9775637ce23e0d8efd6c08c120833e056fdd62b051b493822540a0db1aa57": 1
   },
   "packages/shell/tool-bash/src/render.ts": {
@@ -2933,9 +2932,6 @@
   },
   "packages/shell/tool-pwsh/src/render.ts": {
     "674395d8332cec8c4dc3124e9f8596328d0639708811927aad7df9db36136972": 1
-  },
-  "packages/skill/skill-filesystem/src/index.ts": {
-    "44ba07b04577d7d2f82611895c780ffd4a77b0779508e697f42fd3d8f5b01931": 1
   },
   "packages/skill/skill-filesystem/tests/skill-filesystem.spec.ts": {
     "471117bc36781326441c12edfc7312e7f12e8a2528da9f3e1f70e580d919ae17": 1,
@@ -3313,8 +3309,7 @@
   "scripts/verify-package-dependencies.ts": {
     "2775d18dc22c7bf3a70bde76a26da0dfb1a4808b3db9cbcc71757183d24b5493": 1,
     "2de2df6da9dc83baf8c50c3b2a284adc12dcc770deaa243872adc9a4852f26f2": 1,
-    "32284b9a53bf23150e92f8d79b6211a22b1c99003225da6d3905a70739fbc34d": 1,
-    "fad1dd7fb45aa1922b6ce3257eb5e4b94cb8bca08b0e60b291aaf73fb3a180c0": 1
+    "32284b9a53bf23150e92f8d79b6211a22b1c99003225da6d3905a70739fbc34d": 1
   },
   "scripts/verify-package-meta.ts": {
     "2397929257127156fa095b8706f13aac8c2555ecd2c7f8b0f0f1ee6aaa01c0c6": 1

@@ -64,6 +64,8 @@ import * as ToolFsSearch from '@deepseek-ai/dsh-tool-fs-search'
 import * as ToolStrReplaceEditor from '@deepseek-ai/dsh-tool-str-replace-editor'
 import TerminalSessionService from '@deepseek-ai/dsh-terminal'
 import * as ToolPty from '@deepseek-ai/dsh-tool-terminal'
+import * as ToolEnvironment from '@deepseek-ai/dsh-tool-environment'
+import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
 import * as TerminalPanel from '@deepseek-ai/dsh-terminal-panel'
 import * as ToolGoal from '@deepseek-ai/dsh-tool-goal'
 import { Config as ImConfig } from '@deepseek-ai/dsh-im/src/config.ts'
@@ -490,6 +492,20 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments.',
+  },
+  {
+    pkg: '@deepseek-ai/dsh-tool-environment',
+    dir: 'tool-environment',
+    source: 'packages/experimental/tool-environment/src/change-host.ts',
+    requires: ['ctx.tools', 'ctx.environments', 'ctx.sessionProjections', 'ctx.systemPrompt', 'ctx.workingDirectory', 'a calling Agent'],
+    writes: ['tool/call', 'workspace-root/change', 'tool/result'],
+    async mount(ctx) {
+      // Schema harvest never connects to an environment; the plugin's environment registry offers the native root the harvest selects.
+      await ctx.plugin(EnvironmentRegistry)
+      // The catalog lists `change_host`, which a deployment must opt into.
+      await ctx.plugin(ToolEnvironment, ToolEnvironment.Config({ allowHostSwitch: true }))
+    },
+    note: 'Opt-in, and `change_host` exists only with `allowHostSwitch: true`; the catalog sets it. The plugin selects the environment registry of its scope, which offers whichever root the scope selects. The description lists the local host and every registered environment; the catalog has none registered. Without the flag, only a Host plugin selects a host through `ctx.toolEnvironments`. The `parameter` and `prefix` styles register no `change_host` and instead add a host parameter or prefixed copies to the tools that support environments.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-terminal',

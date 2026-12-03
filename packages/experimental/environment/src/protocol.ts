@@ -12,8 +12,108 @@ import { deserialize, serialize } from 'node:v8'
 import { z } from 'zod'
 import type { EnvironmentRemoteFailure } from './types.ts'
 
-/** Wire version checked by the `auth` request that opens every connection. */
-export const ENVIRONMENT_PROTOCOL_VERSION = 3
+/**
+ * Identity of the execution protocol, which changes independently of the package version. `major` changes when an
+ * existing message's meaning or mechanism changes or is removed, and both ends must share it; `minor` adds capabilities.
+ */
+export interface EnvironmentProtocolVersion {
+  /** Protocol generation; the two ends of one connection require an equal major, and refuse each other otherwise. */
+  readonly major: number
+  /** Capability generation; a release with a higher minor adds names without changing existing behavior. */
+  readonly minor: number
+}
+
+/**
+ * Protocol this release speaks, and the version its `auth` request names. In protocol 1.0 a peer sends a message larger
+ * than `maxFrameBytes` as `part` frames, a run names by hash a definition its connection already holds, a daemon
+ * applies the sandbox policy a run carries, and a daemon answers a run, including a cancelled one, only after every
+ * process the run started through `exec` has ended.
+ */
+export const ENVIRONMENT_PROTOCOL_VERSION: EnvironmentProtocolVersion = { major: 1, minor: 0 }
+
+/**
+ * Names of the behavior the daemon of this release implements beyond protocol `major.0`, which its `auth` reply and its
+ * artifact banner list. A later minor appends names and never reuses one, and a peer ignores a name it does not know.
+ * Protocol 1.0 defines none.
+ */
+export const ENVIRONMENT_CAPABILITIES: readonly string[] = []
+
+/** Capability names this host requires of every daemon; either end refuses a handshake with a daemon that lacks one. */
+export const ENVIRONMENT_REQUIRED_CAPABILITIES: readonly string[] = []
+
+/**
+ * Code of a handshake whose two ends cannot work together: different protocol majors, or a daemon that lacks a
+ * capability the host requires. The connection closes before either end sends a run.
+ */
+export const ENVIRONMENT_PROTOCOL_UNSUPPORTED = 'ENVIRONMENT_PROTOCOL_UNSUPPORTED'
+
+/**
+ * Code of a daemon this transport will not replace by itself: a different protocol major, or a newer daemon that lacks a
+ * required capability. A person decides which side to upgrade.
+ */
+export const ENVIRONMENT_DAEMON_UPGRADE_REQUIRED = 'ENVIRONMENT_DAEMON_UPGRADE_REQUIRED'
+
+/** What a daemon reports about itself: the facts a refusal names, beside the version its artifact banner carries. */
+export interface EnvironmentDaemonIdentity {
+  /** Version of the package whose artifact the daemon runs. */
+  readonly version: string
+  /** The daemon's Node.js version. */
+  readonly node: string
+  /** The daemon machine's `process.platform`. */
+  readonly platform: string
+  /** Absolute path of the artifact the daemon was started from. */
+  readonly path: string
+}
+
+/** What one end of a refused handshake knows about both ends. */
+export interface ProtocolRefusal {
+  /** This end: its package version, protocol and the capabilities it requires of the daemon. */
+  readonly host: {
+    readonly version: string
+    readonly protocol: EnvironmentProtocolVersion
+    readonly requires: readonly string[]
+  }
+  /** The other end: the daemon's identity, protocol and the capabilities it implements. */
+  readonly daemon: EnvironmentDaemonIdentity & {
+    readonly protocol: EnvironmentProtocolVersion
+    readonly capabilities: readonly string[]
+  }
+}
+
+/**
+ * Name the capabilities `provided` does not cover.
+ * @param required - capability names one end needs.
+ * @param provided - capability names the other end reports.
+ * @returns the required names that are absent, in the order `required` lists them.
+ */
+export function missingCapabilities(required: readonly string[], provided: readonly string[]): string[] {
+  return required.filter(name => !provided.includes(name))
+}
+
+/** A capability list as a sentence names it. */
+function describeCapabilities(names: readonly string[]): string {
+  return names.length === 0 ? 'no capabilities' : `capabilities ${names.join(', ')}`
+}
+
+/**
+ * Compose the message of a refused handshake. Both ends build it from what they know, so the same facts are named
+ * whether the daemon or the host made the decision.
+ * @param facts - both ends' versions, protocols and capability lists.
+ * @returns the message: both versions and protocols, the missing capabilities, the artifact path and the action.
+ */
+export function protocolUnsupportedMessage(facts: ProtocolRefusal): string {
+  const { host, daemon } = facts
+  const missing = missingCapabilities(host.requires, daemon.capabilities)
+  const majorDiffers = host.protocol.major !== daemon.protocol.major
+  const reason = majorDiffers
+    ? 'A connection never mixes protocol majors.'
+    : `The daemon does not provide ${missing.join(', ')}.`
+  const older = daemon.protocol.major < host.protocol.major ? 'the daemon' : 'this Harness'
+  const action = majorDiffers
+    ? `Upgrade ${older} so both ends speak protocol ${Math.max(daemon.protocol.major, host.protocol.major)}; a transport that installs daemons replaces an older same-major one by itself, and a major difference needs a person.`
+    : `Upgrade the daemon to a release that provides ${missing.join(', ')}; a transport that installs daemons replaces an older one by itself.`
+  return `The execution environment daemon at ${daemon.path} is version ${daemon.version} speaking protocol ${daemon.protocol.major}.${daemon.protocol.minor} with ${describeCapabilities(daemon.capabilities)}; this Harness is version ${host.version} speaking protocol ${host.protocol.major}.${host.protocol.minor} and requires ${describeCapabilities(host.requires)}. ${reason} ${action}`
+}
 
 /**
  * Smallest `maxFrameBytes` and `maxMessageBytes` a connection accepts, so that every `part` frame carries message bytes
@@ -212,10 +312,16 @@ interface Incoming {
   readonly size: number
   received: number
   /**
-   * Slices received so far; dropped once the reply's request is cancelled, after which later slices are only counted
+   * Slices received so far; dropped once the reply's request is abandoned, after which later slices are only counted
    * and the message no longer counts toward the bytes this peer keeps.
    */
   pieces: Uint8Array[] | undefined
+}
+
+/** A request this peer sent that the other peer has not answered. */
+interface Outstanding extends PromiseWithResolvers<unknown> {
+  /** Whether the request was cancelled without waiting for its answer, which is then dropped as it arrives. */
+  abandoned: boolean
 }
 
 /** A message waiting until the messages its peer sends as parts leave room for it. */
@@ -233,7 +339,7 @@ export class RpcPeer {
   private readonly output: Writable
   private limits: RpcLimits
   private readonly handler: RpcHandler | undefined
-  private readonly pending = new Map<number, PromiseWithResolvers<unknown>>()
+  private readonly pending = new Map<number, Outstanding>()
   private readonly cancelDeadlines = new Map<number, NodeJS.Timeout>()
   /** Requests whose handler runs or whose answer is being queued; a cancellation aborts either. */
   private readonly served = new Map<number, AbortController>()
@@ -288,21 +394,26 @@ export class RpcPeer {
 
   /**
    * Send one request. Parameters that structured clone cannot copy, or whose message exceeds `maxMessageBytes`,
-   * reject before the request is sent or takes a pending slot. A request cancelled while it waits to be sent as parts
-   * frees its slot at once; once sent, a cancelled request keeps its slot until the other peer answers.
+   * reject before the request is sent or takes a pending slot. A request cancelled before any of its frames was sent,
+   * including one waiting to be sent as parts, rejects at once with the abort reason and frees its slot. A sent request
+   * that is cancelled posts `cancel` and keeps its slot until the other peer answers; a peer that does not answer within
+   * `cancelGraceMs` is closed, which rejects every pending request.
    * @param method - operation name served by the other peer.
    * @param params - parameters, copied by structured clone.
    * @param signal - cancellation; a cancelled request is not rolled back on the other peer.
+   * @param options - `awaitStop` settles a sent request that is cancelled with the other peer's answer instead of the
+   * abort reason: a `result` resolves with its value and an `error` rejects with {@link RemoteRequestError}. Without it,
+   * such a request rejects at once with the abort reason and its answer is dropped.
    * @returns the unvalidated result.
    */
-  async request(method: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
+  async request(method: string, params: unknown, signal?: AbortSignal, options?: { readonly awaitStop?: boolean }): Promise<unknown> {
     signal?.throwIfAborted()
     if (this.failure !== undefined) throw new RpcNotSentError(this.failure.message, { cause: this.failure })
     if (this.pending.size >= this.limits.maxPending) throw new Error('Execution environment pending request limit reached')
     const id = this.nextId++
     const message: Message = { type: 'request', id, method, params }
     const payload = this.encode(message)
-    const result = Promise.withResolvers<unknown>()
+    const result: Outstanding = { ...Promise.withResolvers<unknown>(), abandoned: false }
     this.pending.set(id, result)
     // Stops queueing the remaining parts of a cancelled request.
     const sending = new AbortController()
@@ -314,16 +425,21 @@ export class RpcPeer {
       // A reply can arrive between settlement and listener removal; only an outstanding request is cancelled.
       /* v8 ignore next -- needs an abort between reply delivery and the request's own continuation. */
       if (this.pending.get(id) !== result) return
-      result.reject(asError((event.target as AbortSignal).reason))
+      const reason = asError((event.target as AbortSignal).reason)
       sending.abort()
       if (!sent) {
         // The other peer has received no frame of this request, so it holds no slot for it.
         this.pending.delete(id)
+        result.reject(reason)
         return
       }
-      // Parts of the answer received so far are dropped; its remaining parts are only counted.
-      const reply = this.partial.reply.get(id)
-      if (reply !== undefined) this.discard(reply)
+      if (options?.awaitStop !== true) {
+        result.reject(reason)
+        // Parts of the answer received so far are dropped; its remaining parts are only counted.
+        result.abandoned = true
+        const reply = this.partial.reply.get(id)
+        if (reply !== undefined) this.discard(reply)
+      }
       // A peer that keeps running cancelled work would hold this slot forever; closing frees every slot.
       this.cancelDeadlines.set(id, setTimeout(() => {
         this.close(new Error(`Execution environment peer did not stop a cancelled request within ${this.limits.cancelGraceMs} ms`))
@@ -504,7 +620,6 @@ export class RpcPeer {
     let size = 0
     let pieces: Uint8Array[] = []
     let received = 0
-    let frames = 0
     for await (const chunk of this.input as AsyncIterable<unknown>) {
       if (!(chunk instanceof Uint8Array)) throw new Error('Execution environment channel delivered text; frames need a byte stream without an encoding')
       let offset = 0
@@ -514,7 +629,7 @@ export class RpcPeer {
           header.set(chunk.subarray(offset, offset + count), headerBytes)
           headerBytes += count
           offset += count
-          if (headerBytes === 4) size = this.frameSize(header, frames)
+          if (headerBytes === 4) size = this.frameSize(header)
         } else {
           const count = Math.min(size - received, chunk.length - offset)
           pieces.push(chunk.subarray(offset, offset + count))
@@ -525,7 +640,6 @@ export class RpcPeer {
             pieces = []
             received = 0
             headerBytes = 0
-            frames++
             const { maxMessageBytes } = this.limits
             if (frame.type !== 'part' && size > maxMessageBytes) {
               throw new Error(`Execution environment peer sent a message of ${size} bytes, over maxMessageBytes (${maxMessageBytes})`)
@@ -541,14 +655,9 @@ export class RpcPeer {
   /**
    * Read a frame's length.
    * @param header - its 4-byte big-endian length prefix.
-   * @param frames - frames read before it on this connection.
-   * @returns the payload length; throws for an empty or oversized frame, and for a peer of protocol 2 or earlier.
+   * @returns the payload length; throws for an empty or oversized frame.
    */
-  private frameSize(header: Buffer, frames: number): number {
-    // Every frame of protocol 2 and earlier was a JSON object on one line.
-    if (frames === 0 && header[0] === 0x7b) {
-      throw new Error(`Execution environment peer sent newline-delimited JSON, which protocol 2 and earlier use; this peer speaks protocol ${ENVIRONMENT_PROTOCOL_VERSION}`)
-    }
+  private frameSize(header: Buffer): number {
     const size = header.readUInt32BE(0)
     const { maxFrameBytes } = this.limits
     if (size === 0 || size > maxFrameBytes) throw new Error(`Execution environment peer sent a frame of ${size} bytes; frames hold 1 to ${maxFrameBytes} bytes`)
@@ -594,11 +703,13 @@ export class RpcPeer {
       throw new Error(`Execution environment peer sent a part of ${data.length} bytes before the last part of its message; such parts carry at least ${minPartBytes()} bytes`)
     }
     if (incoming === undefined) {
+      let kept = true
       if (reply) {
+        const outstanding = this.pending.get(id)
         // Answers to no outstanding request are ignored, as their single frames are.
-        if (!this.pending.has(id)) return
+        if (outstanding === undefined) return
+        kept = !outstanding.abandoned
       } else this.admit(id)
-      const kept = !reply || !this.cancelDeadlines.has(id)
       if (kept && this.retained + size > maxMessageBytes) {
         throw new Error(`Execution environment peer sent parts of messages totalling ${this.retained + size} bytes at once, over maxMessageBytes (${maxMessageBytes})`)
       }
@@ -612,7 +723,7 @@ export class RpcPeer {
     const { pieces } = incoming
     this.drop(partial, id)
     if (pieces === undefined) {
-      // The dropped answer of a cancelled request still frees its slot.
+      // The dropped answer of an abandoned request still frees its slot.
       this.settle(id)
       return
     }

@@ -160,7 +160,7 @@ describe('directory-picker-browse client half', () => {
     }
   })
 
-  it('rolls back the zh dictionary when a rival already owns the namespace en slot', async () => {
+  it('registers no dictionary when a rival already owns the namespace en slot', async () => {
     const b = await bench()
     b.declare()
     const locale = b.ctx.get('locale') as LocaleRuntime
@@ -172,8 +172,8 @@ describe('directory-picker-browse client half', () => {
     try {
       const fiber = b.ctx.plugin({ inject: [...inject], apply })
       await expect(fiber.await()).rejects.toThrow(/already has locale/)
-      // The zh registration rolled back with the failure: once the rival
-      // leaves, a fresh registrant owns the whole namespace again.
+      // No zh dictionary stayed behind: once the rival leaves, a fresh
+      // registrant owns the whole namespace again.
       disposeRival()
       const disposeZh = locale.register('directory-browser', 'zh', { 'browser.title': '空闲' })
       disposeZh()
@@ -213,7 +213,7 @@ describe('directory-picker-browse client half', () => {
   it('adapts the owner conversation onto the dialog: confirm picks, dismissal cancels', async () => {
     const props = owner()
     const listDirectory = vi.fn(async (): Promise<DirectoryListing> => homeListing)
-    const t = (key: string): string => key
+    const t = (key: string, params?: Record<string, unknown>): string => (params === undefined ? key : `${key}:${String(params.name)}`)
     render(
       <BrowseDirectoryFlow
         {...props}
@@ -225,6 +225,10 @@ describe('directory-picker-browse client half', () => {
     // The dialog opened at home; its confirm (browser.open) adopts the listed level.
     const openButton = screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' })
     await waitFor(() => { expect(openButton.disabled).toBe(false) })
+    // The namespace's copy reaches the dialog, including the templated line of the create dialog.
+    fireEvent.click(screen.getByRole('button', { name: 'browser.newFolder' }))
+    expect(screen.getByText('browser.createIn:browser.home')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'browser.cancel' }).at(-1)!)
     fireEvent.click(openButton)
     expect(props.onPicked).toHaveBeenCalledWith(HOME)
     fireEvent.click(screen.getByRole('button', { name: 'browser.cancel' }))

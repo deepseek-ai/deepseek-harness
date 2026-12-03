@@ -97,6 +97,10 @@ ctx.tools.register(defineTool({
 
 工具的 `projectContent` 在执行后策略之前安装执行期间准备的图文内容。策略仍可替换或阻止这些内容；`finalizeContent` 保留为策略之后的最终内容处理。
 
+### 在执行环境中运行工具
+
+`ctx.tools.setEnvironments(registry)` 为发起调用的作用域及其下没有自己 env registry 的作用域选中一个 env registry。`ctx.tools` 把各查询作用域选中的根（每次查询时解析）include 给它，因此它始终位于作用域选中的任何根之上，包括之后加载或重新加载的根；查找、声明和调用都经过它；它不得读取 `ctx.tools`。它派生的条目在 `origin` 中指明来源，并带有 `resolveEnvironment(args, exec)`：准备阶段在参数快照之后、`tools/pre-execute` 之前调用它一次，选出一个 `ToolEnvironmentTarget`，即环境 `id` 和该环境中的工作目录 `cwd`；抛错则拒绝该调用。程序内的调用不绑定，而是继承以其 `parent` 令牌标识的调用的目标。`exec.environment` 把目标交给策略、审批、工具体和结果观察者。工具声明 `environment: 'bound'` 表示在选定的目标中运行，声明 `'explicit'` 表示它在自己的参数里接收环境，声明 `'independent'` 表示其调用不接收目标机器，因为调用效果不依赖任何机器，或者工具自行找到它读取的机器；`'explicit'` 和 `'independent'` 工具的调用从不指向任何环境。目标为某个环境的调用，除非其工具声明了 `'bound'`，都会在策略之前以 `ENVIRONMENT_UNSUPPORTED` 失败，不会回退到本地环境。[`@deepseek-ai/dsh-tool-environment`](../../experimental/tool-environment/README.zh.md) 为 `ctx.environments` 中的环境提供 env registry。
+
 ### Host 展示描述
 
 工具可以为 Host 本地消费方保留纯函数 `presentCall()` 与 `presentResult()` 方法。内置 Web Client 不消费这些值，而是通过 `tool.call.toolview` 选择 renderer，并从原始调用参数、结果内容、失败状态与持久 metadata 派生 card props。[Client 派生展示决策](../../../.agents/notes/implemented/architecture/2026-08-23-client-derived-tool-presentation.zh.md)负责该 transport 拆分。
@@ -205,7 +209,6 @@ ctx.tools.register(defineTool({
 - **`tools/pre-execute` 有意不允许改写 `exec.arguments`**：否则日志记录与呈现的参数会与实际运行内容失去同步；改写设计记录在[拟议的 Agent Note](../../../.agents/notes/proposed/feature/2026-06-30-pre-tool-input-rewrite.zh.md)中。
 - **调用方定义的 subagent 与工作流结构化输出仍要求对象根**：这是消费方层面的守卫；共享 schema 词汇与工具输出支持任意 JSON 根。
 - **定义中的 `timeoutMs` 仅作声明之用**：注册表绝不会强制执行截止时间；要强制执行，必须使用 `@deepseek-ai/dsh-tool-call-timeout-policy` 包装层。
-- **定义中的 `environment` 仅作声明之用**：无论工具如何声明，注册表都在本主机上运行每次调用；参见 `ToolDefinition.environment`。
 - **部分工具提示词文本在该工具被限制时仍会保留**：只有定义中的 `guidance` 跟随工具的可用性。用 `systemPrompt.section()` 与工具分开注册的段（例如 bash 的段）在其插件加载期间一直保留。按 Agent 提供工具的提供方（Web、Plan、Office、Team）与 CUA 的段、委派深度上下文、subagent 身份上下文中的 `send_message` 与 `list_agents` 两行，以及 skill（技能）目录消息也是如此。
 
 `defineTool()`、注册表模式投影和系统提示组装会保留 `deferLoading: true`。该标记请求延迟加载工具定义，并不意味着存在 `tool-addition` 记录；提供方执行语义的限制见 [LLM 包](../../../packages/llm/llm/README.zh.md#known-limitations-and-deferred-work)。

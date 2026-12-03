@@ -689,7 +689,7 @@ describe('ToolRuntime', () => {
       callId: brandString<ToolCallId>('nested'),
       name: 'meta-suppression',
       arguments: {},
-      parent: Symbol('outer') as ToolExecutionToken,
+      parent: { token: Symbol('outer') as ToolExecutionToken, environment: undefined },
     })
     expect(direct.meta).toEqual({ card: true })
     expect(nested.meta).toEqual({ card: true })
@@ -718,7 +718,7 @@ describe('ToolRuntime', () => {
       async execute(_args, exec) {
         call += 1
         const nested = await executeToolFixture(ctx, {
-          signal: exec.signal, callId: brandString<ToolCallId>(`nested-${call}`), name: 'terminal-nested', arguments: {}, parent: exec.token,
+          signal: exec.signal, callId: brandString<ToolCallId>(`nested-${call}`), name: 'terminal-nested', arguments: {}, parent: { token: exec.token, environment: undefined },
         })
         if (nested.concludesTurn) exec.concludeTurn()
         return nested.isError ? 'nested failed, composite recovered' : 'nested succeeded'

@@ -39,14 +39,20 @@
   en: 59658f180341b2e0
   zh: 178bd531d9ccb1d7
 /deepseek-ai-dsh-sandbox/understand-the-implementation/source-map:
-  en: fd0d9eb8c4d027ff
-  zh: c6a43210dac01447
+  en: 1a9a2fdd3aef0084
+  zh: 477bbc683f2e7ddd
 /deepseek-ai-dsh-sandbox/understand-the-implementation/escalation-choreography:
   en: 1bc14e500b1af5ec
   zh: e3d589dd9cd37eb9
 /deepseek-ai-dsh-sandbox/understand-the-implementation/writable-roots:
-  en: 6be9f7d4c65761d6
-  zh: f00d9970ed58e3e0
+  en: f2916083560f9d17
+  zh: 42414ea1127b4c51
+/deepseek-ai-dsh-sandbox/understand-the-implementation/loadable-from-one-copied-file:
+  en: f08fa77c79404ec8
+  zh: 71e2467abc39cf82
+/deepseek-ai-dsh-sandbox/understand-the-implementation/the-run-policy-of-another-machine:
+  en: f9661d45b9c30717
+  zh: b87d31678d0a2515
 /deepseek-ai-dsh-sandbox/further-exploration:
   en: 33d09277fb15d59f
   zh: 920ffe66671b56f3

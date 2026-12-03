@@ -1,9 +1,10 @@
 /**
  * `fileOperation` and `fileOperations` with a caller-supplied machine. `@deepseek-ai/dsh-fs-local` runs every
  * `FileSystem` operation through them, so its tests cover the file rules; these cover the defaults a caller leaves to
- * the module, and machine answers a test host may not produce, such as a permission denial, a symbolic link or a FIFO.
+ * the module, machine answers a test host may not produce, such as a permission denial, a symbolic link or a FIFO,
+ * and the result bound and write sandbox that an execution environment's run supplies.
  */
-import { mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
@@ -127,6 +128,109 @@ describe('fileOperation', () => {
   })
 })
 
+describe('fileOperation with a result limit', () => {
+  it('refuses a listing and text larger than the limit carries', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'a.txt')
+    await writeFile(file, 'abcdef')
+    await mkdir(path.join(dir, 'empty'))
+    const env = { ...machine(dir), limits: { maxMessageBytes: 4096 + 10 } }
+    const run = (request: FileOperationRequest) => fileOperation(request, env).catch(fileOperationError)
+    expect(await run({ op: 'list', path: path.join(dir, 'empty'), display: 'empty' })).toEqual([])
+    expect(await run({ op: 'list', path: dir, display: dir }))
+      .toMatchObject({ code: 'FS_TOO_LARGE', message: `cannot list "${dir}": larger than the environment connection carries` })
+    const tooLarge = { code: 'FS_TOO_LARGE', message: `cannot read "${file}": larger than the environment connection carries` }
+    expect(await run({ op: 'read', path: file, display: file })).toMatchObject(tooLarge)
+    expect(await run({ op: 'load', path: file, display: file, verb: 'read', expected: undefined })).toMatchObject(tooLarge)
+    expect(await run({ op: 'edit', path: file, display: file, edit: { oldString: 'a', newString: 'b', replaceAll: false }, expected: undefined }))
+      .toMatchObject({ code: 'FS_TOO_LARGE' })
+    await writeFile(file, 'ab')
+    expect(await run({ op: 'edit', path: file, display: file, edit: { oldString: 'a', newString: 'bbbb', replaceAll: false }, expected: undefined }))
+      .toMatchObject({ code: 'FS_TOO_LARGE' })
+    expect(await readFile(file, 'utf8')).toBe('ab')
+  })
+})
+
+describe('fileOperation under an execution environment file guard', () => {
+  /** The guard's refusal of one write-class call: a name of its own and the `SANDBOX_DENIED` code. */
+  const refusal = (call: string, target: string): Error => Object.assign(
+    new Error(`cannot ${call} "${target}": file access denied under workspace-write mode; writable roots: /srv/app`),
+    { name: 'SandboxError', code: 'SANDBOX_DENIED' },
+  )
+  const guarded = (dir: string, files: typeof fs): FileOperationEnv => ({ ...machine(dir), fs: files })
+
+  it('reports a refused publication as FS_SANDBOX_DENIED with the guard\'s message', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'a.txt')
+    const env = guarded(dir, { ...fs, mkdir: async () => { throw refusal('mkdir', dir) } })
+    await expect(fileOperation({ op: 'write', path: file, display: file, content: 'x', expected: undefined, basisMaxBytes: 0 }, env))
+      .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED', message: refusal('mkdir', dir).message })
+    expect(await readdir(dir)).toEqual([])
+  })
+
+  it('reports a refused removal as FS_SANDBOX_DENIED, failing a delete and naming the kept source of a move', async (context) => {
+    const dir = await testDirectory(context)
+    const source = path.join(dir, 'a.txt')
+    const destination = path.join(dir, 'b.txt')
+    await writeFile(source, 'a')
+    // Only the source lies outside the writable roots; the destination's staging directory is removed as usual.
+    const env = guarded(dir, {
+      ...fs,
+      rm: (target, options) => target === source ? Promise.reject(refusal('rm', source)) : fs.rm(target, options),
+    })
+    const denied = { code: 'FS_SANDBOX_DENIED', message: refusal('rm', source).message }
+    await expect(fileOperation({ op: 'delete', path: source, display: source, expected: undefined, basisMaxBytes: 0 }, env))
+      .rejects.toMatchObject(denied)
+    const { version } = await fileOperation({ op: 'stat', path: source }, env) as { version: string }
+    expect(await fileOperation({
+      op: 'move', source, sourceDisplay: source, sourceVersion: version, destination, destinationDisplay: destination,
+      content: 'a', crlf: false, expected: undefined, basisMaxBytes: 0,
+    }, env)).toMatchObject({ operation: 'create', sourceFailure: denied })
+    expect((await readdir(dir)).sort()).toEqual(['a.txt', 'b.txt'])
+  })
+
+  it('refuses a move whose source the run may not write before it publishes the destination', async (context) => {
+    const dir = await testDirectory(context)
+    const source = path.join(dir, 'a.txt')
+    const destination = path.join(dir, 'b.txt')
+    await writeFile(source, 'a')
+    const asked: string[] = []
+    const env = {
+      ...machine(dir),
+      sandbox: { mode: 'workspace-write', canWrite: async (target: string) => { asked.push(target); return target !== source } },
+    }
+    const move = (from: string, version: string) => fileOperation({
+      op: 'move', source: from, sourceDisplay: 'a.txt', sourceVersion: version, destination, destinationDisplay: 'b.txt',
+      content: 'a', crlf: false, expected: undefined, basisMaxBytes: 0,
+    }, env)
+    // A source that fails validation is reported as such; the guard is asked only about a source the move would remove.
+    await expect(move(path.join(dir, 'missing.txt'), 'v')).rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
+    expect(asked).toEqual([])
+    const { version } = await fileOperation({ op: 'stat', path: source }, env) as { version: string }
+    await expect(move(source, version)).rejects.toMatchObject({
+      code: 'FS_SANDBOX_DENIED', message: 'cannot move "a.txt": file access denied under workspace-write mode',
+    })
+    expect(asked).toEqual([source])
+    expect(await readdir(dir)).toEqual(['a.txt'])
+    expect(await readFile(source, 'utf8')).toBe('a')
+  })
+
+  it('moves a source the run may write, as a move without a sandbox does', async (context) => {
+    const dir = await testDirectory(context)
+    const source = path.join(dir, 'a.txt')
+    const destination = path.join(dir, 'b.txt')
+    await writeFile(source, 'a')
+    const env = { ...machine(dir), sandbox: { mode: 'workspace-write', canWrite: () => Promise.resolve(true) } }
+    const { version } = await fileOperation({ op: 'stat', path: source }, env) as { version: string }
+    expect(await fileOperation({
+      op: 'move', source, sourceDisplay: source, sourceVersion: version, destination, destinationDisplay: destination,
+      content: 'a', crlf: false, expected: undefined, basisMaxBytes: 0,
+    }, env)).toMatchObject({ operation: 'create', sourceFailure: null })
+    expect(await readdir(dir)).toEqual(['b.txt'])
+    expect(await readFile(destination, 'utf8')).toBe('a')
+  })
+})
+
 describe('fileOperations', () => {
   const options = { keyOf: (real: string) => real, pathOf: (target: { targetKey: string }) => target.targetKey, basisMaxBytes: 1024 }
 
@@ -145,5 +249,19 @@ describe('fileOperations', () => {
     const target = { targetKey: FsTargetKey(path.join(dir, 'a.txt')), displayPath: 'a.txt' }
     await expect(files.moveFile(target, target, {})).rejects.toMatchObject({ name: 'FsError', code: 'FS_SAME_TARGET', message: 'cannot move "a.txt" to itself' })
     expect(requests).toEqual([])
+  })
+
+  it('refuses a patch whose loaded and patched text exceed maxTextUnits before storing it', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'a.txt')
+    await writeFile(file, 'one\n')
+    const files = fileOperations(runnerIn(dir), { ...options, cwd: dir, maxTextUnits: 9 })
+    const target = await files.resolve('a.txt')
+    const hunk = (from: string, to: string) => [{ lineNumber: 1, oldLines: [from], newLines: [to], isEndOfFile: false }]
+    expect(await files.patchText(target, hunk('one', 'two'))).toMatchObject({ before: 'one\n', after: 'two\n' })
+    await expect(files.patchText(target, hunk('two', 'three'))).rejects.toMatchObject({
+      name: 'FsError', code: 'FS_TOO_LARGE', message: `cannot patch "${file}": larger than the environment connection carries`,
+    })
+    expect(await readFile(file, 'utf8')).toBe('two\n')
   })
 })

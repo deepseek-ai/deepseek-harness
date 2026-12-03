@@ -128,7 +128,7 @@ describe('confined fork tools', () => {
       .rejects.toMatchObject({ name: 'LiveshareForkDeniedError', code: 'FORK_TOOL_NOT_PERMITTED', message: expect.stringContaining('no longer holds permission') as string })
   })
 
-  it('registers replacements that declare no environment support of their own', () => {
+  it('registers replacements that run only in the local environment', () => {
     const read = { ...deploymentTool('read'), environment: 'bound' as const }
     const h = harness({ read })
     installForkEnforcement(h.target as never, h.failure)

@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/fs/fs-env/README.md
+/:
+  en: 9bcf5865a059f58e
+  zh: cec5c00ef465dcdf
+/deepseek-ai-dsh-fs-env:
+  en: 4ea84ba632cc671d
+  zh: 636fb84c4a48b6b9
+/deepseek-ai-dsh-fs-env/summary:
+  en: 5dffba84c7d52bf1
+  zh: 3198d5713fc8233a
+/deepseek-ai-dsh-fs-env/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-fs-env/use-this-package:
+  en: ca0642c32e334ec0
+  zh: f6a46800e7fa52cf
+/deepseek-ai-dsh-fs-env/use-this-package/when-to-choose-it:
+  en: 118448f7926b8128
+  zh: ac521e3e72686971
+/deepseek-ai-dsh-fs-env/use-this-package/sandbox-policy:
+  en: 995e5398b18bd636
+  zh: 8407e9cdb17d8d81
+/deepseek-ai-dsh-fs-env/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 4ed0861911abaf5d
+/deepseek-ai-dsh-fs-env/understand-the-implementation/design-concept:
+  en: 726c04369b4302a5
+  zh: dfee392adc7374ab
+/deepseek-ai-dsh-fs-env/understand-the-implementation/source-map:
+  en: 1432db1e41e1ceab
+  zh: 1fada0285d80b289
+/deepseek-ai-dsh-fs-env/understand-the-implementation/how-one-operation-runs:
+  en: 3cc091c88c4e0520
+  zh: 09896e94873497a1
+/deepseek-ai-dsh-fs-env/further-exploration:
+  en: bdbe34d2c40377f8
+  zh: a9dc04ee9fa6ccf9
+/deepseek-ai-dsh-fs-env/model-experience:
+  en: aa2cd414e443235d
+  zh: 0c9d0152f293cb74
+/deepseek-ai-dsh-fs-env/model-experience/kv-cache-effect:
+  en: 40294c1c31b74824
+  zh: 0857e9b4dd363e0a
+/deepseek-ai-dsh-fs-env/known-limitations-and-deferred-work:
+  en: 9566d27912b7291b
+  zh: cf424768a3a94975
+/deepseek-ai-dsh-fs-env/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

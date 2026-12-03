@@ -237,6 +237,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Streams the MCP server rows of the profile\'s composition to the Connectors tab and runs each save, removal, and switch as one Host operation over the configuration editor, the plugin manager, credentials, and the MCP manager; registers the account of each OAuth server row that is on with `ctx.mcpAccounts` while that service is loaded.',
   },
   {
+    key: 'environmentOption',
+    pkg: 'client-ui-environment',
+    title: 'Execution environment a Session\'s tool calls run in',
+    mode: 'service',
+    consumers: ['tool-environment'],
+    note: 'Serves the New Session option that lists the registered execution environments, browses one environment\'s directories, and records the Session\'s environment and directory through `ctx.toolEnvironments`, which owns the `workspace-root/change` record and the directory check in that environment.',
+  },
+  {
     key: 'pluginMarket',
     pkg: 'plugin-market',
     title: 'Plugin market index reader',
@@ -309,6 +317,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     mode: 'seam',
     implementations: ['environment-ssh', 'environment-ssh-config', 'environment-local'],
     note: 'Providers contribute stable handles, display names and transports. The registry executes each run through the selected handle with one shared protocol.',
+  },
+  {
+    key: 'toolEnvironments',
+    pkg: 'tool-environment',
+    title: 'Tool call host selection',
+    mode: 'service',
+    implementations: ['tool-environment'],
+    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search'],
+    note: 'A Host plugin reads the selectable hosts and records the host a Session\'s tool calls run on; the same selection decides which entries the environment registry offers and where a bound call runs.',
   },
   {
     key: 'workingDirectory',

@@ -20,7 +20,7 @@ import type { PtcRunFailure, PtcRunRequest, PtcRunResult } from '@deepseek-ai/ds
 import ToolRuntime, { RUN_CODE_NAME, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
 import { AgentToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import type { JsonSchemaNode, PostToolDecision, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import type { JsonSchemaNode, PostToolDecision, ToolDefinition, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import type { Agent, AgentCancelCause } from '@deepseek-ai/dsh-agent'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
@@ -405,6 +405,31 @@ describe('mode-aware wire contribution', () => {
     } finally {
       await ctx.fiber.dispose()
     }
+  })
+
+  it('renders PTC guidance for a step that declares an entry derived from its entry', async () => {
+    const { ctx, systemPrompt } = await setup({ mode: 'native' })
+    registerEcho(ctx)
+    const { scope, agent } = await mintAgentScope(ctx, 'derived')
+    const registry = new PtcToolRegistry(scope.ctx, { name: RUN_CODE_NAME })
+    registry.mountRoot()
+    const entry = registry.get(RUN_CODE_NAME)!
+    const derived: ToolDefinition = { ...entry, origin: { ...entry, origin: entry } }
+    scope.ctx.tools.setEnvironments({
+      register: () => () => {},
+      include: () => () => {},
+      get: name => name === RUN_CODE_NAME ? derived : undefined,
+      getAll: () => [derived],
+    })
+    const step = ToolStep.capture(ctx.tools, agent)
+    expect(step.declarations).toEqual([derived])
+    expect(registry.declaredBy(step)).toBe(true)
+    expect(registry.declaredBy(undefined)).toBe(false)
+    expect(registry.declaredBy(ToolStep.capture({ getAll: () => [{ ...entry }] }, agent))).toBe(false)
+    const sections = (await systemPrompt.assemble({ scope: agent, toolStep: step })).sections
+      .filter(section => section.name === 'tools:ptc-only' || section.name === 'tools:sdk')
+      .map(section => section.text !== '')
+    expect(sections).toEqual([true, true])
   })
 
   it('fails a program call from a step that did not declare the entry and renders PTC guidance only for declaring steps', async () => {

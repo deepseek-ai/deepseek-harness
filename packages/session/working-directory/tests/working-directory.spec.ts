@@ -66,6 +66,45 @@ describe('Session working directories', () => {
     expect(f.ctx.workingDirectory.get(restored)).toBe(child)
   })
 
+  it('reads the tool environment of the last change, which a Host move returns to the local environment', async () => {
+    await using f = await fixture()
+    const child = join(f.root, 'child')
+    await mkdir(child)
+    const { session } = f.agent
+    expect(f.ctx.workingDirectory.environment(session)).toBeUndefined()
+    session.append('workspace-root/change', { cwd: f.root, environment: { id: 'build', cwd: '/srv/app' } })
+    const selected = f.ctx.workingDirectory.environment(session)
+    expect(selected).toEqual({ id: 'build', cwd: '/srv/app' })
+    session.append('workspace-root/change', { cwd: f.root, environment: { id: 'build', cwd: '/srv/app' } })
+    expect(f.ctx.workingDirectory.environment(session)).toBe(selected)
+    session.append('workspace-root/change', { cwd: f.root, environment: { id: 'build', cwd: '/srv/other' } })
+    expect(f.ctx.workingDirectory.environment(session)).toEqual({ id: 'build', cwd: '/srv/other' })
+    // An open Session's client view carries the selection; a Session list row's summary does not.
+    expect(f.ctx.sessionProjections.snapshot(session).values.workingDirectoryEnvironment).toEqual({ id: 'build', cwd: '/srv/other' })
+    expect(f.ctx.sessionProjections.summaryKeys()).not.toContain('workingDirectoryEnvironment')
+    const restored = f.ctx.sessions.create(brandString<SessionId>('restored-selection'), {
+      meta: { cwd: f.root }, seed: session.snapshotEvents(),
+    })
+    expect(f.ctx.workingDirectory.environment(restored)).toEqual({ id: 'build', cwd: '/srv/other' })
+    await f.ctx.workingDirectory.set(f.agent, child)
+    expect(f.ctx.workingDirectory.environment(session)).toBeUndefined()
+    expect(f.ctx.sessionProjections.snapshot(session).values.workingDirectoryEnvironment).toBeNull()
+  })
+
+  it('keeps the local directory of a change that selects a tool environment', async () => {
+    await using f = await fixture()
+    const child = join(f.root, 'child')
+    await mkdir(child)
+    await f.ctx.workingDirectory.set(f.agent, child)
+    f.agent.session.append('workspace-root/change', { cwd: child, environment: { id: 'build', cwd: '/srv/app' } })
+    expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(child)
+    await expect(f.ctx.workingDirectory.ensure(f.agent)).resolves.toBe(child)
+    const restored = f.ctx.sessions.create(brandString<SessionId>('restored-environment'), {
+      meta: { cwd: f.root }, seed: f.agent.session.snapshotEvents(),
+    })
+    expect(f.ctx.workingDirectory.get(restored)).toBe(child)
+  })
+
   it('exposes the current directory in wire observations after replay without an Agent', async () => {
     await using f = await fixture()
     const directory = join(f.root, 'moved')

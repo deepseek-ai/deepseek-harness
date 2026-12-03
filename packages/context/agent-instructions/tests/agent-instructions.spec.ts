@@ -32,7 +32,7 @@ import type {
 } from '@deepseek-ai/dsh-fs'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import ToolRuntime, { type ToolEnvironmentId, type ToolEnvironmentTarget } from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type {
   ToolExecution,
@@ -4409,6 +4409,44 @@ describe('dynamic nested workspace context injection', () => {
     }
   })
 
+  it('projects no nested instructions for a file tool call in an environment the Session has not selected', async () => {
+    const root = join(await tempRepo(), 'virtual-repo')
+    const home = join(await tempRepo(), 'virtual-home')
+    const ctx = new Context()
+    provideWorkingDirectoryFixture(ctx)
+    try {
+      await ctx.plugin(RecordingFileSystem)
+      const fs = ctx.fs as RecordingFileSystem
+      fs.entries.set(join(root, '.git'), { type: 'directory' })
+      fs.entries.set(join(root, 'pkg/AGENTS.md'), { type: 'file', content: 'nested' })
+      fs.entries.set(join(root, 'other/AGENTS.md'), { type: 'file', content: 'other nested' })
+      pinHarnessHome(home)
+      await mountAgentInstructionsPlugin(ctx, { maxBytes: 65536 })
+      const agent = await stubAgent(root)
+      const touch = (callId: string, directory: string, environment?: ToolEnvironmentTarget): void => {
+        ctx.emit('tools/result', stubToolExecution({
+          callId: brandString<ToolCallId>(callId),
+          name: 'write',
+          arguments: { file_path: join(directory, 'file.txt') },
+          agent,
+          signal: new AbortController().signal,
+          ...environment === undefined ? {} : { environment },
+        }), { content: [{ type: 'text', text: 'ok' }], isError: false, value: null })
+      }
+
+      // Projections of one Agent run in order, so the local touch's context follows the remote touch's.
+      touch('remote-write', 'other', { id: brandString<ToolEnvironmentId>('build-host'), cwd: root })
+      touch('local-write', 'pkg')
+      const context = await agentInstructionsOf(agent)
+      expect(context.source.kind === 'agent-instructions' && context.source.changes.map(change => change.path)).toEqual([join('pkg', 'AGENTS.md')])
+    } finally {
+      vi.unstubAllEnvs()
+      await ctx.fiber.dispose()
+      await rm(dirname(root), { recursive: true, force: true })
+      await rm(dirname(home), { recursive: true, force: true })
+    }
+  })
+
   it('attaches newly discovered nested instructions after a successful file read touches a descendant path', async () => {
     const root = await tempRepo()
     const home = await tempRepo()
@@ -5961,7 +5999,7 @@ describe('dynamic nested workspace context injection', () => {
             name: 'read',
             arguments: { file_path: join('pkg', 'deep', 'file.txt') },
             ...exec.agent === undefined ? {} : { agent: exec.agent },
-            parent: exec.token,
+            parent: { token: exec.token, environment: exec.environment },
             ...exec.signal === undefined ? {} : { signal: exec.signal },
           })
           for (const context of nested.additionalContexts ?? []) exec.deferContext(context)
@@ -6015,7 +6053,7 @@ describe('dynamic nested workspace context injection', () => {
 
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('nested-read') as ToolExecutionToken,
-        parent: outerToken,
+        parent: { token: outerToken, environment: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('nested-read'),
         name: 'read',
@@ -6024,7 +6062,7 @@ describe('dynamic nested workspace context injection', () => {
       }), { content: [], isError: false, value: null })
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('nested-non-file') as ToolExecutionToken,
-        parent: outerToken,
+        parent: { token: outerToken, environment: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('nested-non-file'),
         name: 'search',
@@ -6033,7 +6071,7 @@ describe('dynamic nested workspace context injection', () => {
       }), { content: [], isError: false, value: null })
       ctx.emit('tools/result', stubToolExecution({
         token: Symbol('second-nested-read') as ToolExecutionToken,
-        parent: outerToken,
+        parent: { token: outerToken, environment: undefined },
         signal: testToolSignal,
         callId: brandString<ToolCallId>('second-nested-read'),
         name: 'read',

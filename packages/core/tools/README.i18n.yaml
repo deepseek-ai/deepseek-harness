@@ -32,6 +32,9 @@
 /deepseek-ai-dsh-tools/use-this-package/enforce-policy-on-calls:
   en: cbfe8317565ac62d
   zh: 1e71c66941e50881
+/deepseek-ai-dsh-tools/use-this-package/run-tools-in-execution-environments:
+  en: 9a4948ac3744ee37
+  zh: c42e3aca4008912b
 /deepseek-ai-dsh-tools/use-this-package/host-presentation-descriptors:
   en: 258e16bb367229e5
   zh: 7c1eb91062b4e4ad
@@ -84,8 +87,8 @@
   en: 2fbf2175168e8244
   zh: ad59a120b54a0996
 /deepseek-ai-dsh-tools/known-limitations-and-deferred-work:
-  en: c16add449296b80d
-  zh: 6756a1114de2a35b
+  en: 1b4f7507610e548a
+  zh: bc2589abc700fc01
 /deepseek-ai-dsh-tools/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

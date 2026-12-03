@@ -9,26 +9,29 @@
   en: 4a0c23277dea146a
   zh: 79bf3be9bfa5b715
 /deepseek-ai-dsh-environment-ssh/summary:
-  en: 6d506198cf111991
-  zh: b6de2cd7caf1316f
+  en: f8e7d56c4e548961
+  zh: 13df2f78138e303d
 /deepseek-ai-dsh-environment-ssh/table-of-contents:
   en: d152484eb41ac6b4
   zh: ce40cab8e7534137
 /deepseek-ai-dsh-environment-ssh/use-this-package:
-  en: 19e691fe644e3c35
-  zh: 61e087c103397d0f
+  en: e8cb9c4b14975c1a
+  zh: a1d4da3bf14aa22d
 /deepseek-ai-dsh-environment-ssh/use-this-package/host-keys:
   en: c5613b8179b780b9
   zh: b64337a17a0c260e
 /deepseek-ai-dsh-environment-ssh/use-this-package/daemon-bootstrap:
-  en: 04aef60c647c4377
-  zh: ec80b39d14409bbb
+  en: 586f86cf1963c205
+  zh: c77b502bbaf9f572
+/deepseek-ai-dsh-environment-ssh/use-this-package/ripgrep:
+  en: a6bc5bd2d820fd4c
+  zh: fc786468a45845c1
 /deepseek-ai-dsh-environment-ssh/use-this-package/independent-environments:
   en: db4fe28e4074e5b1
   zh: cecba5338707aa45
 /deepseek-ai-dsh-environment-ssh/understand-the-implementation:
-  en: d2cc01e053b5b942
-  zh: 76fda21f0b4728dc
+  en: a18f60a00fa5b099
+  zh: 1c862e8fb9ccca8c
 /deepseek-ai-dsh-environment-ssh/further-exploration:
   en: b0fa4e2aad5c8135
   zh: 9bbcf1614cc26893
@@ -39,8 +42,8 @@
   en: 4f912e6f343086de
   zh: 9ddc299362df3aba
 /deepseek-ai-dsh-environment-ssh/known-limitations-and-deferred-work:
-  en: 79529d372d1a5f94
-  zh: 7d96ecf71e9a89d6
+  en: 50e3fc7a5ad072d8
+  zh: 4f8dc49a5bab302e
 /deepseek-ai-dsh-environment-ssh/known-limitations-and-deferred-work/dev-note:
   en: 63438812d561e19e
   zh: 325c51d89110cbf4

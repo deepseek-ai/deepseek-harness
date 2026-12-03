@@ -520,7 +520,7 @@ describe('nested-call skip', () => {
     ctx.tools.register(textTool('nested', body))
     const nested = {
       ...exec('nested'),
-      parent: Symbol('outer') as ToolExecutionToken,
+      parent: { token: Symbol('outer') as ToolExecutionToken, environment: undefined },
     }
     const result = await executeToolFixture(ctx, nested)
     expect(textOf(result.content)).toBe(body)
