@@ -1,29 +1,10 @@
 name: plugin-compat-publish
 
-# Publishes one plugin-compat analysis run to its pull request: the HTML report as an unzipped
-# artifact of this run, which opens in the browser for anyone who can read the repository, its preview
-# image as a commit under refs/plugin-compat/previews/pr<number> (no branch), and the marked comment
-# that shows the image and links to the report; then the same for the plugins of the plugin index,
-# with its own report, preview ref (pr<number>-internal), and comment. A daily run deletes preview refs
-# past their retention. SECURITY: the publish job holds a token that can write pull requests and repository
-# contents, so it runs the publisher from deepseek-harness/deepseek-harness-check at master, as the
-# Policy checks do, and treats the analysis run's artifact as data that the publisher validates before
-# any write; the artifact's own HTML is never uploaded, the report and its preview are re-rendered from
-# the validated JSON. The same job parses that artifact (zod, the HTML renderer, and librsvg through
-# sharp for the preview), so an exploitable flaw in that code, or a change to that repository's
-# master, could use the contents: write token, which can create branches and tags and push to
-# unprotected refs. That risk is accepted in exchange for one job; the job itself pushes nothing.
-# Every other action is pinned to a commit.
-#
-# The internal job analyzes the plugins of the plugin index on the analysis run's declarations, on the
-# in-house runner that reaches the plugin index and the GitLab that hosts its plugins. The plugin index
-# URL, the GitLab host, and the token are secrets of the `plugin-compat-internal` environment, which
-# admits only the default branch, and reach only the analyze-internal step, which fetches the plugins
-# with the token and removes it before the analysis reads the declarations; the job writes nothing but
-# its own artifact. The in-house runners are persistent VMs that also run pull request jobs when ci.yml
-# fails over to them, so code such a job left on a VM could read the token; that risk is accepted for a
-# read-only token. The publish-internal job then publishes that artifact as a comment of its own, like
-# the publish job.
+# Publishes each plugin-compat run's community and plugin index reports as pull request comments and
+# deletes expired preview refs daily. Each job is one call of the deepseek-harness-check plugin-compat
+# action at master, which validates the analysis artifacts before any write
+# (packages/plugin-compat/README.md there). SECURITY: that repository's master runs with the publish
+# jobs' write token and with the internal job's secrets on persistent self-hosted runners.
 
 on:
   workflow_run:
@@ -43,156 +24,55 @@ env:
 jobs:
   publish:
     name: plugin compatibility publisher
-    # A run whose jobs were skipped (a title or body edit), that a newer run cancelled, or that waits
-    # for approval analyzed nothing; publishing it would report a failure over a valid report.
+    # A skipped, cancelled, or unapproved run analyzed nothing.
     if: >-
       github.event_name == 'workflow_run'
       && github.event.workflow_run.event == 'pull_request'
       && !contains(fromJSON('["skipped", "cancelled", "action_required"]'), github.event.workflow_run.conclusion)
-    # contents: write creates the preview commit and its ref through the Git Data API; the job pushes nothing.
+    # contents: write stores the preview image as a commit and ref.
     permissions:
       contents: write
       pull-requests: write
       actions: read
-    # Each comment of one pull request is published serially (the run title names the pull request); a stale run
-    # is detected by the publisher comparing the run head with the pull request head, not by cancellation. The
-    # internal comment has a group of its own, so the community comment never waits for the in-house runner.
+    # One comment per pull request publishes serially; the run title names the pull request.
     concurrency:
       group: plugin-compat-publish-${{ github.event.workflow_run.display_title }}
       cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      # Only the manifest that names the pnpm version; no file of this repository runs in this job.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
         with:
-          ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: package.json
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
+          command: publish
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
-
-      # Downloads the analysis artifact, validates it, and renders the HTML report. A closed or stale
-      # pull request is skipped, and a failed analysis or an invalid artifact is written to the comment
-      # here; both leave `html` empty, so the next two steps do not run.
-      - name: Validate and render the report
-        id: render
-        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
-        with:
-          command: render
-          work-dir: ${{ runner.temp }}/plugin-compat-publish
-
-      # Unzipped, so the artifact link opens the report in the browser. A failed upload leaves
-      # `artifact-url` empty and the next step reports it in the comment; a rerun replaces the report.
-      - name: Upload the HTML report
-        id: upload
-        if: steps.render.outputs.html != ''
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          path: ${{ steps.render.outputs.html }}
-          archive: false
-          overwrite: true
-
-      - name: Write the comment
-        if: steps.render.outputs.html != ''
-        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
-        with:
-          command: comment
-          work-dir: ${{ runner.temp }}/plugin-compat-publish
-          report-url: ${{ steps.upload.outputs.artifact-url }}
 
   internal:
     name: internal plugin compatibility
-    # The same runs as the publish job; an internal failure is reported by publish-internal.
     if: >-
       github.event_name == 'workflow_run'
       && github.event.workflow_run.event == 'pull_request'
       && !contains(fromJSON('["skipped", "cancelled", "action_required"]'), github.event.workflow_run.conclusion)
+    # Admits only the default branch and holds the plugin index secrets.
     environment: plugin-compat-internal
-    # actions: read downloads the analysis run's declarations archives.
     permissions:
       contents: read
       actions: read
-    # The in-house pool reaches the plugin index and its GitLab. No cache steps: saving here would
-    # poison the hosted cache namespace with self-hosted paths.
+    # Only the in-house pool reaches the plugin index and its GitLab.
     runs-on: [self-hosted, linux, x64, vm-backup]
     timeout-minutes: 30
     steps:
-      # The Git history the analysis checks the head and merge base in, plus the manifest that names the pnpm
-      # version; no file of this repository runs in this job.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
         with:
-          ref: ${{ github.event.repository.default_branch }}
-          fetch-depth: 0
-          filter: blob:none
-          sparse-checkout: package.json
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      # As in plugin-compat.yml's analyze job: the read-only token reaches only this fetch, through a credential
-      # helper that reads it from the environment.
-      - name: Fetch the analyzed head
-        env:
-          GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          git -c credential.helper= \
-            -c 'credential.helper=!f() { echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f' \
-            fetch --no-tags origin "$HEAD_SHA"
-
-      # Off the root partition's /tmp, as in ci-master.yml's self-hosted lane.
-      - name: Redirect Node compile cache to runner temp
-        run: echo "NODE_COMPILE_CACHE=${{ runner.temp }}/node-compile-cache" >> "$GITHUB_ENV"
-
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
+          command: internal
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
-
-      # A missing archive (its `types` job failed) leaves its directory empty; the analysis then fails naming
-      # the unprepared checkout.
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        continue-on-error: true
-        with:
-          pattern: plugin-compat-types-*
-          path: ${{ runner.temp }}/types
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
-
-      - name: Analyze the plugin index
-        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
-        with:
-          command: analyze-internal
-          types-dir: ${{ runner.temp }}/types
-          out-dir: ${{ runner.temp }}/plugin-compat-internal
           plugin-index-url: ${{ secrets.PLUGIN_COMPAT_INDEX_URL }}
           gitlab-host: ${{ secrets.PLUGIN_COMPAT_GITLAB_HOST }}
           gitlab-token: ${{ secrets.PLUGIN_COMPAT_GITLAB_TOKEN }}
 
-      # Uploaded even after a failure, as in plugin-compat.yml; publish-internal validates every file.
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        if: ${{ !cancelled() }}
-        with:
-          name: plugin-compat-internal
-          path: ${{ runner.temp }}/plugin-compat-internal/
-          if-no-files-found: ignore
-          overwrite: true
-
   publish-internal:
     name: internal plugin compatibility publisher
     needs: internal
-    # Runs after a failed internal job too, so its comment reports the failure.
+    # After a failed internal job too, so the comment reports the failure.
     if: ${{ !cancelled() && needs.internal.result != 'skipped' }}
     permissions:
       contents: write
@@ -204,48 +84,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      # Only the manifest that names the pnpm version; no file of this repository runs in this job.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
         with:
-          ref: ${{ github.event.repository.default_branch }}
-          sparse-checkout: package.json
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
+          command: publish-internal
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
-
-      # As in the publish job, on this run's plugin-compat-internal artifact.
-      - name: Validate and render the internal report
-        id: render
-        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
-        with:
-          command: render-internal
-          work-dir: ${{ runner.temp }}/plugin-compat-publish
-          internal-result: ${{ needs.internal.result }}
-
-      - name: Upload the internal HTML report
-        id: upload
-        if: steps.render.outputs.html != ''
-        continue-on-error: true
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          path: ${{ steps.render.outputs.html }}
-          archive: false
-          overwrite: true
-
-      - name: Write the internal comment
-        if: steps.render.outputs.html != ''
-        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
-        with:
-          command: comment-internal
-          work-dir: ${{ runner.temp }}/plugin-compat-publish
-          report-url: ${{ steps.upload.outputs.artifact-url }}
           internal-result: ${{ needs.internal.result }}
 
   prune-previews:
@@ -256,22 +98,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      # Only the manifest that names the pnpm version; no file of this repository runs in this job.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
         with:
-          sparse-checkout: package.json
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
-        with:
-          dest: ${{ runner.temp }}/setup-pnpm
-
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
+          command: prune
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
-
-      - name: Delete expired preview refs
-        uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
-        with:
-          command: prune-previews
