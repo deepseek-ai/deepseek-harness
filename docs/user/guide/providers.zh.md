@@ -171,7 +171,7 @@ DeepSeek 将省略的 `inputModalities` 视为纯文本，并拒绝空列表。�
               max: max
 ```
 
-网关并不提供推理能力的内置提供商模型，可在 `modelOverrides` 下用 `reasoningEfforts: false` 去掉其等级；之后再为它选择等级会被拒绝并报 `UNSUPPORTED_REASONING_EFFORT`。DeepSeek 自身的路由不需要以上任何配置：其模型已经提供 `off`、`low`、`high` 和 `max`，`llm-deepseek.reasoningEffort` 设置选择器的起始默认值：
+网关并不提供推理能力的内置提供商模型，可在 `modelOverrides` 下用 `reasoningEfforts: false` 去掉其等级；之后再为它选择等级会被拒绝并报 `UNSUPPORTED_REASONING_EFFORT`。DeepSeek 自身的路由不需要以上任何配置：其模型在选择器中已经提供 `low`、`high` 和 `max`，`llm-deepseek.reasoningEffort` 设置选择器的起始默认值；`off` 只作为该默认值出现在选择器中：
 
 ```yaml
 - id: llm-deepseek

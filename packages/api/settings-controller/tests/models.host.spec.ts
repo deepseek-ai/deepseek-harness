@@ -165,6 +165,29 @@ describe('models catalog', () => {
       ])
     } finally { await ctx.fiber.dispose() }
   })
+
+  it('omits hidden reasoning efforts except the model default', async () => {
+    const { ctx, models } = await boot()
+    const off = { id: brandString<ReasoningEffortId>('off'), name: 'Off', hidden: true as const }
+    const high = { id: brandString<ReasoningEffortId>('high'), name: 'High' }
+    ctx.llm.registerAdapter(['hidden-off'], new CatalogAdapter('Hidden Off', [
+      { provider: 'hidden-off', id: 'model', name: 'Model' },
+    ], { efforts: [off, high], defaultEffort: high.id }))
+    ctx.llm.registerAdapter(['default-off'], new CatalogAdapter('Default Off', [
+      { provider: 'default-off', id: 'model', name: 'Model' },
+    ], { efforts: [off, high], defaultEffort: off.id }))
+    ctx.llm.registerAdapter(['provider-default'], new CatalogAdapter('Provider Default', [
+      { provider: 'provider-default', id: 'model', name: 'Model' },
+    ], { efforts: [off, high] }))
+    try {
+      const catalog = await models.catalog()
+      expect(catalog.groups.map(group => group.models[0]?.reasoning)).toEqual([
+        { efforts: [{ id: 'high', name: 'High' }], defaultEffort: 'high' },
+        { efforts: [{ id: 'off', name: 'Off' }, { id: 'high', name: 'High' }], defaultEffort: 'off' },
+        { efforts: [{ id: 'high', name: 'High' }] },
+      ])
+    } finally { await ctx.fiber.dispose() }
+  })
 })
 
 describe('models initializeDefaultModel', () => {

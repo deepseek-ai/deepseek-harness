@@ -863,6 +863,7 @@ export class LlmRuntime extends TypertRemoteService {
         id: effort.id,
         name: effort.name,
         ...effort.description === undefined ? {} : { description: effort.description },
+        ...effort.hidden === true ? { hidden: true as const } : {},
       }
     })
     if (reasoning.defaultEffort !== undefined && !seen.has(reasoning.defaultEffort)) {

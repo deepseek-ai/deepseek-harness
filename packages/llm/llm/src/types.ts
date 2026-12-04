@@ -418,6 +418,8 @@ export interface LlmReasoningEffortInfo {
   name: string
   /** Optional user-facing distinction from otherwise similar efforts. */
   description?: string
+  /** `true` when requests accept the effort and the adapter does not offer it for a person to select. */
+  hidden?: true
 }
 
 /** Selectable reasoning efforts for one exact provider/model route. */

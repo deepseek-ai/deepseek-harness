@@ -8,12 +8,15 @@ const OFF_REASONING_EFFORT = brandString<ReasoningEffortId>('off')
 const LOW_REASONING_EFFORT = brandString<ReasoningEffortId>('low')
 const HIGH_REASONING_EFFORT = brandString<ReasoningEffortId>('high')
 const MAX_REASONING_EFFORT = brandString<ReasoningEffortId>('max')
+// Conversations with thinking disabled give poor results, so selectors do not offer `off`.
+const OFF_EFFORT = {
+  id: OFF_REASONING_EFFORT,
+  name: 'Off',
+  description: 'Use for simple tasks that do not need reasoning.',
+  hidden: true,
+} as const
 const REASONING_EFFORTS = [
-  {
-    id: OFF_REASONING_EFFORT,
-    name: 'Off',
-    description: 'Use for simple tasks that do not need reasoning.',
-  },
+  OFF_EFFORT,
   {
     id: LOW_REASONING_EFFORT,
     name: 'Low',
@@ -30,13 +33,7 @@ const REASONING_EFFORTS = [
     description: 'Reserve for the hardest quality-first tasks.',
   },
 ] as const
-const OFF_ONLY_REASONING_EFFORTS = [
-  {
-    id: OFF_REASONING_EFFORT,
-    name: 'Off',
-    description: 'Use for simple tasks that do not need reasoning.',
-  },
-] as const
+const OFF_ONLY_REASONING_EFFORTS = [OFF_EFFORT] as const
 
 /** Advertise one catalog entry.
  * @param provider - registered provider id.

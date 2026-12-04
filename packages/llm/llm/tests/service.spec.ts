@@ -820,6 +820,7 @@ describe('LlmRuntime', () => {
       efforts: [
         { id: brandString<ReasoningEffortId>('standard'), name: 'Standard' },
         { id: brandString<ReasoningEffortId>('ultra'), name: 'Ultra', description: 'Largest budget' },
+        { id: brandString<ReasoningEffortId>('unoffered'), name: 'Unoffered', hidden: true as const },
       ],
       defaultEffort: brandString<ReasoningEffortId>('standard'),
     }
@@ -846,6 +847,8 @@ describe('LlmRuntime', () => {
     })
     const explicit = { provider: 'route', model: 'model', reasoningEffort: brandString<ReasoningEffortId>('ultra') }
     await expect(ctx.llm.resolveCallConfig(explicit)).resolves.toBe(explicit)
+    const hidden = { provider: 'route', model: 'model', reasoningEffort: brandString<ReasoningEffortId>('unoffered') }
+    await expect(ctx.llm.resolveCallConfig(hidden)).resolves.toBe(hidden)
     const providerDefault = { provider: 'route', model: 'providerDefault' }
     await expect(ctx.llm.resolveCallConfig(providerDefault)).resolves.toBe(providerDefault)
   })
