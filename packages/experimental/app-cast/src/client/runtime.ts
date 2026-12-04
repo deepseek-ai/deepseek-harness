@@ -5,6 +5,20 @@ import type { TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-app-cast/remote'
 import type { AppCastId, AppCastState } from '../types.ts'
 
+/** Wait between subscriptions; switching Sessions releases the timer immediately. */
+function waitToReconnect(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = (): void => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+    const timer = setTimeout(finish, ms)
+    signal.addEventListener('abort', finish, { once: true })
+    if (signal.aborted) finish()
+  })
+}
+
 /** Keeps user dismissals local until the Host removes the capture or reports a newer visit. */
 export class AppCastClient {
   /** Latest visible capture states for this client; empty while nothing is watched. */
@@ -14,8 +28,10 @@ export class AppCastClient {
   private readonly dismissed = new Map<AppCastId, number>()
   private readonly pending = new Set<Promise<void>>()
 
-  /** @param remote Application casting Remote. @param report Report transport errors. */
-  constructor(private readonly remote: TypertClientRemote['appCast'], private readonly report: (error: unknown) => void) {}
+  /** @param remote Application casting Remote. @param report Report terminal transport errors.
+   * @param reconnectDelay Reads the delay between subscription attempts. */
+  constructor(private readonly remote: TypertClientRemote['appCast'], private readonly report: (error: unknown) => void,
+    private readonly reconnectDelay: () => number) {}
 
   private track(task: Promise<void>): void {
     this.pending.add(task)
@@ -38,17 +54,24 @@ export class AppCastClient {
   }
 
   private async observe(session: SessionId, signal: AbortSignal): Promise<void> {
-    try {
-      for await (const snapshot of this.remote.events(session, signal)) {
-        if (signal.aborted) break
-        for (const [id, visit] of this.dismissed) {
-          if (!snapshot.some(state => state.id === id && state.visit <= visit)) this.dismissed.delete(id)
+    const watching = (): boolean => !signal.aborted
+    while (watching()) {
+      try {
+        for await (const snapshot of this.remote.events(session, signal)) {
+          if (signal.aborted) return
+          for (const [id, visit] of this.dismissed) {
+            if (!snapshot.some(state => state.id === id && state.visit <= visit)) this.dismissed.delete(id)
+          }
+          this.windows.set(snapshot.filter(state => !this.dismissed.has(state.id)))
         }
-        this.windows.set(snapshot.filter(state => !this.dismissed.has(state.id)))
+      } catch (error) {
+        if (signal.aborted) return
+        if (!(error instanceof Error && 'code' in error && (error.code === 'gateway/carrier-lost'
+          || error.code === 'gateway/invocation-unavailable' || error.code === 'gateway/service-unavailable'))) throw error
+      } finally {
+        if (!signal.aborted) this.windows.set([])
       }
-      if (!signal.aborted) throw new Error('Application preview connection ended.')
-    } finally {
-      if (!signal.aborted) this.windows.set([])
+      await waitToReconnect(this.reconnectDelay(), signal)
     }
   }
 

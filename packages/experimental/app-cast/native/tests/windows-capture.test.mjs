@@ -61,6 +61,10 @@ test('a visible cast reports its window, redraws during resizing, settles at the
       }
     }, addon.createBudget(bytes), identity.adapter, 3000)
     helper = launch(path(`../bin/win32-${process.arch}/dsh-app-cast-helper.exe`), message => messages.push(message))
+    helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'empty', cast: 'empty', tx: receiver.tx, windowId: identity.empty,
+      frameRate: 30, resizeSettleMs: 0, connectTimeoutMs: 3000 }) + '\n')
+    await until(() => messages.some(message => message.id === 'empty'), 'empty capture area rejected')
+    assert.equal(messages.find(message => message.id === 'empty')?.error?.code, 'window-not-found')
     for (const [sourceId, expected] of [[identity.menu, identity.windowId], [identity.nested, identity.windowId],
       [identity.detached, null], [identity.document, identity.document], [identity.windowId, identity.windowId]]) {
       helper.child.stdin.write(JSON.stringify({ op: 'resolveWindow', id: sourceId, windowId: sourceId }) + '\n')

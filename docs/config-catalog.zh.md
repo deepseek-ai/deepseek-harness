@@ -431,11 +431,12 @@ export interface SearchLimits {
 ## `@deepseek-ai/dsh-app-cast`
 
 - `inject`: `subprocess`
-- `source`: [`packages/experimental/app-cast/src/config.ts:5`](../packages/experimental/app-cast/src/config.ts)
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/experimental/app-cast/src/config.ts:6`](../packages/experimental/app-cast/src/config.ts)
 
 ```ts config-catalog
 /** Deployment-specific capture limits, independent of model screenshot dimensions. */
-export interface Config {
+export interface Config extends AppCastClientConfig {
   /** Maximum captured frames per second while visible. */
   frameRate: number
   /** Delay before applying changed capture dimensions; visibility changes apply immediately. */
@@ -448,8 +449,16 @@ export interface Config {
   turnEndTimeoutMs: number
   /** Deadline for helper readiness, commands and graceful shutdown. */
   helperTimeoutMs: number
+  /** Maximum duration of one macOS accessibility message during document lookup. */
+  axTimeoutMs: number
   /** Deadline for connecting a producer to its frame-forwarding receiver. */
   connectTimeoutMs: number
+}
+
+/** Subscription timing published to the Desktop client. */
+export interface AppCastClientConfig {
+  /** Delay before reopening an interrupted preview subscription. */
+  reconnectDelayMs: Volatile<number>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-app-cast -->

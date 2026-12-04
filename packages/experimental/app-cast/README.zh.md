@@ -43,8 +43,10 @@ node packages/experimental/app-cast/native/build.mjs
 | `maxWindowsPerSession` | `3` | 每个会话同时显示的窗口数量上限。 |
 | `idleTimeoutMs` | `60000` | 最后一次操作完成或重试成功后，实时预览的空闲保留时间（毫秒）。 |
 | `turnEndTimeoutMs` | `10000` | 每轮结束到本会话已显示的预览收起的毫秒数。 |
-| `helperTimeoutMs` | `10000` | helper 就绪、命令和关闭期限。 |
+| `helperTimeoutMs` | `10000` | helper 就绪、命令和关闭期限，也是查找被访问窗口所属文档的总时限。查找超时至多让对应的预览失败。就绪或其他命令超时会结束 helper，它服务的预览全部失败。 |
+| `axTimeoutMs` | `350` | 文档查找期间单条 macOS 辅助功能消息的最长等待时间。 |
 | `connectTimeoutMs` | `10000` | 单路生产端的建连时限。Host 额外等待 `helperTimeoutMs` 接收结果，建连超时只关闭该路预览通道。 |
+| `reconnectDelayMs` | `1000` | 当前会话的预览订阅结束或中断后，Client 重新订阅前的等待时间。它是同步到 Client 的 volatile 字段，Client 在每次等待前读取。 |
 
 <a id="understand-the-implementation"></a>
 ## 理解实现
@@ -52,9 +54,13 @@ node packages/experimental/app-cast/native/build.mjs
 <details>
 <summary>实现细节——点击展开</summary>
 
-本插件监听 `cua/window-access`。轮次进行中，应用授权放行对显式窗口的操作后，CUA 发出该事件。该会话的每个观看连接各自启动采集，独立持有生产端连接和接收通道。分配预览和 GPU 通道前，Host 让采集 helper 解析被访问的窗口。Windows 沿同进程内临时窗口的 owner 关系定位文档；macOS 使用辅助功能窗口关系和 Quartz 窗口 ID。开始采集时，helper 从操作系统读取窗口所属进程及其启动时间，并把应用名、标题和尺寸返回给 Host。预览使用事件中的应用名，即 CUA 授权决定显示的名称；该名称为空时才使用 helper 读取的名称。窗口关闭或所属进程变化时停止采集。关闭预览、空闲到期、Agent 销毁以及本 Host 保存的撤销也会停止采集。
+本插件监听 `cua/window-access`。轮次进行中，应用授权放行对显式窗口的操作后，CUA 发出该事件。该会话的每个观看连接各自启动采集，独立持有生产端连接和接收通道。分配预览和 GPU 通道前，Host 让采集 helper 解析被访问的窗口。Windows 沿同进程内临时窗口的 owner 关系定位文档；macOS 使用辅助功能窗口关系和 Quartz 窗口 ID。这次查找的总时限为 `helperTimeoutMs`，在 macOS 上每条辅助功能消息的时限为 `axTimeoutMs`。消息未得到应答时视为没有取到值，查找继续进行。开始采集时，helper 从操作系统读取窗口所属进程及其启动时间，并把应用名、标题和尺寸返回给 Host。预览使用事件中的应用名，即 CUA 授权决定显示的名称；该名称为空时才使用 helper 读取的名称。窗口关闭或所属进程变化时停止采集。关闭预览、空闲到期、Agent 销毁以及本 Host 保存的撤销也会停止采集。
+
+查找超过总时限至多让对应的预览失败。helper 继续服务其他预览，Host 丢弃迟到的应答。helper 退出或错过其他时限，会让它服务的预览全部失败。此后的重试或下一次窗口访问会启动新的 helper。
 
 macOS 使用 ScreenCaptureKit 按源窗口像素尺寸采集，macOS 14.2 及以上请求包含子窗口。Metal 将最近的完整帧缩放到预览尺寸的 SDK 表面。Apple GPU 使用共享纹理，Intel 和 AMD GPU 使用托管纹理，并在提交画面前同步输出。调整预览大小时采集配置保持不变，使系统可以持续显示窗口共享指示器。预览可见期间，helper 会保留一帧完整的源画面，以便在源窗口静止时调整预览。隐藏预览时停止采集，重新显示后恢复。Windows 11 24H2 及以上的 WGC 会在文档窗口范围内绘制符合条件的附属窗口，较早的 Windows 版本只采集文档。拖动预览尺寸时，WGC 会话持续按源窗口分辨率采集。D3D11 将最近的完整帧缩放到稳定后的输出尺寸。无论预览是否可见，helper 都会检查 HWND 是否仍属于开始采集时解析出的进程。预览尺寸与 DPR 决定转发帧尺寸，且不超过源分辨率。连续像素不进入 JSON 或 React 状态。每个预览都通过 video 元素显示接收到的帧。
+
+每个观看连接就是一个 Client 在连接到 Host 期间为其当前会话保持的预览订阅。会话变化或与 Host 建立新连接时，Client 建立新的订阅。Host 结束订阅、订阅的载体丢失，或 Host 端点不可用（例如 Host 重新加载期间）时，Client 也会在等待 `reconnectDelayMs` 后重新订阅同一会话。重新订阅前 Client 先移除预览，Host 停止已结束连接的采集，各预览在对应窗口下一次被访问时恢复。其他订阅错误记录在诊断中，不再重试。
 
 Client 注册一个 `shell.overlay` 条目，在 portal 到文档 body 的图层中渲染预览。ui-theme 没有 z-index 刻度，因此该图层自行声明层叠层级 65：高于右侧栏浮窗（60），低于窄窗口抽屉和 DockKit 菜单（70）。`CastFloats` 发布每个已显示采集的矩形、层叠顺序以及用户是否移动或缩放过该预览，并在采集离开时删除这一项。摆放时按其他预览的实际绘制尺寸计算。窗口变小时，预览在窗口内按适配后的尺寸绘制，不改写记录的矩形。窗口宽高比到达或变化时，用户未移动或缩放过的预览按新尺寸重新摆放，若新尺寸在原位置仍放得下则保持原位；移动或缩放过的预览保持左上角和长边不变。
 
@@ -91,7 +97,7 @@ Client 注册一个 `shell.overlay` 条目，在 portal 到文档 body 的图层
 
 - 共享同一 profile 的另一个 Host 保存的撤销不会立即关闭本 Host 的预览；这些预览仍按空闲时限收起。
 
-- 打包的 Desktop 尚不携带 helper：该 bundle 不在安装包内，打包找不到需要构建的 `dsh.native` 声明。把它作为可选 bundle 随安装包发布需要一个经批准的插件图标。
+- 正式签名的 macOS 构建尚未完成验收。验收要求同一团队的签名：带团队签名的 `DSH Computer Use.app` 只在内置采集 helper 带有该团队的签名时启动它。验收还要求在只有 Computer use 持有屏幕录制授权、DSH Desktop 没有该授权时，预览显示真实的窗口画面（[决策记录](../../../.agents/notes/implemented/architecture/2026-12-03-app-cast-computer-use-companion.zh.md)）。「应用投屏」行默认保持关闭。
 
 - helper 只在开始采集时解析窗口所属进程。如果窗口在此之前关闭且操作系统复用了它的标识，预览会显示当前持有该标识的窗口，直到采集停止；预览不需要单独授权（[决策记录](../../../.agents/notes/implemented/architecture/2026-11-30-app-cast-window-access-events.zh.md)）。
 

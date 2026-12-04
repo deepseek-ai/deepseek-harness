@@ -234,6 +234,8 @@ static void captureLoop(Request const& req, string const& application, Job& job,
     auto closed = std::make_shared<std::atomic_bool>(false);
     auto revoked = item.Closed(winrt::auto_revoke, [closed](auto&&, auto&&) { *closed = true; });
     if (!req.target.matches()) throw Failure("window-not-found", "The selected window is unavailable.");
+    auto source = item.Size();
+    if (source.Width <= 0 || source.Height <= 0) throw Failure("window-not-found", "The selected window has no capture area.");
     dsh_frame_forwarding_connect_options options{};
     options.timeout_ms = req.timeout;
     options.cancellation_context = &job;
@@ -245,8 +247,8 @@ static void captureLoop(Request const& req, string const& application, Job& job,
     if (!client) throw Failure(job.cancel ? "cancelled" : (string(detail).rfind("channel-busy", 0) == 0 ? "busy" : "native-error"),
         "Could not connect the frame-forwarding producer.");
     Graphics graphics(static_cast<ID3D11Device*>(dsh_frame_forwarding_device(client)));
-    auto source = item.Size();
-    if (*closed || !req.target.matches()) throw Failure("window-not-found", "The selected window closed.");
+    source = item.Size();
+    if (source.Width <= 0 || source.Height <= 0 || *closed || !req.target.matches()) throw Failure("window-not-found", "The selected window closed.");
     auto window = object();
     str(window, L"appName", application);
     str(window, L"title", windowTitle(req.target.hwnd));

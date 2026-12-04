@@ -23,28 +23,31 @@ export interface CompanionLauncher extends CuaCompanionLauncher {
  */
 export function createCompanionLauncher(owner: { subprocess: Pick<SubprocessRuntime, 'spawn'> }, config: NativeClientConfig,
   createChannel: NativeChannelFactory, logger: { warn(error: unknown): void }): CompanionLauncher {
-  const clients = new Set<NativeClient>()
-  const release = (client: NativeClient): Promise<void> => {
-    clients.delete(client)
-    return client.dispose().catch((error: unknown) => { logger.warn(error) })
-  }
+  const connections = new Set<() => Promise<void>>()
   return {
     async startCompanion(kind, socket, signal) {
       signal.throwIfAborted()
       const client = new NativeClient(owner, config, createChannel)
-      clients.add(client)
-      const held = (): void => { void release(client) }
-      signal.addEventListener('abort', held, { once: true })
+      let closing: Promise<void> | undefined
+      const release = (): Promise<void> => {
+        closing ??= client.dispose().catch((error: unknown) => { logger.warn(error) }).finally(() => {
+          connections.delete(release)
+          signal.removeEventListener('abort', aborted)
+        })
+        return closing
+      }
+      const aborted = (): void => { void release() }
+      connections.add(release)
+      signal.addEventListener('abort', aborted, { once: true })
       try {
         Ready.parse(await client.request('startCompanion', { kind, socket }, signal))
       } catch (error) {
-        signal.removeEventListener('abort', held)
-        await release(client)
+        await release()
         throw error
       }
     },
     async dispose() {
-      await Promise.all([...clients].map(release))
+      await Promise.all(Array.from(connections, close => close()))
     },
   }
 }

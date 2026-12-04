@@ -17,6 +17,8 @@ struct Request: Decodable {
     let tx: String?
     let windowId: String?
     let frameRate: Double?
+    let lookupTimeoutMs: UInt32?
+    let axTimeoutMs: UInt32?
     let connectTimeoutMs: UInt32?
     let resizeSettleMs: UInt32?
 }

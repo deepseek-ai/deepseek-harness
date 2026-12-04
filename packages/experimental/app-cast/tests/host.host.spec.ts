@@ -32,7 +32,7 @@ const application = (name = 'app') => brandString<CuaWindowAccessEvent['appId']>
 /** Display metadata that the mocked helper reports for a started window. */
 const metadata = (windowId: unknown) => ({ appName: 'Fixture', title: `Window ${String(windowId)}`, width: 800, height: 600 })
 
-function fixture(maxWindowsPerSession = 3, config: Partial<Config> = {}) {
+function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconnectDelayMs'>> = {}) {
   const ctx = new Context()
   const commands: Record<string, unknown>[] = []
   const spawned: string[] = []
@@ -377,6 +377,7 @@ test.each([true, false])('a popup retry follows its owner only while its card re
   await f.access('menu')()
   const failed = await f.state('failed')
   f.onCommand((command) => { if (command.windowId === 'menu') request.resolve(command); else f.answer(command) })
+  f.service.retry(failed.id, failed.visit)
   f.service.retry(failed.id, failed.visit)
   const resolving = await request.promise
   if (dismissed) await f.service.dismiss(failed.id, failed.visit)
@@ -885,4 +886,78 @@ test('the Loader composition rejects unsupported display before starting a helpe
   expect(service?.config.frameRate).toBe(24)
   await expect(service.events(session, new AbortController().signal)[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: 'capture-unavailable' })
   expect(spawn).not.toHaveBeenCalled()
+})
+
+test('a slow presentation lookup fails only its own preview and its late reply leaves the active document streaming', async () => {
+  useClock()
+  const f = fixture(3, { helperTimeoutMs: 200 })
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  const pending = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((command) => {
+    if (command.op === 'resolveWindow' && command.windowId === 'B') pending.resolve(command)
+    else f.answer(command)
+  })
+  const finish = f.access('B')()
+  const lookup = await pending.promise
+  await vi.advanceTimersByTimeAsync(200)
+  await finish
+  const roster = await f.until(states => states.some(state => state.failure?.code === 'capture-failed'))
+  expect(roster[0]).toMatchObject({ id: a.id, status: 'streaming', media: a.media })
+  f.answer(lookup)
+  await f.access('C')()
+  await f.until(states => states[2]?.status === 'streaming')
+  expect(f.frames.close).not.toHaveBeenCalled()
+  expect(f.spawned).toHaveLength(1)
+})
+
+test('companion EOF fails the active preview and a retry starts a replacement', async () => {
+  const f = fixture()
+  f.launcher()
+  await f.next()
+  await f.access('A')()
+  await f.state('streaming')
+  f.exits[0]!()
+  const failed = await f.state('failed')
+  expect(f.holds[0]?.aborted).toBe(true)
+  expect(failed.media).toBeUndefined()
+  f.service.retry(failed.id, failed.visit)
+  await f.state('streaming')
+  expect(f.launches).toHaveLength(2)
+})
+
+test('a revoked lookup cannot open a window from a concurrent native reply', async () => {
+  const f = fixture()
+  await f.next()
+  f.onCommand((command) => {
+    f.answer(command)
+    f.ctx.emit('cua/app-revoked', { appId: application() })
+  })
+  await f.access('A')()
+  expect(f.frames.channel).not.toHaveBeenCalled()
+})
+
+test('closing the viewer cancels an unanswered lookup', async () => {
+  const f = fixture(), started = Promise.withResolvers<undefined>()
+  await f.next()
+  f.onCommand(() => { started.resolve(undefined) })
+  const visit = f.access('A')()
+  await started.promise
+  await f.events.return?.()
+  await visit
+  expect(f.frames.channel).not.toHaveBeenCalled()
+  expect(f.timeline).toEqual(['spawn 0', 'exit 0'])
+})
+
+test('an unexpected exit reports a failed helper shutdown', async () => {
+  const f = fixture()
+  await f.next()
+  await f.access('A')()
+  await f.state('streaming')
+  const failure = new Error('could not confirm exit')
+  f.waitForExit.mockRejectedValueOnce(failure)
+  f.exits[0]!()
+  await f.state('failed')
+  expect(f.warn).toHaveBeenCalledWith(failure)
 })

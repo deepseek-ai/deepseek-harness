@@ -68,10 +68,10 @@ function viewportBounds(): FloatBounds {
   return { top, width: window.innerWidth, height: window.innerHeight }
 }
 
-function register(ctx: Context): void {
+function register(ctx: Context, reconnectDelay: () => number): void {
   const sidebar = ctx.sidebarRight
   const report = (error: unknown): void => { ctx.logger.warn(error) }
-  const runtime = new AppCastClient(ctx.remote.appCast, report)
+  const runtime = new AppCastClient(ctx.remote.appCast, report, reconnectDelay)
   const floats = new CastFloats(viewportBounds)
   ctx.effect(() => () => runtime.dispose())
   ctx.effect(() => runtime.windows.subscribe(() => { floats.sync(runtime.windows.getSnapshot()) }))
@@ -108,11 +108,13 @@ function register(ctx: Context): void {
 /** Mount auto-casting for the lifetime of its Desktop renderer.
  * @param ctx Client scope.
  * @param contribution Generated Remote.
+ * @param reconnectDelay Reads the delay before reopening an interrupted subscription.
  * @returns Ordered teardown.
  */
-export async function mountAppCast(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
+export async function mountAppCast(ctx: Context, contribution: TypertRemoteContribution,
+  reconnectDelay: () => number): Promise<() => Promise<void>> {
   const unmount = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.appCast', 'connection', 'slots', 'locale', 'sidebarRight', 'frameForwarding'], register)
+  const ui = ctx.inject(['remote.appCast', 'connection', 'slots', 'locale', 'sidebarRight', 'frameForwarding'], (scope) => { register(scope, reconnectDelay) })
   const dispose = ctx.effect(function* () { yield unmount; yield ui.dispose })
   try { await ui.await() } catch (error) { await dispose(); throw error }
   return dispose

@@ -21,6 +21,7 @@ func resolveWindow(_ windowId: String) async throws -> SelectedWindow {
     let capacity = 64
     var start = [CChar](repeating: 0, count: capacity)
     guard let id = UInt32(windowId), let window = content.windows.first(where: { $0.windowID == id }),
+          window.frame.width.isFinite, window.frame.height.isFinite, window.frame.width > 0, window.frame.height > 0,
           let pid = window.owningApplication?.processID, dsh_app_cast_process_start(pid, &start, capacity) != 0 else {
         throw HelperFailure(code: "window-not-found", message: "The selected window is no longer available.")
     }

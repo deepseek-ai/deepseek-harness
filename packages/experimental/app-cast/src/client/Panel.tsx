@@ -122,9 +122,7 @@ export function Panel({
               {state.failure.code === 'screen-recording-required' && (
                 <button type="button" onClick={() => { openPermissions() }}>{t('openPermissions')}</button>
               )}
-              {state.failure.code !== 'window-not-found' && (
-                <button type="button" onClick={() => { retry(state) }}>{t('retry')}</button>
-              )}
+              <button type="button" onClick={() => { retry(state) }}>{t('retry')}</button>
             </div>
           </div>
         )}

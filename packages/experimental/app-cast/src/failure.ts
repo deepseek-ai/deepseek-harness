@@ -9,7 +9,7 @@ export class AppCastError extends Error {
    * @param message - Credential-free diagnostic.
    * @param options - Original failure when one exists.
    */
-  constructor(readonly code: AppCastFailureCode, message: string, options?: ErrorOptions) {
+  constructor(readonly code: AppCastFailureCode | 'window-not-found', message: string, options?: ErrorOptions) {
     super(message, options)
     this.name = 'AppCastError'
   }

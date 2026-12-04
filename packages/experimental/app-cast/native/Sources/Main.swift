@@ -21,6 +21,7 @@ private final class HelperController {
     private let output = JSONOutput()
     private var casts: [String: CastJob] = [:]
     private var operations: [UUID: Task<Void, Never>] = [:]
+    private var lookups: [UUID: Task<CGWindowID?, Error>] = [:]
     private var shuttingDown = false
 
     func ready() { output.send(["event": "ready", "protocol": 1]) }
@@ -44,10 +45,15 @@ private final class HelperController {
             do {
                 switch request.op {
                 case "resolveWindow":
-                    guard let raw = request.windowId, let id = UInt32(raw) else {
-                        throw HelperFailure(code: "invalid-request", message: "resolveWindow requires a numeric windowId.")
+                    guard let raw = request.windowId, let id = UInt32(raw),
+                          let timeout = request.lookupTimeoutMs, timeout > 0, let axTimeout = request.axTimeoutMs, axTimeout > 0 else {
+                        throw HelperFailure(code: "invalid-request", message: "resolveWindow requires a numeric windowId and positive lookup and AX timeouts.")
                     }
-                    let window = try await Task.detached { try presentationWindow(id) }.value
+                    let lookup = Task.detached { try presentationWindow(id, timeoutMs: timeout, axTimeoutMs: axTimeout) }
+                    lookups[operationId] = lookup
+                    defer { lookups.removeValue(forKey: operationId) }
+                    if shuttingDown { lookup.cancel() }
+                    let window = try await lookup.value
                     output.result(request.id, ["windowId": window.map { String($0) as Any } ?? NSNull()])
                 case "stop":
                     guard let cast = request.cast, !cast.isEmpty else {
@@ -130,6 +136,7 @@ private final class HelperController {
         shuttingDown = true
         // Set every cancellation flag before awaiting any one connection.
         for job in casts.values { job.cancellation.cancel() }
+        for lookup in lookups.values { lookup.cancel() }
         Task {
             for cast in Array(casts.keys) { await stop(cast) }
             for operation in Array(operations.values) { await operation.value }

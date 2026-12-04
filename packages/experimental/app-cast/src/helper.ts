@@ -1,6 +1,5 @@
 /** One managed helper process, with a readiness handshake and correlated JSON requests. */
 import { randomUUID } from 'node:crypto'
-import { StringDecoder } from 'node:string_decoder'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import type { z } from 'zod'
 import { HelperError, messageSchema } from './protocol.ts'
@@ -19,8 +18,8 @@ export class Helper {
   private readonly handle: HelperProcess
   private readonly pending = new Map<string, ReturnType<typeof Promise.withResolvers<Record<string, unknown>>>>()
   private readonly ready = Promise.withResolvers<undefined>()
-  private readonly decoder = new StringDecoder('utf8')
-  private buffer = ''
+  private buffer: Buffer = Buffer.alloc(0)
+  private lookupSequence = 0
   private started = false
   private failed = false
   private closing: Promise<void> | undefined
@@ -36,7 +35,7 @@ export class Helper {
     void this.ready.promise.catch((_error: unknown) => {
       // Requests observe readiness failures; exits before a request must not produce unhandled rejections.
     })
-    this.handle.stdout?.on('data', (chunk: Buffer) => { this.read(this.decoder.write(chunk)) })
+    this.handle.stdout?.on('data', (chunk: Buffer) => { this.read(chunk) })
     this.handle.stdout?.on('error', () => { this.fail(new HelperError('native-error', 'Application capture helper output failed.')) })
     this.handle.stdin?.on('error', () => { this.fail(new HelperError('native-error', 'Application capture helper input failed.')) })
     void this.handle.done.then(() => { this.fail(new HelperError('native-error', 'Application capture helper exited.')) },
@@ -46,16 +45,19 @@ export class Helper {
       })
   }
 
-  private read(text: string): void {
+  private read(chunk: Buffer): void {
     if (this.failed) return
-    this.buffer += text
-    // Control messages contain no pixels or thumbnails; raw output never enters diagnostics.
-    if (this.buffer.length > 64 * 1024) { this.fail(new HelperError('native-error', 'Application capture response is too large.'))
-      return }
-    let newline: number
-    while ((newline = this.buffer.indexOf('\n')) >= 0) {
-      const line = this.buffer.slice(0, newline)
-      this.buffer = this.buffer.slice(newline + 1)
+    const data = this.buffer.length ? Buffer.concat([this.buffer, chunk]) : chunk
+    let start = 0
+    while (start < data.length) {
+      const newline = data.indexOf(10, start)
+      if ((newline < 0 ? data.length : newline) - start > 64 * 1024) {
+        this.fail(new HelperError('native-error', 'Application capture response is too large.'))
+        return
+      }
+      if (newline < 0) break
+      const line = data.toString('utf8', start, newline)
+      start = newline + 1
       let message: Message
       try { message = messageSchema.parse(JSON.parse(line)) } catch (_error) {
         // Malformed output invalidates all pending operations, not only the current line.
@@ -74,6 +76,8 @@ export class Helper {
         this.event(message)
       } else {
         const request = this.pending.get(message.id)
+        // Read-only lookups can finish after their caller cancels or reaches its deadline.
+        if (!request && this.isIssuedLookup(message.id)) continue
         if (request === undefined) { this.fail(new HelperError('native-error', 'Application capture helper returned an unknown request.'))
           return }
         this.pending.delete(message.id)
@@ -81,6 +85,11 @@ export class Helper {
         else request.reject(new HelperError(message.error.code, message.error.message))
       }
     }
+    this.buffer = data.subarray(start)
+  }
+
+  private isIssuedLookup(id: string): boolean {
+    return /^lookup-[1-9]\d*$/u.test(id) && Number(id.slice(7)) <= this.lookupSequence
   }
 
   private fail(error: Error): void {
@@ -96,24 +105,46 @@ export class Helper {
 
   /** Send a command after readiness. A producer connection has its own native deadline before the helper response grace.
    * @param command - Command fields without the Host-owned request id.
+   * @param signal Lifetime of a read-only window lookup.
    * @returns Parsed result object; its operation owner validates the fields.
    */
-  async request(command: Record<string, unknown> & { connectTimeoutMs?: number }): Promise<Record<string, unknown>> {
-    await this.ready.promise
+  async request(command: Record<string, unknown> & { connectTimeoutMs?: number }, signal?: AbortSignal): Promise<Record<string, unknown>> {
+    signal?.throwIfAborted()
+    const interrupted = Promise.withResolvers<never>()
+    const abort = (): void => { interrupted.reject(signal?.reason) }
+    signal?.addEventListener('abort', abort, { once: true })
+    try {
+      await Promise.race([this.ready.promise, interrupted.promise])
+      signal?.throwIfAborted()
+      return await this.send(command, interrupted.promise)
+    } finally { signal?.removeEventListener('abort', abort) }
+  }
+
+  private async send(command: Record<string, unknown> & { connectTimeoutMs?: number },
+    interrupted: Promise<never>): Promise<Record<string, unknown>> {
     if (this.failed || this.closing !== undefined) throw new HelperError('native-error', 'Application capture helper is closed.')
     const stdin = this.handle.stdin
     if (stdin === undefined) throw new HelperError('native-error', 'Application capture helper input is unavailable.')
-    const id = randomUUID(), pending = Promise.withResolvers<Record<string, unknown>>()
+    const lookup = command.op === 'resolveWindow'
+    const id = lookup ? `lookup-${++this.lookupSequence}` : randomUUID()
+    const pending = Promise.withResolvers<Record<string, unknown>>()
     this.pending.set(id, pending)
     stdin.write(JSON.stringify({ ...command, id }) + '\n', (error) => {
       if (error) this.fail(new HelperError('native-error', 'Application capture command failed.'))
     })
-    const unresponsive = (): void => { this.fail(new HelperError('native-error', 'Application capture command timed out.')) }
+    const unresponsive = (): void => {
+      const error = new HelperError('native-error', 'Application capture command timed out.')
+      if (lookup) pending.reject(error)
+      else this.fail(error)
+    }
     // Each configured interval fits a Node timer, even when their sum exceeds its maximum delay.
     let timer = command.connectTimeoutMs === undefined
       ? setTimeout(unresponsive, this.timeout)
       : setTimeout(() => { timer = setTimeout(unresponsive, this.timeout) }, command.connectTimeoutMs)
-    try { return await pending.promise } finally { clearTimeout(timer) }
+    try { return await Promise.race([pending.promise, interrupted]) } finally {
+      clearTimeout(timer)
+      this.pending.delete(id)
+    }
   }
 
   /** Close stdin, wait a bounded grace, then terminate and await the managed range.

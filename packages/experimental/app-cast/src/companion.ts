@@ -32,14 +32,15 @@ export function startCompanion(launcher: CuaCompanionLauncher): HelperProcess {
   const outcome = Promise.withResolvers<SubprocessOutcome>()
   let peer: Socket | undefined
   const accepted = Promise.withResolvers<Socket>()
-  const server = createServer({ allowHalfOpen: true }, (socket) => {
+  const server = createServer((socket) => {
     server.close()
     peer = socket
-    socket.on('error', () => {})
-    socket.once('close', () => {
+    const disconnected = (): void => {
       // A socket closed during startup can still be followed by a native failure reply.
       void connection.promise.then(() => { hold.abort(); outcome.resolve({ exitCode: 0, signal: null }) }, () => {})
-    })
+    }
+    socket.once('error', disconnected)
+    socket.once('close', disconnected)
     accepted.resolve(socket)
   })
   const stdout = new PassThrough()

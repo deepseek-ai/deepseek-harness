@@ -29,8 +29,11 @@ int main() {
     HWND menu = popup(hwnd), nested = popup(menu), detached = popup(nullptr);
     HWND document = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"DSH capture test", WS_OVERLAPPEDWINDOW,
         350, 20, 320, 240, hwnd, nullptr, popupClass.hInstance, nullptr);
-    if (!menu || !nested || !detached || !document) return 1;
+    HWND empty = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"DSH empty capture test", WS_POPUP | WS_VISIBLE,
+        20, 20, 0, 0, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!empty || !menu || !nested || !detached || !document) return 1;
     std::cout << "{\"windowId\":\"" << reinterpret_cast<uintptr_t>(hwnd)
+              << "\",\"empty\":\"" << reinterpret_cast<uintptr_t>(empty)
               << "\",\"menu\":\"" << reinterpret_cast<uintptr_t>(menu)
               << "\",\"nested\":\"" << reinterpret_cast<uintptr_t>(nested)
               << "\",\"detached\":\"" << reinterpret_cast<uintptr_t>(detached)

@@ -19,7 +19,7 @@ function fixture() {
   const remote = RemoteMock.create().stream('appCast/events', openStream([]))
   remote.remote.appCast.dismiss.mockResolvedValue(ok(undefined))
   const report = vi.fn()
-  const client = new AppCastClient(remote.remote.appCast, report)
+  const client = new AppCastClient(remote.remote.appCast, report, () => 5)
   cleanup.push(async () => { await client.dispose(); remote.assertNoUnmatched() })
   return { client, remote, report }
 }
@@ -68,7 +68,7 @@ test('disabling auto cast releases the viewer and removes its previews', async (
   expect(client.windows.getSnapshot()).toEqual([])
 })
 
-test('reports a lost subscription and a refused dismissal', async () => {
+test('reopens an ended subscription in the same Session and reports a refused dismissal', async () => {
   const { client, remote, report } = fixture()
   client.watch(session)
   remote.streams.push('appCast/events', [initial])
@@ -77,8 +77,10 @@ test('reports a lost subscription and a refused dismissal', async () => {
   client.dismiss(initial)
   await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(new Error('refused')) })
   remote.streams.end('appCast/events')
-  await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(new Error('Application preview connection ended.')) })
+  await vi.waitFor(() => { expect(remote.log.streams('appCast/events')).toHaveLength(2) })
   expect(client.windows.getSnapshot()).toEqual([])
+  remote.streams.push('appCast/events', [{ ...initial, visit: 2 }])
+  await vi.waitFor(() => { expect(client.windows.getSnapshot()[0]?.visit).toBe(2) })
 })
 
 test('retries a failed capture with its visit and reports a refused retry', async () => {
@@ -93,4 +95,27 @@ test('retries a failed capture with its visit and reports a refused retry', asyn
   remote.remote.appCast.retry.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'refused', {}) })
   client.retry(failed)
   await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(new Error('refused')) })
+})
+
+test('retries an unavailable endpoint during a Host reload and stops on a terminal error', async () => {
+  const { client, remote, report } = fixture()
+  client.watch(session)
+  for (const code of ['gateway/service-unavailable', 'gateway/invocation-unavailable', 'gateway/carrier-lost']) {
+    await vi.waitFor(() => { expect(remote.log.streams('appCast/events').at(-1)?.state).toBe('open') })
+    const before = remote.log.streams('appCast/events').length
+    remote.streams.fail('appCast/events', Object.assign(new Error('reloading'), { code }))
+    await vi.waitFor(() => { expect(remote.log.streams('appCast/events')).toHaveLength(before + 1) })
+  }
+  const terminal = new Error('Capture unavailable')
+  remote.streams.fail('appCast/events', terminal)
+  await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(terminal) })
+})
+
+test('a stream failure racing Session closure does not report an error for the old Session', async () => {
+  const { client, remote, report } = fixture()
+  client.watch(session)
+  remote.streams.fail('appCast/events', new Error('closing'))
+  client.watch(undefined)
+  await client.dispose()
+  expect(report).not.toHaveBeenCalled()
 })

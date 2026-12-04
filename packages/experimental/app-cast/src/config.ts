@@ -1,8 +1,9 @@
 /** Validated application capture resource limits. */
 import Schema from '@deepseek-ai/schemastery'
+import { DEFAULT_RECONNECT_DELAY_MS, type AppCastClientConfig } from './types.ts'
 
 /** Deployment-specific capture limits, independent of model screenshot dimensions. */
-export interface Config {
+export interface Config extends AppCastClientConfig {
   /** Maximum captured frames per second while visible. */
   frameRate: number
   /** Delay before applying changed capture dimensions; visibility changes apply immediately. */
@@ -15,6 +16,8 @@ export interface Config {
   turnEndTimeoutMs: number
   /** Deadline for helper readiness, commands and graceful shutdown. */
   helperTimeoutMs: number
+  /** Maximum duration of one macOS accessibility message during document lookup. */
+  axTimeoutMs: number
   /** Deadline for connecting a producer to its frame-forwarding receiver. */
   connectTimeoutMs: number
 }
@@ -26,5 +29,7 @@ export const Config = Schema.object({
   idleTimeoutMs: Schema.natural().min(1).max(2147483647).default(60000),
   turnEndTimeoutMs: Schema.natural().min(1).max(2147483647).default(10000),
   helperTimeoutMs: Schema.natural().min(1).max(2147483646).default(10000),
+  reconnectDelayMs: Schema.natural().min(1).max(2147483647).default(DEFAULT_RECONNECT_DELAY_MS).volatile(),
+  axTimeoutMs: Schema.natural().min(1).max(2147483646).default(350),
   connectTimeoutMs: Schema.natural().min(1).max(2147483646).default(10000),
 })

@@ -68,7 +68,7 @@ async function fixture(failRegistration = false) {
   if (failRegistration) vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot unavailable') })
   return {
     ctx, remote, generation, mounted, connect, unmount,
-    mount: () => ctx.plugin({ inject: [...inject], apply: scope => mountAppCast(scope, contribution) }),
+    mount: () => ctx.plugin({ inject: [...inject], apply: scope => mountAppCast(scope, contribution, () => 1000) }),
     layer: () => ctx.slots.entries('shell.overlay')[0]?.inject?.() as object as CastLayerInjected,
     openBundle,
     sessions: () => remote.log.streams('appCast/events').map(stream => [stream.args[0], stream.state]),
@@ -169,7 +169,7 @@ it('follows the on-screen Session and the connection', async () => {
   } finally { await f.ctx.fiber.dispose() }
 })
 
-it('reads reduced motion when asked, attaches frames through the frame service and reports a lost subscription', async () => {
+it('reads reduced motion when asked, attaches frames through the frame service and reports a terminal subscription failure', async () => {
   const f = await fixture()
   const matchMedia = vi.fn((query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
   Object.defineProperty(window, 'matchMedia', { configurable: true, value: matchMedia })
@@ -181,8 +181,9 @@ it('reads reduced motion when asked, attaches frames through the frame service a
     const detach = layer.attach(document.createElement('div'), { rx: brandString<FrameRxId>('rx-a') }, vi.fn())
     expect(f.connect).toHaveBeenCalledWith('rx-a')
     detach()
-    f.remote.streams.end('appCast/events')
-    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(new Error('Application preview connection ended.')) })
+    const failure = new Error('GPU capture unavailable')
+    f.remote.streams.fail('appCast/events', failure)
+    await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(failure) })
   } finally {
     Reflect.deleteProperty(window, 'matchMedia')
     await f.ctx.fiber.dispose()
@@ -192,7 +193,7 @@ it('reads reduced motion when asked, attaches frames through the frame service a
 it('withdraws the Remote contribution when the interface cannot register', async () => {
   const f = await fixture(true)
   try {
-    await expect(mountAppCast(f.ctx, contribution)).rejects.toThrow('slot unavailable')
+    await expect(mountAppCast(f.ctx, contribution, () => 1000)).rejects.toThrow('slot unavailable')
     expect(f.unmount).toHaveBeenCalledOnce()
   } finally { await f.ctx.fiber.dispose() }
 })

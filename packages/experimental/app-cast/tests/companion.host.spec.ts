@@ -104,6 +104,18 @@ test('terminating before the companion connects abandons the start', async () =>
   pending.resolve(undefined)
 })
 
+test('companion EOF settles the exit and releases the launcher without another command', async () => {
+  const l = launcher(async (path) => { await companion(path) })
+  const process = startCompanion(l)
+  process.stdout!.resume()
+  const ended = once(process.stdout!, 'end')
+  await vi.waitFor(() => { expect(sockets[0]?.readyState).toBe('open') })
+  sockets[0]!.destroy()
+  await ended
+  await expect(process.done).resolves.toEqual({ exitCode: 0, signal: null })
+  expect(l.holds[0]?.aborted).toBe(true)
+})
+
 test('input after the companion closed its connection fails that input and reports the exit', async () => {
   let peer: Socket | undefined
   const l = launcher(async (path) => { peer = await companion(path) })

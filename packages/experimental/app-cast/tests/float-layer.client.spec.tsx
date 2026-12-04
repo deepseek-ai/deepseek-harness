@@ -99,14 +99,11 @@ it('shows a starting capture as loading and a failed capture with its reason and
   const failed = (title: string, code: AppCastState['failure'] extends infer F | undefined ? F extends { code: infer C } ? C : never : never): AppCastState => ({
     id: brandString<AppCastId>(title), visit: 1, active: false, status: 'failed', failure: { code },
     window: { appName: 'App', title, width: 900, height: 900 } })
-  const states = [failed('b', 'window-not-found'), failed('c', 'screen-recording-required'), failed('d', 'capture-unavailable'), failed('e', 'capture-failed')]
+  const states = [failed('c', 'screen-recording-required'), failed('d', 'capture-unavailable'), failed('e', 'capture-failed')]
   const f = setup([{ id: brandString<AppCastId>('a'), visit: 1, active: true, status: 'starting' }, ...states])
   expect(panel('Application cast').getAttribute('aria-busy')).toBe('true')
   expect(screen.getByRole('button', { name: 'Close Application cast' })).toBeTruthy()
   const alert = (title: string) => within(panel(`App · ${title}`)).getByRole('alert')
-  expect(alert('b').textContent).toContain('The window closed')
-  // A closed window offers no remedy; a permission failure offers the permission page and a retry; the rest retry.
-  expect(within(alert('b')).queryByRole('button')).toBeNull()
   expect(alert('c').textContent).toContain('Allow Screen Recording for DSH Computer Use')
   const surface = alert('c').parentElement!
   const capture = vi.fn()
@@ -119,7 +116,7 @@ it('shows a starting capture as loading and a failed capture with its reason and
   expect(capture).not.toHaveBeenCalled()
   expect(f.raise).toHaveBeenCalledWith('c')
   expect(f.openPermissions).toHaveBeenCalledOnce()
-  expect(f.retry).toHaveBeenCalledWith(states[1])
+  expect(f.retry).toHaveBeenCalledWith(states[0])
   expect(alert('d').textContent).toContain('Live previews are unavailable in this Desktop')
   expect(alert('e').textContent).toContain('The preview could not start')
   for (const title of ['d', 'e']) expect(within(alert(title)).getAllByRole('button').map(button => button.textContent)).toEqual(['Retry'])

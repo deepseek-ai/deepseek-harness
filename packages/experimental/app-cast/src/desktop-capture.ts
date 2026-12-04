@@ -47,13 +47,15 @@ export class DesktopCapture {
 
   /** Resolve an accessed window before reserving a preview or GPU channel.
    * @param windowId CUA operation target.
+   * @param signal Admission lifetime.
    * @returns Its presentation window, or null for a transient without an identifiable document.
    */
-  async resolveWindow(windowId: string): Promise<string | null> {
+  async resolveWindow(windowId: string, signal: AbortSignal): Promise<string | null> {
     this.users++
     try {
       const helper = await this.availableHelper()
-      const result = await helper.request({ op: 'resolveWindow', windowId })
+      const result = await helper.request({ op: 'resolveWindow', windowId, lookupTimeoutMs: this.config.helperTimeoutMs,
+        axTimeoutMs: this.config.axTimeoutMs }, signal)
       if (result.windowId === null || typeof result.windowId === 'string' && result.windowId.length > 0) return result.windowId
       throw new AppCastError('capture-failed', 'Application capture helper returned an invalid presentation window.')
     } finally {
@@ -144,7 +146,7 @@ export class DesktopCapture {
   }
 
   private async availableHelper(): Promise<Helper> {
-    if (this.closing) await this.closing
+    while (this.closing) await this.closing
     if (this.helper) return this.helper
     const helper = new Helper(this.start(), this.config.helperTimeoutMs, (event) => {
       const producer = this.producers.get(event.cast as AppCastId)
@@ -153,6 +155,7 @@ export class DesktopCapture {
       else if (event.reason === 'error') producer.fail(new HelperError('native-error', event.message ?? 'Application capture failed.'))
       else if (event.reason !== 'stopped') producer.display.ended()
     }, () => {
+      if (this.helper === helper) void this.closeHelper(helper).catch((error: unknown) => { this.ctx.logger.warn(error) })
       for (const producer of this.producers.values()) {
         /* v8 ignore else -- run() registers producers on a replacement only after this helper's close, which reports its exit. */
         if (producer.helper === helper) producer.fail(new HelperError('native-error', 'The application capture helper exited.'))

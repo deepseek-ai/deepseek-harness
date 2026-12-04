@@ -365,7 +365,8 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
 
     private func updateWindowSize(_ info: [SCStreamFrameInfo: Any]) {
         guard let rectValue = info[.screenRect] as? [String: Any],
-              let rect = CGRect(dictionaryRepresentation: rectValue as CFDictionary), rect.width > 0, rect.height > 0 else { return }
+              let rect = CGRect(dictionaryRepresentation: rectValue as CFDictionary), rect.width.isFinite, rect.height.isFinite,
+              rect.width > 0, rect.height > 0 else { return }
         let scale = (info[.scaleFactor] as? NSNumber)?.doubleValue ?? pixelScale
         guard rect.size != windowSize || scale != pixelScale else { return }
         windowSize = rect.size

@@ -1,7 +1,17 @@
 /** Browser-safe application casting identities and live state. */
+import type { Volatile } from '@deepseek-ai/cordis'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { FrameRxId } from '@deepseek-ai/dsh-frame-forwarding/types'
 import type {} from '@deepseek-ai/dsh-typert-protocol'
+
+/** Default wait between attempts to subscribe to preview events, in milliseconds. */
+export const DEFAULT_RECONNECT_DELAY_MS = 1000
+
+/** Subscription timing published to the Desktop client. */
+export interface AppCastClientConfig {
+  /** Delay before reopening an interrupted preview subscription. */
+  reconnectDelayMs: Volatile<number>
+}
 
 /** Host-owned capture identity, valid until that capture ends. */
 export type AppCastId = Branded<'AppCastId'>
@@ -18,10 +28,9 @@ export interface AppCastMedia {
   readonly rx: FrameRxId
 }
 
-/** Live capture state; each event replaces the previous state for this capture. */
+/** Failure categories shown in a preview. */
 export type AppCastFailureCode =
   | 'screen-recording-required'
-  | 'window-not-found'
   | 'capture-unavailable'
   | 'capture-failed'
 

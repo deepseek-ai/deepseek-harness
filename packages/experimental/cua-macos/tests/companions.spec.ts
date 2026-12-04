@@ -11,7 +11,8 @@ const config = {
 const socket = '/tmp/companion.sock'
 
 /** Control connections whose helper replies to each request through `reply`; `closeFailure` fails every connection close. */
-function fixture(reply: (frame: { id: string; method: string; params: unknown }) => unknown, closeFailure?: Error) {
+function fixture(reply: (frame: { id: string; method: string; params: unknown }) => unknown,
+  closeFailure?: Error, draining?: Promise<undefined>) {
   const frames: { id: string; method: string; params: unknown }[] = []
   const channels: { closed: boolean }[] = []
   const createChannel: NativeChannelFactory = () => {
@@ -27,7 +28,7 @@ function fixture(reply: (frame: { id: string; method: string; params: unknown })
       callback()
     } })
     const channel: NativeChannel = { stdin, stdout, done: closed.promise, close: () => { state.closed = true; closed.resolve(undefined) },
-      waitForClose: () => closeFailure ? Promise.reject(closeFailure) : closed.promise }
+      waitForClose: () => closeFailure ? Promise.reject(closeFailure) : draining ?? closed.promise }
     channels.push(state)
     return channel
   }
@@ -84,4 +85,18 @@ it('reports a connection that fails to close instead of failing the companion', 
   await expect(f.launcher.startCompanion('app-cast', socket, hold.signal)).resolves.toBeUndefined()
   hold.abort()
   await vi.waitFor(() => { expect(f.report).toHaveBeenCalledWith(closeFailure) })
+})
+
+it('unloading waits for a control connection already closing after an abort', async () => {
+  const drain = Promise.withResolvers<undefined>()
+  const f = fixture(() => ({ ready: true }), undefined, drain.promise)
+  const hold = new AbortController()
+  await f.launcher.startCompanion('app-cast', socket, hold.signal)
+  hold.abort()
+  let disposed = false
+  const done = f.launcher.dispose().then(() => { disposed = true })
+  await vi.waitFor(() => { expect(f.channels[0]?.closed).toBe(true) })
+  expect(disposed).toBe(false)
+  drain.resolve(undefined)
+  await done
 })

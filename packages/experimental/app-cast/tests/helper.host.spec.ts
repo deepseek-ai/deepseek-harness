@@ -189,7 +189,7 @@ test.each([
   expect(f.exited).toHaveBeenCalledOnce()
 })
 
-test('a response that grows past 64 Ki characters before its line break fails the helper', async () => {
+test('a response that grows past 64 KiB before its line break fails the helper', async () => {
   const f = await readyHelper()
   const { failed } = await inFlight(f, 'Application capture response is too large.')
   const head = '{"id":"'
@@ -327,4 +327,32 @@ test('close rejects when the managed range cannot be observed and still refuses 
   await expect(closed).rejects.toBe(unobservable)
   expect(f.exited).toHaveBeenCalledOnce()
   await expect(f.helper.request({ op: 'list' })).rejects.toMatchObject(nativeFailure('Application capture helper is closed.'))
+})
+
+test('counts UTF-8 bytes per control line when a read coalesces or splits messages', async () => {
+  const f = await readyHelper()
+  const event = { event: 'resized', cast: 'preview', width: 320, height: 240 }
+  const line = JSON.stringify(event) + '\n'
+  await f.emit(line.repeat(2048))
+  expect(f.events).toHaveLength(2048)
+  expect(f.exited).not.toHaveBeenCalled()
+  await f.emit(Buffer.from('窗'.repeat(22000)))
+  expect(f.terminate).toHaveBeenCalledOnce()
+})
+
+test.each(['timeout', 'abort'])('a lookup %s accepts its late reply while sibling commands remain usable', async (cause) => {
+  const f = await readyHelper(), controller = new AbortController()
+  const sent = f.written()
+  const lookup = f.helper.request({ op: 'resolveWindow' }, controller.signal)
+  const { id } = await sent
+  const failure = expect(lookup).rejects.toThrow(cause === 'abort' ? 'revoked' : 'timed out')
+  if (cause === 'abort') controller.abort(new Error('revoked'))
+  else await vi.advanceTimersByTimeAsync(timeout)
+  await failure
+  await f.send({ id, ok: true, result: { windowId: 'old' } })
+  const next = f.written()
+  const live = f.helper.request({ op: 'stop' })
+  await f.send({ id: (await next).id, ok: true, result: {} })
+  await expect(live).resolves.toEqual({})
+  expect(f.terminate).not.toHaveBeenCalled()
 })
