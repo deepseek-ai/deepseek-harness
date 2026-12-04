@@ -649,6 +649,14 @@ export function filesFace(
       if (request === undefined || request.address !== address) return undefined
       return request.path === pane.revealedDirectory ? undefined : request.path
     }
+    // A walk can finish before the drawing that shows its row exists: ending a
+    // search rebinds the same body in the very commit that draws the tree, so
+    // the scroll it still owes its row must survive the drawing that went.
+    const owesRequestedScroll = (pane: PaneRecord, address: string): boolean => {
+      const request = pane.directoryRequest
+      return pane.scrollToCurrent && request !== undefined
+        && request.address === address && request.path === pane.revealedDirectory
+    }
     const reveal = (): void => {
       for (const [paneId, pane] of panes) if (pane.revealing !== undefined) step(paneId, pane)
     }
@@ -892,7 +900,7 @@ export function filesFace(
           pane.drawn = undefined
           pane.revealing = undefined
           pane.revealingDirectory = undefined
-          pane.scrollToCurrent = false
+          if (!owesRequestedScroll(pane, address)) pane.scrollToCurrent = false
           drop(paneId)
           if (gone?.contains(gone.ownerDocument.activeElement) !== true) return
           // Only a drawing in the same commit, the next tab's, takes the keyboard over.
