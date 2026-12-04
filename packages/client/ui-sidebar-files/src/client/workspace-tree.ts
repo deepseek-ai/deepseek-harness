@@ -68,38 +68,27 @@ function drawnEntries(level: DirLevel, showHidden: boolean): DirLevel['entries']
 }
 
 /**
- * Every ancestor of an absolute path, ending with the path itself, `/`-separated
- * and without trailing separators.
- * @param path - the absolute path.
- * @returns the path's prefixes, shallowest first.
- */
-function ancestorPaths(path: string): string[] {
-  const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '')
-  const parts = normalized.split('/')
-  return parts.map((_part, index) => parts.slice(0, index + 1).join('/')).slice(1)
-}
-
-/**
  * Every listed entry of a pane's tree, collapsed levels included, each named
  * as its listing spells it. Unless hidden entries are drawn, the kept levels
  * below a hidden directory are left out with it, so a directory listed while
  * hidden entries were shown is not drawn again through its descendants.
  * @param levels - the pane's level states.
  * @param showHidden - whether hidden entries are drawn.
- * @param revealedDirectory - the folder a link opened the page at, whose hidden
- *   ancestors and row are drawn with it even while hidden entries stay hidden.
+ * @param asked - the tree keys of the directory a link opened the page at and
+ *   its ancestors, whose rows are drawn with it even while hidden entries stay
+ *   hidden; `locateFile` supplies the keys, so they match the ones drawn here.
  * @returns the entries keyed as the tree draws them.
  */
 export function workspaceEntries(
   levels: FilesTreeState['levels'],
   showHidden: boolean,
-  revealedDirectory?: string,
+  asked?: readonly string[],
 ): TreeEntry[] {
   const ready = Object.entries(levels).flatMap(([path, level]) => level.kind === 'ready' ? [{ path, level: level.level }] : [])
   // The reader asked for this folder by name, so the tree shows the way to it.
-  const asked = new Set(showHidden || revealedDirectory === undefined ? [] : ancestorPaths(revealedDirectory))
+  const revealed = new Set(showHidden || asked === undefined ? [] : asked)
   const drawsEntry = (parent: string, entry: DirLevel['entries'][number]): boolean =>
-    showHidden || !isHiddenEntry(entry) || asked.has(childPath(parent, entry.name))
+    showHidden || !isHiddenEntry(entry) || revealed.has(childPath(parent, entry.name))
   const hiddenPrefixes = ready.flatMap(({ path, level }) => level.entries
     .filter(entry => entry.type === 'directory' && !drawsEntry(path, entry))
     .map(entry => childPath(childPath(path, entry.name), '')))

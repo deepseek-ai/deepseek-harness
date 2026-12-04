@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { makeTranslate, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { zh } from '../src/client/locales.ts'
 import type { FilesTreeState } from '../src/client/store.ts'
+import { locateFile } from '../src/client/store.ts'
 import { parentOf, searchDirectories, treeRootOf, workspaceDirectories, workspaceEntries } from '../src/client/workspace-tree.ts'
 
 const t = makeTranslate(zh)
@@ -95,16 +96,37 @@ describe('hidden entries', () => {
     }
     // The link named the folder, so the way to it and what it holds are drawn; the
     // hidden siblings beside it stay out.
-    expect(workspaceEntries(levels, false, '/r/.config/.nested').map(entry => entry.path)).toEqual([
+    expect(workspaceEntries(levels, false, ['/r/.config', '/r/.config/.nested']).map(entry => entry.path)).toEqual([
       '/r/.config', '/r/a.ts',
       '/r/.config/.nested', '/r/.config/config.json', '/r/.config/.nested/deep.json',
     ])
-    // A separator-spelled path names the same folder.
-    expect(workspaceEntries(levels, false, '/r/.config/').map(entry => entry.path)).toContain('/r/.config')
+    // A way that stops higher leaves the deeper hidden levels out with their folder.
+    expect(workspaceEntries(levels, false, ['/r/.config']).map(entry => entry.path)).toEqual([
+      '/r/.config', '/r/a.ts', '/r/.config/config.json',
+    ])
     // No folder named: hidden entries stay out, as before.
     expect(workspaceEntries(levels, false).map(entry => entry.path)).toEqual(['/r/a.ts'])
     // Showing hidden entries draws them all, whether or not a folder was named.
-    expect(workspaceEntries(levels, true, '/r/.config')).toEqual(workspaceEntries(levels, true))
+    expect(workspaceEntries(levels, true, ['/r/.config'])).toEqual(workspaceEntries(levels, true))
+  })
+
+  it('draws a hidden folder a link opened under a Windows root, whose keys keep its spelling', () => {
+    const root = 'C:\\repo'
+    const tree: FilesTreeState = {
+      root, autoRefresh: true, expanded: [root, `${root}/.agents`],
+      levels: {
+        [root]: { kind: 'ready', level: { entries: [{ name: '.agents', type: 'directory' }, { name: '.env', type: 'file' }, { name: 'src', type: 'directory' }], truncated: false } },
+        [`${root}/.agents`]: { kind: 'ready', level: { entries: [{ name: 'skill.md', type: 'file' }], truncated: false } },
+        [`${root}/src`]: { kind: 'ready', level: { entries: [], truncated: false } },
+      },
+    }
+    // The walk names the way in the tree's own keys, which keep the root's backslashes.
+    const location = locateFile(tree, '.agents', 'any')
+    expect(location.current).toBe(`${root}/.agents`)
+    expect(workspaceEntries(tree.levels, false, location.ancestors.map(ancestor => ancestor.path)).map(entry => entry.path)).toEqual([
+      `${root}/.agents`, `${root}/src`, `${root}/.agents/skill.md`,
+    ])
+    expect(workspaceEntries(tree.levels, false)).toEqual([{ path: `${root}/src`, name: 'src', meta: { kind: 'directory' } }])
   })
 
   it('leaves out the kept levels below a hidden directory once hidden entries are no longer shown', () => {

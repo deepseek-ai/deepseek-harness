@@ -198,6 +198,47 @@ describe('FilesBody', () => {
     expect(h.view.container.querySelector(`[data-files-path="${ROOT}/.env"]`)).toBeNull()
   })
 
+  it('draws a hidden folder a link spells through a dot segment', async () => {
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/./.agents` } })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: WITH_HIDDEN }))
+    await act(() => h.script.watches.ready(`${ROOT}/.agents`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    // `.` names the directory it sits in, so this link names the hidden folder itself.
+    const agents = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/.agents"]`)
+    expect(agents).not.toBeNull()
+    expect(agents!.querySelector('[aria-current="true"]')).not.toBeNull()
+  })
+
+  it('scrolls to a directory a link names while results show, when nothing is left to list', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const h = mountBody(ROOT)
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: WITH_OTHER }))
+    // The reader opens the folder first, so the link's walk has every level already listed.
+    const src = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    act(() => { fireEvent.click(within(src).getByRole('button', { name: 'src' })) })
+    await act(() => h.script.watches.ready(`${ROOT}/src`))
+    await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
+    // A search takes the drawing over until the link ends it, which also rebinds the body.
+    await act(async () => { fireEvent.click(h.view.getByRole('button', { name: zh['search.placeholder'] })) })
+    const input = h.view.container.querySelector<HTMLInputElement>('[data-files-search]')!
+    h.searches.answerWith(answer(['src/a.ts']))
+    await act(async () => {
+      fireEvent.change(input, { target: { value: 'a' } })
+      await searchesSettled()
+    })
+    expect(h.view.container.querySelector('[data-files-body]')?.getAttribute('data-files-view')).toBe('search')
+    act(() => { h.shared.reveal(PANE, `${ROOT}/src`) })
+    expect(h.view.container.querySelector('[data-files-body]')?.getAttribute('data-files-view')).toBe('tree')
+    const row = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    expect(row.querySelector('[aria-current="true"]')).not.toBeNull()
+    // The walk finished before the body it was drawn in was replaced, so its row still scrolls.
+    const scrolledRow = scrolled.mock.contexts.at(-1) as Element | undefined
+    expect(scrolledRow?.closest('[data-files-path]')).toBe(row)
+  })
+
   it('scrolls the row of the directory named second, not the one marked before it', async () => {
     const scrolled = vi.fn()
     Element.prototype.scrollIntoView = scrolled

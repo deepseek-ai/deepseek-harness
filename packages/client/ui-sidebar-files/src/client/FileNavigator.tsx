@@ -340,10 +340,16 @@ export function FileNavigator({
   const root = tree?.root
   const levels = tree?.levels
   const expanded = tree?.expanded
-  // The folder the page was opened at is drawn even while its name is hidden.
+  // The folder the page was opened at is drawn even while its name is hidden,
+  // through the same keys that mark its row. The folder belongs to the page, so
+  // a preview's tree beside it never inherits it.
+  const asked = useMemo(
+    () => page ? location?.ancestors.map(ancestor => ancestor.path) : undefined,
+    [page, location],
+  )
   const entries = useMemo(
-    () => levels === undefined ? undefined : workspaceEntries(levels, showHidden, revealPath),
-    [levels, showHidden, revealPath],
+    () => levels === undefined ? undefined : workspaceEntries(levels, showHidden, asked),
+    [levels, showHidden, asked],
   )
   const directories = useMemo(
     () => root === undefined || levels === undefined || expanded === undefined
