@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-General Settings now offers Stable (`stable`) and Development (`develop`) directly. The hidden option is Nightly (`nightly`), intended for daily builds. Previously, the Development label selected `nightly`. An existing valid version-1 unlock remains valid; missing settings and locked or unversioned legacy `nightly` settings still use Stable. Installing a package does not select or unlock its embedded channel.
+General Settings now offers Stable (`stable`) and Development (`develop`) directly. The hidden option is Nightly (`nightly`), intended for daily builds. Previously, the Development label selected `nightly`. An existing valid version-1 unlock remains valid; locked or unversioned legacy `nightly` settings still use Stable. After installation or upgrade, if you have no saved channel, a develop package checks Development and other packages check Stable. To stay on Stable across package changes, select Stable in General Settings.
 
 Website publication now accepts only packages built with `source.channel: stable`. Publishing another channel's package to the stable feed does not make that package eligible for the website.
 
