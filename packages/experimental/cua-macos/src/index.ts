@@ -11,6 +11,7 @@ import { createSharedNativeChannel } from './shared-native.ts'
 import type { NativeChannelFactory } from '@deepseek-ai/dsh-cua/native-client'
 import { watchWindowActivity } from './recent-activity.ts'
 import { AX_TRAVERSAL_MAX } from './ax-limits.ts'
+import { InputGapConfig } from './input-gap.ts'
 import { macosGuidance } from './guidance.ts'
 export { GUIDANCE } from './guidance.ts'
 
@@ -40,15 +41,6 @@ interface InputGap {
   events: 'keyboard' | 'all'
 }
 
-function inputGapSchema(quietForMs: number, maxWaitMs: number, events: InputGap['events']) {
-  const milliseconds = () => Schema.number().step(1).min(1).max(2 ** 31 - 1)
-  return Schema.object({
-    quietForMs: milliseconds().default(quietForMs),
-    maxWaitMs: milliseconds().default(maxWaitMs),
-    events: Schema.union([Schema.const('keyboard'), Schema.const('all')]).default(events),
-  }).default({})
-}
-
 /** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
   /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
@@ -75,11 +67,7 @@ export interface Config extends CuaConfig {
 export const Config = Schema.object({
   ...CuaConfigFields,
   recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(60_000),
-  inputGap: Schema.object({
-    show: inputGapSchema(500, 2000, 'keyboard'),
-    activate: inputGapSchema(1000, 4000, 'keyboard'),
-    useSystemInput: inputGapSchema(500, 1000, 'all'),
-  }).default({}),
+  inputGap: InputGapConfig,
   maxElements: CuaConfigFields.maxElements.max(AX_TRAVERSAL_MAX.maxElements).default(5000),
   maxDepth: CuaConfigFields.maxDepth.max(AX_TRAVERSAL_MAX.maxDepth).default(50),
   permissionPollIntervalMs: Schema.number().step(1).min(100).max(2 ** 31 - 1).default(1000),
@@ -103,7 +91,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const createChannel: NativeChannelFactory = (owner, native) => createSharedNativeChannel(owner, native, config)
   const backend = { createChannel, ...config.recentActivityWindowMs === 'off' ? {} : { windowRead: watchWindowActivity(ctx) },
     heldInputState: true,
-    getGuidance: (kind: 'raw' | 'standalone', systemInput: boolean) => macosGuidance(kind, config.recentActivityWindowMs !== 'off', systemInput), capabilities: CAPABILITIES,
+    getGuidance: (kind: 'raw' | 'standalone', systemInput: boolean) => macosGuidance(kind, config.recentActivityWindowMs !== 'off', systemInput, config.inputGap), capabilities: CAPABILITIES,
     acceptsPidSelector: true, permissionParameters: createPermissionParameters(config.permissionPollIntervalMs) }
   if (config.helperPath !== undefined) {
     if (!isAbsolute(config.helperPath)) throw new Error('macOS CUA helperPath must be absolute')
