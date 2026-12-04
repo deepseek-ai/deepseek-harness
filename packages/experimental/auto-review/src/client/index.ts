@@ -10,7 +10,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import { createCatalogSource } from './catalog-source.ts'
-import { ReviewBadge } from './ReviewBadge.tsx'
+import { ReviewBadge, type ReviewBadgeInjected } from './ReviewBadge.tsx'
+import { createReviewedCallLookup } from './review-model.ts'
 import { ReviewSettings, type AutoReviewSettings, type ReviewSettingsInjected } from './ReviewSettings.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh, type AutoReviewLocaleKey } from './locales.ts'
 
@@ -44,8 +45,9 @@ export const inject = ['slots', 'locale', 'remote', 'remote.session', 'configFor
  */
 export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }), 'auto-review: dictionaries')
+  const badge: ReviewBadgeInjected = { reviewedCall: createReviewedCallLookup() }
   ctx.slots.inject('tool.call.annotation', () => ctx.slots.register({
-    name: 'tool.call.annotation', id: 'auto-review', locale: NS,
+    name: 'tool.call.annotation', id: 'auto-review', locale: NS, inject: () => badge,
   }, ReviewBadge))
 
   const form = ctx.configForms.get<AutoReviewSettings>(ROW_ID)

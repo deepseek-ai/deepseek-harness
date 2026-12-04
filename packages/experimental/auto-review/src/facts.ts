@@ -14,7 +14,8 @@ import type { AutoReviewRecord, AutoReviewView } from './types.ts'
 /**
  * Who wrote one user-role message, from host data only. Persons are `user`,
  * `parent`, and `other`; a skill invocation inherits the person whose message
- * holds its `/name` gesture; the remaining speakers are host-written context.
+ * holds its `/name` gesture; `output` is tool or subprocess output the host
+ * delivered outside a tool result; the remaining speakers are host-written context.
  */
 export type Speaker =
   | 'user'
@@ -22,6 +23,7 @@ export type Speaker =
   | 'parent'
   | 'parent-skill'
   | 'other'
+  | 'output'
   | 'instructions'
   | 'compaction'
   | 'scheduled'
@@ -35,8 +37,12 @@ export type Speaker =
  */
 export const RETAINED_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'parent'])
 
-/** Speakers that are a person talking; a message from one ends a rejection streak. */
-export const PERSON_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'parent', 'other'])
+/**
+ * Speakers whose message ends a rejection streak: the persons who can change
+ * what is allowed. `other` also covers settling children, hooks and webhooks,
+ * so it ends none.
+ */
+export const PERSON_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'parent'])
 
 type Person = 'user' | 'parent' | 'other'
 
@@ -49,7 +55,7 @@ const PERSON_RANK: Readonly<Record<Person, number>> = { other: 0, parent: 1, use
  */
 const SKILL_GESTURE = /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/g
 
-const speakerSchema = z.enum(['user', 'user-skill', 'parent', 'parent-skill', 'other', 'instructions', 'compaction', 'scheduled', 'host'])
+const speakerSchema = z.enum(['user', 'user-skill', 'parent', 'parent-skill', 'other', 'output', 'instructions', 'compaction', 'scheduled', 'host'])
 const messageIdSchema = z.string().min(1).transform(MessageId)
 /** A logged content block; the log already validated its fields. */
 const contentBlockSchema = z.custom<ContentBlock>(value => typeof value === 'object' && value !== null && !Array.isArray(value))
@@ -106,11 +112,18 @@ const USER_SOURCES: ReadonlySet<string> = new Set(['user', 'retry', 'user-questi
 /**
  * Sources that carry text written by someone other than the user, the parent
  * agent or the host: a settling child's output, another Session's transcript, a
- * peer agent, and inputs from outside the harness.
+ * peer agent, inputs from outside the harness, and what a hook program printed.
  */
 const FOREIGN_SOURCES: ReadonlySet<string> = new Set([
-  'subagent-settled', 'session-reference', 'team-message', 'im', 'webhook',
+  'subagent-settled', 'session-reference', 'team-message', 'im', 'webhook', 'hooks-claude-code', 'hooks-codex',
 ])
+
+/**
+ * Sources that deliver tool or subprocess output as a user-role message: the
+ * deferred results of calls a program made, and the output of a finished
+ * background job. The host notices these sources also write count as output.
+ */
+const OUTPUT_SOURCES: ReadonlySet<string> = new Set(['ptc-mode', 'tool-jobs'])
 
 /** Fold one `user/message` into the speaker facts. */
 function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/message'>): AutoReviewFacts {
@@ -134,6 +147,8 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
     speaker = hasForeignPrincipal(source) || unverifiedChildPrompt ? 'other' : 'user'
   } else if (FOREIGN_SOURCES.has(kind)) {
     speaker = 'other'
+  } else if (OUTPUT_SOURCES.has(kind)) {
+    speaker = 'output'
   } else if (kind === 'agent-message') {
     const sender = (source as { readonly senderSessionId?: unknown }).senderSessionId
     const fromParent = state.child && sender === state.parentSession
@@ -209,7 +224,7 @@ function addGestures(gestures: AutoReviewFacts['gestures'], content: readonly Co
 /** Host-only facts: speakers, creation prompts, authority messages, and Auto mode result codes. */
 export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReviewFacts> = {
   key: 'autoReviewFacts',
-  stateVersion: 4,
+  stateVersion: 5,
   stateSchema: factsStateSchema,
   init: (header, inheritedEventCount) => ({
     inheritedEventCount,

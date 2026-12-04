@@ -249,7 +249,7 @@ describe('Auto mode gate', () => {
       {
         callId: 'c1',
         code: 'AUTO_REVIEW_STOPPED',
-        text: 'Error: The auto-permission reviewer allowed call 1 of your response, but it was not executed because it rejected call 2 and 3 in the same response. Make this call again on its own if it is still needed.',
+        text: 'Error: The auto-permission reviewer allowed call 1 of your response, but it was not executed because it rejected calls 2 and 3 in the same response. Make this call again on its own if it is still needed.',
       },
       {
         callId: 'c2',

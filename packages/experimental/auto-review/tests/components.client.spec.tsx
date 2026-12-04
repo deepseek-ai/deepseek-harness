@@ -5,12 +5,13 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { AutoReviewView } from '../src/types.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { ReviewBadge, hoverText, markText, markTone, reviewFailed, type ReviewBadgeProps } from '../src/client/ReviewBadge.tsx'
-import { reviewedCall } from '../src/client/review-model.ts'
+import { createReviewedCallLookup } from '../src/client/review-model.ts'
 import { CALL_IDS, VIEW } from './review-fixtures.client.ts'
 
 const t = makeTranslate(en) as ReviewBadgeProps['t']
 
 /** The row of every call of the fixture Session, in log order. */
+const reviewedCall = createReviewedCallLookup()
 const rows = CALL_IDS.map(callId => reviewedCall(VIEW, callId)!)
 
 /** A `useProjection` seat over a fixed `autoReview` value. */
@@ -58,7 +59,7 @@ describe('Tool-card badge', () => {
 
   /** The mark of one call: its capsule palette, icon, visible word, and spoken name. */
   function markOf(callId: string) {
-    const view = render(<ReviewBadge useProjection={projection(VIEW)} t={t} callId={callId} />)
+    const view = render(<ReviewBadge reviewedCall={reviewedCall} useProjection={projection(VIEW)} t={t} callId={callId} />)
     const mark = view.container.querySelector<HTMLElement>('[data-auto-review-badge]')!
     const facts = {
       tone: mark.querySelector('[data-tone]')?.getAttribute('data-tone'),
@@ -77,7 +78,7 @@ describe('Tool-card badge', () => {
   })
 
   it('renders the read-only check shield without a capsule for a safe call', () => {
-    const view = render(<ReviewBadge useProjection={projection(VIEW)} t={t} callId="c4" />)
+    const view = render(<ReviewBadge reviewedCall={reviewedCall} useProjection={projection(VIEW)} t={t} callId="c4" />)
     const mark = view.container.querySelector<HTMLElement>('[data-auto-review-badge="safe-call"]')!
     expect(mark.querySelector('[data-tone]')).toBeNull()
     expect(mark.querySelector('svg')!.innerHTML).toContain('M5.08545 8.13775')
@@ -92,12 +93,12 @@ describe('Tool-card badge', () => {
   })
 
   it('renders nothing for a call Auto mode has no fact for', () => {
-    const view = render(<ReviewBadge useProjection={projection(VIEW)} t={t} callId="other" />)
+    const view = render(<ReviewBadge reviewedCall={reviewedCall} useProjection={projection(VIEW)} t={t} callId="other" />)
     expect(view.container.textContent).toBe('')
   })
 
   it('shows the full text while the pointer is over the mark', () => {
-    const view = render(<ReviewBadge useProjection={projection(VIEW)} t={t} callId="c4" />)
+    const view = render(<ReviewBadge reviewedCall={reviewedCall} useProjection={projection(VIEW)} t={t} callId="c4" />)
     const mark = view.container.querySelector<HTMLElement>('[data-auto-review-badge="safe-call"]')!
     expect(view.queryByRole('tooltip')).toBeNull()
     vi.useFakeTimers()

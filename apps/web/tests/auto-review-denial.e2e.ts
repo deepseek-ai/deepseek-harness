@@ -64,8 +64,7 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto mode denial', () => {
   }, 120_000)
 
   afterAll(async () => {
-    await browser?.close()
-    await scaffold?.close()
+    try { await browser?.close() } finally { await scaffold?.close() }
   })
 
   it('badges every call with its review and shows the denied and stopped calls', async () => {

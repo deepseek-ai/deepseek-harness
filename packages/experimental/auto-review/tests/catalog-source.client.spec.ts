@@ -53,7 +53,7 @@ describe('model catalog source', () => {
   })
 
   it('reloads only while a surface shows the catalog, and ignores repeated unsubscribes', async () => {
-    const answers = [deferred(), deferred()]
+    const answers = [deferred(), deferred(), deferred()]
     const read = vi.fn(() => answers[read.mock.calls.length - 1]!.promise)
     const source = createCatalogSource(read)
     const first = source.subscribe(() => {})
@@ -69,6 +69,14 @@ describe('model catalog source', () => {
     second()
     source.reload()
     expect(read).toHaveBeenCalledTimes(2)
+    // The change that arrived unobserved loads when the catalog is shown again, once.
+    const third = source.subscribe(() => {})
+    expect(read).toHaveBeenCalledTimes(3)
+    answers[2]!.resolve({ ok: true, value: CATALOG })
+    await vi.waitFor(() => { expect(source.getSnapshot().status).toBe('ready') })
+    third()
+    source.subscribe(() => {})()
+    expect(read).toHaveBeenCalledTimes(3)
   })
 
   it('ignores superseded failures', async () => {

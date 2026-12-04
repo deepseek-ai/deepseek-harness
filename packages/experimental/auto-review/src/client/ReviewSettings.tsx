@@ -168,9 +168,11 @@ function ModelRow({ settings, catalog, save, retryCatalog, disabled, t }: {
   }, [pick, route])
   const locked = disabled || pending !== undefined
   const activeMenu = locked ? null : menu
+  // A menu that can no longer show must not reopen when its trigger returns.
+  const effortGone = menu === 'effort' && efforts.length === 0
   useEffect(() => {
-    if (locked) setMenu(null)
-  }, [locked])
+    if (locked || effortGone) setMenu(null)
+  }, [locked, effortGone])
   const modelTrigger = (
     <button
       type="button"

@@ -80,7 +80,7 @@
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  max-width: 280px;
+  max-width: min(280px, 100%);
   height: 36px;
   padding: 0 14px;
   border: none;

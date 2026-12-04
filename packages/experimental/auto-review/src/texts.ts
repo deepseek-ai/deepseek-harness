@@ -61,7 +61,7 @@ export function stoppedDecision(position: number, denied: readonly DeniedCall[])
   return {
     kind: 'deny',
     reason: `The auto-permission reviewer allowed call ${position} of your response, but it was not executed because it rejected `
-      + `call ${listIndices(indices)} in the same response. Make this call again on its own if it is still needed.`,
+      + `${indices.length === 1 ? 'call' : 'calls'} ${listIndices(indices)} in the same response. Make this call again on its own if it is still needed.`,
     info: {
       name: 'AutoReviewStoppedError',
       code: 'AUTO_REVIEW_STOPPED',

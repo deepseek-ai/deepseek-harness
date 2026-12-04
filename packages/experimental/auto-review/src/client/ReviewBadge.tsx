@@ -11,12 +11,12 @@ import {
   PermissionIconAutoReviewOffRegular, PermissionIconAutoReviewRegular, PermissionIconReadOnlyRegular,
   Tag, Tooltip, type TagTone,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type {} from '../types.ts'
-import { reviewedCall, sameReviewedCall, type ReviewedCall } from './review-model.ts'
+import { sameReviewedCall, type ReviewedCall, type ReviewedCallLookup } from './review-model.ts'
 import type { NS } from './locales.ts'
 import css from './ReviewBadge.module.css'
 
@@ -124,7 +124,7 @@ export function ReviewMark({ row, t }: { row: ReviewedCall; t: Translate }): Rea
   const label = hoverText(row, t)
   // TODO: clicking the mark opens a detail view of the call's review.
   return (
-    <Tooltip label={label} side="top" delayMs={200} portal>
+    <Tooltip label={label} side="top" delayMs={200} portal openOnClick>
       <span className={css.mark} data-auto-review-badge={row.decider}>
         {hasCapsule(row) ? <Capsule row={row} t={t} /> : <span className={css.bare}><Shield row={row} /></span>}
         <span className={css.visuallyHidden} data-auto-review-label="">{label}</span>
@@ -133,15 +133,22 @@ export function ReviewMark({ row, t }: { row: ReviewedCall; t: Translate }): Rea
   )
 }
 
+/** Business face of the Tool-card annotation entry. */
+export interface ReviewBadgeInjected {
+  /** Row lookup whose per-view index the plugin owns. */
+  readonly reviewedCall: ReviewedCallLookup
+}
+
 /** Props of the Tool-card annotation entry. */
-export type ReviewBadgeProps = Pick<PropsRuntime<'tool.call.annotation'>, 'callId' | 'useProjection'> & PropsLocale<typeof NS>
+export type ReviewBadgeProps = Pick<PropsRuntime<'tool.call.annotation'>, 'callId' | 'useProjection'>
+  & InjectFace<ReviewBadgeInjected> & PropsLocale<typeof NS>
 
 /**
  * Render the Auto mode mark of a Tool call, or nothing when Auto mode has no fact for it.
- * @param props - call identity, the Session projection hook, and copy.
+ * @param props - call identity, the Session projection hook, the row lookup, and copy.
  * @returns the mark or null.
  */
-export function ReviewBadge({ callId, useProjection, t }: ReviewBadgeProps): ReactNode {
+export function ReviewBadge({ callId, useProjection, reviewedCall, t }: ReviewBadgeProps): ReactNode {
   const row = useProjection('autoReview', view => reviewedCall(view, callId), sameReviewedCall)
   return row === undefined ? null : <ReviewMark row={row} t={t} />
 }

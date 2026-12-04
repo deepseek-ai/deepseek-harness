@@ -102,8 +102,6 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
     'callConfigEquals', 'BlockAssembler', 'CONTEXT_WINDOW_EXCEEDED_CODE', 'MessageId', 'ReasoningEffortId', 'ToolCallId',
     'createAssistantMessage', 'createSystemMessage', 'createToolResultMessage', 'createUserMessage',
   ],
-  // A fixed preset name.
-  '@deepseek-ai/dsh-permission-presets': ['AUTO_PRESET'],
   // Pure parsing and estimation over caller-owned text and messages.
   '@deepseek-ai/dsh-fs-patch': ['parsePatch'],
   '@deepseek-ai/dsh-token-meter/estimate': ['estimateMessage'],
@@ -156,6 +154,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // Stateless; the injected WebServer remains a peer. The adaptive directory picker's boot resolution hands only a
   // scalar address text to isLoopbackHost, a pure predicate; it shares no WebServer instance through it.
   '@deepseek-ai/dsh-host-webserver': ['isLoopbackHost', 'normalizeBindAddress'],
+  // A fixed preset name; the injected permission-presets service remains a peer.
+  '@deepseek-ai/dsh-permission-presets': ['AUTO_PRESET'],
   // A server saved from the Connectors form must match the installed MCP manager's server row schema.
   '@deepseek-ai/dsh-mcp-manager/server': ['Config'],
   // The IM bot page maps connector failures with `instanceof ImConnectorError`; Status is a stateless constant of the

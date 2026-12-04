@@ -7,6 +7,7 @@ import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { expect, it, vi } from 'vitest'
 import { apply, inject } from '../src/client/index.ts'
 import type { AutoReviewSettings, ReviewSettingsInjected } from '../src/client/ReviewSettings.tsx'
+import type { ReviewBadgeInjected } from '../src/client/ReviewBadge.tsx'
 
 const PACKAGE = '@deepseek-ai/dsh-experimental-auto-review'
 const CATALOG: ModelCatalog = { default: { provider: 'p', model: 'm' }, routableProviders: [], groups: [], failures: [] }
@@ -56,7 +57,10 @@ it('registers the tool mark and settings, then withdraws them', async () => {
   try {
     const fiber = f.ctx.plugin({ inject: [...inject], apply })
     await fiber
-    expect(f.ctx.slots.entries('tool.call.annotation')).toHaveLength(1)
+    const badgeEntry = f.ctx.slots.entries('tool.call.annotation')[0]!
+    const badge = badgeEntry.inject!()
+    assertFace<ReviewBadgeInjected>(badge, ['reviewedCall'])
+    expect(badge.reviewedCall(undefined, 'c1')).toBeUndefined()
 
     const settingsEntry = f.ctx.slots.entries('plugins.bundle.config')[0]!
     expect(settingsEntry.options.key).toBe(PACKAGE)

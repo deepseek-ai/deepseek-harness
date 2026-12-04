@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, readFile, symlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -65,6 +65,15 @@ describe('safe calls', () => {
     const { h, safe } = await setup()
     await symlink(homedir(), join(h.workspace, 'home'))
     expect(await safe(['write', { file_path: 'home/escaped.txt' }])).toBe(false)
+  })
+
+  it('reviews every write when the filesystem cannot map the host\'s writable roots, such as a remote one', async () => {
+    const { h, safe } = await setup()
+    const mapped = vi.spyOn(h.ctx.get('fs')!, 'processPathFromHostPath').mockReturnValue(undefined)
+    expect(await safe(['write', { file_path: 'a.txt', content: 'x' }])).toBe(false)
+    expect(await safe(['read', { file_path: 'a.txt' }])).toBe(true)
+    mapped.mockRestore()
+    expect(await safe(['write', { file_path: 'a.txt', content: 'x' }])).toBe(true)
   })
 
   it('checks every apply_patch target and reviews deletions', async () => {

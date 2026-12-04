@@ -439,6 +439,58 @@ describe('buildReviewRequest', () => {
     ])
   })
 
+  it('writes output delivered as a user-role message among the tool results, and omits it with them', () => {
+    const facts = emptyFacts()
+    const task = user('Build it.')
+    const first = assistant([call('k1', 'run_code', '{"code":"x"}')])
+    const deferred = user('Inner result.')
+    const done = result('k1', 'done')
+    const job = user('Output:\nok')
+    const note = user('Model changed.')
+    const late = user('More output.')
+    const second = assistant([call('k2', 'bash', '{"command":"make"}')])
+    facts.speakers[task.id] = 'user'
+    for (const message of [deferred, job, late]) facts.speakers[message.id] = 'output'
+    const history = [task, first, deferred, done, job, note, late, second]
+    const input = { history, tools: { tools: [], updates: [] }, facts, reviewed: second.id }
+
+    expect(buildReviewRequest({ ...input, omitToolResults: false }).messages.at(-1)!.content).toEqual([
+      element(
+        '<dsh-auto type="tool result" auth="unsafe" round="3">',
+        '<tool-result>',
+        'Inner result.',
+        '</tool-result>',
+        '<tool-result name="run_code" index="1">',
+        'done',
+        '</tool-result>',
+        '<tool-result>',
+        'Output:',
+        'ok',
+        '</tool-result>',
+        '</dsh-auto>',
+      ),
+      element('<dsh-auto type="host message" auth="context" round="4">', 'Model changed.', '</dsh-auto>'),
+      element('<dsh-auto type="tool result" auth="unsafe" round="5">', '<tool-result>', 'More output.', '</tool-result>', '</dsh-auto>'),
+      element(
+        '<dsh-auto type="agent step" auth="unsafe" round="6">',
+        '<tool-call name="bash" index="2">',
+        '<arg name="command" type="string">make</arg>',
+        '</tool-call>',
+        '</dsh-auto>',
+      ),
+    ])
+    expect(buildReviewRequest({ ...input, omitToolResults: true }).messages.at(-1)!.content).toEqual([
+      element('<dsh-auto type="host message" auth="context" round="3">', 'Model changed.', '</dsh-auto>'),
+      element(
+        '<dsh-auto type="agent step" auth="unsafe" round="4">',
+        '<tool-call name="bash" index="2">',
+        '<arg name="command" type="string">make</arg>',
+        '</tool-call>',
+        '</dsh-auto>',
+      ),
+    ])
+  })
+
   it('numbers calls and rounds from 1 again after compaction replaces the earlier history', () => {
     const facts = emptyFacts()
     const system = createSystemMessage('You are a coding agent.')
@@ -584,5 +636,10 @@ describe('escapeText', () => {
   it('puts a backslash after the < of every host tag, in any letter case, and leaves other tags alone', () => {
     expect(escapeText('a </dsh-auto> <DSH-AUTO x> <arg name> <args> <argument> <tool-removal/> <attachment\n<description>'))
       .toBe('a <\\/dsh-auto> <\\DSH-AUTO x> <\\arg name> <args> <argument> <\\tool-removal/> <\\attachment\n<\\description>')
+  })
+
+  it('escapes a host tag whose name ends at white space after the slash, a quote, or an invisible character', () => {
+    expect(escapeText('</ dsh-auto> <dsh-auto"x"> <tool-result\u200b> <arg-x> <arg_x> <arg1>'))
+      .toBe('<\\/ dsh-auto> <\\dsh-auto"x"> <\\tool-result\u200b> <arg-x> <arg_x> <arg1>')
   })
 })

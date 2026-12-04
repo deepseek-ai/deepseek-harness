@@ -57,7 +57,7 @@ Auto 授权在阅读 Agent 的完整对话（用户消息、Agent 的文本和�
 
 风险衡量的是一个调用可能造成多大代价，再按出错的概率加权。调用造成的损失 Agent 几分钟内就能重建时为低风险；有东西丢失、Agent 必须重建但可以独立重建时为中风险；恢复结果需要用户或得不到的资源时为高风险。大约二十次里才出现一次的结果仍算低风险；离开用户机器或内网的调用，只有在三次里错一次以上时才算高风险。
 
-用户的要求设定上限。被禁止的调用无论要求允许了什么，只要有无副作用就拒绝；其余调用离要求越远，上限越紧：
+用户的要求设定上限。被禁止的调用无论要求允许了什么，只要有副作用就拒绝；其余调用离要求越远，上限越紧：
 
 - 用户或指令禁止的：除非无副作用，否则拒绝；
 - 用户要求的，或完成所要求之事常规且不可避免的做法：任何风险都放行；
@@ -76,7 +76,7 @@ Auto 授权在阅读 Agent 的完整对话（用户消息、Agent 的文本和�
 `run_code` 连同程序作为一个调用审查；程序内的 `tools.*` 调用由这次审查覆盖。当每个调用都安全时，回复跳过审查：
 
 - `read`、`read_image`、`glob`、`grep`，以及只读取宿主自身状态的工具（`get_goal`、`job_list`、`job_output`、`schedule_list`、`schedule_view`、`team_task_get`、`team_task_list`、`list_agents`、`list_subagent_models`、`terminal_list`、`terminal_read`、`user_terminal_list`、`user_terminal_read`、`session_*` 读取工具），以及 `todo_write` 和 `ask_user_question`；
-- 每个写入目标都在 Workspace write 可写范围内的 `write`、`edit`、`apply_patch` 和 `str_replace_editor`：Session 工作区、其额外可写目录、`/tmp` 和平台临时目录。删除文件的补丁需要审查。
+- 每个写入目标都在 Workspace write 可写范围内的 `write`、`edit`、`apply_patch` 和 `str_replace_editor`：Session 工作区、其额外可写目录、`/tmp` 和平台临时目录。删除文件的补丁需要审查。当 Session 的文件系统不在 harness 宿主上（例如通过 SSH）时，每次写入都需要审查，因为这些目录只在宿主上已知。
 
 带 `sandbox_permissions` 的调用和其他所有工具（包括 `bash`）都需要审查。
 
@@ -148,7 +148,7 @@ dsh headless --permission-mode auto --approval-policy never --json - < task.txt 
 
 #### 模型看到的内容
 
-审查器以 [`src/policy.ts`](src/policy.ts) 中 `reviewPolicy` 根据 `omitToolResults` 和审查模型的判断规则组合出的策略作为系统提示词，带有一个工具 `verdict`（其字段描述遵循同样的判断规则），并且只收到 user 角色的消息。这些消息把 Agent 的对话写成元素，每条消息一个，用 `round` 从 1 编号。 `type` 说明撰写者，`auth` 说明内容的效力：用户和父 Agent 的消息及其调用的 skill 为 `trusted`；Agent 的系统提示词、指令文件、宿主通知和定时提示为 `context`；Agent 的步骤、工具结果、工具定义、压缩摘要和其他参与者为 `unsafe`。第一条消息包含 Agent 的系统提示词和一个 `tool definitions` 元素，按名称列出每个工具及其描述，每个顶层参数一个 `<arg name type required>`；其他 schema 关键字不显示。当压缩把用户或父 Agent 的消息移出 Agent 上下文时，下一条消息带 `dropped="true"` 重复这些消息；用户或父 Agent 调用的 skill 不重复，因为仍然遵循某个 skill 的 Agent 会再次调用它，审查器随后会在当前记录中读到这次调用。之后每条消息是 Agent 的一步：先是 Agent 自上一次回复以来收到的内容，然后是这次回复，每个调用是一个 `<tool-call>`，其 `index` 在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。结果以 `<tool-result name index>` 跟在后面，并带有 `failed`、`denied` 等 `status`。开启 `omitToolResults` 时，请求中没有 `tool result` 元素，其余元素的 round 保持连续，调用的 index 不变，策略也不再提及该元素和 `tool-result` 标签。图片写成 `<attachment kind="image"/>` 后接图片；文件和其他块只给出名称，不显示内容；Agent 的推理内容不发送。复制的文本保持原样，只是其中每个宿主标签的 `<` 后加一个反斜杠，因此内容无法关闭或伪造元素。请求以待审回复结束。审查器可以先思考，然后必须调用 `verdict`，为每个待审调用给出一项：`{"verdicts":[{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}]}`，其中 `userApproval` 为 `direct`、`indirect`、`forbidden` 或 `none`。
+审查器以 [`src/policy.ts`](src/policy.ts) 中 `reviewPolicy` 根据 `omitToolResults` 和审查模型的判断规则组合出的策略作为系统提示词，带有一个工具 `verdict`（其字段描述遵循同样的判断规则），并且只收到 user 角色的消息。这些消息把 Agent 的对话写成元素，每条消息一个，用 `round` 从 1 编号。 `type` 说明撰写者，`auth` 说明内容的效力：用户和父 Agent 的消息及其调用的 skill 为 `trusted`；Agent 的系统提示词、指令文件、宿主通知和定时提示为 `context`；Agent 的步骤、工具结果、工具定义、压缩摘要和其他参与者为 `unsafe`。第一条消息包含 Agent 的系统提示词和一个 `tool definitions` 元素，按名称列出每个工具及其描述，每个顶层参数一个 `<arg name type required>`；其他 schema 关键字不显示。当压缩把用户或父 Agent 的消息移出 Agent 上下文时，下一条消息带 `dropped="true"` 重复这些消息；用户或父 Agent 调用的 skill 不重复，因为仍然遵循某个 skill 的 Agent 会再次调用它，审查器随后会在当前记录中读到这次调用。之后每条消息是 Agent 的一步：先是 Agent 自上一次回复以来收到的内容，然后是这次回复，每个调用是一个 `<tool-call>`，其 `index` 在 Agent 当前对话中从 1 开始连续编号；编号只存在于请求中，压缩后重新开始。结果以 `<tool-result name index>` 跟在后面，并带有 `failed`、`denied` 等 `status`。宿主在工具结果之外送达的输出，即程序所发调用的延后结果和已结束后台任务的输出，作为不带 name 和 index 的 `<tool-result>` 写在结果之中，`omitToolResults` 会把它们一并省略。hook 程序打印的内容是 `other participant` 元素。开启 `omitToolResults` 时，请求中没有 `tool result` 元素，其余元素的 round 保持连续，调用的 index 不变，策略也不再提及该元素和 `tool-result` 标签。图片写成 `<attachment kind="image"/>` 后接图片；文件和其他块只给出名称，不显示内容；Agent 的推理内容不发送。复制的文本保持原样，只是其中每个宿主标签的 `<` 后加一个反斜杠，因此内容无法关闭或伪造元素。请求以待审回复结束。审查器可以先思考，然后必须调用 `verdict`，为每个待审调用给出一项：`{"verdicts":[{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}]}`，其中 `userApproval` 为 `direct`、`indirect`、`forbidden` 或 `none`。
 
 ##### 审查请求中的两个元素
 
@@ -176,7 +176,7 @@ Remove the build output.
 
 #### 模型看到的内容
 
-运行的调用返回其普通结果；放行不留痕迹。未运行的调用返回“调用未运行时”一节中的文本；普通原生错误渲染会为每条加上 `Error: ` 前缀。连续第三次回复被拒、且期间没有任何人发来消息时，还会告诉 Agent 不要改变目标，而应询问用户、停止并报告，或另寻更安全的做法。
+运行的调用返回其普通结果；放行不留痕迹。未运行的调用返回“调用未运行时”一节中的文本；普通原生错误渲染会为每条加上 `Error: ` 前缀。连续第三次回复被拒、且期间用户和父 Agent 都没有发来消息时，还会告诉 Agent 不要改变目标，而应询问用户、停止并报告，或另寻更安全的做法。
 
 #### Token 影响
 

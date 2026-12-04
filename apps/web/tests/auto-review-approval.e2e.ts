@@ -61,8 +61,7 @@ describe.skipIf(MODE === 'record')('web e2e: cold Auto mode failures the user al
   }, 120_000)
 
   afterAll(async () => {
-    await browser?.close()
-    await scaffold?.close()
+    try { await browser?.close() } finally { await scaffold?.close() }
   })
 
   it('shows who decided each unreviewed call and why it did not run', async () => {

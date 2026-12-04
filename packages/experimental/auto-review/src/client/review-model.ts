@@ -71,38 +71,44 @@ function rowOf(response: AutoReviewResponseView, call: AutoReviewCallRef | AutoR
 }
 
 /**
- * Rows of one immutable projection value by call id, built in a single pass.
- * Every mounted badge looks up its call on each projection update, so the scan
- * is done once per view rather than once per badge; the view object is never
- * mutated, which makes it the identity of its rows.
+ * Find the latest row for one call.
+ * @param view - the `autoReview` projection value.
+ * @param callId - the Tool call to look up.
+ * @returns the call's row, or undefined when Auto mode has no fact for it.
  */
-const rowsByCall = new WeakMap<AutoReviewView, ReadonlyMap<string, ReviewedCall>>()
+export type ReviewedCallLookup = (view: AutoReviewView | undefined, callId: string) => ReviewedCall | undefined
 
-/** The row index of one view, built on first use. */
+/** The rows of one projection value by call id; later responses overwrite earlier ones, so a call keeps its latest row. */
 function indexOf(view: AutoReviewView): ReadonlyMap<string, ReviewedCall> {
-  const cached = rowsByCall.get(view)
-  if (cached !== undefined) return cached
   const index = new Map<string, ReviewedCall>()
-  // Later responses overwrite earlier ones, so a call keeps its latest row.
   for (const response of view.responses) {
     for (const call of response.calls) {
       const row = rowOf(response, call)
       if (row !== undefined) index.set(call.callId, row)
     }
   }
-  rowsByCall.set(view, index)
   return index
 }
 
 /**
- * Find the latest row for one call.
- * @param view - the `autoReview` projection value.
- * @param callId - the Tool call to look up.
- * @returns the call's row, or undefined when Auto mode has no fact for it.
+ * Create a lookup that indexes each projection value once. Every mounted badge
+ * looks up its call on each projection update, so the scan is done once per
+ * view rather than once per badge; the view object is never mutated, which
+ * makes it the identity of its rows. The index cache lives as long as the
+ * returned lookup, which the plugin creates once per load.
+ * @returns the lookup.
  */
-export function reviewedCall(view: AutoReviewView | undefined, callId: string): ReviewedCall | undefined {
-  if (view === undefined) return undefined
-  return indexOf(view).get(callId)
+export function createReviewedCallLookup(): ReviewedCallLookup {
+  const rowsByCall = new WeakMap<AutoReviewView, ReadonlyMap<string, ReviewedCall>>()
+  return (view, callId) => {
+    if (view === undefined) return undefined
+    let index = rowsByCall.get(view)
+    if (index === undefined) {
+      index = indexOf(view)
+      rowsByCall.set(view, index)
+    }
+    return index.get(callId)
+  }
 }
 
 /**

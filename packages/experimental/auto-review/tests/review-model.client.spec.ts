@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { AutoReviewView } from '../src/types.ts'
 import { CALL_IDS, VIEW, response } from './review-fixtures.client.ts'
-import { reviewedCall, sameReviewedCall } from '../src/client/review-model.ts'
+import { createReviewedCallLookup, sameReviewedCall } from '../src/client/review-model.ts'
+
+const reviewedCall = createReviewedCallLookup()
 
 describe('reviewed call rows', () => {
   it('derive decider and outcome for every decision path', () => {

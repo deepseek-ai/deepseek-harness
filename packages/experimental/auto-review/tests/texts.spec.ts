@@ -40,9 +40,9 @@ describe('model-facing results', () => {
     })
     const three = stoppedDecision(1, [denied(2, { rationale: 'r2' }), denied(3), denied(5, { rationale: 'r5' })])
     expect(three).toMatchObject({ info: { reason: 'Call 2: r2\nCall 3: \nCall 5: r5' } })
-    expect(three.kind === 'deny' && three.reason.includes('rejected call 2, 3 and 5 in the same response')).toBe(true)
+    expect(three.kind === 'deny' && three.reason.includes('rejected calls 2, 3 and 5 in the same response')).toBe(true)
     const two = stoppedDecision(1, [denied(2), denied(3)])
-    expect(two.kind === 'deny' && two.reason.includes('rejected call 2 and 3 in')).toBe(true)
+    expect(two.kind === 'deny' && two.reason.includes('rejected calls 2 and 3 in')).toBe(true)
   })
 
   it('reports a failure the user rejected and an unattended failure', () => {

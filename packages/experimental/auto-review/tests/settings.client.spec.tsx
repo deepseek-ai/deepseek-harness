@@ -138,6 +138,16 @@ describe('settings section', () => {
     expect(view.queryByRole('button', { name: 'Reasoning effort' })).toBeNull()
   })
 
+  it('closes an open effort menu when its model stops listing efforts, and keeps it closed when they return', () => {
+    const reasoner = ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'reasoner' } })
+    const { view, settings } = setup({ settings: reasoner })
+    fireEvent.click(view.getByRole('button', { name: 'Reasoning effort' }))
+    expect(view.getByRole('button', { name: 'Reasoning effort' }).getAttribute('aria-expanded')).toBe('true')
+    act(() => { settings.set(ready({ ...SETTINGS, model: { provider: 'deepseek', model: 'chat' } })) })
+    act(() => { settings.set(reasoner) })
+    expect(view.getByRole('button', { name: 'Reasoning effort' }).getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('warns about an unlisted fixed model and a failed save', async () => {
     const { view } = setup({
       settings: ready({ ...SETTINGS, model: { provider: 'gone', model: 'x' } }),

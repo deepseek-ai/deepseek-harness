@@ -56,13 +56,19 @@ const SPEAKER_ELEMENTS: Readonly<Record<Speaker, { readonly type: string; readon
   'host': { type: 'host message', auth: 'context' },
   'compaction': { type: 'compaction summary', auth: 'unsafe' },
   'other': { type: 'other participant', auth: 'unsafe' },
+  // Written among the tool results, without the name and index of a call.
+  'output': { type: 'tool result', auth: 'unsafe' },
 }
 
 /** Speakers whose text the host injected and may wrap in `<system-reminder>`. */
 const INJECTED_SPEAKERS: ReadonlySet<Speaker> = new Set(['instructions', 'compaction', 'scheduled', 'host'])
 
-/** The `<` of an opening or closing host tag, in any letter case. */
-const HOST_TAG = new RegExp(`<(/?)(?=(?:${HOST_TAGS.join('|')})(?:[\\s/>]|$))`, 'giu')
+/**
+ * The `<` of an opening or closing host tag, in any letter case, with any
+ * white space before the name. A tag name ends where no name character follows,
+ * so a quote or an invisible character after it still counts as the tag.
+ */
+const HOST_TAG = new RegExp(`<(/?\\s*)(?=(?:${HOST_TAGS.join('|')})(?![a-z0-9_-]))`, 'giu')
 
 /**
  * Copy text the host did not write into an element. A backslash goes after the
@@ -321,8 +327,20 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
     writer.close()
     inResults = false
   }
+  /** Add one result to the open `tool result` element, opening it first when needed. */
+  const result = (attributes: string, content: readonly ContentBlock[]): void => {
+    if (!inResults) {
+      writer.open('tool result', 'unsafe')
+      inResults = true
+    }
+    writer.line(`<tool-result${attributes}>`)
+    writer.content(content, false)
+    writer.line('</tool-result>')
+  }
   for (const message of history.slice(hasSystem ? 1 : 0, end + 1)) {
-    if (message.role !== 'tool') closeResults()
+    // Output delivered as a user-role message joins the results around it.
+    const output = message.role === 'user' && facts.speakers[message.id] === 'output'
+    if (message.role !== 'tool' && !output) closeResults()
     switch (message.role) {
       case 'system': {
         // Empty later system messages are dormant and send nothing.
@@ -345,6 +363,10 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
         break
       }
       case 'user': {
+        if (output) {
+          if (!input.omitToolResults) result('', message.content)
+          break
+        }
         const speaker: Speaker = facts.speakers[message.id] ?? 'host'
         const element = SPEAKER_ELEMENTS[speaker]
         writer.open(element.type, element.auth)
@@ -354,15 +376,9 @@ export function buildReviewRequest(input: ReviewInput): ReviewRequest {
       }
       case 'tool': {
         if (input.omitToolResults) break
-        if (!inResults) {
-          writer.open('tool result', 'unsafe')
-          inResults = true
-        }
         const call = callLabels.get(message.toolCallId)
         const label = call === undefined ? '' : ` name="${attribute(call.name)}" index="${call.number}"`
-        writer.line(`<tool-result${label}${resultStatus(facts.codes[message.id], message.isError)}>`)
-        writer.content(message.content, false)
-        writer.line('</tool-result>')
+        result(`${label}${resultStatus(facts.codes[message.id], message.isError)}`, message.content)
         break
       }
       case 'assistant': {

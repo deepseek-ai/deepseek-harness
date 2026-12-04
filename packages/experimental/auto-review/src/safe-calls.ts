@@ -3,9 +3,9 @@
  * only when every call in it is safe. The lists name DSH's built-in tools and
  * must follow changes to them; anything this module can't decide is reviewed.
  */
-import { relative, isAbsolute, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import { parsePatch } from '@deepseek-ai/dsh-fs-patch'
 import type { ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import { writableRoots } from '@deepseek-ai/dsh-sandbox'
@@ -72,10 +72,23 @@ function writeTargets(name: string, args: Record<string, unknown>): string[] | u
   }
 }
 
-/** Whether a canonical absolute path is a root or below it. */
-function isUnder(path: string, root: string): boolean {
-  const rel = relative(root, path)
-  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+/**
+ * The roots workspace-write grants, as targets of the Session's filesystem.
+ * `hostRoots` are paths of the harness host; a filesystem that cannot map one,
+ * such as a remote one, writes somewhere those roots do not describe.
+ * @param fs - the filesystem the write tools use.
+ * @param hostRoots - canonical writable roots on the harness host.
+ * @param signal - cancellation for path resolution.
+ * @returns the root targets, or undefined when a root is not a path of `fs`.
+ */
+async function rootTargets(fs: FileSystem, hostRoots: readonly string[], signal: AbortSignal): Promise<FsTarget[] | undefined> {
+  const targets: FsTarget[] = []
+  for (const root of hostRoots) {
+    const path = fs.processPathFromHostPath(root)
+    if (path === undefined) return undefined
+    targets.push(await fs.resolve(path, { signal }))
+  }
+  return targets
 }
 
 /**
@@ -92,7 +105,7 @@ export async function allCallsSafe(
   calls: readonly ToolCallBlock[],
   signal: AbortSignal,
 ): Promise<boolean> {
-  let roots: string[] | undefined
+  let roots: FsTarget[] | undefined
   for (const call of calls) {
     let args: unknown
     try {
@@ -113,13 +126,15 @@ export async function allCallsSafe(
     const workingDirectory = ctx.get('workingDirectory')
     if (fs === undefined || policy === undefined || workingDirectory === undefined) return false
     try {
+      // Ensuring first lets the policy read a working directory that was just restored.
+      const cwd = await workingDirectory.ensure(agent, signal)
       // The same roots workspace-write grants this Session's file tools. A root this
       // host cannot validate only means the shortcut cannot decide; the reviewer can.
-      roots ??= writableRoots(policy.resolve({ session: agent.session, mode: 'workspace-write' }))
-      const cwd = await workingDirectory.ensure(agent, signal)
-      for (const target of targets) {
-        const path = fs.processPath(await fs.resolve(target, { cwd, signal }))
-        if (!roots.some(root => isUnder(path, root))) return false
+      roots ??= await rootTargets(fs, writableRoots(policy.resolve({ session: agent.session, mode: 'workspace-write' })), signal)
+      if (roots === undefined) return false
+      for (const path of targets) {
+        const target = await fs.resolve(path, { cwd, signal })
+        if (!roots.some(root => fs.contains(root, target))) return false
       }
     } catch (error: unknown) {
       if (signal.aborted) throw error
