@@ -68,3 +68,14 @@ export function resolveDesktopPublishRoute(
     runnerName: source.runnerName,
     runnerLabel: route.label, target: source.target, preset: source.preset }
 }
+
+/**
+ * Select the deployment environment for a verified package and the requested operation.
+ * @param source - Preset and embedded channel from the retained package.
+ * @param nightlyFeedOnly - Whether publication targets only the nightly feed without a website upload.
+ * @returns GitHub Environment used for deployment.
+ */
+export function desktopDeploymentEnvironment(source: Pick<DesktopPublishRoute, 'preset' | 'channel'>, nightlyFeedOnly: boolean) {
+  if (source.preset === 'test') return 'desktop-test'
+  return nightlyFeedOnly && source.channel === 'nightly' ? 'desktop-production-nightly' : 'desktop-production'
+}

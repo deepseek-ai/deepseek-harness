@@ -8,6 +8,7 @@ const workflow = yaml.load(readFileSync(resolve(import.meta.dirname, '../.github
   on: Record<string, unknown>
   permissions: Record<string, string>
   jobs: Record<string, {
+    outputs?: Record<string, string>
     defaults?: unknown
     concurrency?: { group: string; 'cancel-in-progress': boolean }
     needs?: string | string[]
@@ -44,7 +45,8 @@ it('selects packages manually and gates production secrets with the production E
   expect(publish.steps.find(step => step.id === 'key')?.run).toBe('node apps/desktop/scripts/read-desktop-app-key.mjs')
   expect(publish.if).toBe("needs.prepare.outputs.channels-requested == 'true'")
   expect(publish['runs-on']).toEqual(['self-hosted', '${{ needs.route.outputs.runner }}'])
-  expect(publish.environment).toBe("${{ needs.prepare.outputs.preset == 'production' && 'desktop-production' || 'desktop-test' }}")
+  expect(workflow.jobs.prepare!.outputs?.['deployment-environment']).toBe('${{ steps.local.outputs.deployment-environment }}')
+  expect(publish.environment).toBe('${{ needs.prepare.outputs.deployment-environment }}')
   const ids = publish.steps.map(step => step.id)
   expect(ids.indexOf('check')).toBeLessThan(ids.indexOf('key'))
   expect(ids.indexOf('key')).toBeLessThan(ids.indexOf('app'))
