@@ -39,6 +39,20 @@ describe('browser request information', () => {
     expect(result).not.toHaveProperty('platformVersion')
   })
 
+  it('omits an Android locale when no model is advertised', () => {
+    const result = readBrowserRequestInfo({
+      'user-agent': 'Mozilla/5.0 (Linux; Android 13; en-US) Chrome/145.0.1',
+    })
+    expect(result).toMatchObject({ platform: 'Android', osVersion: '13' })
+    expect(result).not.toHaveProperty('model')
+  })
+
+  it('reads the Android model after WebView and locale flags', () => {
+    expect(readBrowserRequestInfo({
+      'user-agent': 'Mozilla/5.0 (Linux; Android 13; wv; en-US; Pixel 7 Build/ABCD) Chrome/145.0.1',
+    })).toMatchObject({ platform: 'Android', model: 'Pixel 7', osVersion: '13' })
+  })
+
   it('uses a Chromium full version for a Chrome UA with an invalid Chrome full version', () => {
     expect(readBrowserRequestInfo({
       'user-agent': chrome,

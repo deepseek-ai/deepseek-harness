@@ -56,11 +56,14 @@ export function readBrowserUserAgent(userAgent: string): UserAgentInfo {
     if (version && !(Number(safariVersion) >= 26 && Number(version.split('.')[0]) <= 18)) result.osVersion = version
   } else if (/\bAndroid\b/i.test(userAgent)) {
     result.platform = 'Android'
-    const model = /\bAndroid(?:\s+[\d.]+)?;\s*(?:U;\s*)?(?:[a-z]{2}(?:[-_][a-z]{2})?;\s*)?([^;)]+)/i.exec(userAgent)?.[1]?.replace(/\s+Build\/.*$/i, '').trim()
-    const deviceModel = readBrowserModel(model)
+    const modelTokens = /\bAndroid(?:\s+[\d.]+)?;([^)]*)/i.exec(userAgent)?.[1]
+      ?.split(';').map(token => token.replace(/\s+Build\/.*$/i, '').trim())
+    const deviceModel = modelTokens?.find(token =>
+      !/^(?:U|[a-z]{2}(?:[-_][a-z]{2})?)$/i.test(token) && readBrowserModel(token) !== undefined,
+    )
     if (deviceModel !== undefined) result.model = deviceModel
     const version = /\bAndroid\s+([\d.]+)/i.exec(userAgent)?.[1]
-    if (version && !(version === '10' && model === 'K')) result.osVersion = version
+    if (version && !(version === '10' && modelTokens?.includes('K'))) result.osVersion = version
     if (/\bMobile\b/i.test(userAgent)) result.formFactor = 'mobile'
     else if (/\bTablet\b/i.test(userAgent)) result.formFactor = 'tablet'
   } else if (/\bWindows (?:NT|Phone|CE)\b/i.test(userAgent)) {
