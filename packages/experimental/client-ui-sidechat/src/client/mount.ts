@@ -1,15 +1,20 @@
 /** Browser half: `/side` forks the conversation at its latest event into the right Sidebar through the `sidechat` Remote. */
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
+import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { IconCompareSplitOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { SidechatControl } from './control.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
@@ -18,12 +23,15 @@ import { createSidechatSectionStore, SidechatSection, type SidechatSectionInject
 import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast, type SidechatNoticeInjected } from './views.tsx'
 
 /** Services used by the side conversation plugin; the UI also waits for the `sidechat` and `session` Remotes. */
-export const inject = ['remote', 'slots', 'locale', 'sessions', 'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation']
+export const inject = [
+  'remote', 'slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess',
+  'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'contextMenus',
+]
 
 /**
- * Mount the `sidechat` Remote, then register the `/side` command, the child resource, its Sidebar tab and the
- * Session panel section until release. A side conversation opens with its inherited history folded.
- * @param ctx - Client root with Remote, Session, Conversation, resource and right-Sidebar services.
+ * Mount the `sidechat` Remote, then register the `/side` command, the child resource, its Sidebar tab, the
+ * `sidechat` context menu actions, and the Session panel section until release.
+ * @param ctx - Client root with Remote, Session, Workspace, Conversation, resource and right-Sidebar services.
  * @param contribution - generated `sidechat` Remote definitions.
  * @returns the disposer that withdraws the UI, then the Remote.
  */
@@ -38,7 +46,7 @@ function registerUi(ctx: Context): void {
   const id = '@deepseek-ai/dsh-client-ui-sidechat'
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'sidechat: dictionaries')
   const control = new SidechatControl(ctx)
-  ctx.effect(() => () => { control.dispose() }, 'sidechat: in-flight forks')
+  ctx.effect(() => () => { control.dispose() }, 'sidechat: in-flight operations')
   const t = ctx.locale.bind(NS)
   // Always available: an unavailable command lets a typed `/side` reach the model as a message.
   // The Host refuses a source without a started Turn; the control reports that refusal.
@@ -49,8 +57,21 @@ function registerUi(ctx: Context): void {
   }), 'sidechat: /side command')
   ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'sidechat.notice', locale: NS,
-    inject: (): SidechatNoticeInjected => ({ hooks: { notice: control.notice }, dismiss: () => { control.dismiss() } }),
-  }, SidechatToast)), 'sidechat: failure notice')
+    inject: (): SidechatNoticeInjected => ({
+      hooks: {
+        notice: control.notice,
+        renameTarget: control.renameTarget,
+        archiveConfirm: control.archiveConfirm,
+      },
+      dismiss: () => { control.dismiss() },
+      undoArchive: (sessionId) => { control.undoArchive(sessionId) },
+      rename: (sessionId, title) => control.rename(sessionId, title),
+      closeRename: () => { control.closeRename() },
+      stopAndArchive: sessionId => control.stopAndArchive(sessionId),
+      closeArchiveConfirm: () => { control.closeArchiveConfirm() },
+    }),
+  }, SidechatToast)), 'sidechat: notices and dialogs')
+  registerSidechatMenu(ctx, control, t)
   ctx.effect(() => ctx.resources.register(sidechatResourceProvider(ctx.sessions, ctx.uiConversation)), 'sidechat: child resources')
   ctx.effect(() => ctx.sidebarRightTabs.register({
     id, kind: 'sidechat',
@@ -65,7 +86,8 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.slots.inject('sidechat.conversation', () => ctx.slots.register({
     name: 'sidechat.conversation',
   }, SidechatConversation)), 'sidechat: embedded Conversation')
-  // The section reads the `useSessionStatus` seat, so it follows the status service.
+  // The section reads the `useSessionStatus` seat, so it follows the status service; its rows open the plugin's
+  // `sidechat` context menu, whose `opener` tells each row whether its own menu is open.
   ctx.inject(['uiSession.sessionStatus'], (scope) => {
     scope.effect(() => scope.slots.inject('conversation.session.panel.section', () => scope.slots.register({
       name: 'conversation.session.panel.section',
@@ -76,6 +98,7 @@ function registerUi(ctx: Context): void {
       locale: NS,
       store: createSidechatSectionStore(),
       inject: (): SidechatSectionInjected => ({
+        hooks: { menuOpener: ctx.contextMenus.opener },
         open: (childId) => { ctx.sidebarRight.openResource(sidechatAddress(childId), { kind: 'sidechat' }) },
       }),
     }, SidechatSection)), 'sidechat: Session panel section')
@@ -91,4 +114,41 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: id, locale: NS,
   }, SidechatTitle)), 'sidechat: tab title')
+}
+
+function registerSidechatMenu(ctx: Context, control: SidechatControl, t: PropsLocale<typeof NS>['t']): void {
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'sidechat.rename',
+    target: 'sidechat',
+    order: 100,
+    observe: ({ sessionId }) => [ctx.locale, ctx.remoteAccess.source('session', sessionId, 'session/rename')],
+    resolve: target => ctx.remoteAccess.source('session', target.sessionId, 'session/rename').getSnapshot()
+      ? [{ id: 'rename', label: t('menu.rename'), icon: { key: 'workspace.rename' }, run: () => { control.requestRename(target) } }]
+      : [],
+  }), 'sidechat: rename menu')
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'sidechat.id',
+    target: 'sidechat',
+    order: 200,
+    observe: () => [ctx.locale],
+    resolve: ({ sessionId }) => [{
+      id: 'copy', label: t('menu.copySessionId'), icon: { key: 'workspace.copy' }, separatorBefore: true,
+      run: () => control.copySessionId(sessionId),
+    }],
+  }), 'sidechat: copy ID menu')
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'sidechat.archive',
+    target: 'sidechat',
+    order: 300,
+    observe: ({ sessionId }) => [
+      ctx.workspaces.list, ctx.locale, ctx.remoteAccess.source('session', sessionId, 'workspace/archiveSession'),
+    ],
+    resolve: target => !ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(target.sessionId)
+      && ctx.remoteAccess.source('session', target.sessionId, 'workspace/archiveSession').getSnapshot()
+      ? [{
+        id: 'archive', label: t('menu.archive'), icon: { key: 'workspace.archive' }, separatorBefore: true,
+        run: () => { control.archive(target) },
+      }]
+      : [],
+  }), 'sidechat: archive menu')
 }

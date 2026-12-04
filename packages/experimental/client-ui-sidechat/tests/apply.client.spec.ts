@@ -1,15 +1,18 @@
-/** Plugin removal releases every contribution and the `sidechat` Remote, and the `/side` command runs the control. */
+/** Plugin removal releases every contribution and the `sidechat` Remote, and the `/side` command and row menu run the control. */
 import { Context } from '@deepseek-ai/cordis'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { CommandContribution } from '@deepseek-ai/dsh-client-ui-commands/client'
+import type { MenuContribution } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { inject, mountSidechat } from '../src/client/mount.ts'
 import { sidechatAddress } from '../src/client/resource.ts'
 import type { SidechatNoticeInjected } from '../src/client/views.tsx'
-import type { SidechatSectionInjected } from '../src/client/section.tsx'
+import type { SidechatMenuTarget, SidechatSectionInjected } from '../src/client/section.tsx'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-sidechat', descriptors: [] }
 
@@ -25,11 +28,12 @@ class MountingRemote extends TestRemote {
 }
 
 it('mounts the Remote, registers contributions through effects, and removes all of them at disposal', async () => {
-  expect(inject).toEqual(expect.arrayContaining(['remote', 'commandUi']))
+  expect(inject).toEqual(expect.arrayContaining(['remote', 'commandUi', 'workspaces', 'uiWorkspace', 'remoteAccess']))
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const fork = vi.fn(() => Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'offline', {}) }))
-  const remote = new MountingRemote(ctx, { sidechat: { fork }, session: { rename: vi.fn() } })
+  const renameRpc = vi.fn(() => Promise.resolve({ ok: true as const, value: { title: 'Renamed', seq: 1 } }))
+  const remote = new MountingRemote(ctx, { sidechat: { fork }, session: { rename: renameRpc } })
   const records = new Map<string, { inject?: (id: SessionId) => object; label?: () => string }>()
   ctx.provide('slots', {
     inject: (_name: string, register: () => () => void) => ctx.effect(register),
@@ -39,7 +43,12 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     },
   } as never)
   const unregisterLocale = vi.fn()
-  ctx.provide('locale', { register: () => unregisterLocale, bind: () => (key: string) => key } as never)
+  ctx.provide('locale', {
+    register: () => unregisterLocale,
+    bind: () => (key: string) => key,
+    getSnapshot: () => ({ active: 'en', locales: [], revision: 0 }),
+    subscribe: () => () => {},
+  } as never)
   let provider: ResourceProvider<'sidechat'> | undefined
   const unregisterResource = vi.fn()
   ctx.provide('resources', { register: (value: ResourceProvider<'sidechat'>) => { provider = value; return unregisterResource } } as never)
@@ -54,6 +63,13 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const refreshProjections = vi.fn((id: string) => id === 'failing' ? Promise.reject(new Error('offline')) : Promise.resolve())
   const binding = { sessionId: 'child' as SessionId }
   ctx.provide('sessions', { retain: vi.fn(() => ({ release, binding })), list, refreshProjections } as never)
+  const workspaceList = createSnapshotStore<{ archivedSessionIds: readonly SessionId[] }>({ archivedSessionIds: [] })
+  ctx.provide('workspaces', { list: workspaceList } as never)
+  const archiveSession = vi.fn(() => Promise.resolve())
+  const unarchiveSession = vi.fn(() => Promise.resolve())
+  ctx.provide('uiWorkspace', { archiveSession, unarchiveSession } as never)
+  const allowed = createSnapshotStore(true)
+  ctx.provide('remoteAccess', { source: () => allowed } as never)
   const setInheritedHistoryFolded = vi.fn()
   const conversationOf = vi.fn(() => ({ setInheritedHistoryFolded }))
   ctx.provide('uiConversation', { binding: conversationOf } as never)
@@ -63,11 +79,23 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const openResource = vi.fn()
   ctx.provide('sidebarRight', { mounted: { getSnapshot: () => 'main', subscribe: () => () => {} }, openResourceIn: vi.fn(), openResource } as never)
   ctx.provide('uiSession.sessionStatus', {} as never)
+  const opener = { getSnapshot: () => null, subscribe: () => () => {} }
+  const menus = new Map<string, MenuContribution<'sidechat'>>()
+  ctx.provide('contextMenus', {
+    opener,
+    register: (entry: MenuContribution<'sidechat'>) => {
+      menus.set(entry.id, entry)
+      return () => { menus.delete(entry.id) }
+    },
+  } as never)
   let command: CommandContribution | undefined
   const unregisterCommand = vi.fn()
   ctx.provide('commandUi', { register: (value: CommandContribution) => { command = value; return unregisterCommand } } as never)
   vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+  const clip = vi.spyOn(primitives, 'writeClipboard').mockResolvedValue(true)
+  onTestFinished(() => { clip.mockRestore() })
+
   const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountSidechat(child, contribution) })
   await fiber.await()
   expect(remote.mounted).toHaveBeenCalledExactlyOnceWith(contribution)
@@ -85,12 +113,54 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(command!.ui.kind).toBe('action')
   if (command!.ui.kind === 'action') command!.ui.run({ sessionId: 'main' as SessionId })
   await vi.waitFor(() => { expect(fork).toHaveBeenCalledOnce() })
-  const notice = records.get('shell.overlay')!.inject!('main' as SessionId) as SidechatNoticeInjected
-  await vi.waitFor(() => { expect(notice.hooks.notice.getSnapshot()).not.toBeNull() })
-  notice.dismiss()
-  expect(notice.hooks.notice.getSnapshot()).toBeNull()
+
+  const overlay = records.get('shell.overlay')!.inject!('main' as SessionId) as SidechatNoticeInjected
+  await vi.waitFor(() => { expect(overlay.hooks.notice.getSnapshot()).not.toBeNull() })
+  overlay.dismiss()
+  expect(overlay.hooks.notice.getSnapshot()).toBeNull()
+
+  // The three `sidechat` context menu contributions resolve without shortcut commandIds and wire to the control.
+  const target: SidechatMenuTarget = { sessionId: 'child' as SessionId, title: 'Old', displayTitle: 'Child' }
+  const signal = new AbortController().signal
+  expect([...menus.keys()]).toEqual(['sidechat.rename', 'sidechat.id', 'sidechat.archive'])
+  for (const entry of menus.values()) expect(entry.observe?.(target).length).toBeGreaterThan(0)
+  const renameItems = await menus.get('sidechat.rename')!.resolve(target, signal)
+  const copyItems = await menus.get('sidechat.id')!.resolve(target, signal)
+  const archiveItems = await menus.get('sidechat.archive')!.resolve(target, signal)
+  expect(renameItems.map(item => [item.id, item.commandId])).toEqual([['rename', undefined]])
+  expect(copyItems.map(item => [item.id, item.commandId])).toEqual([['copy', undefined]])
+  expect(archiveItems.map(item => [item.id, item.commandId])).toEqual([['archive', undefined]])
+
+  void renameItems[0]!.run?.()
+  expect(overlay.hooks.renameTarget.getSnapshot()).toEqual({ sessionId: 'child', title: 'Old' })
+  await overlay.rename('child' as SessionId, 'Renamed')
+  expect(renameRpc).toHaveBeenCalledExactlyOnceWith({ sessionId: 'child', title: 'Renamed' })
+  overlay.closeRename()
+  expect(overlay.hooks.renameTarget.getSnapshot()).toBeNull()
+
+  await copyItems[0]!.run?.()
+  expect(clip).toHaveBeenCalledExactlyOnceWith('child')
+
+  void archiveItems[0]!.run?.()
+  expect(archiveSession).toHaveBeenCalledWith('child')
+  await overlay.stopAndArchive('child' as SessionId)
+  expect(archiveSession).toHaveBeenCalledWith('child', { stopActivity: true })
+  overlay.closeArchiveConfirm()
+  overlay.undoArchive('child' as SessionId)
+  expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith('child')
+
+  // Access denial or an already archived target withholds rename and archive while keeping copy ID.
+  workspaceList.set({ archivedSessionIds: ['child' as SessionId] })
+  expect(await menus.get('sidechat.archive')!.resolve(target, signal)).toEqual([])
+  workspaceList.set({ archivedSessionIds: [] })
+  allowed.set(false)
+  expect(await menus.get('sidechat.rename')!.resolve(target, signal)).toEqual([])
+  expect(await menus.get('sidechat.archive')!.resolve(target, signal)).toEqual([])
+
   expect(records.get('conversation.session.panel.section')!.label!()).toBe('section.title')
   const section = records.get('conversation.session.panel.section')!.inject!('main' as SessionId) as SidechatSectionInjected
+  // The rows read the menu plugin's opener to tell their own open menu.
+  expect(section.hooks.menuOpener).toBe(opener)
   section.open('child' as SessionId)
   expect(openResource).toHaveBeenCalledExactlyOnceWith(sidechatAddress('child' as SessionId), { kind: 'sidechat' })
   const abort = new AbortController()
@@ -107,6 +177,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
 
   await fiber.dispose()
   expect(records.size).toBe(0)
+  expect(menus.size).toBe(0)
   expect(unregisterTabs).toHaveBeenCalledOnce()
   expect(unregisterResource).toHaveBeenCalledOnce()
   expect(unregisterCommand).toHaveBeenCalledOnce()
@@ -125,7 +196,10 @@ it('loads the browser entry through its generated Remote contribution', async ()
   ctx.provide('slots', { inject: (_name: string, register: () => () => void) => ctx.effect(register), register: () => () => {} } as never)
   ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key } as never)
   ctx.provide('sessions', { list: { getSnapshot: () => ({ ids: [], byId: {} }), subscribe: () => () => {} } } as never)
-  for (const name of ['resources', 'sidebarRightTabs', 'commandUi']) ctx.provide(name, { register: () => () => {} } as never)
+  ctx.provide('workspaces', { list: { getSnapshot: () => ({ archivedSessionIds: [] }), subscribe: () => () => {} } } as never)
+  ctx.provide('uiWorkspace', {} as never)
+  ctx.provide('remoteAccess', { source: () => ({ getSnapshot: () => true, subscribe: () => () => {} }) } as never)
+  for (const name of ['resources', 'sidebarRightTabs', 'commandUi', 'contextMenus']) ctx.provide(name, { register: () => () => {} } as never)
   ctx.provide('sidebarRight', {} as never)
   ctx.provide('uiConversation', {} as never)
   const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
@@ -140,7 +214,12 @@ it('withdraws the Remote when the UI fails to register', async () => {
   onTestFinished(() => ctx.fiber.dispose())
   const remote = new MountingRemote(ctx, { sidechat: {}, session: {} })
   ctx.provide('locale', { register: () => { throw new Error('no dictionaries') }, bind: () => (key: string) => key } as never)
-  for (const name of ['slots', 'sessions', 'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation']) ctx.provide(name, {} as never)
+  for (const name of [
+    'slots', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess',
+    'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'contextMenus',
+  ]) {
+    ctx.provide(name, {} as never)
+  }
   const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountSidechat(child, contribution) })
   await expect(fiber.await()).rejects.toThrow('no dictionaries')
   expect(remote.unmounted).toHaveBeenCalledOnce()

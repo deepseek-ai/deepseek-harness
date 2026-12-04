@@ -17,3 +17,57 @@
 .titleIcon {
   flex-shrink: 0;
 }
+
+.dialogInput {
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 7px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-lg);
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.dialogInput:disabled {
+  color: var(--dsw-alias-label-dimmed);
+}
+
+.dialogError {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dialogStatus {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dangerAction:not(:disabled) {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.activityList {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.activityList li {
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .dialogInput {
+    font-size: 16px;
+  }
+}
