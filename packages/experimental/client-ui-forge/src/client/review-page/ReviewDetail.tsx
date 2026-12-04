@@ -4,7 +4,8 @@
  * it again; and the summary, changes, and chat tabs. The summary shows the description and the activity beside the
  * status column. While the change request is read, a skeleton of the same layout stands in for it. The header starts
  * with the control that hides or shows the list column, or goes back to it where the page shows one column; that
- * control names the page while the list column, whose heading names it, does not show.
+ * control names the page while the list column, whose heading names it, does not show, and its accessible name then
+ * starts with that name.
  */
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -332,18 +333,24 @@ export function ReviewDetail({
   const description = useDescription(url, snapshot?.updatedAt ?? null, readDescription)
   // The list column's heading names the page. While that column does not show, the control that brings it back does.
   const pageName = <span className={css.pageName}>{t('reviewPage.title')}</span>
+  // A control's accessible name is its content: the page name where it is drawn, then the action, which is never
+  // drawn. The space between them is a text node of the control itself, because a name computed from content drops
+  // the white space at the edges of each child and joins inline children without any.
+  const action = (text: string): ReactNode => <>{' '}<span className={css.visuallyHidden}>{text}</span></>
+  const toggleLabel = t(listHidden ? 'reviewPage.showList' : 'reviewPage.hideList')
   const listToggle = (
     <>
-      <button type="button" className={clsx(css.iconButton, css.backButton, css.namedButton)} aria-label={t('reviewPage.back')}
-        onClick={onBack}>
+      <button type="button" className={clsx(css.iconButton, css.backButton, css.namedButton)} onClick={onBack}>
         <IconChevronLeftOutlineRegular size={16} />
         {pageName}
+        {action(t('reviewPage.back'))}
       </button>
-      <Tooltip label={t(listHidden ? 'reviewPage.showList' : 'reviewPage.hideList')} side="bottom">
+      <Tooltip label={toggleLabel} side="bottom">
         <button type="button" className={clsx(css.iconButton, css.listToggle, listHidden && css.namedButton)} aria-pressed={!listHidden}
-          aria-label={t(listHidden ? 'reviewPage.showList' : 'reviewPage.hideList')} onClick={onToggleList}>
+          onClick={onToggleList}>
           <ListPanelGlyph />
           {listHidden && pageName}
+          {action(toggleLabel)}
         </button>
       </Tooltip>
     </>

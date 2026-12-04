@@ -993,13 +993,14 @@ it.skipIf(MODE === 'record')('names the page where its list does not show and cl
   }
   const middle = async (target: Locator): Promise<number> => { const { y, height } = await box(target); return y + height / 2 }
 
-  // While the list shows, its heading names the page and the toggle is the list mark alone; hidden, the toggle names the page.
+  // While the list shows, its heading names the page and the toggle is the list mark alone; hidden, the toggle names
+  // the page, and its accessible name is that drawn name followed by its action.
   const hide = detail.getByRole('button', { name: '隐藏列表', exact: true })
   expect(await hide.locator('[data-forge-list-panel]').count()).toBe(1)
-  expect(await hide.textContent()).toBe('')
+  expect(await hide.getByText('代码评审', { exact: true }).count()).toBe(0)
   await hide.click()
-  const show = detail.getByRole('button', { name: '显示列表', exact: true })
-  expect(await show.textContent()).toBe('代码评审')
+  const show = detail.getByRole('button', { name: '代码评审 显示列表', exact: true })
+  expect(await show.getByText('代码评审', { exact: true }).isVisible()).toBe(true)
   expect(await heading.isVisible()).toBe(false)
 
   // The desktop shell marks the root, and the frame reads the mark as it draws. With the sidebar folded it keeps its
