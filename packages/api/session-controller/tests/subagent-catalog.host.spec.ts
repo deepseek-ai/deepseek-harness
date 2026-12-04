@@ -1,5 +1,5 @@
+import { prepareStoredSession, createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
-import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -203,7 +203,7 @@ describe('SessionController subagent catalog', () => {
     if (provider === undefined) throw new Error('Memory provider was not mounted')
     const id = brandString<SessionId>('detached')
     const data = await provider.create(buildSessionHeader(id, { cwd: '/workspace' }))
-    const session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+    const session = prepareStoredSession(ctx, data, { mode: 'create' })
     await data.flush()
     const detach = ctx.sessions.enter(session)
     let entered = true

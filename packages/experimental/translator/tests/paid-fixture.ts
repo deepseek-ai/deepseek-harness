@@ -1,4 +1,5 @@
 /** Real Loader/native adapters with fixture-owned credentials and a bounded loopback wire. */
+import { prepareStoredSession, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { mockDeepSeekDomain } from '../../../test-support/llm-mock-server/tests/deepseek-domain.ts'
 import type { ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import { boot } from '@deepseek-ai/dsh-app-boot'
@@ -23,7 +24,6 @@ import { join } from 'node:path'
 import Translator, { type Config } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { accountStub } from '../../../account/deepseek-account/tests/account-stub.ts'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** Provider-visible request, without credential values. */
 export interface NativeRequest {
@@ -211,7 +211,7 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
         const reopened: SessionEvent = { type: 'session/end-seed', seq: SessionSeq(data.seq), time: Date.now(), data: {} }
         data.append([reopened])
         await data.flush()
-        const restored = ctx.sessions.prepareFromData(data, { mode: 'restore' })
+        const restored = prepareStoredSession(ctx, data, { mode: 'restore' })
         const detach = ctx.sessions.enter(restored)
         try {
           ctx.sessions.announce(restored)

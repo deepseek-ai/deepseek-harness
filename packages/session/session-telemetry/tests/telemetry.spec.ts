@@ -4,6 +4,13 @@
  * cursor), lifecycle-suffix replay, deep-copy isolation, turn-latency and
  * dispose-ordering pins, failure containment, and the `agent/error` relay.
  */
+import {
+  prepareStoredSession,
+  createLiveSession,
+  createUnpublishedSession,
+  MemorySessionDataService,
+  replaySessionFixture,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createAssistantMessage, createToolResultMessage, createUserMessage, type ReasoningEffortId, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -18,12 +25,6 @@ import {
   type SessionEvent,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import {
-  createLiveSession,
-  createUnpublishedSession,
-  MemorySessionDataService,
-  replaySessionFixture,
-} from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import {
@@ -692,7 +693,7 @@ describe('SessionTelemetryCoordinator adoption', () => {
     const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('overlap')), { seed: seed.snapshotEvents() })
     let session: SessionInterface
     try {
-      session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      session = prepareStoredSession(ctx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close()

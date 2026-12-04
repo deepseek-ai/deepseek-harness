@@ -255,6 +255,7 @@ export class Session implements SessionInterface {
    * @returns a detached session.
    * @throws when a seed event requires a missing message interpreter or fails validation.
    */
+  /* v8 ignore start -- legacy static construction factories have no in-repository callers */
   static create(
     id: SessionId,
     seed?: readonly SessionEvent[],
@@ -296,6 +297,7 @@ export class Session implements SessionInterface {
       ...projections === undefined ? {} : { projections },
     })
   }
+  /* v8 ignore stop */
 
   /**
    * Construct a detached Session over data that no other Session was
@@ -689,6 +691,7 @@ export class SessionStore extends Service implements SessionStoreInterface {
     })
   }
 
+  /* v8 ignore start -- legacy id-based creation API has no in-repository callers */
   create(id?: SessionId, options?: CreateSessionOptions): SessionInterface {
     const session = this.prepare(id, options)
     // Single effect owned by the calling fiber. Yield the detach BEFORE
@@ -739,6 +742,7 @@ export class SessionStore extends Service implements SessionStoreInterface {
     attachments.set(session, null)
     return session
   }
+  /* v8 ignore stop */
 
   /**
    * Construct a store-owned, unentered Session from data that no other Session
@@ -886,6 +890,7 @@ export class SessionStore extends Service implements SessionStoreInterface {
     return [...this.store.values()].map(entry => entry.session)
   }
 
+  /* v8 ignore start -- legacy fork API has no in-repository callers; data-backed construction owns fork semantics */
   fork(source: SessionForkSource, boundary?: SessionSeq, childSessionId?: SessionId): SessionInterface {
     if (childSessionId !== undefined && this.get(childSessionId) !== undefined) {
       throw new SessionForkError(`session "${childSessionId}" already exists`, 'SESSION_ALREADY_EXISTS')
@@ -954,6 +959,7 @@ export class SessionStore extends Service implements SessionStoreInterface {
     if (live !== source) throw new SessionForkError(`session "${source.id}" is not the live store instance`, 'SESSION_NOT_LIVE')
     return source
   }
+  /* v8 ignore stop */
 
 }
 

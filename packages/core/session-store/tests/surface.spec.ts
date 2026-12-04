@@ -1,3 +1,6 @@
+import { memoryContext } from './context.ts'
+import type { Context } from '@deepseek-ai/cordis'
+import { fixtureRestored, fixtureSession } from './fixtures.ts'
 import { describe, expect, it } from 'vitest'
 import type { SessionEvent, SurfaceEvent, SurfaceEventType } from '@deepseek-ai/dsh-session'
 import {
@@ -58,8 +61,8 @@ function sourceSeqs(...values: number[]) {
 }
 
 /** Build a minimal session with turn boundaries and a single user message. */
-function surfaceSession(): Session {
-  const s = Session.create(brandString<SessionId>('ss'))
+async function surfaceSession(ctx: Context): Promise<Session> {
+  const s = (await fixtureSession(ctx, brandString<SessionId>('ss')))
   s.append('turn/start', { turn: 1 })
   s.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' },
@@ -326,8 +329,9 @@ describe('SurfaceManager', () => {
       .toThrow(`surface replace: start seq ${baseSeq - 1} not found in surface`)
   })
 
-  it('shares ordered entries and nested replacement ranges with foldSurface', () => {
-    const s = Session.create(brandString<SessionId>('shared-fold'))
+  it('shares ordered entries and nested replacement ranges with foldSurface', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('shared-fold')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'a' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -356,8 +360,9 @@ describe('SurfaceManager', () => {
     expect(foldSurface(s.snapshotEvents()).replacements[0]!.shadowedSeqs).toEqual([0])
   })
 
-  it('does not retain fold-only replacement history in incremental state', () => {
-    const s = Session.create(brandString<SessionId>('incremental-state'))
+  it('does not retain fold-only replacement history in incremental state', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('incremental-state')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'a' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -374,7 +379,8 @@ describe('SurfaceManager', () => {
     ])
   })
 
-  it('foldSurface reports the same invalid replacement failures as the incremental manager', () => {
+  it('foldSurface reports the same invalid replacement failures as the incremental manager', async () => {
+    const ctx = await memoryContext()
     const events = [
       sourceEventReferenceEvent(SessionSeq(0), undefined),
       { type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } },
@@ -382,8 +388,7 @@ describe('SurfaceManager', () => {
     ] as SessionEvent[]
 
     expect(() => foldSurface(events)).toThrow(/start seq 1 not found/)
-    expect(() => Session.create(brandString<SessionId>('shared-fold-invalid'), events))
-      .toThrow(/start seq 1 not found/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('shared-fold-invalid'), events)).rejects.toThrow(/start seq 1 not found/)
   })
 
   it('rejects negative-zero replacement event sequences', () => {
@@ -395,8 +400,9 @@ describe('SurfaceManager', () => {
     expect(() => foldSurface([event])).toThrow(/invalid replace surfaceOp/)
   })
 
-  it('leaves incremental state unchanged when candidate validation fails', () => {
-    const s = Session.create(brandString<SessionId>('atomic-validation'))
+  it('leaves incremental state unchanged when candidate validation fails', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('atomic-validation')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'a' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -465,16 +471,18 @@ describe('SurfaceManager', () => {
       .toThrow(/not surface-eligible and cannot carry surfaceOp/)
   })
 
-  it('folds an ordered sequence list from surfaceOp: append markers', () => {
-    const s = surfaceSession()
+  it('folds an ordered sequence list from surfaceOp: append markers', async () => {
+    const ctx = await memoryContext()
+    const s = (await surfaceSession(ctx))
     const nodes = s.surface.nodes
     // Only the user/message and assistant/message carry surfaceOp: 'append'.
     // The turn boundaries do not have surface markers.
     expect(nodes).toEqual([1, 2])
   })
 
-  it('empty surface yields empty nodes', () => {
-    const s = Session.create(brandString<SessionId>('empty'))
+  it('empty surface yields empty nodes', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('empty')))
     s.append('turn/start', { turn: 1 })
     s.append('step/start', { turn: 1, step: 1 })
     s.append('step/end', { turn: 1, step: 1 })
@@ -483,8 +491,9 @@ describe('SurfaceManager', () => {
     expect(s.deriveMessages()).toEqual([])
   })
 
-  it('picks up new events incrementally (delta processing)', () => {
-    const s = surfaceSession()
+  it('picks up new events incrementally (delta processing)', async () => {
+    const ctx = await memoryContext()
+    const s = (await surfaceSession(ctx))
     expect(s.surface.nodes.length).toBe(2)
     s.append('tool/result', {
       turn: 1, step: 1,
@@ -498,8 +507,9 @@ describe('SurfaceManager', () => {
     expect(s.surface.nodes[2]!).toBe(4) // seq 4: after turn/end at seq 3
   })
 
-  it('replays identically from a seeded log with surface markers', () => {
-    const original = surfaceSession()
+  it('replays identically from a seeded log with surface markers', async () => {
+    const ctx = await memoryContext()
+    const original = (await surfaceSession(ctx))
     original.append('tool/result', {
       turn: 1, step: 1,
       message: createToolResultMessage({
@@ -508,13 +518,14 @@ describe('SurfaceManager', () => {
         isError: false,
       }),
     }, { surfaceOp: 'append' })
-    const replayed = Session.create(brandString<SessionId>('replay'), original.snapshotEvents())
+    const replayed = (await fixtureSession(ctx, brandString<SessionId>('replay'), original.snapshotEvents()))
     expect(replayed.surface.nodes).toEqual([1, 2, 4])
     expect(replayed.deriveMessages()).toEqual(original.deriveMessages())
   })
 
-  it('rebuild with replace operation splices out shadowed nodes', () => {
-    const s = surfaceSession()
+  it('rebuild with replace operation splices out shadowed nodes', async () => {
+    const ctx = await memoryContext()
+    const s = (await surfaceSession(ctx))
     s.append('user/message',
       replacementMessage('summary'),
       { surfaceOp: surfaceOp({ op: 'replace', startSeq: 1, endSeq: 2 }), sourceEventSeqs: sourceSeqs(1, 2) },
@@ -522,8 +533,9 @@ describe('SurfaceManager', () => {
     expect(s.surface.nodes).toEqual([4])
   })
 
-  it('replace with both ends at real nodes splices only the range', () => {
-    const s = Session.create(brandString<SessionId>('range'))
+  it('replace with both ends at real nodes splices only the range', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('range')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'a' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' }) // seq 0
@@ -541,8 +553,9 @@ describe('SurfaceManager', () => {
     expect(s.surface.nodes).toEqual([3, 2])
   })
 
-  it('single-node replacement (start === end)', () => {
-    const s = Session.create(brandString<SessionId>('single'))
+  it('single-node replacement (start === end)', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('single')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'a' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' }) // seq 0
@@ -557,8 +570,9 @@ describe('SurfaceManager', () => {
     expect(s.surface.nodes).toEqual([0, 2])
   })
 
-  it('throws when replace start is not found', () => {
-    const s = Session.create(brandString<SessionId>('bad-start'))
+  it('throws when replace start is not found', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('bad-start')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'a' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' }) // seq 0
@@ -569,8 +583,9 @@ describe('SurfaceManager', () => {
     )).toThrow(/surface replace: start seq 1 not found/)
   })
 
-  it('throws when replace end is not found', () => {
-    const s = Session.create(brandString<SessionId>('bad-end'))
+  it('throws when replace end is not found', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('bad-end')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'a' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' }) // seq 0
@@ -581,8 +596,9 @@ describe('SurfaceManager', () => {
     )).toThrow(/surface replace: end seq 1 not found/)
   })
 
-  it('throws when start is after end', () => {
-    const s = Session.create(brandString<SessionId>('reversed'))
+  it('throws when start is after end', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('reversed')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'a' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' }) // seq 0
@@ -596,8 +612,9 @@ describe('SurfaceManager', () => {
     )).toThrow(/start seq 1.*after end seq 0/)
   })
 
-  it('sourceEventSeqs is snapshot so caller mutation does not affect logged event', () => {
-    const s = Session.create(brandString<SessionId>('immutable'))
+  it('sourceEventSeqs is snapshot so caller mutation does not affect logged event', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('immutable')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'source' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -613,8 +630,9 @@ describe('SurfaceManager', () => {
     expect(logged.sourceEventSeqs).toEqual([0])
   })
 
-  it('replace starting at non-head position preserves surrounding order', () => {
-    const s = Session.create(brandString<SessionId>('mid-replace'))
+  it('replace starting at non-head position preserves surrounding order', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('mid-replace')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'a' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' }) // seq 0
@@ -632,8 +650,9 @@ describe('SurfaceManager', () => {
     expect(s.surface.nodes).toEqual([0, 3, 2])
   })
 
-  it('surfaceOp replace object is snapshot so caller mutation is isolated', () => {
-    const s = Session.create(brandString<SessionId>('immutable-op'))
+  it('surfaceOp replace object is snapshot so caller mutation is isolated', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('immutable-op')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'a' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -650,8 +669,9 @@ describe('SurfaceManager', () => {
 })
 
 describe('deriveMessages with surface', () => {
-  it('uses the surface path when surface markers are present', () => {
-    const s = surfaceSession()
+  it('uses the surface path when surface markers are present', async () => {
+    const ctx = await memoryContext()
+    const s = (await surfaceSession(ctx))
     const messages = s.deriveMessages()
     expect(messages).toHaveLength(2)
     expect(messages[0]!.role).toBe('user')
@@ -660,8 +680,9 @@ describe('deriveMessages with surface', () => {
     expect(messages[1]!.content[0]).toMatchObject({ type: 'text', text: 'hi' })
   })
 
-  it('surface path skips non-surface events (attempts, boundaries)', () => {
-    const s = Session.create(brandString<SessionId>('filter'))
+  it('surface path skips non-surface events (attempts, boundaries)', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('filter')))
     s.append('turn/start', { turn: 1 })
     s.append('assistant/attempt', {
       turn: 1, step: 1,
@@ -687,8 +708,9 @@ describe('deriveMessages with surface', () => {
     expect(s.deriveMessages()).toHaveLength(2)
   })
 
-  it('deriveMessages via surface respects replace (shadowed nodes are excluded)', () => {
-    const s = Session.create(brandString<SessionId>('compacted'))
+  it('deriveMessages via surface respects replace (shadowed nodes are excluded)', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('compacted')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'original' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -702,8 +724,9 @@ describe('deriveMessages with surface', () => {
     expect(messages[0]!.content[0]).toMatchObject({ type: 'text', text: 'compacted' })
   })
 
-  it('injected-context and user messages appear on surface', () => {
-    const s = Session.create(brandString<SessionId>('ctx'))
+  it('injected-context and user messages appear on surface', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('ctx')))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'file changed' }], source: { kind: 'watcher' },
     }), { surfaceOp: 'append' })
@@ -719,8 +742,9 @@ describe('deriveMessages with surface', () => {
 })
 
 describe('Session.append surface opts', () => {
-  it('records sourceEventSeqs and surfaceOp on a source-derived event', () => {
-    const s = Session.create(brandString<SessionId>('opts'))
+  it('records sourceEventSeqs and surfaceOp on a source-derived event', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('opts')))
     s.append('turn/start', { turn: 1 })
     s.append('step/start', { turn: 1, step: 1 })
     const event = s.append(
@@ -738,7 +762,8 @@ describe('Session.append surface opts', () => {
     expect((s.snapshotEvents()[2]! as SurfaceEvent).surfaceOp).toBe('append')
   })
 
-  it('deriveMessages skips a surface node that derives to null (empty assistant/message)', () => {
+  it('deriveMessages skips a surface node that derives to null (empty assistant/message)', async () => {
+    const ctx = await memoryContext()
     // An empty-content assistant/message is surface-eligible (it can host usage)
     // but _deriveOneMessage returns null for it, so the surface derivation path's
     // null-check is exercised — the node is on the surface yet produces no message.
@@ -760,20 +785,22 @@ describe('Session.append surface opts', () => {
       { type: 'step/end', seq: SessionSeq(3), time: 4, data: { turn: 1, step: 1 } },
       { type: 'turn/end', seq: SessionSeq(4), time: 5, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
-    const s = Session.create(brandString<SessionId>('nomessage'), seed)
+    const s = (await fixtureSession(ctx, brandString<SessionId>('nomessage'), seed))
     // The empty assistant/message is on the surface but _deriveOneMessage returns null for it.
     expect(s.deriveMessages()).toHaveLength(0)
   })
 
-  it('a non-surface event carries no surface fields', () => {
-    const s = Session.create(brandString<SessionId>('noopts'))
+  it('a non-surface event carries no surface fields', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('noopts')))
     s.append('turn/start', { turn: 1 })
     expect((s.snapshotEvents()[0] as SessionEvent<SurfaceEventType>).sourceEventSeqs).toBeUndefined()
     expect((s.snapshotEvents()[0] as SessionEvent<SurfaceEventType>).surfaceOp).toBeUndefined()
   })
 
-  it('surfaceOp primitives are not cloned (they are immutable)', () => {
-    const s = Session.create(brandString<SessionId>('prim'))
+  it('surfaceOp primitives are not cloned (they are immutable)', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('prim')))
     const event = s.append('assistant/message', {
       stream: [],
       turn: 1, step: 1,
@@ -819,14 +846,16 @@ describe('surface type guards', () => {
     expect(isSurfaceEligibleType('assistant/attempt')).toBe(false)
   })
 
-  it('isSurfaceEvent narrows a fully-formed surface event', () => {
-    const s = surfaceSession()
+  it('isSurfaceEvent narrows a fully-formed surface event', async () => {
+    const ctx = await memoryContext()
+    const s = (await surfaceSession(ctx))
     const userMessage = s.snapshotEvents().find(e => e.type === 'user/message')!
     expect(isSurfaceEvent(userMessage)).toBe(true)
   })
 
-  it('isSurfaceEvent rejects a non-surface-eligible type', () => {
-    const s = surfaceSession()
+  it('isSurfaceEvent rejects a non-surface-eligible type', async () => {
+    const ctx = await memoryContext()
+    const s = (await surfaceSession(ctx))
     const turnStart = s.snapshotEvents().find(e => e.type === 'turn/start')!
     expect(isSurfaceEvent(turnStart)).toBe(false)
   })
@@ -845,8 +874,9 @@ describe('surface type guards', () => {
     expect(isSurfaceEvent(markerless)).toBe(false)
   })
 
-  it('splits surface events into append-origin and replacement by their marker', () => {
-    const s = surfaceSession()
+  it('splits surface events into append-origin and replacement by their marker', async () => {
+    const ctx = await memoryContext()
+    const s = (await surfaceSession(ctx))
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'checkpoint' }], source: checkpointSource('surface-compaction-1'),
     }), { surfaceOp: surfaceOp({ op: 'replace', startSeq: 1, endSeq: 2 }), sourceEventSeqs: sourceSeqs(1, 2) })
@@ -859,8 +889,9 @@ describe('surface type guards', () => {
     expect(isReplacementSurfaceEvent(replacement)).toBe(true)
   })
 
-  it('rejects log-only and markerless events from both marker guards', () => {
-    const s = surfaceSession()
+  it('rejects log-only and markerless events from both marker guards', async () => {
+    const ctx = await memoryContext()
+    const s = (await surfaceSession(ctx))
     const turnStart = s.snapshotEvents().find(e => e.type === 'turn/start')!
     // A surface-eligible type whose mandatory marker is absent has no origin at
     // all: it never entered the surface.
@@ -881,8 +912,9 @@ describe('surface type guards', () => {
 })
 
 describe('SurfaceManager.replaceGeneration', () => {
-  it('folds the pending log delta on access and counts replaces', () => {
-    const s = Session.create(brandString<SessionId>('gen'))
+  it('folds the pending log delta on access and counts replaces', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('gen')))
     s.append('turn/start', { turn: 1 })
     s.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'one' }], source: { kind: 'user' },
@@ -930,8 +962,9 @@ describe('system/message surface node', () => {
     }
   }
 
-  it('projects a system node as the leading system-role message and an empty one as no message', () => {
-    const s = Session.create(brandString<SessionId>('sys'))
+  it('projects a system node as the leading system-role message and an empty one as no message', async () => {
+    const ctx = await memoryContext()
+    const s = (await fixtureSession(ctx, brandString<SessionId>('sys')))
     s.append('turn/start', { turn: 1 })
     s.append('step/start', { turn: 1, step: 1 })
     s.append('system/message', { turn: 1, step: 1, message: createSystemMessage('be brief') }, { surfaceOp: 'append' })
@@ -996,12 +1029,13 @@ describe('system/message surface node', () => {
     expect(replay.systemNodes).toEqual(surface.systemNodes)
   })
 
-  it('rejects a seeded system/message with a non-system role or non-system-prompt source', () => {
+  it('rejects a seeded system/message with a non-system role or non-system-prompt source', async () => {
+    const ctx = await memoryContext()
     const good = systemEvent(0, 'v1')
     const badRole = { ...good, data: { ...good.data, message: { ...good.data.message, role: 'user' } } }
-    expect(() => Session.create(brandString<SessionId>('bad-role'), [badRole as SessionEvent])).toThrow(/role "system"/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('bad-role'), [badRole as SessionEvent])).rejects.toThrow(/role "system"/)
     const badSource = { ...good, data: { ...good.data, message: { ...good.data.message, source: { kind: 'user' } } } }
-    expect(() => Session.create(brandString<SessionId>('bad-source'), [badSource as SessionEvent])).toThrow(/system-prompt source/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('bad-source'), [badSource as SessionEvent])).rejects.toThrow(/system-prompt source/)
   })
 })
 
@@ -1016,24 +1050,27 @@ describe('developer message history', () => {
     expect(() => snapshotSessionEvent(event)).toThrow('must occur together')
   })
 
-  it('retains an empty developer node while projecting no message', () => {
-    const session = Session.create(brandString<SessionId>('empty-developer'))
+  it('retains an empty developer node while projecting no message', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('empty-developer')))
     const message = createDeveloperMessage({ source: { kind: 'test' }, content: [] })
     const event = session.append('developer/message', { turn: 1, step: 1, message }, { surfaceOp: 'append' })
     expect(session.snapshotEvents()).toContain(event)
     expect(session.deriveMessages()).toEqual([])
-    const restored = Session.fromRestore(session.id, session.snapshotEvents(), session.header, SessionLogOffset(0), 'shared-frozen')
+    const restored = fixtureRestored(ctx, session.id, session.snapshotEvents(), session.header, SessionLogOffset(0), 'shared-frozen')
     expect(restored.deriveMessages()).toEqual([])
   })
 
-  it.each(['tool-addition', 'tool-removal'] as const)('rejects %s in user messages at Session admission', (type) => {
-    const session = Session.create(brandString<SessionId>('invalid-tool-change'))
+  it.each(['tool-addition', 'tool-removal'] as const)('rejects %s in user messages at Session admission', async (type) => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('invalid-tool-change')))
     const message = createUserMessage({ source: { kind: 'test' }, content: [{ type, toolName: 'search' }] })
     expect(() => session.append('user/message', message, { surfaceOp: 'append' })).toThrow('developer role')
   })
 
-  it('retains developer blocks through append, replacement, and restoration', () => {
-    const session = Session.create(brandString<SessionId>('developer'))
+  it('retains developer blocks through append, replacement, and restoration', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('developer')))
     const message = createDeveloperMessage({ source: { kind: 'test' }, content: [{ type: 'tool-addition', toolName: 'search' }] })
     const headerSeq = session.append('request/header', { reason: 'initial', header: { config: { provider: 'test', model: 'test' }, tools: [{ name: 'search', description: 'Search', parameters: {} }] } }).seq
     const first = session.append('developer/message', { turn: 1, step: 1, headerSeq, message }, { surfaceOp: 'append' })
@@ -1044,7 +1081,7 @@ describe('developer message history', () => {
     })
     expect(session.deriveMessages()).toEqual([replacement])
     expect(isSurfaceEligibleType('developer/message')).toBe(true)
-    const restored = Session.fromRestore(session.id, session.snapshotEvents(), session.header, SessionLogOffset(0), 'shared-frozen')
+    const restored = fixtureRestored(ctx, session.id, session.snapshotEvents(), session.header, SessionLogOffset(0), 'shared-frozen')
     expect(restored.deriveMessages()).toEqual([replacement])
   })
 })

@@ -1,9 +1,9 @@
+import { prepareStoredSession, createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { buildSessionHeader, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** A fresh Memory-backed provider owned by the calling test. */
 async function memoryFixtureContext(): Promise<Context> {
@@ -166,7 +166,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
     const data = await disposeCtx.sessionData.create(buildSessionHeader(brandString<SessionId>('session-dispose')))
     let disposed: SessionInterface
     try {
-      disposed = disposeCtx.sessions.prepareFromData(data, { mode: 'create' })
+      disposed = prepareStoredSession(disposeCtx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close().catch((_closeError: unknown) => {
@@ -368,7 +368,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
     const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('fallback-detach')))
     let session: SessionInterface
     try {
-      session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      session = prepareStoredSession(ctx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close().catch((_closeError: unknown) => {

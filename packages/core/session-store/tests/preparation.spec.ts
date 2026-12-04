@@ -1,11 +1,14 @@
+import { memoryContext } from './context.ts'
+import { fixtureSession } from './fixtures.ts'
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { Session, SessionPreparation } from '@deepseek-ai/dsh-session-store'
+import { SessionPreparation } from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 describe('SessionPreparation', () => {
-  it('retains the exact Session and releases provider state only once', () => {
-    const session = Session.create(brandString<SessionId>('prepared'))
+  it('retains the exact Session and releases provider state only once', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('prepared')))
     const release = vi.fn()
     {
       using preparation = SessionPreparation.create(session, { release })
@@ -16,8 +19,9 @@ describe('SessionPreparation', () => {
     expect(release).toHaveBeenCalledOnce()
   })
 
-  it('disposes a preparation without provider state', () => {
-    using preparation = SessionPreparation.create(Session.create(brandString<SessionId>('unretained')))
+  it('disposes a preparation without provider state', async () => {
+    const ctx = await memoryContext()
+    using preparation = SessionPreparation.create((await fixtureSession(ctx, brandString<SessionId>('unretained'))))
     expect(() => { preparation[Symbol.dispose]() }).not.toThrow()
   })
 })

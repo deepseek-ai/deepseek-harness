@@ -1,3 +1,4 @@
+import { prepareStoredSession, createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import OTel from '@deepseek-ai/dsh-otel'
 /**
  * OTel backend unit tier: wire assertions against a scripted `node:http`
@@ -23,7 +24,6 @@ import {
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { cpuFields, osName } from '../src/environment.ts'
 import MessageFeedbackService from '@deepseek-ai/dsh-message-feedback'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -758,7 +758,7 @@ describe('OpenTelemetrySessionBackend per-batch record format', () => {
     const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('batch-closed'), {}))
     let session: SessionInterface
     try {
-      session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      session = prepareStoredSession(ctx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close().catch((_closeError: unknown) => {

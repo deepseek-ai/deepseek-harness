@@ -1,9 +1,12 @@
+import { memoryContext } from './context.ts'
+import type { Context } from '@deepseek-ai/cordis'
+import { fixtureRestored, fixtureSession } from './fixtures.ts'
 /** Capability-independent tool history folded from committed headers and developer messages. */
 import { describe, expect, it } from 'vitest'
 import { createDeveloperMessage, projectToolUpdates } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolHistory, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface, SessionEvent } from '@deepseek-ai/dsh-session'
 import { Session } from '@deepseek-ai/dsh-session-store'
 import { snapshotToolHistory, toolHistoryStateDefinition, type ToolHistoryState } from '../src/tool-history.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -16,15 +19,15 @@ const catalog = [search, fetch, read]
 const config = { provider: 'test', model: 'test' }
 const TURN_START: SessionEvent = { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } }
 
-function opened(tools: ToolSchema[]) {
-  const session = Session.create(brandString<SessionId>('tool-history'))
+async function opened(ctx: Context, tools: ToolSchema[]) {
+  const session = (await fixtureSession(ctx, brandString<SessionId>('tool-history')))
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })
   session.append('request/header', { reason: 'initial', header: { config, tools } })
   return session
 }
 
-function header(session: Session, tools: ToolSchema[], extra: { reason?: 'change' | 'series'; startsSeries?: true } = {}) {
+function header(session: SessionInterface, tools: ToolSchema[], extra: { reason?: 'change' | 'series'; startsSeries?: true } = {}) {
   return session.append('request/header', {
     reason: extra.reason ?? 'change',
     header: { config, ...tools.length === 0 ? {} : { tools } },
@@ -32,7 +35,7 @@ function header(session: Session, tools: ToolSchema[], extra: { reason?: 'change
   }).seq
 }
 
-function update(session: Session, content: ContentBlock[], headerSeq?: SessionSeq) {
+function update(session: SessionInterface, content: ContentBlock[], headerSeq?: SessionSeq) {
   const message = createDeveloperMessage({ source: { kind: 'test' }, content })
   session.append('developer/message', {
     turn: 1, step: 1, message, ...headerSeq === undefined ? {} : { headerSeq },
@@ -40,7 +43,7 @@ function update(session: Session, content: ContentBlock[], headerSeq?: SessionSe
   return message
 }
 
-function headerEvent(session: Session, seq: SessionSeq): SessionEvent<'request/header'> {
+function headerEvent(session: SessionInterface, seq: SessionSeq): SessionEvent<'request/header'> {
   const event = session.snapshotEvents().find(event => event.seq === seq)
   if (event?.type !== 'request/header') throw new Error(`no request/header event at ${seq}`)
   return event
@@ -50,8 +53,9 @@ const add = (name: string): ContentBlock => ({ type: 'tool-addition', toolName: 
 const remove = (name: string): ContentBlock => ({ type: 'tool-removal', toolName: name })
 
 describe('Session.toolHistory', () => {
-  it('returns frozen active declarations with no updates for an initial header', () => {
-    const session = opened([search])
+  it('returns frozen active declarations with no updates for an initial header', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search]))
     const history = session.toolHistory()
     expect(history).toEqual({ tools: [search], updates: [] })
     expect(Object.isFrozen(history)).toBe(true)
@@ -59,8 +63,9 @@ describe('Session.toolHistory', () => {
     expect(session.toolHistory()).toBe(history)
   })
 
-  it('resolves additions from their referenced header and keeps earlier snapshots unchanged', () => {
-    const session = opened([search])
+  it('resolves additions from their referenced header and keeps earlier snapshots unchanged', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search]))
     const initial = session.toolHistory()
     const headerSeq = header(session, [search, fetch])
     const added = update(session, [add('fetch')], headerSeq)
@@ -79,8 +84,9 @@ describe('Session.toolHistory', () => {
   it.each([
     { reason: 'series' as const },
     { startsSeries: true as const },
-  ])('restarts declarations at an explicit series start %#', (extra) => {
-    const session = opened([search])
+  ])('restarts declarations at an explicit series start %#', async (extra) => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search]))
     const headerSeq = header(session, [search, fetch])
     update(session, [add('fetch')], headerSeq)
     const restart = header(session, [search, fetch], extra)
@@ -92,8 +98,9 @@ describe('Session.toolHistory', () => {
     expect(projectToolUpdates([added], [search, fetch], 'in-history', session.toolHistory()).messages).toEqual([])
   })
 
-  it('restarts declarations when a retained name returns with a changed definition', () => {
-    const session = opened([search, fetch])
+  it('restarts declarations when a retained name returns with a changed definition', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search, fetch]))
     header(session, [search])
     update(session, [remove('fetch')])
     const changed = { ...fetch, description: 'Fetch v2' }
@@ -104,10 +111,11 @@ describe('Session.toolHistory', () => {
     ] })
   })
 
-  it.each(['addition-only', 'in-history'] as const)('activates deferred baseline tools through folded history on %s routes', (mode) => {
+  it.each(['addition-only', 'in-history'] as const)('activates deferred baseline tools through folded history on %s routes', async (mode) => {
+    const ctx = await memoryContext()
     const deferred: ToolSchema = { ...fetch, deferLoading: true }
     const tools = [search, deferred]
-    const session = opened(tools)
+    const session = (await opened(ctx, tools))
     const baseline = session.snapshotEvents().find(event => event.type === 'request/header')!
     const added = update(session, [add('search'), add('fetch')], baseline.seq)
     const duplicate = update(session, [add('fetch')], baseline.seq)
@@ -122,8 +130,9 @@ describe('Session.toolHistory', () => {
     expect(projected.messages).toEqual([{ ...added, content: [add('fetch')] }])
   })
 
-  it('continues the series when a retained name is restored unchanged', () => {
-    const session = opened([search, fetch])
+  it('continues the series when a retained name is restored unchanged', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search, fetch]))
     header(session, [search])
     const removed = update(session, [remove('fetch')])
     const headerSeq = header(session, [search, fetch])
@@ -134,8 +143,9 @@ describe('Session.toolHistory', () => {
     ] })
   })
 
-  it('falls back to complete active declarations while a header lacks its update record', () => {
-    const session = opened([search])
+  it('falls back to complete active declarations while a header lacks its update record', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search]))
     const headerSeq = header(session, [search, fetch])
     expect(session.toolHistory()).toEqual({ tools: [search, fetch], updates: [] })
     const added = update(session, [add('fetch')], headerSeq)
@@ -144,12 +154,13 @@ describe('Session.toolHistory', () => {
     expect(session.toolHistory()).toEqual({ tools: [search], updates: [] })
   })
 
-  it('reconstructs inherited history on restore and continues from live events', () => {
-    const session = opened([search])
+  it('reconstructs inherited history on restore and continues from live events', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search]))
     const headerSeq = header(session, [search, fetch])
     update(session, [add('fetch')], headerSeq)
     const events = session.snapshotEvents()
-    const restored = Session.fromRestore(session.id, events, session.header, SessionLogOffset(0), 'shared-frozen')
+    const restored = fixtureRestored(ctx, session.id, events, session.header, SessionLogOffset(0), 'shared-frozen')
     expect(restored.toolHistory()).toEqual(session.toolHistory())
     header(restored, [search])
     const removed = update(restored, [remove('fetch')])
@@ -157,8 +168,9 @@ describe('Session.toolHistory', () => {
     expect(session.toolHistory().updates).toHaveLength(1)
   })
 
-  it('returns a frozen empty history before the first header', () => {
-    const session = Session.create(brandString<SessionId>('tool-history-empty'))
+  it('returns a frozen empty history before the first header', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('tool-history-empty')))
     const history = session.toolHistory()
     expect(history).toEqual({ tools: [], updates: [] })
     expect(Object.isFrozen(history)).toBe(true)
@@ -167,8 +179,9 @@ describe('Session.toolHistory', () => {
     expect(session.toolHistory()).toBe(history)
   })
 
-  it('keeps the same snapshot when later events do not touch tool history', () => {
-    const session = opened([search])
+  it('keeps the same snapshot when later events do not touch tool history', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search]))
     const state = session.readonlyView().evaluateState(toolHistoryStateDefinition)
     const history = session.toolHistory()
     expect(snapshotToolHistory(state)).toBe(history)
@@ -179,8 +192,9 @@ describe('Session.toolHistory', () => {
     expect(session.readonlyView().evaluateState(toolHistoryStateDefinition)).toBe(state)
   })
 
-  it('records an update for every developer message, including ones that add nothing', () => {
-    const session = opened([search, fetch])
+  it('records an update for every developer message, including ones that add nothing', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search, fetch]))
     const notice = update(session, [{ type: 'text', text: 'fetch is documented below' }])
     expect(session.toolHistory()).toEqual({ tools: [search, fetch], updates: [{ messageId: notice.id, additions: [] }] })
     const removed = update(session, [remove('fetch')])
@@ -193,9 +207,10 @@ describe('Session.toolHistory', () => {
     ] })
   })
 
-  it('keeps every addition block of one message, including duplicates, resolved from its referenced header', () => {
+  it('keeps every addition block of one message, including duplicates, resolved from its referenced header', async () => {
+    const ctx = await memoryContext()
     const deferred: ToolSchema = { ...fetch, deferLoading: true }
-    const session = opened([search, deferred])
+    const session = (await opened(ctx, [search, deferred]))
     const baseline = session.snapshotEvents().find(event => event.type === 'request/header')!
     const declared = baseline.data.header.tools![1]!
     const added = update(session, [add('fetch'), remove('ghost'), add('fetch')], baseline.seq)
@@ -204,8 +219,9 @@ describe('Session.toolHistory', () => {
     expect(history.updates[0]!.additions[0]).toBe(declared)
   })
 
-  it('resolves an addition against an older header whose definition was later superseded', () => {
-    const session = opened([search, fetch])
+  it('resolves an addition against an older header whose definition was later superseded', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search, fetch]))
     // Events 0 and 1 are turn/start and step/start; the opened header is seq 2.
     const original = headerEvent(session, SessionSeq(2))
     const superseding = header(session, [search, fetchV2])
@@ -220,8 +236,9 @@ describe('Session.toolHistory', () => {
     expect(Object.isFrozen(history.updates[0]!.additions[0])).toBe(true)
   })
 
-  it('keeps one frozen fallback view while the active declarations stay unchanged', () => {
-    const session = opened([search])
+  it('keeps one frozen fallback view while the active declarations stay unchanged', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search]))
     const headerSeq = header(session, [search, fetch])
     const fallback = session.toolHistory()
     expect(fallback).toEqual({ tools: [search, fetch], updates: [] })
@@ -245,8 +262,9 @@ describe('Session.toolHistory', () => {
     expect(fallback).toEqual({ tools: [search, fetch], updates: [] })
   })
 
-  it('treats a header without tools as empty declarations that the series history catches up with', () => {
-    const session = opened([search])
+  it('treats a header without tools as empty declarations that the series history catches up with', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search]))
     header(session, [])
     const empty = session.toolHistory()
     expect(empty).toEqual({ tools: [], updates: [] })
@@ -260,8 +278,9 @@ describe('Session.toolHistory', () => {
     expect(session.toolHistory()).toEqual({ tools: [search], updates: [{ messageId: notice.id, additions: [] }] })
   })
 
-  it('freezes each returned snapshot and never extends an array already returned', () => {
-    const session = opened([search])
+  it('freezes each returned snapshot and never extends an array already returned', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search]))
     const headerSeq = header(session, [search, fetch])
     const first = update(session, [add('fetch')], headerSeq)
     const history = session.toolHistory()
@@ -425,9 +444,9 @@ function nextTools(rng: Rng, previous: readonly ToolSchema[]): ToolSchema[] {
  * validates it like a live log) and compare every `toolHistory()` read with
  * the oracle advanced over the same committed events.
  */
-function replayRandomLog(trial: number, tally: DifferentialTally): void {
+async function replayRandomLog(ctx: Context, trial: number, tally: DifferentialTally): Promise<void> {
   const rng = createRng(0x9e3779b9 ^ (trial * 2654435761))
-  const session = Session.create(brandString<SessionId>(`tool-history-differential-${trial}`))
+  const session = (await fixtureSession(ctx, brandString<SessionId>(`tool-history-differential-${trial}`)))
   const oracle = new IncrementalProjection()
   const published: { readonly snapshot: ToolHistory; readonly value: ToolHistory }[] = []
   let fed = 0
@@ -511,28 +530,29 @@ function replayRandomLog(trial: number, tally: DifferentialTally): void {
   // Snapshots handed out earlier keep their contents while later events are committed.
   for (const { snapshot, value } of published) expect(snapshot).toEqual(value)
 
-  const restored = Session.fromRestore(session.id, session.snapshotEvents(), session.header, SessionLogOffset(0), 'shared-frozen')
+  const restored = fixtureRestored(ctx, session.id, session.snapshotEvents(), session.header, SessionLogOffset(0), 'shared-frozen')
   const restoredHistory = restored.toolHistory()
   expect(restoredHistory).toEqual(oracle.snapshot())
   expect(restored.toolHistory()).toBe(restoredHistory)
 }
 
 describe('Session.toolHistory against the incremental projection algorithm', () => {
-  it('matches on every read of 200 seeded random admitted logs and after restoring each one', () => {
+  it('matches on every read of 200 seeded random admitted logs and after restoring each one', async () => {
+    const ctx = await memoryContext()
     const tally: DifferentialTally = {
       comparisons: 0, fallbackViews: 0, messagesWithoutAdditions: 0, olderHeaderReferences: 0,
       supersededDefinitionsResolved: 0, seriesRestarts: 0, redeclaredRestarts: 0,
     }
-    for (let trial = 0; trial < 200; trial += 1) replayRandomLog(trial, tally)
+    for (let trial = 0; trial < 200; trial += 1) (await replayRandomLog(ctx, trial, tally))
     // The generated logs reach every derivation this test exists to compare.
     for (const [kind, count] of Object.entries(tally)) expect(count, kind).toBeGreaterThan(0)
   })
 })
 
 /** A seeded random log admitted through `Session.append`; returns the live Session so its events and history can both be read. */
-function admittedLog(trial: number): Session {
+async function admittedLog(ctx: Context, trial: number): Promise<Session> {
   const rng = createRng(0x51ed270b ^ (trial * 2654435761))
-  const session = Session.create(brandString<SessionId>(`tool-history-persisted-${trial}`))
+  const session = (await fixtureSession(ctx, brandString<SessionId>(`tool-history-persisted-${trial}`)))
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })
   const headers: { seq: SessionSeq; tools: readonly ToolSchema[] }[] = []
@@ -583,8 +603,9 @@ function expectPlainData(value: unknown, path: string): void {
 }
 
 describe('toolHistoryStateDefinition as plain persisted data', () => {
-  it('keeps one pool entry per distinct definition and refers to it by index', () => {
-    const session = opened([search, fetch])
+  it('keeps one pool entry per distinct definition and refers to it by index', async () => {
+    const ctx = await memoryContext()
+    const session = (await opened(ctx, [search, fetch]))
     // A fresh object with the same JSON text is the same pooled definition.
     header(session, [{ ...search }, fetch])
     const state = session.readonlyView().evaluateState(toolHistoryStateDefinition)
@@ -598,9 +619,10 @@ describe('toolHistoryStateDefinition as plain persisted data', () => {
 
   it.each(['constructor', 'toString', 'hasOwnProperty', 'valueOf', '__proto__'])(
     'keeps the declaration series when a tool named %s is declared after a JSON round trip',
-    (name) => {
+    async (name) => {
+      const ctx = await memoryContext()
       const shadowing: ToolSchema = { name, description: `Tool named ${name}`, parameters: {} }
-      const session = opened([search])
+      const session = (await opened(ctx, [search]))
       const baseline = session.snapshotEvents().find(event => event.type === 'request/header')!
       const earlier = update(session, [add('search')], baseline.seq)
       const committed = session.snapshotEvents()
@@ -623,10 +645,11 @@ describe('toolHistoryStateDefinition as plain persisted data', () => {
     },
   )
 
-  it('holds only JSON values across seeded admitted logs', () => {
+  it('holds only JSON values across seeded admitted logs', async () => {
+    const ctx = await memoryContext()
     let statesWithUpdates = 0
     for (let trial = 0; trial < 16; trial += 1) {
-      const events = admittedLog(trial).snapshotEvents()
+      const events = (await admittedLog(ctx, trial)).snapshotEvents()
       const state = foldEvents(events)
       expectPlainData(state, `trial ${trial}`)
       const declaredTexts = new Set<string>()
@@ -643,10 +666,11 @@ describe('toolHistoryStateDefinition as plain persisted data', () => {
     expect(statesWithUpdates).toBeGreaterThan(0)
   })
 
-  it('continues identically after being written to JSON and read back at any cut', () => {
+  it('continues identically after being written to JSON and read back at any cut', async () => {
+    const ctx = await memoryContext()
     const tally = { cuts: 0, replayedSuffixEvents: 0, fallbackCuts: 0 }
     for (let trial = 0; trial < 48; trial += 1) {
-      const session = admittedLog(trial)
+      const session = (await admittedLog(ctx, trial))
       const events = session.snapshotEvents()
       const complete = foldEvents(events)
       const expected = snapshotToolHistory(complete)

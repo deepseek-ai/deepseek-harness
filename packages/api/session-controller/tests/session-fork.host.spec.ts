@@ -1,13 +1,18 @@
 /** Session Controller fork boundaries, lineage, and inherited model routing. */
+import {
+  prepareStoredSession,
+  MemorySessionDataService,
+  createLiveSession,
+  createUnpublishedSession,
+  mountAgentLoopTestDependencies,
+  mountAgentLoopTestHarness,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, CreateAgentFromDataOptions, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
-import {
-  MemorySessionDataService, createLiveSession, createUnpublishedSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
-} from '@deepseek-ai/dsh-agent-loop-testkit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { type ToolCallId, createMessage, createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -73,7 +78,7 @@ async function composed(workspaces: readonly Workspace[] = []): Promise<Context>
     },
     resume: () => Promise.reject(new Error('fork test sources are live')),
     createFromData: async (ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> => {
-      const session = ctx.sessions.prepareFromData(data, { mode: options.mode })
+      const session = prepareStoredSession(ctx, data, { mode: options.mode })
       ctx.effect(function* () {
         yield ctx.sessions.enter(session)
         ctx.sessions.announce(session)
@@ -140,7 +145,7 @@ describe('sessions.fork', () => {
       const data = await ctx.sessionData.create(buildSessionHeader(sid('current-cold'), { cwd: '/proj' }))
       let source: Session
       try {
-        source = ctx.sessions.prepareFromData(data, { mode: 'create' })
+        source = prepareStoredSession(ctx, data, { mode: 'create' })
         await data.flush()
       } catch (error: unknown) {
         await data.close().catch((_closeError: unknown) => {

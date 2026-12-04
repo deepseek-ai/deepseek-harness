@@ -1,3 +1,4 @@
+import { prepareStoredSession, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -9,7 +10,6 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { GH_COMMANDS } from '@deepseek-ai/dsh-experimental-forge-github/src/commands.ts'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { compileRules } from '../src/commands.ts'
 import ForgeSessionService from '../src/index.ts'
 import type { Config, ForgeCommandRule, SessionChangeRequest, SessionChangeRequestsListener } from '../src/index.ts'
@@ -122,7 +122,7 @@ describe('forgeSession discovery', () => {
     const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('session-2')))
     let session: Session
     try {
-      session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      session = prepareStoredSession(ctx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close().catch((_closeError: unknown) => {

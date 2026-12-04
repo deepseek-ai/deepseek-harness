@@ -1,4 +1,5 @@
 /** Live title input remains owned while projection registration is pending. */
+import { prepareStoredSession, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import LlmRuntime, { createUserMessage, markAgentLoopRequest } from '@deepseek-ai/dsh-llm'
@@ -7,7 +8,6 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionTitleProviderId } from '@deepseek-ai/dsh-session-title/types'
 import SessionTitleService, { type SessionTitleProviderRequest } from '@deepseek-ai/dsh-session-title'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
@@ -126,7 +126,7 @@ describe('SessionTitleService activation', () => {
     const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('session-1')))
     let removed: Session
     try {
-      removed = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      removed = prepareStoredSession(ctx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close().catch((_closeError: unknown) => {

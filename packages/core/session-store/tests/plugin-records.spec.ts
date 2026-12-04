@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { memoryContext } from './context.ts'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { fixtureLive, fixtureRestored, fixtureSession } from './fixtures.ts'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import {
@@ -21,8 +24,9 @@ function openTurn(session: Session): void {
 }
 
 describe('plugin records', () => {
-  it('commits an ignorable record outside the model-visible surface', () => {
-    const session = Session.create(brandString<SessionId>('record'))
+  it('commits an ignorable record outside the model-visible surface', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('record')))
     openTurn(session)
     const messages = session.deriveMessages()
     const nodes = session.surface.nodes
@@ -40,8 +44,9 @@ describe('plugin records', () => {
     expect(session.surface.nodes).toEqual(nodes)
   })
 
-  it('reads records back and leaves every other event unread', () => {
-    const session = Session.create(brandString<SessionId>('reader'))
+  it('reads records back and leaves every other event unread', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('reader')))
     openTurn(session)
     appendPluginRecord(session, 'plugin:test.bridge/entry_1', ['a', 2])
 
@@ -53,8 +58,9 @@ describe('plugin records', () => {
     ])
   })
 
-  it('snapshots an interface-typed request with readonly messages', () => {
-    const session = Session.create(brandString<SessionId>('typed-request'))
+  it('snapshots an interface-typed request with readonly messages', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('typed-request')))
     const request: PluginRequestFixture = {
       config: { provider: 'fixture', model: 'fixture' },
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Translate this fragment.' }] }],
@@ -89,8 +95,9 @@ describe('plugin records', () => {
     'plugin:-test',
     'plugin:test state',
     'turn/start',
-  ])('rejects the record type %j without changing the log', (type) => {
-    const session = Session.create(brandString<SessionId>('grammar'))
+  ])('rejects the record type %j without changing the log', async (type) => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('grammar')))
     const name: string = type
 
     expect(() => {
@@ -101,8 +108,9 @@ describe('plugin records', () => {
     expect(session.seq).toBe(0)
   })
 
-  it('rejects data that is not losslessly JSON-serializable without changing the log', () => {
-    const session = Session.create(brandString<SessionId>('lossy'))
+  it('rejects data that is not losslessly JSON-serializable without changing the log', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('lossy')))
 
     expect(() => appendPluginRecord(session, 'plugin:test/number', Number.NaN))
       .toThrow('plugin record "plugin:test/number" carries non-JSON-serializable data')
@@ -111,10 +119,12 @@ describe('plugin records', () => {
 
   it('publishes a record to session/event observers and contains a reentrant record', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
-    const session = ctx.sessions.create(brandString<SessionId>('observed-record'))
+    const session = (await fixtureLive(ctx, brandString<SessionId>('observed-record')))
     const heard: SessionEvent[] = []
     ctx.on('session/event', (observed) => { appendPluginRecord(observed, 'plugin:test/echo', {}) })
     ctx.on('session/event', (_observed, event) => { heard.push(event) })
@@ -129,15 +139,16 @@ describe('plugin records', () => {
     await ctx.fiber.dispose()
   })
 
-  it('carries records through a snapshot restore, a storage reopen, and a fork', () => {
-    const session = Session.create(brandString<SessionId>('source'))
+  it('carries records through a snapshot restore, a storage reopen, and a fork', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('source')))
     openTurn(session)
     appendPluginRecord(session, 'plugin:test/state', { count: 1 })
     const events = session.snapshotEvents()
 
-    const restored = Session.create(brandString<SessionId>('restored'), events)
-    const reopened = Session.fromRestore(brandString<SessionId>('source'), events, session.header, SessionLogOffset(0), 'shared-frozen')
-    const child = Session.create(brandString<SessionId>('child'), buildForkSeed(events, SessionSeq(2)))
+    const restored = (await fixtureSession(ctx, brandString<SessionId>('restored'), events))
+    const reopened = fixtureRestored(ctx, brandString<SessionId>('source'), events, session.header, SessionLogOffset(0), 'shared-frozen')
+    const child = (await fixtureSession(ctx, brandString<SessionId>('child'), buildForkSeed(events, SessionSeq(2))))
 
     for (const copy of [restored, reopened, child]) {
       expect(pluginRecordOf(copy.snapshotEvents()[2] as SessionEvent))

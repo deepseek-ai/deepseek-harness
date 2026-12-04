@@ -1,8 +1,8 @@
+import { prepareStoredSession, createLiveSession, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { externalTestParent } from '../../../subagent/subagent/tests/external-activation-helpers.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createLiveSession, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-instructions'
@@ -1534,7 +1534,7 @@ describe('cancellation and integration teardown', () => {
       )
       let session: Session
       try {
-        session = sessions.prepareFromData(data, { mode: 'create' })
+        session = prepareStoredSession(ctx, data, { mode: 'create' })
         await data.flush()
       } catch (error: unknown) {
         await data.close().catch((_closeError: unknown) => {

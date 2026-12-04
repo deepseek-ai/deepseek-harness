@@ -1,13 +1,20 @@
-import { describe, expect, it } from 'vitest'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { fixtureLive, fixturePrepared } from './fixtures.ts'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { Scope, ScopeKey } from '@deepseek-ai/dsh-scope'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+
+const testId = (value: string): SessionId => brandString<SessionId>(value)
 
 async function mount(): Promise<Context> {
   const ctx = new Context()
+  onTestFinished(async () => { await ctx.fiber.dispose() })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   return ctx
 }
 
@@ -39,7 +46,7 @@ describe('session dispatch carriers', () => {
     scope.ctx.on('session/created', session => void heard.push(`owner-created:${session.id}`))
     otherScope.ctx.on('session/created', session => void heard.push(`other-created:${session.id}`))
 
-    const session = scope.ctx.sessions.create()
+    const session = (await fixtureLive(scope.ctx, testId('scoped-event')))
     session.append('turn/start', { turn: 1 })
 
     expect(heard).toEqual([
@@ -56,7 +63,7 @@ describe('session dispatch carriers', () => {
     ctx.on('session/event', (_s, event) => void heard.push(`global:${event.type}`))
     scope.ctx.on('session/event', (_s, event) => void heard.push(`owner:${event.type}`))
 
-    const bare = ctx.sessions.create()
+    const bare = (await fixtureLive(ctx, testId('bare-event')))
     bare.append('turn/start', { turn: 1 })
     expect(heard).toEqual(['global:turn/start'])
   })
@@ -70,7 +77,7 @@ describe('session dispatch carriers', () => {
     owner.ctx.on('session/disposed', (session) => { heard.push(`owner:${session.id}`) })
     other.ctx.on('session/disposed', (session) => { heard.push(`other:${session.id}`) })
 
-    const session = owner.ctx.sessions.prepare()
+    const session = (await fixturePrepared(owner.ctx, testId('owner-prepared')))
     const detach = owner.ctx.sessions.enter(session)
     owner.ctx.sessions.announce(session)
     detach()
@@ -82,14 +89,14 @@ describe('session dispatch carriers', () => {
 describe('sessions.flush()', () => {
   it('allows an ordinary flush with no listeners', async () => {
     const ctx = await mount()
-    const session = ctx.sessions.create()
+    const session = (await fixtureLive(ctx, testId('flush-alone')))
 
     await expect(ctx.sessions.flush(session)).resolves.toBe(false)
   })
 
   it('reports a participating listener after it succeeds', async () => {
     const ctx = await mount()
-    const session = ctx.sessions.create()
+    const session = (await fixtureLive(ctx, testId('flush-participant')))
     const flushed: Session[] = []
     ctx.on('session/flush', current => void flushed.push(current))
 
@@ -108,8 +115,8 @@ describe('sessions.flush()', () => {
     })
     scope.ctx.on('session/flush', (session: Session) => void flushed.push(`owner:${session.id}`))
 
-    const owned = scope.ctx.sessions.create()
-    const bare = ctx.sessions.create()
+    const owned = (await fixtureLive(scope.ctx, testId('flush-owned')))
+    const bare = (await fixtureLive(ctx, testId('flush-bare')))
     await ctx.sessions.flush(owned)
     await ctx.sessions.flush(bare)
 
@@ -122,7 +129,7 @@ describe('sessions.flush()', () => {
   it('propagates a rejecting flush listener (the caller owns the failure policy)', async () => {
     const ctx = await mount()
     ctx.on('session/flush', () => Promise.reject(new Error('disk full')))
-    const session = ctx.sessions.create()
+    const session = (await fixtureLive(ctx, testId('flush-rejects')))
     await expect(ctx.sessions.flush(session)).rejects.toThrow('disk full')
   })
 
@@ -131,7 +138,7 @@ describe('sessions.flush()', () => {
     const flushed: Session[] = []
     ctx.on('session/flush', () => { throw new Error('disk full') })
     ctx.on('session/flush', (session) => { flushed.push(session) })
-    const session = ctx.sessions.create()
+    const session = (await fixtureLive(ctx, testId('flush-throws')))
 
     await expect(ctx.sessions.flush(session)).rejects.toThrow('disk full')
     expect(flushed).toEqual([session])
@@ -147,7 +154,7 @@ describe('sessions.flush()', () => {
       slowStarted = true
       return gate.promise
     })
-    const session = ctx.sessions.create()
+    const session = (await fixtureLive(ctx, testId('flush-slow')))
 
     const flushing = ctx.sessions.flush(session)
     void flushing.finally(() => { settled = true }).catch(() => undefined)
@@ -167,7 +174,7 @@ describe('sessions.flush()', () => {
     ctx.on('session/flush', (session: Session) => void flushed.push(`global:${session.id}`))
     scope.ctx.on('session/flush', (session: Session) => void flushed.push(`owner:${session.id}`))
 
-    const prepared = ctx.sessions.prepare()
+    const prepared = (await fixturePrepared(ctx, testId('flush-unentered')))
     await expect(ctx.sessions.flush(prepared)).rejects.toThrow(/not live/)
     expect(flushed).toEqual([])
   })
@@ -179,7 +186,7 @@ describe('sessions.flush()', () => {
     ctx.on('session/flush', (session: Session) => void flushed.push(`global:${session.id}`))
     scope.ctx.on('session/flush', (session: Session) => void flushed.push(`owner:${session.id}`))
 
-    const session = scope.ctx.sessions.prepare()
+    const session = (await fixturePrepared(scope.ctx, testId('flush-detached')))
     const detach = scope.ctx.sessions.enter(session)
     await ctx.sessions.flush(session)
     expect(flushed.sort()).toEqual([`global:${session.id}`, `owner:${session.id}`])

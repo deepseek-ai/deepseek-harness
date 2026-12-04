@@ -1,5 +1,6 @@
 /** Event-loop fairness and cancellation of synchronous Session-list summaries. */
 
+import { prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import { buildSessionHeader, type SessionId, type Session } from '@deepseek-ai/dsh-session'
@@ -86,7 +87,7 @@ async function harness(rows: readonly Row[], summaryMs = 8, workSliceMs = 8) {
     }))
     let session: Session
     try {
-      session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      session = prepareStoredSession(ctx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close().catch((_closeError: unknown) => {

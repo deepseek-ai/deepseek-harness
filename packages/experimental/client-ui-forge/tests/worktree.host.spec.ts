@@ -89,12 +89,12 @@ describe('forgeWorktree projection', () => {
     expect(ctx.sessionProjections.summaryKeys().has('forgeWorktree')).toBe(true)
   })
 
-  it('starts from the directory the Session header records', () => {
-    expect(forgeWorktreeProjection.init(plainSession('/work/repo').header)).toEqual({ ...EMPTY, cwd: '/work/repo' })
+  it('starts from the directory the Session header records', async () => {
+    expect(forgeWorktreeProjection.init((await plainSession('/work/repo')).header)).toEqual({ ...EMPTY, cwd: '/work/repo' })
   })
 
-  it('ignores a directory change an earlier release recorded, as the working-directory service does', () => {
-    const session = plainSession('/work/repo')
+  it('ignores a directory change an earlier release recorded, as the working-directory service does', async () => {
+    const session = await plainSession('/work/repo')
     const state = forgeWorktreeProjection.init(session.header)
     expect(forgeWorktreeProjection.apply(state, session.append('working-directory/change', { cwd: WORKTREE.path }))).toBe(state)
   })

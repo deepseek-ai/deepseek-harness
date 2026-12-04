@@ -1,6 +1,9 @@
 /* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
 
-import { describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { memoryContext } from './context.ts'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { fixtureLive, fixturePrepared, fixtureRestored, fixtureSession } from './fixtures.ts'
+import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createDeveloperMessage, createSystemMessage, createUserMessage, type ToolCallId, createMessage, createToolResultMessage, type MessageId, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -8,6 +11,7 @@ import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import {
   adoptSessionEvent,
+  checkSessionLog,
   SESSION_FORMAT_VERSION,
   SessionEvent,
   type SessionId,
@@ -15,7 +19,7 @@ import {
   SessionSeq,
   snapshotSessionEvent,
 } from '@deepseek-ai/dsh-session'
-import type { CreateSessionOptions, SessionEventType, SessionHeader, SessionSurface } from '@deepseek-ai/dsh-session'
+import type { SessionEventType, SessionHeader, SessionHeaderMeta, SessionSurface } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 
@@ -27,16 +31,18 @@ declare module '@deepseek-ai/dsh-llm' {
 }
 
 describe('Session', () => {
-  it('exposes one stable readonly surface view', () => {
-    const session = Session.create(brandString<SessionId>('surface-view'))
+  it('exposes one stable readonly surface view', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('surface-view')))
     const surface = session.surface
 
     expectTypeOf(surface).toEqualTypeOf<SessionSurface>()
     expect(surface).toBe(session.surface)
   })
 
-  it('derives message history from the event log', () => {
-    const session = Session.create(brandString<SessionId>('s1'))
+  it('derives message history from the event log', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('s1')))
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' },
@@ -77,10 +83,11 @@ describe('Session', () => {
     expect(messages[2]).toMatchObject({ role: 'tool', content: [{ type: 'text', text: 'ok' }] })
   })
 
-  it('accepts and round-trips a max-tokens turn/end reason', () => {
+  it('accepts and round-trips a max-tokens turn/end reason', async () => {
+    const ctx = await memoryContext()
     // The max-tokens TurnEndReason variant carries no extra data, so it must
     // append and persist like any other reason (JSON-serializable, no fields).
-    const session = Session.create(brandString<SessionId>('s1'))
+    const session = (await fixtureSession(ctx, brandString<SessionId>('s1')))
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'max-tokens' } })
 
@@ -90,19 +97,21 @@ describe('Session', () => {
     expect(structuredClone(turnEnd.data.reason)).toEqual({ kind: 'max-tokens' })
   })
 
-  it('round-trips an aborted turn with its cancellation cause', () => {
-    const session = Session.create(brandString<SessionId>('aborted'))
+  it('round-trips an aborted turn with its cancellation cause', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('aborted')))
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
-    const replayed = Session.create(brandString<SessionId>('aborted-replay'), structuredClone(session.snapshotEvents()))
+    const replayed = (await fixtureSession(ctx, brandString<SessionId>('aborted-replay'), structuredClone(session.snapshotEvents())))
     expect(replayed.snapshotEvents().slice(0, -1)).toEqual(session.snapshotEvents())
     const turnEnd = replayed.snapshotEvents().findLast(event => event.type === 'turn/end')
     expect(turnEnd?.type === 'turn/end' && turnEnd.data.reason)
       .toEqual({ kind: 'aborted', reason: { kind: 'user' } })
   })
 
-  it('renders injected-context and user messages as plain user content', () => {
-    const session = Session.create(brandString<SessionId>('s2'))
+  it('renders injected-context and user messages as plain user content', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('s2')))
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'file changed: a.ts' }],
       source: { kind: 'watcher' },
@@ -119,8 +128,9 @@ describe('Session', () => {
     expect(steeringMessage!.content).toEqual([{ type: 'text', text: 'focus on tests' }])
   })
 
-  it('keeps the exact identified context message in durable history and projection', () => {
-    const session = Session.create(brandString<SessionId>('s2-raw'))
+  it('keeps the exact identified context message in durable history and projection', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('s2-raw')))
     const message = createUserMessage({
       content: [{ type: 'text', text: '<system-reminder>Additional instructions from: pkg/AGENTS.md</system-reminder>' }],
       source: { kind: 'agent-instructions', form: 'instructions', changes: [] },
@@ -133,8 +143,9 @@ describe('Session', () => {
       .toEqual({ kind: 'agent-instructions', form: 'instructions', changes: [] })
   })
 
-  it('replays identically from a seeded event log', () => {
-    const original = Session.create(brandString<SessionId>('s3'))
+  it('replays identically from a seeded event log', async () => {
+    const ctx = await memoryContext()
+    const original = (await fixtureSession(ctx, brandString<SessionId>('s3')))
     original.append('turn/start', { turn: 1 })
     original.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'q' }], source: { kind: 'user' },
@@ -153,7 +164,7 @@ describe('Session', () => {
     }, { surfaceOp: 'append' })
     original.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 
-    const replayed = Session.create(brandString<SessionId>('s3-replay'), original.snapshotEvents())
+    const replayed = (await fixtureSession(ctx, brandString<SessionId>('s3-replay'), original.snapshotEvents()))
     expect(replayed.deriveMessages()).toEqual(original.deriveMessages())
     // The seed verbatim, plus the end-seed event the constructor appends.
     expect(replayed.snapshotEvents().slice(0, original.seq)).toEqual(original.snapshotEvents())
@@ -161,61 +172,61 @@ describe('Session', () => {
     expect(replayed.firstLiveSeq).toBe(original.seq)
   })
 
-  it('treats an empty seed without fork lineage as no seed and still marks an empty restore or fork', () => {
-    const fresh = Session.create(brandString<SessionId>('fresh-empty'))
+  it('treats an empty seed without fork lineage as no seed and still marks an empty restore or fork', async () => {
+    const ctx = await memoryContext()
+    const fresh = (await fixtureSession(ctx, brandString<SessionId>('fresh-empty')))
     expect(fresh.snapshotEvents()).toEqual([])
 
-    const emptySeed = Session.create(brandString<SessionId>('empty-seed'), [])
+    const emptySeed = (await fixtureSession(ctx, brandString<SessionId>('empty-seed'), []))
     expect(emptySeed.firstLiveSeq).toBe(0)
     expect(emptySeed.snapshotEvents()).toEqual([])
 
-    const forked = Session.create(fresh.id, [], { ...fresh.header, isSeeded: true }, SessionLogOffset(0))
+    const forked = (await fixtureSession(ctx, fresh.id, [], { ...fresh.header, isSeeded: true }, SessionLogOffset(0)))
     expect(forked.snapshotEvents()).toMatchObject([
       { type: 'session/end-seed', seq: 0, data: { inherited: true } },
     ])
 
-    const resumed = Session.fromRestore(fresh.id, [], fresh.header, SessionLogOffset(0), 'detached')
+    const resumed = fixtureRestored(ctx, fresh.id, [], fresh.header, SessionLogOffset(0), 'detached')
     expect(resumed.firstLiveSeq).toBe(0)
     expect(resumed.snapshotEvents()).toMatchObject([
       { type: 'session/end-seed', seq: 0, data: {} },
     ])
 
-    const reopened = Session.create(brandString<SessionId>('reopened-empty'), resumed.snapshotEvents())
+    const reopened = (await fixtureSession(ctx, brandString<SessionId>('reopened-empty'), resumed.snapshotEvents()))
     expect(reopened.firstLiveSeq).toBe(1)
     expect(reopened.snapshotEvents()).toEqual(resumed.snapshotEvents())
   })
 
-  it('rejects pre-provider request headers and assistant messages on seed/load', () => {
+  it('rejects pre-provider request headers and assistant messages on seed/load', async () => {
+    const ctx = await memoryContext()
     const requestHeader = {
       type: 'request/header', seq: 0, time: 1,
       data: { header: { config: { model: 'old-model' } }, reason: 'initial' },
     } as unknown as SessionEvent
-    expect(() => Session.create(brandString<SessionId>('old-header'), [requestHeader]))
-      .toThrow('seed request/header at index 0 lacks provider/model')
+    await expect(fixtureSession(ctx, brandString<SessionId>('old-header'), [requestHeader])).rejects.toThrow('seed request/header at index 0 lacks provider/model')
 
     const assistantMessage = {
       type: 'assistant/message', seq: 0, time: 1,
       data: { turn: 1, step: 1, content: [{ type: 'text', text: 'old' }] },
       surfaceOp: 'append',
     } as unknown as SessionEvent
-    expect(() => Session.create(brandString<SessionId>('old-assistant'), [assistantMessage]))
-      .toThrow('seed assistant/message at index 0 lacks an identified message')
+    await expect(fixtureSession(ctx, brandString<SessionId>('old-assistant'), [assistantMessage])).rejects.toThrow('seed assistant/message at index 0 lacks an identified message')
 
     const malformedHeader = {
       type: 'request/header', seq: 0, time: 1,
       data: { header: 'old-header' },
     } as unknown as SessionEvent
-    expect(() => Session.create(brandString<SessionId>('malformed-header'), [malformedHeader]))
-      .toThrow('seed request/header at index 0 header must be an object')
+    await expect(fixtureSession(ctx, brandString<SessionId>('malformed-header'), [malformedHeader])).rejects.toThrow('seed request/header at index 0 header must be an object')
 
     const unrelatedPrimitiveData = {
       type: 'plugin/event', seq: 0, time: 1, data: null,
     } as unknown as SessionEvent
-    expect(Session.create(brandString<SessionId>('primitive-plugin-data'), [unrelatedPrimitiveData]).snapshotEvents().slice(0, 1))
+    expect((await fixtureSession(ctx, brandString<SessionId>('primitive-plugin-data'), [unrelatedPrimitiveData])).snapshotEvents().slice(0, 1))
       .toEqual([unrelatedPrimitiveData])
   })
 
-  it('validates Assistant settlement fields without replaying embedded streams', () => {
+  it('validates Assistant settlement fields without replaying embedded streams', async () => {
+    const ctx = await memoryContext()
     const id = brandString<SessionId>('invalid-restored-assistant-stream')
     const header = {
       version: SESSION_FORMAT_VERSION,
@@ -239,14 +250,13 @@ describe('Session', () => {
       const invalidAttempt = {
         type: 'assistant/attempt', seq: 0, time: 1, data,
       } as unknown as SessionEvent
-      expect(() => Session.fromRestore(
-        id,
+      expect(() => fixtureRestored(
+        ctx, id,
         [invalidAttempt],
         header,
         SessionLogOffset(0),
         'detached',
-      ))
-        .toThrow(/invalid settlement fields/)
+      )).toThrow(/invalid settlement fields/)
     }
 
     const mismatchedMessage = {
@@ -266,8 +276,8 @@ describe('Session', () => {
       },
       surfaceOp: 'append',
     } as unknown as SessionEvent
-    const restored = Session.fromRestore(
-      id,
+    const restored = fixtureRestored(
+      ctx, id,
       [mismatchedMessage],
       header,
       SessionLogOffset(0),
@@ -277,7 +287,8 @@ describe('Session', () => {
     expect(Object.isFrozen(mismatchedMessage)).toBe(false)
   })
 
-  it('rejects historical or malformed request-header lifecycle markers on seed/load', () => {
+  it('rejects historical or malformed request-header lifecycle markers on seed/load', async () => {
+    const ctx = await memoryContext()
     const base = {
       type: 'request/header', seq: SessionSeq(0), time: 1,
       data: { header: { config: { provider: 'mock', model: 'model' } }, reason: 'initial' },
@@ -286,19 +297,18 @@ describe('Session', () => {
       const invalid = structuredClone(base) as SessionEvent
       if (invalid.type !== 'request/header') throw new Error('test fixture must be a request header')
       invalid.data.reason = reason as never
-      expect(() => Session.create(brandString<SessionId>('invalid-header-reason'), [invalid]))
-        .toThrow('seed request/header at index 0 has an invalid reason')
+      await expect(fixtureSession(ctx, brandString<SessionId>('invalid-header-reason'), [invalid])).rejects.toThrow('seed request/header at index 0 has an invalid reason')
     }
     for (const startsSeries of [false, 1, 'true']) {
       const invalid = structuredClone(base) as SessionEvent
       if (invalid.type !== 'request/header') throw new Error('test fixture must be a request header')
       invalid.data.startsSeries = startsSeries as never
-      expect(() => Session.create(brandString<SessionId>('invalid-series-marker'), [invalid]))
-        .toThrow('seed request/header at index 0 has an invalid startsSeries marker')
+      await expect(fixtureSession(ctx, brandString<SessionId>('invalid-series-marker'), [invalid])).rejects.toThrow('seed request/header at index 0 has an invalid startsSeries marker')
     }
   })
 
-  it('rejects event-specific malformed message shapes on seed/load', () => {
+  it('rejects event-specific malformed message shapes on seed/load', async () => {
+    const ctx = await memoryContext()
     const user = {
       id: 'user',
       role: 'user',
@@ -429,10 +439,7 @@ describe('Session', () => {
     ] as const
 
     for (const { name, event, message } of invalid) {
-      expect(
-        () => Session.create(brandString<SessionId>(`invalid-${name}`), [event as unknown as SessionEvent]),
-        name,
-      ).toThrow(message)
+      await expect(fixtureSession(ctx, brandString<SessionId>(`invalid-${name}`), [event as unknown as SessionEvent])).rejects.toThrow(message)
     }
   })
 
@@ -536,7 +543,8 @@ describe('Session', () => {
     expect(() => adoptSessionEvent(malformed)).toThrow('message must have role "user"')
   })
 
-  it('round-trips a non-empty reasoning effort and rejects invalid durable values', () => {
+  it('round-trips a non-empty reasoning effort and rejects invalid durable values', async () => {
+    const ctx = await memoryContext()
     const valid = {
       type: 'request/header',
       seq: SessionSeq(0),
@@ -552,7 +560,7 @@ describe('Session', () => {
         reason: 'initial',
       },
     } as const
-    expect(Session.create(brandString<SessionId>('reasoning-effort'), [valid]).snapshotEvents()[0])
+    expect((await fixtureSession(ctx, brandString<SessionId>('reasoning-effort'), [valid])).snapshotEvents()[0])
       .toEqual(valid)
 
     for (const reasoningEffort of ['', 1]) {
@@ -560,12 +568,12 @@ describe('Session', () => {
       if (invalid.type !== 'request/header') throw new Error('test fixture must be a request header')
       const config = invalid.data.header.config as unknown as Record<string, unknown>
       config.reasoningEffort = reasoningEffort
-      expect(() => Session.create(brandString<SessionId>('invalid-reasoning-effort'), [invalid]))
-        .toThrow('seed request/header at index 0 has an invalid reasoningEffort')
+      await expect(fixtureSession(ctx, brandString<SessionId>('invalid-reasoning-effort'), [invalid])).rejects.toThrow('seed request/header at index 0 has an invalid reasoningEffort')
     }
   })
 
-  it('round-trips adapter-default markers and rejects invalid durable values', () => {
+  it('round-trips adapter-default markers and rejects invalid durable values', async () => {
+    const ctx = await memoryContext()
     const valid = {
       type: 'request/header',
       seq: SessionSeq(0),
@@ -582,7 +590,7 @@ describe('Session', () => {
         reason: 'initial',
       },
     } as const
-    expect(Session.create(brandString<SessionId>('adapter-defaults'), [valid]).snapshotEvents()[0]).toEqual(valid)
+    expect((await fixtureSession(ctx, brandString<SessionId>('adapter-defaults'), [valid])).snapshotEvents()[0]).toEqual(valid)
 
     for (const adapterDefaults of [
       null,
@@ -594,13 +602,13 @@ describe('Session', () => {
       const invalid = structuredClone(valid) as SessionEvent
       if (invalid.type !== 'request/header') throw new Error('test fixture must be a request header')
       invalid.data.header.adapterDefaults = adapterDefaults as never
-      expect(() => Session.create(brandString<SessionId>('invalid-adapter-defaults'), [invalid]))
-        .toThrow('seed request/header at index 0 has invalid adapterDefaults')
+      await expect(fixtureSession(ctx, brandString<SessionId>('invalid-adapter-defaults'), [invalid])).rejects.toThrow('seed request/header at index 0 has invalid adapterDefaults')
     }
   })
 
-  it('isolates the log from mutation through a derived message (append-only contract)', () => {
-    const session = Session.create(brandString<SessionId>('s4'))
+  it('isolates the log from mutation through a derived message (append-only contract)', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('s4')))
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'original' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -633,8 +641,9 @@ describe('Session', () => {
     expect(session.deriveMessages()[0]!.content).toEqual([{ type: 'text', text: 'original' }])
   })
 
-  it('rejects non-JSON-serializable event data at the source (incl. sparse arrays)', () => {
-    const session = Session.create(brandString<SessionId>('s5'))
+  it('rejects non-JSON-serializable event data at the source (incl. sparse arrays)', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('s5')))
     const bad = (extra: unknown) => () => session.append('user/message', { content: [{ type: 'text', text: 'x' }], source: { kind: 'user' }, extra } as never, { surfaceOp: 'append' })
     expect(bad(1n)).toThrow(/non-JSON-serializable/)
     expect(bad(() => 0)).toThrow(/non-JSON-serializable/)
@@ -660,8 +669,9 @@ describe('Session', () => {
     expect(session.snapshotEvents()).toHaveLength(0)
   })
 
-  it('rejects a surface-eligible append with no surfaceOp marker (runtime guard for the union-widening loophole)', () => {
-    const session = Session.create(brandString<SessionId>('s5b'))
+  it('rejects a surface-eligible append with no surfaceOp marker (runtime guard for the union-widening loophole)', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('s5b')))
     session.append('turn/start', { turn: 1 })
     // A widened SessionEventType bypasses the overload's conditional requirement,
     // so the runtime guard must still reject the missing surface marker.
@@ -674,30 +684,34 @@ describe('Session', () => {
     expect(session.snapshotEvents()).toHaveLength(1)
   })
 
-  it('accepts dense arrays and nested plain objects', () => {
-    const session = Session.create(brandString<SessionId>('s6'))
+  it('accepts dense arrays and nested plain objects', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('s6')))
     expect(() => session.append('user/message', { content: [{ type: 'text', text: 'x' }], source: { kind: 'user' }, extra: [1, 2, [3, { a: null, b: true }]] } as never, { surfaceOp: 'append' })).not.toThrow()
     expect(session.snapshotEvents()).toHaveLength(1)
   })
 
-  it('validates seed events: rejects a non-JSON-serializable seed', () => {
+  it('validates seed events: rejects a non-JSON-serializable seed', async () => {
+    const ctx = await memoryContext()
     // A replay/fork seed must satisfy the SAME invariant as Session.append, or
     // it builds a live log no backend can persist.
     const badSeed = [
       { type: 'user/message' as const, seq: 0, time: 1, data: { content: [{ type: 'text' as const, text: 'x' }], source: { kind: 'user' as const }, bad: 1n } },
     ] as unknown as SessionEvent[]
-    expect(() => Session.create(brandString<SessionId>('seed-bad'), badSeed)).toThrow(/losslessly JSON-serializable/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('seed-bad'), badSeed)).rejects.toThrow(/losslessly JSON-serializable/)
   })
 
-  it('validates seed events: rejects a non-contiguous seq', () => {
+  it('validates seed events: rejects a non-contiguous seq', async () => {
+    const ctx = await memoryContext()
     const gapSeed = [
       { type: 'turn/start' as const, seq: 0, time: 1, data: { turn: 1 } },
       { type: 'turn/end' as const, seq: 5, time: 2, data: { turn: 1, reason: { kind: 'completed' as const } } }, // gap: expected seq 1
     ] as SessionEvent[]
-    expect(() => Session.create(brandString<SessionId>('seed-gap'), gapSeed)).toThrow(/contiguous|seq/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('seed-gap'), gapSeed)).rejects.toThrow(/contiguous|seq/)
   })
 
-  it('validates seed events: rejects a surface-eligible event missing its surfaceOp marker', () => {
+  it('validates seed events: rejects a surface-eligible event missing its surfaceOp marker', async () => {
+    const ctx = await memoryContext()
     // A surface-eligible event (user/message) with no surfaceOp would load fine
     // but vanish from deriveMessages() (the surface is the sole derivation path),
     // so a resume/fork would silently lose history. append() forbids this at
@@ -709,10 +723,11 @@ describe('Session', () => {
       }) },
       { type: 'turn/end' as const, seq: 2, time: 3, data: { turn: 1, reason: { kind: 'completed' as const } } },
     ] as SessionEvent[]
-    expect(() => Session.create(brandString<SessionId>('seed-no-marker'), markerlessSeed)).toThrow(/requires a surfaceOp marker/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('seed-no-marker'), markerlessSeed)).rejects.toThrow(/requires a surfaceOp marker/)
   })
 
-  it('accepts a well-formed contiguous serializable seed', () => {
+  it('accepts a well-formed contiguous serializable seed', async () => {
+    const ctx = await memoryContext()
     const goodSeed = [
       { type: 'turn/start' as const, seq: 0, time: 1, data: { turn: 1 } },
       { type: 'user/message' as const, seq: 1, time: 2, data: createUserMessage({
@@ -720,12 +735,13 @@ describe('Session', () => {
       }), surfaceOp: 'append' as const },
       { type: 'turn/end' as const, seq: 2, time: 3, data: { turn: 1, reason: { kind: 'completed' as const } } },
     ] as SessionEvent[]
-    const session = Session.create(brandString<SessionId>('seed-ok'), goodSeed)
+    const session = (await fixtureSession(ctx, brandString<SessionId>('seed-ok'), goodSeed))
     expect(session.snapshotEvents().slice(0, 3)).toEqual(goodSeed)
     expect(session.firstLiveSeq).toBe(3)
   })
 
-  it('reads each seed array entry once so validation and storage use the same event', () => {
+  it('reads each seed array entry once so validation and storage use the same event', async () => {
+    const ctx = await memoryContext()
     const accepted = {
       type: 'turn/start' as const,
       seq: 0,
@@ -743,13 +759,14 @@ describe('Session', () => {
       },
     })
 
-    const session = Session.create(brandString<SessionId>('seed-entry-snapshot'), seed)
+    const session = (await fixtureSession(ctx, brandString<SessionId>('seed-entry-snapshot'), seed))
 
     expect(reads).toBe(1)
     expect(session.snapshotEvents().slice(0, 1)).toEqual([accepted])
   })
 
-  it('reads a nested seed-data getter once and stores its first JSON value', () => {
+  it('reads a nested seed-data getter once and stores its first JSON value', async () => {
+    const ctx = await memoryContext()
     let reads = 0
     const data = Object.defineProperty({}, 'value', {
       enumerable: true,
@@ -760,13 +777,14 @@ describe('Session', () => {
     })
     const seed = [{ type: 'test/unstable', seq: 0, time: 1, data }] as unknown as SessionEvent[]
 
-    const session = Session.create(brandString<SessionId>('seed-nested-drift'), seed)
+    const session = (await fixtureSession(ctx, brandString<SessionId>('seed-nested-drift'), seed))
 
     expect(reads).toBe(1)
     expect(session.snapshotEvents()[0]!.data).toEqual({ value: 'accepted' })
   })
 
-  it('rejects non-JSON surface metadata in a seed event', () => {
+  it('rejects non-JSON surface metadata in a seed event', async () => {
+    const ctx = await memoryContext()
     const seed = [{
       type: 'user/message',
       seq: 0,
@@ -777,11 +795,11 @@ describe('Session', () => {
       surfaceOp: { op: 'replace', startSeq: 1n, endSeq: 2 },
     }] as unknown as SessionEvent[]
 
-    expect(() => Session.create(brandString<SessionId>('seed-bad-metadata'), seed))
-      .toThrow(/losslessly JSON-serializable/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('seed-bad-metadata'), seed)).rejects.toThrow(/losslessly JSON-serializable/)
   })
 
-  it('rejects exotic seed metadata before cloning can erase its prototype', () => {
+  it('rejects exotic seed metadata before cloning can erase its prototype', async () => {
+    const ctx = await memoryContext()
     class ReplaceOp {
       readonly op = 'replace' as const
       readonly startSeq = 0
@@ -797,11 +815,11 @@ describe('Session', () => {
       surfaceOp: new ReplaceOp(),
     }] as unknown as SessionEvent[]
 
-    expect(() => Session.create(brandString<SessionId>('seed-exotic-metadata'), seed))
-      .toThrow(/losslessly JSON-serializable/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('seed-exotic-metadata'), seed)).rejects.toThrow(/losslessly JSON-serializable/)
   })
 
-  it('rejects an exotic seed event shell before spreading erases its prototype', () => {
+  it('rejects an exotic seed event shell before spreading erases its prototype', async () => {
+    const ctx = await memoryContext()
     class SeedEvent {
       readonly type = 'turn/start' as const
       readonly seq = SessionSeq(0)
@@ -810,11 +828,11 @@ describe('Session', () => {
     }
     const seed: SessionEvent[] = [new SeedEvent()]
 
-    expect(() => Session.create(brandString<SessionId>('seed-exotic-shell'), seed))
-      .toThrow(/not losslessly JSON-serializable/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('seed-exotic-shell'), seed)).rejects.toThrow(/not losslessly JSON-serializable/)
   })
 
-  it('accepts a null-prototype seed event shell as a plain JSON record', () => {
+  it('accepts a null-prototype seed event shell as a plain JSON record', async () => {
+    const ctx = await memoryContext()
     const event = Object.assign(Object.create(null) as Record<string, unknown>, {
       type: 'turn/start' as const,
       seq: 0,
@@ -822,12 +840,13 @@ describe('Session', () => {
       data: { turn: 1 },
     }) as unknown as SessionEvent
 
-    const session = Session.create(brandString<SessionId>('seed-null-prototype'), [event])
+    const session = (await fixtureSession(ctx, brandString<SessionId>('seed-null-prototype'), [event]))
 
     expect(session.snapshotEvents().slice(0, 1)).toEqual([{ ...event }])
   })
 
-  it('reads a nested seed-metadata getter once and stores its first JSON value', () => {
+  it('reads a nested seed-metadata getter once and stores its first JSON value', async () => {
+    const ctx = await memoryContext()
     let reads = 0
     const surfaceOp = Object.defineProperty({ op: 'replace', endSeq: 0 }, 'startSeq', {
       enumerable: true,
@@ -855,7 +874,7 @@ describe('Session', () => {
       sourceEventSeqs: [0],
     }] as unknown as SessionEvent[]
 
-    const session = Session.create(brandString<SessionId>('seed-unstable-metadata'), seed)
+    const session = (await fixtureSession(ctx, brandString<SessionId>('seed-unstable-metadata'), seed))
     const event = session.snapshotEvents()[1]!
     if (event.type !== 'user/message') throw new Error('test fixture must remain a user/message')
 
@@ -866,7 +885,8 @@ describe('Session', () => {
   it.each([
     ['an Error', new Error('validator failed'), 'validator failed'],
     ['a non-Error value', 'validator failed', 'invalid surface metadata'],
-  ] as const)('adds seed context when surface validation throws %s', (_name, failure, expected) => {
+  ] as const)('adds seed context when surface validation throws %s', async (_name, failure, expected) => {
+    const ctx = await memoryContext()
     const originalHasOwn = Object.hasOwn
     const hasOwn = vi.spyOn(Object, 'hasOwn').mockImplementation((object: object, property: PropertyKey): boolean => {
       if ((object as Record<string, unknown>)['op'] === 'replace') throw failure
@@ -892,14 +912,14 @@ describe('Session', () => {
     }] as unknown as SessionEvent[]
 
     try {
-      expect(() => Session.create(brandString<SessionId>('seed-non-error-metadata-failure'), seed))
-        .toThrow(`invalid seed event at index 1: ${expected}`)
+      await expect(fixtureSession(ctx, brandString<SessionId>('seed-non-error-metadata-failure'), seed)).rejects.toThrow(`invalid seed event at index 1: ${expected}`)
     } finally {
       hasOwn.mockRestore()
     }
   })
 
-  it('snapshots the seed: mutating the original after construction does not affect session.snapshotEvents()', () => {
+  it('snapshots the seed: mutating the original after construction does not affect session.snapshotEvents()', async () => {
+    const ctx = await memoryContext()
     const seed = [
       { type: 'turn/start' as const, seq: 0, time: 1, data: { turn: 1 } },
       { type: 'user/message' as const, seq: 1, time: 2, data: {
@@ -909,7 +929,7 @@ describe('Session', () => {
       }, surfaceOp: 'append' as const },
       { type: 'turn/end' as const, seq: 2, time: 3, data: { turn: 1, reason: { kind: 'completed' as const } } },
     ] as SessionEvent[]
-    const session = Session.create(brandString<SessionId>('seed-snapshot'), seed)
+    const session = (await fixtureSession(ctx, brandString<SessionId>('seed-snapshot'), seed))
     // Mutate the ORIGINAL seed objects after construction: a shared reference
     // would let this rewrite the forked log (or reintroduce non-serializable
     // data past validation). The snapshot must shield session.snapshotEvents().
@@ -921,8 +941,9 @@ describe('Session', () => {
     expect((logged.data as Record<string, unknown>)['injected']).toBeUndefined()
   })
 
-  it('snapshots append data: mutating the passed object after append does not affect session.snapshotEvents()', () => {
-    const session = Session.create(brandString<SessionId>('append-snapshot'))
+  it('snapshots append data: mutating the passed object after append does not affect session.snapshotEvents()', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('append-snapshot')))
     const data = {
       id: brandString<MessageId>('append-input'),
       role: 'user' as const,
@@ -941,8 +962,9 @@ describe('Session', () => {
     expect((event.data.content[0] as { text: string }).text).toBe('original')
   })
 
-  it('reads a nested append-data getter once and stores its first JSON value', () => {
-    const session = Session.create(brandString<SessionId>('append-nested-drift'))
+  it('reads a nested append-data getter once and stores its first JSON value', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('append-nested-drift')))
     let reads = 0
     const data = Object.defineProperty({}, 'value', {
       enumerable: true,
@@ -959,8 +981,9 @@ describe('Session', () => {
     expect(session.snapshotEvents()).toEqual([event])
   })
 
-  it('rejects non-JSON surface metadata before appending the event', () => {
-    const session = Session.create(brandString<SessionId>('append-bad-metadata'))
+  it('rejects non-JSON surface metadata before appending the event', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('append-bad-metadata')))
 
     expect(() => session.append(
       'user/message',
@@ -972,13 +995,14 @@ describe('Session', () => {
     expect(session.snapshotEvents()).toEqual([])
   })
 
-  it('rejects exotic surface metadata before cloning can erase its prototype', () => {
+  it('rejects exotic surface metadata before cloning can erase its prototype', async () => {
+    const ctx = await memoryContext()
     class ReplaceOp {
       readonly op = 'replace' as const
       readonly startSeq = SessionSeq(0)
       readonly endSeq = SessionSeq(0)
     }
-    const session = Session.create(brandString<SessionId>('append-exotic-metadata'))
+    const session = (await fixtureSession(ctx, brandString<SessionId>('append-exotic-metadata')))
 
     expect(() => session.append(
       'user/message',
@@ -990,8 +1014,9 @@ describe('Session', () => {
     expect(session.snapshotEvents()).toEqual([])
   })
 
-  it('reads a nested append-metadata getter once and stores its first JSON value', () => {
-    const session = Session.create(brandString<SessionId>('append-unstable-metadata'))
+  it('reads a nested append-metadata getter once and stores its first JSON value', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('append-unstable-metadata')))
     const source = session.append(
       'user/message',
       createUserMessage({
@@ -1021,8 +1046,9 @@ describe('Session', () => {
     expect(session.snapshotEvents()).toEqual([source, event])
   })
 
-  it('rejects invalid plain surface metadata shapes at append', () => {
-    const session = Session.create(brandString<SessionId>('append-invalid-surface-shape'))
+  it('rejects invalid plain surface metadata shapes at append', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('append-invalid-surface-shape')))
     const appendRaw = session.append.bind(session) as unknown as (
       type: SessionEventType,
       data: unknown,
@@ -1042,8 +1068,9 @@ describe('Session', () => {
     expect(session.snapshotEvents()).toEqual([])
   })
 
-  it('rejects surface metadata on non-surface append and seed events', () => {
-    const session = Session.create(brandString<SessionId>('non-surface-metadata'))
+  it('rejects surface metadata on non-surface append and seed events', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('non-surface-metadata')))
     const appendRaw = session.append.bind(session) as unknown as (
       type: SessionEventType,
       data: unknown,
@@ -1055,30 +1082,31 @@ describe('Session', () => {
       { turn: 1 },
       { surfaceOp: 'append' },
     )).toThrow(/not surface-eligible and cannot carry surfaceOp/)
-    expect(() => Session.create(brandString<SessionId>('non-surface-metadata-seed'), [{
+    await expect(fixtureSession(ctx, brandString<SessionId>('non-surface-metadata-seed'), [{
       type: 'turn/start',
       seq: SessionSeq(0),
       time: 1,
       data: { turn: 1 },
       surfaceOp: 'append',
-    } as unknown as SessionEvent])).toThrow(/invalid seed event.*not surface-eligible/)
+    } as unknown as SessionEvent])).rejects.toThrow(/invalid seed event.*not surface-eligible/)
     expect(session.snapshotEvents()).toEqual([])
   })
 
-  it('deep-freezes seeded and appended event snapshots', () => {
-    const seeded = Session.create(brandString<SessionId>('seed-frozen'), [{
+  it('deep-freezes seeded and appended event snapshots', async () => {
+    const ctx = await memoryContext()
+    const seeded = (await fixtureSession(ctx, brandString<SessionId>('seed-frozen'), [{
       type: 'turn/start',
       seq: SessionSeq(0),
       time: 1,
       data: { turn: 1 },
-    }])
+    }]))
     const seededEvent = seeded.snapshotEvents()[0]!
     if (seededEvent.type !== 'turn/start') throw new Error('test fixture must remain a turn/start')
     expect(Object.isFrozen(seededEvent)).toBe(true)
     expect(Object.isFrozen(seededEvent.data)).toBe(true)
     expect(() => { seededEvent.data.turn = 99 }).toThrow(TypeError)
 
-    const appended = Session.create(brandString<SessionId>('append-frozen'))
+    const appended = (await fixtureSession(ctx, brandString<SessionId>('append-frozen')))
     const appendedEvent = appended.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'first' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
@@ -1089,8 +1117,9 @@ describe('Session', () => {
     expect(() => { (appendedEvent.data.content[0] as { text: string }).text = 'mutated' }).toThrow(TypeError)
   })
 
-  it('returns cached frozen event-array snapshots that do not grow after append', () => {
-    const session = Session.create(brandString<SessionId>('events-snapshot'))
+  it('returns cached frozen event-array snapshots that do not grow after append', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('events-snapshot')))
     session.append('turn/start', { turn: 1 })
     const before = session.snapshotEvents()
     const beforeEvent = before[0]!
@@ -1109,8 +1138,9 @@ describe('Session', () => {
     expect(session.snapshotEvents()).toBe(after)
   })
 
-  it('reads one event without materializing an array and snapshots half-open ranges', () => {
-    const session = Session.create(brandString<SessionId>('event-reads'))
+  it('reads one event without materializing an array and snapshots half-open ranges', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('event-reads')))
     const start = session.append('turn/start', { turn: 1 })
     const end = session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 
@@ -1121,12 +1151,15 @@ describe('Session', () => {
     const range = session.snapshotEvents(SessionLogOffset(1), SessionLogOffset(2))
     expect(range).toEqual([end])
     expect(Object.isFrozen(range)).toBe(true)
+    expect(await session.readEvents()).toEqual([start, end])
+    expect(await session.readEvents(SessionLogOffset(1), SessionLogOffset(2))).toEqual([end])
 
     session.append('turn/start', { turn: 2 })
     expect(range).toEqual([end])
   })
 
-  it('detaches and freezes an explicitly supplied session header', () => {
+  it('detaches and freezes an explicitly supplied session header', async () => {
+    const ctx = await memoryContext()
     const input = {
       version: SESSION_FORMAT_VERSION,
       id: brandString<SessionId>('header-owned'),
@@ -1136,7 +1169,7 @@ describe('Session', () => {
       isSeeded: true,
     } satisfies SessionHeader
 
-    const session = Session.create(brandString<SessionId>('header-owned'), [], input, SessionLogOffset(0))
+    const session = (await fixtureSession(ctx, brandString<SessionId>('header-owned'), [], input, SessionLogOffset(0)))
     input.cwd = '/caller-mutated'
 
     expect(session.header).toEqual({
@@ -1154,7 +1187,8 @@ describe('Session', () => {
     expect(session.header.cwd).toBe('/accepted')
   })
 
-  it('rejects an exotic, non-JSON, or mismatched supplied header', () => {
+  it('rejects an exotic, non-JSON, or mismatched supplied header', async () => {
+    const ctx = await memoryContext()
     class ExoticHeader implements SessionHeader {
       readonly version = SESSION_FORMAT_VERSION
       readonly id = brandString<SessionId>('header-invalid')
@@ -1162,23 +1196,18 @@ describe('Session', () => {
       readonly isSeeded = false
     }
 
-    expect(() => Session.create(brandString<SessionId>('header-invalid'), undefined, new ExoticHeader()))
-      .toThrow(/not losslessly JSON-serializable/)
-    expect(() => Session.fromRestore(
-      brandString<SessionId>('header-invalid'),
+    await expect(fixtureSession(ctx, brandString<SessionId>('header-invalid'), undefined, new ExoticHeader())).rejects.toThrow(/not losslessly JSON-serializable/)
+    expect(() => fixtureRestored(
+      ctx, brandString<SessionId>('header-invalid'),
       [],
       new ExoticHeader(),
       SessionLogOffset(0),
       'detached',
-    ))
-      .toThrow(/not a plain JSON record/)
+    )).toThrow(/not a plain JSON record/)
     for (const header of [null, 1, []]) {
-      expect(() => Session.fromRestore(
-        brandString<SessionId>('header-invalid'),
-        [],
-        header as unknown as SessionHeader,
-        SessionLogOffset(0),
-        'detached',
+      expect(() => checkSessionLog(
+        brandString<SessionId>('header-invalid'), header as unknown as SessionHeader, [],
+        SessionLogOffset(0), 'detached',
       )).toThrow(/not a plain JSON record/)
     }
     const nonJsonHeader: SessionHeader = {
@@ -1188,17 +1217,29 @@ describe('Session', () => {
       isSeeded: false,
     }
     Reflect.set(nonJsonHeader, 'parentSession', 1n)
-    expect(() => Session.create(brandString<SessionId>('header-invalid'), undefined, nonJsonHeader))
-      .toThrow(/not losslessly JSON-serializable/)
-    expect(() => Session.create(brandString<SessionId>('header-invalid'), undefined, {
+    await expect(fixtureSession(ctx, brandString<SessionId>('header-invalid'), undefined, nonJsonHeader)).rejects.toThrow(/not losslessly JSON-serializable/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('header-invalid'), undefined, {
       version: SESSION_FORMAT_VERSION,
       id: brandString<SessionId>('other'),
       createdAt: 123,
       isSeeded: false,
-    })).toThrow(/does not match session id/)
+    })).rejects.toThrow(/does not match session id/)
+    expect(() => checkSessionLog(
+      brandString<SessionId>('header-invalid'),
+      {
+        version: SESSION_FORMAT_VERSION,
+        id: brandString<SessionId>('other'),
+        createdAt: 123,
+        isSeeded: false,
+      },
+      undefined,
+      undefined,
+      'snapshot',
+    )).toThrow('session header id "other" does not match session id "header-invalid"')
   })
 
-  it('rejects invalid scalar fields in an explicitly supplied header', () => {
+  it('rejects invalid scalar fields in an explicitly supplied header', async () => {
+    const ctx = await memoryContext()
     const base = {
       version: SESSION_FORMAT_VERSION,
       id: brandString<SessionId>('header-shape'),
@@ -1218,25 +1259,36 @@ describe('Session', () => {
     ]
 
     for (const { header, error } of cases) {
-      expect(() => Session.create(brandString<SessionId>('header-shape'), undefined, header as SessionHeader)).toThrow(error)
+      if (header === null || typeof header !== 'object') {
+        expect(() => checkSessionLog(
+          brandString<SessionId>('header-shape'), header as SessionHeader,
+          undefined, undefined, 'snapshot',
+        )).toThrow(error)
+      } else {
+        await expect(fixtureSession(
+          ctx, brandString<SessionId>('header-shape'), undefined, header as SessionHeader,
+        )).rejects.toThrow(error)
+      }
     }
   })
 
-  it('retains opaque logical header metadata except the physical v0 seed field', () => {
+  it('retains opaque logical header metadata except the physical v0 seed field', async () => {
+    const ctx = await memoryContext()
     const id = brandString<SessionId>('header-extension')
-    const session = Session.create(id, undefined, {
+    const session = (await fixtureSession(ctx, id, undefined, {
       version: SESSION_FORMAT_VERSION,
       id,
       createdAt: 123,
       isSeeded: false,
       extension: { value: 'kept' },
-    } as SessionHeader)
+    } as SessionHeader))
 
     expect((session.header as SessionHeader & { extension: { value: string } }).extension)
       .toEqual({ value: 'kept' })
   })
 
-  it('rejects seed records with invalid fixed-envelope fields', () => {
+  it('rejects seed records with invalid fixed-envelope fields', async () => {
+    const ctx = await memoryContext()
     const base = {
       type: 'turn/start',
       seq: 0,
@@ -1257,30 +1309,31 @@ describe('Session', () => {
     ]
 
     for (const [index, event] of cases.entries()) {
-      expect(() => Session.create(brandString<SessionId>(`bad-envelope-${index}`), [event as SessionEvent]))
-        .toThrow(/invalid event envelope/)
+      await expect(fixtureSession(ctx, brandString<SessionId>(`bad-envelope-${index}`), [event as SessionEvent])).rejects.toThrow(/invalid event envelope/)
     }
 
     // `ignorable: true` is the one accepted marker value (unknown-type skip contract).
-    const marked = Session.create(brandString<SessionId>('ignorable-envelope'), [
+    const marked = (await fixtureSession(ctx, brandString<SessionId>('ignorable-envelope'), [
       { ...base, ignorable: true } as SessionEvent,
-    ])
+    ]))
     expect(marked.snapshotEvents()[0]?.ignorable).toBe(true)
   })
 })
 
 
 describe('SessionStore', () => {
-  it('creates sessions, emits session/created and session/event', async () => {
+  it('publishes an entered session and emits session/created and session/event', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
 
     const created: SessionInterface[] = []
     const events: [SessionInterface, SessionEvent][] = []
     ctx.on('session/created', session => void created.push(session))
     ctx.on('session/event', (session, event) => void events.push([session, event]))
 
-    const session = ctx.sessions.create()
+    const session = (await fixtureLive(ctx, brandString<SessionId>('observed')))
     expect(created).toEqual([session])
 
     // The store-owned append publication hooks are module-private. A JavaScript caller
@@ -1301,15 +1354,17 @@ describe('SessionStore', () => {
 
   it('rejects duplicate ids and supports seeding', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const a = ctx.sessions.create(brandString<SessionId>('fixed'))
-    expect(() => ctx.sessions.create(brandString<SessionId>('fixed'))).toThrow('already exists')
+    await ctx.plugin(MemorySessionDataService)
+    const a = (await fixtureLive(ctx, brandString<SessionId>('fixed')))
+    await expect(fixtureLive(ctx, brandString<SessionId>('fixed'))).rejects.toThrow('already exists')
 
     a.append('turn/start', { turn: 1 })
     a.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'q' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
-    const forked = ctx.sessions.create(brandString<SessionId>('fork'), { seed: a.snapshotEvents() })
+    const forked = (await fixtureLive(ctx, brandString<SessionId>('fork'), { seed: a.snapshotEvents() }))
     expect(forked.deriveMessages()).toEqual(a.deriveMessages())
   })
 
@@ -1317,9 +1372,11 @@ describe('SessionStore', () => {
     // A stale prepared object must not replace the live same-id entry; its later
     // detach would otherwise remove the wrong session.
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const stale = ctx.sessions.prepare(brandString<SessionId>('racy'))
-    const live = ctx.sessions.create(brandString<SessionId>('racy'))
+    await ctx.plugin(MemorySessionDataService)
+    const stale = (await fixturePrepared(ctx, brandString<SessionId>('racy')))
+    const live = (await fixtureLive(ctx, brandString<SessionId>('racy')))
     expect(() => ctx.sessions.enter(stale)).toThrow(/already exists/)
     // The live session is intact and still the store entry.
     expect(ctx.sessions.get(brandString<SessionId>('racy'))).toBe(live)
@@ -1327,11 +1384,13 @@ describe('SessionStore', () => {
 
   it('prepare() + enter() + announce() register a session and emit session/created', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const created: SessionInterface[] = []
     ctx.on('session/created', session => void created.push(session))
 
-    const session = ctx.sessions.prepare(brandString<SessionId>('lifecycle'))
+    const session = (await fixturePrepared(ctx, brandString<SessionId>('lifecycle')))
     // prepare alone does NOT enter the store.
     expect(ctx.sessions.get(brandString<SessionId>('lifecycle'))).toBeUndefined()
     const detach = ctx.sessions.enter(session)
@@ -1347,11 +1406,16 @@ describe('SessionStore', () => {
   })
 
   it('prevents simultaneous attachment of one session object to two stores', async () => {
+    const ctx = await memoryContext()
     const firstCtx = new Context()
+    onTestFinished(async () => { await firstCtx.fiber.dispose() })
     const secondCtx = new Context()
+    onTestFinished(async () => { await secondCtx.fiber.dispose() })
     await firstCtx.plugin(SessionStore)
+    await firstCtx.plugin(MemorySessionDataService)
     await secondCtx.plugin(SessionStore)
-    const session = Session.create(brandString<SessionId>('owned-key'))
+    await secondCtx.plugin(MemorySessionDataService)
+    const session = (await fixtureSession(ctx, brandString<SessionId>('owned-key')))
     const detachFirst = firstCtx.sessions.enter(session)
 
     expect(() => secondCtx.sessions.enter(session)).toThrow(/already attached to a store/)
@@ -1367,7 +1431,9 @@ describe('SessionStore', () => {
 
   it('rejects direct and reentrant repeat announcements to preserve one lifecycle pair', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     let created = 0
     let disposed = 0
     let reentrantError = ''
@@ -1381,7 +1447,7 @@ describe('SessionStore', () => {
     })
     ctx.on('session/disposed', () => { disposed += 1 })
 
-    const session = ctx.sessions.prepare(brandString<SessionId>('once'))
+    const session = (await fixturePrepared(ctx, brandString<SessionId>('once')))
     const detach = ctx.sessions.enter(session)
     ctx.sessions.announce(session)
     expect(reentrantError).toMatch(/already announced/)
@@ -1392,9 +1458,11 @@ describe('SessionStore', () => {
 
   it('defers a reentrant detach until the creation dispatch unwinds', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const order: string[] = []
-    const session = ctx.sessions.prepare(brandString<SessionId>('reentrant-detach'))
+    const session = (await fixturePrepared(ctx, brandString<SessionId>('reentrant-detach')))
     const detach = ctx.sessions.enter(session)
 
     ctx.on('session/created', (created) => {
@@ -1418,25 +1486,12 @@ describe('SessionStore', () => {
     detach()
   })
 
-  it('rolls back create when its owner unloads from session/created', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    let ownerCtx!: Context
-    const owner = await ctx.plugin(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['sessions'] }))
-    const id = brandString<SessionId>('create-unload-race')
-    ctx.on('session/created', (session) => {
-      if (session.id === id) void owner.dispose()
-    })
-
-    ownerCtx.sessions.create(id)
-    await owner.dispose()
-    expect(ctx.sessions.get(id)).toBeUndefined()
-  })
-
   it('synthesizes a minimal current-version header for a bare-created session', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('plain'))
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixtureLive(ctx, brandString<SessionId>('plain')))
     expect(session.header).toMatchObject({ version: SESSION_FORMAT_VERSION, id: 'plain', isSeeded: false })
     expect(Number.isSafeInteger(session.header.createdAt)).toBe(true)
     expect(session.header.cwd).toBeUndefined()
@@ -1445,10 +1500,12 @@ describe('SessionStore', () => {
 
   it('attaches cwd and parentSession from meta to the header', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('child'), {
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixtureLive(ctx, brandString<SessionId>('child'), {
       meta: { cwd: '/work/project', parentSession: brandString<SessionId>('parent') },
-    })
+    }))
     expect(session.header).toMatchObject({
       version: SESSION_FORMAT_VERSION,
       id: 'child',
@@ -1460,10 +1517,12 @@ describe('SessionStore', () => {
 
   it('attaches subagent origin and delegationDepth from meta to the header', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('delegated-child'), {
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixtureLive(ctx, brandString<SessionId>('delegated-child'), {
       meta: { parentSession: brandString<SessionId>('parent'), origin: 'subagent', delegationDepth: 2 },
-    })
+    }))
     expect(session.header).toMatchObject({
       id: 'delegated-child',
       parentSession: 'parent',
@@ -1474,15 +1533,19 @@ describe('SessionStore', () => {
 
   it('attaches a side origin from meta to the header', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('side-child'), { meta: { origin: 'side' } })
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixtureLive(ctx, brandString<SessionId>('side-child'), { meta: { origin: 'side' } }))
     expect(session.header).toMatchObject({ id: 'side-child', origin: 'side' })
     expect(session.header.parentSession).toBeUndefined()
   })
 
   it('rejects non-JSON and invalid scalar session metadata', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const cases: Array<{ meta: unknown; error: RegExp }> = [
       { meta: { parentSession: 1n }, error: /header is not losslessly JSON-serializable/ },
       { meta: { cwd: 1 }, error: /header cwd must be a string/ },
@@ -1500,34 +1563,38 @@ describe('SessionStore', () => {
     ]
 
     for (const [index, { meta, error }] of cases.entries()) {
-      expect(() => ctx.sessions.prepare(brandString<SessionId>(`bad-meta-${index}`), {
-        meta: meta as NonNullable<CreateSessionOptions['meta']>,
-      })).toThrow(error)
+      await expect(fixturePrepared(ctx, brandString<SessionId>(`bad-meta-${index}`), {
+        meta: meta as SessionHeaderMeta,
+      })).rejects.toThrow(error)
     }
   })
 
   it('rejects a non-absolute meta.cwd', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    expect(() => ctx.sessions.create(brandString<SessionId>('rel'), { meta: { cwd: 'relative/path' } }))
-      .toThrow(/cwd must be an absolute path/)
+    await ctx.plugin(MemorySessionDataService)
+    await expect(fixtureLive(ctx, brandString<SessionId>('rel'), { meta: { cwd: 'relative/path' } })).rejects.toThrow(/cwd must be an absolute path/)
     // the rejected session was not registered
     expect(ctx.sessions.get(brandString<SessionId>('rel'))).toBeUndefined()
   })
 
-  it('a bare Session() constructed without the store still exposes a current-version header', () => {
-    const session = Session.create(brandString<SessionId>('bare'))
+  it('a bare Session() constructed without the store still exposes a current-version header', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('bare')))
     expect(session.header).toMatchObject({ version: SESSION_FORMAT_VERSION, id: 'bare', isSeeded: false })
     expect(typeof session.header.createdAt).toBe('number')
   })
 
   it('detaches sessions when the creating fiber is disposed (HMR safety)', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
 
     let session!: SessionInterface
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
-      session = inner.sessions.create(brandString<SessionId>('scoped'))
+    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+      session = (await fixtureLive(inner, brandString<SessionId>('scoped')))
     }, { inject: ['sessions'] }))
     expect(ctx.sessions.get(brandString<SessionId>('scoped'))).toBe(session)
 
@@ -1544,7 +1611,9 @@ describe('SessionStore', () => {
 
   it('pairs a partial session/created announcement with disposal during rollback', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
 
     let threw = false
     const disposed: SessionInterface[] = []
@@ -1554,7 +1623,7 @@ describe('SessionStore', () => {
     })
 
     // The throwing emit must roll the store entry back, not leak it.
-    expect(() => ctx.sessions.create(brandString<SessionId>('fixed'))).toThrow('boom created listener')
+    await expect(fixtureLive(ctx, brandString<SessionId>('fixed'))).rejects.toThrow('boom created listener')
     expect(ctx.sessions.get(brandString<SessionId>('fixed'))).toBeUndefined() // rolled back, not leaked
     expect(disposed.map(session => session.id)).toEqual(['fixed'])
 
@@ -1562,7 +1631,7 @@ describe('SessionStore', () => {
     // not wedged) and its store-owned publication hooks are correctly wired.
     const events: SessionEvent[] = []
     ctx.on('session/event', (_session, event) => void events.push(event))
-    const session = ctx.sessions.create(brandString<SessionId>('fixed'))
+    const session = (await fixtureLive(ctx, brandString<SessionId>('fixed')))
     expect(ctx.sessions.get(brandString<SessionId>('fixed'))).toBe(session)
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({
@@ -1573,10 +1642,12 @@ describe('SessionStore', () => {
 
   it('contains session/event observer failures after the append commit point', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
-    const session = ctx.sessions.create(brandString<SessionId>('contained-event'))
+    const session = (await fixtureLive(ctx, brandString<SessionId>('contained-event')))
     const heard: SessionEvent[] = []
     let committedBeforeNotify = false
     ctx.on('session/event', (observedSession, event) => {
@@ -1606,8 +1677,10 @@ describe('SessionStore', () => {
 
   it('runs internal dispatch validation on one frozen candidate before commit and resets after a veto', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('dispatch-veto'))
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixtureLive(ctx, brandString<SessionId>('dispatch-veto')))
     const validations: Array<{ event: SessionEvent; logLength: number; frozen: boolean }> = []
     const observed: SessionEvent[] = []
     let reject = true
@@ -1649,8 +1722,10 @@ describe('SessionStore', () => {
 
   it('does not publish a surface transition rejected by internal dispatch', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('surface-dispatch-veto'))
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixtureLive(ctx, brandString<SessionId>('surface-dispatch-veto')))
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
     session.append('user/message', createUserMessage({
@@ -1689,8 +1764,10 @@ describe('SessionStore', () => {
 
   it('resolves session/event dispatch before commit so instrumentation failure cannot hide a logged event', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('dispatch-check'))
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixtureLive(ctx, brandString<SessionId>('dispatch-check')))
     const observed: SessionEvent[] = []
     ctx.on('internal/dispatch', (_mode, name) => {
       if (name === 'session/event') throw new Error('dispatch instrumentation rejected the carrier')
@@ -1708,10 +1785,12 @@ describe('SessionStore', () => {
 
   it('contains a reentrant observer append without reordering later observers', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
-    const session = ctx.sessions.create(brandString<SessionId>('reentrant-observer'))
+    const session = (await fixtureLive(ctx, brandString<SessionId>('reentrant-observer')))
     const heard: SessionEvent[] = []
     ctx.on('session/event', (observedSession) => {
       observedSession.append('request/context', { provider: 'mock', model: 'mock' })
@@ -1730,9 +1809,11 @@ describe('SessionStore', () => {
 
   it('defers detach through dispatch resolution, commit, and observer publication', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const order: string[] = []
-    const session = ctx.sessions.prepare(brandString<SessionId>('detach-during-append'))
+    const session = (await fixturePrepared(ctx, brandString<SessionId>('detach-during-append')))
     const detach = ctx.sessions.enter(session)
     ctx.on('internal/dispatch', (_mode, name, args) => {
       if (name !== 'session/event') return
@@ -1759,14 +1840,16 @@ describe('SessionStore', () => {
 
   it('observes async session/created rejection without rolling back or starving peers', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
     const heard: string[] = []
     ctx.on('session/created', () => Promise.reject(new Error('late creation failure')) as never)
     ctx.on('session/created', (session) => { heard.push(session.id) })
 
-    const session = ctx.sessions.create(brandString<SessionId>('async-created'))
+    const session = (await fixtureLive(ctx, brandString<SessionId>('async-created')))
     await Promise.resolve()
     await Promise.resolve()
 
@@ -1779,7 +1862,9 @@ describe('SessionStore', () => {
 
   it('contains synchronous and async session/disposed listener failures per observer', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
     const heard: string[] = []
@@ -1787,7 +1872,7 @@ describe('SessionStore', () => {
     ctx.on('session/disposed', () => Promise.reject(new Error('async disposed')) as never)
     ctx.on('session/disposed', (session) => { heard.push(session.id) })
 
-    const unannounced = ctx.sessions.prepare(brandString<SessionId>('never-announced'))
+    const unannounced = (await fixturePrepared(ctx, brandString<SessionId>('never-announced')))
     const detachUnannounced = ctx.sessions.enter(unannounced)
     detachUnannounced()
     expect(heard).toEqual([])
@@ -1795,7 +1880,7 @@ describe('SessionStore', () => {
     await Promise.resolve()
     expect(warnings).toEqual([])
 
-    const announced = ctx.sessions.prepare(brandString<SessionId>('contained-disposal'))
+    const announced = (await fixturePrepared(ctx, brandString<SessionId>('contained-disposal')))
     const detach = ctx.sessions.enter(announced)
     ctx.sessions.announce(announced)
     expect(() => { detach() }).not.toThrow()
@@ -1811,7 +1896,9 @@ describe('SessionStore', () => {
 
   it('contains internal dispatch failure after session detachment', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
     const heard: SessionInterface[] = []
@@ -1819,7 +1906,7 @@ describe('SessionStore', () => {
       if (name === 'session/disposed') throw new Error('disposed dispatch instrumentation')
     })
     ctx.on('session/disposed', (session) => { heard.push(session) })
-    const session = ctx.sessions.prepare(brandString<SessionId>('disposed-dispatch'))
+    const session = (await fixturePrepared(ctx, brandString<SessionId>('disposed-dispatch')))
     const detach = ctx.sessions.enter(session)
     ctx.sessions.announce(session)
 
@@ -1833,14 +1920,16 @@ describe('SessionStore', () => {
 
   it('does not let internal dispatch replace the disposed callback tuple', async () => {
     const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const replacement = Session.create(brandString<SessionId>('replacement-disposed'))
+    await ctx.plugin(MemorySessionDataService)
+    const replacement = (await fixtureSession(ctx, brandString<SessionId>('replacement-disposed')))
     const heard: SessionInterface[] = []
     ctx.on('internal/dispatch', (_mode, name, args) => {
       if (name === 'session/disposed') args[0] = replacement
     })
     ctx.on('session/disposed', (session) => { heard.push(session) })
-    const session = ctx.sessions.prepare(brandString<SessionId>('fixed-disposed-tuple'))
+    const session = (await fixturePrepared(ctx, brandString<SessionId>('fixed-disposed-tuple')))
     const detach = ctx.sessions.enter(session)
     ctx.sessions.announce(session)
 

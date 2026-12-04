@@ -1,4 +1,5 @@
 /** Array-backed Session data and its integration with Session construction. */
+import { prepareStoredSession, createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -9,7 +10,6 @@ import {
   SESSION_DATA_SERVICE_UNAVAILABLE, SessionDataService,
 } from '@deepseek-ai/dsh-session-data'
 import type { ReadonlySessionData, SessionData, SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
-import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 
 const id = (raw: string): SessionId => brandString<SessionId>(raw)
@@ -252,9 +252,9 @@ describe('Session over SessionData', () => {
     await ctx.plugin(SessionStore)
     await ctx.plugin(MemorySessionDataService)
     const live = await createLiveSession(ctx, { id: id('store-data') })
-    expect(() => ctx.sessions.prepareFromData(detached('store-data'), { mode: 'create' }))
+    expect(() => prepareStoredSession(ctx, detached('store-data'), { mode: 'create' }))
       .toThrow('session "store-data" already exists')
-    const prepared = ctx.sessions.prepareFromData(detached('store-new'), { mode: 'restore' })
+    const prepared = prepareStoredSession(ctx, detached('store-new'), { mode: 'restore' })
     expect(ctx.sessions.get(prepared.id)).toBeUndefined()
     ctx.effect(function* () {
       yield ctx.sessions.enter(prepared)
@@ -274,9 +274,9 @@ describe('Session over SessionData', () => {
     expect(logOf(Session.fromData(detached('restore-empty', []), { mode: 'restore' }))).toEqual([marker(0)])
     const ctx = new Context()
     await ctx.plugin(SessionStore)
-    expect(ctx.sessions.prepareFromData(detached('store-create-empty', []), { mode: 'create' }).snapshotEvents()).toEqual([])
-    expect(logOf(ctx.sessions.prepareFromData(detached('store-create-events'), { mode: 'create' })).slice(2)).toEqual([marker(2)])
-    expect(logOf(ctx.sessions.prepareFromData(detached('store-restore-empty', []), { mode: 'restore' }))).toEqual([marker(0)])
+    expect(prepareStoredSession(ctx, detached('store-create-empty', []), { mode: 'create' }).snapshotEvents()).toEqual([])
+    expect(logOf(prepareStoredSession(ctx, detached('store-create-events'), { mode: 'create' })).slice(2)).toEqual([marker(2)])
+    expect(logOf(prepareStoredSession(ctx, detached('store-restore-empty', []), { mode: 'restore' }))).toEqual([marker(0)])
     await ctx.fiber.dispose()
   })
 

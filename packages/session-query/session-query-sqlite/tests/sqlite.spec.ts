@@ -1,3 +1,4 @@
+import { prepareStoredSession, createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -11,7 +12,6 @@ import { buildSessionHeader, SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSIO
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Session, SessionEvent, SessionHeader, SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
 import SessionPersistence, {
   SessionPersistenceNotFoundError,
@@ -841,7 +841,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     const data = await memory.sessionData.create(buildSessionHeader(shared.id, { createdAt: 10, cwd: '/work' }))
     let live: Session
     try {
-      live = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      live = prepareStoredSession(ctx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close().catch((_closeError: unknown) => {
@@ -878,7 +878,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     )
     let live: Session
     try {
-      live = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      live = prepareStoredSession(ctx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close().catch((_closeError: unknown) => {
@@ -948,7 +948,7 @@ describe('SQLite reconciliation and source lifecycle', () => {
     )
     let first: Session
     try {
-      first = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      first = prepareStoredSession(ctx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close().catch((_closeError: unknown) => {

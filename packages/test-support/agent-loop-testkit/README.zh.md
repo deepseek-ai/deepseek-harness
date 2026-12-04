@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-使用 `dsh-agent-loop-testkit` 可以为 AgentLoop 测试准备标准先决条件和生产 loop 驱动，避免重复设置。harness 可以创建真实 Agent，并公开 Inbox 输入认领能力，以测试持久事件、恢复、通知和认领行为。Session fixture 还提供可写日志、由 Store 发布的实时 Session，以及无需 AgentLoop 的已解码日志重放。只需编辑队列的消费方测试应选择进程内 Inbox 桩；待处理输入绝不应被访问时，应选择快速失败的 Inbox。测试仍然负责适配器、可选插件、加载顺序和上下文释放，本包不会添加模型可见行为。
+使用 `dsh-agent-loop-testkit` 可以为 AgentLoop 测试准备标准先决条件和生产 loop 驱动，避免重复设置。harness 可以创建真实 Agent，并公开 Inbox 输入认领能力，以测试持久事件、恢复、通知和认领行为。Session fixture 还提供可写日志、Store 准备、由 Store 发布的实时 Session，以及无需 AgentLoop 的已解码日志重放。只需编辑队列的消费方测试应选择进程内 Inbox 桩；待处理输入绝不应被访问时，应选择快速失败的 Inbox。测试仍然负责适配器、可选插件、加载顺序和上下文释放，本包不会添加模型可见行为。
 
 ## 目录
 
@@ -75,6 +75,8 @@ await ctx.plugin(MemorySessionDataService)
 `createLiveSession(ctx, { id, seed?, meta?, inheritedEventCount? })` 通过 `ctx.sessionData` 创建数据，并在调用方 fiber 拥有的 effect 内，以 Store 自身的 enter 与 announce 步骤把 Session 发布到 `ctx.sessions`。`id` 是测试显式选择的强类型具名标识，必须提供；不存在计数器，也不会自动生成 `session-<n>` 名称。`ctx` 必须已挂载 `SessionStore` 与 `sessionData` provider。辅助函数原样使用测试挂载的 provider，包括 `MemorySessionDataService`、`mountAgentLoopTestDependencies` 挂载的持久化服务，以及连接真实后端的服务；它从不安装或替换 Context 服务。只挂载 Store 的测试环境必须显式挂载选定的 provider，否则调用立即失败。调用在 `session/created` 完成后 resolve，返回的 Session 可立即 append，并发布 `session/event`。释放所属 fiber 会关闭数据句柄，并以 `session/disposed` 移除该 Session。生命周期 effect 在第一个 await 之前登记，因此创建期间卸载会等待在途工作，释放已取得的数据，并向调用方拒绝，不会 enter 或 announce 该 Session。创建失败时 Store 中不残留任何内容；抛出异常的 `session/created` 监听器会回滚条目及其数据句柄。
 
 `replaySessionFixture(ctx, { id, events, header, inheritedEventCount, eventState, projections? })` 使用本测试挂载为 `ctx.sessionData` 的 `MemorySessionDataService`，同步恢复一份已解码的存储日志。provider 的 `replayDecodedLog` 按恢复 Session 的同样方式校验并采用这些值；本 fixture 不持有自己的 provider，也从不自行构造底层数据实现。它在日志尚未以恢复标记结尾时追加通常的恢复标记，不执行 I/O，也不发布事件。适用于已持有解码事件的存储后端与格式迁移测试；真实存储 Session 路径的测试应挂载持久化后端并使用 `ctx.sessionData.open`。
+
+`prepareStoredSession(ctx, data, { mode })` 通过公开的 `prepareFromData` 操作，把可写 Session 数据转发给挂载为 `ctx.sessions` 的 Store，并返回尚在 enter 与 announce 之前的 Store 所拥有 Session。它不 flush 数据、不发布 Session，也不接管数据所有权；这些生命周期步骤与失败清理仍由调用方负责。测试直接验证 Store 准备行为时使用它：`createLiveSession` 用它完成准备步骤，操作已打开或已创建数据的测试则在自己的发布或释放流程之前调用它。
 
 ```ts
 import { Context } from '@deepseek-ai/cordis'
@@ -165,7 +167,7 @@ harness 不会挂载任何 LLM（大语言模型）适配器。若测试发送�
 - **生产 harness 没有适配器默认值**——启动 loop 的测试必须注册其实际使用的路由。
 - **可变 Inbox 桩仅存在于进程内**——只要持久事件、投影恢复或校验、实时通知或认领策略属于测试对象，就应使用 harness 创建的 Agent。
 - **不支持操作的 Inbox 不接受变更**——只要待处理输入属于测试对象，就应使用可变桩或 harness 创建的 Agent。
-- **Session fixture 不进入产品流程**——`createUnpublishedSession` 从不发布，`createLiveSession` 不修改 Context 服务，也不自行挂载 AgentLoop 或持久化后端，`replaySessionFixture` 不读取存储。
+- **Session fixture 不进入产品流程**——`createUnpublishedSession` 从不发布，`createLiveSession` 不修改 Context 服务，也不自行挂载 AgentLoop 或持久化后端，`prepareStoredSession` 把 enter、announce 与数据清理留给调用方，`replaySessionFixture` 不读取存储。
 
 <a id="dev-note"></a>
 ### 开发备注

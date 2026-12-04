@@ -1,3 +1,4 @@
+import { prepareStoredSession, createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
@@ -8,7 +9,6 @@ import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { buildSessionHeader, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
@@ -396,7 +396,7 @@ describe('session reference spill outcomes', () => {
         const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>(id)))
         let source: SessionInterface
         try {
-          source = ctx.sessions.prepareFromData(data, { mode: 'create' })
+          source = prepareStoredSession(ctx, data, { mode: 'create' })
           await data.flush()
         } catch (error: unknown) {
           await data.close().catch((_closeError: unknown) => {
@@ -1280,7 +1280,7 @@ describe('session reference discovery and preparation', () => {
     const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('source')))
     let source: SessionInterface
     try {
-      source = ctx.sessions.prepareFromData(data, { mode: 'create' })
+      source = prepareStoredSession(ctx, data, { mode: 'create' })
       await data.flush()
     } catch (error: unknown) {
       await data.close().catch((_closeError: unknown) => {

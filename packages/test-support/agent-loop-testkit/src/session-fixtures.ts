@@ -205,7 +205,7 @@ export async function createLiveSession(ctx: Context, options: LiveSessionOption
       const owned = await provider.create(buildSessionHeader(id, options.meta), creationOptions(options))
       data = owned
       assertCallerActive(ctx)
-      const session = store.prepareFromData(owned, { mode: 'create' })
+      const session = prepareStoredSession(ctx, owned, { mode: 'create' })
       await owned.flush()
       assertCallerActive(ctx)
       detach = store.enter(session)
@@ -291,4 +291,30 @@ export function replaySessionFixture(ctx: Context, options: ReplaySessionFixture
     mode: 'restore',
     ...options.projections === undefined ? {} : { projections: options.projections },
   })
+}
+
+/** Options for {@link prepareStoredSession}. */
+export interface PrepareStoredSessionOptions {
+  /** `create` for fresh writable data; `restore` for data opened from storage. */
+  readonly mode: 'create' | 'restore'
+}
+
+/**
+ * Prepare a Store-owned, unentered Session from writable Session data through
+ * the calling test Context's mounted Store. This test helper forwards directly
+ * to the public `ctx.sessions.prepareFromData` contract and does not flush,
+ * enter, announce, or take ownership of `data`; the caller still owns those
+ * lifecycle steps and releases the data when preparation or publication fails.
+ * @param ctx - calling test Context with `ctx.sessions` mounted.
+ * @param data - writable Session data whose id names the Session and that no Session was constructed from.
+ * @param options - construction mode forwarded unchanged.
+ * @returns the store-owned Session before enter and announce.
+ * @throws when `ctx.sessions` is not mounted, a live Session already has the data id, or construction fails.
+ */
+export function prepareStoredSession(
+  ctx: Context,
+  data: SessionData,
+  options: PrepareStoredSessionOptions,
+): SessionInterface {
+  return ctx.sessions.prepareFromData(data, options)
 }

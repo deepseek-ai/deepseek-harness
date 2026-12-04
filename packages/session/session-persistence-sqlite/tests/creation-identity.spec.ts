@@ -1,11 +1,11 @@
 /** Session creation identity and consumer teardown across persistence instances. @module */
+import { prepareStoredSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { buildSessionHeader, SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionHeader, SessionEvent } from '@deepseek-ai/dsh-session'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SessionAlreadyExistsError, SessionAlreadyOwnedError } from '@deepseek-ai/dsh-session-persistence'
 import { SessionWriteLease } from '../src/lease.ts'
 import { generationLogPath, toHeaderLine } from '../../session-persistence-jsonl/src/format.ts'
@@ -99,7 +99,7 @@ it.each(['provider', 'root', 'consumer-first'] as const)('preserves the final ev
       const data = await provider.create(buildSessionHeader(SessionId('final')))
       let live: Session
       try {
-        live = sessions.prepareFromData(data, { mode: 'create' })
+        live = prepareStoredSession(consumerCtx, data, { mode: 'create' })
         await data.flush()
       } catch (error: unknown) {
         await data.close().catch((_closeError: unknown) => {

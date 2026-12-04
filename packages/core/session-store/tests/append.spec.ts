@@ -1,5 +1,8 @@
 /* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
 
+import { memoryContext } from './context.ts'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { fixtureLive, fixturePrepared, fixtureSession } from './fixtures.ts'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -12,8 +15,9 @@ function message(text: string) {
 }
 
 describe('multiple Session appends', () => {
-  it('rejects sparse arrays before changing the log or surface', () => {
-    const session = Session.create(brandString<SessionId>('sparse-append'))
+  it('rejects sparse arrays before changing the log or surface', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('sparse-append')))
     const inputs = new Array<SessionEventInput>(3)
     inputs[0] = ['turn/start', { turn: 1 }]
     inputs[2] = ['user/message', message('last'), { surfaceOp: 'append' }]
@@ -22,8 +26,9 @@ describe('multiple Session appends', () => {
     expect(session.surface.nodes).toEqual([])
   })
 
-  it('reads only surface metadata from event options', () => {
-    const session = Session.create(brandString<SessionId>('options-append'))
+  it('reads only surface metadata from event options', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('options-append')))
     const old = session.append('user/message', message('old'), { surfaceOp: 'append' })
     const next = message('new')
     const events = session.append([['user/message', next, old]])
@@ -31,8 +36,9 @@ describe('multiple Session appends', () => {
     expect(session.deriveMessages()).toEqual([old.data, next])
   })
 
-  it('leaves the log unchanged for empty input and accepts a single array member', () => {
-    const session = Session.create(brandString<SessionId>('empty-append'))
+  it('leaves the log unchanged for empty input and accepts a single array member', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('empty-append')))
     expect(session.append([])).toEqual([])
     expect(session.seq).toBe(0)
     const events = session.append([['turn/start', { turn: 1 }]])
@@ -40,8 +46,9 @@ describe('multiple Session appends', () => {
     expect(events[0]).toMatchObject({ type: 'turn/start', seq: 0, data: { turn: 1 } })
   })
 
-  it('accepts both call forms through an append wrapper', () => {
-    const session = Session.create(brandString<SessionId>('wrapped-append'))
+  it('accepts both call forms through an append wrapper', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('wrapped-append')))
     const append = new Proxy(session.append.bind(session), {
       apply: (target, receiver, args): unknown => Reflect.apply(target, receiver, args),
     })
@@ -54,7 +61,8 @@ describe('multiple Session appends', () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('observed-append'))
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixtureLive(ctx, brandString<SessionId>('observed-append')))
     const observed: number[] = []
     ctx.on('session/event', (current, event) => {
       if (current !== session) return
@@ -73,8 +81,9 @@ describe('multiple Session appends', () => {
     expect(session.currentBatchPublication).toBeUndefined()
   })
 
-  it('replaces an earlier member in the same append', () => {
-    const session = Session.create(brandString<SessionId>('replace-append'))
+  it('replaces an earlier member in the same append', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('replace-append')))
     const nodes = session.surface.nodes
     const replacement = message('replacement')
     session.append([
@@ -85,8 +94,9 @@ describe('multiple Session appends', () => {
     expect(session.deriveMessages()).toEqual([replacement])
   })
 
-  it('rejects non-JSON data before publishing any member', () => {
-    const session = Session.create(brandString<SessionId>('non-json-append'))
+  it('rejects non-JSON data before publishing any member', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('non-json-append')))
     expect(() => session.append([
       ['turn/start', { turn: 1 }],
       ['turn/start', { turn: Number.NaN }],
@@ -94,8 +104,9 @@ describe('multiple Session appends', () => {
     expect(session.seq).toBe(0)
   })
 
-  it('assigns consecutive sequences after a candidate getter appends an event', () => {
-    const session = Session.create(brandString<SessionId>('getter-append'))
+  it('assigns consecutive sequences after a candidate getter appends an event', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('getter-append')))
     const events = session.append([
       ['turn/start', {
         get turn() {
@@ -113,7 +124,8 @@ describe('multiple Session appends', () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('reentrant-batch'))
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixtureLive(ctx, brandString<SessionId>('reentrant-batch')))
     const observed: number[] = []
     const warnings: string[] = []
     ctx.logger.warn = (warning: unknown) => { warnings.push(String(warning)) }
@@ -138,7 +150,8 @@ describe('multiple Session appends', () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.prepare(brandString<SessionId>('detached-append'))
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixturePrepared(ctx, brandString<SessionId>('detached-append')))
     const detach = ctx.sessions.enter(session)
     ctx.sessions.announce(session)
     const observed: number[] = []
@@ -155,8 +168,9 @@ describe('multiple Session appends', () => {
     expect(ctx.sessions.get(session.id)).toBeUndefined()
   })
 
-  it('folds preceding single appends before admitting an array', () => {
-    const session = Session.create(brandString<SessionId>('mixed-append'))
+  it('folds preceding single appends before admitting an array', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('mixed-append')))
     session.append('user/message', message('before'), { surfaceOp: 'append' })
     expect(session.surface.contentGeneration).toBe(0)
     session.append([['user/message', message('after'), { surfaceOp: 'append' }]])
@@ -164,8 +178,9 @@ describe('multiple Session appends', () => {
     expect(session.surface.replaceGeneration).toBe(0)
   })
 
-  it('publishes a complete group with its final surface', () => {
-    const session = Session.create(brandString<SessionId>('batch'))
+  it('publishes a complete group with its final surface', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('batch')))
     const events = session.append([
       ['turn/start', { turn: 1 }],
       ['user/message', message('hello'), { surfaceOp: 'append' }],
@@ -175,8 +190,9 @@ describe('multiple Session appends', () => {
     expect(session.deriveMessages()).toEqual([events[1]?.data])
   })
 
-  it('retains the committed log and surface when a later candidate is invalid', () => {
-    const session = Session.create(brandString<SessionId>('rejected-batch'))
+  it('retains the committed log and surface when a later candidate is invalid', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('rejected-batch')))
     session.append('user/message', message('before'), { surfaceOp: 'append' })
     const before = session.deriveMessages()
     expect(() => session.append([
@@ -192,7 +208,8 @@ describe('multiple Session appends', () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('veto-batch'))
+    await ctx.plugin(MemorySessionDataService)
+    const session = (await fixtureLive(ctx, brandString<SessionId>('veto-batch')))
     const observed: number[] = []
     ctx.on('session/event', (current, event) => {
       if (current === session) observed.push(event.seq)

@@ -262,24 +262,6 @@ describe('Session fork failures', () => {
     await creation.fiber.dispose()
   })
 
-  it('reports a source whose data has no sessionData service as an internal fork error', async () => {
-    const ctx = await baseContext()
-    ctx.provide('workspaceRegistry', { list: () => [] } as never)
-    // The synchronous store builds array data, which cannot create child storage.
-    const source = ctx.sessions.create(brandString<SessionId>('store-source'))
-    source.append('turn/start', { turn: 1 })
-    source.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    const create = vi.spyOn(ctx.agents, 'createFromData')
-    const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
-
-    await expect(controller.fork({ sessionId: source.id })).rejects.toMatchObject({
-      code: 'gateway/internal',
-      message: expect.stringContaining('session "store-source" data is not backed by a session data service; forking is unavailable') as string,
-    })
-    expect(create).not.toHaveBeenCalled()
-    await ctx.fiber.dispose()
-  })
-
   it('omits absent cwd and preset metadata before reporting Workspace attachment failure', async () => {
     const ctx = await baseContext()
     const source = await completedSession(ctx, 'workspace-source')

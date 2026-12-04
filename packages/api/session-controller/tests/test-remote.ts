@@ -1,5 +1,6 @@
 /** Test-only direct Remote face over the Session Controller's internal controllers. */
 
+import { prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { buildSessionHeader, SessionLogOffset, checkSessionLog } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import { Service, type Context } from '@deepseek-ai/cordis'
@@ -222,7 +223,7 @@ export function observationData(header: SessionHeader): Pick<SessionObservation,
  * @returns the entered and announced Session.
  */
 export async function createServiceBackedSession(ctx: Context, id: SessionId, meta?: SessionHeaderMeta): Promise<Session> {
-  const session = ctx.sessions.prepareFromData(await ctx.sessionData.create(buildSessionHeader(id, meta)), { mode: 'create' })
+  const session = prepareStoredSession(ctx, await ctx.sessionData.create(buildSessionHeader(id, meta)), { mode: 'create' })
   ctx.effect(function* () {
     yield ctx.sessions.enter(session)
     ctx.sessions.announce(session)
