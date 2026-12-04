@@ -108,7 +108,7 @@ If every model you entered by hand takes images, set the fallback once on the ro
     providers:
       anthropic:
         modelOverrides:
-          claude-sonnet-4-5:
+          claude-sonnet-4-6:
             input: [text]
 ```
 

@@ -70,9 +70,10 @@ function transportCode(message: string): Extract<BuiltinLlmFailureCode, 'TIMEOUT
  * @param message - pi-ai's rendered error text.
  * @param status - the HTTP status of the response that failed the call, when
  *   pi-ai reported one; without it the status rules read the text.
+ * @param rawStopReason - the provider's terminal stream reason, when available.
  * @returns the harness failure code.
  */
-function classifyPiAiError(message: string, status?: number): BuiltinLlmFailureCode {
+function classifyPiAiError(message: string, status?: number, rawStopReason?: string): BuiltinLlmFailureCode {
   // Not every protocol leads its text with the status: `openai-responses`
   // renders `<provider> API error (<status>): <body>` and Gemini renders the
   // JSON body alone, so a reported status replaces the scan of quoted bodies.
@@ -85,6 +86,14 @@ function classifyPiAiError(message: string, status?: number): BuiltinLlmFailureC
   if (/\b413\b/.test(statusSource) || /failed to buffer the request body:\s*length limit exceeded|payload too large|request body too large/i.test(message)) return 'INVALID_REQUEST'
   if (/\b400\b/.test(statusSource) || /invalid.?request/i.test(message)) return 'INVALID_REQUEST'
   if (/\b5\d\d\b/.test(statusSource)) return 'SERVER'
+  // pi-ai renders this gateway wording with or without its error code, depending on the stream event that carried it.
+  if (status === undefined && /upstream.?sse.?stream.?failed/i.test(message)) return 'TRANSPORT'
+  // Gemini ends a generation with this stop for a transient failure on its side, which pi-ai
+  // retries. `MALFORMED_FUNCTION_CALL` reports invalid model output and keeps `PI_AI_ERROR`.
+  if (status === undefined && rawStopReason === 'MALFORMED_RESPONSE') return 'SERVER'
+  // pi-ai gives the same Gemini stop this wording when OpenRouter relays it as a completed turn without visible output.
+  if (status === undefined && /returned an empty response/i.test(message)) return EMPTY_RESPONSE_CODE
+  if (status === undefined && /^Throttling error:/i.test(message)) return 'RATE_LIMIT'
   return transportCode(message) ?? 'PI_AI_ERROR'
 }
 
@@ -212,7 +221,7 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number,
         kind: 'error',
         failure: {
           message: text,
-          code: classifyPiAiError(text, failedResponse(text, response)?.status),
+          code: classifyPiAiError(text, failedResponse(text, response)?.status, message.rawStopReason),
           ...responseFacts(text, response),
         },
       }
