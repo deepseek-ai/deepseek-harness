@@ -82,10 +82,8 @@ export function ComposerPresetNotice({ title, body, closeLabel, onClose, onYield
       onKeyDown={closeOnEscape}
       onClick={yieldToEditor}
     >
-      <span className={css.heading}>
-        <IconAgentPresetOutlineRegular className={css.icon} />
-        <span id={titleId} className={css.title}>{title}</span>
-      </span>
+      <IconAgentPresetOutlineRegular className={css.icon} />
+      <span id={titleId} className={css.title}>{title}</span>
       <span className={css.body}>{body}</span>
       <button type="button" className={css.close} aria-label={closeLabel} onClick={close}>
         <IconCloseOutlineRegular size={10} />

@@ -7,9 +7,11 @@
   bottom: calc(100% + 12px);
   left: 50%;
   z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  /* Two columns: the glyph, then the title with the body under it, so both
+     texts start on one edge and the glyph stands beside the title's first line. */
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  column-gap: 6px;
   box-sizing: border-box;
   width: 284px;
   max-width: calc(100vw - 24px);
@@ -40,25 +42,20 @@
   }
 }
 
-/* The glyph leads the title's first line and the close button ends it, so the
-   heading keeps clear of the button's 24px box at the notice's corner. */
-.heading {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  padding-right: 16px;
-}
-
 /* Centered on the title's 22px first line. */
 .icon {
-  flex: none;
+  grid-column: 1;
   width: 16px;
   height: 16px;
   margin-top: 3px;
   color: var(--dsw-alias-state-business-primary);
 }
 
+/* The close button ends the title's first line, so the title keeps clear of
+   the button's 24px box at the notice's corner. */
 .title {
+  grid-column: 2;
+  padding-right: 16px;
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   line-height: 22px;
@@ -66,6 +63,7 @@
 }
 
 .body {
+  grid-column: 2;
   margin-top: 6px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
