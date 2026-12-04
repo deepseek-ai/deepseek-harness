@@ -100,3 +100,20 @@ it('unloading waits for a control connection already closing after an abort', as
   drain.resolve(undefined)
   await done
 })
+
+it('rejects late starts while the provider drains and after it unloads', async () => {
+  const drain = Promise.withResolvers<undefined>()
+  const f = fixture(() => ({ ready: true }), undefined, drain.promise)
+  const signal = new AbortController().signal
+  await f.launcher.startCompanion('app-cast', socket, signal)
+  const disposed = f.launcher.dispose()
+  try {
+    await expect(f.launcher.startCompanion('app-cast', socket, signal)).rejects.toMatchObject({ code: 'NATIVE_CLOSED' })
+  } finally {
+    drain.resolve(undefined)
+    await disposed
+  }
+  await expect(f.launcher.startCompanion('app-cast', socket, signal)).rejects.toMatchObject({ code: 'NATIVE_CLOSED' })
+  expect(f.channels).toEqual([{ closed: true }])
+  expect(f.frames).toHaveLength(1)
+})

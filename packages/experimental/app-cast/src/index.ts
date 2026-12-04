@@ -109,20 +109,28 @@ export default class AppCast extends TypertRemoteService {
       expiresAt = performance.now() + this.config.idleTimeoutMs
       return expiresAt
     })
-    if (viewer.pending.size === 0 && viewer.windows.some(capture => capture.appId === event.appId
-      && capture.windowId === event.windowId && capture.state.status === 'streaming')) {
-      this.visit(viewer, event, event.windowId, idleDeadline)
-      return Promise.resolve()
+    const streaming = viewer.windows.find(capture => capture.appId === event.appId
+      && capture.windowId === event.windowId && capture.state.status === 'streaming')
+    if (streaming) {
+      this.trackActivity(streaming, idleDeadline)
+      if (!viewer.pending.size) {
+        this.markVisited(streaming, event.appName)
+        return Promise.resolve()
+      }
     }
     viewer.pending.set(event, { documents: new Set(), cancel })
     const retrySignal = 'lifetime' in event ? event.lifetime.signal : undefined
     const signal = AbortSignal.any([viewer.signal, cancel.signal, ...retrySignal ? [retrySignal] : []])
     const current = (): boolean => !signal.aborted
       && performance.now() < expiresAt
-    // Preserve access order for eviction and activity even when CUA dispatches concurrent operations.
+    // Apply visits in access order for eviction. A known document already owns its activity and idle deadline.
     viewer.admission = viewer.admission.then(async () => {
       try {
         if (!current()) return
+        if (streaming && !streaming.lifetime.signal.aborted && streaming.state.status === 'streaming') {
+          if (!viewer.pending.get(event)?.documents.has(streaming.windowId)) this.markVisited(streaming, event.appName)
+          return
+        }
         const windowId = await this.output.resolveWindow(event.windowId, signal)
         if (!current()) return
         if (windowId !== event.windowId) {
@@ -151,7 +159,6 @@ export default class AppCast extends TypertRemoteService {
       return
     }
     if (viewer.pending.get(event)?.documents.has(windowId)) return
-    const sequence = ++viewer.sequence
     let slot = viewer.windows.length
     if (capture?.state.status === 'failed') {
       slot = viewer.windows.indexOf(capture)
@@ -169,7 +176,7 @@ export default class AppCast extends TypertRemoteService {
       }
       const id = brandString<AppCastId>(randomUUID())
       capture = { id, viewer, appId, appName, windowId, lifetime: new AbortController(), pending: 0, idleUntil: 0,
-        state: { id, visit: sequence, active: !!idleDeadline, status: 'starting' },
+        state: { id, visit: ++viewer.sequence, active: !!idleDeadline, status: 'starting' },
         work: Promise.resolve() }
       viewer.windows.splice(slot, 0, capture)
       this.captures.set(id, capture)
@@ -178,22 +185,29 @@ export default class AppCast extends TypertRemoteService {
       else capture.work = this.start(capture).catch((error: unknown) => {
         this.failure(owned, error)
       })
-    }
-    const owned = capture
-    clearTimeout(owned.idleTimer)
-    delete owned.idleTimer
-    if (idleDeadline) owned.pending++
-    else owned.idleUntil = 'on-ready'
-    owned.appName = appName
-    const window = owned.state.window && this.named(owned, owned.state.window)
-    this.changed(owned, { ...owned.state, visit: sequence, active: owned.pending > 0, ...window && { window } })
-    this.scheduleIdle(owned)
+    } else this.markVisited(capture, appName)
+    this.trackActivity(capture, idleDeadline)
+  }
+
+  private markVisited(capture: Capture, appName: string): void {
+    capture.appName = appName
+    const window = capture.state.window && this.named(capture, capture.state.window)
+    this.changed(capture, { ...capture.state, visit: ++capture.viewer.sequence, ...window && { window } })
+  }
+
+  private trackActivity(capture: Capture, idleDeadline: Promise<number> | undefined): void {
+    clearTimeout(capture.idleTimer)
+    delete capture.idleTimer
+    if (idleDeadline) capture.pending++
+    else capture.idleUntil = 'on-ready'
+    this.changed(capture, { ...capture.state, active: capture.pending > 0 })
+    this.scheduleIdle(capture)
     void idleDeadline?.then((deadline) => {
-      if (owned.lifetime.signal.aborted) return
-      if (owned.idleUntil !== 'on-ready') owned.idleUntil = Math.max(owned.idleUntil, deadline)
-      if (--owned.pending > 0) return
-      this.changed(owned, { ...owned.state, active: false })
-      this.scheduleIdle(owned)
+      if (capture.lifetime.signal.aborted) return
+      if (capture.idleUntil !== 'on-ready') capture.idleUntil = Math.max(capture.idleUntil, deadline)
+      if (--capture.pending > 0) return
+      this.changed(capture, { ...capture.state, active: false })
+      this.scheduleIdle(capture)
     })
   }
 

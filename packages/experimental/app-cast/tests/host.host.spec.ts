@@ -247,6 +247,80 @@ test('documents expire independently sixty seconds after their last overlapping 
   expect((await f.state('streaming')).id).not.toBe(a.id)
 })
 
+/** Hold the selected document lookup until the test answers its command. */
+function holdLookup(f: ReturnType<typeof fixture>, windowId: string): Promise<Record<string, unknown>> {
+  const request = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((command) => {
+    if (command.op === 'resolveWindow' && command.windowId === windowId) request.resolve(command)
+    else f.answer(command)
+  })
+  return request.promise
+}
+
+test('a document revisited during another lookup keeps its channel until its new idle deadline', async () => {
+  useClock()
+  const f = fixture(2, { idleTimeoutMs: 100 })
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  await vi.advanceTimersByTimeAsync(90)
+  const lookup = holdLookup(f, 'B')
+  const finishB = f.access('B')
+  const b = await lookup
+  const finishA = f.access('A')
+  await vi.advanceTimersByTimeAsync(11)
+  const duringLookup = await f.next()
+  // A's idle interval starts at operation completion, even though B keeps admission queued.
+  const finished = finishA()
+  await vi.advanceTimersByTimeAsync(50)
+  f.answer(b)
+  await finished
+  expect(duringLookup).toContainEqual(expect.objectContaining({ id: a.id, media: a.media, active: true }))
+  await vi.advanceTimersByTimeAsync(49)
+  expect(await f.next()).toContainEqual(expect.objectContaining({ id: a.id, media: a.media, active: false }))
+  expect(f.frames.close).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(f.stops().map(stop => stop.cast)).toEqual([a.id])
+  await finishB()
+})
+
+test('a queued document stays older than a later revisit when the next window needs a slot', async () => {
+  const f = fixture(2)
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  const lookup = holdLookup(f, 'B')
+  const finishedB = f.access('B')()
+  const b = await lookup
+  const finishedA = f.access('A')()
+  f.answer(b)
+  await Promise.all([finishedB, finishedA])
+  await f.until(states => states.length === 2 && states.every(state => state.status === 'streaming'))
+  await f.access('C')()
+  const roster = await f.until(states => states.some(state => state.window?.title === 'Window C'))
+  expect(roster.map(state => state.window?.title)).toEqual(['Window A', 'Window C'])
+  expect(roster[0]?.id).toBe(a.id)
+})
+
+test.each([5, 15])('a known revisit queued before turn end respects its 10 ms grace when lookup takes %i ms', async (delay) => {
+  useClock()
+  const f = fixture(2, { turnEndTimeoutMs: 10 })
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  const lookup = holdLookup(f, 'B')
+  const finishedB = f.access('B')()
+  const b = await lookup
+  const finishedA = f.access('A')()
+  f.sessionEvent('turn/end')
+  await vi.advanceTimersByTimeAsync(delay)
+  f.answer(b)
+  await Promise.all([finishedB, finishedA])
+  await vi.advanceTimersByTimeAsync(Math.max(0, 10 - delay))
+  expect(f.stops().map(stop => stop.cast)).toEqual([a.id])
+  expect(f.starts().map(start => start.windowId)).toEqual(['A', 'B'])
+})
+
 test('turn end gives every visible document a fresh ten seconds, including one near expiry and one still active', async () => {
   useClock()
   const f = fixture()

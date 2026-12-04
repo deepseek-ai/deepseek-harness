@@ -1,14 +1,14 @@
 /** Companions the shared helper application starts for a Host, lending them its Accessibility and Screen Recording grants. */
 import { z } from 'zod'
 import type { CuaCompanionLauncher } from '@deepseek-ai/dsh-cua'
-import { NativeClient, type NativeChannelFactory, type NativeClientConfig } from '@deepseek-ai/dsh-cua/native-client'
+import { NativeClient, NativeError, type NativeChannelFactory, type NativeClientConfig } from '@deepseek-ai/dsh-cua/native-client'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
 const Ready = z.object({ ready: z.literal(true) }).strict()
 
 /** The launcher this provider installs, with the disposal that closes its remaining connections. */
 export interface CompanionLauncher extends CuaCompanionLauncher {
-  /** Close every connection still holding the helper for a companion. @returns Completion after the connections closed. */
+  /** Reject new launches and close the companion control connections. @returns Completion after all connections close. */
   dispose(): Promise<void>
 }
 
@@ -23,10 +23,12 @@ export interface CompanionLauncher extends CuaCompanionLauncher {
  */
 export function createCompanionLauncher(owner: { subprocess: Pick<SubprocessRuntime, 'spawn'> }, config: NativeClientConfig,
   createChannel: NativeChannelFactory, logger: { warn(error: unknown): void }): CompanionLauncher {
+  let disposed = false
   const connections = new Set<() => Promise<void>>()
   return {
     async startCompanion(kind, socket, signal) {
       signal.throwIfAborted()
+      if (disposed) throw new NativeError('NATIVE_CLOSED', 'The macOS companion launcher is closing.')
       const client = new NativeClient(owner, config, createChannel)
       let closing: Promise<void> | undefined
       const release = (): Promise<void> => {
@@ -47,6 +49,7 @@ export function createCompanionLauncher(owner: { subprocess: Pick<SubprocessRunt
       }
     },
     async dispose() {
+      disposed = true
       await Promise.all(Array.from(connections, close => close()))
     },
   }
