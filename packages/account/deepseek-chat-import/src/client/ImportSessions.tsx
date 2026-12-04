@@ -2,7 +2,7 @@
  * Data management row of General settings that imports DeepSeek chats into a chosen Workspace, from the signed-in
  * DeepSeek account or from an export archive uploaded from the browser.
  */
-import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, fileSizeText, FileTypeIcon, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconFolderCloseRegular,
@@ -120,6 +120,7 @@ export function ImportSessionsRow(props: ImportSessionsRowProps) {
   const allowed = useRemoteAccess('deepseekChatImport/limits')
   /** The open dialog with the session limit the Host named for it, or null while the dialog is closed. */
   const [dialog, setDialog] = useState<{ readonly maxSessions: number | null } | null>(null)
+  const closeDialog = useCallback((): void => { setDialog(null) }, [])
   if (!allowed) return null
   // The Host is asked when the user opens the import, and the dialog waits for the answer, so its sources do not
   // change under the user.
@@ -131,7 +132,7 @@ export function ImportSessionsRow(props: ImportSessionsRowProps) {
         <div className={css.rowDescription}>{t('settings.description')}</div>
       </div>
       <button type="button" className={css.rowAction} onClick={openDialog}>{t('settings.action')}</button>
-      {dialog !== null && <ImportDialog {...props} maxSessions={dialog.maxSessions} onClose={() => { setDialog(null) }} />}
+      {dialog !== null && <ImportDialog {...props} maxSessions={dialog.maxSessions} onClose={closeDialog} />}
     </div>
   )
 }
@@ -210,11 +211,17 @@ function ImportDialog({
   useEffect(() => () => { request.current?.abort() }, [])
   const workspace = workspaces.find(item => item.workspaceId === workspaceId)
   // The Workspace menu and the sidebar label the automatic first-use Workspace by its localized name.
-  const titleOf = (item: (typeof workspaces)[number]) => workspaceDisplayTitle(item.title, t('workspace.defaultName'))
-  const close = () => {
+  const titleOf = useCallback(
+    (item: (typeof workspaces)[number]) => workspaceDisplayTitle(item.title, t('workspace.defaultName')), [t])
+  const close = useCallback((): void => {
     request.current?.abort()
     onClose()
-  }
+  }, [onClose])
+  const chooseSource = useCallback((value: ImportSource): void => {
+    setChosenSource(value)
+    setState({ phase: 'editing', error: null })
+  }, [])
+  const pickFile = useCallback((): void => { fileInput.current?.click() }, [])
   /** Accept a ZIP archive; any other file clears the selection, since uploading it could only fail. */
   const choose = (chosen: File) => {
     if (isZip(chosen)) {
@@ -244,7 +251,7 @@ function ImportDialog({
       if (dropped !== undefined) choose(dropped)
     },
   }
-  const submit = (origin: ImportOrigin, target: (typeof workspaces)[number]) => {
+  const submit = useCallback((origin: ImportOrigin, target: (typeof workspaces)[number]) => {
     const controller = new AbortController()
     request.current = controller
     const report = (progress: ImportProgress) => {
@@ -267,7 +274,19 @@ function ImportDialog({
       const message = error instanceof Error ? error.message : String(error)
       setState({ phase: 'editing', error: { text: t('error.unknown', { message }), file: false } })
     })
-  }
+  }, [importAccount, importArchive, t, titleOf])
+  const accountName = profile?.name ?? t('dialog.accountFallback')
+  const accountContact = profile?.contact ?? null
+  const accountAvatarUrl = profile?.avatarUrl ?? null
+  const origin = useMemo(
+    () => importOrigin(source, account.signedIn, { name: accountName, contact: accountContact, avatarUrl: accountAvatarUrl }, file),
+    [account.signedIn, accountAvatarUrl, accountContact, accountName, file, source],
+  )
+  const startImport = useCallback((): void => {
+    /* v8 ignore next -- the button enables this handler only with an origin and a Workspace */
+    if (origin === null || workspace === undefined) return
+    submit(origin, workspace)
+  }, [origin, submit, workspace])
   const frame = { open: true, onClose: close, closeLabel: t('dialog.close'), title: t('dialog.title'), className: clsx(css.dialog) }
   if (state.phase === 'done') {
     const { result } = state
@@ -307,9 +326,6 @@ function ImportDialog({
     )
   }
   const { error } = state
-  const accountName = profile?.name ?? t('dialog.accountFallback')
-  const accountCard = { name: accountName, contact: profile?.contact ?? null, avatarUrl: profile?.avatarUrl ?? null }
-  const origin = importOrigin(source, account.signedIn, accountCard, file)
   const dropTitle = t(dragging ? 'dialog.dropActive' : 'dialog.drop')
   const tabId = (value: ImportSource) => `${ids}-source-${value}`
   const panel = account.offered ? { role: 'tabpanel', id: `${ids}-source`, 'aria-labelledby': tabId(source) } : {}
@@ -322,7 +338,7 @@ function ImportDialog({
           <Button
             variant="primary"
             disabled={origin === null || workspace === undefined}
-            onClick={origin !== null && workspace !== undefined ? () => { submit(origin, workspace) } : undefined}
+            onClick={origin !== null && workspace !== undefined ? startImport : undefined}
           >
             {t('dialog.import')}
           </Button>
@@ -335,10 +351,7 @@ function ImportDialog({
             size="sm"
             label={t('dialog.source')}
             value={source}
-            onChange={(value) => {
-              setChosenSource(value)
-              setState({ phase: 'editing', error: null })
-            }}
+            onChange={chooseSource}
             items={[
               { value: 'account', label: t('dialog.sourceAccount'), id: tabId('account'), panelId: `${ids}-source` },
               { value: 'file', label: t('dialog.sourceFile'), id: tabId('file'), panelId: `${ids}-source` },
@@ -347,7 +360,7 @@ function ImportDialog({
         )}
         <div className={css.sourceBlock} {...panel}>
           {source === 'account' && (account.signedIn
-            ? <AccountCard {...accountCard} />
+            ? <AccountCard name={accountName} contact={accountContact} avatarUrl={accountAvatarUrl} />
             : (
               <div className={clsx(css.source, css.stack, css.signedOut)}>
                 <IconUserOutlineMedium size={20} className={css.stackIcon} />
@@ -362,7 +375,7 @@ function ImportDialog({
                 className={clsx(css.source, css.stack, css.drop, dragging && css.dragging, error?.file === true && css.invalid)}
                 aria-describedby={`${ids}-hint`}
                 data-modal-autofocus
-                onClick={() => { fileInput.current?.click() }}
+                onClick={pickFile}
                 {...dropTarget}
               >
                 <IconUploadOutlineMedium size={20} className={css.stackIcon} />
@@ -372,7 +385,7 @@ function ImportDialog({
             )
             : (
               <ChosenFile file={file} invalid={error?.file === true} dragging={dragging} dropTarget={dropTarget}>
-                <Button className={css.changeFile} variant="ghost" size="sm" onClick={() => { fileInput.current?.click() }}>
+                <Button className={css.changeFile} variant="ghost" size="sm" onClick={pickFile}>
                   {t('dialog.changeFile')}
                 </Button>
               </ChosenFile>
