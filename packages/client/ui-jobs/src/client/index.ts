@@ -8,7 +8,7 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
 import { IconLayersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { SessionActivityStatus } from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { SessionActivity, SessionActivityStatus } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import { JobsSection } from './JobsSection.tsx'
 import type { JobsSectionInjected } from './JobsSection.tsx'
 import { createJobsSectionStore } from './jobs-store.ts'
@@ -29,6 +29,9 @@ export type { JobsSectionProps, JobsSectionInjected } from './JobsSection.tsx'
 
 /** Required services: the jobs rosters, observations, and kill, the slot registry, and dictionaries. */
 export const inject = ['jobs', 'slots', 'locale']
+
+/** Empty job-row list reused when a Session has no rows entry yet. */
+const NO_ROWS: readonly JobView[] = []
 
 /**
  * The Session activity status of each job status. A killed job ended on
@@ -57,17 +60,27 @@ export function apply(ctx: ClientContext): void {
       id: 'background-jobs',
       icon: IconLayersOutlineRegular,
       title: () => t('list.aria'),
-      // The section may not be mounted while the source reports, so each report
+      // The section may not be mounted while the source is observed, so subscribing
       // keeps the Session's roster stream open itself; the client service counts watchers.
-      observe: (sessionId, publish) => {
-        const report = (): void => {
-          const rows = jobs.state.getSnapshot().rows[String(sessionId)] ?? []
-          publish(rows.map(job => ({ id: String(job.id), status: ACTIVITY_STATUS[job.status] })))
-        }
-        const offs = [jobs.state.subscribe(report), jobs.watchRows(sessionId)]
-        report()
-        return () => {
-          for (const off of offs) off()
+      observe: (sessionId) => {
+        const key = String(sessionId)
+        let cachedRows: readonly JobView[] | undefined
+        let cached: readonly SessionActivity[] = []
+        return {
+          getSnapshot: () => {
+            const rows = jobs.state.getSnapshot().rows[key] ?? NO_ROWS
+            if (rows !== cachedRows) {
+              cachedRows = rows
+              cached = rows.map(job => ({ id: String(job.id), status: ACTIVITY_STATUS[job.status] }))
+            }
+            return cached
+          },
+          subscribe: (listener) => {
+            const offs = [jobs.state.subscribe(listener), jobs.watchRows(sessionId)]
+            return () => {
+              for (const off of offs) off()
+            }
+          },
         }
       },
     }), 'ui-jobs: activity source')

@@ -137,25 +137,33 @@ describe('ui-jobs browser half', () => {
     expect(source.title()).toBe(zh['list.aria'])
     const job = (id: string, status: JobView['status']): JobView => runningJob({ id: id as JobView['id'], status })
     state.set({ rows: { observed: [job('bash-1', 'running'), job('bash-2', 'stopping'), job('bash-3', 'completed'), job('bash-4', 'killed'), job('bash-5', 'failed')] }, observed: {} })
-    const publish = vi.fn()
-    const release = source.observe(brandString<SessionId>('observed'), publish)
+    const snapshot = source.observe(brandString<SessionId>('observed'))
+    expect(watched).not.toContain('observed')
+    const onChange = vi.fn()
+    const release = snapshot.subscribe(onChange)
     expect(watched).toContain('observed')
     // A job that ended on its own or on request is done; one that broke failed.
-    expect(publish).toHaveBeenLastCalledWith([
+    const initial = snapshot.getSnapshot()
+    expect(initial).toEqual([
       { id: 'bash-1', status: 'running' },
       { id: 'bash-2', status: 'stopping' },
       { id: 'bash-3', status: 'done' },
       { id: 'bash-4', status: 'done' },
       { id: 'bash-5', status: 'failed' },
     ])
-    // Each roster change publishes the Session's whole list again; a Session without rows has none.
+    // Repeated reads without store changes keep the cached snapshot reference.
+    expect(snapshot.getSnapshot()).toBe(initial)
+    // Each roster change notifies subscribers; a Session without rows reads as empty.
     state.set({ rows: {}, observed: {} })
-    expect(publish).toHaveBeenLastCalledWith([])
+    expect(onChange).toHaveBeenCalledTimes(1)
+    const empty = snapshot.getSnapshot()
+    expect(empty).toEqual([])
+    expect(snapshot.getSnapshot()).toBe(empty)
     expect(unwatched).not.toContain('observed')
     release()
     expect(unwatched).toContain('observed')
     state.set({ rows: { observed: [job('bash-1', 'running')] }, observed: {} })
-    expect(publish).toHaveBeenCalledTimes(2)
+    expect(onChange).toHaveBeenCalledTimes(1)
     await fiber.dispose()
     expect(removed).toHaveBeenCalledOnce()
   })

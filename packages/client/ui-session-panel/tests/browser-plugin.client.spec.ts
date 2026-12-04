@@ -29,17 +29,34 @@ const Glyph = (): null => null
  * Session whose reports ended.
  */
 function source(id: string, over: Partial<SessionActivitySource> = {}) {
-  const publishers = new Map<SessionId, (activities: readonly SessionActivity[]) => void>()
+  const stores = new Map<SessionId, ReturnType<typeof createSnapshotStore<readonly SessionActivity[]>>>()
   const released = vi.fn<(sessionId: SessionId) => void>()
-  const observe = vi.fn<SessionActivitySource['observe']>((sessionId, publish) => {
-    publishers.set(sessionId, publish)
-    return () => { released(sessionId) }
+  const storeOf = (sessionId: SessionId) => {
+    let store = stores.get(sessionId)
+    if (store === undefined) {
+      store = createSnapshotStore<readonly SessionActivity[]>([])
+      stores.set(sessionId, store)
+    }
+    return store
+  }
+  const observe = vi.fn<SessionActivitySource['observe']>((sessionId) => {
+    const store = storeOf(sessionId)
+    return {
+      getSnapshot: () => store.getSnapshot(),
+      subscribe: (listener) => {
+        const off = store.subscribe(listener)
+        return () => {
+          off()
+          released(sessionId)
+        }
+      },
+    }
   })
   return {
     source: { id, icon: Glyph, title: () => id, observe, ...over } satisfies SessionActivitySource,
     released,
     publish: (sessionId: SessionId, ...statuses: SessionActivityStatus[]): void => {
-      publishers.get(sessionId)?.(statuses.map((status, index) => ({ id: `${id}-${index}`, status })))
+      storeOf(sessionId).set(statuses.map((status, index) => ({ id: `${id}-${index}`, status })))
     },
   }
 }
@@ -190,7 +207,7 @@ describe('ui-session-panel browser half', () => {
     expect(toggle.hooks.island.getSnapshot().size).toBe(0)
     expect(jobs.source.observe).not.toHaveBeenCalled()
     const release = toggle.watchIsland(SID)
-    expect(jobs.source.observe).toHaveBeenCalledWith(SID, expect.any(Function))
+    expect(jobs.source.observe).toHaveBeenCalledWith(SID)
     // A source with nothing ongoing keeps its part, which the toggle collapses; a source without a section comes last.
     expect(parts()).toEqual([
       { id: 'subagents', icon: Glyph, title: 'subagents', count: 0 },
@@ -274,39 +291,48 @@ describe('ui-session-panel browser half', () => {
     expect(first.source.observe).toHaveBeenCalledTimes(1)
     // The newcomer starts its own reports, while the source already observed keeps its own open.
     const disposeSecond = ctx.sessionActivities.registerSource(second.source)
-    expect(second.source.observe).toHaveBeenCalledWith(SID, expect.any(Function))
+    expect(second.source.observe).toHaveBeenCalledWith(SID)
     expect(first.source.observe).toHaveBeenCalledTimes(1)
     expect(first.released).not.toHaveBeenCalled()
     expect(ids()).toEqual(['first', 'second'])
     // An id names one source at a time.
     expect(() => ctx.sessionActivities.registerSource(source('second').source)).toThrow('sessionActivities: source "second" is already registered')
-    // A source that leaves ends its own reports only, and its disposer runs once.
-    disposeFirst()
+    // A source that leaves ends its own reports only, and its disposer runs once — even if the same object re-registers.
     disposeFirst()
     expect(first.released).toHaveBeenCalledExactlyOnceWith(SID)
     expect(second.released).not.toHaveBeenCalled()
     expect(ids()).toEqual(['second'])
-    // The freed id can register again and is observed for the Session still held.
-    const retry = source('first')
-    const disposeRetry = ctx.sessionActivities.registerSource(retry.source)
-    expect(retry.source.observe).toHaveBeenCalledWith(SID, expect.any(Function))
+    // Re-registering the same source object starts a fresh observation that the stale disposer cannot remove.
+    const disposeFirstAgain = ctx.sessionActivities.registerSource(first.source)
+    expect(first.source.observe).toHaveBeenCalledTimes(2)
     expect(ids()).toEqual(['second', 'first'])
-    disposeRetry()
+    disposeFirst()
+    expect(ids()).toEqual(['second', 'first'])
+    expect(first.released).toHaveBeenCalledTimes(1)
+    disposeFirstAgain()
+    expect(first.released).toHaveBeenCalledTimes(2)
     disposeSecond()
     expect(ids()).toEqual([])
     release()
   })
 
-  it('notifies subscribers once with the complete snapshot when sources publish synchronously inside observe', async () => {
+  it('notifies subscribers once with the complete snapshot even when subscribe fires synchronously', async () => {
     const { ctx } = await bench()
     const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
     const syncSource = (id: string) => ({
       id,
       icon: Glyph,
       title: () => id,
-      observe: (_sessionId: SessionId, publish: (activities: readonly SessionActivity[]) => void) => {
-        publish([{ id: `${id}-0`, status: 'running' }])
-        return () => {}
+      observe: () => {
+        let activities: readonly SessionActivity[] = []
+        return {
+          getSnapshot: () => activities,
+          subscribe: (listener) => {
+            activities = [{ id: `${id}-0`, status: 'running' }]
+            listener()
+            return () => {}
+          },
+        }
       },
     } satisfies SessionActivitySource)
     const disposeFirst = ctx.sessionActivities.registerSource(syncSource('first'))
@@ -327,16 +353,17 @@ describe('ui-session-panel browser half', () => {
     disposeFirst()
   })
 
-  it('releases open observations once on disposal and ignores late releases or post-disposal holds', async () => {
+  it('releases open observations once on disposal and ignores late releases, disposals, or post-disposal holds', async () => {
     const { ctx, fiber } = await bench()
     const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
     const jobs = source('jobs')
-    ctx.sessionActivities.registerSource(jobs.source)
+    const disposeJobs = ctx.sessionActivities.registerSource(jobs.source)
     const release = toggle.watchIsland(SID)
     await fiber.dispose()
     expect(jobs.released).toHaveBeenCalledExactlyOnceWith(SID)
-    // A late React unmount cleanup does not call the observation releaser a second time.
+    // Late cleanups from React unmount or another plugin fiber do not release a second time.
     release()
+    disposeJobs()
     expect(jobs.released).toHaveBeenCalledExactlyOnceWith(SID)
     // A hold after disposal starts no new observation and returns a safe no-op release.
     const lateRelease = toggle.watchIsland(SID)

@@ -156,28 +156,34 @@ describe('apply', () => {
       },
     } as never
     const listChanged = vi.spyOn(face.list, 'subscribe')
-    const publish = vi.fn()
-    const release = source.observe(sid('parent'), publish)
+    const snapshot = source.observe(sid('parent'))
+    const onChange = vi.fn()
+    const release = snapshot.subscribe(onChange)
     // One that runs is running, one whose last turn completed is done, and any other is inactive.
-    expect(publish).toHaveBeenLastCalledWith([
+    const initial = snapshot.getSnapshot()
+    expect(initial).toEqual([
       { id: 'c1', status: 'running' },
       { id: 'c3', status: 'inactive' },
       { id: 'c6', status: 'done' },
     ])
+    // Repeated reads without store changes keep the cached snapshot reference.
+    expect(snapshot.getSnapshot()).toBe(initial)
     // A live status decides alone, and the Session-list row answers when the status is absent.
     statuses.set(new Map([[sid('c1'), { running: false } as never], [sid('c3'), { running: true } as never]]))
-    expect(publish).toHaveBeenLastCalledWith([
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(snapshot.getSnapshot()).toEqual([
       { id: 'c1', status: 'inactive' },
       { id: 'c3', status: 'running' },
       { id: 'c6', status: 'done' },
     ])
-    // The list follows Session-list changes too.
+    // The snapshot follows Session-list changes too.
     face.projections[sid('parent')] = { state: 'ready', error: null, values: {} } as never
     listChanged.mock.calls[0]![0]()
-    expect(publish).toHaveBeenLastCalledWith([])
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(snapshot.getSnapshot()).toEqual([])
     release()
     statuses.set(new Map())
-    expect(publish).toHaveBeenCalledTimes(3)
+    expect(onChange).toHaveBeenCalledTimes(2)
     await ctx.fiber.dispose()
     expect(removed).toHaveBeenCalledOnce()
   })

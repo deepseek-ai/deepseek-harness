@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { SessionActivity } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -67,19 +67,32 @@ export function apply(ctx: ClientContext): void {
       id: 'subagents',
       icon: IconAgentPresetOutlineRegular,
       title: () => t('section.title'),
-      // The section may not be mounted while the source reports, so each report
-      // reads the catalog facts the section would; external tasks are left out.
-      observe: (sessionId, publish) => {
-        const report = (): void => {
-          const sessions = ctx.sessions.list.getSnapshot()
-          publish(subagentActivities(
-            sessions.projectionsBySession, sessions.byId, ctx.uiSession.sessionStatus.getSnapshot(), sessionId,
-          ))
-        }
-        const offs = [ctx.sessions.list.subscribe(report), ctx.uiSession.sessionStatus.subscribe(report)]
-        report()
-        return () => {
-          for (const off of offs) off()
+      // The section may not be mounted while the source is observed, so the
+      // snapshot reads the catalog facts the section would; external tasks are left out.
+      observe: (sessionId) => {
+        let cached: readonly SessionActivity[] = []
+        let dirty = true
+        return {
+          getSnapshot: () => {
+            if (dirty) {
+              dirty = false
+              const list = ctx.sessions.list.getSnapshot()
+              cached = subagentActivities(
+                list.projectionsBySession, list.byId, ctx.uiSession.sessionStatus.getSnapshot(), sessionId,
+              )
+            }
+            return cached
+          },
+          subscribe: (listener) => {
+            const onChange = (): void => {
+              dirty = true
+              listener()
+            }
+            const offs = [ctx.sessions.list.subscribe(onChange), ctx.uiSession.sessionStatus.subscribe(onChange)]
+            return () => {
+              for (const off of offs) off()
+            }
+          },
         }
       },
     }), 'ui-subagent: activity source')

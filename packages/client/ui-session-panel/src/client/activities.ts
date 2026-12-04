@@ -58,16 +58,15 @@ export interface SessionActivitySource {
    */
   readonly uncounted?: boolean | undefined
   /**
-   * Report one Session's activities until released. The service calls this
-   * once for each Session it holds, which is a Session whose header toggle is
-   * mounted, so a source keeps data live, such as a roster stream, only for
-   * those Sessions.
-   * @param sessionId - Session whose activities to report.
-   * @param publish - receives the Session's complete current list, at once or when the source first knows
-   *   it, and again after each change; until the first call the service reads the list as empty.
-   * @returns the release, which ends the reports and frees what kept the data live.
+   * Return an observable snapshot of one Session's activities. The service
+   * calls this once for each Session it holds (a Session whose header toggle
+   * is mounted) and subscribes to the returned snapshot for as long as the
+   * hold and source last, so a source keeps data live — such as a roster
+   * stream — only while subscribed.
+   * @param sessionId - Session whose activities to observe.
+   * @returns an observable snapshot carrying the Session's complete current list of activities.
    */
-  readonly observe: (sessionId: SessionId, publish: (activities: readonly SessionActivity[]) => void) => () => void
+  readonly observe: (sessionId: SessionId) => ObservableSnapshot<readonly SessionActivity[]>
 }
 
 /** The `sessionActivities` service: where plugins report the work of Sessions. */
@@ -82,14 +81,11 @@ export interface SessionActivities {
   registerSource(source: SessionActivitySource): () => void
 }
 
-/** What a source lists before it publishes; one identity for every such list. */
-const NO_ACTIVITIES: readonly SessionActivity[] = []
-
 /**
- * Whether two published lists carry the same activities, so a source that
- * publishes an unchanged list repaints nothing.
- * @param left - the list published before.
- * @param right - the list published now.
+ * Whether two activity lists carry the same activities, so an invalidation
+ * with an unchanged list repaints nothing.
+ * @param left - the list read before.
+ * @param right - the list read now.
  * @returns whether both hold the same activities with the same statuses, in the same order.
  */
 function sameActivities(left: readonly SessionActivity[], right: readonly SessionActivity[]): boolean {
@@ -123,27 +119,33 @@ function isOngoing(activity: SessionActivity): boolean {
   return activity.status === 'running' || activity.status === 'stopping'
 }
 
-/** One source's reports for one held Session. */
+/** One source's observed snapshot for one held Session. */
 class Observation {
-  /** The list the source published last. */
-  activities = NO_ACTIVITIES
-  /** Ends the source's reports for this Session. */
+  /** The list last read from the source's snapshot. */
+  activities: readonly SessionActivity[]
+  /** Unsubscribes from the source's snapshot for this Session. */
   readonly release: () => void
 
   /**
-   * Start the source's reports for one Session.
+   * Start observing one source for one held Session.
    * @param source - the registered source.
    * @param sessionId - Session the service holds.
-   * @param changed - called after the source published a list that differs from its last.
+   * @param changed - called after the snapshot invalidates with a list that differs from its last.
    */
   constructor(readonly source: SessionActivitySource, sessionId: SessionId, changed: () => void) {
-    // Callers notify once after storing every new observation, so synchronous initial publishes stay quiet.
+    const snapshot = source.observe(sessionId)
+    // Subscribing first starts lazy streams before reading the initial snapshot;
+    // callers notify once after storing every new observation, so synchronous
+    // invalidations during subscribe are absorbed by the initial read below.
     let initializing = true
-    this.release = source.observe(sessionId, (activities) => {
-      if (sameActivities(this.activities, activities)) return
-      this.activities = activities
-      if (!initializing) changed()
+    this.release = snapshot.subscribe(() => {
+      if (initializing) return
+      const next = snapshot.getSnapshot()
+      if (sameActivities(this.activities, next)) return
+      this.activities = next
+      changed()
     })
+    this.activities = snapshot.getSnapshot()
     initializing = false
   }
 
@@ -209,8 +211,10 @@ export class SessionActivityHub implements SessionActivities {
     // A source that joins while toggles are mounted starts its own reports only.
     for (const held of this.held.values()) this.observe(held, source)
     this.changed()
+    let disposed = false
     return () => {
-      if (this.sources.get(id) !== source) return
+      if (disposed || this.sources.get(id) !== source) return
+      disposed = true
       this.sources.delete(id)
       for (const held of this.held.values()) {
         held.observations.get(id)?.release()
