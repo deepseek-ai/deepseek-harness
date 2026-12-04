@@ -70,7 +70,7 @@ ctx.effect(() => ctx.remoteConfig.subscribe(({ features }) => {
 
 [控制器](src/controller.ts) 仅在启动时加载缓存，在内存中提供可用配置，并在请求结束后调度下一次请求。[请求适配器](src/request.ts) 在解析前限制完整响应大小。相等性比较覆盖规范化后的受支持字段与 revision，因此相同响应只更新内存中的成功时间。
 
-[存储适配器](src/cache.ts) 使用 `remote_config` domain，本地版本为 1。默认 JSON 后端写入 `$DSH_HOME/storages/remote_config.json`。缓存中的 endpoint 必须与当前配置完全匹配。缓存没有过期时间。无效或不受支持的缓存无法安全打开时，文件保持原样。保存失败时仍保留内存中的新配置，并在后续请求成功后重试持久化。
+[存储适配器](src/cache.ts) 使用 `remote_config` domain，本地版本为 1。默认 JSON 后端写入 `$DSH_HOME/storages/remote_config/snapshots/current.json`。缓存中的 endpoint 必须与当前配置完全匹配。缓存没有过期时间。JSON 后端会备份未通过配置校验的记录，并将无法解析的 JSON 或版本不受支持的记录视为缺失。下次成功获取配置时写入新记录。保存失败时仍保留内存中的新配置，并在后续请求成功后重试持久化。
 
 [日志桥接](src/logger.ts) 接收结构化记录，默认转交所属 Cordis logger。记录配置变化、恢复和不同失败；不重复记录相同成功响应或相同失败。不记录响应正文与原始错误。外部 logger 出错时发出一次独立警告。桥接本身不提供日志文件或轮转。
 

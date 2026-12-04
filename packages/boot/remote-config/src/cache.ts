@@ -1,6 +1,6 @@
 /** Versioned singleton cache using the shared storage domain service. */
 import { z } from 'zod'
-import { defineDomain, type Domain, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
+import { defineDomain, domainTable, type Domain, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { configurationSchema } from './protocol.ts'
 
 const entrySchema = z.object({
@@ -13,8 +13,8 @@ export type CacheEntry = z.infer<typeof entrySchema>
 /** Local format version is independent of the server's schema_version. */
 export const cacheSpec = defineDomain({
   name: 'remote_config', version: 1,
-  global: { schema: z.object({ entry: entrySchema.optional() }), initial: { entry: undefined as CacheEntry | undefined } },
-  tables: {},
+  layout: 'per-record', invalidRecords: 'backup-and-skip',
+  tables: { snapshots: domainTable<'current', CacheEntry>(entrySchema) },
 })
 
 /** Minimal cache operations consumed by the retrieval controller. */
@@ -42,11 +42,11 @@ export class DomainCache implements ConfigCache {
     return this.domain ??= await this.facility.open(cacheSpec)
   }
 
-  async load(): Promise<CacheEntry | undefined> { return (await this.open()).global.get().entry }
+  async load(): Promise<CacheEntry | undefined> { return (await this.open()).table('snapshots').get('current') }
 
   async save(entry: CacheEntry): Promise<void> {
     const domain = await this.open()
-    try { await domain.global.set({ entry }) }
+    try { await domain.table('snapshots').put('current', entry) }
     catch (error) {
       await this.close()
       throw error

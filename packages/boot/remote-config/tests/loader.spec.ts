@@ -4,7 +4,7 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -50,7 +50,7 @@ it('loads through YAML, persists to the storage root and restores while offline 
   vi.stubGlobal('fetch', async () => new Response('schema_version: 1\nrevision: loader\nfeatures:\n  recommended_update_channel: develop\n'))
   const first = await boot(root)
   await vi.waitFor(() =>{  expect(first.get('remoteConfig')?.get().source).toBe('remote') })
-  await vi.waitFor(async () =>{  expect(await readFile(join(root, 'storages/remote_config.json'), 'utf8')).toContain('loader') })
+  await vi.waitFor(async () =>{  expect(await readFile(join(root, 'storages/remote_config/snapshots/current.json'), 'utf8')).toContain('loader') })
   const observed = vi.fn()
   const unsubscribe = first.remoteConfig.subscribe(observed)
   expect(observed).toHaveBeenCalledWith(first.remoteConfig.get())
@@ -61,6 +61,29 @@ it('loads through YAML, persists to the storage root and restores while offline 
   await vi.waitFor(() =>{  expect(second.get('remoteConfig')?.get()).toMatchObject({
     source: 'cache', configuration: { revision: 'loader' }, features: { recommended_update_channel: 'develop' },
   }) })
+})
+
+it.each([
+  ['truncated JSON', '{', false],
+  ['unsupported version', '{"version":99,"record":{}}', false],
+  ['invalid configuration', '{"version":1,"record":{}}', true],
+] as const)('replaces %s on refresh and restores the replacement offline', async (_case, damaged, backedUp) => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-remote-config-'))
+  roots.push(root)
+  const directory = join(root, 'storages/remote_config/snapshots')
+  const file = join(directory, 'current.json')
+  await mkdir(directory, { recursive: true })
+  await writeFile(file, damaged)
+  vi.stubGlobal('fetch', async () => new Response('schema_version: 1\nrevision: recovered\nfeatures: {}'))
+  const online = await boot(root)
+  await vi.waitFor(async () => { expect(await readFile(file, 'utf8')).toContain('recovered') })
+  const backup = (await readdir(directory)).find(name => name.startsWith('current.json.bak.'))
+  expect(Boolean(backup)).toBe(backedUp)
+  if (backup) expect(await readFile(join(directory, backup), 'utf8')).toBe(damaged)
+  await online.fiber.dispose()
+  vi.stubGlobal('fetch', async () => { throw new Error('offline') })
+  const offline = await boot(root)
+  await vi.waitFor(() => { expect(offline.remoteConfig.get()).toMatchObject({ source: 'cache', configuration: { revision: 'recovered' } }) })
 })
 
 it.each([false, true])('delivers home identity at the fixed endpoint with account provider: %s', async (withAccount) => {

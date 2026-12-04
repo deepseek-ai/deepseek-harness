@@ -18,7 +18,7 @@ it('releases a failed domain before reopening and persisting again', async () =>
   const facility = new DomainFacility(ctx, { backend: 'json' })
   const domain = await facility.open(cacheSpec)
   const open = vi.spyOn(facility, 'open').mockResolvedValueOnce(domain)
-  const write = vi.spyOn(domain.global, 'set').mockRejectedValueOnce(new Error('write failure'))
+  const write = vi.spyOn(domain.table('snapshots'), 'put').mockRejectedValueOnce(new Error('write failure'))
   const cache = new DomainCache(facility)
   const entry = { endpoint: 'https://example.test/', fetchedAt: 1,
     configuration: configurationSchema.parse({ schema_version: 1, revision: 'test', features: {} }) }
