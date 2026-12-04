@@ -5,9 +5,8 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context, Service } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionHeaderMeta, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import type { CreateSessionOptions } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionPersistenceRevision, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import Storage, { type KvUnit, type KvUnitDescriptor, type StorageBackend } from '@deepseek-ai/dsh-storage'
@@ -173,7 +172,7 @@ export interface HarnessAgent extends Agent {
  * @param meta - Optional Session creation metadata, such as subagent lineage.
  * @returns Agent around a newly published Session whose follow-up and inject entries are spies.
  */
-export async function agentFor(ctx: Context, id = 'original', meta?: CreateSessionOptions['meta']): Promise<HarnessAgent> {
+export async function agentFor(ctx: Context, id = 'original', meta?: SessionHeaderMeta): Promise<HarnessAgent> {
   const session = await createLiveSession(ctx, { id: brandString<SessionId>(id), ...(meta === undefined ? {} : { meta }) })
   return {
     id: session.id, session, ctx: ctx.extend(), options: {}, status: 'idle', model: unsupportedModel(), inbox: unsupportedInbox(),

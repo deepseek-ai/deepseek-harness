@@ -22,7 +22,7 @@ declare module '@deepseek-ai/dsh-session' {
     /**
      * Construct a store-owned, unentered Session from data that no other Session
      * was constructed from, with the store's message interpreters. Pairs with
-     * `enter` + `announce` like `prepare`.
+     * `enter` + `announce`.
      * @param data - writable data; the caller still owns it when this throws.
      * @param options.mode - `create` for new data, `restore` for opened stored data.
      * @returns the store-owned session, not yet entered and read-only until announced.

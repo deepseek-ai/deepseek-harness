@@ -345,7 +345,7 @@ function hasProviderModel(value: unknown): boolean {
     && typeof pair['model'] === 'string' && pair['model'].length > 0
 }
 
-/** Construction mode: `snapshot` borrows events like `Session.create`; an event state adopts them like `Session.fromRestore`. */
+/** Seed validation mode: `snapshot` copies borrowed events; an event state adopts independently owned or frozen events. */
 export type SessionSeedMode = 'snapshot' | SessionSeedEventState
 
 /**
@@ -502,8 +502,8 @@ export function checkSessionLog(
 ): CheckSessionLogResult {
   const restoredHeader = mode === 'snapshot' ? undefined : validateRestoredSessionHeader(id, header)
   // Validate the seed to the SAME invariants `append` enforces, so a
-  // replay/fork (`ctx.sessions.create(id, { seed })`) cannot construct a
-  // live log that no persistence backend could store: each event's `data`
+  // Session construction cannot create a live log that no persistence backend
+  // could store: each event's `data`
   // must be JSON-serializable, and `seq` must be contiguous from 0 (the
   // `seq = log.length` contract the whole system relies on). Without this,
   // a bad seed would surface only later as a backend rejection or a silent

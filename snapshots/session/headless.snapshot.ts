@@ -662,7 +662,7 @@ function sessionReferenceSpillExpected(actual: readonly JsonObject[], expectedLo
   const expected = records(expectedLog)
   const actualReference = spillReferenceSource(actual, 'actual session-reference-spill')
   const expectedReference = spillReferenceSource(expected, 'expected session-reference-spill')
-  // source-session.ts creates reference-source anew with Session.create() for each run.
+  // source-session.ts builds reference-source anew through Session data for each run.
   expect(actualReference.capturedFormatVersion, 'fresh reference-source generation').toBe(SESSION_FORMAT_VERSION)
   expect(expectedReference.capturedFormatVersion, 'recorded reference-source generation').toBe(recordedVersion)
   expectedReference.capturedFormatVersion = SESSION_FORMAT_VERSION
