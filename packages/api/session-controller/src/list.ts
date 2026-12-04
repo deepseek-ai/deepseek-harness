@@ -181,7 +181,7 @@ export class ApiSessionList {
       signal.throwIfAborted()
       // Subagent children and side conversations are not sidebar rows, so they take no result slot; a rewind child is one.
       const visibleIds = new Set(visible
-        .filter(record => record.header.cwd !== undefined && (record.header.origin === undefined || record.header.origin === 'rewind'))
+        .filter(record => record.header.cwd !== undefined && record.header.origin !== 'subagent' && record.header.origin !== 'side')
         .map(record => record.header.id))
       if (visibleIds.size === 0) return { items: [], hasMore: false }
       const authorized: SessionSearchItem[] = []

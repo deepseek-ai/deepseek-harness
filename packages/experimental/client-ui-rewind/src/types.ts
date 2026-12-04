@@ -15,4 +15,6 @@ export interface RewindRequest {
 /** `rewind.rewind` value: the Session that continues in the source's place. */
 export interface RewindValue {
   readonly sessionId: SessionId
+  /** Whether the Host committed the source archive; `false` when the archive failed after the child was published. */
+  readonly sourceArchived: boolean
 }

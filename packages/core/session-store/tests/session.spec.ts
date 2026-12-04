@@ -1539,7 +1539,7 @@ describe('SessionStore', () => {
     const session = (await fixtureLive(ctx, brandString<SessionId>('side-child'), { meta: { origin: 'side' } }))
     expect(session.header).toMatchObject({ id: 'side-child', origin: 'side' })
     expect(session.header.parentSession).toBeUndefined()
-    const rewound = ctx.sessions.create(brandString<SessionId>('rewind-child'), { meta: { origin: 'rewind', parentSession: brandString<SessionId>('source') } })
+    const rewound = await fixtureLive(ctx, brandString<SessionId>('rewind-child'), { meta: { origin: 'rewind', parentSession: brandString<SessionId>('source') } })
     expect(rewound.header).toMatchObject({ id: 'rewind-child', origin: 'rewind', parentSession: 'source' })
   })
 

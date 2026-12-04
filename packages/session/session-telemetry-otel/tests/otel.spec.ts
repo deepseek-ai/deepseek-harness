@@ -694,16 +694,16 @@ describe('OpenTelemetrySessionBackend per-batch record format', () => {
     expect(typeof deliveryAttribute(record, 'os_name')?.stringValue).toBe('string')
   })
 
-  it('reports a side conversation origin on its batch', async () => {
+  it.each(['side', 'rewind'] as const)('reports a %s origin on its batch', async (origin) => {
     const { url, captures } = await mockCollector()
     const { ctx, fiber } = await boot(url, { recordFormat: 'per-batch' })
-    const session = await createLiveSession(ctx, { id: brandString<SessionId>('batch-side'), meta: { origin: 'side' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(`batch-${origin}`), meta: { origin } })
     session.append('turn/start', { turn: 1 })
-    recordFeedback(session, { text: 'side feedback' })
+    recordFeedback(session, { text: `${origin} feedback` })
     await fiber.dispose()
 
     const [batch] = batchRecords(captures)
-    expect(deliveryAttribute(batch!.record, 'session.origin')).toEqual({ stringValue: 'side' })
+    expect(deliveryAttribute(batch!.record, 'session.origin')).toEqual({ stringValue: origin })
   })
 
   it('never mixes two interleaved sessions in one record', async () => {

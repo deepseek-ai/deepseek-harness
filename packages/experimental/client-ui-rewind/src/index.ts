@@ -29,10 +29,10 @@ declare module '@deepseek-ai/cordis' {
  * Chat draws no inherited-history divider in the child, as the inherited
  * history is the conversation's own; the caller titles the child and opens
  * it. The archived source keeps the retracted message and everything after
- * it. An archive that fails is logged and leaves the source listed; the
- * child is returned either way. A request for a source whose rewind is in
- * flight is refused, so two controls or two pages cannot rewind one source
- * at once.
+ * it. An archive that fails is logged and reported through
+ * `sourceArchived: false`, leaving the source listed; the child is returned
+ * either way. A request for a source whose rewind is in flight is refused, so
+ * two controls or two pages cannot rewind one source at once.
  */
 export default class RewindController extends TypertRemoteService {
   static inject = ['agents', 'sessionQuery', 'agentDefaultModel', 'workspaceRegistry']
@@ -53,10 +53,10 @@ export default class RewindController extends TypertRemoteService {
    * logged. A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one
    * source at once; a settled rewind leaves the source open to another.
    * @param request - source Session and the message to retract.
-   * @returns the identity of the child that continues in the source's place.
+   * @returns the child identity and whether the source archive committed.
    * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source,
-   * `session/fork-unavailable` for a source being rewound, or for a message the source's Turns do not carry or
-   * whose Turn nothing precedes, `session/workspace-attach-failed` after publication, or `gateway/internal`.
+   * `session/fork-unavailable` if a rewind of the source is in flight or the message is outside a Turn or has
+   * no preceding completed Turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.
    */
   @Remote('rewind')
   async rewind(request: RewindRequest): Promise<RewindValue> {
@@ -67,19 +67,21 @@ export default class RewindController extends TypertRemoteService {
     this.rewinding.add(sessionId)
     try {
       const child = await forkBeforeMessage(this.ctx, request)
-      await this.archiveSource(sessionId)
-      return child
+      const sourceArchived = await this.archiveSource(sessionId)
+      return { ...child, sourceArchived }
     } finally {
       this.rewinding.delete(sessionId)
     }
   }
 
   /** Archive the source, stopping its running Turn, subagents, jobs, and schedules; a failure is logged. */
-  private async archiveSource(sessionId: SessionId): Promise<void> {
+  private async archiveSource(sessionId: SessionId): Promise<boolean> {
     try {
       await this.ctx.workspaceRegistry.archiveSession(sessionId, { stopActivity: true })
+      return true
     } catch (error: unknown) {
       this.ctx.logger.warn(`rewind: archiving session "${sessionId}" after its rewind failed: ${String(error)}`)
+      return false
     }
   }
 }
