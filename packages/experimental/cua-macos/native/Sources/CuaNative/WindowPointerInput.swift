@@ -20,10 +20,10 @@ final class WindowPointerInput {
     private let systemKeyboard: SystemKeyboardInput
     private let checkCancellation: @Sendable () throws -> Void
 
-    init(poster: PIDEventPoster, held: HeldInputs = HeldInputs(), systemKeyboard: SystemKeyboardInput = SystemKeyboardInput(), checkCancellation: @escaping @Sendable () throws -> Void = {}) {
+    init(poster: PIDEventPoster, held: HeldInputs = HeldInputs(), systemKeyboard: SystemKeyboardInput? = nil, checkCancellation: @escaping @Sendable () throws -> Void = {}) {
         self.poster = poster
         self.held = held
-        self.systemKeyboard = systemKeyboard
+        self.systemKeyboard = systemKeyboard ?? SystemKeyboardInput(post: held.systemEvents.post)
         self.checkCancellation = checkCancellation
     }
 
@@ -103,7 +103,7 @@ final class WindowPointerInput {
         }
         try await Self.checkSystemHit(route, at: screen, gesture: .currentPointer)
         let point = WindowPoint(x: screen.x - route.bounds.x, y: screen.y - route.bounds.y)
-        let pair = try mousePair(source: Self.source(), route: route, screen: screen, local: point,
+        let pair = try mousePair(source: CGEventSource.agentInput(), route: route, screen: screen, local: point,
                                  button: selected, clickState: 1, group: Self.clickGroup())
         try checkCancellation()
         let poster = self.poster
@@ -127,7 +127,7 @@ final class WindowPointerInput {
         guard (button == "left" && (count == 1 || count == 2)) || (["right", "middle"].contains(button) && count == 1) else {
             throw NativeFailure(code: "INVALID_ARGUMENT", message: "Unsupported mouse button or click count")
         }
-        let source = try Self.source(system: useSystemInput)
+        let source = try CGEventSource.agentInput()
         let selectedButton = try Self.button(button)
         try held.requirePointerAvailable(route: route, button: selectedButton, system: useSystemInput)
         var flags = try KeyboardInput.modifierFlags(modifiers)
@@ -154,7 +154,7 @@ final class WindowPointerInput {
             releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation)
         }
         func post(_ event: CGEvent) {
-            if useSystemInput { SystemPointerInput.post(event) }
+            if useSystemInput { held.systemEvents.post(event) }
             else { poster.post(event, to: route.owner.pid) }
         }
         try checkCancellation()
@@ -183,7 +183,7 @@ final class WindowPointerInput {
               deltaLinesX != 0 || deltaLinesY != 0 else {
             throw NativeFailure(code: "INVALID_ARGUMENT", message: "Scroll requires nonzero line deltas within -10...10")
         }
-        let source = try Self.source()
+        let source = try CGEventSource.agentInput()
         let screen = Self.screenPoint(point, in: route)
         let move = try mouseEvent(
             source: source, route: route, screen: screen, local: point,
@@ -219,7 +219,7 @@ final class WindowPointerInput {
         guard (1...5000).contains(durationMs), (1...240).contains(steps) else {
             throw NativeFailure(code: "INVALID_ARGUMENT", message: "Drag durationMs must be 1...5000 and steps 1...240")
         }
-        let source = try Self.source(system: useSystemInput)
+        let source = try CGEventSource.agentInput()
         let selected = try Self.button(button)
         try held.requirePointerAvailable(route: route, button: selected, system: useSystemInput)
         var flags = try KeyboardInput.modifierFlags(modifiers)
@@ -235,7 +235,7 @@ final class WindowPointerInput {
         }
         func post(_ event: CGEvent) {
             if useSystemInput {
-                SystemPointerInput.post(event)
+                held.systemEvents.post(event)
             } else {
                 poster.post(event, to: route.owner.pid)
             }
@@ -391,13 +391,6 @@ final class WindowPointerInput {
 
     static func screenPoint(_ point: WindowPoint, in route: WindowRoute) -> CGPoint {
         CGPoint(x: CGFloat(route.bounds.x + point.x), y: CGFloat(route.bounds.y + point.y))
-    }
-
-    private static func source(system: Bool = false) throws -> CGEventSource {
-        guard let source = CGEventSource(stateID: system ? .combinedSessionState : .hidSystemState) else {
-            throw NativeFailure(code: "NATIVE_ERROR", message: "Could not create pointer event source")
-        }
-        return source
     }
 
     private static func clickGroup() -> Int64 {

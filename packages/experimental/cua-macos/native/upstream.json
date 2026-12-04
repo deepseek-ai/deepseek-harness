@@ -49,6 +49,7 @@
     "Sources/CuaNative/ApplicationAuthorization.swift",
     "Sources/CuaNative/ApplicationDiscovery.swift",
     "Sources/CuaNative/ClipboardPaste.swift",
+    "Sources/CuaNative/DesktopInputActivity.swift",
     "Sources/CuaNative/ExternalInputMonitor.swift",
     "Sources/CuaNative/Main.swift",
     "Sources/CuaNative/NativeProtocol.generated.swift",

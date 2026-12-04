@@ -291,6 +291,14 @@ def main():
                 else:
                     print("SKIP external input delivery: window event listener unavailable")
 
+                a.call("getState", {"appHandle": app_a, "windowId": window, "maxElements": 300, "maxDepth": 20})
+                b.call("getState", {"appHandle": app_b, "windowId": window, "maxElements": 300, "maxDepth": 20})
+                if has_listener():
+                    a.call("clearWindowActivity", {})
+                    assert has_listener(), "Clearing A disconnected B's window monitor"
+                    b.call("clearWindowActivity", {})
+                    assert not has_listener(), "Last turn ended but the window monitor is still installed"
+
                 def capture(pair):
                     client, handle = pair
                     result = client.call("screenshot", {"appHandle": handle, "windowId": window})

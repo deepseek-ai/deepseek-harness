@@ -1,5 +1,7 @@
 /** Platform setup guidance prefixed to the shared application and window instructions. */
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
+import { InputGapConfig } from './input-gap.ts'
+import type { Config } from './index.ts'
 
 /** macOS operation levels, permissions, selectors, and native measurement units. */
 export const PLATFORM_GUIDANCE = 'macOS: accessibility tree operations are available at app or window level. Simulated keyboard input is available at app level. Simulated mouse input is available at window level. pressKey, click, and drag accept command, control (or ctrl), option (or alt), shift, and fn. pressKey also accepts cmd for command. For pointer input on a sheet, select its window ID with app.getWindow(id). For menu items outside a window, use app.invoke(id). findApps searches /Applications, /System/Applications, and ~/Applications. Use the Computer Use permission page to grant the helper application Accessibility and Screen Recording permissions in System Settings. Native window and AX bounds use macOS points, while delivered screenshots carry their own pixel dimensions. show() restores a window on its own Space without taking focus; app.activate() may switch Spaces. Stage Manager can present reduced window geometry; explain any required foreground step before calling app.activate() or performing an advertised AXRaise action.'
@@ -49,11 +51,26 @@ const activityGuidance = 'Recent activity notices identify when another agent or
  * @param kind - Program environment receiving the instructions.
  * @param activityEnabled - Whether this connection reports recent activity.
  * @param systemInput - Whether the profile exposes explicit system input.
+ * @param inputGap - Per-action input scope, required quiet time and wait budget for this connection.
  * @returns Model-facing instructions for the configured operations.
  */
-export function macosGuidance(kind: 'raw' | 'standalone', activityEnabled: boolean, systemInput = false): string {
-  const instructions = operationGuidance(treeAdvice[kind], systemInput)
-  return activityEnabled ? `${instructions}\n\n${activityGuidance}` : instructions
+export function macosGuidance(kind: 'raw' | 'standalone', activityEnabled: boolean, systemInput = false,
+  inputGap: Config['inputGap'] = InputGapConfig({})): string {
+  function requirement(action: string, gap: Config['inputGap']['show']): string {
+    const input = gap.events === 'keyboard' ? 'keyboard' : 'desktop'
+    return `- ${action} requires ${gap.quietForMs} ms without ${input} input and waits up to ${gap.maxWaitMs} ms.`
+  }
+  const waiting = [
+    'Before dispatch, macOS checks for a quiet interval. If input is recent, it checks again at the interval shown below and once at the deadline.',
+    '',
+    requirement('`show()`', inputGap.show),
+    requirement('`activate()`', inputGap.activate),
+  ]
+  if (systemInput) waiting.push(`${requirement('An action using `useSystemInput: true`', inputGap.useSystemInput)} Explicit releases skip this check.`)
+  waiting.push('', 'USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.')
+  const paragraphs = [operationGuidance(treeAdvice[kind], systemInput), waiting.join('\n')]
+  if (activityEnabled) paragraphs.push(activityGuidance)
+  return paragraphs.join('\n\n')
 }
 
 /** Native PTC operation instructions for the default configuration. */
