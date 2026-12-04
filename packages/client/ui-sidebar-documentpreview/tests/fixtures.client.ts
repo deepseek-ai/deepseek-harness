@@ -21,7 +21,6 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceFileStat, WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store/client'
-import { browserHandoff } from '../src/client/directory-handoff.ts'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import { textFace } from '../src/client/face.ts'
 import type { TextInjected } from '../src/client/face.ts'
@@ -206,7 +205,7 @@ export function harness(
     prepareRenderer: face.prepareRenderer, loadAll: face.loadAll,
     reloadAll: face.reloadAll,
     addResource: face.addResource, setResources: face.setResources,
-    showsInBrowser: browserHandoff(() => browser.registered, SESSION),
+    useDirectoryPreviews: (select: (registered: boolean) => unknown) => select(browser.registered),
     useSessions,
     useDocumentPreviews: () => definitions,
     renderSlot,

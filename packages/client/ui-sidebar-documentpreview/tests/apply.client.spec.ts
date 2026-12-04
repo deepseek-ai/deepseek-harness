@@ -135,21 +135,27 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(fallback()).toEqual({ limits: EXCEL_DEFAULTS })
   })
 
-  it('hands a directory to the file browser only while that page is registered', async () => {
+  it('publishes whether the file browser is registered to take a directory', async () => {
     const { tabs, registered } = await boot()
     const registration = registered.find(entry => entry.component === TextPreview)
     if (registration === undefined) throw new Error('missing preview registration')
     const instance = (registration.store as TextStore).create()
-    const injected = (registration.inject as (sessionId: SessionId, actions: typeof instance.actions) => TextPreviewInjected)(
-      SESSION, instance.actions,
-    )
+    const inject = registration.inject as (sessionId: SessionId, actions: typeof instance.actions) => TextPreviewInjected
+    const { directoryPreviews } = inject(SESSION, instance.actions).hooks
+    // Every panel reads one source, so the renderer binds one hook for all of them.
+    expect(inject('s-other' as SessionId, instance.actions).hooks.directoryPreviews).toBe(directoryPreviews)
+    const changes = vi.fn()
+    const unsubscribe = directoryPreviews.subscribe(changes)
     // Nothing registers the page yet, so the preview keeps the folder and its failure line.
-    expect(injected.showsInBrowser({ sessionId: SESSION, path: '/work/src' }, '/work')).toBe(false)
+    expect(directoryPreviews.getSnapshot()).toBe(false)
     const unregister = tabs.register({ id: 'test-file-browser', kind: 'files', priority: 'builtin', title: () => 'Files' })
-    expect(injected.showsInBrowser({ sessionId: SESSION, path: '/work/src' }, '/work')).toBe(true)
-    // The decision reads the registry live, so a page that goes takes the handoff with it.
+    expect(directoryPreviews.getSnapshot()).toBe(true)
+    expect(changes).toHaveBeenCalledTimes(1)
+    // A page that goes takes the handoff with it, and a mounted preview hears of it.
     unregister()
-    expect(injected.showsInBrowser({ sessionId: SESSION, path: '/work/src' }, '/work')).toBe(false)
+    expect(directoryPreviews.getSnapshot()).toBe(false)
+    expect(changes).toHaveBeenCalledTimes(2)
+    unsubscribe()
   })
 
   it('takes every registration back when the plugin is disposed', async () => {

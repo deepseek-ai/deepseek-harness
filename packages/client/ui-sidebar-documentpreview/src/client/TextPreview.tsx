@@ -31,12 +31,12 @@ import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 // The `files` page type's parameters travel with an open of that kind.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type { TextInjected } from './face.ts'
+import { revealableDirectory } from './directory-handoff.ts'
 import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-line.ts'
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { hostFileOf } from './rpc.ts'
-import type { SessionFile } from './rpc.ts'
 import type { TextStore } from './store.ts'
 import type { DocumentContent } from './document/contract.ts'
 import { binaryDocumentPath, matchingDocumentPreviews } from './document/registry.ts'
@@ -49,19 +49,14 @@ import css from './TextPreview.module.css'
 export { linesOf, loadedPages, lastLineLoaded, scrollToLine } from './text/lines.ts'
 export type { LoadedPage } from './text/lines.ts'
 
-/** Private registration inputs; the framework binds the registry source to useDocumentPreviews. */
+/** Private registration inputs; the framework binds each `hooks` source to its `use<Name>` hook. */
 export interface TextPreviewInjected extends TextInjected {
-  /**
-   * Whether the file browser can take a directory's place: its page type is
-   * registered, the address names a directory of this panel's Session, and that
-   * Session's workspace tree can expand to it. Anything else keeps the failure
-   * this preview already shows.
-   * @param file - the session and workspace path the tab's address names.
-   * @param directory - the panel Session's workspace root, when known.
-   * @returns whether this tab may give its place to the file browser.
-   */
-  readonly showsInBrowser: (file: SessionFile, directory: string | undefined) => boolean
-  readonly hooks: { readonly documentPreviews: ObservableSnapshot<readonly DocumentPreviewDefinition[]> }
+  readonly hooks: {
+    /** The registered document renderers, bound to `useDocumentPreviews`. */
+    readonly documentPreviews: ObservableSnapshot<readonly DocumentPreviewDefinition[]>
+    /** Whether the `files` page type is registered to show a directory, bound to `useDirectoryPreviews`. */
+    readonly directoryPreviews: ObservableSnapshot<boolean>
+  }
 }
 
 /** The body's composed props: the tab, its navigation, the shared store and face, and copy. */
@@ -84,7 +79,7 @@ export type TextPreviewProps =
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
   loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, renderFactorySlot, t,
-  addResource, setResources, useContextMenu, sessionId, showsInBrowser, useSessions,
+  addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSessions,
 }: TextPreviewProps): ReactNode {
   const { tab, panel } = useTabInfo()
   const { getTriggerProps } = useContextMenu()
@@ -222,11 +217,13 @@ export function TextPreview({
   // tab hands its place to the file browser, which reveals that folder. When
   // the browser is already open, the open focuses it and this tab closes. A
   // folder the browser cannot take — no `files` page registered, another
-  // Session's workspace, one outside this Session's tree — keeps this tab and
-  // the failure that says what could not be read.
+  // Session's workspace, or a folder that Session's tree cannot expand to (it
+  // lies outside the tree, is the tree's root itself, or carries a `..`
+  // segment) — keeps this tab and the failure that says what could not be read.
   const directory = namesDirectory(meta.failure) || namesDirectory(current?.failure)
   const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
-  const handOver = directory && showsInBrowser(file, cwd)
+  const browsable = useDirectoryPreviews(registered => registered)
+  const handOver = directory && browsable && revealableDirectory(file, sessionId, cwd)
   useEffect(() => {
     if (!handOver) return
     tab.actions.openTab('files', { params: { path: file.path }, replaceTab: true })
