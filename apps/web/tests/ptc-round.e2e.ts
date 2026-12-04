@@ -193,7 +193,7 @@ describe.each(VARIANTS)('web e2e: PTC mode round renders nested sub-calls ($exec
     await expandOwningTurnProcess(page, program)
     const nest = program.locator('[data-subcalls]')
     expect(await nest.count()).toBe(0)
-    await program.getByRole('button', { name: 'Run bash echo and catch missing file read 2 tool calls', exact: true }).click()
+    await program.getByRole('button', { name: 'Tool call ×2 Run bash echo and catch missing file read', exact: true }).click()
     await program.locator('[data-variant="code"]').getByRole('button', { name: 'Source code', exact: true }).waitFor()
     await nest.waitFor({ timeout: 10_000 })
     expect(await nest.locator('[data-sample="bash"]').count()).toBeGreaterThanOrEqual(1)

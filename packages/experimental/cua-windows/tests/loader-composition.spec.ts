@@ -18,13 +18,16 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import * as WindowsProvider from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-const native = vi.hoisted(() => ({ request: vi.fn<NativeClient['request']>() }))
+const native = vi.hoisted(() => ({ request: vi.fn<NativeClient['request']>(),
+  cleanup: vi.fn<NativeClient['requestCleanup']>(), clients: [] as { disposed: boolean }[],
+}))
 vi.mock('@deepseek-ai/dsh-cua/native-client', async original => ({
   ...await original<typeof import('@deepseek-ai/dsh-cua/native-client')>(),
   NativeClient: class {
+    constructor() { native.clients.push(this) }
     disposed = false
     request = native.request
-    requestCleanup = vi.fn().mockResolvedValue({})
+    requestCleanup = native.cleanup
     async dispose() { this.disposed = true }
   },
 }))
@@ -36,6 +39,8 @@ vi.mock('../src/windows-host.ts', async original => ({
 
 async function setup(allow: boolean, history: number | 'off' = 60_000) {
   native.request.mockReset()
+  native.cleanup.mockReset().mockResolvedValue({})
+  native.clients.length = 0
   const directory = await mkdtemp(join(tmpdir(), 'dsh-cua-windows-loader-'))
   const ctx = new Context()
   onTestFinished(async () => {
@@ -238,4 +243,63 @@ it('discards unrequested windows and cancelled or retired observations', async (
     return [{ windowId: '7', source: 'agent', ageSeconds: 1 }]
   })
   expect(await step()).toMatchObject({ messages: [] })
+})
+
+it('keeps the newest completed read on each connection and clears observations at turn end', async () => {
+  const { ctx, agent, call, step } = await setup(false)
+  await ctx.plugin(UserQuestions)
+  ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
+  const select = async () => {
+    native.request.mockResolvedValueOnce({ appHandle: 'editor', name: 'Editor', running: true,
+      authorization: { id: 'a'.repeat(64), name: 'Editor' } })
+    expect((await call({ method: 'getApp', params: { selector: 'Editor' } })).isError).toBe(false)
+  }
+  const read = async (windowId: string, receipt?: string) => {
+    native.request.mockResolvedValueOnce({ appHandle: 'editor', windowId, ...receipt !== undefined && { activityObservedAt: receipt },
+      snapshotId: 's', tree: '', windows: [], truncated: false })
+    expect((await call({ method: 'getState', params: { appHandle: 'editor', windowId } })).isError).toBe(false)
+  }
+  await select()
+  await read('7')
+  native.request.mockClear()
+  expect(await step()).toMatchObject({ messages: [] })
+  expect(native.request).not.toHaveBeenCalled()
+  await read('7', '100')
+  await read('7', '101')
+  await read('7', '99')
+  await read('8', '102')
+  native.request.mockResolvedValueOnce([
+    { windowId: '7', source: 'agent', ageSeconds: 1 }, { windowId: '8', source: 'external-input', ageSeconds: 0 },
+  ])
+  const notice = JSON.stringify(await step())
+  expect(notice).toContain('window 7, 1 second ago.')
+  expect(notice).toContain('window 8, less than a second ago.')
+  expect(native.request).toHaveBeenLastCalledWith('takeWindowActivity', {
+    appHandle: 'editor', observations: { '7': '101', '8': '102' },
+  }, expect.any(AbortSignal))
+  native.clients.at(-1)!.disposed = true
+  native.request.mockClear()
+  expect(await step()).toMatchObject({ messages: [] })
+  expect(native.request).not.toHaveBeenCalled()
+  await select()
+  await read('7', '200')
+  native.request.mockResolvedValueOnce([])
+  await step()
+  expect(native.request).toHaveBeenLastCalledWith('takeWindowActivity', {
+    appHandle: 'editor', observations: { '7': '200' },
+  }, expect.any(AbortSignal))
+  native.cleanup.mockRejectedValueOnce(new Error('fixture connection closed'))
+  const warn = vi.spyOn(ctx.logger, 'warn')
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  expect(native.cleanup).toHaveBeenCalledWith('clearWindowActivity', {})
+  await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('Could not clear window activity at turn end: %s', expect.any(Error)))
+  native.request.mockClear()
+  expect(await step()).toMatchObject({ messages: [] })
+  expect(native.request).not.toHaveBeenCalled()
+  await read('7', '300')
+  native.clients.at(-1)!.disposed = true
+  native.cleanup.mockClear()
+  agent.session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+  expect(native.cleanup).not.toHaveBeenCalled()
 })

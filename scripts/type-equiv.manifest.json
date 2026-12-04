@@ -612,7 +612,7 @@
     },
     {
       "doc": "docs/subsystems/persistence.md",
-      "symbol": "CreateSessionOptions",
+      "symbol": "SessionConstructionOptions",
       "source": "packages/core/session/src/types.ts"
     },
     {
@@ -623,16 +623,6 @@
     {
       "doc": "docs/subsystems/persistence.md",
       "symbol": "SessionSeedEventState",
-      "source": "packages/core/session/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/persistence.md",
-      "symbol": "RestoredSessionOptions",
-      "source": "packages/core/session/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/persistence.md",
-      "symbol": "PrepareSessionOptions",
       "source": "packages/core/session/src/types.ts"
     },
     {

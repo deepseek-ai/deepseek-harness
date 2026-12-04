@@ -42,17 +42,17 @@
   en: 2dbf1890d8c38701
   zh: 9948971a092b3243
 /sessions/session-public-api/sessioneventinput-one-proposed-event:
-  en: 35e6c2b3498ecd9f
-  zh: 53bed8d2f4bb6e94
+  en: 8175dbac6073fcfc
+  zh: 2b253aecea8a5722
 /sessions/derived-history-derivemessages-and-deriveeventmessage:
   en: 45d1a9ee6d610ac5
   zh: 79c061252fde4ceb
-/sessions/live-session-fork-api:
-  en: 1bde0a1fd182fd7a
-  zh: b8c38866ae8c80bb
+/sessions/fork-through-session-data:
+  en: 3e8867e5522aaf0d
+  zh: f92df15f44434bcf
 /sessions/session-data:
-  en: d35468b659dacbd4
-  zh: a98db3d7e0840c75
+  en: e6891c3ac0a9c1c7
+  zh: b1dbdc35e792361d
 /sessions/why-a-turn-ended-turnendreasonmap:
   en: 966cc60273fb3911
   zh: de5123ea9dbb0df2

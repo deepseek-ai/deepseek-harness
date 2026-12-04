@@ -39,14 +39,18 @@ export interface SessionStateDefinition<K extends string, S> {
   readonly apply: (state: S, event: SessionEvent) => S
 }
 
-/** Child header fields a fork caller may set; the fork marks the child as seeded and stamps its creation time. */
+/**
+ * Child header fields a fork caller may set; the fork marks the child as
+ * seeded, stamps its creation time, and inherits the source cwd unless `cwd`
+ * is provided here. Other fields are never inherited from the source.
+ */
 export type SessionForkMeta = Pick<SessionHeaderMeta, 'cwd' | 'parentSession' | 'origin' | 'delegationDepth' | 'agentPreset'>
 
 /** Inputs of {@link ReadonlySessionData.fork}. */
 export interface SessionForkOptions {
   /** Inclusive fork point: the child inherits events `[0..at]`. */
   readonly at: SessionSeq
-  /** Child header fields. */
+  /** Child header fields; omitted `cwd` inherits the source header's cwd. */
   readonly meta?: SessionForkMeta
 }
 
@@ -104,6 +108,8 @@ export interface ReadonlySessionData {
    * its context with this Session as the parent source, so storage receives the
    * complete child log at creation; the shared parent prefix ends at `at + 1`,
    * or at {@link ReadonlySessionData.persistedEventCount} when that is smaller.
+   * The child inherits the source header's `cwd` unless `options.meta.cwd`
+   * overrides it; other header fields come only from `options.meta`.
    * @param childId - identity of the new child Session.
    * @param options - fork point and child header fields.
    * @returns writable child data owned by the caller until handed to `agents.createFromData`.
@@ -180,7 +186,8 @@ export interface BuildForkCreationResult {
  * Compute the child of {@link ReadonlySessionData.fork} from the source data:
  * validate the fork point, build the seeded child header and the child log
  * (`buildForkSeed`), and the parent source whose shared prefix ends at
- * `at + 1`, or at `source.persistedEventCount` when that is smaller.
+ * `at + 1`, or at `source.persistedEventCount` when that is smaller. The child
+ * inherits `source.header.cwd` unless `options.meta.cwd` overrides it.
  * @param source - fork source data.
  * @param childId - identity of the new child Session.
  * @param options - fork point and child header fields.
@@ -208,7 +215,11 @@ export function buildForkCreation(
   }
   const endSeq = SessionLogOffset(Math.min(at + 1, source.persistedEventCount ?? at + 1))
   return {
-    header: buildSessionHeader(childId, { ...meta, isSeeded: true }),
+    header: buildSessionHeader(childId, {
+      ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
+      ...meta,
+      isSeeded: true,
+    }),
     options: {
       seed: buildForkSeed(events, at),
       inheritedEventCount: SessionLogOffset(at + 1),
@@ -241,12 +252,43 @@ export abstract class SessionDataService extends Service {
 
   /**
    * Validate a new Session's header and seed and create its storage.
-   * @param header - new header, usually from `buildSessionHeader`.
+   * @param header - complete new header supplied by the caller.
    * @param options - seed, inherited cut, fork parent, and cancellation.
    * @returns writable data owned by the caller, not yet used to construct a Session.
    * @throws when validation or storage creation fails; nothing is left open.
    */
-  abstract create(header: SessionHeader, options?: SessionDataCreateOptions): Promise<SessionData>
+  create(header: SessionHeader, options?: SessionDataCreateOptions): Promise<SessionData>
+  /**
+   * Create new Session data from its identity and optional storage metadata;
+   * the service builds the current-format header internally.
+   * @param id - new Session identity.
+   * @param meta - caller-supplied storage metadata folded into the header.
+   * @param options - seed, inherited cut, fork parent, and cancellation.
+   * @returns writable data owned by the caller, not yet used to construct a Session.
+   * @throws when validation or storage creation fails; nothing is left open.
+   */
+  create(id: SessionId, meta?: SessionHeaderMeta, options?: SessionDataCreateOptions): Promise<SessionData>
+  create(
+    headerOrId: SessionHeader | SessionId,
+    metaOrOptions?: SessionHeaderMeta | SessionDataCreateOptions,
+    options?: SessionDataCreateOptions,
+  ): Promise<SessionData> {
+    if (typeof headerOrId === 'string') {
+      return this.createData(
+        buildSessionHeader(headerOrId, metaOrOptions as SessionHeaderMeta | undefined),
+        options ?? {},
+      )
+    }
+    return this.createData(headerOrId, (metaOrOptions as SessionDataCreateOptions | undefined) ?? {})
+  }
+
+  /**
+   * Validate a complete header and create provider storage for its data.
+   * @param header - complete new header to validate.
+   * @param options - seed, inherited cut, fork parent, and cancellation.
+   * @returns writable data owned by the caller.
+   */
+  protected abstract createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData>
 
   /**
    * Open a stored Session for writing, close an interrupted final turn, and store the closers.

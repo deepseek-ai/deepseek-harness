@@ -43,7 +43,7 @@ function request<P>(payload: P): P {
 
 /** Reads stored sources like the persisted service but keeps created children in memory: the persistence doubles here only serve reads. */
 class InMemoryChildSessionData extends PersistedSessionDataService {
-  override async create(header: SessionHeader, options: SessionDataCreateOptions = {}): Promise<SessionData> {
+  protected override async createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData> {
     const log = checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, 'snapshot')
     if (options.parentSource !== undefined) appendInheritedSeedMarker(log)
     return new PersistedSessionData(log, this.ctx)
@@ -232,7 +232,7 @@ describe('sessions.fork', () => {
       const result = await (await remote(ctx)).fork({ sessionId: source.id, allowMigration: false })
 
       if (!result.ok) throw result.error
-      expect(create.mock.calls[0]?.[1]?.parentSource).toMatchObject({ sessionId: source.id, endSeq: 2 })
+      expect(create.mock.calls[0]?.[1]).toMatchObject({ parentSource: { sessionId: source.id, endSeq: 2 } })
       expect(ctx.sessions.get(result.value.sessionId)?.inheritedEventCount).toBe(2)
     } finally {
       await ctx.fiber.dispose()

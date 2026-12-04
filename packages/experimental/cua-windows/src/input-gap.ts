@@ -1,4 +1,6 @@
 /** Cordis defaults for Windows actions that wait for desktop input to pause. */
+// Native providers own their configuration independently and expose the same three policies.
+/* jscpd:ignore-start */
 import Schema from '@deepseek-ai/schemastery'
 
 function inputGapSchema(quietForMs: number, maxWaitMs: number, events: 'keyboard' | 'all') {
@@ -16,3 +18,4 @@ export const InputGapConfig = Schema.object({
   activate: inputGapSchema(1000, 4000, 'keyboard'),
   useSystemInput: inputGapSchema(500, 1000, 'all'),
 }).default({})
+/* jscpd:ignore-end */

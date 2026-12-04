@@ -2039,6 +2039,9 @@
     "2509b52d356c27b951f4171d06a0a880cb00ef2ba4c6da20d7d818b10c61d1e2": 1,
     "3c18f176689dca468962c4e9a6aa9f02266ba76d3613b1efe0fd7cacb332e5d7": 1
   },
+  "packages/experimental/cua-macos/src/recent-activity.ts": {
+    "ca19d366c4900e9e2cd5eb775a59e8716a820759f8ec581ff8118d70e46b1213": 1
+  },
   "packages/experimental/cua-macos/tests/held-inputs.desktop.e2e.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1
   },

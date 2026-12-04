@@ -118,7 +118,7 @@ export interface Config {
 
 - `inject`: `agents` · `sessions` · `llm` · `tools` · `systemPrompt` · `sessionProjections` · `sessionData`
 - `refs`: [`AgentOptions`](subsystems/core.md) · [`SessionId`](subsystems/core.md) · `Volatile` (`@deepseek-ai/cosmokit`)
-- `source`: [`packages/core/agent-loop/src/index.ts:247`](../packages/core/agent-loop/src/index.ts)
+- `source`: [`packages/core/agent-loop/src/index.ts:246`](../packages/core/agent-loop/src/index.ts)
 
 ```ts config-catalog
 /** Agent-loop plugin configuration. */
@@ -1068,7 +1068,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-cua`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/cua/src/index.ts:514`](../packages/experimental/cua/src/index.ts)
+- `source`: [`packages/experimental/cua/src/index.ts:511`](../packages/experimental/cua/src/index.ts)
 
 ```ts config-catalog
 /** Settings owned by the ui-cua profile entry. */
@@ -1086,13 +1086,22 @@ export interface Config {
 
 - `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
 - `refs`: [`CuaConfig`](../packages/experimental/cua/src/index.ts)
-- `source`: [`packages/experimental/cua-macos/src/index.ts:34`](../packages/experimental/cua-macos/src/index.ts)
+- `source`: [`packages/experimental/cua-macos/src/index.ts:45`](../packages/experimental/cua-macos/src/index.ts)
 
 ```ts config-catalog
 /** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
   /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
   recentActivityWindowMs: number | 'off'
+  /** Desktop input checked before dispatching each foreground action. */
+  inputGap: {
+    /** Before showing an application or window. */
+    show: InputGap
+    /** Before bringing an application to the foreground. */
+    activate: InputGap
+    /** Before dispatching system keyboard or pointer input. */
+    useSystemInput: InputGap
+  }
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
   /**
@@ -1101,6 +1110,15 @@ export interface Config extends CuaConfig {
    * Installed packages and `helperPath` keep their own signature.
    */
   sourceSigning: SourceSigning
+}
+
+interface InputGap {
+  /** Required idle time and recheck interval, in milliseconds. */
+  quietForMs: number
+  /** Maximum time to wait before dispatch, in milliseconds. */
+  maxWaitMs: number
+  /** Input events that restart the idle interval. */
+  events: 'keyboard' | 'all'
 }
 
 /** Signature selected for source builds; certificates are created and unlocked by the developer. */
@@ -1149,7 +1167,7 @@ export type ConsentMode = 'allow' | 'elicit'
 
 - `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
 - `refs`: [`CuaConfig`](../packages/experimental/cua/src/index.ts)
-- `source`: [`packages/experimental/cua-windows/src/index.ts:34`](../packages/experimental/cua-windows/src/index.ts)
+- `source`: [`packages/experimental/cua-windows/src/index.ts:35`](../packages/experimental/cua-windows/src/index.ts)
 
 ```ts config-catalog
 /** Windows native waiting policy, alongside shared CUA resource limits. */
@@ -3823,6 +3841,33 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-read-aloud -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-remote-config -->
+<a id="deepseek-aidsh-remote-config"></a>
+
+## `@deepseek-ai/dsh-remote-config`
+
+- `inject`: `storageDomain`
+- `source`: [`packages/boot/remote-config/src/config.ts:9`](../packages/boot/remote-config/src/config.ts)
+
+```ts config-catalog
+/** Request limits and completion-based refresh scheduling. */
+export interface Config {
+  /** HTTP(S) endpoint without embedded credentials. */
+  endpoint: string
+  /** Interval after a successful retrieval. */
+  refreshIntervalMs: number
+  /** Failure delays in order; the last delay repeats. */
+  retryIntervalsMs: number[]
+  /** Symmetric fractional jitter applied to refresh and retry delays. */
+  jitterRatio: number
+  /** Deadline spanning connection, headers and the complete response body. */
+  timeoutMs: number
+  /** Maximum decompressed response bytes before parsing. */
+  maxResponseBytes: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-remote-config -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-repeat-tool-reminder -->
 <a id="deepseek-aidsh-repeat-tool-reminder"></a>

@@ -32,7 +32,6 @@ import type {} from '@deepseek-ai/dsh-ptc-runtime'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-import { watchCuaActivity } from './recent-activity.ts'
 export { CuaAccess } from './access.ts'
 export type { CuaStartupCapabilities } from './types.ts'
 export type { CuaPrograms } from './tool-registration.ts'
@@ -206,8 +205,8 @@ export interface CuaBackend {
   acceptsPidSelector?: boolean
   /** Opt in to connection-scoped getHeldInputs and releaseHeldInputs; omission preserves the provider's existing protocol. */
   heldInputState?: boolean
-  /** Report native activity on observed windows; false or omission installs no observer. */
-  recentActivity?: boolean
+  /** Registers a window read. The returned receipt handler sees the native reply only after Host decoding succeeds. */
+  windowRead?: (read: CuaWindowRead) => (reply: JsonValue) => void
   /**
    * Build native permission parameters for the selected action and Client language.
    * @param method Native permission action.
@@ -264,7 +263,6 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
 
 function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend, native: NativeClientConfig,
   access: ReturnType<typeof installCuaAccess>, systemInput: boolean): () => void | Promise<void> {
-  const activity = backend.recentActivity ? watchCuaActivity(ctx) : undefined
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
   const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
   const requestSchema = systemInput ? SystemInputRequest : Request
@@ -347,7 +345,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
               : params
       const requestNative = () => client.request(method, nativeParams, signal, execution.callId)
       const confirmRead = (request.method === 'getState' || request.method === 'screenshot') && request.params.windowId
-        ? activity?.({ agent, client, access, appHandle: request.params.appHandle as CuaAppHandle,
+        ? backend.windowRead?.({ agent, client, access, appHandle: request.params.appHandle as CuaAppHandle,
           windowId: request.params.windowId })
         : undefined
       if (method === 'screenshot') {
@@ -470,19 +468,18 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             owner.coordinates = new CuaCoordinates()
           }
           const nativeClient = client
-          const requested = 'useSystemInput' in request.params && request.params.useSystemInput === true
           const route = heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
-            ? { useSystemInput: requested } : systemInputControl?.resolve(agent, requested)
+            ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true)
           if (route?.prepare) owner.coordinates.parameters(request)
-          const dispatch = (signal: AbortSignal) => {
+          const dispatch = async (signal: AbortSignal) => {
             const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
-            return callNative(request, scoped, route?.useSystemInput)
+            const result = await callNative(request, scoped, route?.useSystemInput)
+            signal.throwIfAborted()
+            return result
           }
-          const result = 'appHandle' in request.params
-            ? await access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
-            : await dispatch(signal)
-          signal.throwIfAborted()
-          return result
+          return 'appHandle' in request.params
+            ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
+            : dispatch(signal)
         })()
         pending.set(operation, agent)
         try {

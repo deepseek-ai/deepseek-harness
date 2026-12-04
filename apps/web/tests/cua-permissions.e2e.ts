@@ -233,7 +233,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   const events = (await readFile(audit, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { event: string; method: string; params: object })
     .filter(record => record.event === 'call').map(({ method, params }) => ({ method, params }))
   expect(events).toContainEqual({ method: 'requestPermission', params: { permission: 'accessibility',
-    instruction: 'Drag {application} to the list above to allow Accessibility',
+    instruction: 'Drag {application} to the list in System Settings to allow Accessibility',
     backLabel: 'Back', finderLabel: 'Show in Finder',
     unavailableMessage: 'Application unavailable. Enable Computer Use again and retry.',
     settingsMessage: 'Open System Settings > Privacy & Security > Accessibility manually.', pollIntervalMs: 1000 } })

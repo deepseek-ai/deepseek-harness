@@ -22,6 +22,9 @@ const REQUIRED_SERVICE_PEERS = {
   // Not a service: the published Session event types are built from dsh-llm message types, which must resolve
   // wherever dsh-session is installed.
   '@deepseek-ai/dsh-session': ['@deepseek-ai/dsh-llm'],
+  // The published Session construction signatures name Session data types, which must resolve wherever
+  // session-store is installed.
+  '@deepseek-ai/dsh-session-store': ['@deepseek-ai/dsh-session-data'],
 } as const satisfies Readonly<Record<string, readonly string[]>>
 
 /** Development-only package relationships not represented by source imports. */
@@ -121,8 +124,6 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-user-questions': ['UserQuestionError'],
   // The tool registry and every subclass rely on `instanceof` against one HarnessError class.
   '@deepseek-ai/dsh-error': ['HarnessError'],
-  // Session Store instantiates the installed data package's array class; that peer backs every Session's writable data.
-  '@deepseek-ai/dsh-session-data': ['ArraySessionData'],
   // The Remote plugin uses the injected credential service; its key helper follows that peer.
   '@deepseek-ai/dsh-credentials': ['credentialKey'],
   // `instanceof` checks need the translator's own class instance.
@@ -147,7 +148,7 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // The Session Store declares the definition package as a peer: it checks, folds, and forks logs with the installed copy.
   '@deepseek-ai/dsh-session': [
     'SESSION_FORMAT_VERSION', 'SessionLogOffset', 'buildForkSeed',
-    'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionForkError', 'SessionSeq', 'assertSourceEventReferences', 'buildSessionHeader', 'checkSessionLog',
+    'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionSeq', 'assertSourceEventReferences', 'checkSessionLog',
     'deriveEventMessage', 'needsInheritedSeedMarker', 'validateSessionEventData', 'validateSurfaceMetadata',
   ],
   // appendPluginRecord writes through the Session class's private log; pluginRecordOf is stateless.

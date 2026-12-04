@@ -35,7 +35,7 @@ The Web bundle mounts this plugin. Its Client entry registers the selection acti
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The shared [Markdown formatter](../../client/ui-primitives/README.md#rendering-agent-output) encodes quoted text for the composer. The plugin owns [quote recognition and decoding](src/client/quote-text.ts). Quote previews render their contents as plain text, including recognized Session labels, with uniform typography and no reference-chip decoration. Selection eligibility, local positioning, and dismissal belong to the conversation interaction service; the quote action extracts its text from the DOM. The composer owns QuoteNode editing and serialization.
+The shared [Markdown formatter](../../client/ui-primitives/README.md#rendering-agent-output) encodes quoted text for the composer. The plugin owns [quote recognition and decoding](src/client/quote-text.ts). Quote previews render their contents as plain text, including recognized Session labels, with uniform typography and no reference-chip decoration. The transcript displays the blank line beside a quote as a space and each further newline there as a line break, so a sent message keeps the line layout of its draft. Selection eligibility, local positioning, and dismissal belong to the conversation interaction service; the quote action extracts its text from the DOM. The composer owns QuoteNode editing and serialization.
 
 </details>
 
@@ -56,7 +56,7 @@ The shared [Markdown formatter](../../client/ui-primitives/README.md#rendering-a
 
 #### What the model sees
 
-The composer sends selected text as ordinary Markdown blockquotes, with one `> ` prefix per line. Session-reference and skill processing applies normally to quoted text.
+The composer sends selected text as ordinary Markdown blockquotes, with one `> ` prefix per line. The newline run between a quote and adjacent text or another quote is one blank line plus the line breaks typed there. Session-reference and skill processing applies normally to quoted text.
 
 #### Token effect
 

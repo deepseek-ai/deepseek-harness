@@ -10,7 +10,7 @@ Status: implemented
 
 ## 决策
 
-窗口活动在模型下一次正常调用时形成 system reminder，不打断当前程序。共享 helper 为已授权的窗口观察记录其他连接的成功派发，以及被动检测到的外部点击、滚轮输入。截图或辅助功能遍历前即开始观察，首次读取失败会撤销观察，刷新失败则保留此前已送达的观察。提醒送达后停用该窗口，直到再次读取或观察方自身的动作重新启用。Host 重新核对缓存授权，历史查询绕过桌面队列。[README](../../../../packages/experimental/cua-windows/README.zh.md#interaction-rules)负责配置和模型可见行为。
+窗口活动在模型下一次正常调用时形成 system reminder，不打断当前程序。Windows provider 通过已有的 `CuaBackend.windowRead` 回调管理自己的监听器，其共享原生 helper 为已授权的窗口观察记录其他连接的成功派发，以及被动检测到的外部点击、滚轮输入。截图或辅助功能遍历前即开始观察，首次读取失败会撤销观察，刷新失败则保留此前已送达的观察。提醒送达后停用该窗口，直到再次读取或观察方自身的动作重新启用。Host 重新核对缓存授权，历史查询绕过桌面队列。[README](../../../../packages/experimental/cua-windows/README.zh.md#interaction-rules)负责配置和模型可见行为。
 
 存在启用的窗口观察时，Windows 在专用线程上通过 `WH_MOUSE_LL` 回调观察点击和滚轮。它根据事件坐标、前台线程的鼠标捕获和滚轮路由设置识别根 HWND，再匹配所属进程。旧的混合滚轮路由无法明确识别跨进程目标，因此不报告。回调只保留目标、来源和时间，不阻止或改变输入。[鼠标钩子](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelmouseproc)、[事件元数据](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-msllhookstruct)、[滚轮路由](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow)。
 

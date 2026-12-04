@@ -76,7 +76,7 @@ await ctx.plugin(MemorySessionDataService)
 
 `replaySessionFixture(ctx, { id, events, header, inheritedEventCount, eventState, projections? })` 使用本测试挂载为 `ctx.sessionData` 的 `MemorySessionDataService`，同步恢复一份已解码的存储日志。provider 的 `replayDecodedLog` 按恢复 Session 的同样方式校验并采用这些值；本 fixture 不持有自己的 provider，也从不自行构造底层数据实现。它在日志尚未以恢复标记结尾时追加通常的恢复标记，不执行 I/O，也不发布事件。适用于已持有解码事件的存储后端与格式迁移测试；真实存储 Session 路径的测试应挂载持久化后端并使用 `ctx.sessionData.open`。
 
-`prepareStoredSession(ctx, data, { mode })` 通过公开的 `prepareFromData` 操作，把可写 Session 数据转发给挂载为 `ctx.sessions` 的 Store，并返回尚在 enter 与 announce 之前的 Store 所拥有 Session。它不 flush 数据、不发布 Session，也不接管数据所有权；这些生命周期步骤与失败清理仍由调用方负责。测试直接验证 Store 准备行为时使用它：`createLiveSession` 用它完成准备步骤，操作已打开或已创建数据的测试则在自己的发布或释放流程之前调用它。
+`prepareStoredSession(ctx, data, { mode })` 通过公开的 `prepare` 操作，把可写 Session 数据转发给挂载为 `ctx.sessions` 的 Store，并返回尚在 enter 与 announce 之前的 Store 所拥有 Session。它不 flush 数据、不发布 Session，也不接管数据所有权；这些生命周期步骤与失败清理仍由调用方负责。测试直接验证 Store 准备行为时使用它：`createLiveSession` 用它完成准备步骤，操作已打开或已创建数据的测试则在自己的发布或释放流程之前调用它。
 
 ```ts
 import { Context } from '@deepseek-ai/cordis'

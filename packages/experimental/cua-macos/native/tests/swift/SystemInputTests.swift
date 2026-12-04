@@ -38,7 +38,7 @@ import Testing
     #expect(throws: NativeFailure.self) { try input.pressModifiers(["command", "unknown"], check: {}) }
 }
 
-@Test func systemShortcutUsesSystemEventsAndPreservesProcessDefault() throws {
+@Test func systemAndProcessShortcutsUseTheLoginSessionEventSource() throws {
     var systemEvents: [CGEvent] = []
     var processEvents: [CGEvent] = []
     let system = SystemKeyboardInput(post: { systemEvents.append($0) }, keyState: { _ in false }, currentFlags: { [] }, foreground: { 42 })
@@ -50,7 +50,7 @@ import Testing
     #expect(processEvents.map { $0.getIntegerValueField(.keyboardEventKeycode) } == [55, 1, 1, 55])
     #expect(systemEvents.count == 6)
     #expect(systemEvents.allSatisfy { CGEventSource(event: $0)?.sourceStateID == .combinedSessionState })
-    #expect(processEvents.allSatisfy { CGEventSource(event: $0)?.sourceStateID == .hidSystemState })
+    #expect(processEvents.allSatisfy { CGEventSource(event: $0)?.sourceStateID == .combinedSessionState })
 }
 
 @Test func systemShortcutReleasesAfterForegroundChanges() throws {

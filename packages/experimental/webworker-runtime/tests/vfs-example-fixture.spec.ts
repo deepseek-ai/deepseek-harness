@@ -15,6 +15,8 @@ import { projectionCacheDomainSpec } from '@deepseek-ai/dsh-session-projection-c
 import {
   buildVfsExampleFiles,
   VFS_EXAMPLE_OLDEST_MESSAGE,
+  VFS_EXAMPLE_QUOTES_PROMPT,
+  VFS_EXAMPLE_QUOTES_TITLE,
   VFS_EXAMPLE_ROOT,
   VFS_EXAMPLE_REASONING,
   VFS_EXAMPLE_SPACING_TITLE,
@@ -75,6 +77,7 @@ describe('WebWorker preview VFS example', () => {
     // released v3 predecessor that the packer upgrades at build time.
     const currentOnly = new Set<string>([
       VFS_EXAMPLE_SESSION_IDS.main, VFS_EXAMPLE_SESSION_IDS.spacing, VFS_EXAMPLE_SESSION_IDS.tables,
+      VFS_EXAMPLE_SESSION_IDS.quotes,
     ])
     const sessionIdOf = (path: string): string => path.split('/').at(-2) ?? ''
     const committedPath = (path: string): string => path.endsWith(`/${currentName}`) && !currentOnly.has(sessionIdOf(path))
@@ -234,6 +237,17 @@ describe('WebWorker preview VFS example', () => {
     const separators = body.split('\n').filter(line => /^\s*\| ---/.test(line))
     expect(separators.map(columns)).toEqual([7, 4, 2])
     expect(separators[1]?.startsWith('   |')).toBe(true)
+  })
+
+  it('restores the quote sample with typed line breaks between quote groups', () => {
+    const { meta, events } = readSession(VFS_EXAMPLE_SESSION_IDS.quotes)
+    expect(meta).toMatchObject({ id: VFS_EXAMPLE_SESSION_IDS.quotes, cwd: '/dsh/workspace', delegationDepth: 0 })
+    expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
+    expect(events.some(event => event.type === 'session/title'
+      && event.data.title === VFS_EXAMPLE_QUOTES_TITLE)).toBe(true)
+    const prompt = events.filter(event => event.type === 'user/message').map(textOf)
+    expect(prompt).toEqual([VFS_EXAMPLE_QUOTES_PROMPT])
+    expect(prompt[0]!.match(/\n\n\n> /gu)).toHaveLength(2)
   })
 
   it('preserves the 28-turn history prefix and both child catalog identities', () => {

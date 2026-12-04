@@ -4,11 +4,12 @@
  * the abstract `ctx.sessionData` service that creates and opens data. A
  * persistence plugin provides the service; this package is not a plugin.
  * Loading it also augments the `Session` and `SessionStore` interfaces with
- * `readonlyView` and `prepareFromData`.
+ * `readonlyView` and the Store's data construction methods.
  *
  * @module @deepseek-ai/dsh-session-data
  */
 
+import './augment-session.ts'
 import './augment.ts'
 
 export { buildForkCreation, SESSION_DATA_CORRUPT, SESSION_DATA_READONLY, SESSION_DATA_SERVICE_UNAVAILABLE, SessionDataService } from './data.ts'

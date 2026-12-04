@@ -136,8 +136,6 @@ function createApplicationState(socket, record, application, captureBroker, conn
   function refuse(code, message) { throw Object.assign(new Error(message), { code }) }
   function call(requestId, method, params) {
     record('call', { requestId, method, params })
-    if (method === 'pressKey' && params.key === 'F23' && existsSync(new URL('./fixture-user-active', import.meta.url)))
-      refuse('USER_ACTIVE', 'Recent user input on this Mac. pressKey was not performed.')
     if (method === 'getHeldInputs') return [...heldInputs.values()]
     if (method === 'releaseHeldInputs') {
       const released = [...heldInputs.values()].reverse()
@@ -174,7 +172,7 @@ function createApplicationState(socket, record, application, captureBroker, conn
         application.frontWindowId = window.windowId
       }
       const after = { frontPid: application.frontPid, focusedWindowId: window.windowId, frontWindowId: application.frontWindowId, frontWindowPid: application.frontPid }
-      return { dispatched: true, foregroundChanged: before.frontPid !== after.frontPid || before.frontWindowId !== after.frontWindowId, foreground: {
+      return { dispatched: activationRequested, foregroundChanged: before.frontPid !== after.frontPid || before.frontWindowId !== after.frontWindowId, foreground: {
         requestId, targetPid: app.pid, before, after, activationRequested,
       } }
     }
@@ -264,7 +262,12 @@ function createApplicationState(socket, record, application, captureBroker, conn
       if (method === 'mouseMove') {
         const alternate = params.elementId === '0' || (params.x >= 20 && params.x <= 40)
         systemPointerMoved = params.useSystemInput === true
-        if (!systemPointerMoved && !alternate && !application.hovering) refuse('HOVER_UNAVAILABLE', 'No AX alternate UI at this target. No input was sent and the pointer did not move.')
+        if (!systemPointerMoved && !alternate && !application.hovering) {
+          const outcome = 'No input was sent and the pointer did not move.'
+          refuse('HOVER_UNAVAILABLE', params.elementId !== undefined
+            ? `No enabled element at this target or in its ancestors offers both AXShowAlternateUI and AXShowDefaultUI. ${outcome} Use click on an available control or performAction with an action from listActions.`
+            : `Accessibility has no element at this point in window ${params.windowId}, or the point is outside every window of the app on the current Space. ${outcome} If window ${params.windowId} is on another Space, use a window on the current Space or ask the user to switch to the Space of window ${params.windowId}; otherwise use mouseMove with an elementId of an available control, or use click or drag.`)
+        }
         application.hovering = !systemPointerMoved && alternate
       }
       else if (method === 'click' && params.windowId === panel.windowId) application.panelCount++
@@ -291,6 +294,11 @@ function createApplicationState(socket, record, application, captureBroker, conn
       if (application.frontPid !== app.pid) refuse('PASTE_NOT_CONSUMED', 'Paste command was dispatched, but clipboard data was not requested within the read deadline. Bring the target app to the foreground and focus its text input. Inspect the contents before deciding whether to retry; a delayed paste may still run.')
       application.value += params.text
       return { dispatched: true }
+    }
+    const busyInput = new URL('./fixture-system-input-busy', import.meta.url)
+    if (method === 'pressKey' && params.useSystemInput && existsSync(busyInput)) {
+      unlinkSync(busyInput)
+      refuse('USER_ACTIVE', 'Recent user input on this Mac. pressKey was not performed.')
     }
     if (method === 'sendKeyEvent' || method === 'toggleMouse') {
       const input = method === 'sendKeyEvent'

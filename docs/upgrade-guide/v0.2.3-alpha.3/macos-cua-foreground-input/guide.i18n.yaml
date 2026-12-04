@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/macos-cua-foreground-input/guide.md
+/:
+  en: 9e354939cb50c8dd
+  zh: d30e5df777740318
+/handle-user-input-during-foreground-actions-on-macos:
+  en: 4f55b3d1087ed71a
+  zh: 165cdd583cbe9531
+/handle-user-input-during-foreground-actions-on-macos/change:
+  en: 8f6873ca22d44843
+  zh: d822074178edb495
+/handle-user-input-during-foreground-actions-on-macos/migration:
+  en: f8666da5fb08c208
+  zh: 87a44424d233ecfe

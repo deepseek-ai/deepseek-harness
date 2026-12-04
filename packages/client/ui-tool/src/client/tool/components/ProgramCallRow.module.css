@@ -1,6 +1,8 @@
-/* Program call header: [16 leading] gap6 [description] gap8 [2x2 dot] gap8 [detail].
-   The detail is the sub-call count or the settled state. A narrow row truncates the
-   description and keeps the detail whole. */
+/* Program call header with sub-calls:
+   [16 leading] gap6 [activity][5 count] gap8 [2x2 dot] gap8 [description] gap8 [2x2 dot] gap8 [state].
+   The count appears from the second sub-call, and the state only on a failed or interrupted call.
+   Without sub-calls the description is the title and directly follows the leading icon.
+   A narrow row truncates the description and keeps everything else whole. */
 
 /* Scoped under the root so the shrink overrides the DisclosureRow title's `flex: none`. */
 .root .description {
@@ -9,6 +11,20 @@
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+}
+
+/* The count stays a word of the activity title rather than a control: the row's own type one
+   step down in tone, tabular so a counting program keeps one width. The 5px lead is just over
+   the 3.58px word space at 13px, which keeps "Edit file" and "×3" separate. */
+.count {
+  flex: none;
+  margin-left: 5px;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  color: var(--dsw-alias-label-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 .detail {

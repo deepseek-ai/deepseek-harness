@@ -9,6 +9,7 @@ import { prepareNativeExecutable, nativeHostArchitecture } from './native-build.
 import { WindowsNativeRuntime } from './native-runtime.ts'
 import { windowsGuidance } from './guidance.ts'
 import { InputGapConfig } from './input-gap.ts'
+import { watchWindowActivity } from './recent-activity.ts'
 import { windowsHost, prepareWsl, retainWslHelper } from './windows-host.ts'
 
 const CAPABILITIES: CuaStartupCapabilities = {
@@ -98,7 +99,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   controller.signal.throwIfAborted()
   const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, config.timeoutMs, host === 'wsl' ? 'stdio' : 'pipe')
   installCua(ctx, config, {
-    recentActivity: config.recentActivityWindowMs !== 'off',
+    ...config.recentActivityWindowMs !== 'off' && { windowRead: watchWindowActivity(ctx) },
     helperPath, createChannel: (_owner, native) => runtime.connect({
       ...native, inputGap: config.inputGap, recentActivityWindowMs: config.recentActivityWindowMs,
       maxDiffNotifications: config.maxDiffNotifications,

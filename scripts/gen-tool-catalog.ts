@@ -15,7 +15,7 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type OfficeKit from '@deepseek-ai/dsh-office-kit'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { buildSessionHeader, type Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionPersistence from '@deepseek-ai/dsh-session-persistence'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -722,10 +722,10 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(SessionStore)
       await ctx.plugin(SubagentRuntime)
       // The provider has no persistence backend mounted yet: this data stays in memory and owns no handle.
-      const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('tool-catalog-team-lead'), {}), {})
+      const data = await ctx.sessionData.create(brandString<SessionId>('tool-catalog-team-lead'))
       let session: Session
       try {
-        session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+        session = ctx.sessions.prepare(data, { mode: 'create' })
         await data.flush()
         ctx.effect(function* () {
           yield ctx.sessions.enter(session)

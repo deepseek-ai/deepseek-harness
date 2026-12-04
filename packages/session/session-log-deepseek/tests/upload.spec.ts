@@ -5,12 +5,12 @@ import {
   type SessionId,
   SessionLogOffset,
   SessionSeq,
-  type CreateSessionOptions,
   type SessionEvent,
   type SessionHeader,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { LiveSessionOptions } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import { createSessionFormatCatalogWithChildren } from '@deepseek-ai/dsh-session-format-catalog'
 import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
@@ -33,7 +33,7 @@ afterEach(async () => {
 async function harness(
   id: string,
   seed?: readonly SessionEvent[],
-  creation?: Omit<CreateSessionOptions, 'seed'>,
+  creation?: Omit<LiveSessionOptions, 'id' | 'seed'>,
 ): Promise<{
   ctx: Context
   session: SessionInterface

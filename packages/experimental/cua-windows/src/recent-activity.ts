@@ -1,10 +1,11 @@
 /** Window-specific input notices for an already scheduled model step. */
+// Provider-local transport and lifecycle ownership; notification semantics match the macOS provider.
+/* jscpd:ignore-start */
 import type { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { CuaWindowRead } from './index.ts'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { NativeError } from './native-client.ts'
+import type { CuaBackend, CuaWindowRead } from '@deepseek-ai/dsh-cua'
+import { NativeError } from '@deepseek-ai/dsh-cua/native-client'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -27,10 +28,10 @@ const Rows = z.array(z.object({
 
 /**
  * Collect recent input on a naturally scheduled model step during the observing turn.
- * @param ctx - Provider runtime owning the listeners.
+ * @param ctx - Windows provider owning the listeners.
  * @returns Callback for successful window reads on an authorized connection.
  */
-export function watchCuaActivity(ctx: Context): (read: CuaWindowRead) => (reply: JsonValue) => void {
+export function watchWindowActivity(ctx: Context): NonNullable<CuaBackend['windowRead']> {
   const watches = new WeakMap<CuaWindowRead['agent']['session'], Watches>()
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'turn/end') return
@@ -90,3 +91,4 @@ export function watchCuaActivity(ctx: Context): (read: CuaWindowRead) => (reply:
     }
   }
 }
+/* jscpd:ignore-end */
