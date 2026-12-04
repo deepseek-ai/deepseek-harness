@@ -88,9 +88,10 @@ describe('FileNavigator beside a preview', () => {
     expect(scrolled).toHaveBeenCalledTimes(1)
   })
 
-  it('marks only its own file, never the directory the pane\'s files page was opened at', async () => {
+  it('marks only its own file, never a directory its navigation names', async () => {
     const h = mountNavigator('/outside/notes.log')
-    act(() => { h.instance.actions.revealed(PANE, `${ROOT}/src`) })
+    h.placement.params = { path: `${ROOT}/src` }
+    h.rerender()
     act(() => { fireEvent.click(h.view.getByRole('button', { name: zh['navigator.show'] })) })
     await act(() => h.script.watches.ready(ROOT))
     await act(() => h.script.settle({ ok: true, value: ROOT_LEVEL }))
@@ -98,9 +99,10 @@ describe('FileNavigator beside a preview', () => {
     expect(h.view.container.querySelector('[aria-current="true"]')).toBeNull()
   })
 
-  it('never draws the hidden folder a page of its pane was opened at', async () => {
+  it('never draws the hidden folder only the files page could name', async () => {
     const h = mountNavigator(A)
-    act(() => { h.instance.actions.revealed(PANE, `${ROOT}/.agents`) })
+    h.placement.params = { path: `${ROOT}/.agents` }
+    h.rerender()
     act(() => { fireEvent.click(h.view.getByRole('button', { name: zh['navigator.show'] })) })
     await act(() => h.script.watches.ready(ROOT))
     await act(() => h.script.settle({ ok: true, value: { entries: [...ROOT_LEVEL.entries, { name: '.agents', type: 'directory' }], truncated: false } }))

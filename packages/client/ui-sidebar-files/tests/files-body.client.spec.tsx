@@ -51,7 +51,7 @@ describe('FilesBody', () => {
   it('opens at the directory a link named: expands it, marks its row, and scrolls to it', async () => {
     const scrolled = vi.fn()
     Element.prototype.scrollIntoView = scrolled
-    const { view, script, instance } = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
+    const { view, script } = mountBody(ROOT, { params: { path: `${ROOT}/src` } })
     await act(() => script.watches.ready(ROOT))
     await act(() => script.settle({ ok: true, value: ROOT_LEVEL }))
     await act(() => script.watches.ready(`${ROOT}/src`))
@@ -61,8 +61,6 @@ describe('FilesBody', () => {
     expect(src.querySelector('[aria-current="true"]')).not.toBeNull()
     const scrolledRow = scrolled.mock.contexts[0] as Element | undefined
     expect(scrolledRow?.closest('[data-files-path]')).toBe(src)
-    // The row stays marked while the pane keeps the request, so switching back to the page finds it again.
-    expect(instance.getSnapshot().byPane[PANE]?.revealPath).toBe(`${ROOT}/src`)
     expect(scrolled).toHaveBeenCalledTimes(1)
   })
 
@@ -175,8 +173,9 @@ describe('FilesBody', () => {
       await searchesSettled()
     })
     expect(h.view.container.querySelector('[data-files-body]')?.getAttribute('data-files-view')).toBe('search')
-    // A second directory link ends that search, as clearing the field does.
-    act(() => { h.shared.reveal(PANE, `${ROOT}/other`) })
+    // A second directory link opens the page at that folder, which ends the search.
+    h.placement.params = { path: `${ROOT}/other` }
+    h.rerender()
     await act(() => h.script.watches.ready(`${ROOT}/other`))
     await act(() => h.script.settle({ ok: true, value: { entries: [], truncated: false } }))
     expect(h.view.container.querySelector('[data-files-body]')?.getAttribute('data-files-view')).toBe('tree')
@@ -212,7 +211,12 @@ describe('FilesBody', () => {
 
   it('scrolls to a directory a link names while results show, when nothing is left to list', async () => {
     const scrolled = vi.fn()
-    Element.prototype.scrollIntoView = scrolled
+    // A real scroll moves the container; ending the search replaces that container in the same commit.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled(this)
+      const body = this.closest<HTMLElement>('[data-files-body]')
+      if (body !== null) body.scrollTop = 120
+    }
     const h = mountBody(ROOT)
     await act(() => h.script.watches.ready(ROOT))
     await act(() => h.script.settle({ ok: true, value: WITH_OTHER }))
@@ -230,13 +234,34 @@ describe('FilesBody', () => {
       await searchesSettled()
     })
     expect(h.view.container.querySelector('[data-files-body]')?.getAttribute('data-files-view')).toBe('search')
-    act(() => { h.shared.reveal(PANE, `${ROOT}/src`) })
+    h.placement.params = { path: `${ROOT}/src` }
+    h.rerender()
     expect(h.view.container.querySelector('[data-files-body]')?.getAttribute('data-files-view')).toBe('tree')
     const row = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
     expect(row.querySelector('[aria-current="true"]')).not.toBeNull()
-    // The walk finished before the body it was drawn in was replaced, so its row still scrolls.
-    const scrolledRow = scrolled.mock.contexts.at(-1) as Element | undefined
+    // The walk finished before the body it was drawn in was replaced, so its row still scrolls,
+    // and the offset restored for that replacement does not put the view back.
+    const scrolledRow = scrolled.mock.calls.at(-1)?.[0] as Element | undefined
     expect(scrolledRow?.closest('[data-files-path]')).toBe(row)
+    expect(h.view.container.querySelector<HTMLElement>('[data-files-body]')?.scrollTop).toBe(120)
+  })
+
+  it('ends the walk when the reader collapses a folder on the way, and never scrolls it later', async () => {
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    const h = mountBody(ROOT, { params: { path: `${ROOT}/src/deep` } })
+    await act(() => h.script.watches.ready(ROOT))
+    await act(() => h.script.settle({ ok: true, value: WITH_OTHER }))
+    // The walk expanded `src` and waits on its listing; collapsing it ends the walk there.
+    const src = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    act(() => { fireEvent.click(within(src).getByRole('button', { name: 'src' })) })
+    expect(scrolled).not.toHaveBeenCalled()
+    // Opening it again lists the row the link named; the walk it ended does not scroll it.
+    const reopened = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/src"]`)!
+    act(() => { fireEvent.click(within(reopened).getByRole('button', { name: 'src' })) })
+    await act(() => h.script.watches.ready(`${ROOT}/src`, 1))
+    await act(() => h.script.settle({ ok: true, value: WITH_DEEP }))
+    expect(scrolled).not.toHaveBeenCalled()
   })
 
   it('scrolls the row of the directory named second, not the one marked before it', async () => {
@@ -247,7 +272,8 @@ describe('FilesBody', () => {
     await act(() => h.script.settle({ ok: true, value: WITH_OTHER }))
     await act(() => h.script.watches.ready(`${ROOT}/src`))
     await act(() => h.script.settle({ ok: true, value: SRC_LEVEL }))
-    act(() => { h.shared.reveal(PANE, `${ROOT}/other`) })
+    h.placement.params = { path: `${ROOT}/other` }
+    h.rerender()
     await act(() => h.script.watches.ready(`${ROOT}/other`))
     await act(() => h.script.settle({ ok: true, value: { entries: [], truncated: false } }))
     const other = h.view.container.querySelector<HTMLElement>(`[data-files-path="${ROOT}/other"]`)!
@@ -300,11 +326,10 @@ describe('FilesBody', () => {
   })
 
   it('marks nothing when the page is opened without a directory', async () => {
-    const { view, script, instance } = mountBody()
+    const { view, script } = mountBody()
     await act(() => script.watches.ready(ROOT))
     await act(() => script.settle({ ok: true, value: ROOT_LEVEL }))
     expect(view.container.querySelector('[aria-current="true"]')).toBeNull()
-    expect(instance.getSnapshot().byPane[PANE]?.revealPath).toBeUndefined()
   })
 
   it('says so when the session has no workspace directory, and asks for nothing', () => {

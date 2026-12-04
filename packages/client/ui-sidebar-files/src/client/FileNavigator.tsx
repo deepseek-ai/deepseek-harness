@@ -19,7 +19,7 @@ import {
   Button, IconCloseOutlineRegular, IconEyeOffOutlineRegular, IconEyeOutlineRegular, IconInfoOutlineRegular, IconSearchOutlineRegular,
   StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { fileAddressFor, relativeDirectoryUnder } from '@deepseek-ai/dsh-util-workspace-path'
+import { fileAddressFor, relativeDirectoryUnder, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FilesInjected } from './face.ts'
 import type { SidebarFilesKey } from './locales.ts'
@@ -253,7 +253,7 @@ function SearchSettingsPanel({ rules, trigger, setDraft, respectGitignore, cwd, 
  * @param tree - the pane's tree, when it lists this Session's directory.
  * @param page - whether this is the `files` page's own navigator.
  * @param address - the tab's content address.
- * @param revealPath - the directory the page was last opened at.
+ * @param revealPath - the directory the page's navigation names, when it names one.
  * @param sessionId - the Session the tree lists.
  * @returns the `/`-separated path to mark, or `undefined` for none.
  */
@@ -318,17 +318,21 @@ export function FileNavigator({
     input.current = element
     searchDrawn(paneId, element)
   }, [searchDrawn, paneId])
-  const currentRef = useCallback((row: HTMLElement | null) => { currentDrawn(paneId, row) }, [currentDrawn, paneId])
+  // Also new when the container switches between the tree and the results: a
+  // row the switch reuses keeps its element, and the face must record it as
+  // this drawing's current row rather than the one the results drew.
+  const currentRef = useCallback((row: HTMLElement | null) => { currentDrawn(paneId, row) }, [currentDrawn, paneId, resultsShown])
 
   useEffect(() => attach(paneId, tab.id, tab.signal), [attach, paneId, tab.id, tab.signal])
   // Only a navigator that can draw a tree keeps the workspace command on its tab.
   useEffect(() => page || cwd === undefined ? undefined : placeBeside(tab.id), [page, cwd, placeBeside, tab.id])
   useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd), [cwd, open, paneId, hold])
 
-  // A file tab marks the file it shows; the page marks the directory it was
-  // last opened at, so a link to a folder lands on that folder's row. The
-  // page's mark is the pane's, so a preview beside it never inherits it.
-  const revealPath = useStore(store => store.byPane[paneId]?.revealPath)
+  // A file tab marks the file it shows; the page marks the directory its own
+  // navigation names, so a link to a folder lands on that folder's row. A
+  // preview beside it reads no such parameters and never inherits the mark.
+  const target = page ? tab.navigation.params?.path : undefined
+  const revealPath = target === undefined || cwd === undefined ? undefined : resolveWorkspacePath(cwd, target)
   const relativePath = markedPathOf(tree, page, tab.contentId, revealPath, sessionId)
   // A page's mark is a directory, so its last segment may name one; a file tab
   // marks the file it shows, and only a regular file is that.

@@ -159,11 +159,6 @@ export interface FilesPaneState {
   searchBarOpen: boolean
   /** The pane's search, which the navigator draws instead of the tree; `undefined` while the query is blank. */
   search: FilesSearchState | undefined
-  /**
-   * Absolute path of the directory the pane was last asked to reveal, marked
-   * and scrolled to while the tree draws it; `undefined` when nothing asked.
-   */
-  revealPath: string | undefined
 }
 
 /** Every pane's navigator, keyed by pane id. */
@@ -264,7 +259,6 @@ export function relativeFileOf(address: string, sessionId: SessionId, root: stri
 function pane(state: FilesState, paneId: PaneId): FilesPaneState {
   state.byPane[paneId] ??= {
     open: undefined, width: DEFAULT_NAVIGATOR_WIDTH, tree: undefined, query: '', searchBarOpen: false, search: undefined,
-    revealPath: undefined,
   }
   return state.byPane[paneId]
 }
@@ -298,7 +292,6 @@ type FilesActions = {
   searching: (draft: FilesState, paneId: PaneId) => void
   searched: (draft: FilesState, paneId: PaneId, result: FilesSearchResult) => void
   searchToggled: (draft: FilesState, paneId: PaneId, path: string) => void
-  revealed: (draft: FilesState, paneId: PaneId, path: string | undefined) => void
 }
 
 /**
@@ -470,14 +463,6 @@ export function createFilesStore(): EngineStoreHandle<FilesState, FilesActions> 
         if (at >= 0) result.tree.expanded.splice(at, 1)
         else result.tree.expanded.push(path)
       },
-      /**
-       * Record the directory one pane's tree points at, which it marks and
-       * scrolls to while it draws that row.
-       * @param d - draft state.
-       * @param paneId - the pane being drawn.
-       * @param path - absolute directory path, or `undefined` to drop the mark.
-       */
-      revealed: (d, paneId: PaneId, path: string | undefined) => { pane(d, paneId).revealPath = path },
     },
   })
 }
