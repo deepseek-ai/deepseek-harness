@@ -223,6 +223,7 @@ describe('package dependency scope', () => {
     expect(PACKAGE_DEPENDENCY_POLICY.requiredServicePeers).toEqual({
       '@deepseek-ai/dsh-api-terminal-controller': ['@deepseek-ai/dsh-subprocess'],
       '@deepseek-ai/dsh-session': ['@deepseek-ai/dsh-llm'],
+      '@deepseek-ai/dsh-session-store': ['@deepseek-ai/dsh-session-data'],
     })
     expect(PACKAGE_DEPENDENCY_POLICY.configurationOnlyDevDependencies).toEqual({
       '@deepseek-ai/dsh-client-locale': ['@deepseek-ai/dsh-api-remotes'],
@@ -263,7 +264,7 @@ describe('package dependency scope', () => {
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@deepseek-ai/dsh-agent']).toEqual(['emitAgentEvent', 'installModelSelection'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@deepseek-ai/dsh-session']).toEqual([
       'SESSION_FORMAT_VERSION', 'SessionLogOffset', 'buildForkSeed',
-      'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionForkError', 'SessionSeq', 'assertSourceEventReferences', 'buildSessionHeader', 'checkSessionLog',
+      'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionSeq', 'assertSourceEventReferences', 'checkSessionLog',
       'deriveEventMessage', 'needsInheritedSeedMarker', 'validateSessionEventData', 'validateSurfaceMetadata',
     ])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@deepseek-ai/dsh-session-store'])

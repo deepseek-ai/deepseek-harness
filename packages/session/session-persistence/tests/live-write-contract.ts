@@ -12,7 +12,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
-import { type SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
@@ -185,7 +185,7 @@ export function runLiveWritePathContract(
 
     it('session/disposed drains buffered events and closes the handle', async () => {
       const { ctx } = await make()
-      let session: ReturnType<Context['sessions']['create']> | undefined
+      let session: Session | undefined
       const owner = await ctx.plugin(Object.assign(async (inner: Context) => {
         session = await createLiveSession(inner, { id: brandString<SessionId>('disposed-drains') })
       }, { inject: ['sessions'] }))
@@ -203,7 +203,7 @@ export function runLiveWritePathContract(
 
     it('a failing final drain on disposal is warned, not thrown', async () => {
       const { ctx } = await make()
-      let session: ReturnType<Context['sessions']['create']> | undefined
+      let session: Session | undefined
       const owner = await ctx.plugin(Object.assign(async (inner: Context) => {
         session = await createLiveSession(inner, { id: brandString<SessionId>('disposed-drain-fails') })
       }, { inject: ['sessions'] }))

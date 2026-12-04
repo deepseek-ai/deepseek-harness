@@ -474,8 +474,8 @@ Each array member keeps its event type paired with its payload and requires surf
 /**
  * An event-sourced session: an append-only log of {@link SessionEvent}s with
  * its storage header, and the request state and message history derived from
- * that log. `ctx.sessions` creates live instances. The Session Store package
- * declares the implementing class, whose static factories create detached instances.
+ * that log. The Session Store package declares the implementing class over
+ * Session data, and plugins reach live instances through `ctx.sessions`.
  * @typert object
  */
 interface Session {
@@ -484,10 +484,8 @@ interface Session {
 
   /**
    * Detached, deep-frozen creation metadata (format version, cwd, lineage,
-   * and whether fork history exists). Supplied by the store via `ctx.sessions.create()`. When a
-   * `Session` is created without a store-owned header, a minimal header is
-   * synthesized (stamped with the current {@link SESSION_FORMAT_VERSION}) so
-   * `session.header` is always present. Kept out of the event log — it is a
+   * and whether fork history exists). Supplied by the Session data the
+   * implementation is constructed over. Kept out of the event log — it is a
    * storage concern, not replayable conversation state.
    */
   readonly header: SessionHeader
@@ -684,15 +682,14 @@ interface Session {
 }
 ```
 
-`@deepseek-ai/dsh-session-store` declares the implementing class. The body-stripped declaration keeps its detached factories and its data members synchronized with source, including `Session.fromData` and the `readonlyView` member that `dsh-session-data` contributes through module augmentation. Store operations remain in the generated [`ctx.sessions` section](#ctxsessions--sessionstore).
+`@deepseek-ai/dsh-session-store` declares the implementing class. The body-stripped declaration keeps the retained `Session.fromData` constructor and the data members synchronized with source, including the `readonlyView` member that `dsh-session-data` contributes through module augmentation. Store operations remain in the generated [`ctx.sessions` section](#ctxsessions--sessionstore).
 
 ```ts public-api
 /**
  * An event-sourced session: an append-only log of {@link SessionEvent}s.
  *
- * Plain class (not a Service) — create live instances via
- * `ctx.sessions.create()` and detached instances via {@link create}.
- * Seeding with an existing event log replays/forks a session.
+ * Plain class (not a Service) — instances are constructed over session data,
+ * and plugins reach live instances through `ctx.sessions`.
  */
 declare class Session implements SessionInterface {
   get surface(): SessionSurface;
@@ -701,47 +698,6 @@ declare class Session implements SessionInterface {
   get id(): SessionId;
   readonly firstLiveSeq: SessionLogOffset;
   readonly firstLifecycleSeq: SessionLogOffset;
-  /**
-     * Create a detached session by validating and snapshotting borrowed seed
-     * events and storage metadata.
-     * @param id - session identity.
-     * @param seed - optional borrowed replay or fork events.
-     * @param header - optional borrowed storage metadata.
-     * @param inheritedEventCount - exact fork-inherited prefix length for a seeded header.
-     * @param projections - pure interpreters for plugin-owned message changes.
-     * @returns a detached session.
-     * @throws when a seed event requires a missing message interpreter or fails validation.
-     */
-  static create(
-      id: SessionId,
-      seed?: readonly SessionEvent[],
-      header?: SessionHeader,
-      inheritedEventCount?: SessionLogOffset,
-      projections?: readonly SessionMessageProjection[],
-    ): Session;
-  /**
-     * Restore a detached session by adopting an independently owned or deeply frozen seed.
-     * Runtime-required event fields, event envelopes, sequence continuity, surface
-     * transitions, and header fields are validated without copying or freezing events.
-     * Embedded Assistant streams remain opaque until a stream consumer or storage
-     * verifier reads them.
-     * @param id - restored session identity.
-     * @param seed - independently owned or deeply frozen events.
-     * @param header - independently owned storage metadata.
-     * @param inheritedEventCount - exact fork-inherited prefix length decoded from storage.
-     * @param eventState - aliasing state carried from the operation that produced the seed.
-     * @param projections - pure interpreters for plugin-owned message changes.
-     * @returns a restored detached session.
-     * @throws when a seed event requires a missing message interpreter or fails validation.
-     */
-  static fromRestore(
-      id: SessionId,
-      seed: readonly SessionEvent[],
-      header: SessionHeader,
-      inheritedEventCount: SessionLogOffset,
-      eventState: SessionSeedEventState,
-      projections?: readonly SessionMessageProjection[],
-    ): Session;
   /**
      * Construct a detached Session over data that no other Session was
      * constructed from: replay its events through the surface and append the
@@ -856,13 +812,13 @@ declare class Session implements SessionInterface {
 
 Everything else (`turn/*`, `step/*`, `assistant/attempt`, plugin-owned `llm/retry`) is structural and does not project into a message. Token accounting expands the embedded stream on each `assistant/message` or `assistant/attempt`, while the message's top-level `usage` remains the committed-message authority when present. A failed model-request attempt therefore retains its provider usage without fabricating an assistant message. Current logical validation rejects request headers and assistant messages that omit provider/model instead of guessing a route; supported historical representations are normalized and validated by their adjacent format edge before a current Session exists.
 
-## Live-session fork API
+## Fork through Session data
 
-`ctx.sessions.create(id, { seed, meta })` is the low-level replay/fork primitive. For ordinary live-session forks, `SessionStore` exposes one policy API:
+`data.fork(childId, { at, meta? })` creates writable child data through the `sessionData` service of the data's context. `at` is a required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. Read-only data bounds the copied prefix by `persistedEventCount` when it is smaller. `buildForkCreation` computes the child header, seed, inherited cut, and `parentSource` bounds used by the provider.
 
-- `fork(source, boundary?, childSessionId?)` accepts a live `Session` object or live `SessionId`, selects source events through the inclusive `SessionSeq` boundary (default: current last event), closes any open tail, then creates an independent live session with deep-cloned seed events, `isSeeded: true`, the exact `inheritedEventCount`, and inherited `cwd`, without `parentSession`.
+Hand the child data to `ctx.agents.createFromData(childData, options)`, or run the low-level lifecycle with `ctx.sessions.prepareFromData(childData, { mode: 'create' })`, `await childData.flush()`, `enter`, and `announce`; the caller owns the data and closes it after teardown. A boundary outside the log throws `SessionForkError` with code `INVALID_BOUNDARY`; array data without a service rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
 
-An explicit `boundary` lets callers fork from any stable between-turn position, including a previous `turn/end` or a later standalone log-only event, even if the source has newer events or an open current turn. The API rejects a prefix that ends inside an open turn instead of clipping silently. `dsh-subagent-fork-in-process` keeps its completed-prefix clipping because tool-time delegation usually starts while the parent turn is open; ordinary session branching should make the requested boundary explicit.
+`SessionHeader.isSeeded` reports fork history without exposing a positional integer. `Session.inheritedEventCount` keeps the exact checked cut; `ownEvents()` returns events at and after it, and `isOwnSeq(seq)` accepts only an existing child-owned position.
 
 <a id="session-data"></a>
 
@@ -870,7 +826,7 @@ An explicit `boundary` lets callers fork from any stable between-turn position, 
 
 A `Session` is constructed over Session data: the header, the inherited cut, the event log, and, for writable data, the write handle. [`dsh-session-data`](../../packages/core/session-data/README.md) is the library that defines the data layer. `ReadonlySessionData` reads events and state and forks child data at an inclusive event; it also carries `persistedEventCount` for read opens. `SessionData` adds writes, `flush`, `close`, and `readonlyView`, and owns the write handle until `close()`. A writable instance returns one cached forwarding view; a read-only instance returns itself from `readonlyView()`. Views stay readable after the data closes. Business code depends on these interfaces. `ReadonlyArraySessionData` is the array-backed implementation in that package and holds all of its behavior, including `append`, `flush`, and `close`; a `writable` flag separates the two kinds of instance. A read-only instance rejects `append` with `SESSION_DATA_READONLY`, and `ArraySessionData` is the same class with the flag set. Array data holds no service context: it serves every read from its own events and rejects `fork`. A provider whose data uses services extends `ReadonlyArraySessionData` and computes a fork child's header and creation options with `buildForkCreation(source, childId, options)`.
 
-The `ctx.sessionData` service creates new data and opens stored data for writing or for reading. Its abstract definition, `SessionDataService`, lives in `dsh-session-data`; the persisted provider is [`@deepseek-ai/dsh-session-data-persisted`](../../packages/session/session-data-persisted/README.md). `Session.readonlyView` and `SessionStore.prepareFromData` are members of the two definition interfaces contributed by module augmentation in `dsh-session-data`, so a program that calls them loads that package. Missing Sessions or an absent backend reject with `SessionPersistenceNotFoundError` from `dsh-session-persistence`; backend errors pass through unchanged. Other data failures use `HarnessError` codes exported by `dsh-session-data`: `SESSION_DATA_CORRUPT` when a read-open log fails validation, `SESSION_DATA_READONLY` when a read-only instance receives `append`, and `SESSION_DATA_SERVICE_UNAVAILABLE` when array data rejects `fork`.
+The `ctx.sessionData` service creates new data from a complete header (`create(header, options?)`) and opens stored data for writing or for reading. Its abstract definition, `SessionDataService`, lives in `dsh-session-data`; the persisted provider is [`@deepseek-ai/dsh-session-data-persisted`](../../packages/session/session-data-persisted/README.md). `Session.readonlyView` and `SessionStore.prepareFromData(data, options)` are members of the two definition interfaces contributed by module augmentation in `dsh-session-data`, so a program that calls them loads that package. `Session.fromData(data, options)` and `prepareFromData` leave data ownership with the caller, and publication requires `await data.flush()` followed by `enter` and `announce` under the owning effect. Missing Sessions or an absent backend reject with `SessionPersistenceNotFoundError` from `dsh-session-persistence`; backend errors pass through unchanged. Other data failures use `HarnessError` codes exported by `dsh-session-data`: `SESSION_DATA_CORRUPT` when a read-open log fails validation, `SESSION_DATA_READONLY` when a read-only instance receives `append`, and `SESSION_DATA_SERVICE_UNAVAILABLE` when array data rejects `fork`.
 
 `checkSessionLog` in `dsh-session` validates headers, event envelopes, sequence numbers, and inherited cuts, returning the `CheckSessionLogResult` an array-data constructor takes ownership of. Surface replay runs separately when the Session is constructed; `validateSessionLog` in `dsh-session-store` combines both checks without constructing a Session.
 
@@ -1442,7 +1398,7 @@ Source: [`packages/session/session-log-deepseek/src/index.ts`](../../packages/se
 
 ### `ctx.sessions` — `SessionStore`
 
-The session store service (`ctx.sessions`): creates, enters, announces, flushes, looks up, and forks live sessions, and holds the registered message projections. The Session Store plugin provides the implementing service.
+The session store service (`ctx.sessions`): constructs Sessions from Session data, enters, announces, flushes, and looks up live sessions, and holds the registered message projections. The Session Store plugin provides the implementing service.
 
 ```ts cordis-catalog
 /**
@@ -1455,50 +1411,6 @@ The session store service (`ctx.sessions`): creates, enters, announces, flushes,
 registerMessageProjection(projection: SessionMessageProjection): () => Promise<void>
 
 /**
- * Create a session owned by the calling fiber: disposing that fiber stops
- * event notification and removes the session from the store. `options.seed`
- * populates the session with a copy of those events (replay/fork);
- * `options.meta` attaches creation metadata (validated absolute `cwd`, seed
- * and parent lineage, and delegation depth) as the immutable
- * {@link SessionHeader} (the store fills `version`/`id`/`createdAt`).
- *
- * For an agent whose session must be torn down IN ORDER with its loop (so the
- * loop's final events are published before the store attachment ends), do NOT use this
- * — fold the session lifecycle into the agent's own effect via
- * {@link prepare} + {@link enter} + {@link announce} (see
- * `dsh-agent-loop`'s creation transaction).
- *
- * @param id - the session id; omitted, the store mints `session-<n>`.
- * @param options - seed events and/or creation metadata for the header.
- * @returns the live session, already entered and announced.
- * @throws if a session with `id` already exists, metadata is not a plain
- *   lossless-JSON record with valid scalar fields, or `meta.cwd` is a
- *   non-absolute path (storage backends key directories off it).
- */
-create(id?: SessionId, options?: CreateSessionOptions): Session
-
-/**
- * Build a session WITHOUT entering it into the store — validate the id/cwd and
- * construct the {@link Session} (with its immutable {@link SessionHeader}).
- * Pairs with {@link enter} + {@link announce}: a caller that owns a composite
- * `ctx.effect` (the agent factory) folds the session lifecycle into that ONE
- * effect so a fiber unload tears the session + agent down as a single ORDERED
- * chain rather than as racing sibling effects — which would remove the publication hooks
- * before the driver's closing events commit, dropping them.
- *
- * @param id - the session id; omitted, the store mints `session-<n>`.
- * @param options - seed events and/or creation metadata for the header. With
- *   `eventState`, every seed event is either independently owned or any
- *   shared value is deeply frozen; `Session.fromRestore` validates and
- *   adopts those values without copying or freezing them.
- * @returns the store-owned session, not yet entered and read-only until announced.
- * @throws if a session with `id` already exists, metadata is not a plain
- *   lossless-JSON record with valid scalar fields, or `meta.cwd` is a
- *   non-absolute path.
- */
-prepare(id?: SessionId, options?: PrepareSessionOptions): Session
-
-/**
  * Enter a session into the store: install the module-private
  * append publication hooks and add it to the store. Writes remain disabled
  * until {@link announce} completes successfully. Returns the DETACH
@@ -1507,13 +1419,10 @@ prepare(id?: SessionId, options?: PrepareSessionOptions): Session
  * {@link announce}, so a throwing `session/created` listener rolls the attach
  * back instead of leaking it.
  *
- * Re-checks the id for a duplicate: `prepare` and `enter` are public
- * cross-package primitives and a caller may interleave arbitrary work (or
- * another create) between them, so a stale prepared session must NOT overwrite
- * a live store entry of the same id — its detach disposer would later delete
- * the REAL session. The {@link create} convenience and the agent factory call
- * the two back-to-back so they never trip this, but the public API cannot
- * assume that.
+ * Re-checks the id for a duplicate: preparing a session and entering it are
+ * separate public steps, and a caller may interleave arbitrary work between
+ * them, so a stale prepared session must NOT overwrite a live store entry of
+ * the same id — its detach disposer would later delete the REAL session.
  *
  * @param session - an unentered session; independent instances become store-owned.
  * @returns the detach disposer (publication hooks + store removal). When called from
@@ -1563,27 +1472,9 @@ get(id: SessionId): Session | undefined
 list(): Session[]
 
 /**
- * Create an independent live session from an exact prefix of a live source.
- * `boundary` is an inclusive source event seq; omitted means the source's
- * current last event. An open tail receives synthetic tool results and
- * step/turn closers with the forked cause. Closed steps and turns remain
- * unchanged, including any failed tool calls already missing results.
- * `inheritedEventCount` counts only copied source events, excluding these closers.
- *
- * @param source - Live source session object or id.
- * @param boundary - Inclusive source event seq to fork through; omitted means
- *   the source's current last event, and omitted on an empty source forks an
- *   empty child.
- * @param childSessionId - Optional child session id; omitted delegates to
- *   `SessionStore`'s id policy.
- * @returns The created live child session.
- */
-fork(source: SessionForkSource, boundary?: SessionSeq, childSessionId?: SessionId): Session
-
-/**
  * Construct a store-owned, unentered Session from data that no other Session
  * was constructed from, with the store's message interpreters. Pairs with
- * `enter` + `announce` like `prepare`.
+ * `enter` + `announce`.
  * @param data - writable data; the caller still owns it when this throws.
  * @param options.mode - `create` for new data, `restore` for opened stored data.
  * @returns the store-owned session, not yet entered and read-only until announced.
@@ -1592,7 +1483,7 @@ fork(source: SessionForkSource, boundary?: SessionSeq, childSessionId?: SessionI
 prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore' }): import('@deepseek-ai/dsh-session').Session
 ```
 
-Types: [CreateSessionOptions](persistence.md) · [PrepareSessionOptions](persistence.md) · [SessionId](core.md)
+Types: [SessionId](core.md)
 
 Source: [`packages/core/session/src/store.ts`](../../packages/core/session/src/store.ts)
 

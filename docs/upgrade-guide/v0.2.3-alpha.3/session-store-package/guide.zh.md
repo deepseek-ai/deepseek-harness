@@ -40,6 +40,6 @@ description: "`@deepseek-ai/dsh-session` 不再是插件：组合改为挂载 `@
    | 从 `@deepseek-ai/dsh-session/fork` 导入的 `buildForkSeed` | `@deepseek-ai/dsh-session` |
    | `@deepseek-ai/dsh-session/locale/*.json` | `@deepseek-ai/dsh-session-store/locale/*.json` |
 
-3. 代码将这些类作为值使用时，从 `@deepseek-ai/dsh-session-store` 导入它们：`Session.create`、`Session.fromRestore`、`instanceof` 与 `ctx.plugin(SessionStore)`。类型标注继续使用 `@deepseek-ai/dsh-session` 中的接口，`ctx.sessions` 及其方法返回的就是这些接口。`Session.create` 与 `Session.fromRestore` 返回类，而该类具有私有成员，因此以接口为类型的值不能赋给以类为类型的参数。同时需要两个名称的文件以另一个本地名称导入其中之一。
+3. 代码将这些类作为值使用时，从 `@deepseek-ai/dsh-session-store` 导入它们：`Session.fromData`、`instanceof` 与 `ctx.plugin(SessionStore)`。类型标注继续使用 `@deepseek-ai/dsh-session` 中的接口，`ctx.sessions` 及其方法返回的就是这些接口。`Session.fromData` 返回类，而该类具有私有成员，因此以接口为类型的值不能赋给以类为类型的参数。同时需要两个名称的文件以另一个本地名称导入其中之一。
 4. 在代码导入 `@deepseek-ai/dsh-session-store` 或组合指定该包的每个 `package.json` 中，于声明 `@deepseek-ai/dsh-session` 的同一字段中声明 `@deepseek-ai/dsh-session-store`。
 5. 运行类型检查并启动组合：两者都不报告缺失导出或 `invalid plugin` 错误，且注入 `sessions` 的插件能够启动。

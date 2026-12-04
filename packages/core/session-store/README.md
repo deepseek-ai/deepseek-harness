@@ -27,7 +27,7 @@ English | [中文](README.zh.md)
 
 Mount `dsh-session-store` wherever a session must exist. It creates and holds event-sourced `Session` instances in memory; durable storage is layered on by a persistence plugin that subscribes to the `session/event` feed.
 
-Session Store builds `Session` and `SessionStore` on the data layer in [`dsh-session-data`](../session-data/README.md). `Session.readonlyView()` returns the read-only view of a Session's data, and `SessionStore.prepareFromData(data, { mode })` builds a store-owned Session over writable data that no Session was constructed from. Both members reach the definition interfaces through module augmentation in that package, so a program that calls them declares `@deepseek-ai/dsh-session-data` as a dependency.
+Session Store builds `Session` and `SessionStore` on the data layer in [`dsh-session-data`](../session-data/README.md). Writable data comes from `ctx.sessionData` (`create`, `open`, and `fork`). `Session.fromData(data, options)` constructs a detached Session and `SessionStore.prepareFromData(data, { mode })` constructs a store-owned, unentered Session over caller-owned data with the same explicit `{ mode: 'create' | 'restore' }` choice. Publication stays explicit: after `await data.flush()`, the owner enters and announces the Session under its fiber effect and closes the data after teardown. These members reach the definition interfaces through module augmentation, so a program that calls them declares `@deepseek-ai/dsh-session-data` as a dependency.
 
 ### When to choose it
 
@@ -48,11 +48,17 @@ Code that creates a `Context` without the Loader mounts the default export:
 
 ```ts
 import { Context } from '@deepseek-ai/cordis'
+import { buildSessionHeader, type SessionId } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 
 const ctx = new Context()
+await ctx.plugin(PersistedSessionDataService)
 await ctx.plugin(SessionStore)
-const session = ctx.sessions.create()
+const id = brandString<SessionId>('example')
+const data = await ctx.sessionData.create(buildSessionHeader(id))
+const session = ctx.sessions.prepareFromData(data, { mode: 'create' })
 ```
 
 ### Exports
@@ -62,7 +68,7 @@ The package has one entry, its root. Apart from `SessionPreparationOptions`, the
 | Export | Use |
 |---|---|
 | `SessionStore` (default export) | The service that a composition row or `ctx.plugin()` loads; it provides `ctx.sessions` |
-| `Session` | The class of every Session that this store creates; `Session.create()` and `Session.fromRestore()` build detached instances |
+| `Session` | The class of every Session built over Session data; `Session.fromData(data, options)` is its detached constructor |
 | `SessionPreparation`, `SessionPreparationOptions` | Wraps one unpublished Session; disposing it calls the `release` callback from its options once |
 | `appendPluginRecord`, `pluginRecordOf` | [Write and read experimental plugin records](#write-experimental-plugin-records) |
 | `foldSurface` | Replays `surfaceOp` markers and message projections over a complete event log |
@@ -73,12 +79,13 @@ The package-internal `src/request-header.ts` also declares the request-header an
 
 ### Create and inspect sessions
 
-`ctx.sessions.create()` builds a live session bound to the calling fiber; `get(id)` and `list()` find sessions, and `fork()` creates an independent session from a stable prefix of a live one. It copies history, `cwd`, `isSeeded`, and the inherited event count without recording a source relationship. `parentSession` records a subagent’s direct creator and a side conversation’s source; historical ordinary forks may retain their source there, so classification uses `origin`: `subagent` for a subagent child, `side` for a side conversation, and absence for an ordinary Session.
+Obtain writable data from `ctx.sessionData.create(header, options?)` with a header built by `buildSessionHeader`, `ctx.sessionData.open(id, { mode: 'write' })` for a stored Session, or a parent data's `fork`. `ctx.sessions.prepareFromData(data, { mode })` performs only the synchronous Session construction with the store's registered projections, leaves data ownership with the caller, and does not enter or announce. The caller must `await data.flush()` before entering, then enter and announce under the owning fiber effect and close the data after teardown. `mode: 'create'` marks new data, including fork data, and `mode: 'restore'` marks an opened stored log.
 
-Independent `Session.create()` and `Session.fromRestore()` instances accept events and plugin records without sending `session/event`. A `SessionStore` takes ownership through `prepare()` or `enter()`; writes then require store membership and a completed synchronous `session/created` announcement. Creation listeners are read-only and see all existing history; entering an independent instance does not replay that history as `session/event`. Failed announcement or removal leaves writes disabled. Removal emits `session/disposed` only if `session/created` began, including a failed announcement; an entered but never announced instance emits neither notification.
+`Session.fromData(data, options)` applies the same construction without a store. `get(id)` and `list()` find live sessions. Independent instances accept events without sending `session/event`; writes after store entry require a completed `session/created` announcement, and removal disables writes. Failed announcement or removal leaves writes disabled, and `session/disposed` is emitted only for an instance whose announcement began.
 
 ```text
-const session = ctx.sessions.create(sessionId, { meta: { cwd: '/workspace' } })
+const data = await ctx.sessionData.create(buildSessionHeader(sessionId))
+const session = ctx.sessions.prepareFromData(data, { mode: 'create' })
 ctx.sessions.get(sessionId)      // the live session
 ctx.sessions.list()              // every live session, in creation order
 ```
@@ -87,15 +94,15 @@ ctx.sessions.list()              // every live session, in creation order
 
 ### Interface and class names
 
-`ctx.sessions` and its methods return `interface Session`, which [`@deepseek-ai/dsh-session`](../session/README.md) declares, and the functions of this package that accept a Session take that interface. `Session.create()` and `Session.fromRestore()` return the class that this package exports under the same name. The class has private members, so TypeScript accepts the class where the interface is required and rejects the interface where the class is required. A file that uses both names imports them under different local names:
+`ctx.sessions` and its methods return `interface Session`, which [`@deepseek-ai/dsh-session`](../session/README.md) declares, and the functions of this package that accept a Session take that interface. `Session.fromData(data, options)` returns the class this package exports under the same name. The class has private members, so TypeScript accepts it where the interface is required and rejects the interface where the class is required. A file that uses both names imports them under different local names:
 
 ```ts
 import { Session } from '@deepseek-ai/dsh-session-store'
-import type { Session as SessionInterface, SessionId } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
 
-export function sameLength(live: SessionInterface, id: SessionId): boolean {
-  const detached: SessionInterface = Session.create(id)
-  return detached.seq === live.seq
+export function detached(data: SessionData): SessionInterface {
+  return Session.fromData(data, { mode: 'create' })
 }
 ```
 
@@ -103,7 +110,7 @@ export function sameLength(live: SessionInterface, id: SessionId): boolean {
 
 ### Validate a log
 
-`validateSessionLog(header, events?, inheritedEventCount?, eventState?, projections?)` runs every check that constructing a Session performs, in the same two-phase order and with the same errors as that construction, without constructing one. Without `eventState` it matches `Session.create()`, which copies the borrowed events and header before validating them; with `detached` or `shared-frozen` it matches `Session.fromRestore()`, which validates and deeply freezes the header in place and leaves the events uncopied. The Session identity comes from `header.id`, and no in-memory inherited marker is appended. `checkSessionLog` in `dsh-session` runs the header, event-envelope, sequence, and inherited-cut checks; surface replay runs afterwards, when the Session is constructed or inside `validateSessionLog`, so a log that is invalid in several places can report a different first error than an interleaved per-event check.
+`validateSessionLog(header, events?, inheritedEventCount?, eventState?, projections?)` runs every check that constructing a Session performs, in the same two-phase order and with the same errors as that construction, without constructing one. Without `eventState` it checks borrowed seed values that were copied before validation; with `detached` or `shared-frozen` it validates and deeply freezes the adopted header in place and leaves events uncopied. The Session identity comes from `header.id`, and no in-memory inherited marker is appended. `checkSessionLog` in `dsh-session` runs the header, event-envelope, sequence, and inherited-cut checks; surface replay runs afterwards, when the Session is constructed or inside `validateSessionLog`, so a log that is invalid in several places can report a different first error than an interleaved per-event check.
 
 <a id="append-and-derive"></a>
 
@@ -117,7 +124,7 @@ session.append('user/message', { role: 'user', content: [{ type: 'text', text: '
 session.deriveMessages()         // the derived model history
 ```
 
-Plugins declare content-changing events with `@messageProjection` and register a pure definition through `ctx.sessions.registerMessageProjection()`. Session calls the definition before accepting an event and caches its immutable message updates. Missing definitions reject append and restore; unloading a used definition also blocks cached reads. Detached constructors and `foldSurface(events, projections)` require explicit definitions. Reconstructors pass the fold's `projectedMessages` to `deriveEventMessage()`; live instance methods apply the same projections automatically. [Plugin-owned message projections](../../../.agents/notes/implemented/architecture/2026-09-11-plugin-owned-message-projections.md) defines ownership and offline assembly.
+Plugins declare content-changing events with `@messageProjection` and register a pure definition through `ctx.sessions.registerMessageProjection()`. Session calls the definition before accepting an event and caches its immutable message updates. Missing definitions reject append and restore; unloading a used definition also blocks cached reads. `Session.fromData(data, { projections })` and `foldSurface(events, projections)` require explicit definitions; `ctx.sessions.prepareFromData` uses the registered set. Reconstructors pass the fold's `projectedMessages` to `deriveEventMessage()`; live instance methods apply the same projections automatically. [Plugin-owned message projections](../../../.agents/notes/implemented/architecture/2026-09-11-plugin-owned-message-projections.md) defines ownership and offline assembly.
 
 The [log format](../session/README.md#event-types-and-the-log-format) defines the `surfaceOp` and `sourceEventSeqs` that each event type requires, and an append that breaks it throws. Rejected appends do not change the log, derived state, or event feed.
 
@@ -141,11 +148,11 @@ The [experimental persistence catalog](../../../docs/experimental-persistence-ca
 
 ### Fork a session
 
-`ctx.sessions.fork(source, boundary?, childSessionId?)` copies an exact inclusive event prefix (default: the last event) from a live source. [`buildForkSeed`](../session/README.md#build-a-fork-seed) in `@deepseek-ai/dsh-session` builds the child's seed: the copied events, an inherited marker, and the closers of an open tail. The marker and closers belong to the child; `inheritedEventCount` counts only the copied prefix.
+`data.fork(childId, { at, meta? })` on writable or read-only Session data creates writable child data through that data context's `sessionData` service. `at` is the required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. Read-only data bounds the shared parent prefix by `persistedEventCount` when that is smaller.
 
-A rejected fork throws `SessionForkError` with a `SessionForkErrorCode`; both are exported from the root of `@deepseek-ai/dsh-session`.
+Hand the child to `ctx.agents.createFromData(child, options)` or publish it through `ctx.sessions.prepareFromData(child, { mode: 'create' })`, `await child.flush()`, `enter`, and `announce`; the caller owns the data and closes it after teardown. A rejected boundary throws `SessionForkError` with code `INVALID_BOUNDARY` from `@deepseek-ai/dsh-session`; array data without a service rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
 
-The logical `SessionHeader.isSeeded` field reports whether fork history exists without exposing a positional integer. `Session.inheritedEventCount` retains the exact checked `SessionLogOffset`; `ownEvents()` returns events at and after that cut, and `isOwnSeq(seq)` accepts only an existing child-owned position. A low-level seeded constructor must supply an explicit `seed` and `inheritedEventCount` because the constructor seed can contain child-owned setup events after the inherited prefix.
+`SessionHeader.isSeeded` reports whether fork history exists without exposing a positional integer. `Session.inheritedEventCount` retains the exact checked `SessionLogOffset`; `ownEvents()` returns events at and after that cut, and `isOwnSeq(seq)` accepts only an existing child-owned position.
 
 `session.append(type, data, ...opts)` appends one event and returns that event. `session.append(inputs)` accepts a readonly array of positional `[type, data, ...opts]` tuples (`SessionEventInput`) and returns the committed events in input order; an empty array appends nothing. Array admission validates every candidate and synchronous dispatch before changing the log or message surface, so observers read the complete committed group. Persistence listeners retain their own durability rules; array admission alone does not guarantee crash-atomic storage.
 
@@ -171,7 +178,7 @@ The package is built on event sourcing: a `Session` is an append-only log of typ
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `SessionStore` service, store lifecycle, `fork`, `flush` |
+| [`src/index.ts`](src/index.ts) | Plugin entry: `SessionStore` service, Session construction lifecycle, and `flush` |
 | [`src/surface.ts`](src/surface.ts) | Ordered surface projection, replacement validation, `foldSurface` |
 | [`src/validation.ts`](src/validation.ts) | `validateSessionLog`: the checks of Session construction without a Session |
 | [`src/request-header.ts`](src/request-header.ts) | `request/header` folding and reconstruction |
@@ -253,7 +260,7 @@ Logging causes no invalidation, and exact reconstruction preserves request-prefi
 
 These limits define when the session store needs special care. They are current package constraints, not a task backlog.
 
-- **Live-source Store API** — persisted-but-unloaded sources use the Host observation path. Fork closes only the open tail and does not repair missing results in previously closed steps.
+- **Fork through Session data** — forks use `data.fork(childId, { at, meta? })` on a live Session's view or read-only data and therefore require a mounted `sessionData` service. Fork closes only the open tail; it does not repair missing results in previously closed steps.
 - **No session tree beyond fork** — a pi-style entry tree over branched sessions is deferred unless a consumer needs more than boundary-based forking.
 - **`appendPluginRecord` requires this package's class** — its parameter type is `interface Session`, but it commits through a private method of the class without a run-time type check, so an object that only implements the interface fails with a `TypeError`.
 

@@ -140,7 +140,7 @@ interface MetadataReasons {
  * were written. One streaming pass stores the images of every chosen
  * conversation before any conversation is parsed; a second converts each chosen
  * conversation as its entry arrives and looks the stored references up. Each
- * converted conversation is seed-validated with `Session.create` before it is
+ * converted conversation is seed-validated with `validateSessionLog` before it is
  * written; a conversation that fails is reported in `skipped`, the next older
  * conversation the index lists takes its place, and the others continue. That
  * replacement is read by name, so `ExportArchive.read` re-parses the central
@@ -369,7 +369,7 @@ async function storeImages(
 /**
  * Convert one conversation with the references the image pass stored. That pass
  * runs before this conversion, so an image whose conversation later fails
- * conversion or `Session.create` seed validation is already stored without a
+ * conversion or seed validation is already stored without a
  * referencing event; neither `SessionPersistence` nor the attachment store
  * offers a removal.
  * @param deps - services, for the attachment service and diagnostics.

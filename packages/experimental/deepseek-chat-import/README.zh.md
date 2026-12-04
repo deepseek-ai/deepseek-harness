@@ -67,7 +67,7 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 
 ### 失败
 
-在流式扫描之前检测到的失败不写入任何内容。每个会话在写入前都完成转换，并经 `Session.create` 校验种子；失败的会话被跳过，不影响其他会话。压缩包结构在扫描中途损坏时，会以 `unreadable-archive` 失败，而在那之前交付的会话已经写入；失败应答不会列出它们。对话框显示每种原因的本地化说明；Host 报告的 `too-large` 失败改为显示 Host 自己的说明，其中给出它所应用的上限。
+在流式扫描之前检测到的失败不写入任何内容。每个会话在写入前都完成转换，并经 `validateSessionLog` 做种子校验；失败的会话被跳过，不影响其他会话。压缩包结构在扫描中途损坏时，会以 `unreadable-archive` 失败，而在那之前交付的会话已经写入；失败应答不会列出它们。对话框显示每种原因的本地化说明；Host 报告的 `too-large` 失败改为显示 Host 自己的说明，其中给出它所应用的上限。
 
 | 原因 | 何时出现 |
 |---|---|
@@ -114,7 +114,7 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 
 ### 写入
 
-导入不创建 live Agent，一次只处理一个会话。索引选出会话后，第一遍流式扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在会话到达时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `Session.create()` 做与 live 会话相同的种子校验；`sessionPersistence.create()` 写入 header 与事件，句柄 flush 后关闭。投影缓存的 `coldSnapshot()` 刷新侧栏读取的标题与活动时间，`attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志不含 `session/end-seed`；首次打开时普通恢复路径追加它。导入在会话之间让出事件循环。冷写入不发 `session/created`，所以浏览器在每次尝试后都调用 `sessions.refresh()`。
+导入不创建 live Agent，一次只处理一个会话。索引选出会话后，第一遍流式扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在会话到达时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `validateSessionLog()` 做与 live 会话相同的种子校验；`sessionPersistence.create()` 写入 header 与事件，句柄 flush 后关闭。投影缓存的 `coldSnapshot()` 刷新侧栏读取的标题与活动时间，`attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志不含 `session/end-seed`；首次打开时普通恢复路径追加它。导入在会话之间让出事件循环。冷写入不发 `session/created`，所以浏览器在每次尝试后都调用 `sessions.refresh()`。
 
 </details>
 
@@ -161,7 +161,7 @@ Host 半包注入 `typert`、`connection`、`sessionPersistence` 和 `workspaceR
 - **只支持上传 ZIP**——不能导入解压后的导出目录或 Host 路径。
 - **重复导入产生重复会话**——再次导入同一导出会写入新的会话；导入不记录哪些会话已经导入过。
 - **合成文件卡片**——导出中缺失、类型不支持、超过 `maxEntryBytes` 或被附件服务拒绝（例如超过大小上限）的图片，以及所有非图片文件，都成为没有字节的卡片：不能打开，也不指向任何已保存对象。非图片文件的本体不在导出中。
-- **没有事件引用的图片**——第一遍图片扫描会在任何会话被解析之前保存每个选中会话的所有图片条目。被撤回轮次的图片、导入丢弃的分支的图片，以及转换或 `Session.create` 种子校验后来失败的会话的图片，都会成为没有任何事件引用的附件。`SessionPersistence` 与附件存储都不提供删除接口，因此这些字节会保留。
+- **没有事件引用的图片**——第一遍图片扫描会在任何会话被解析之前保存每个选中会话的所有图片条目。被撤回轮次的图片、导入丢弃的分支的图片，以及转换或 `validateSessionLog` 种子校验后来失败的会话的图片，都会成为没有任何事件引用的附件。`SessionPersistence` 与附件存储都不提供删除接口，因此这些字节会保留。
 - **已存储但未附加**——把写入的会话加入工作区失败时，`SessionPersistence` 不提供删除，该会话留在存储中、不属于该工作区；结果在 `skipped` 中列出它及其 id。
 - **单独的标题上限**——session-title 服务不公开它的 `maxTitleBytes`，修改该值的组合需要把本包的 `maxTitleBytes` 设为相同的值。
 - **未导入的内容**——其他分支、被内容过滤的轮次、`CONTENT_RISK` 免责声明、`TIP`、`TOOL_FIND` 和 `PARTIAL_FILE_READ` 记录、`READ_LINK` 的加密正文（只显示导出的 url 与 title）、搜索结果的 `snippet` 与 `site_name`、`pinned` 标记、逐 token 时间和 `accumulated_token_usage`。
