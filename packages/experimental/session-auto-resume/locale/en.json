@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Session auto-resume",
+    "description": "After a restart, continues the sessions whose agents were still working when the app quit. Each one starts a new turn, which uses model calls, so quitting does not stop the work. If the app quit soon after starting, a card at the top right first asks which ones to continue.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -369,6 +369,25 @@ describe('ReadonlyPersistedSessionData', () => {
 describe('fork', () => {
   const open = [...turn(0), ...turn(2, false)]
 
+  it('inherits the source cwd unless meta overrides it', async () => {
+    const { data } = await service()
+    const sourceId = id('fork-meta-source')
+    const source = await data.create(buildSessionHeader(sourceId, {
+      cwd: '/source',
+      parentSession: id('source-parent'),
+      origin: 'side',
+    }), { seed: turn(0) })
+    const inherited = await source.fork(id('fork-meta-child'), { at: SessionSeq(1) })
+    expect(inherited.header).toMatchObject({ cwd: '/source', isSeeded: true })
+    expect(inherited.header.parentSession).toBeUndefined()
+    expect(inherited.header.origin).toBeUndefined()
+    const overridden = await source.fork(id('fork-meta-override'), { at: SessionSeq(1), meta: { cwd: '/child' } })
+    expect(overridden.header).toMatchObject({ cwd: '/child', isSeeded: true })
+    await inherited.close()
+    await overridden.close()
+    await source.close()
+  })
+
   it.each(kinds)('creates a seeded child of %s data through the sessionData service of its context', async (kind) => {
     const { ctx, data: persistedService } = await service()
     const create = vi.spyOn(persistedService, 'create')
@@ -392,7 +411,7 @@ describe('fork', () => {
     expect(child.snapshotEvents().slice(3).map(event => event.type)).toContain('turn/end')
     // The stored log ends before the fork point: in-memory closers are not part of the shared parent prefix.
     await persistedData('read-only', ctx, 'fork-repaired', open, 2).fork(id('fork-repair-child'), { at: SessionSeq(2) })
-    expect(create.mock.calls[1]?.[1]?.parentSource).toEqual({ sessionId: 'fork-repaired', endSeq: 2 })
+    expect(create.mock.calls[1]?.[1]).toMatchObject({ parentSource: { sessionId: 'fork-repaired', endSeq: 2 } })
   })
 
   it.each(kinds)('rejects a fork point outside %s data before creating storage', async (kind) => {

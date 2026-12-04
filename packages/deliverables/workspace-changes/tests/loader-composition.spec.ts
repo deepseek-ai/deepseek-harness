@@ -16,6 +16,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as WorkspaceChangesPlugin from '@deepseek-ai/dsh-workspace-changes'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { changes, endTurn, git, startTurn, toolCall } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -59,6 +60,7 @@ describe('real Loader composition', () => {
     } as unknown as NonNullable<typeof context.loader.internal>
     await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(join(root, 'cordis.yml')).href } })
     await context.loader.await()
+    await context.plugin(MemorySessionDataService)
     const unloaded = [...context.loader.entries()]
       .filter(entry => entry.fiber === undefined && !entry.disabled)
       .map(entry => entry.options.name)
@@ -69,7 +71,7 @@ describe('real Loader composition', () => {
     git(root, 'init', '-q', cwd)
     await writeFile(join(cwd, 'tracked.txt'), 'one\n')
     git(cwd, 'add', '-A'); git(cwd, 'commit', '-q', '-m', 'init')
-    const session = context.sessions.create(brandString<SessionId>('composed'), { meta: { cwd } })
+    const session = await createLiveSession(context, { id: brandString<SessionId>('composed'), meta: { cwd } })
     startTurn(session, 1)
     await context.waterfall('tools/pre-execute', { agent: { session } } as never, () => Promise.resolve(undefined as never))
     await writeFile(join(cwd, 'tracked.txt'), 'one\ntwo\n')

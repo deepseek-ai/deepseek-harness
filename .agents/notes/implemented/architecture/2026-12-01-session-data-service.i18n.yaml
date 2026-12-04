@@ -15,14 +15,14 @@
   en: afb54891fbbd5293
   zh: 4ca71f28bab53e14
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/the-persisted-provider:
-  en: c23240c58d166ea2
-  zh: 9237597f1d05a1e4
+  en: 5ca714b871412501
+  zh: 66187d9e11d3345e
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/agent-sessions-start-from-data:
-  en: 9d3700e022bffd68
-  zh: 7e43d35daa78da93
+  en: 62a0931b15fff80c
+  zh: 0dabd1f8ff1dd006
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/members-contributed-by-module-augmentation:
-  en: 093a483e4ba1adc8
-  zh: 675d439e7c4b8a31
+  en: 3bc89f341f3587fc
+  zh: ab5cf9993014973a
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/request-state-as-definitions:
   en: 407e69d60ff9a324
   zh: dba35e0c310fd60b
@@ -36,5 +36,5 @@
   en: d3f49a7103c40861
   zh: e860fc62479e16d5
 /agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/related:
-  en: 0a0165169c042b41
-  zh: a823010b83500e36
+  en: cc87632e0c657199
+  zh: 348e6f26cfeca9dd

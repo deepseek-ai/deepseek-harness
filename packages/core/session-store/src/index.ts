@@ -7,48 +7,39 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import { brandString } from '@deepseek-ai/dsh-brand'
-import { assertNever, deepFreeze, snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
+import { deepFreeze, snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
 import type { Message, ToolHistory } from '@deepseek-ai/dsh-llm'
 import {
-  buildForkSeed,
-  buildSessionHeader,
-  checkSessionLog,
   needsInheritedSeedMarker,
-  SessionForkError,
   SessionLogOffset,
   SessionSeq,
   validateSessionEventData,
 } from '@deepseek-ai/dsh-session'
 import type {
-  CreateSessionOptions,
   EpochHeader,
   PluginRecord,
   PluginRecordMap,
   PluginRecordType,
-  PrepareSessionOptions,
   RequestContext,
   SessionEvent,
   SessionEventInput,
   SessionEventMap,
   SessionEventType,
-  SessionForkSource,
+  SessionConstructionOptions,
   SessionHeader,
   SessionId,
   SessionMessageProjection,
-  SessionSeedEventState,
   SessionSurface,
   SurfaceEventType,
   SurfaceIntent,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface, SessionStore as SessionStoreInterface } from '@deepseek-ai/dsh-session'
-import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import type { ReadonlySessionData, SessionData } from '@deepseek-ai/dsh-session-data'
 import { SurfaceManager } from './surface.ts'
 import { requestContextStateDefinition, requestHeaderStateDefinition } from './request-header.ts'
-import { ToolHistoryProjection } from './tool-history.ts'
+import { snapshotToolHistory, toolHistoryStateDefinition } from './tool-history.ts'
 import { replaySurfaceEvents } from './validation.ts'
 
 export { SessionPreparation } from './preparation.ts'
@@ -211,9 +202,8 @@ function createAppendEvent(snapshot: ReturnType<typeof snapshotAppend>, seq: Ses
 /**
  * An event-sourced session: an append-only log of {@link SessionEvent}s.
  *
- * Plain class (not a Service) — create live instances via
- * `ctx.sessions.create()` and detached instances via {@link create}.
- * Seeding with an existing event log replays/forks a session.
+ * Plain class (not a Service) — instances are constructed over session data,
+ * and plugins reach live instances through `ctx.sessions`.
  */
 export class Session implements SessionInterface {
   /**
@@ -245,59 +235,6 @@ export class Session implements SessionInterface {
   readonly firstLifecycleSeq: SessionLogOffset
 
   /**
-   * Create a detached session by validating and snapshotting borrowed seed
-   * events and storage metadata.
-   * @param id - session identity.
-   * @param seed - optional borrowed replay or fork events.
-   * @param header - optional borrowed storage metadata.
-   * @param inheritedEventCount - exact fork-inherited prefix length for a seeded header.
-   * @param projections - pure interpreters for plugin-owned message changes.
-   * @returns a detached session.
-   * @throws when a seed event requires a missing message interpreter or fails validation.
-   */
-  static create(
-    id: SessionId,
-    seed?: readonly SessionEvent[],
-    header?: SessionHeader,
-    inheritedEventCount?: SessionLogOffset,
-    projections?: readonly SessionMessageProjection[],
-  ): Session {
-    return Session.fromData(new ArraySessionData(checkSessionLog(id, header, seed, inheritedEventCount, 'snapshot')), {
-      mode: 'create',
-      ...projections === undefined ? {} : { projections },
-    })
-  }
-
-  /**
-   * Restore a detached session by adopting an independently owned or deeply frozen seed.
-   * Runtime-required event fields, event envelopes, sequence continuity, surface
-   * transitions, and header fields are validated without copying or freezing events.
-   * Embedded Assistant streams remain opaque until a stream consumer or storage
-   * verifier reads them.
-   * @param id - restored session identity.
-   * @param seed - independently owned or deeply frozen events.
-   * @param header - independently owned storage metadata.
-   * @param inheritedEventCount - exact fork-inherited prefix length decoded from storage.
-   * @param eventState - aliasing state carried from the operation that produced the seed.
-   * @param projections - pure interpreters for plugin-owned message changes.
-   * @returns a restored detached session.
-   * @throws when a seed event requires a missing message interpreter or fails validation.
-   */
-  static fromRestore(
-    id: SessionId,
-    seed: readonly SessionEvent[],
-    header: SessionHeader,
-    inheritedEventCount: SessionLogOffset,
-    eventState: SessionSeedEventState,
-    projections?: readonly SessionMessageProjection[],
-  ): Session {
-    return Session.fromData(new ArraySessionData(checkSessionLog(id, header, seed, inheritedEventCount, eventState)), {
-      mode: 'restore',
-      ...projections === undefined ? {} : { projections },
-    })
-  }
-
-  /**
    * Construct a detached Session over data that no other Session was
    * constructed from: replay its events through the surface and append the
    * marker that `mode` requires. Appends go through the data.
@@ -309,10 +246,7 @@ export class Session implements SessionInterface {
    */
   static fromData(
     data: SessionData,
-    options: {
-      readonly mode: 'create' | 'restore'
-      readonly projections?: readonly SessionMessageProjection[]
-    },
+    options: SessionConstructionOptions & { readonly projections?: readonly SessionMessageProjection[] },
   ): Session {
     return new Session(data, options.mode, options.projections)
   }
@@ -596,15 +530,22 @@ export class Session implements SessionInterface {
     return context
   }
 
-  /** Cached historical tool definitions and updates for request projection. */
-  private readonly toolHistoryProjection = new ToolHistoryProjection()
-  /** Index of the next committed event not yet consumed by the tool-history fold. */
-  private toolHistorySeq = 0
+  /** Tool history {@link toolHistory} froze last; the same object is not frozen again. */
+  private frozenToolHistory: ToolHistory | undefined
 
+  /**
+   * Return the capability-independent tool history for request projection.
+   * Read by evaluating `toolHistoryStateDefinition` over this Session's data,
+   * so each committed header and developer message is folded once.
+   * @returns the immutable snapshot: the current series' active declarations
+   * with the historical additions recorded by developer messages, or the
+   * complete active declarations alone while the latest header lacks its
+   * update record.
+   */
   toolHistory(): ToolHistory {
-    for (const event of this.log.slice(this.toolHistorySeq)) this.toolHistoryProjection.apply(event)
-    this.toolHistorySeq = this.log.length
-    return this.toolHistoryProjection.snapshot()
+    const snapshot = snapshotToolHistory(this.data.evaluateState(toolHistoryStateDefinition))
+    if (snapshot !== this.frozenToolHistory) this.frozenToolHistory = deepFreeze(snapshot)
+    return snapshot
   }
 
   /** The derived-message cache: frozen projections, extended per unseen node. */
@@ -651,7 +592,6 @@ export class Session implements SessionInterface {
  */
 export class SessionStore extends Service implements SessionStoreInterface {
   private store = new Map<SessionId, SessionEntry>()
-  private counter = 0
   private readonly projections: SessionMessageProjection[] = []
 
   get messageProjections(): readonly SessionMessageProjection[] {
@@ -682,67 +622,16 @@ export class SessionStore extends Service implements SessionStoreInterface {
     })
   }
 
-  create(id?: SessionId, options?: CreateSessionOptions): SessionInterface {
-    const session = this.prepare(id, options)
-    // Single effect owned by the calling fiber. Yield the detach BEFORE
-    // announcing so a throwing `session/created` listener rolls the attach back
-    // (the generator effect disposes already-yielded disposers on a throw)
-    // instead of leaking the store entry and its publication hooks.
-    this.ctx.effect(function* (this: SessionStore) {
-      yield this.enter(session)
-      this.announce(session)
-    }.bind(this), 'sessions.create()')
-    return session
-  }
-
-  prepare(id?: SessionId, options?: PrepareSessionOptions): SessionInterface {
-    let sessionId: SessionId
-    if (id === undefined) {
-      do sessionId = brandString<SessionId>(`session-${++this.counter}`)
-      while (this.store.has(sessionId))
-    } else {
-      sessionId = brandString<SessionId>(id)
-    }
-    if (this.store.has(sessionId)) throw new Error(`session "${sessionId}" already exists`)
-    if (options !== undefined) {
-      const { eventState } = options
-      switch (eventState) {
-        case 'detached':
-        case 'shared-frozen': {
-          const session = Session.fromRestore(
-            sessionId,
-            options.seed,
-            options.meta,
-            options.inheritedEventCount,
-            eventState,
-            this.projections,
-          )
-          attachments.set(session, null)
-          return session
-        }
-        case undefined:
-          break
-        /* v8 ignore next -- closed-union exhaustiveness guard */
-        default:
-          assertNever(eventState, 'SessionStore.prepare event state')
-      }
-    }
-    const header = buildSessionHeader(sessionId, options?.meta)
-    const session = Session.create(sessionId, options?.seed, header, options?.inheritedEventCount, this.projections)
-    attachments.set(session, null)
-    return session
-  }
-
   /**
    * Construct a store-owned, unentered Session from data that no other Session
    * was constructed from, with the store's message interpreters. Pairs with
-   * {@link enter} + {@link announce} like {@link prepare}.
+   * {@link enter} + {@link announce}.
    * @param data - writable data; the caller still owns it when this throws.
    * @param options.mode - `create` for new data, `restore` for opened stored data.
    * @returns the store-owned session, not yet entered and read-only until announced.
    * @throws if a session with the data's id already exists or surface replay fails.
    */
-  prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore' }): Session {
+  prepare(data: SessionData, options: SessionConstructionOptions): Session {
     const id = data.header.id
     if (this.store.has(id)) throw new Error(`session "${id}" already exists`)
     const session = Session.fromData(data, { mode: options.mode, projections: this.projections })
@@ -835,7 +724,11 @@ export class SessionStore extends Service implements SessionStoreInterface {
       const callbacks = collectSessionCallbacks(this.ctx, [entry.carrier, 'session/disposed', entry.session])
       invokeContainedSessionObservers(this.ctx, 'session/disposed', entry.id, callbackArgs, callbacks)
     } catch (error: unknown) {
-      this.ctx.logger.warn(`session "${entry.id}": session/disposed dispatch threw: ${String(error)}`)
+      // `emit()` aggregates listener failures; name their messages. Any other
+      // thrown value keeps its own text so the containment log never throws.
+      /* v8 ignore next -- the dispatch contract throws AggregateError */
+      const members = error instanceof AggregateError ? ` [${error.errors.map(String).join('; ')}]` : ''
+      this.ctx.logger.warn(`session "${entry.id}": session/disposed dispatch threw: ${String(error)}${members}`)
     }
   }
 
@@ -873,75 +766,6 @@ export class SessionStore extends Service implements SessionStoreInterface {
 
   list(): SessionInterface[] {
     return [...this.store.values()].map(entry => entry.session)
-  }
-
-  fork(source: SessionForkSource, boundary?: SessionSeq, childSessionId?: SessionId): SessionInterface {
-    if (childSessionId !== undefined && this.get(childSessionId) !== undefined) {
-      throw new SessionForkError(`session "${childSessionId}" already exists`, 'SESSION_ALREADY_EXISTS')
-    }
-    const liveSource = this._resolveForkSource(source)
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing fork snapshot read; migration deferred.
-    const events = liveSource.snapshotEvents()
-    const resolved = this._forkBoundary(liveSource.id, events, boundary)
-    const seed = resolved === undefined ? [] : buildForkSeed(events, resolved)
-    return this.create(childSessionId, {
-      seed,
-      inheritedEventCount: SessionLogOffset(resolved === undefined ? 0 : resolved + 1),
-      meta: {
-        ...liveSource.header.cwd !== undefined ? { cwd: liveSource.header.cwd } : {},
-        isSeeded: true,
-      },
-    })
-  }
-
-  private _forkBoundary(
-    sessionId: SessionId, events: readonly SessionEvent[], requestedBoundary: SessionSeq | undefined,
-  ): SessionSeq | undefined {
-    const lastEvent = events.at(-1)
-    let boundary: SessionSeq
-    if (requestedBoundary !== undefined) {
-      boundary = requestedBoundary
-    } else {
-      if (lastEvent === undefined) return undefined
-      boundary = lastEvent.seq
-    }
-    if (!Number.isSafeInteger(boundary) || boundary < 0) {
-      throw new SessionForkError(
-        `fork boundary for session "${sessionId}" must be a non-negative safe integer, got ${String(boundary)}`,
-        'INVALID_BOUNDARY',
-      )
-    }
-    if (boundary >= events.length) {
-      const lastSeq = lastEvent?.seq
-      throw new SessionForkError(
-        `fork boundary ${boundary} does not exist in session "${sessionId}" (last seq: ${lastSeq ?? 'none'})`,
-        'INVALID_BOUNDARY',
-      )
-    }
-
-    const boundaryEvent = events[boundary]
-    if (boundaryEvent === undefined || boundaryEvent.seq !== boundary) {
-      throw new SessionForkError(
-        `fork boundary ${boundary} does not match a contiguous event seq in session "${sessionId}"`,
-        'INVALID_BOUNDARY',
-      )
-    }
-    return boundary
-  }
-
-  private _resolveForkSource(source: SessionForkSource): SessionInterface {
-    if (typeof source === 'string') {
-      const session = this.get(source)
-      if (session === undefined) throw new SessionForkError(`session "${source}" not found`, 'SESSION_NOT_FOUND')
-      return session
-    }
-
-    const live = this.get(source.id)
-    if (live === undefined) {
-      throw new SessionForkError(`session "${source.id}" not found`, 'SESSION_NOT_FOUND')
-    }
-    if (live !== source) throw new SessionForkError(`session "${source.id}" is not the live store instance`, 'SESSION_NOT_LIVE')
-    return source
   }
 
 }

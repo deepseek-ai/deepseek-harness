@@ -53,7 +53,7 @@ Default roots are scanned in this provider's rank order:
 | 400 | `user-dsh` | `<dshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
 
-The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. The user DSH root skips its `.system` child. `includeDefaultRoots: false` omits the project and user rows plus the `$DSH_BUNDLED_SKILL_DIR` default so an isolated provider sees only its own configured roots; `bundledSkillDir` adds a bundled root at rank 600.
+The project root is the nearest ancestor containing `.git`; without one, the current cwd is used. A lookup that names a non-local tool environment reads both project roots, their bodies, and their relative resources in that environment through `ctx.environments`, while the custom, user, and bundled roots stay on the host; the environment's roots are not watched, so a lookup there rediscovers them. The user DSH root skips its `.system` child. `includeDefaultRoots: false` omits the project and user rows plus the `$DSH_BUNDLED_SKILL_DIR` default so an isolated provider sees only its own configured roots; `bundledSkillDir` adds a bundled root at rank 600.
 
 ### Mount and configure
 
@@ -78,7 +78,7 @@ The remaining `watch*` fields tune Chokidar behavior — polling, stability wind
 
 ### Change detection
 
-Existing roots are watched, so adding, renaming, or deleting a skill (or editing its frontmatter) triggers a catalog refresh for the next model step; edits below `references`, `scripts`, `assets`, and other bundle resources do not. The first-party `write` and `edit` tools invalidate the provider directly when their target could affect a watched skill, so the model observes its own filesystem mutation without waiting for the host watcher. External IDE, Git, and shell changes are picked up by the host watcher, and a root that does not exist yet is probed until it appears.
+Existing roots are watched, so adding, renaming, or deleting a skill (or editing its frontmatter) triggers a catalog refresh for the next model step; edits below `references`, `scripts`, `assets`, and other bundle resources do not. The first-party `write` and `edit` tools invalidate the provider directly when their target could affect a watched skill, so the model observes its own filesystem mutation without waiting for the host watcher; calls bound to a non-local tool environment do not invalidate it, because their targets are that environment's files. External IDE, Git, and shell changes are picked up by the host watcher, and a root that does not exist yet is probed until it appears.
 
 ### Observable success and failures
 
@@ -150,6 +150,7 @@ These limits define when the provider is a poor fit or needs special operational
 - **I/O failures omit the whole root** — one unreadable skill also hides its readable siblings for that observation. Other roots remain available, so a lower-priority same-name skill can supply the description and loaded body. Discovery retries on each lookup and restores normal priority when the root recovers.
 - **Missing-root observation polls one path segment** — roots absent at startup use `fs.watchFile` at `watchPollIntervalMs` until Chokidar can attach, trading bounded detection latency for reliable creation detection across IDE, Git, and shell workflows.
 - **No body revision protocol** — a loaded body is ordinary retained tool history; later file edits affect later calls but neither rewrite old results nor announce that the body changed.
+- **A non-local environment is read on every lookup** — the registry caches no catalog for an environment, so each lookup of a selected `change_host` host costs its own round trips (`resolve`, `stat`, `listDir`, and one `readText` per skill); an environment whose files are slow to reach slows every model step that reads skills.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -11,6 +11,7 @@ import type { ChangeResult } from '@deepseek-ai/dsh-plugin-manager/types'
 import * as CreationRecommendations from '../src/index.ts'
 import { ACTION, fixture, cardId, proposal, installedBundle, recordCard, writeBundle } from './fixture.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 
 /** The Remote result for a recorded page decision. */
 function settled(phase: string, data: object) {
@@ -62,6 +63,17 @@ describe('interface creation', () => {
     await f.fiber.dispose()
     expect(await f.ctx.skills.list()).toEqual([])
     expect(await f.act('create')).toEqual({ status: 'refused', reason: 'unavailable' })
+  })
+
+  it('leaves official bundles that Plugins hides out of the duplicate-check catalog', async () => {
+    const f = await fixture()
+    f.bundles.push(
+      { ...installedBundle('listed'), official: true },
+      ...[...HIDDEN_BUNDLES].map(name => ({ ...installedBundle(name), official: true })),
+    )
+    const content = (await f.ctx.skills.get('personalized-pages'))?.content
+    expect(content).toContain('"name":"listed"')
+    for (const name of HIDDEN_BUNDLES) expect(content).not.toContain(JSON.stringify(name))
   })
 
   it('requires a logged proposal and explicit user creation, then reuses Creator with the chosen location', async () => {

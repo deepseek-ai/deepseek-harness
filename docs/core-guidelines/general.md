@@ -312,3 +312,133 @@ An operand past these forms is a judgment about reading: review decides whether 
 ### Enforcement
 
 `verify-no-nested-ternary` rejects a nested conditional expression that `scripts/no-nested-ternary.baseline.json` does not record. Review: flag an operand past the forms the Note allows.
+
+<a id="g6"></a>
+## G.6: Do not implement a specific business need inside infrastructure
+
+### Reason
+
+Infrastructure is shared by every business, so a branch, call or parameter added for one business enters the behaviour and contracts of every consumer, and after the business retires leaves code nobody can judge safe to delete. A reverse dependency also makes infrastructure depend on the business, so infrastructure cannot start, be tested or be replaced on its own, and the dependency graph may cycle.
+
+### Example, bad
+
+```ts
+export declare function prepareForBusinessA(source: string): void
+export declare function renderNode(node: unknown, options: { businessACompact?: boolean }): void
+export declare const businessAPublisher: { onSessionArchived(id: string): Promise<void> }
+
+export async function handle(source: string, id: string, node: unknown): Promise<void> {
+  if (source === 'business-a') prepareForBusinessA(source)
+  await businessAPublisher.onSessionArchived(id)
+  renderNode(node, { businessACompact: true })
+}
+```
+
+The three lines branch on a business source, call a business member directly and carry a switch for a single business; each makes infrastructure know one concrete business. Removing it means changing all three, and the next business grows the branches again.
+
+### Example
+
+```ts
+export interface Publisher { onSessionArchived(id: string): Promise<void> }
+export declare const ctx: {
+  effect(setup: () => () => void): () => void
+  session: { registerPublisher(publisher: Publisher): () => void }
+}
+export declare const publisherA: Publisher
+
+ctx.effect(() => ctx.session.registerPublisher(publisherA))
+```
+
+Infrastructure provides a registration surface or an event; the business attaches at load time through ctx.effect and leaves with its disposer. A client Slot, an event and a service registry are all forms of this dependency inversion.
+
+### Alternative
+
+- Reverse calls: a registry whose register(entry) returns a disposer; infrastructure holds only the interface and the list.
+- Broadcasting results or chaining a decision: typed events, subscribed with ctx.on() and chained with ctx.waterfall().
+- if/else and dedicated control parameters: no replacement; delete them, and let the capability live in the business package, reattached through a registration surface or an event.
+
+### Exception
+
+- Generic mechanisms that apply to every business alike, such as ordering, virtualization and accessibility, are not specific business needs.
+- A configuration-driven switch is not a branch on a business name; a switch named after one business is still a dedicated parameter.
+
+### Note
+
+Infrastructure means modules shared by several businesses whose behaviour every consumer inherits, including core Host services and shared client packages. A specific business need appears as: branching on a business source, business or product name; calling a module or member of one business directly; or adding a control parameter or switch for a single business. A business, product, external system or experiment codename in the code is the signal. Known defect lists live in the [defensive patterns](../defensive-patterns/general.md#a-business-capability-owns-itself); where a more specific defensive pattern conflicts, it wins.
+
+### Enforcement
+
+Review: flag decisions in infrastructure that branch on a business source or name, new dependencies that call a business module or member directly, and control parameters or switches added for a single business. Implementations of registration surfaces and events do not count.
+
+<a id="g7"></a>
+## G.7: Translate external data into domain types at the integration point
+
+### Reason
+
+An external system can change its fields, status values, or defaults without changing what DeepSeek Harness does. Translate these differences where the systems interact so domain code applies the same rules to every source.
+
+### Example, bad
+
+```ts
+export type Server = { url: string; disabled?: 'Y' | 'N' }
+
+export function isEnabled(server: Server): boolean {
+  return server.disabled !== 'Y'
+}
+```
+
+The shared `Server` type exposes the vendor’s flag even to callers that use `isEnabled`.
+
+### Example
+
+```ts
+type VendorServer = { url: string; disabled?: 'Y' | 'N' }
+export type Server = { url: string; enabled: boolean }
+
+export function fromVendor(server: VendorServer): Server {
+  return { url: server.url, enabled: server.disabled !== 'Y' }
+}
+```
+
+The adapter takes a validated vendor value. The importer sees only the domain field `enabled`.
+
+### Note
+
+Convert back to the external format at the same integration point when writing to it. For a single source, a conversion function can be enough; add an interface or registry only when needed. See the [LLM adapter cookbook](../cookbook/adding-an-llm-adapter.md) for a repository example.
+
+### Enforcement
+
+Review: flag domain types that expose source-specific fields, and domain code that interprets source-specific codes or defaults. Passing a source identifier as data, for example for diagnostics, does not violate this rule.
+
+<a id="g8"></a>
+## G.8: Make invalid states unrepresentable
+
+### Reason
+
+When a type admits invalid combinations, every consumer has to know which ones to reject. Encode the invariant in the type so consumers can rely on it.
+
+### Example, bad
+
+```ts
+export type Upload = { phase: 'idle' | 'running'; abort?: AbortController }
+```
+
+An upload can be `running` without an `abort` controller.
+
+### Example
+
+```ts
+export type Upload =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'running'; readonly abort: AbortController }
+```
+
+The `running` variant requires a controller. A transition replaces the variant instead of changing its tag in place.
+
+### Note
+
+When input needs runtime validation, parse it into a type that expresses the checked constraints, or reject it. For a lifecycle transition, check the current phase unless the input type already guarantees it, then construct a valid next variant. Keep independent facts in separate fields.
+
+### Enforcement
+
+Review: flag types that admit invalid combinations, parsers that return a type too broad to express what they checked, and transitions that accept an invalid source phase.

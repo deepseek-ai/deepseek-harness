@@ -1,6 +1,6 @@
 name: Publish Desktop · Rollout & Website
 
-run-name: Rollout Desktop package ${{ inputs.package_run_id }} / attempt ${{ inputs.package_run_attempt }} · ${{ (inputs.rollout_stable || inputs.rollout_nightly) && format('{0}%', inputs.rollout_percentage) || 'website only' }}
+run-name: Rollout Desktop package ${{ inputs.package_run_id }} / attempt ${{ inputs.package_run_attempt }} · ${{ (inputs.rollout_stable || inputs.rollout_develop || inputs.rollout_nightly) && format('{0}%', inputs.rollout_percentage) || 'website only' }}
 
 on:
   workflow_dispatch:
@@ -14,8 +14,13 @@ on:
         type: boolean
         default: false
         required: true
+      rollout_develop:
+        description: '调整 develop（开发版）自动更新渠道放量比例'
+        type: boolean
+        default: false
+        required: true
       rollout_nightly:
-        description: '调整 nightly（开发版）自动更新渠道放量比例'
+        description: '调整 nightly（每日构建）自动更新渠道放量比例'
         type: boolean
         default: false
         required: true
@@ -88,6 +93,7 @@ jobs:
       label: ${{ steps.check.outputs.label }}
     env:
       DESKTOP_ROLLOUT_STABLE: ${{ inputs.rollout_stable }}
+      DESKTOP_ROLLOUT_DEVELOP: ${{ inputs.rollout_develop }}
       DESKTOP_ROLLOUT_NIGHTLY: ${{ inputs.rollout_nightly }}
       DESKTOP_ROLLOUT_PERCENTAGE: ${{ inputs.rollout_percentage }}
       DESKTOP_PACKAGE_SELECTION: ${{ needs.route.outputs.selection }}
@@ -136,6 +142,7 @@ jobs:
     timeout-minutes: 90
     env:
       DESKTOP_ROLLOUT_STABLE: ${{ inputs.rollout_stable }}
+      DESKTOP_ROLLOUT_DEVELOP: ${{ inputs.rollout_develop }}
       DESKTOP_ROLLOUT_NIGHTLY: ${{ inputs.rollout_nightly }}
       DESKTOP_ROLLOUT_PERCENTAGE: ${{ inputs.rollout_percentage }}
       DESKTOP_ROLLOUT_APPROVAL: ${{ needs.prepare.outputs.approval }}
@@ -193,6 +200,7 @@ jobs:
       DESKTOP_WEBSITE_APPROVAL: ${{ needs.prepare.outputs.website-approval }}
       DESKTOP_ROLLOUT_APPROVAL: ${{ needs.prepare.outputs.approval }}
       DESKTOP_ROLLOUT_STABLE: ${{ inputs.rollout_stable }}
+      DESKTOP_ROLLOUT_DEVELOP: ${{ inputs.rollout_develop }}
       DESKTOP_ROLLOUT_NIGHTLY: ${{ inputs.rollout_nightly }}
       DESKTOP_ROLLOUT_PERCENTAGE: ${{ inputs.rollout_percentage }}
       DESKTOP_UPLOAD_WEBSITE: ${{ inputs.upload_website }}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Página de bots de mensajería",
+    "description": "Crea bots de Feishu/Lark o QQ escaneando un código QR o introduciendo credenciales, y elige quién puede hablar con ellos y qué agente responde."
+  }
+}

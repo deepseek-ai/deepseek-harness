@@ -36,7 +36,7 @@ async function fixture() {
   disposers.push(() => rm(root, { recursive: true, force: true }))
   const ctx = await harness(root)
   disposers.push(() => ctx.fiber.dispose())
-  const agent = testAgent(ctx, root)
+  const agent = await testAgent(ctx, root)
   const worktree = await ctx.worktrees.create(agent, { name: 'archive-me' })
   return { ctx, agent, worktree, root }
 }
@@ -103,7 +103,7 @@ describe('safe worktree removal', () => {
     await git(root, 'commit', '-m', 'submodule')
     const ctx = await harness(root)
     disposers.push(() => ctx.fiber.dispose())
-    const agent = testAgent(ctx, root)
+    const agent = await testAgent(ctx, root)
     const worktree = await ctx.worktrees.create(agent, { name: 'archive-me' })
     expect(await git(worktree.path, 'ls-files', '--stage', 'nested')).toMatch(/^160000 /)
     expect(await remove(ctx, agent, worktree)).toBe(true)

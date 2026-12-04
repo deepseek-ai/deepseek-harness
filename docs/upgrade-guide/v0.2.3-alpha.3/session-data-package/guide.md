@@ -11,11 +11,11 @@ English | [中文](guide.zh.md)
 
 `@deepseek-ai/dsh-session` keeps the event and surface definitions and the `Session` and `SessionStore` interfaces. `@deepseek-ai/dsh-session-data` is the data-layer library exporting the abstract `ctx.sessionData` service (`SessionDataService`); `@deepseek-ai/dsh-session-data-persisted` is its provider plugin, storing each open Session's events through the mounted persistence backend.
 
-Without a `sessionData` provider, AgentLoop stays unloaded and creation fails. The shipped bundles mount it; it injects neither projections nor persistence and resolves `ctx.sessionPersistence` at call time. Missing stored Sessions raise `SessionPersistenceNotFoundError`.
+Without a `sessionData` provider, AgentLoop stays unloaded and creation fails. The shipped bundles mount it; it injects neither projections nor persistence and resolves `ctx.sessionPersistence` then. Missing stored Sessions raise `SessionPersistenceNotFoundError`.
 
 This release adds two packages: data-layer library `@deepseek-ai/dsh-session-data` and provider plugin `@deepseek-ai/dsh-session-data-persisted`. Its exported names are all new: `SessionDataService`, `ReadonlySessionData`, `SessionData`, the `SessionData*Options` types, `ArraySessionData`, `ReadonlyArraySessionData`, `appendInheritedSeedMarker`, `buildForkCreation`, `SessionStateDefinition`, and the three `SESSION_DATA_*` codes. Import them directly from `@deepseek-ai/dsh-session-data`; no existing import moves. `validateSessionLog` stays in `dsh-session-store`.
 
-`Session.readonlyView(): ReadonlySessionData` and `SessionStore.prepareFromData(data, options): Session` join the `dsh-session` interfaces by module augmentation; callers must depend on `@deepseek-ai/dsh-session-data`. Custom `AgentFactory` implementations add `createFromData` and `SessionObservation` objects add `data`.
+`Session.readonlyView(): ReadonlySessionData` and `SessionStore.prepare(data, options): Session` join the `dsh-session` interfaces by module augmentation; callers must depend on `@deepseek-ai/dsh-session-data`. Custom `AgentFactory` implementations add `createFromData` and `SessionObservation` objects add `data`.
 
 State is read by definition. `evaluateState(definition)` folds a `SessionStateDefinition` from `init` over the log on first read, then applies only appended events, one fold per definition object, with no registration. `Session.requestHeader()` and `Session.requestContext()` evaluate the Store's internal kernel state definitions.
 
@@ -37,5 +37,5 @@ State is read by definition. `evaluateState(definition)` folds a `SessionStateDe
 2. With `ctx.plugin`, load `PersistedSessionDataService` after `SessionStore`. Tests can use `mountAgentLoopTestDependencies`; its `MemorySessionDataService` cannot open stored data.
 3. Add imports of the new data-layer names from `@deepseek-ai/dsh-session-data`; existing `@deepseek-ai/dsh-session` imports stay.
 4. Implement `AgentFactory.createFromData`, closing handed-over data on failure and teardown; custom `SessionObservation` objects supply `data`.
-5. Build fork-capable Sessions through `ctx.sessionData.create(header)` and `ctx.sessions.prepareFromData(data, { mode: 'create' })`, or fork with `session.readonlyView().fork(childId, { at })`.
+5. Build fork-capable Sessions through `ctx.sessionData.create(id, meta)` and `ctx.sessions.prepare(data, { mode: 'create' })`, or fork with `session.readonlyView().fork(childId, { at })`.
 6. Confirm by creating an agent, restarting, resuming its Session ID, and forking it.

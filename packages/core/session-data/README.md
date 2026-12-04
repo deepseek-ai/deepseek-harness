@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-data` defines what a Session is built from: `ReadonlySessionData` and `SessionData` carry one Session's header, inherited cut, and event log, plus the write handle that stores appended events. Any data evaluates a state definition over its own log incrementally and forks child data at an inclusive event. `SessionDataService` is the abstract `ctx.sessionData` service whose provider creates and opens data. The package is a library with no plugin row; it also augments the `Session` and `SessionStore` interfaces with `readonlyView` and `prepareFromData`.
+`dsh-session-data` defines what a Session is built from: `ReadonlySessionData` and `SessionData` carry one Session's header, inherited cut, and event log, plus the write handle that stores appended events. Any data evaluates a state definition over its own log incrementally and forks child data at an inclusive event. `SessionDataService` is the abstract `ctx.sessionData` service whose provider creates and opens data. The package is a library with no plugin row; it also augments the `Session` and `SessionStore` interfaces with `readonlyView`, `prepare`, and `create`.
 
 ## Table of Contents
 
@@ -35,7 +35,7 @@ import { ArraySessionData, SessionDataService, SESSION_DATA_READONLY } from '@de
 import type { ReadonlySessionData, SessionData, SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
 ```
 
-`ctx.sessionData.create(header, options?)` validates a new Session's header and seed and returns writable `SessionData` that no Session has been built from yet. `ctx.sessionData.open(id, { mode: 'write' })` returns writable data for a stored Session resumed for writing; `open(id, { mode: 'read' })` returns a `ReadonlySessionData` snapshot whose `persistedEventCount` counts only stored events.
+`ctx.sessionData.create(id, meta?, options?)` builds and validates a new Session's header and seed; `create(header, options?)` accepts a complete header instead and returns writable `SessionData` that no Session has been built from yet. `ctx.sessionData.open(id, { mode: 'write' })` returns writable data for a stored Session resumed for writing; `open(id, { mode: 'read' })` returns a `ReadonlySessionData` snapshot whose `persistedEventCount` counts only stored events.
 
 ### Read-only and writable data
 
@@ -65,7 +65,7 @@ The definer owns the definition and passes the same object on every read. `apply
 
 ### Fork child data
 
-`fork(childId, { at, meta? })` creates writable child data through the `sessionData` service of the data's context. The child log inherits events `[0..at]`, marks the inherited cut, and closes a turn left open at `at` with forked results; the backend receives the complete child log at creation. For read-only data the shared parent prefix ends at `persistedEventCount` when that is smaller than `at + 1`. Hand the child to `ctx.agents.createFromData(child, { mode: 'create', ... })`.
+`fork(childId, { at, meta? })` creates writable child data through the `sessionData` service of the data's context. The child log inherits events `[0..at]`, marks the inherited cut, and closes a turn left open at `at` with forked results; the backend receives the complete child log at creation. The child header inherits the source `cwd` unless `meta.cwd` overrides it; other header fields come only from `meta`. For read-only data the shared parent prefix ends at `persistedEventCount` when that is smaller than `at + 1`. Hand the child to `ctx.agents.createFromData(child, { mode: 'create', ... })`.
 
 ### Errors
 
@@ -79,7 +79,7 @@ A stored Session that is absent, or a missing persistence backend, surfaces `Ses
 
 ### Module augmentation
 
-Loading the package root adds two members to the interfaces that `dsh-session` declares: `Session.readonlyView(): ReadonlySessionData` and `SessionStore.prepareFromData(data, options): Session`. The published declarations augment the package root `@deepseek-ai/dsh-session`. A program that calls either member must import this package and declare the dependency; importing only types from `dsh-session` does not expose them.
+Loading the package root augments the definitions that `dsh-session` declares: `Session.readonlyView(): ReadonlySessionData` and `SessionStore.prepare(data, options): Session`. `prepare` constructs synchronously without taking ownership, flushing, entering, or announcing; its caller flushes the data and runs the lifecycle. It takes the shared `SessionConstructionOptions` `{ mode: 'create' | 'restore' }`. `Session.fromData(data, options)` is the static class constructor over the same data and mode. A program that calls these members must import this package and declare the dependency; importing only types from `dsh-session` does not expose them.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation

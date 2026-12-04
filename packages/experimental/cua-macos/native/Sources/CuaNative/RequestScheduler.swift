@@ -5,38 +5,57 @@ import Dispatch
 @MainActor final class RequestScheduler {
     private struct Waiting {
         let id: UUID
-        let continuation: CheckedContinuation<Void, any Error>
+        let continuation: CheckedContinuation<Bool, any Error>
+        let expiry: Task<Void, Never>?
     }
     let heldInputs = HeldInputs()
     lazy var systemPointer = SystemPointerInput(held: heldInputs)
     private var owner: UUID?
     private var waiting: [Waiting] = []
 
-    func perform(cancellation: CancellationLatch,
+    func perform(cancellation: CancellationLatch, queueDeadline: ContinuousClock.Instant? = nil,
                  operation: @MainActor () async throws -> JSONValue) async throws -> JSONValue {
         let id = UUID()
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+        let queued = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Bool, any Error>) in
                 if cancellation.isCancelled || Task.isCancelled {
                     continuation.resume(throwing: NativeFailure(code: "NATIVE_CANCELLED", message: "Queued operation cancelled"))
                 } else if owner == nil {
                     owner = id
-                    continuation.resume()
+                    continuation.resume(returning: false)
+                } else if let queueDeadline, ContinuousClock.now >= queueDeadline {
+                    continuation.resume(throwing: Self.queueTimeout)
                 } else {
-                    waiting.append(Waiting(id: id, continuation: continuation))
+                    let expiry = queueDeadline.map { deadline in
+                        Task { [weak self] in
+                            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+                            self?.reject(id, Self.queueTimeout)
+                        }
+                    }
+                    waiting.append(Waiting(id: id, continuation: continuation, expiry: expiry))
                 }
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.cancel(id) }
+            Task { @MainActor [weak self] in
+                self?.reject(id, NativeFailure(code: "NATIVE_CANCELLED", message: "Queued operation cancelled"))
+            }
         }
         defer { release(id) }
         try cancellation.check()
+        // A late wake can win the race against the expiry task. Refuse before any desktop effect.
+        if queued, let queueDeadline, ContinuousClock.now > queueDeadline { throw Self.queueTimeout }
         return try await operation()
     }
 
-    private func cancel(_ id: UUID) {
+    private static var queueTimeout: NativeFailure {
+        NativeFailure(code: "DESKTOP_QUEUE_TIMEOUT", message: "The desktop queue was busy through the wait deadline. The requested action was not performed.")
+    }
+
+    private func reject(_ id: UUID, _ failure: NativeFailure) {
         guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
-        waiting.remove(at: index).continuation.resume(throwing: NativeFailure(code: "NATIVE_CANCELLED", message: "Queued operation cancelled"))
+        let item = waiting.remove(at: index)
+        item.expiry?.cancel()
+        item.continuation.resume(throwing: failure)
     }
 
     private func release(_ id: UUID) {
@@ -44,8 +63,9 @@ import Dispatch
         if waiting.isEmpty { owner = nil }
         else {
             let next = waiting.removeFirst()
+            next.expiry?.cancel()
             owner = next.id
-            next.continuation.resume()
+            next.continuation.resume(returning: true)
         }
     }
 }

@@ -34,6 +34,16 @@ export function failureLine(t: TranslateNS<'sidebarDocumentPreview'>, failure: R
   }
 }
 
+/**
+ * Whether a read failed because the address named a directory. The preview
+ * hands such a tab to the file browser, which can show a folder's contents.
+ * @param failure - a settled failure, or `undefined` before one arrives.
+ * @returns `true` for a path the Host refused as a directory.
+ */
+export function namesDirectory(failure: RemoteFailure | undefined): boolean {
+  return failure?.code === 'workspace-file/not-regular-file' && failure.details.kind === 'directory'
+}
+
 /** The action an empty preview offers beside its failure line. */
 export type EmptyFailureRecourse = 'open' | 'retry' | 'none'
 

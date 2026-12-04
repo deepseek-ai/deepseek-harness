@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  createLiveSession, createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import type { ConfinedArgv, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
@@ -82,6 +84,7 @@ async function fixture(options: {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SystemPrompt)
@@ -96,7 +99,6 @@ async function fixture(options: {
     ? { defaultDirectory: join(root, '.agents', 'worktrees', 'archive-me') }
     : {})
   await ctx.plugin(SessionPersistence, { root: join(temporary, 'sessions'), compression: 'none' })
-  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(ArchiveQueries)
   await ctx.plugin(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(new MemoryMediaPool()))
@@ -108,7 +110,7 @@ async function fixture(options: {
   const { cache: _cache, mode: _mode, defaultInWorktree: _defaultInWorktree, ...config } = options
   const worktrees = ctx.plugin(WorktreeService, config)
   await worktrees
-  const session = ctx.sessions.create(brandString<SessionId>('archive-owner'), { meta: { cwd: root } })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('archive-owner'), meta: { cwd: root } })
   const agent = agentFor(ctx, session)
   await ctx.agents.register(agent)
   const worktree = await ctx.worktrees.create(agent, { name: 'archive-me' })
@@ -132,12 +134,15 @@ async function persisted(f: Fixture, session: Session): Promise<void> {
 }
 
 /** A live Session whose store entry the test detaches itself, leaving only its persisted log. */
-function detachable(
+async function detachable(
   f: Fixture, id: string, meta: { cwd?: string; isSeeded?: boolean }, fork?: Session,
-): { session: Session; detach: () => void } {
+): Promise<{ session: Session; detach: () => void }> {
   const seed = fork?.snapshotEvents()
-  const session = f.ctx.sessions.prepare(brandString<SessionId>(id), {
-    meta, ...seed === undefined ? {} : { seed, inheritedEventCount: SessionLogOffset(seed.length) },
+  const fixtures = f.ctx.isolate('sessionData')
+  await fixtures.plugin(MemorySessionDataService)
+  const session = await createUnpublishedSession(fixtures, {
+    id: brandString<SessionId>(id), meta,
+    ...seed === undefined ? {} : { seed, inheritedEventCount: SessionLogOffset(seed.length) },
   })
   const detach = f.ctx.sessions.enter(session)
   f.ctx.sessions.announce(session)
@@ -149,7 +154,7 @@ function detachable(
  * went cold: persisted, its Agent unregistered, and its store entry detached.
  */
 async function coldCreator(f: Fixture, id: string, options: { mode?: SandboxMode; cache?: boolean } = {}) {
-  const owner = detachable(f, id, { cwd: f.root })
+  const owner = await detachable(f, id, { cwd: f.root })
   const agent = agentFor(f.ctx, owner.session)
   const registration = f.ctx.agents.register(agent)
   await registration
@@ -263,11 +268,12 @@ describe('archive-triggered worktree cleanup', () => {
 
   it('registers nothing for a Session that created no checkout or only inherited one', async () => {
     const f = await fixture()
-    const other = f.ctx.sessions.create(brandString<SessionId>('no-checkout'), { meta: { cwd: f.root } })
+    const other = await createLiveSession(f.ctx, { id: brandString<SessionId>('no-checkout'), meta: { cwd: f.root } })
     await f.ctx.workspaceRegistry.archiveSession(other.id)
     expect(await f.ctx.worktrees.cleanupOf(other.id, null)).toBeNull()
     const seed = f.session.snapshotEvents()
-    const fork = f.ctx.sessions.create(brandString<SessionId>('fork'), {
+    const fork = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('fork'),
       seed, inheritedEventCount: SessionLogOffset(seed.length), meta: { isSeeded: true, cwd: f.root },
     })
     await f.ctx.workspaceRegistry.archiveSession(fork.id)
@@ -278,7 +284,8 @@ describe('archive-triggered worktree cleanup', () => {
   it('retains a checkout while a fork or a directory borrower is unarchived, and does not reconsider when they archive', async () => {
     const f = await fixture()
     const seed = f.session.snapshotEvents()
-    const fork = f.ctx.sessions.create(brandString<SessionId>('fork'), {
+    const fork = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('fork'),
       seed, inheritedEventCount: SessionLogOffset(seed.length), meta: { isSeeded: true, cwd: f.root },
     })
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
@@ -288,7 +295,7 @@ describe('archive-triggered worktree cleanup', () => {
     expect(await f.ctx.worktrees.cleanupOf(fork.id, null)).toBeNull()
     await access(f.worktree.path)
     await f.ctx.workspaceRegistry.unarchiveSession(f.session.id)
-    const borrower = f.ctx.sessions.create(brandString<SessionId>('borrower'), { meta: { cwd: f.worktree.path } })
+    const borrower = await createLiveSession(f.ctx, { id: brandString<SessionId>('borrower'), meta: { cwd: f.worktree.path } })
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
     expect(await settled(f)).toMatchObject({ status: 'retained' })
     await f.ctx.workspaceRegistry.archiveSession(borrower.id)
@@ -297,10 +304,12 @@ describe('archive-triggered worktree cleanup', () => {
 
   it('treats a subagent child beneath the archived Session as archived', async () => {
     const f = await fixture()
-    const child = f.ctx.sessions.create(brandString<SessionId>('child'), {
+    const child = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('child'),
       meta: { cwd: f.worktree.path, origin: 'subagent', parentSession: f.session.id },
     })
-    const grandchild = f.ctx.sessions.create(brandString<SessionId>('grandchild'), {
+    const grandchild = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('grandchild'),
       meta: { cwd: f.worktree.path, origin: 'subagent', parentSession: child.id },
     })
     expect(f.ctx.workspaceRegistry.archivedSessionIds).not.toContain(child.id)
@@ -311,8 +320,8 @@ describe('archive-triggered worktree cleanup', () => {
 
   it('retains a checkout for an unrelated subagent child that works inside it', async () => {
     const f = await fixture()
-    const other = f.ctx.sessions.create(brandString<SessionId>('other-parent'), { meta: { cwd: f.root } })
-    f.ctx.sessions.create(brandString<SessionId>('other-child'), { meta: { cwd: f.worktree.path, origin: 'subagent', parentSession: other.id } })
+    const other = await createLiveSession(f.ctx, { id: brandString<SessionId>('other-parent'), meta: { cwd: f.root } })
+    await createLiveSession(f.ctx, { id: brandString<SessionId>('other-child'), meta: { cwd: f.worktree.path, origin: 'subagent', parentSession: other.id } })
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
     expect(await settled(f)).toMatchObject({ status: 'retained' })
   })
@@ -323,7 +332,7 @@ describe('archive-triggered worktree cleanup', () => {
   ])('removes a cold creator\'s checkout through one observation from %s without attaching it', async (_source, cache) => {
     const f = await fixture({ cache })
     const owner = await coldCreator(f, 'cold-owner', { cache })
-    const bystander = detachable(f, 'cold-bystander', { cwd: f.root })
+    const bystander = await detachable(f, 'cold-bystander', { cwd: f.root })
     if (cache) await f.ctx.sessionProjectionCache.write(bystander.session)
     await persisted(f, bystander.session)
     bystander.detach()
@@ -359,7 +368,7 @@ describe('archive-triggered worktree cleanup', () => {
 
   it('retains a checkout while a cold fork still carries its creation', async () => {
     const f = await fixture()
-    const fork = detachable(f, 'cold-fork', { cwd: f.root, isSeeded: true }, f.session)
+    const fork = await detachable(f, 'cold-fork', { cwd: f.root, isSeeded: true }, f.session)
     await persisted(f, fork.session)
     fork.detach()
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
@@ -370,7 +379,8 @@ describe('archive-triggered worktree cleanup', () => {
   it('retains a checkout while a live fork that moved elsewhere still carries its creation', async () => {
     const f = await fixture()
     const seed = f.session.snapshotEvents()
-    const fork = f.ctx.sessions.create(brandString<SessionId>('fork-elsewhere'), {
+    const fork = await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('fork-elsewhere'),
       seed, inheritedEventCount: SessionLogOffset(seed.length), meta: { isSeeded: true, cwd: f.root },
     })
     const agent = agentFor(f.ctx, fork)
@@ -389,7 +399,7 @@ describe('archive-triggered worktree cleanup', () => {
     // The default directory lies inside the checkout, so reading it for an unrecorded directory would retain the checkout.
     const f = await fixture({ cache, defaultInWorktree: true })
     expect(f.ctx.workingDirectory.defaultDirectory).toBe(f.worktree.path)
-    const nowhere = detachable(f, 'cold-nowhere', {})
+    const nowhere = await detachable(f, 'cold-nowhere', {})
     if (cache) await f.ctx.sessionProjectionCache.write(nowhere.session)
     await persisted(f, nowhere.session)
     nowhere.detach()
@@ -399,7 +409,7 @@ describe('archive-triggered worktree cleanup', () => {
 
   it('reads a cold Session from its log without the cache', async () => {
     const f = await fixture()
-    const borrower = detachable(f, 'cold-borrower', { cwd: f.worktree.path })
+    const borrower = await detachable(f, 'cold-borrower', { cwd: f.worktree.path })
     await persisted(f, borrower.session)
     borrower.detach()
     expect(f.ctx.sessions.get(borrower.session.id)).toBeUndefined()
@@ -461,7 +471,7 @@ describe('archive-triggered worktree cleanup', () => {
     await f.ctx.workingDirectory.set(f.agent, f.root)
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
     await entered.promise
-    const other = f.ctx.sessions.create(brandString<SessionId>('elsewhere'), { meta: { cwd: f.root } })
+    const other = await createLiveSession(f.ctx, { id: brandString<SessionId>('elsewhere'), meta: { cwd: f.root } })
     const otherAgent = agentFor(f.ctx, other)
     await f.ctx.agents.register(otherAgent)
     expect(await f.ctx.workingDirectory.ensure(otherAgent)).toBe(f.root)
@@ -479,7 +489,7 @@ describe('archive-triggered worktree cleanup', () => {
 
   it('registers nothing for a cold Session without creations and ignores an unarchive without an attempt', async () => {
     const f = await fixture()
-    const cold = detachable(f, 'cold-empty', { cwd: f.root })
+    const cold = await detachable(f, 'cold-empty', { cwd: f.root })
     await persisted(f, cold.session)
     cold.detach()
     await f.ctx.workspaceRegistry.archiveSession(cold.session.id)
@@ -495,7 +505,7 @@ describe('archive-triggered worktree cleanup', () => {
     const list = f.ctx.sessionQuery.listSessions.bind(f.ctx.sessionQuery)
     vi.spyOn(f.ctx.sessionQuery, 'listSessions').mockImplementationOnce(async (...args) => {
       const records = await list(...args)
-      f.ctx.sessions.create(brandString<SessionId>('late-borrower'), { meta: { cwd: f.worktree.path } })
+      await createLiveSession(f.ctx, { id: brandString<SessionId>('late-borrower'), meta: { cwd: f.worktree.path } })
       return records
     })
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
@@ -506,7 +516,8 @@ describe('archive-triggered worktree cleanup', () => {
 
   it('treats a subagent child whose parent is unknown to the corpus as unarchived', async () => {
     const f = await fixture()
-    f.ctx.sessions.create(brandString<SessionId>('orphan-child'), {
+    await createLiveSession(f.ctx, {
+      id: brandString<SessionId>('orphan-child'),
       meta: { cwd: f.worktree.path, origin: 'subagent', parentSession: brandString<SessionId>('never-existed') },
     })
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
@@ -524,7 +535,7 @@ describe('archive-triggered worktree cleanup', () => {
   it('keeps one entry per entered directory, skips an entry record whose payload fails validation, and reclaims only creations', async () => {
     const f = await fixture()
     const handle = await f.ctx.sessionProjections.register(worktreeProjection)
-    const visitor = f.ctx.sessions.create(brandString<SessionId>('visitor'), { meta: { cwd: f.root } })
+    const visitor = await createLiveSession(f.ctx, { id: brandString<SessionId>('visitor'), meta: { cwd: f.root } })
     appendPluginRecord(visitor, ENTERED_RECORD, { path: f.worktree.path, branch: 'first', repositoryRoot: f.root })
     appendPluginRecord(visitor, ENTERED_RECORD, { path: f.worktree.path, repositoryRoot: f.root })
     const state = handle.stateOf(visitor)

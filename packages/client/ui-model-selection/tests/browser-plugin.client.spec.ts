@@ -96,8 +96,8 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
     ++seq
     return Promise.resolve({ ok: true as const, value: { selected } })
   }
-  const sessionRemote = {
-    modelCatalog: () => {
+  const modelsRemote = {
+    catalog: () => {
       calls.models += 1
       if (catalogFailure) return Promise.reject(new Error('catalog offline'))
       return Promise.resolve({
@@ -110,6 +110,8 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
         },
       })
     },
+  }
+  const sessionRemote = {
     selectModel: async (payload: SessionSelectModelRequest) => {
       calls.select += 1
       lastSelection = payload
@@ -128,7 +130,8 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
       return result
     },
   }
-  const remote = Object.assign(new TestRemote(ctx), { session: sessionRemote, subagents: subagentRemote })
+  const remote = Object.assign(new TestRemote(ctx), { session: sessionRemote, subagents: subagentRemote, models: modelsRemote })
+  ctx.reflect.provide('remote.models', modelsRemote)
   ctx.reflect.provide('remote.session', sessionRemote)
   ctx.reflect.provide('remote.subagents', subagentRemote)
   const blocks = new Map<SessionId, { reason: string } | undefined>()

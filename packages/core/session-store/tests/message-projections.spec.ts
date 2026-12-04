@@ -1,8 +1,11 @@
+import { memoryContext } from './context.ts'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { fixtureLive, fixturePrepared, fixtureSession } from './fixtures.ts'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
-import SessionStore, { Session, foldSurface } from '../src/index.ts'
+import SessionStore, { foldSurface } from '../src/index.ts'
 import { type SessionId, SessionSeq, SessionLogOffset, deriveEventMessage } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionMessageProjection } from '@deepseek-ai/dsh-session'
 import { MESSAGE_PROJECTION_EVENT_TYPES } from '@deepseek-ai/dsh-session'
@@ -36,19 +39,21 @@ function input(session: SessionInterface) {
 }
 
 describe('plugin-owned message projections', () => {
-  it('refuses required events when no interpreter is supplied', () => {
+  it('refuses required events when no interpreter is supplied', async () => {
+    const ctx = await memoryContext()
     const type = [...MESSAGE_PROJECTION_EVENT_TYPES][0]!
     const event = { type, seq: SessionSeq(0), time: 0, data: {} } as SessionEvent
-    const session = Session.create(brandString<SessionId>('missing'))
+    const session = (await fixtureSession(ctx, brandString<SessionId>('missing')))
     expect(() => session.append(event.type as 'test/project', event.data as never)).toThrow(/requires a message projection/)
     expect(() => foldSurface([event])).toThrow(/requires a message projection/)
-    expect(() => Session.create(session.id, [event])).toThrow(/requires a message projection/)
+    await expect(fixtureSession(ctx, session.id, [event])).rejects.toThrow(/requires a message projection/)
     expect(session.seq).toBe(0)
   })
 
-  it('applies generic decisions atomically and replays them through detached folds', () => {
+  it('applies generic decisions atomically and replays them through detached folds', async () => {
+    const ctx = await memoryContext()
     const definitions = [projection]
-    const session = Session.create(brandString<SessionId>('pure'), undefined, undefined, undefined, definitions)
+    const session = (await fixtureSession(ctx, brandString<SessionId>('pure'), undefined, undefined, undefined, definitions))
     const source = input(session)
     const original = session.deriveMessages()
     expect(() => session.append('test/project', { seq: source.seq, text: 'reject' })).toThrow('rejected decision')
@@ -62,8 +67,9 @@ describe('plugin-owned message projections', () => {
     expect(source.data.content).toEqual([{ type: 'text', text: 'original' }])
   })
 
-  it.each(['projected', 'reject'])('admits message projections through array append (%s)', (text) => {
-    const session = Session.create(brandString<SessionId>('array-projection'), undefined, undefined, undefined, [projection])
+  it.each(['projected', 'reject'])('admits message projections through array append (%s)', async (text) => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('array-projection'), undefined, undefined, undefined, [projection]))
     const original = createUserMessage({ content: [{ type: 'text', text: 'original' }], source: { kind: 'user' } })
     const append = () => session.append([
       ['user/message', original, { surfaceOp: 'append' }],
@@ -84,24 +90,31 @@ describe('plugin-owned message projections', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const fiber = await ctx.plugin({
       inject: ['sessions'],
       apply(owner: Context) { owner.sessions.registerMessageProjection(projection) },
     })
     expect(() => ctx.sessions.registerMessageProjection(projection)).toThrow(/already registered/)
-    const live = ctx.sessions.create(brandString<SessionId>('live'))
+    const live = (await fixtureLive(ctx, brandString<SessionId>('live')))
     const source = input(live)
     live.append('test/project', { seq: source.seq, text: 'changed' })
-    const pending = ctx.sessions.create(brandString<SessionId>('pending'))
+    const pending = (await fixtureLive(ctx, brandString<SessionId>('pending')))
     input(pending)
     pending.append('test/project', { seq: source.seq, text: 'changed' })
     const before = live.deriveMessages()
-    const child = ctx.sessions.fork(live)
+    const childId = brandString<SessionId>('fork-child')
+    const child = (await fixtureLive(ctx, childId, {
+      seed: [...live.snapshotEvents()],
+      meta: { ...live.header, id: childId },
+      inheritedEventCount: live.inheritedEventCount,
+      eventState: 'shared-frozen',
+    }))
     expect(child.deriveMessages()).toEqual(before)
-    const restored = ctx.sessions.prepare(brandString<SessionId>('restore'), {
+    const restored = (await fixturePrepared(ctx, brandString<SessionId>('restore'), {
       seed: [...live.snapshotEvents()], meta: { ...live.header, id: brandString<SessionId>('restore') },
       inheritedEventCount: live.inheritedEventCount, eventState: 'shared-frozen',
-    })
+    }))
     ctx.effect(() => ctx.sessions.enter(restored))
     ctx.sessions.announce(restored)
     expect(restored.deriveMessages()).toEqual(before)
@@ -117,8 +130,9 @@ describe('plugin-owned message projections', () => {
     expect(before[0]?.content).toEqual([{ type: 'text', text: 'changed' }])
   })
 
-  it('applies a supplied interpreter to a loaded window with absolute sequences', () => {
-    const session = Session.create(brandString<SessionId>('window'), undefined, undefined, undefined, [projection])
+  it('applies a supplied interpreter to a loaded window with absolute sequences', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('window'), undefined, undefined, undefined, [projection]))
     input(session)
     const source = input(session)
     session.append('test/project', { seq: source.seq, text: 'window' })
@@ -128,8 +142,9 @@ describe('plugin-owned message projections', () => {
     expect(surface.deriveEventMessage(source)?.content).toEqual([{ type: 'text', text: 'window' }])
   })
 
-  it('does not retain an interpreter for a candidate that never committed', () => {
-    const session = Session.create(brandString<SessionId>('candidate'))
+  it('does not retain an interpreter for a candidate that never committed', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('candidate')))
     const source = input(session)
     const definitions: SessionMessageProjection[] = [projection]
     const surface = new SurfaceManager(session.snapshotEvents(), undefined, definitions)

@@ -2,8 +2,8 @@
  * `@deepseek-ai/dsh-im` — platform-neutral IM host. The core stores admitted messages, runs the `im/message`
  * waterfall, hosts sessions, publishes outbound messages with durable receipts, tracks session turn activity, and
  * drives output renderers. It never renders platform output itself: routing strategies, session commands, and output
- * renderers are separate plugins; the optional default dispatcher (`config.defaultDispatch`) only receives what every
- * routing listener passed on.
+ * renderers are separate plugins; the dispatchers (a rule's `dispatch`) only receive what
+ * every routing listener passed on. Plugins add admission rules at run time through `ctx.im.sources.provide`.
  */
 import { Service, type Context } from '@deepseek-ai/cordis'
 import { PlatformError, toText } from '@deepseek-ai/cordis-plugin-im-core'
@@ -18,17 +18,18 @@ import type {
   ImSendResult, ImSourceConfig, ImStatus,
 } from './api.ts'
 import { ImMessageKey, splitKey } from './api.ts'
-import { Config } from './config.ts'
+import { Config, DISPATCHER_PROMPT_SECTION } from './config.ts'
 import { ImError } from './error.ts'
 import { ImActivityTracker } from './activity.ts'
 import { ImFormatter } from './format.ts'
 import { ImAgentHost } from './hosting.ts'
-import { ImDispatcher } from './dispatcher.ts'
+import { ImDispatchers } from './dispatcher.ts'
 import { ImIntake, admit, draftOf, hasUnreadForward, readWithin } from './intake.ts'
 import { ImMediaStore } from './media.ts'
 import { ImOutputRegistry } from './outputs.ts'
 import { ImSender } from './send.ts'
 import { ImSessionHost } from './sessions.ts'
+import { ImSourceRegistry } from './sources.ts'
 import { ImStore, inputBytes } from './store.ts'
 import { applyTools } from './tools.ts'
 
@@ -79,8 +80,10 @@ export class ImService extends Service implements ImApi {
   readonly sender: ImSender
   /** `satori/receive` intake and the `im/message` dispatch loop. */
   readonly intake: ImIntake
-  /** The default dispatcher behind every other `im/message` listener; undefined when `config.defaultDispatch` is absent. */
-  readonly dispatcher: ImDispatcher | undefined
+  /** The dispatchers of the sources, behind every other `im/message` listener. */
+  readonly dispatchers: ImDispatchers
+  /** `ctx.im.sources`: the admission rules plugins provide. */
+  readonly sources: ImSourceRegistry
   /** Per-turn activity of hosted sessions, emitted as `im/activity`. */
   readonly activity: ImActivityTracker
   readonly outputs: ImOutputRegistry
@@ -90,19 +93,12 @@ export class ImService extends Service implements ImApi {
    * are owned by this one (a session opened from a tool call must not belong to the calling agent's scope).
    */
   private readonly home: Context
-  private readonly sources = new Map<string, ImSourceConfig>()
   private timer: ReturnType<typeof setInterval> | undefined
   private closing = false
 
   constructor(ctx: Context, readonly config: ImConfig) {
     super(ctx, 'im')
     this.home = ctx
-    for (const source of config.sources) {
-      if (!source.id.trim() || !source.bot.trim() || this.sources.has(source.id)) {
-        throw new ImError('configuration', 'IM sources require unique nonempty ids and a nonempty bot id.')
-      }
-      this.sources.set(source.id, source)
-    }
     this.store = new ImStore(ctx, config)
     this.history = this.store
     this.media = new ImMediaStore(ctx, config)
@@ -114,14 +110,26 @@ export class ImService extends Service implements ImApi {
     this.sender = new ImSender(ctx, config, {
       store: this.store,
       sessions: this.sessions,
+      // `this.sources` is created right after; the lookup only runs once a publication is targeted.
+      source: id => this.sources.get(id),
       announced: key => this.intake.announced(key),
       onResult: (bot, result) => { if (this.closing) this.recordOutbound(bot, result) },
     })
-    const dispatcher = config.defaultDispatch === undefined ? undefined : new ImDispatcher(config.defaultDispatch, this.sessions)
-    this.dispatcher = dispatcher
+    const dispatchers = new ImDispatchers(this.sessions)
+    this.dispatchers = dispatchers
+    this.sources = new ImSourceRegistry(config, {
+      validate: (source) => { dispatchers.build(source) },
+      changed: (source, present) => {
+        dispatchers.update(source, present)
+        // A provider that replaces a rule withdraws and provides it in one turn; pumping after that turn keeps the
+        // pending messages of the rule from being judged while it is briefly absent.
+        queueMicrotask(() => { this.intake.pump() })
+      },
+    })
     this.intake = new ImIntake(ctx, config, this.store, {
+      sources: this.sources,
       event: (message, source) => this.event(message, source),
-      ...dispatcher === undefined ? {} : { unhandled: (event: ImMessageEvent) => dispatcher.handle(event) },
+      unhandled: (event: ImMessageEvent) => dispatchers.handle(event),
     })
     this.activity = new ImActivityTracker(ctx, {
       hosted: id => this.sessions.hosted(id),
@@ -167,19 +175,18 @@ export class ImService extends Service implements ImApi {
       checkActive()
       await this.sender.start()
       checkActive()
+      this.sources.start(Date.now())
       offSend = ctx.on('send', (bot, result) => { this.recordOutbound(bot, result) }, { global: true })
       this.activity.start()
       this.outputs.start()
       ctx.inject(['tools', 'systemPrompt'], (scoped) => { applyTools(scoped, this, this.config) })
-      const dispatcher = this.dispatcher
-      if (dispatcher !== undefined) {
-        ctx.inject(['systemPrompt'], (scoped) => {
-          const { prompt } = dispatcher.config
-          scoped.systemPrompt.section({
-            name: prompt.name, order: prompt.order, interpolate: false, text: ({ agent }) => dispatcher.guidance(agent),
-          })
+      // One section serves every dispatcher session.
+      const { name, order } = DISPATCHER_PROMPT_SECTION
+      ctx.inject(['systemPrompt'], (scoped) => {
+        scoped.systemPrompt.section({
+          name, order, interpolate: false, text: ({ agent }) => this.dispatchers.guidance(agent),
         })
-      }
+      })
       openReceive()
     })()
     let teardownTask: Promise<void> | undefined
@@ -268,8 +275,8 @@ export class ImService extends Service implements ImApi {
   }
 
   /**
-   * Configured admission rule by id.
-   * @param id - the operator id of the source.
+   * Admission rule by id, among the rules plugins provide.
+   * @param id - the id of the source.
    * @returns the source, or undefined when no source carries that id.
    */
   source(id: string): ImSourceConfig | undefined {
@@ -357,7 +364,7 @@ export class ImService extends Service implements ImApi {
     if (message.chat.id !== record.ref.id) {
       throw new ImError('access', `Message ${id} belongs to chat ${message.chat.id}, not ${record.ref.id}.`)
     }
-    const source = admit([...this.sources.values()], bot.id, message)
+    const source = admit(this.sources.list(), bot.id, message)
     if (source === undefined) throw new ImError('access', `Message ${id} of chat ${chat} is admitted by no source.`)
     const draft = draftOf(bot, message, source, 'platform')
     if (inputBytes(draft) > this.config.maxInputBytes) {
@@ -416,7 +423,7 @@ export class ImService extends Service implements ImApi {
   status(): ImStatus {
     return {
       bots: this.home.bots.map(bot => ({ id: bot.id, platform: bot.platform, sid: bot.sid, status: bot.status })),
-      sources: [...this.sources.values()],
+      sources: this.sources.list(),
       sessions: this.sessions.list(),
       pendingDeliveries: this.sessions.pendingDeliveries(),
       pendingMessages: this.store.pending().length,

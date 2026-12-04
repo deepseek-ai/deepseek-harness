@@ -1,5 +1,9 @@
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
-import { describeEnd, remoteCommand, shellQuote, sshOptionQuote } from '../src/openssh.ts'
+import { Context } from '@deepseek-ai/cordis'
+import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
+import { commandRunner, describeEnd, remoteCommand, shellQuote, sshOptionQuote } from '../src/openssh.ts'
 
 describe('OpenSSH quoting', () => {
   it('single-quotes shell words, including embedded single quotes', () => {
@@ -12,10 +16,35 @@ describe('OpenSSH quoting', () => {
   })
 
   it('runs a stdio execution process with quoted executable and daemon paths', () => {
-    const command = remoteCommand({ node: '/opt/node here', daemonPath: "/opt/it's here/daemon.js", digest: 'expected-digest' })
+    const remote = { node: '/opt/node here', daemonPath: "/opt/it's here/daemon.js", digest: 'expected-digest', ripgrep: undefined }
+    const command = remoteCommand(remote)
     expect(command).toContain(`exec ${shellQuote('/opt/node here')} ${shellQuote('--input-type=module')} ${shellQuote('-e')}`)
-    expect(command).toContain(["/opt/it's here/daemon.js", 'serve', '--stdio'].map(shellQuote).join(' '))
+    expect(command.endsWith(["/opt/it's here/daemon.js", 'serve', '--stdio'].map(shellQuote).join(' '))).toBe(true)
     expect(command).toContain('expected-digest')
+    expect(remoteCommand({ ...remote, ripgrep: '/opt/rg here/rg' }).endsWith(
+      ["/opt/it's here/daemon.js", 'serve', '--stdio', '--ripgrep', '/opt/rg here/rg'].map(shellQuote).join(' '),
+    )).toBe(true)
+  })
+})
+
+describe('OpenSSH helper commands', () => {
+  it('passes text and binary standard input through unchanged', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LocalSubprocessRuntime)
+    try {
+      const run = commandRunner(ctx.subprocess, tmpdir(), 1000, 4096)
+      const digest = [process.execPath, '-e', 'process.stdout.write(require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(0)).digest("hex"))'] as const
+      const bytes = Uint8Array.from({ length: 70_000 }, (_, index) => index % 256)
+      const signal = new AbortController().signal
+      await expect(run(digest, [], { input: bytes, signal })).resolves.toMatchObject({ exitCode: 0, stdout: createHash('sha256').update(bytes).digest('hex') })
+      await expect(run(digest, [], { input: 'text', signal })).resolves.toMatchObject({ stdout: createHash('sha256').update('text').digest('hex') })
+      // A command that exits without reading its input is judged by its outcome: input larger than a pipe holds makes the
+      // write fail once the command is gone, and that failure is not reported.
+      const unread = new Uint8Array(4 * 1024 * 1024)
+      await expect(run([process.execPath, '-e', 'process.exit(3)'], [], { input: unread, signal })).resolves.toMatchObject({ exitCode: 3 })
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 })
 

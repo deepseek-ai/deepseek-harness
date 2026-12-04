@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import {
   SessionLogOffset,
@@ -17,6 +18,7 @@ import {
 } from '../src/catalog.ts'
 import type { SubagentCatalogState } from '../src/catalog.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const header: SessionHeader = {
   version: SESSION_FORMAT_VERSION,
@@ -58,7 +60,8 @@ describe('subagent catalog projection', () => {
     const ctx = new Context()
     try {
       await ctx.plugin(SessionStore)
-      const parent = ctx.sessions.create(header.id)
+      await ctx.plugin(MemorySessionDataService)
+      const parent = await createLiveSession(ctx, { id: header.id })
       const before = Date.now()
       establishExternalCatalogChild(parent, brandString<SessionId>('external'), 'External work', 'agent-1')
       const events = parent.snapshotEvents()
@@ -80,9 +83,10 @@ describe('subagent catalog projection', () => {
     const ctx = new Context()
     try {
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.sessionProjections.register(subagentCatalogProjectionDefinition)
-      const parent = ctx.sessions.create(header.id)
+      const parent = await createLiveSession(ctx, { id: header.id })
       const changes = vi.fn()
       ctx.sessionProjections.onChanged(changes)
       expect(ctx.sessionProjections.snapshot(parent).values.subagentCatalog).toEqual([])
@@ -204,6 +208,7 @@ describe('subagent catalog projection', () => {
     const ctx = new Context()
     try {
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.sessionProjections.register(subagentCatalogProjectionDefinition)
       const events = [
@@ -246,6 +251,7 @@ describe('named catalog membership', () => {
   it('reuses version-6 unnamed checkpoints and folds only the named suffix', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       const apply = vi.fn(subagentCatalogProjectionDefinition.apply)
       await ctx.sessionProjections.register({ ...subagentCatalogProjectionDefinition, apply })

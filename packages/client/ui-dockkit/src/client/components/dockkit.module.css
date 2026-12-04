@@ -253,19 +253,63 @@
    their 80px floor, so what no longer fits scrolls here on the wheel, with no
    scrollbar drawn. `touch-action: none` keeps a touch press-and-move a tab drag
    rather than a pan the scroller would claim and cancel the pointer for.
-   `data-dockkit-strip-scroll` names the hidden sides (`start`, `end`, or
-   both); each hidden side fades the chips out over 24px into whatever ground
-   the pane draws, so the row reads as continuing under the controls. */
+   Each side that hides chips fades them out over 24px into whatever ground the
+   pane draws, so the row reads as continuing under the controls. The mask
+   below draws that fade from the box's own inline scroll position: the
+   stylesheet alone keeps it current, and no script observes the scroll. */
+
+/* How deep each edge currently fades, as lengths the mask interpolates.
+   0px is the identity mask, which is also what the inactive timeline of a box
+   that does not overflow leaves behind. */
+@property --dsh-dockkit-strip-fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --dsh-dockkit-strip-fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* The start edge's fade deepens from 0px to 24px over the first 24px of
+   travel. The end edge's fade relaxes from 24px to 0px over the last 24px of
+   travel, as the chips it was hiding come into reach. Between those ranges
+   both edges stay fully faded. */
+@keyframes dockkitStripFadeStart {
+  from { --dsh-dockkit-strip-fade-start: 0px; }
+  to { --dsh-dockkit-strip-fade-start: var(--dsh-dockkit-strip-fade); }
+}
+
+@keyframes dockkitStripFadeEnd {
+  from { --dsh-dockkit-strip-fade-end: var(--dsh-dockkit-strip-fade); }
+  to { --dsh-dockkit-strip-fade-end: 0px; }
+}
+
 .stripTabs {
+  /* The band a hidden side fades its chips out over, the distance the fades
+     ramp over, and the widest clearance `scroll-padding-inline` keeps for a
+     chip that the browser's nearest alignment brings into view (the active
+     chip, placed from TabPanel.tsx). */
+  --dsh-dockkit-strip-fade: 24px;
   display: flex;
   flex: 0 1 auto;
   align-items: center;
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  /* The scroll to a newly active chip glides; `jumpTo` in TabPanel.tsx
-     overrides this for the placements that must not animate. */
+  /* The scroll to a newly active chip glides; TabPanel.tsx overrides this for
+     the placements that must not animate. */
   scroll-behavior: smooth;
+  /* Nearest alignment handles an oversized target by pinning its start edge,
+     which would clip a chip's end. One chip renders no narrower than 101px
+     here: .tab's 80px content-box min-width plus 20px padding, plus 1px of
+     slack. So the padding is the band only while half the box still leaves
+     that much room (boxes of 149px and wider), and shrinks below that: 5.5px
+     in a 112px box, none in a box narrower than the chip itself. A narrow box
+     keeps its chip fully visible and gives up part of the fade-band clearance. */
+  scroll-padding-inline: max(0px, min(var(--dsh-dockkit-strip-fade), calc(50% - 50.5px)));
   scrollbar-width: none;
   touch-action: none;
 }
@@ -274,16 +318,18 @@
   display: none;
 }
 
-.stripTabs[data-dockkit-strip-scroll='end'] {
-  mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
-}
-
-.stripTabs[data-dockkit-strip-scroll='start'] {
-  mask-image: linear-gradient(to right, transparent, black 24px);
-}
-
-.stripTabs[data-dockkit-strip-scroll='start end'] {
-  mask-image: linear-gradient(to right, transparent, black 24px, black calc(100% - 24px), transparent);
+/* Scroll-driven animations only. An engine without them keeps a working,
+   wheel-scrollable strip that simply draws no edge fade. */
+@supports (animation-timeline: scroll(self inline)) {
+  .stripTabs {
+    /* Longhands: a later `animation` shorthand would reset the timeline and range. */
+    animation-name: dockkitStripFadeStart, dockkitStripFadeEnd;
+    animation-timing-function: linear, linear;
+    animation-fill-mode: both, both;
+    animation-timeline: scroll(self inline), scroll(self inline);
+    animation-range: 0 var(--dsh-dockkit-strip-fade), calc(100% - var(--dsh-dockkit-strip-fade)) 100%;
+    mask-image: linear-gradient(to right, transparent, black var(--dsh-dockkit-strip-fade-start), black calc(100% - var(--dsh-dockkit-strip-fade-end)), transparent);
+  }
 }
 
 /* Takes the free space and gives it all back first: a zero basis shrinks

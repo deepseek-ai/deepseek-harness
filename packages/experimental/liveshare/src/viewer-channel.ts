@@ -90,6 +90,36 @@ export interface ViewerAnswer {
 }
 
 /**
+ * Connection endpoint a viewer page reads one local image of a visible Session through.
+ *
+ * It is not a Remote endpoint: the owner's viewer reader answers it itself, before the Gateway, and
+ * serves only an image file that a visible Session's assistant messages reference with Markdown image
+ * syntax. The page calls it as `/api/liveshareViewer/image` with a {@link ViewerImageRequest} payload.
+ */
+export const VIEWER_IMAGE_ENDPOINT = 'liveshareViewer/image'
+
+/** Payload of one {@link VIEWER_IMAGE_ENDPOINT} call. */
+export interface ViewerImageRequest {
+  /** Absolute file path, as the page's file route names it. */
+  readonly path: string
+}
+
+/** Why the owner refuses one {@link VIEWER_IMAGE_ENDPOINT} call. */
+export type ViewerImageRefusalCode =
+  /** The payload names no absolute path. */
+  | 'liveshare/image-invalid'
+  /** No assistant message of a Session the reader can see references the path as an image. */
+  | 'liveshare/image-not-referenced'
+  /** The referenced file does not exist or is not a regular file. */
+  | 'liveshare/image-not-found'
+  /** The file's leading bytes are not a supported raster image format. */
+  | 'liveshare/image-unsupported'
+  /** The file exceeds the owner's image byte limit. */
+  | 'liveshare/image-too-large'
+  /** This owner composes no Session query, filesystem, or attachment service to serve the read. */
+  | 'liveshare/image-unavailable'
+
+/**
  * Refusal code for an endpoint a share reader may not call: the reason the `share-viewer` remote access
  * policy gives, and the code of the reader's own refusal of a stream another identity opened.
  */

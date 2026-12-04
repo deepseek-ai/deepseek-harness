@@ -151,7 +151,9 @@
   line-height: 24px;
 }
 
+/* The footer keeps one line at every width: its buttons never shrink and the test's result truncates. */
 .footer {
+  container: custom-server-footer / inline-size;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -165,6 +167,43 @@
   gap: 8px;
   min-width: 0;
   margin-left: auto;
+}
+
+.footerAction {
+  flex: none;
+}
+
+.footerShortLabel {
+  display: none;
+}
+
+/* Below the Plugins page bar's 600px, Delete shows only its icon in a square of the button's height, and the test its short label. */
+@container custom-server-footer (width < 600px) {
+  .footerLabel {
+    display: none;
+  }
+
+  .footerShortLabel {
+    display: inline;
+  }
+
+  .iconAction {
+    width: 36px;
+    padding-inline: 0;
+  }
+}
+
+/* The Plugins page's Uninstall colors. The outline variant takes its stroke and its hover background from the two custom properties. */
+.danger {
+  color: var(--dsw-alias-state-error-primary);
+  --dsh-button-outline-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent);
+  --dsw-alias-interactive-bg-hover: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, transparent);
+}
+
+/* The removal confirmation fills with the error color, as the Plugins page's uninstall confirmation does. */
+.dangerButton {
+  --dsw-alias-button-primary-fill: var(--dsw-alias-state-error-primary);
+  --dsw-alias-button-primary-hover: var(--dsw-alias-state-error-primary);
 }
 
 .form {
@@ -198,6 +237,12 @@
   border: 0;
 }
 
+/* A fieldset lays its legend out apart from its flex items, so the legend sets a field's label distance itself. */
+.rows > legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
 .row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) auto auto;
@@ -212,8 +257,13 @@
   gap: 8px;
 }
 
+/* An add entry spans its list at an input's height and the Add server button's text size; dashed like the Models page's add affordances. */
 .add {
-  align-self: flex-start;
+  height: 32px;
+  font-size: 13px;
+  line-height: 20px;
+  border: 1px dashed var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
 }
 
 .problems {

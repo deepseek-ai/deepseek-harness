@@ -1,7 +1,7 @@
 # The gallery asserts native open actions without launching them. Pin the
 # capability so headless Linux CI and desktop developer hosts expose the same
 # UI branch; platform opener behavior belongs to the Host unit tests.
-- id: session-controller
+- id: workspace-files
   config:
     nativeOpen: true
 - id: settings-controller

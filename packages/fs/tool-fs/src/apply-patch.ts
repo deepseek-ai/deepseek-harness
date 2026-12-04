@@ -5,6 +5,7 @@ import { executePatch } from './patch/index.ts'
 import { patchOutputSchema, patchToolValue, renderPatch, patchPresentationMeta } from './apply-patch-output.ts'
 import { presentPatchCall, presentPatchResult } from './apply-patch-presentation.ts'
 import type { FsEscalationArgs, FsSandboxController } from './sandbox.ts'
+import type { CallFileSelection } from './environment.ts'
 
 /** Model arguments after tool-schema validation. */
 interface ApplyPatchArgs extends FsEscalationArgs { input: string }
@@ -13,8 +14,9 @@ interface ApplyPatchArgs extends FsEscalationArgs { input: string }
  * Register the patch tool and its guidance with the same lifetime, using the shared mutation controller.
  * @param ctx - plugin effect scope and filesystem services.
  * @param sandbox - per-call policy resolver and denial mapper.
+ * @param selection - the plugin's selection of each call's files.
  */
-export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController): void {
+export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController, selection: CallFileSelection): void {
   ctx.tools.register(defineTool({
     name: 'apply_patch',
     guidance: {
@@ -41,9 +43,11 @@ export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController):
       render: (_args, value) => [{ type: 'text', text: renderPatch(value) }],
       presentationMeta: (_args, value) => patchPresentationMeta(value),
     },
+    environment: 'bound',
     async execute(args: ApplyPatchArgs, exec) {
-      const sandboxPolicy = await sandbox.resolvePolicy('apply_patch', args, exec)
-      return patchToolValue(await executePatch(ctx, sandbox, exec, { patch: args.input, sandboxPolicy }))
+      const policy = await sandbox.resolvePolicy('apply_patch', args, exec)
+      const files = await selection.files(exec)
+      return patchToolValue(await executePatch(ctx, files, sandbox, exec, { patch: args.input, policy }))
     },
     presentCall: args => presentPatchCall(args.input),
     presentResult: (_args, result) => presentPatchResult(result),

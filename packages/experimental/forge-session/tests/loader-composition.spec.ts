@@ -41,6 +41,7 @@ import type { SessionChangeRequest, SessionChangeRequestsListener } from '../src
 import type { ShellExecution } from '@deepseek-ai/dsh-shell'
 import type { ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * GitHub CLI fixture: `pr create` prints PR 8; `pr view` prints PR 9, whose description links PR 6;
@@ -505,7 +506,7 @@ suite('forge-session through a real cordis.yml Loader composition', () => {
     const row = ctx.sessionProjections.checkpoint(agent.session).forgeChangeRequests
     await entry?.fiber?.dispose()
     expect(ctx.sessionProjections.checkpoint(agent.session)).toHaveProperty('forgeChangeRequests', row)
-    expect(ctx.sessionProjections.checkpoint(ctx.sessions.create())).not.toHaveProperty('forgeChangeRequests')
+    expect(ctx.sessionProjections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('forge-after-unit-unload') }))).not.toHaveProperty('forgeChangeRequests')
   }, 60_000)
 
   it('binds the pull requests that shell calls inside a PTC program push, create, and view', async () => {
@@ -531,7 +532,7 @@ suite('forge-session through a real cordis.yml Loader composition', () => {
       return loaded
     }
     const { ctx } = await started()
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('forge-rule-folding') })
     expect(ctx.sessionProjections.checkpoint(session).forgeChangeRequests?.ver).toBe(version)
     // Providers unload before forge-session at shutdown; the folded rules, and so the checkpointed version, stay.
     for (const entry of ctx.loader.entries()) {
@@ -544,7 +545,7 @@ suite('forge-session through a real cordis.yml Loader composition', () => {
     context = undefined
     if (root !== undefined) await rm(root, { recursive: true, force: true })
     const restarted = await started()
-    expect(restarted.ctx.sessionProjections.checkpoint(restarted.ctx.sessions.create()).forgeChangeRequests?.ver).toBe(version)
+    expect(restarted.ctx.sessionProjections.checkpoint(await createLiveSession(restarted.ctx, { id: brandString<SessionId>('forge-rule-folding-restarted') })).forgeChangeRequests?.ver).toBe(version)
   }, 60_000)
 
   it.each(['native', 'ptc'] as const)('binds the merge requests glab creates and views through the %s executor, and polls them through the GitLab provider', async (mode) => {

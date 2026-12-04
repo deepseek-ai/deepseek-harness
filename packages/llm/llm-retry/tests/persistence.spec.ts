@@ -8,6 +8,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { RetryId } from '@deepseek-ai/dsh-llm-retry/types'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type {} from '../src/index.ts'
 
 const dirs: string[] = []
@@ -19,6 +20,7 @@ afterEach(async () => {
 async function backend(): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   const root = await mkdtemp(join(tmpdir(), 'dsh-llm-retry-jsonl-'))
   dirs.push(root)
   await ctx.plugin(JsonlSessionPersistence, { root })
@@ -29,7 +31,7 @@ describe('JSONL retry-event persistence', () => {
   it('round-trips the event losslessly without adding a model message', async () => {
     const ctx = await backend()
     try {
-      const session = ctx.sessions.create(brandString<SessionId>('retry-jsonl'))
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('retry-jsonl') })
       const handle = await ctx.sessionPersistence.create(session.header)
       session.append('turn/start', { turn: 1 })
       session.append('step/start', { turn: 1, step: 1 })

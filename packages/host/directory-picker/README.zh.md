@@ -53,7 +53,7 @@ web GUI 让操作者通过 OS 选择器或应用内浏览器选择工作区目�
 
 ### 可合并扩展的词汇
 
-`DirectoryPickerCapabilities` 是以能力类型为键的可合并扩展映射，`DirectoryPickerCapability` 从它派生联合类型。新后端通过声明合并将其形态加入此映射（条目的 `kind` 字面量必须等于其键），而无需改动本包。每个后端包还随附一个 browser 入口，在 ui-workspace 的 directory-flow slot 中注册匹配的交互，因此一行组合配置同时选择宿主能力与客户端流程。
+`DirectoryPickerCapabilities` 是以能力类型为键的可合并扩展映射，`DirectoryPickerCapability` 从它派生联合类型。新后端通过声明合并将其形态加入此映射（条目的 `kind` 字面量必须等于其键），而无需改动本包。后端包只提供 Host 能力；它的浏览器交互由独立的客户端包提供，注册一个 Component Factory，由[自适应目录选择](../directory-picker-auto/README.zh.md)的浏览器半部选中并渲染进 ui-workspace 的 directory-flow slot。
 
 ### 源码地图
 

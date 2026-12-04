@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import {
   runBuiltBenchmarkWorker,
@@ -55,7 +55,6 @@ const SOURCE_GENERATION_BY_ACCESS = {
 /** Expected durations on the reference machine before CI scaling and variance headroom. */
 const EXPECTED_MS = {
   migrationOpen: 220,
-  read: 8,
   sessionRestore: 24,
   projection: 14,
   firstOpenFirstHistory: 220,
@@ -67,7 +66,6 @@ const MIGRATION_OPEN_BUDGET_MS = ciTimeBudget(EXPECTED_MS.migrationOpen)
 /** Standard two-CPU CI reopen samples span 47.4–49.2 ms; 50 ms is the rounded expectation. */
 const EXPECTED_REOPEN_CI_MS = 50
 const REOPEN_OPEN_BUDGET_MS = Math.ceil(EXPECTED_REOPEN_CI_MS * PERFORMANCE_BUDGET_HEADROOM)
-const READ_BUDGET_MS = ciTimeBudget(EXPECTED_MS.read)
 const SESSION_RESTORE_BUDGET_MS = ciTimeBudget(EXPECTED_MS.sessionRestore)
 const PROJECTION_BUDGET_MS = ciTimeBudget(EXPECTED_MS.projection)
 const FIRST_OPEN_FIRST_HISTORY_BUDGET_MS = ciTimeBudget(EXPECTED_MS.firstOpenFirstHistory)
@@ -87,8 +85,9 @@ const AGENT_RETAINED_HEAP_BUDGET_MB = Math.ceil(
 const WORKER = join(import.meta.dirname, '..', '.dsh-build', 'session-open', 'session-open.worker.js')
 /**
  * Estimated storage wait of the phase endpoints, whose worker reports CPU time only for the whole run: open
- * and read access one Session log that the page cache usually holds; restore and projection start after the
- * file handle closes and process memory only.
+ * acquires the write handle, reads and validates the stored log, and for first open publishes the migrated
+ * generation; restore and projection run while that handle remains open and touch process memory only.
+ * snapshotEvents() materialization sits outside every phase and its budget.
  */
 const PHASE_IO_SHARE = { file: 0.1, memory: 0 } as const
 /** User scenario of each access kind. */
@@ -162,7 +161,6 @@ function summarizePhases(reports: readonly SessionOpenWorkerReport[]) {
   return {
     ...summarize(reports),
     openMs: phaseMetric(reports, 'openMs'),
-    readMs: phaseMetric(reports, 'readMs'),
     sessionRestoreMs: phaseMetric(reports, 'sessionRestoreMs'),
     projectionMs: phaseMetric(reports, 'projectionMs'),
   }
@@ -363,18 +361,21 @@ describe('Session opening benchmark prerequisites', () => {
     const mount = async () => {
       const ctx = new Context()
       contexts.push(ctx)
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-      return ctx.sessionPersistence
+      return ctx
     }
     try {
       const facts = await writeSyntheticReleasedV0Session(root, { turns: 2, textDeltas: 12 })
       expect({ events: facts.events, rows: facts.rows, frames: facts.frames }).toEqual({ events: 54, rows: 28, frames: 29 })
       const original = await readFile(facts.path)
       const directory = join(root, SYNTHETIC_SESSION_DIRECTORY)
-      const persistence = await mount()
-      const read = await persistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
+      const replayCtx = await mount()
+      const read = await replayCtx.sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
       const initial = await read.read()
-      const session = Session.fromRestore(read.header.id, initial.events, read.header, read.inheritedEventCount, initial.eventState)
+      const session = replaySessionFixture(replayCtx, {
+        id: read.header.id, events: initial.events, header: read.header, inheritedEventCount: read.inheritedEventCount, eventState: initial.eventState,
+      })
       expect(read.header.version).toBe(SESSION_FORMAT_VERSION)
       expect(initial.events.filter(event => event.type === 'system/message')).toHaveLength(1)
       expect(session.deriveMessages().map(({ id, role, content }) => ({ id, role, content }))).toEqual(
@@ -388,11 +389,11 @@ describe('Session opening benchmark prerequisites', () => {
       )
       await read.close()
       expect(await readdir(directory)).toEqual([SYNTHETIC_V0_FILENAME])
-      const writer = await persistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'write')
+      const writer = await replayCtx.sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'write')
       expect((await writer.read()).events).toEqual(initial.events)
       await writer.close()
       expect(await readdir(directory)).toContain(SYNTHETIC_CURRENT_FILENAME)
-      const reopened = await (await mount()).open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
+      const reopened = await (await mount()).sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
       expect((await reopened.read()).events).toEqual(initial.events)
       await reopened.close()
       expect(await readFile(facts.path)).toEqual(original)
@@ -411,12 +412,15 @@ describe('Session opening benchmark prerequisites', () => {
     try {
       const facts = await writeSyntheticRetrySession(root, { turns: 2, retriesPerTurn: 3 })
       expect({ events: facts.events, retryEvents: facts.retryEvents, frames: facts.frames }).toEqual({ events: 33, retryEvents: 12, frames: 17 })
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
       const read = await ctx.sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
       const { events, eventState } = await read.read()
       await read.close()
       expect(events.filter(event => event.type === 'llm/retry-started')).toHaveLength(6)
-      const session = Session.fromRestore(read.header.id, events, read.header, read.inheritedEventCount, eventState)
+      const session = replaySessionFixture(ctx, {
+        id: read.header.id, events, header: read.header, inheritedEventCount: read.inheritedEventCount, eventState,
+      })
       expect(session.deriveMessages().map(({ role, content }) => ({ role, content }))).toEqual([
         { role: 'system', content: [{ type: 'text', text: 'Synthetic system prompt.' }] },
         ...[1, 2].flatMap(turn => [
@@ -442,7 +446,7 @@ describe('opening a large Session for first open and post-upgrade reopen', () =>
 
   for (const access of ACCESS_BENCHMARKS) {
     describe(access.label, () => {
-      it('profiles all four phases under normal heap', async () => {
+      it('profiles open, restore, and projection phases under normal heap', async () => {
         const result = summarizePhases(await suite.sample(access.accessKind, 'phases'))
         console.log(JSON.stringify({
           benchmark: `session-open/${access.accessKind}/phases`,
@@ -450,24 +454,21 @@ describe('opening a large Session for first open and post-upgrade reopen', () =>
           result,
           budgetsMs: {
             open: access.openBudgetMs,
-            read: READ_BUDGET_MS,
             sessionRestore: SESSION_RESTORE_BUDGET_MS,
             projection: PROJECTION_BUDGET_MS,
           },
         }))
-        recordTimings(openCase(access, { suffix: 'phases', measures: 'File open, read, Session restore, and projection phases.' }), {
+        recordTimings(openCase(access, { suffix: 'phases', measures: 'Session data open, Session restore, and projection phases.' }), {
           openMs: { ms: result.openMs.median, ioShare: PHASE_IO_SHARE.file },
-          readMs: { ms: result.readMs.median, ioShare: PHASE_IO_SHARE.file },
           sessionRestoreMs: { ms: result.sessionRestoreMs.median, ioShare: PHASE_IO_SHARE.memory },
           projectionMs: { ms: result.projectionMs.median, ioShare: PHASE_IO_SHARE.memory },
-        }, { openMs: access.openBudgetMs, readMs: READ_BUDGET_MS, sessionRestoreMs: SESSION_RESTORE_BUDGET_MS, projectionMs: PROJECTION_BUDGET_MS })
+        }, { openMs: access.openBudgetMs, sessionRestoreMs: SESSION_RESTORE_BUDGET_MS, projectionMs: PROJECTION_BUDGET_MS })
         expectOpenWithinBudget(result.openMs.median, access.openBudgetMs)
-        expect(result.readMs.median).toBeLessThanOrEqual(READ_BUDGET_MS)
         expect(result.sessionRestoreMs.median).toBeLessThanOrEqual(SESSION_RESTORE_BUDGET_MS)
         expect(result.projectionMs.median).toBeLessThanOrEqual(PROJECTION_BUDGET_MS)
       })
 
-      it(`completes all four phases under a ${String(CONSTRAINED_HEAP_MB)} MB old-space limit`, async () => {
+      it(`completes all opening phases under a ${String(CONSTRAINED_HEAP_MB)} MB old-space limit`, async () => {
         const report = await suite.run(access.accessKind, 'phases', CONSTRAINED_HEAP_MB)
         console.log(JSON.stringify({
           benchmark: `session-open/${access.accessKind}/phases-constrained`,

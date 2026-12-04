@@ -7,7 +7,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import { type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolGuidance } from '@deepseek-ai/dsh-tools'
@@ -20,6 +20,7 @@ afterEach(async () => {
 async function mount(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -106,7 +107,7 @@ describe('tool guidance', () => {
 
   it('retires the guidance a Session saw once its tool unregisters, with the tool\'s plugin or its own disposer', async () => {
     const ctx = await mount()
-    const session = Session.create(brandString<SessionId>('guided-session'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('guided-session') })
     const commit = async () => {
       const assembly = await ctx.systemPrompt.assemble({ session })
       for (const { message, intent } of assembly.systemUpdates(false)) session.append('system/message', { turn: 1, step: 1, message }, intent)

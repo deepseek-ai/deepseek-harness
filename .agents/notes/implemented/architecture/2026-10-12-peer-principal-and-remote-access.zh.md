@@ -235,8 +235,8 @@ export function RemoteScope<This extends object, Args extends unknown[], Result>
 | `workspace/follow` | `global` | 无资源 | 是：工作区与会话 |
 | `session/control` | `global` | 无资源 | 是：会话 |
 | `session/list` | `global`（`_request` 无 `sessionId`） | 无资源 | 是：会话行 |
-| `session/modelCatalog` | `global` | 无资源 | 否 |
-| `session/canOpenWorkspacePath` | `global` | 无资源 | 否 |
+| `models/catalog` | `global` | 无资源 | 否 |
+| `desktopFiles/canOpen` | `global` | 无资源 | 否 |
 | `llm/listConfigurableProviders` | `global` | 无资源 | 否 |
 | `llm/listProviders` | `global` | 无资源 | 否 |
 | `commands/list` | session：`args.agentId`（Agent lookup 的 wire 字段） | Agent lookup `resource: 'session'` | 否 |
@@ -343,7 +343,7 @@ class RemoteAccessService {            // ctx.remoteAccess; Remote namespace rem
 以 liveshare 声明的 `share-viewer` principal 为例，说明业务状态到 binding 的推导留在业务包；示例中的 `shares` 代表业务包在内存中持有的分享状态：
 
 ```text
-const globalReader    = { name: 'share:global-reader',    resource: 'global',    actions: ['session/list', 'session/control', 'workspace/follow', 'session/modelCatalog', 'llm/listProviders', 'commands/list'] }
+const globalReader    = { name: 'share:global-reader',    resource: 'global',    actions: ['session/list', 'session/control', 'workspace/follow', 'models/catalog', 'llm/listProviders', 'commands/list'] }
 const sessionReader   = { name: 'share:session-reader',   resource: 'session',   actions: ['session/page', 'session/follow', 'session/list', 'session/control', 'workspace/follow', 'commands/list', 'event:api-session/status', 'event:api-session/added'] }
 const workspaceReader = { name: 'share:workspace-reader', resource: 'workspace', actions: ['workspace/follow'] }
 const forker          = { name: 'share:forker',           resource: 'session',   actions: ['session/fork'] }

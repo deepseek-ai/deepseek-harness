@@ -129,7 +129,8 @@
     "@types/picomatch": "^4.0.3",
     "clsx": "^2.1.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "@deepseek-ai/dsh-session-data-persisted": "workspace:*"
   },
   "files": [
     "locale/*.json",

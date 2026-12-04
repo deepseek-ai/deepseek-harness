@@ -1,4 +1,4 @@
 # This transcript includes the no-desktop state on every test platform.
-- id: session-controller
+- id: workspace-files
   config:
     nativeOpen: false

@@ -15,7 +15,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-command-feedback'
 import type {} from '@deepseek-ai/dsh-message-feedback'
 import type { Session as SessionInterface, SessionEvent, SessionOrigin } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import {
   SessionTelemetryBackend,
   SessionTelemetryCoordinator,
@@ -389,17 +388,6 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
         return
       }
       coordinator.captureSession(session, event.seq)
-    })
-    ctx.on('feedback/committed', (inspection) => {
-      const snapshot = structuredClone(inspection)
-      const committed = snapshot.events.at(-1)
-      if (committed === undefined) return
-      const session = Session.fromRestore(
-        snapshot.meta.id, snapshot.events, snapshot.meta, snapshot.inheritedEventCount,
-        'detached', ctx.sessions.messageProjections,
-      )
-      // fromRestore appends a lifecycle marker that this submission did not commit.
-      if (isFeedback(session, committed)) coordinator.captureSession(session, committed.seq)
     })
     if (batcher !== undefined) {
       // A finished turn is the Session's idle boundary; a disposal closes it for good.

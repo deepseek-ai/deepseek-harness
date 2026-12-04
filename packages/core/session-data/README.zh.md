@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-session-data` 定义构建一个 Session 所需的材料：`ReadonlySessionData` 与 `SessionData` 承载单个 Session 的头部、继承切点与事件日志，以及存储已追加事件的写句柄。任何数据都能在自己的日志上增量求值一个状态定义，并在包含端点的事件处 fork 子数据。`SessionDataService` 是抽象的 `ctx.sessionData` 服务，由 provider 创建和打开数据。本包是库，没有插件行；它还通过模块增强为 `Session` 与 `SessionStore` 接口贡献 `readonlyView` 与 `prepareFromData`。
+`dsh-session-data` 定义构建一个 Session 所需的材料：`ReadonlySessionData` 与 `SessionData` 承载单个 Session 的头部、继承切点与事件日志，以及存储已追加事件的写句柄。任何数据都能在自己的日志上增量求值一个状态定义，并在包含端点的事件处 fork 子数据。`SessionDataService` 是抽象的 `ctx.sessionData` 服务，由 provider 创建和打开数据。本包是库，没有插件行；它还通过模块增强为 `Session` 与 `SessionStore` 接口贡献 `readonlyView`、`prepare` 与 `create`。
 
 ## 目录
 
@@ -35,7 +35,7 @@ import { ArraySessionData, SessionDataService, SESSION_DATA_READONLY } from '@de
 import type { ReadonlySessionData, SessionData, SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
 ```
 
-`ctx.sessionData.create(header, options?)` 校验新 Session 的头部与 seed，返回尚未构建任何 Session 的可写 `SessionData`。`ctx.sessionData.open(id, { mode: 'write' })` 对以写入方式恢复的已存储 Session 返回可写数据；`open(id, { mode: 'read' })` 返回 `ReadonlySessionData` 快照，其 `persistedEventCount` 只统计已存储事件。
+`ctx.sessionData.create(id, meta?, options?)` 从 id 与 metadata 构建并校验新 Session 的头部与 seed；`create(header, options?)` 接受完整头部，返回尚未构建任何 Session 的可写 `SessionData`。`ctx.sessionData.open(id, { mode: 'write' })` 对以写入方式恢复的已存储 Session 返回可写数据；`open(id, { mode: 'read' })` 返回 `ReadonlySessionData` 快照，其 `persistedEventCount` 只统计已存储事件。
 
 ### 只读数据与可写数据
 
@@ -65,7 +65,7 @@ const turns: number = session.readonlyView().evaluateState(countTurns)
 
 ### fork 子数据
 
-`fork(childId, { at, meta? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。子日志继承事件 `[0..at]`，标记继承切点，并用 fork 结果关闭在 `at` 处仍未关闭的一轮；后端在创建时收到完整的子日志。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`。把子数据交给 `ctx.agents.createFromData(child, { mode: 'create', ... })`。
+`fork(childId, { at, meta? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。子日志继承事件 `[0..at]`，标记继承切点，并用 fork 结果关闭在 `at` 处仍未关闭的一轮；后端在创建时收到完整的子日志。子 header 默认继承源 `cwd`，由 `meta.cwd` 覆盖；其他 header 字段只来自 `meta`。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`。把子数据交给 `ctx.agents.createFromData(child, { mode: 'create', ... })`。
 
 ### 错误
 
@@ -79,7 +79,7 @@ const turns: number = session.readonlyView().evaluateState(countTurns)
 
 ### 模块增强
 
-加载包根入口会为 `dsh-session` 声明的两个接口各增加一个成员：`Session.readonlyView(): ReadonlySessionData` 与 `SessionStore.prepareFromData(data, options): Session`。发布形态的声明增强的是包根入口 `@deepseek-ai/dsh-session`。调用其中任一成员的程序必须导入本包并声明该依赖；只从 `dsh-session` 导入类型不会暴露这两个成员。
+加载包根入口会增强 `dsh-session` 声明的定义：`Session.readonlyView(): ReadonlySessionData` 与 `SessionStore.prepare(data, options): Session`。`prepare` 只做同步构造，不接管数据、不刷新、不进入也不公告；调用方负责刷新数据并运行生命周期。它接收共享的 `SessionConstructionOptions` `{ mode: 'create' | 'restore' }`。`Session.fromData(data, options)` 是作用于相同数据与 mode 的类静态构造入口。调用这些成员的程序必须导入本包并声明该依赖；只从 `dsh-session` 导入类型不会暴露它们。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现

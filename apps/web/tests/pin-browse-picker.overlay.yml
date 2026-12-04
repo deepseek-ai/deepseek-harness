@@ -1,13 +1,11 @@
-# Loader overlay for the real-host smoke (`dsh web --patch`): pin the
-# in-browser directory picker. The shipped row is `-auto`, which resolves to
-# the native OS chooser on a loopback bind with a local display — an
-# interaction a Playwright page cannot drive, so the resolved backend would
-# otherwise decide whether the smoke passes. The disable+insert pair mirrors
+# Loader overlay for the real-host smoke (`dsh web --patch`): make the shipped
+# adaptive directory picker resolve the in-browser dialog. It selects browse
+# whenever the deployment trusts a non-loopback authority; otherwise a
+# loopback bind with a local display resolves to the native OS chooser, an
+# interaction a Playwright page cannot drive. The test-only trusted host is
+# appended to the invocation's own trusted hosts so login and Remote-access
+# origins keep working; it authorizes no real browser origin. Mirrors
 # apps/web/tests/scaffold.ts.
-- id: directory-picker
-  disabled: true
-- insert:
-    - id: directory-picker-browse
-      name: '@deepseek-ai/dsh-host-directory-picker-browse'
-    - id: ui-directory-picker-browse
-      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'
+- id: connection
+  config:
+    trustedHosts: !!js ctx.webStartup.trustedHosts.concat(['directory-picker.preview.invalid'])

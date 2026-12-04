@@ -4,10 +4,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent, AgentFactory } from '@deepseek-ai/dsh-agent'
+import { createLiveSession, MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { SESSION_FORMAT_VERSION, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -66,7 +68,11 @@ async function harness(options: HarnessOptions = {}) {
   tempDirs.push(cwd)
   const ctx = new Context()
   contexts.push(ctx)
+  const memoryCtx = new Context()
+  contexts.push(memoryCtx)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
+  await memoryCtx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const preset = await ctx.sessionProjections.register(agentPresetProjectionDefinition)
@@ -146,7 +152,10 @@ async function harness(options: HarnessOptions = {}) {
   }
   const factory: AgentFactory = {
     async createAgent(_ownerCtx, create) {
-      const session = ctx.sessions.prepare(create.sessionId, create.meta === undefined ? {} : { meta: create.meta })
+      const session = await createUnpublishedSession(memoryCtx, {
+        id: create.sessionId,
+        meta: create.meta === undefined ? {} : create.meta,
+      })
       return publish(session, create.setup)
     },
     async resume(_ownerCtx, resume) {
@@ -159,11 +168,13 @@ async function harness(options: HarnessOptions = {}) {
         throw new Error(`test persistence cannot open Session "${id}" for writing`)
       }
       if (options.publishedByOtherResume?.has(id) === true) {
-        await publish(ctx.sessions.prepare(id, { meta: record.header, seed: [...record.events] }), undefined)
+        const session = await createUnpublishedSession(memoryCtx, { id, meta: record.header, seed: [...record.events] })
+        await publish(session, undefined)
         throw Object.assign(new Error(`session "${id}" is written by this process`), { name: 'SessionAlreadyOwnedError' })
       }
       resumed.push(id)
-      const session = ctx.sessions.prepare(id, {
+      const session = await createUnpublishedSession(memoryCtx, {
+        id,
         meta: record.header,
         seed: [...record.events, ...options.writtenSinceObservation?.get(id) ?? []],
       })
@@ -430,7 +441,11 @@ describe('session.create reuse of a live blank Session', () => {
 
   it('leaves a subagent identity to subagent routing', async () => {
     const { ctx, remote, cwd } = await harness({ presets: ['standard'] })
-    ctx.sessions.create(brandString<SessionId>('child'), {
+    // The harness serves stored records from a read-only double; publish the live child through this test's Memory scope.
+    const fixtures = ctx.isolate('sessionData')
+    await fixtures.plugin(MemorySessionDataService)
+    await createLiveSession(fixtures, {
+      id: brandString<SessionId>('child'),
       meta: { cwd, parentSession: brandString<SessionId>('parent'), origin: 'subagent' },
     })
 

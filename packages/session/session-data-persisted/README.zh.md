@@ -45,7 +45,7 @@ kind: "package-reference"
 
 ### 创建 Session 数据
 
-`create(header, options)` 校验 header、seed 与继承切点，再向已挂载后端申请写句柄。普通创建不向后端传递事件；数据在首次 `flush()` 时写入其 seed 以及 Session 进入 Store 之前追加的事件。fork 子会话（存在 `parentSource`）会追加继承标记，使用 Store 的消息投影通过 surface 回放，并在创建时把完整日志交给后端，因此无效的 fork 日志在存储任何内容之前就会失败。取消用的 `signal` 会传给后端。没有后端时，`create` 返回同一个数据类，但不带写句柄；其 `flush()` 与 `close()` 不做任何事。
+`create(header, options)` 校验 header、seed 与继承切点，而 `create(id, meta, options)` 先构建 header；两种形式随后都向已挂载后端申请写句柄。普通创建不向后端传递事件；数据在首次 `flush()` 时写入其 seed 以及 Session 进入 Store 之前追加的事件。fork 子会话（存在 `parentSource`）会追加继承标记，使用 Store 的消息投影通过 surface 回放，并在创建时把完整日志交给后端，因此无效的 fork 日志在存储任何内容之前就会失败。取消用的 `signal` 会传给后端。没有后端时，`create` 返回同一个数据类，但不带写句柄；其 `flush()` 与 `close()` 不做任何事。
 
 ### 打开已存储的 Session 数据
 

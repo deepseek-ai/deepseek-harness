@@ -7,6 +7,30 @@ const exec = promisify(execFile)
 /** GitHub account syntax shared by policy and commit-author validation. */
 export const LOGIN = /^[A-Za-z0-9-]+(?:\[bot\])?$/u
 const SHA = /^[0-9a-f]{40}$/u
+// Strip current and retired write-token names from the CLI and child environments.
+// A runner may still supply a retired name; neither CLI uses it to authenticate.
+const WRITE_CREDENTIAL_VARIABLES = ['APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DELEGATION_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN']
+// Credentials that must not reach child environments. The git fetch receives the read token
+// separately in its scoped http extraheader, never as a credential variable.
+const CREDENTIAL_VARIABLES = [
+  'READ_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', ...WRITE_CREDENTIAL_VARIABLES,
+  'GITHUB_APP_PRIVATE_KEY', 'DSH_APPROVAL_APP_PRIVATE_KEY',
+]
+
+/**
+ * Delete the write-scoped credentials from the environment once the publisher has read them.
+ * @param {NodeJS.ProcessEnv} [environment] Process environment to clear.
+ * @returns {void}
+ */
+export function purgeWriteCredentials(environment = process.env) {
+  for (const name of WRITE_CREDENTIAL_VARIABLES) delete environment[name]
+}
+
+function withoutCredentials(environment) {
+  const child = { ...environment }
+  for (const name of CREDENTIAL_VARIABLES) delete child[name]
+  return child
+}
 
 /**
  * Resolve GitHub author accounts for counted commits, retaining unknown authors in the denominator.
@@ -52,35 +76,43 @@ export async function resolveBlameAuthors(measurement, repository, api) {
 
 /**
  * Fetch complete history without checking out the PR and measure its old production lines once.
+ * Only the git fetch receives the read credential, and only inside its scoped
+ * http.<server>/.extraheader configuration. Every other git command and the python classifier get
+ * a credential-stripped environment, so write tokens and repository tokens stay in the publisher
+ * process.
  * @param {{repository: string, number: number, headSha: string}} pull Reviewed pull request.
  * @param {(path: string, options?: object) => Promise<unknown>} api GitHub API caller.
+ * @param {{token?: string, serverUrl?: string, environment?: NodeJS.ProcessEnv, run?: (file: string, args: string[], options?: object) => Promise<{stdout: string, stderr: string}>}} [options] Read token and child-process dependencies; token defaults to READ_TOKEN, serverUrl to GITHUB_SERVER_URL or github.com, environment to process.env, and run to the promisified execFile.
  * @returns {Promise<{totalLines: number, reviewerLines: Record<string, number>}>} Production ownership.
  */
-export async function productionOwnership(pull, api) {
-  const current = await api(`/repos/${pull.repository}/pulls/${pull.number}`)
-  if (current.head?.sha !== pull.headSha || !SHA.test(pull.headSha) || typeof current.base?.ref !== 'string') {
-    throw new Error('pull request changed or has no valid base branch')
-  }
-  const baseRef = `refs/heads/${current.base.ref}`
-  await exec('git', ['check-ref-format', baseRef])
-  const token = process.env.GITHUB_TOKEN
-  if (!token) throw new Error('GITHUB_TOKEN is not set')
-  const server = process.env.GITHUB_SERVER_URL ?? 'https://github.com'
-  const environment = {
-    ...process.env,
+export async function productionOwnership(pull, api, options = {}) {
+  const environment = options.environment ?? process.env
+  const token = options.token ?? environment.READ_TOKEN
+  if (!token) throw new Error('READ_TOKEN is not set')
+  const server = options.serverUrl ?? environment.GITHUB_SERVER_URL ?? 'https://github.com'
+  const run = options.run ?? exec
+  const childEnvironment = withoutCredentials(environment)
+  const gitEnvironment = {
+    ...childEnvironment,
     GIT_TERMINAL_PROMPT: '0',
     GIT_CONFIG_COUNT: '1',
     GIT_CONFIG_KEY_0: `http.${server}/.extraheader`,
     GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString('base64')}`,
   }
-  const { stdout: shallow } = await exec('git', ['rev-parse', '--is-shallow-repository'])
-  await exec('git', [
+  const current = await api(`/repos/${pull.repository}/pulls/${pull.number}`)
+  if (current.head?.sha !== pull.headSha || !SHA.test(pull.headSha) || typeof current.base?.ref !== 'string') {
+    throw new Error('pull request changed or has no valid base branch')
+  }
+  const baseRef = `refs/heads/${current.base.ref}`
+  await run('git', ['check-ref-format', baseRef], { env: childEnvironment })
+  const { stdout: shallow } = await run('git', ['rev-parse', '--is-shallow-repository'], { env: childEnvironment })
+  await run('git', [
     'fetch', '--no-tags', ...(shallow.trim() === 'true' ? ['--unshallow'] : []),
     `${server}/${pull.repository}.git`, baseRef, pull.headSha,
-  ], { env: environment, maxBuffer: 16 * 1024 * 1024 })
-  const { stdout: baseSha } = await exec('git', ['rev-parse', 'FETCH_HEAD'])
-  const { stdout } = await exec('python3', [
+  ], { env: gitEnvironment, maxBuffer: 16 * 1024 * 1024 })
+  const { stdout: baseSha } = await run('git', ['rev-parse', 'FETCH_HEAD'], { env: childEnvironment })
+  const { stdout } = await run('python3', [
     fileURLToPath(new URL('blame-production.py', import.meta.url)), baseSha.trim(), pull.headSha,
-  ], { maxBuffer: 16 * 1024 * 1024 })
+  ], { env: childEnvironment, maxBuffer: 16 * 1024 * 1024 })
   return resolveBlameAuthors(JSON.parse(stdout), pull.repository, api)
 }

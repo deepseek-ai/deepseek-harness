@@ -11,7 +11,7 @@ import { Context, type Fiber } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
@@ -849,7 +849,7 @@ describe('turn.complete reasons and sessions the bridge did not follow from the 
     agent.session.append('turn/end', { turn: 9, reason: { kind: 'completed' } })
     await waitFor(() => lines().length === 4)
     expect(lines()[3]).toBe('ends-mod: turn.complete 9 answer aborted=false answer="" usage=none')
-    const orphan = h.ctx.sessions.create(brandString<SessionId>('orphan'))
+    const orphan = await createLiveSession(h.ctx, { id: brandString<SessionId>('orphan') })
     orphan.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(lines()).toHaveLength(4)

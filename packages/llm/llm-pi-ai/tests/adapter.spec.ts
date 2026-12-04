@@ -495,7 +495,40 @@ describe('PiAiAdapter provider routing', () => {
       },
     })
     const result = await assemble(ctx, { provider: 'gateway', model: 'gateway-model', messages: [] })
-    expect(result.finish).toEqual({ kind: 'error', failure: { message: `500 ${body}`, code: 'SERVER' } })
+    expect(result.finish).toEqual({ kind: 'error', failure: { message: `500 ${body}`, code: 'SERVER', status: 500 } })
+  })
+
+  it.each([
+    ['openai-completions', (error: string) => `500: ${error}`],
+    ['openai-responses', (error: string) => `gateway API error (500): ${error}`],
+    ['google-generative-ai', (error: string) => `{"error":${error}}`],
+  ] as const)('classifies a gateway 500 that relays an upstream 401 as SERVER on %s', async (api, rendered) => {
+    vi.stubEnv('PI_TEST_KEY', 'test-key')
+    const error = JSON.stringify({ message: 'upstream returned an error response: status 401', upstream: { status: 401 } })
+    const server = await mockServer([{ status: 500, body: `{"error":${error}}` }])
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, {
+      providers: { gateway: { apiKeyEnv: 'PI_TEST_KEY', api, baseURL: server.url, models: [{ id: 'gateway-model' }] } },
+    })
+    // The Gemini implementation refuses an empty conversation before any request.
+    const result = await assemble(ctx, { provider: 'gateway', model: 'gateway-model', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })
+    expect(result.finish).toEqual({ kind: 'error', failure: { message: rendered(error), code: 'SERVER', status: 500 } })
+  })
+
+  it('reports the retry delay and request identifier of a rate-limited response', async () => {
+    const server = await mockServer([{
+      status: 429,
+      headers: { 'retry-after': '7', 'x-request-id': 'req_limited' },
+      body: JSON.stringify({ error: { message: 'slow down' } }),
+    }])
+    const ctx = await harness(server.url)
+    const result = await assemble(ctx, { model: 'deepseek-flash', messages: [] })
+    expect(result.finish).toMatchObject({
+      kind: 'error',
+      failure: { code: 'RATE_LIMIT', status: 429, providerRetryAfterMs: 7000, requestId: 'req_limited' },
+    })
+    expect(server.paths).toEqual(['/chat/completions'])
   })
 
   it('uses the resolved catalog context window for usage-based overflow detection', async () => {
@@ -607,7 +640,7 @@ describe('provider profile lifecycle', () => {
     expect(typeof info.context?.contextWindow).toBe('number')
   })
 
-  it('exposes pi-ai model thinking levels verbatim without inventing a provider default', async () => {
+  it('exposes pi-ai model thinking levels verbatim', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(LlmPiAi, {
@@ -639,6 +672,95 @@ describe('provider profile lifecycle', () => {
     // the reasoning option — exactly what naming no effort already does. The
     // capability is reported unavailable rather than offering that control.
     expect((await ctx.llm.resolveModelInfo('openai', 'gpt-4.1')).reasoning).toBeUndefined()
+  })
+
+  it('reports off as the default of a model that supports it, and no default otherwise', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, {
+      providers: {
+        'deepseek': {},
+        'acme-gateway': {
+          api: 'openai-responses',
+          baseURL: 'https://acme.test/v1',
+          models: [
+            { id: 'can-stop', reasoningEfforts: { off: null, high: 'high' } },
+            { id: 'always-thinks', reasoningEfforts: { low: 'low', high: 'high' } },
+          ],
+        },
+      },
+    })
+    // pi-ai runs a request that names no effort at `off`, so the picker shows that level instead of a provider default.
+    const off = brandString<ReasoningEffortId>('off')
+    expect((await ctx.llm.resolveModelInfo('deepseek', 'deepseek-flash')).reasoning?.defaultEffort).toBe(off)
+    expect((await ctx.llm.resolveModelInfo('acme-gateway', 'can-stop')).reasoning?.defaultEffort).toBe(off)
+    expect((await ctx.llm.resolveModelInfo('acme-gateway', 'always-thinks')).reasoning?.defaultEffort).toBeUndefined()
+  })
+
+  it.each([
+    ['openai-responses', 'reasoning', { effort: 'none' }],
+    ['anthropic-messages', 'thinking', { type: 'disabled' }],
+    // Chat Completions has no instruction of its own; `compat.thinkingFormat` selects a vendor form.
+    ['openai-completions', 'reasoning_effort', undefined],
+  ] as const)('turns reasoning off on %s only for a model that declares off', async (api, field, instruction) => {
+    vi.stubEnv('PI_TEST_KEY', 'test-key')
+    const rejected = { status: 401, body: JSON.stringify({ error: { message: 'expected mock failure' } }) }
+    const server = await mockServer([rejected, rejected, rejected])
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, {
+      providers: {
+        'acme-gateway': {
+          apiKeyEnv: 'PI_TEST_KEY',
+          api,
+          baseURL: server.url,
+          models: [
+            { id: 'can-stop', reasoningEfforts: { off: null, high: 'high' } },
+            { id: 'always-thinks', reasoningEfforts: { low: 'low', high: 'high' } },
+          ],
+        },
+      },
+    })
+    const request = { provider: 'acme-gateway', messages: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'hi' }] }] }
+    await assemble(ctx, { ...request, model: 'can-stop' })
+    await assemble(ctx, { ...request, model: 'can-stop', reasoningEffort: brandString<ReasoningEffortId>('off') })
+    await assemble(ctx, { ...request, model: 'always-thinks' })
+
+    const [unnamed, selectedOff, alwaysThinks] = server.requests
+    if (instruction === undefined) expect(unnamed).not.toHaveProperty(field)
+    else expect(unnamed).toHaveProperty(field, instruction)
+    expect(selectedOff).toEqual(unnamed)
+    expect(alwaysThinks).not.toHaveProperty(field)
+  })
+
+  it('sends the off field of a vendor thinking format that has no absent form, with or without a declared off', async () => {
+    vi.stubEnv('PI_TEST_KEY', 'test-key')
+    const rejected = { status: 401, body: JSON.stringify({ error: { message: 'expected mock failure' } }) }
+    const server = await mockServer([rejected, rejected])
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, {
+      providers: {
+        'acme-gateway': {
+          apiKeyEnv: 'PI_TEST_KEY',
+          api: 'openai-completions',
+          baseURL: server.url,
+          compat: { thinkingFormat: 'qwen' },
+          models: [
+            { id: 'can-stop', reasoningEfforts: { off: null, high: 'high' } },
+            { id: 'always-thinks', reasoningEfforts: { low: 'low', high: 'high' } },
+          ],
+        },
+      },
+    })
+    const request = { provider: 'acme-gateway', messages: [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'hi' }] }] }
+    await assemble(ctx, { ...request, model: 'can-stop' })
+    await assemble(ctx, { ...request, model: 'always-thinks' })
+
+    // Removing `off` from such a model does not restore the endpoint's own default.
+    const [canStop, alwaysThinks] = server.requests
+    expect(canStop).toHaveProperty('enable_thinking', false)
+    expect(alwaysThinks).toHaveProperty('enable_thinking', false)
   })
 
   it('uses a supported profile reasoning value as the model default and rejects an unsupported one', async () => {

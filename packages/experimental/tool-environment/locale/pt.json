@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ambientes de ferramentas",
+    "description": "Permite que o modelo execute ferramentas de arquivos em outro ambiente de execução registrado."
+  }
+}

@@ -56,7 +56,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-传输实现每次打开通道时，均通过 `ctx.subprocess` 启动全新的 `daemon.js serve --stdio` 进程；通道保持活跃期间，注册表复用该进程。传输实现负责进程的启动和终止。标准输入和输出承载注册表的通用协议。守护进程提供其自身进程中的文件系统和进程 API，注册表则在 dsh 中分发 origin 回调。提供方保留有大小上限的 stderr，以说明启动和连接失败的原因。将 Electron 可执行文件用作 Node 可执行文件时，会为其设置 `ELECTRON_RUN_AS_NODE=1`。
+传输实现每次打开通道时，均通过 `ctx.subprocess` 启动全新的 `daemon.js serve --stdio` 进程；通道保持活跃期间，注册表复用该进程。该进程以 `--ripgrep` 接收本宿主打包的 ripgrep，即本地 `glob` 和 `grep` 运行的可执行文件；无法解析该可执行文件时，进程不带它启动，提供方记录一条写明原因的警告，`glob` 和 `grep` 在该环境中以 `SEARCH_FAILED` 失败。传输实现负责进程的启动和终止。标准输入和输出承载注册表的通用协议。守护进程提供其自身进程中的文件系统和进程 API，注册表则在 dsh 中分发 origin 回调。提供方保留有大小上限的 stderr，以说明启动和连接失败的原因。将 Electron 可执行文件用作 Node 可执行文件时，会为其设置 `ELECTRON_RUN_AS_NODE=1`。
 
 [`src/index.ts`](src/index.ts) 负责提供方配置、进程创建和注册表登记。
 

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ForgeReviewData, ForgeReviewThread } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { LineThread } from './ReviewThreads.tsx'
+import type { LineThread, OutdatedThread } from './ReviewThreads.tsx'
 import { placeThread, type ThreadPlace, type ThreadView } from './review-threads.ts'
 
 /** What the changes view knows about its change request when it reads threads. */
@@ -70,7 +70,7 @@ export function useThreadRead(input: ThreadReadInput): ThreadReadState {
 export interface PlacedFileThreads {
   readonly lines: readonly LineThread[]
   readonly file: readonly ForgeReviewThread[]
-  readonly outdated: readonly ForgeReviewThread[]
+  readonly outdated: readonly OutdatedThread[]
   readonly unresolved: number
 }
 
@@ -101,13 +101,14 @@ const NONE: PlacedThreads = { entries: [], files: new Map(), unresolved: new Map
 export function usePlacedThreads(review: ForgeReviewData | null, view: ThreadView | null): PlacedThreads {
   const commits = view?.commits ?? null
   const end = view?.end ?? null
+  const gone = view?.gone ?? null
   return useMemo(() => {
-    if (review === null || end === null) return NONE
+    if (review === null || end === null || gone === null) return NONE
     const entries: PlacedThread[] = []
-    const files = new Map<string, { lines: LineThread[]; file: ForgeReviewThread[]; outdated: ForgeReviewThread[]; unresolved: number }>()
+    const files = new Map<string, { lines: LineThread[]; file: ForgeReviewThread[]; outdated: OutdatedThread[]; unresolved: number }>()
     const unresolved = new Map<string, number>()
     for (const thread of review.threads) {
-      const place = placeThread(thread, { head: review.headSha, end, commits })
+      const place = placeThread(thread, { head: review.headSha, end, commits, gone })
       entries.push({ thread, place })
       let group = files.get(thread.path)
       if (group === undefined) {
@@ -116,12 +117,12 @@ export function usePlacedThreads(review: ForgeReviewData | null, view: ThreadVie
       }
       if (place.kind === 'line') group.lines.push({ thread, place })
       else if (place.kind === 'file') group.file.push(thread)
-      else if (place.kind === 'outdated') group.outdated.push(thread)
+      else if (place.kind === 'outdated') group.outdated.push({ thread, place })
       if (!thread.resolved) {
         group.unresolved += 1
         unresolved.set(thread.path, group.unresolved)
       }
     }
     return { entries, files, unresolved }
-  }, [review, end, commits])
+  }, [review, end, commits, gone])
 }

@@ -1,0 +1,14 @@
+version: 1
+scenario: ptc-worktree
+profile: headless
+composition: ptc-persistent
+recording: authored
+header:
+  class: ptc-worktree
+  pin: true
+  toolSchemasSource: ptc-persistent
+platform: posix
+permission: workspace-write
+workspace:
+  setup: git-worktree
+  final: true

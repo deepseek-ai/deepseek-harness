@@ -613,7 +613,7 @@ describe.skipIf(MODE === 'record')('web e2e: rich-text quotes', () => {
     await assertFixtureInventory(SNAPSHOT_DIR, ['ui.expected.md'])
   }, 120_000)
 
-  it('keeps adjacent quote previews exclusive while crossing their hover gaps', async () => {
+  it('keeps the typed line layout and exclusive hover gaps of adjacent quote previews', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-quote-hover-gap'))
     const texts = ['First excerpt', 'Second excerpt'].map(line => Array.from({ length: 6 }, () => line).join('\n'))
     const quoted = texts.map(formatQuoteText)
@@ -633,12 +633,34 @@ describe.skipIf(MODE === 'record')('web e2e: rich-text quotes', () => {
       const draftQuotes = page.locator('[data-composer-quote] [data-quote-preview]')
       await expect.poll(() => draftQuotes.count()).toBe(2)
       await crossQuoteGap(page, draftQuotes.last(), texts[1]!, 'above')
+      const beforeOffset = scaffold.ctx.agents.get(brandString<SessionId>(SESSION_ID))!.session.seq
       const settled = scaffold.whenTurnSettled()
       await page.getByRole('button', { name: 'Send message' }).click()
-      await settled
+      const settledSessionId = await settled
+      const submitted = scaffold.ctx.agents.get(settledSessionId)!.session.snapshotEvents(beforeOffset)
+        .find(event => event.type === 'user/message' && event.data.source.kind === 'user')
+      expect(submitted).toMatchObject({ data: { content: [{ type: 'text', text: `${quoted[0]!}\n\n\nx\n\n\n${quoted[1]!}` }] } })
       await page.setViewportSize({ width: 600, height: 1000 })
       const sentQuotes = page.locator('[data-message-bubble] [data-quote-preview]').filter({ hasText: 'First excerpt' })
       await sentQuotes.last().waitFor()
+      const layout = await sentQuotes.last().locator('xpath=ancestor::*[@data-message-bubble][1]').evaluate((bubble) => {
+        const [first, second] = [...bubble.querySelectorAll('[data-quote-preview]')].map(quote => quote.getBoundingClientRect())
+        const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT, {
+          acceptNode: node => node.textContent === 'x' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP,
+        })
+        const range = document.createRange()
+        range.selectNodeContents(walker.nextNode()!)
+        const text = range.getBoundingClientRect()
+        return {
+          firstCenter: first!.top + first!.height / 2,
+          textTop: text.top,
+          textCenter: text.top + text.height / 2,
+          secondTop: second!.top,
+        }
+      })
+      // The typed line breaks put the text between the quotes on its own line.
+      expect(layout.textTop).toBeGreaterThan(layout.firstCenter)
+      expect(layout.secondTop).toBeGreaterThan(layout.textCenter)
       await sentQuotes.last().evaluate((element) => { element.scrollIntoView({ block: 'center' }) })
       await crossQuoteGap(page, sentQuotes.last(), texts[0]!, 'below')
       expect(tripwire.pageErrors).toEqual([])

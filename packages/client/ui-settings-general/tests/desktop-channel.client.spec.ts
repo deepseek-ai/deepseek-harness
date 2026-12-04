@@ -11,7 +11,7 @@ function fixture() {
   let listener: (state: DesktopChannelState) => void = () => {}
   const unsubscribe = vi.fn()
   const select = vi.fn(() => set.promise)
-  const source = new DesktopChannelSource({ get: () => get.promise, set: select,
+  const source = new DesktopChannelSource({ get: () => get.promise, set: select, unlockNightly: () => select(),
     subscribe(next) { listener = next; return unsubscribe } })
   return { source, get, set, select, unsubscribe, emit: (state: DesktopChannelState) => { listener(state) } }
 }
@@ -129,8 +129,8 @@ it('skips redundant healthy submits and unlocks from locked stable to nightly', 
   await f.get.promise
   await f.source.select('stable')
   expect(f.select).not.toHaveBeenCalled()
-  const unlocking = f.source.select('nightly')
-  expect(f.select).toHaveBeenCalledExactlyOnceWith('nightly')
+  const unlocking = f.source.unlockNightly()
+  expect(f.select).toHaveBeenCalledExactlyOnceWith()
   f.set.resolve({ kind: 'applied', state: nightly })
   await unlocking
   await f.source.select('nightly')

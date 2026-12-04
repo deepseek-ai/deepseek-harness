@@ -1,3 +1,6 @@
+import { memoryContext } from './context.ts'
+import type { Context } from '@deepseek-ai/cordis'
+import { fixtureRestored, fixtureSession } from './fixtures.ts'
 /** Tool additions bind to one historical request header across Session lifecycle paths. */
 import { describe, expect, it } from 'vitest'
 import { createDeveloperMessage } from '@deepseek-ai/dsh-llm'
@@ -5,7 +8,6 @@ import type { ToolSchema } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { buildForkSeed } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import { foldSurface } from '../src/surface.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -13,8 +15,8 @@ const first: ToolSchema = { name: 'search', description: 'First', parameters: { 
 const second: ToolSchema = { name: 'search', description: 'Second', parameters: { properties: { query: { type: 'string' } } } }
 const addition = () => createDeveloperMessage({ source: { kind: 'test' }, content: [{ type: 'tool-addition', toolName: 'search' }] })
 
-function opened(tools: ToolSchema[] = [first]) {
-  const session = Session.create(brandString<SessionId>('developer-header'))
+async function opened(ctx: Context, tools: ToolSchema[] = [first]) {
+  const session = (await fixtureSession(ctx, brandString<SessionId>('developer-header')))
   session.append('turn/start', { turn: 1 })
   session.append('step/start', { turn: 1, step: 1 })
   const headerSeq = session.append('request/header', { reason: 'initial', header: { config: { provider: 'test', model: 'test' }, tools } }).seq
@@ -22,8 +24,9 @@ function opened(tools: ToolSchema[] = [first]) {
 }
 
 describe('developer request-header references', () => {
-  it('resolves a tool addition against an earlier header in the same batch', () => {
-    const session = Session.create(brandString<SessionId>('batch-developer-header'))
+  it('resolves a tool addition against an earlier header in the same batch', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('batch-developer-header')))
     const message = addition()
     session.append([
       ['request/header', { reason: 'initial', header: { config: { provider: 'test', model: 'test' }, tools: [first] } }],
@@ -34,8 +37,9 @@ describe('developer request-header references', () => {
     expect(foldSurface(session.snapshotEvents()).nodes).toEqual([1])
   })
 
-  it.each([1, 2])('rejects a non-earlier batch header reference %s without committing a prefix', (reference) => {
-    const session = Session.create(brandString<SessionId>('invalid-batch-developer-header'))
+  it.each([1, 2])('rejects a non-earlier batch header reference %s without committing a prefix', async (reference) => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('invalid-batch-developer-header')))
     expect(() => session.append([
       ['request/header', { reason: 'initial', header: { config: { provider: 'test', model: 'test' }, tools: [first] } }],
       ['developer/message', { turn: 1, step: 1, headerSeq: SessionSeq(reference), message: addition() }, { surfaceOp: 'append' }],
@@ -44,8 +48,9 @@ describe('developer request-header references', () => {
     expect(session.surface.nodes).toEqual([])
   })
 
-  it('keeps an older header binding through compound changes, replacement, restore, and fork', () => {
-    const { session, headerSeq } = opened([first, { name: 'other', description: 'Other', parameters: {} }])
+  it('keeps an older header binding through compound changes, replacement, restore, and fork', async () => {
+    const ctx = await memoryContext()
+    const { session, headerSeq } = (await opened(ctx, [first, { name: 'other', description: 'Other', parameters: {} }]))
     session.append('request/header', { reason: 'change', header: { config: { provider: 'test', model: 'test' }, tools: [second] } })
     const message = createDeveloperMessage({ source: { kind: 'test' }, content: [
       { type: 'tool-removal', toolName: 'search' },
@@ -60,18 +65,19 @@ describe('developer request-header references', () => {
     expect(events[headerSeq]).toMatchObject({ data: { header: { tools: [first, { name: 'other', description: 'Other', parameters: {} }] } } })
     expect(replacement.data.message.content).toEqual([{ type: 'tool-addition', toolName: 'search' }])
     expect(foldSurface(events).nodes).toEqual([replacement.seq])
-    const restored = Session.fromRestore(session.id, events, session.header, SessionLogOffset(0), 'shared-frozen')
+    const restored = fixtureRestored(ctx, session.id, events, session.header, SessionLogOffset(0), 'shared-frozen')
     expect(restored.deriveMessages()).toEqual([replacement.data.message])
     const childId = brandString<SessionId>('developer-header-child')
-    const child = Session.create(childId, buildForkSeed(events, replacement.seq), {
+    const child = (await fixtureSession(ctx, childId, buildForkSeed(events, replacement.seq), {
       ...session.header, id: childId, parentSession: session.id, isSeeded: true,
-    }, SessionLogOffset(replacement.seq + 1))
+    }, SessionLogOffset(replacement.seq + 1)))
     expect(child.snapshotEvents()[replacement.seq]).toEqual(replacement)
     expect(child.snapshotEvents()[headerSeq]).toEqual(events[headerSeq])
   })
 
-  it.each([0, 3, 100])('refuses a non-header or non-earlier reference %s before append', (reference) => {
-    const { session } = opened()
+  it.each([0, 3, 100])('refuses a non-header or non-earlier reference %s before append', async (reference) => {
+    const ctx = await memoryContext()
+    const { session } = (await opened(ctx))
     const before = session.snapshotEvents()
     expect(() => session.append('developer/message', {
       turn: 1, step: 1, headerSeq: SessionSeq(reference), message: addition(),
@@ -79,21 +85,24 @@ describe('developer request-header references', () => {
     expect(session.snapshotEvents()).toBe(before)
   })
 
-  it.each([{ tools: [{ ...first, name: 'different' }] }, { tools: [first, second] }])('refuses missing or ambiguous historical tool names %#', ({ tools }) => {
-    const { session, headerSeq } = opened(tools)
+  it.each([{ tools: [{ ...first, name: 'different' }] }, { tools: [first, second] }])('refuses missing or ambiguous historical tool names %#', async ({ tools }) => {
+    const ctx = await memoryContext()
+    const { session, headerSeq } = (await opened(ctx, tools))
     expect(() => session.append('developer/message', { turn: 1, step: 1, headerSeq, message: addition() }, { surfaceOp: 'append' }))
       .toThrow('exactly one tool')
   })
 
-  it('refuses an addition bound to a tool-less header', () => {
-    const session = Session.create(brandString<SessionId>('without-tools'))
+  it('refuses an addition bound to a tool-less header', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('without-tools')))
     const headerSeq = session.append('request/header', { reason: 'initial', header: { config: { provider: 'test', model: 'test' } } }).seq
     expect(() => session.append('developer/message', { turn: 1, step: 1, headerSeq, message: addition() }, { surfaceOp: 'append' }))
       .toThrow('exactly one tool')
   })
 
-  it('requires a header exactly for additions and rejects inline definitions', () => {
-    const { session, headerSeq } = opened()
+  it('requires a header exactly for additions and rejects inline definitions', async () => {
+    const ctx = await memoryContext()
+    const { session, headerSeq } = (await opened(ctx))
     expect(() => session.append('developer/message', { turn: 1, step: 1, message: addition() }, { surfaceOp: 'append' })).toThrow('requires headerSeq')
     const removal = createDeveloperMessage({ source: { kind: 'test' }, content: [{ type: 'tool-removal', toolName: 'search' }] })
     expect(() => session.append('developer/message', { turn: 1, step: 1, headerSeq, message: removal }, { surfaceOp: 'append' })).toThrow('requires headerSeq')
@@ -109,25 +118,27 @@ describe('developer request-header references', () => {
     { name: 'search', description: null, parameters: {} },
     { name: 'search', description: '', parameters: [] },
     { name: 'search', description: '', parameters: {}, deferLoading: false },
-  ])('refuses an incomplete referenced definition in imported history %#', (tool) => {
-    const { session, headerSeq } = opened()
+  ])('refuses an incomplete referenced definition in imported history %#', async (tool) => {
+    const ctx = await memoryContext()
+    const { session, headerSeq } = (await opened(ctx))
     const source = session.snapshotEvents()[headerSeq]!
     const events = JSON.parse(JSON.stringify([
       ...session.snapshotEvents().slice(0, headerSeq),
       { ...source, data: { reason: 'initial', header: { config: { provider: 'test', model: 'test' }, tools: [tool] } } },
       { type: 'developer/message', seq: 3, time: 4, surfaceOp: 'append', data: { turn: 1, step: 1, headerSeq, message: addition() } },
     ])) as SessionEvent[]
-    expect(() => Session.create(brandString<SessionId>('incomplete-tool'), events)).toThrow(/complete tool definition|deferLoading/)
+    await expect(fixtureSession(ctx, brandString<SessionId>('incomplete-tool'), events)).rejects.toThrow(/complete tool definition|deferLoading/)
   })
 
-  it('applies the same binding check to imported events and full-log surface folds', () => {
-    const { session } = opened()
+  it('applies the same binding check to imported events and full-log surface folds', async () => {
+    const ctx = await memoryContext()
+    const { session } = (await opened(ctx))
     const invalid: SessionEvent<'developer/message'> = {
       type: 'developer/message', seq: SessionSeq(3), time: 4, surfaceOp: 'append',
       data: { turn: 1, step: 1, headerSeq: SessionSeq(0), message: addition() },
     }
     const events = [...session.snapshotEvents(), invalid]
-    expect(() => Session.create(brandString<SessionId>('bad-import'), events)).toThrow('earlier request/header')
+    await expect(fixtureSession(ctx, brandString<SessionId>('bad-import'), events)).rejects.toThrow('earlier request/header')
     expect(() => foldSurface(events)).toThrow('earlier request/header')
   })
 })

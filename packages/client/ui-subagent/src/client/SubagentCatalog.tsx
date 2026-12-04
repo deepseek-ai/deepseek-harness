@@ -9,7 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
   HoverCard, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconRefreshOutlineRegular, StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { PanelDetailsProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { PanelDetailsProps, SessionActivity } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-token-meter/client'
@@ -191,10 +191,14 @@ export function entryName(entry: SubagentCatalogSnapshot['entries'][number]): st
   return entry.mode === 'continuable' || entry.mode === 'external' ? entry.name ?? entry.id : entry.id
 }
 
+/** Whether the child Session's last turn closed and completed normally. */
+function lastTurnCompleted(summary: SessionSummary | undefined): boolean {
+  return summary?.projectionValues?.subagentTiming?.lastTurnCompleted === true
+}
+
 /** Only a local child's last closed, normally completed turn receives the completed marker. */
 function completedEntry(entry: SubagentCatalogSnapshot['entries'][number], summary: SessionSummary | undefined): boolean {
-  return entry.mode !== 'external' && entry.activity === 'inactive'
-    && summary?.projectionValues?.subagentTiming?.lastTurnCompleted === true
+  return entry.mode !== 'external' && entry.activity === 'inactive' && lastTurnCompleted(summary)
 }
 
 /** Count direct catalog members without treating external or other inactive entries as completed. */
@@ -449,6 +453,43 @@ function CatalogRows({
 }
 
 /**
+ * Whether one catalog entry's Session runs now, by its live status or, without
+ * one, its Session-list row.
+ * @param summaries - Session list rows by id.
+ * @param statuses - live Session statuses.
+ * @param id - Session the catalog entry names.
+ * @returns whether that Session runs.
+ */
+function isRunning(summaries: SessionListState['byId'], statuses: SessionStatusSnapshot, id: SessionId): boolean {
+  return (statuses.get(id)?.running ?? summaries[id]?.running) === true
+}
+
+/**
+ * List the direct subagents of one Session as Session activities, by the rules
+ * the catalog marks them with, without building the catalogs of every other
+ * Session: one that runs is `running`, one whose last turn completed is `done`,
+ * and any other is `inactive`.
+ * @param projections - projection snapshots by Session.
+ * @param summaries - Session list rows by id.
+ * @param statuses - live Session statuses.
+ * @param sessionId - Session whose direct subagents are listed; external tasks are left out.
+ * @returns one activity per direct subagent, in catalog order.
+ */
+export function subagentActivities(
+  projections: SessionListState['projectionsBySession'],
+  summaries: SessionListState['byId'],
+  statuses: SessionStatusSnapshot,
+  sessionId: SessionId,
+): SessionActivity[] {
+  const entries = projections[sessionId]?.values.subagentCatalog ?? []
+  return entries.filter(entry => entry.mode !== 'external').map((entry): SessionActivity => {
+    if (isRunning(summaries, statuses, entry.id)) return { id: entry.id, status: 'running' }
+    if (lastTurnCompleted(summaries[entry.id])) return { id: entry.id, status: 'done' }
+    return { id: entry.id, status: 'inactive' }
+  })
+}
+
+/**
  * Build every held Session's catalog from its projection and live status.
  * @param projections - projection snapshots by Session.
  * @param summaries - Session list rows by id.
@@ -470,8 +511,7 @@ export function deriveCatalogs(
       error: snapshot.error,
       entries: (projected ?? []).map(entry => ({
         ...entry,
-        activity: (statuses.get(entry.id)?.running ?? summaries[entry.id]?.running) === true
-          ? 'running' as const : 'inactive' as const,
+        activity: isRunning(summaries, statuses, entry.id) ? 'running' as const : 'inactive' as const,
       })),
     } satisfies SubagentCatalogSnapshot]
   }))

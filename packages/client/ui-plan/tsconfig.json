@@ -48,7 +48,7 @@
       "path": "../ui-sidebar-right"
     },
     {
-      "path": "../ui-user-questions"
+      "path": "../ui-user-questions/tsconfig.client.json"
     },
     {
       "path": "../resources"

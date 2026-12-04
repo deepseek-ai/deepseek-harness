@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "IM 机器人",
+    "description": "扫码创建飞书/Lark 与 QQ 机器人，每个机器人把收到的消息交给各自的 agent 会话处理。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

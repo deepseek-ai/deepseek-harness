@@ -56,7 +56,7 @@ The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-envir
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Each transport open starts a fresh `daemon.js serve --stdio` process through `ctx.subprocess`; the registry reuses that process while its channel remains live. The transport owns process startup and termination. Standard input and output carry the registry's common protocol. The daemon supplies filesystem and process APIs from its own process, and the registry dispatches origin callbacks in dsh. The provider retains bounded stderr to explain startup and connection failures. Electron executables receive `ELECTRON_RUN_AS_NODE=1` when used as the Node executable.
+Each transport open starts a fresh `daemon.js serve --stdio` process through `ctx.subprocess`; the registry reuses that process while its channel remains live. The process receives this host's packaged ripgrep, which local `glob` and `grep` run, as `--ripgrep`; when that executable cannot be resolved, the process starts without it, the provider logs a warning with the cause, and `glob` and `grep` fail in the environment with `SEARCH_FAILED`. The transport owns process startup and termination. Standard input and output carry the registry's common protocol. The daemon supplies filesystem and process APIs from its own process, and the registry dispatches origin callbacks in dsh. The provider retains bounded stderr to explain startup and connection failures. Electron executables receive `ELECTRON_RUN_AS_NODE=1` when used as the Node executable.
 
 [`src/index.ts`](src/index.ts) owns provider configuration, process creation and registry registration.
 

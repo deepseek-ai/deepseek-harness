@@ -1,0 +1,13 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M16.5 13.5H27.5C29.16 13.5 30.5 14.84 30.5 16.5V23C30.5 24.66 29.16 26 27.5 26H27V28.6C27 29.02 26.52 29.25 26.19 28.99L22.6 26H16.5C14.84 26 13.5 24.66 13.5 23V16.5C13.5 14.84 14.84 13.5 16.5 13.5Z" fill="#45D9E7" />
+  <path d="M8.5 7.5H21.5C23.16 7.5 24.5 8.84 24.5 10.5V18C24.5 19.66 23.16 21 21.5 21H13.4L9.81 23.99C9.48 24.25 9 24.02 9 23.6V21H8.5C6.84 21 5.5 19.66 5.5 18V10.5C5.5 8.84 6.84 7.5 8.5 7.5Z" fill="url(#im-bundle-a)" fill-opacity="0.9" />
+  <circle cx="10.5" cy="14.25" r="1.4" fill="#FFFFFF" />
+  <circle cx="15" cy="14.25" r="1.4" fill="#FFFFFF" />
+  <circle cx="19.5" cy="14.25" r="1.4" fill="#FFFFFF" />
+  <defs>
+    <linearGradient id="im-bundle-a" x1="15" y1="7.5" x2="15" y2="24.1" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7CB7FF" />
+      <stop offset="1" stop-color="#145AF3" />
+    </linearGradient>
+  </defs>
+</svg>

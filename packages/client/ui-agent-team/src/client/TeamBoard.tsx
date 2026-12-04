@@ -1,5 +1,5 @@
 /** Shared tasks section of the Session panel: the task rows and the progress beside the section title. */
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TeamProjection, TeamTaskView, TeamTaskId } from '@deepseek-ai/dsh-agent-team/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
@@ -71,12 +71,13 @@ function progressLabel(tasks: readonly VisibleTask[], t: TeamBoardProps['t']): s
   ].join('\u2002·\u2002')
 }
 
-function TaskRow({ task, rootId, expanded, onToggle, renderFactorySlot, t }: Pick<TeamBoardProps, 'renderFactorySlot' | 't'> & {
+function TaskRow({ task, rootId, expanded, onToggleTask, renderFactorySlot, t }: Pick<TeamBoardProps, 'renderFactorySlot' | 't'> & {
   task: VisibleTask
   rootId: SessionId
   expanded: boolean
-  onToggle: () => void
+  onToggleTask: (id: TeamTaskId) => void
 }) {
+  const toggle = useCallback((): void => { onToggleTask(task.id) }, [onToggleTask, task.id])
   const owner = task.ownerName ?? task.ownerId ?? t('unowned')
   const blocked = task.status === 'pending' && !task.ready
   const detailsId = `team-task-${rootId}-${task.id}`
@@ -94,7 +95,7 @@ function TaskRow({ task, rootId, expanded, onToggle, renderFactorySlot, t }: Pic
             className={css.taskRow}
             aria-expanded={expanded}
             aria-controls={detailsId}
-            onClick={onToggle}
+            onClick={toggle}
           >
             <span className={css.glyph} role="img" aria-label={status}>
               <StateDot state={state} />
@@ -137,6 +138,9 @@ export function TeamBoard({ sessionId, useProjection, useStore, actions, renderF
   const team = useProjection('agentTeam')
   const unfolded = useStore(state => state.unfolded)
   const [expandedTaskId, setExpandedTaskId] = useState<TeamTaskId | null>(null)
+  const toggleTask = useCallback((id: TeamTaskId): void => {
+    setExpandedTaskId(current => current === id ? null : id)
+  }, [])
   const ordered = useMemo(() => team?.enabled === true ? listOrder(visibleTasks(team)) : NO_TASKS, [team])
   if (!team?.enabled) return null
   if (ordered.length === 0 && team.failure === undefined) return null
@@ -157,7 +161,7 @@ export function TeamBoard({ sessionId, useProjection, useStore, actions, renderF
               <TaskRow
                 key={task.id} task={task} rootId={sessionId}
                 expanded={expandedTaskId === task.id}
-                onToggle={() => { setExpandedTaskId(current => current === task.id ? null : task.id) }}
+                onToggleTask={toggleTask}
                 renderFactorySlot={renderFactorySlot}
                 t={t}
               />

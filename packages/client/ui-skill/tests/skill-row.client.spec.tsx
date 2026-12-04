@@ -75,6 +75,8 @@ describe('SkillRow', () => {
 
     fireEvent.click(row)
     expect(row.getAttribute('aria-expanded')).toBe('true')
+    expect(row.querySelector('svg[data-icon="dsw-icon-chevron-up-outline-regular"]')).not.toBeNull()
+    expect(row.querySelector('svg[data-icon="dsw-icon-chevron-down-outline-regular"]')).toBeNull()
     const card = screen.getByLabelText('说明')
     expect(card.textContent).toBe('说明Follow the issue workflow.\nKeep project fields in sync.')
     expect(view.container.textContent).not.toContain('{"name":"dsh-manage-issues"}')
@@ -99,7 +101,7 @@ describe('SkillRow', () => {
 
   it('keeps a running call compact and announces its state', () => {
     const view = render(<SkillRow {...props(running())} />)
-    const row = view.container.querySelector('[data-tool="skill"] > div')!
+    const row = view.container.querySelector('[data-tool="skill"] [data-disclosure-row]')!
     expect(row.getAttribute('role')).toBeNull()
     expect(view.container.textContent).toContain('正在加载 skill')
     expect(view.container.textContent).toContain('dsh-manage-issues')
@@ -112,7 +114,8 @@ describe('SkillRow', () => {
       isError: true,
       error: { name: 'SkillError', code: 'missing' },
     }))} />)
-    const row = screen.getByRole('button', { name: 'skill 加载失败加载技能SkillError: missing resource' })
+    const row = screen.getByRole('button', { name: '加载技能SkillError: missing resource' })
+    expect(view.container.textContent).toContain('skill 加载失败')
     expect(view.container.querySelector('[data-tool="skill"]')?.getAttribute('data-state')).toBe('error')
     expect(view.container.querySelector('[data-tool="skill"] [role="button"] svg')).not.toBeNull()
     expect(view.container.querySelector('[data-tool="skill"] [data-state]')).toBeNull()
@@ -145,7 +148,7 @@ describe('SkillRow', () => {
       isError: true,
       error: { name: 'SkillError', code: 'missing' },
     }))} />)
-    const errorRow = screen.getByRole('button', { name: 'skill 加载失败加载技能SkillError: missing' })
+    const errorRow = screen.getByRole('button', { name: '加载技能SkillError: missing' })
     fireEvent.click(errorRow)
     expect(screen.getAllByText('SkillError: missing')).toHaveLength(2)
   })

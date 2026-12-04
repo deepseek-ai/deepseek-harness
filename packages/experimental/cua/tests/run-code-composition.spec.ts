@@ -36,6 +36,7 @@ import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '../src/guidance.ts'
 import { Request } from '../src/protocol.ts'
 import { NativeClient } from '../src/native-client.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const programs = [
   'globalThis.visits = 1; var initialCua = cua; var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); await win.getAccessibilityTree(); await win.click("0"); var screenshot = await win.getScreenshot(); inspect(JSON.stringify({ visits, bindings: Object.keys(tools), app: app.appHandle, window: win.windowId, pid: process.pid })); inspect(screenshot)',
@@ -904,7 +905,7 @@ it('emits only the final outer reminder for a nested CUA program', async () => {
 it('ignores turn endings from Sessions without an Agent', async () => {
   const f = await setup([holdProgram], 'macos', undefined, true, true)
   await f.run()
-  const session = f.ctx.sessions.create(brandString<SessionId>('unattached-input-session'))
+  const session = await createLiveSession(f.ctx, { id: brandString<SessionId>('unattached-input-session') })
   session.append('turn/start', { turn: 1 })
   session.append('turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'UNKNOWN', message: 'Unrelated failure' } } })
   expect(f.native.held.map(press => press.key)).toEqual(['w'])

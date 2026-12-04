@@ -8,6 +8,9 @@
     "src"
   ],
   "references": [
+    { "path": "../../util/brand" },
+    { "path": "../../llm/llm" },
+    { "path": "../../core/agent-default-model" },
     {
       "path": "../../../vendor/cordis"
     },

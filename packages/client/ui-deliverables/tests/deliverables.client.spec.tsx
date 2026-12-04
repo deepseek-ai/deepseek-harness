@@ -896,9 +896,7 @@ describe('plugin registration', () => {
     const openResource = vi.fn()
     ctx.provide('sidebarRight', { openResource } as never)
     // ui-theme's Appearance row binds a durable scope through these two.
-    const session = {
-      canOpenWorkspacePath: () => Promise.resolve({ ok: true as const, value: true }),
-    }
+    const session = {}
     ctx.provide('remote', {
       $on: () => () => {},
       $host: { home: undefined, isLoopback: false },

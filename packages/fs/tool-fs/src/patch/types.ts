@@ -7,8 +7,8 @@ import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 export interface PatchExecutionRequest {
   /** Raw patch text from the model. */
   patch: string
-  /** Resolved per-call policy; undefined under an unconfined backend. */
-  sandboxPolicy: SandboxExecutionPolicy | undefined
+  /** Resolved per-call policy each mutation passes; absent under an unconfined backend. */
+  policy: SandboxExecutionPolicy | undefined
 }
 
 /** One file operation; unresolved paths retain their original patch spelling on resolution failure. */

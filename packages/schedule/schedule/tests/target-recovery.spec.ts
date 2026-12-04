@@ -40,7 +40,7 @@ it('retries a reserved new Session identity after creation fails', async () => {
     expect(test.createSession).toHaveBeenLastCalledWith({ sessionId: reserved })
     expect(task.status).toBe('active')
     test.createSession.mockImplementation(async () => {
-      agents.set(reserved, agentFor(test.ctx, reserved))
+      agents.set(reserved, await agentFor(test.ctx, reserved))
       return { sessionId: reserved }
     })
     runtime.requestDrive()

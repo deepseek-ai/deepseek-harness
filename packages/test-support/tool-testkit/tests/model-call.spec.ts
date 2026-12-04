@@ -1,4 +1,5 @@
 /** Model-call fixtures preserve raw JSON input and reject incomplete execution. */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -12,6 +13,7 @@ import { executeDefinitionFixture, executeModelToolFixture, stepToolNames } from
 async function setup(): Promise<{ ctx: Context; received: unknown[] }> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)

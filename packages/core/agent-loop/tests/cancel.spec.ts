@@ -14,15 +14,23 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionLogOffset, TurnEndReason } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { TOOL_ABORTED_BEFORE_DISPATCH } from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentRegistry, { type Agent, type AgentCancelCause } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
+
+/** An isolated child of `ctx` whose Memory-backed `sessionData` serves unpublished fixtures; `ctx`'s own provider is untouched. */
+async function memoryFixtureContext(ctx: Context): Promise<Context> {
+  const fixtureCtx = ctx.isolate('sessionData')
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 function driverDone(agent: Agent): Promise<void> {
   return (agent as Agent & { done: Promise<void> }).done
@@ -667,13 +675,14 @@ describe('Agent.cancel()', () => {
     expect(message?.type === 'assistant/message' ? message.data.message.source.replayState : undefined)
       .toEqual(replayState)
     expect(message?.type === 'assistant/message' ? message.data.interrupted : undefined).toBe(true)
-    expect(() => Session.fromRestore(
-      agent.session.id,
-      structuredClone([...agent.session.snapshotEvents()]),
-      structuredClone(agent.session.header),
-      SessionLogOffset(0),
-      'detached',
-    )).not.toThrow()
+    const fixtureCtx = await memoryFixtureContext(ctx)
+    expect(() => replaySessionFixture(fixtureCtx, {
+      id: agent.session.id,
+      events: structuredClone([...agent.session.snapshotEvents()]),
+      header: structuredClone(agent.session.header),
+      inheritedEventCount: SessionLogOffset(0),
+      eventState: 'detached',
+    })).not.toThrow()
   })
 
   it('cancel during reasoning-only streaming finalizes the reasoning prefix', async () => {

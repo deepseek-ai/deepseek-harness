@@ -24,8 +24,8 @@ import type {
 /**
  * An event-sourced session: an append-only log of {@link SessionEvent}s with
  * its storage header, and the request state and message history derived from
- * that log. `ctx.sessions` creates live instances. The Session Store package
- * declares the implementing class, whose static factories create detached instances.
+ * that log. The Session Store package declares the implementing class over
+ * Session data, and plugins reach live instances through `ctx.sessions`.
  * @typert object
  */
 export interface Session {
@@ -34,10 +34,8 @@ export interface Session {
 
   /**
    * Detached, deep-frozen creation metadata (format version, cwd, lineage,
-   * and whether fork history exists). Supplied by the store via `ctx.sessions.create()`. When a
-   * `Session` is created without a store-owned header, a minimal header is
-   * synthesized (stamped with the current {@link SESSION_FORMAT_VERSION}) so
-   * `session.header` is always present. Kept out of the event log — it is a
+   * and whether fork history exists). Supplied by the Session data the
+   * implementation is constructed over. Kept out of the event log — it is a
    * storage concern, not replayable conversation state.
    */
   readonly header: SessionHeader
@@ -232,6 +230,3 @@ export interface Session {
    */
   deriveEventMessage(event: SessionEvent): Message | null
 }
-
-/** A fork source: either the live session object or its live store id. */
-export type SessionForkSource = Session | SessionId

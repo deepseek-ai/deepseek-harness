@@ -29,6 +29,12 @@ export function CurrentVersionRow({ t, useChannel, unlock }: CurrentVersionRowPr
   const [clicks, setClicks] = useState(0)
   const [confirming, setConfirming] = useState(false)
   const dismiss = useCallback((): void => { setConfirming(false) }, [])
+  const confirmUnlock = useCallback((): void => {
+    setConfirming(false)
+    /* v8 ignore next -- the confirmation renders only behind a channel state that carries the injected unlock */
+    if (unlock === undefined) return
+    void unlock()
+  }, [unlock])
   const version = process.env.DSH_CLIENT_VERSION
   if (version === undefined) return null
   const state = snapshot.state
@@ -71,10 +77,7 @@ export function CurrentVersionRow({ t, useChannel, unlock }: CurrentVersionRowPr
               </Button>
               <Button
                 variant="primary"
-                onClick={() => {
-                  setConfirming(false)
-                  void unlock()
-                }}
+                onClick={confirmUnlock}
               >
                 {t('desktop.channel.unlock.confirm')}
               </Button>

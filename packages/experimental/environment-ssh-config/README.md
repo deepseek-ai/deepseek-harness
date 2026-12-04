@@ -25,7 +25,7 @@ Make concrete aliases from a local OpenSSH configuration available as execution 
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the registry and discovery provider. Each selected destination needs an SSH server, a POSIX shell and Node `^24.22.3 || >=26.13.1`. The single-SSH provider installs missing or older daemons in each remote user's `~/.cache/dsh/environment/daemon.js` by default. Set `ssh.daemonPath` to override this with a common absolute path; the single-SSH provider owns verification and replacement rules.
+Mount the registry and discovery provider. The [Environment bundle](../client-ui-environment/README.md) mounts both, reading `~/.ssh/config` with default settings; a profile patch on its `environment-ssh-config` row changes them. Each selected destination needs an SSH server, a POSIX shell and Node `^24.22.3 || >=26.13.1`. The single-SSH provider installs missing or older daemons in each remote user's `~/.cache/dsh/environment/daemon-<protocol major>.js` by default, which is `daemon-1.js` for protocol 1.0. Set `ssh.daemonPath` to override this with a common absolute path; the single-SSH provider owns verification and replacement rules.
 
 ```yaml
 - name: '@deepseek-ai/dsh-environment'
@@ -43,7 +43,7 @@ Mount the registry and discovery provider. Each selected destination needs an SS
 | `handlePrefix` | `ssh-` | Stable prefix before each selected alias |
 | `hosts` | `[]` | Concrete alias allowlist; empty selects all discovered aliases |
 | `debounceMs` | `100` | Milliseconds without further changes to the watched files and directories before discovery runs again |
-| `ssh` | `{}` | Common single-SSH provider settings; optional `daemonPath` overrides each remote user's cache path |
+| `ssh` | `{}` | Common single-SSH provider settings, such as `npmRegistry` for the ripgrep download; optional `daemonPath` overrides each remote user's cache path |
 
 An alias `build` contributes `{ handle: 'ssh-build', displayName: 'build' }` with the default prefix. Discovery skips handles already registered by any provider. Register explicit SSH environments before loading discovery; later registrations with the same handle still fail. `host`, `handle`, `displayName` and `configFile` inside `ssh` are rejected because discovery owns those values. Other settings use the [single SSH provider](../environment-ssh/README.md#use-this-package) defaults and validation. The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-environment-ssh-config) owns the exhaustive field reference.
 

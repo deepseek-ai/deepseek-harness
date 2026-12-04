@@ -1,3 +1,6 @@
+import { memoryContext } from './context.ts'
+import type { Context } from '@deepseek-ai/cordis'
+import { fixtureRestored, fixtureSession } from './fixtures.ts'
 /** Session-log validation, header construction, and inherited-marker rules shared with Session construction. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -5,8 +8,8 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import {
   buildSessionHeader, needsInheritedSeedMarker, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq,
 } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionHeader, SessionId, SessionMessageProjection } from '@deepseek-ai/dsh-session'
-import { Session, validateSessionLog } from '@deepseek-ai/dsh-session-store'
+import type { Session as SessionInterface, SessionEvent, SessionHeader, SessionId, SessionMessageProjection } from '@deepseek-ai/dsh-session'
+import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
@@ -22,10 +25,12 @@ const modes = [undefined, 'detached', 'shared-frozen'] as const
 type Mode = typeof modes[number]
 
 /** Construct a Session with the entry point that matches a validation mode. */
-function construct(mode: Mode, header: SessionHeader, events: readonly SessionEvent[], cut: SessionLogOffset): Session {
+async function construct(
+  ctx: Context, mode: Mode, header: SessionHeader, events: readonly SessionEvent[], cut: SessionLogOffset,
+): Promise<SessionInterface> {
   return mode === undefined
-    ? Session.create(header.id, events, header, cut)
-    : Session.fromRestore(header.id, events, header, cut, mode)
+    ? (await fixtureSession(ctx, header.id, events, header, cut))
+    : fixtureRestored(ctx, header.id, events, header, cut, mode)
 }
 
 interface InvalidLog {
@@ -63,22 +68,24 @@ const invalidLogs: InvalidLog[] = [
 
 describe('validateSessionLog', () => {
   describe.each(modes)('with event state %s', (mode) => {
-    it.each(invalidLogs)('rejects $name with the Session construction error', (invalid) => {
+    it.each(invalidLogs)('rejects $name with the Session construction error', async (invalid) => {
+      const ctx = await memoryContext()
       const header = () => ({ ...buildSessionHeader(id), ...invalid.header })
       const events = invalid.events ?? [turnStart()]
       const cut = SessionLogOffset(invalid.cut ?? 0)
       expect(() => { validateSessionLog(header(), events, cut, mode) }).toThrow(invalid.message)
-      expect(() => construct(mode, header(), events, cut)).toThrow(invalid.message)
+      await expect(construct(ctx, mode, header(), events, cut)).rejects.toThrow(invalid.message)
     })
 
     it.each([
       { name: 'unseeded log', header: {}, events: [turnStart()], cut: 0 },
       { name: 'seeded log ending at its cut', header: { isSeeded: true }, events: [turnStart()], cut: 1 },
       { name: 'seeded log with a marked cut', header: { isSeeded: true }, events: [turnStart(), inheritedMarker(1)], cut: 1 },
-    ])('accepts a valid $name that Session construction accepts', (valid) => {
+    ])('accepts a valid $name that Session construction accepts', async (valid) => {
+      const ctx = await memoryContext()
       const cut = SessionLogOffset(valid.cut)
       expect(() => { validateSessionLog({ ...buildSessionHeader(id), ...valid.header }, valid.events, cut, mode) }).not.toThrow()
-      expect(() => construct(mode, { ...buildSessionHeader(id), ...valid.header }, valid.events, cut)).not.toThrow()
+      await expect(construct(ctx, mode, { ...buildSessionHeader(id), ...valid.header }, valid.events, cut)).resolves.toBeDefined()
     })
   })
 
@@ -97,21 +104,22 @@ describe('validateSessionLog', () => {
       .toThrow('seeded session constructor seed must equal its inherited prefix or mark its inherited cut')
   })
 
-  it('takes the Session identity from the header', () => {
+  it('takes the Session identity from the header', async () => {
+    const ctx = await memoryContext()
     const header = buildSessionHeader(brandString<SessionId>('other'))
     expect(() => { validateSessionLog(header, [turnStart()]) }).not.toThrow()
-    expect(() => Session.create(id, [turnStart()], header))
-      .toThrow('session header id "other" does not match session id "checked-log"')
+    await expect(fixtureSession(ctx, id, [turnStart()], header)).rejects.toThrow('session header id "other" does not match session id "checked-log"')
   })
 
-  it('leaves borrowed inputs unchanged where construction appends an inherited marker', () => {
+  it('leaves borrowed inputs unchanged where construction appends an inherited marker', async () => {
+    const ctx = await memoryContext()
     const header = buildSessionHeader(id, { isSeeded: true })
     const events = [turnStart()]
     validateSessionLog(header, events, SessionLogOffset(1))
     expect(events).toEqual([turnStart()])
     expect(Object.isFrozen(header)).toBe(false)
     expect(Object.isFrozen(events[0])).toBe(false)
-    expect(Session.create(id, events, header, SessionLogOffset(1)).snapshotEvents().map(event => event.type))
+    expect((await fixtureSession(ctx, id, events, header, SessionLogOffset(1))).snapshotEvents().map(event => event.type))
       .toEqual(['turn/start', 'session/end-seed'])
   })
 
@@ -125,7 +133,8 @@ describe('validateSessionLog', () => {
     }
   })
 
-  it('interprets plugin-owned message events through the supplied projections', () => {
+  it('interprets plugin-owned message events through the supplied projections', async () => {
+    const ctx = await memoryContext()
     const projection: SessionMessageProjection<'test/session-log-project'> = {
       type: 'test/session-log-project',
       project: () => { throw new Error('rejected decision') },
@@ -141,8 +150,7 @@ describe('validateSessionLog', () => {
     expect(() => { validateSessionLog(header, events) }).not.toThrow()
     expect(() => { validateSessionLog(header, events, undefined, undefined, [projection]) })
       .toThrow('invalid seed event at index 1: rejected decision')
-    expect(() => Session.create(id, events, header, undefined, [projection]))
-      .toThrow('invalid seed event at index 1: rejected decision')
+    await expect(fixtureSession(ctx, id, events, header, undefined, [projection])).rejects.toThrow('invalid seed event at index 1: rejected decision')
   })
 })
 
@@ -166,9 +174,10 @@ describe('buildSessionHeader', () => {
       .toEqual(['createdAt', 'cwd', 'id', 'isSeeded', 'version'])
   })
 
-  it('produces a header that Session construction accepts', () => {
+  it('produces a header that Session construction accepts', async () => {
+    const ctx = await memoryContext()
     const header = buildSessionHeader(id, { cwd: '/work', createdAt: 5 })
-    expect(Session.create(id, undefined, header).header).toEqual(header)
+    expect((await fixtureSession(ctx, id, undefined, header)).header).toEqual(header)
   })
 })
 

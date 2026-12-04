@@ -4,7 +4,7 @@
  * row for each role and the code and terminal size rows. The region starts
  * collapsed on every mount.
  */
-import { useId, useState } from 'react'
+import { useCallback, useId, useState } from 'react'
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { FontRole } from '../theme-settings.ts'
@@ -26,6 +26,38 @@ export type FontSettingsGroupProps =
   PropsRuntime<'settings.general.item'> & PropsStore<ReturnType<typeof createFontRowStore>>
   & PropsLocale<'settings.theme'> & FontSettingsInjected
 
+/** Slot shares the group hands to each row unchanged; only the role's write differs. */
+type RowShares = Omit<FontSettingsGroupProps, 'setFontFamily' | 'setFontSize'>
+
+/**
+ * Render one role's font-family row.
+ * @param props - slot shares, the row's role, and the group's family write.
+ * @returns the font-family row.
+ */
+function RoleFamilyRow({ shares, role, setFontFamily }: {
+  readonly shares: RowShares
+  readonly role: FontRole
+  readonly setFontFamily: FontSettingsInjected['setFontFamily']
+}) {
+  const write = useCallback((value: string): void => { setFontFamily(role, value) }, [role, setFontFamily])
+  return <FontFamilyRow {...shares} role={role} setFontFamily={write} />
+}
+
+/**
+ * Render one role's font-size row.
+ * @param props - slot shares, the row's role, its expander, and the group's size write.
+ * @returns the font-size row.
+ */
+function RoleSizeRow({ shares, role, expander, setFontSize }: {
+  readonly shares: RowShares
+  readonly role: FontRole
+  readonly expander: FontSizeRowExpander | undefined
+  readonly setFontSize: FontSettingsInjected['setFontSize']
+}) {
+  const write = useCallback((px: number): void => { setFontSize(role, px) }, [role, setFontSize])
+  return <FontSizeRow {...shares} role={role} expander={expander} setFontSize={write} />
+}
+
 /**
  * Render the text font-size row and its expandable font settings.
  * @param props - composed slot props.
@@ -35,10 +67,10 @@ export function FontSettingsGroup({ setFontFamily, setFontSize, ...shared }: Fon
   const [open, setOpen] = useState(false)
   const regionId = useId()
   const family = (role: FontRole) => (
-    <FontFamilyRow {...shared} role={role} setFontFamily={(value) => { setFontFamily(role, value) }} />
+    <RoleFamilyRow shares={shared} role={role} setFontFamily={setFontFamily} />
   )
   const size = (role: FontRole, expander?: FontSizeRowExpander) => (
-    <FontSizeRow {...shared} role={role} expander={expander} setFontSize={(px) => { setFontSize(role, px) }} />
+    <RoleSizeRow shares={shared} role={role} expander={expander} setFontSize={setFontSize} />
   )
   return (
     <div className={css.group}>

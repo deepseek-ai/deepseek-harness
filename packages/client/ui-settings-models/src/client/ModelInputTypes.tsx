@@ -1,10 +1,47 @@
 /** Input-type declarations shared by the DeepSeek and pi-ai catalog editors. */
 
+import { useCallback } from 'react'
 import type { ReactNode } from 'react'
 import { Checkbox } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
 import type { ModelsKey } from './locales.ts'
 import styles from './ModelsSection.module.css'
+
+/**
+ * Edit one of the two input types this row can declare.
+ * @param props - the modality, the row's current set, and the row replacement action.
+ * @returns the checkbox for that modality.
+ */
+function InputTypeCheckbox({ modality, selected, disabled, model, field, t, onChange }: {
+  readonly modality: 'text' | 'image'
+  readonly selected: readonly string[]
+  readonly disabled: boolean
+  readonly model: DeepSeekModelDraft
+  readonly field: 'inputModalities' | 'input'
+  readonly t: (key: ModelsKey) => string
+  readonly onChange: (model: DeepSeekModelDraft) => void
+}) {
+  const isChecked = selected.includes(modality)
+  const toggle = useCallback((checked: boolean): void => {
+    const nextSelected = (['text', 'image'] as const).filter(value =>
+      value === modality ? checked : selected.includes(value))
+    const next = { ...model, [field]: nextSelected }
+    // DeepSeek rejects image request limits on a text-only model.
+    if (field === 'inputModalities' && !nextSelected.includes('image')) {
+      Reflect.deleteProperty(next, 'imagePixelBudget')
+      Reflect.deleteProperty(next, 'imageTargetBytes')
+    }
+    onChange(next)
+  }, [field, modality, model, onChange, selected])
+  return (
+    <Checkbox
+      label={t(modality === 'text' ? 'modelInputText' : 'modelInputImage')}
+      checked={isChecked}
+      disabled={disabled || (selected.length === 1 && isChecked)}
+      onChange={toggle}
+    />
+  )
+}
 
 /** Props of {@link ModelInputTypes}. */
 interface ModelInputTypesProps {
@@ -37,22 +74,15 @@ export function ModelInputTypes({ model, field, position, disabled, fallback, t,
       <legend className={styles['modelFieldLabel']}>{t('modelInputTypes')}</legend>
       <div className={styles['modelInputChoices']}>
         {(['text', 'image'] as const).map(modality => (
-          <Checkbox
+          <InputTypeCheckbox
             key={modality}
-            label={t(modality === 'text' ? 'modelInputText' : 'modelInputImage')}
-            checked={selected.includes(modality)}
-            disabled={disabled || (selected.length === 1 && selected.includes(modality))}
-            onChange={(checked) => {
-              const nextSelected = (['text', 'image'] as const).filter(value =>
-                value === modality ? checked : selected.includes(value))
-              const next = { ...model, [field]: nextSelected }
-              // DeepSeek rejects image request limits on a text-only model.
-              if (field === 'inputModalities' && !nextSelected.includes('image')) {
-                Reflect.deleteProperty(next, 'imagePixelBudget')
-                Reflect.deleteProperty(next, 'imageTargetBytes')
-              }
-              onChange(next)
-            }}
+            modality={modality}
+            selected={selected}
+            disabled={disabled}
+            model={model}
+            field={field}
+            t={t}
+            onChange={onChange}
           />
         ))}
       </div>

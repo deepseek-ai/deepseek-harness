@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -28,10 +28,12 @@ async function fixture() {
     return {
       ctx, project, inside, worktree, outside, harness,
       /** A Session opened in the project, as an earlier release stored it. */
-      stored: (meta: { cwd?: string } = { cwd: project }) => ctx.sessions.create(brandString<SessionId>(`stored-${sessions++}`), { meta }),
+      stored: async (meta: { cwd?: string } = { cwd: project }) =>
+        await createLiveSession(ctx, { id: brandString<SessionId>(`stored-${sessions++}`), meta }),
       /** The directory as the service, a replay of the same log, and Session observations report it. */
-      directories(session: Session) {
-        const replayed = ctx.sessions.create(brandString<SessionId>(`replayed-${sessions++}`), {
+      async directories(session: Session) {
+        const replayed = await createLiveSession(ctx, {
+          id: brandString<SessionId>(`replayed-${sessions++}`),
           ...session.header.cwd === undefined ? {} : { meta: { cwd: session.header.cwd } }, seed: session.snapshotEvents(),
         })
         const observed = ctx.sessionProjections.snapshot(session).values.workingDirectory
@@ -55,7 +57,7 @@ describe('stored working-directory/change events', () => {
     const agent = await f.harness.create(brandString<SessionId>('stored-changes'), {}, { cwd: f.project })
     for (const stored of [f.worktree, f.inside, f.outside, dirname(f.project)]) {
       agent.session.append('working-directory/change', { cwd: stored })
-      expect(f.directories(agent.session)).toEqual([f.project, f.project, f.project])
+      expect(await f.directories(agent.session)).toEqual([f.project, f.project, f.project])
     }
     // The next request tells the model, whose history still names the stored directory.
     expect(renderContextSnapshot(await f.ctx.systemPrompt.assemble({ agent, scope: agent })))
@@ -73,12 +75,12 @@ describe('stored working-directory/change events', () => {
     expect(agent.session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data))
       .toEqual([{ cwd: f.inside }, { cwd: f.outside }])
     agent.session.append('working-directory/change', { cwd: f.project })
-    expect(f.directories(agent.session)).toEqual([f.outside, f.outside, f.outside])
+    expect(await f.directories(agent.session)).toEqual([f.outside, f.outside, f.outside])
   })
 
   it('leaves a Session without origin metadata on the deployment default until a Host operation records a directory', async () => {
     await using f = await fixture()
-    const stored = f.stored({})
+    const stored = await f.stored({})
     stored.append('working-directory/change', { cwd: f.inside })
     expect(f.ctx.sessionProjections.snapshot(stored).values.workingDirectory).toBeNull()
     expect(f.ctx.workingDirectory.get(stored)).toBe(f.ctx.workingDirectory.defaultDirectory)
@@ -89,7 +91,7 @@ describe('stored working-directory/change events', () => {
     expect(fallback).toBe(f.ctx.workingDirectory.defaultDirectory)
     expect(agent.session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data))
       .toEqual([{ cwd: fallback }])
-    expect(f.directories(agent.session)).toEqual([fallback, fallback, fallback])
+    expect(await f.directories(agent.session)).toEqual([fallback, fallback, fallback])
   })
 
   it('records the canonical project when a Host move or a recovery returns to a symlinked header directory', async () => {

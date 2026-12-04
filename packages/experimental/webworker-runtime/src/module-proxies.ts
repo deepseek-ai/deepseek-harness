@@ -71,6 +71,7 @@ export const MODULE_PROXIES: Record<string, string> = {
   'node:repl': './node/builtin_modules/mock/repl.ts',
   'node:worker_threads': './node/builtin_modules/mock/worker_threads.ts',
   'node:sqlite': './node/builtin_modules/mock/sqlite.ts',
+  'node:v8': './node/builtin_modules/mock/v8.ts',
   // External npm replacements, named after the package each stands in for.
   '@deepseek-ai/libreoffice-kit': './node/external_packages/libreoffice-kit.ts',
   '@deepseek-ai/libreoffice-kit/editor': './node/external_packages/libreoffice-kit-editor.ts',

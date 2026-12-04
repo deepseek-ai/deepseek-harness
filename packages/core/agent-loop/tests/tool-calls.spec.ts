@@ -24,6 +24,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type { PtcRunRequest, PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -799,7 +800,11 @@ describe('tool-call scheduler: failure quiescence', () => {
 
     expect(errors).toHaveLength(1)
     expect(errors[0]).toBeInstanceOf(AggregateError)
-    expect(errors[0]).toMatchObject({ cause: failure, errors: [failure, recoveryFailure] })
+    const schedulerError = errors[0] as AggregateError
+    expect(schedulerError).toMatchObject({ cause: failure })
+    expect(schedulerError.errors[0]).toBe(failure)
+    expect(schedulerError.errors[1]).toBeInstanceOf(AggregateError)
+    expect((schedulerError.errors[1] as AggregateError).errors).toEqual([recoveryFailure])
     expect(events(agent).filter(event => event.type === 'tool/result')).toEqual([])
     expect(events(agent).at(-1)).toMatchObject({ data: { reason: { kind: 'error', error: { code: 'UNKNOWN' } } } })
   })
@@ -842,7 +847,7 @@ describe('tool-call scheduler: failure quiescence', () => {
     const secondDone = waitForIdle(ctx, second)
     second.followup(createUserMessage({ content: [{ type: 'text', text: 'second' }], source: { kind: 'user' } }))
     await secondDone
-    const side = first.ctx.sessions.create(brandString<SessionId>('same-scope-session'))
+    const side = await createLiveSession(first.ctx, { id: brandString<SessionId>('same-scope-session') })
     side.append('turn/start', { turn: 1 })
     side.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'side session' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     side.append('turn/end', { turn: 1, reason: { kind: 'completed' } })

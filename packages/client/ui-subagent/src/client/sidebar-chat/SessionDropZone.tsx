@@ -1,5 +1,5 @@
 /** Drop target that opens a Session dragged from the Session list in the right Sidebar. */
-import { useState, type DragEvent } from 'react'
+import { useCallback, useState, type DragEvent } from 'react'
 import { IconPanelLeftOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -54,10 +54,22 @@ export function SessionDropZone({ useSessionDrag, openAside, t, useDocumentPorta
   // A body portal stacks above the narrow-window drawer mask, which covers the frame's overlay layer.
   return <Portal>
     {targets.map(target => (
-      <DropTarget key={`${sessionId}:${target.paneId ?? ''}`} target={target} quiet={targets.length > 1} label={t('open.sidebar')}
-        onDrop={() => { openAside(sessionId, target.paneId) }} />
+      <BoundDropTarget key={`${sessionId}:${target.paneId ?? ''}`} target={target} quiet={targets.length > 1}
+        label={t('open.sidebar')} sessionId={sessionId} openAside={openAside} />
     ))}
   </Portal>
+}
+
+/** One drop target bound to the dragged Session, so its drop handler keeps its identity between drags. */
+function BoundDropTarget({ target, quiet, label, sessionId, openAside }: {
+  readonly target: SessionDropTarget
+  readonly quiet: boolean
+  readonly label: string
+  readonly sessionId: SessionId
+  readonly openAside: (sessionId: SessionId, paneId?: PaneId) => void
+}) {
+  const drop = useCallback((): void => { openAside(sessionId, target.paneId) }, [openAside, sessionId, target.paneId])
+  return <DropTarget target={target} quiet={quiet} label={label} onDrop={drop} />
 }
 
 function DropTarget({ target, quiet, label, onDrop }: {

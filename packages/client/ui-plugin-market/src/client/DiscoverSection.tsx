@@ -6,7 +6,9 @@ import {
   PluginArtworkDefault, StateDot, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { MarketCompatibility, MarketListingEntry, MarketListingVersion, MarketSearchResult, MarketSort } from '@deepseek-ai/dsh-api-remotes/client'
+import type {
+  MarketCompatibility, MarketIndexSummary, MarketListingEntry, MarketListingVersion, MarketSearchResult, MarketSort,
+} from '@deepseek-ai/dsh-api-remotes/client'
 import { isGitMarketIndexSourceAddress } from '@deepseek-ai/dsh-plugin-market-index/source'
 import type { DiscoverFace, DiscoverState, ListingFailure, ListingState, SourceFailure } from './market-store.ts'
 import {
@@ -101,6 +103,21 @@ interface EntryCallbacks {
   readonly onOpenInstalled: () => void
 }
 
+/** Update for the version an installed copy updates to; its own component keeps the click handler stable. */
+function UpdateAction({ target, title, t, onUpdate }: {
+  readonly target: MarketListingVersion
+  readonly title: string
+  readonly t: Translate
+  readonly onUpdate: (version: MarketListingVersion) => void
+}) {
+  const update = useCallback((): void => { onUpdate(target) }, [onUpdate, target])
+  return (
+    <Button variant="outline" size="sm" aria-label={t('updateTitle', { name: title, version: target.version })} onClick={update}>
+      {t('update')}
+    </Button>
+  )
+}
+
 /** The one action an entry offers in its current state; Install chooses its default version, and Update its update target. */
 function EntryAction({ entry, title, t, onInstall, onUpdate, onOpenInstalled }: {
   readonly entry: MarketListingEntry
@@ -109,15 +126,9 @@ function EntryAction({ entry, title, t, onInstall, onUpdate, onOpenInstalled }: 
 } & EntryCallbacks): ReactNode {
   const { status } = entry.installation
   const target = updateTarget(entry)
-  if (target !== undefined) {
-    return (
-      <Button variant="outline" size="sm" aria-label={t('updateTitle', { name: title, version: target.version })}
-        onClick={() => { onUpdate(target) }}>
-        {t('update')}
-      </Button>
-    )
-  }
   const version = presentedVersion(entry)
+  const install = useCallback((): void => { onInstall(version) }, [onInstall, version])
+  if (target !== undefined) return <UpdateAction target={target} title={title} t={t} onUpdate={onUpdate} />
   if (status !== 'not-installed') {
     return (
       <Button variant="ghost" size="sm" aria-label={t('openInstalled', { name: title })} onClick={onOpenInstalled}>
@@ -134,7 +145,7 @@ function EntryAction({ entry, title, t, onInstall, onUpdate, onOpenInstalled }: 
       </Tooltip>
     )
   }
-  return <Button variant="outline" size="sm" aria-label={t('installTitle', { name: title })} onClick={() => { onInstall(version) }}>{t('install')}</Button>
+  return <Button variant="outline" size="sm" aria-label={t('installTitle', { name: title })} onClick={install}>{t('install')}</Button>
 }
 
 function EntryCard({ entry, t, face, language, labels, onOpen, onInstall, onUpdate, onOpenInstalled }: {
@@ -183,6 +194,8 @@ function VersionRow({ entry, version, title, t, language, onInstall, onUpdate }:
   const current = entry.installation.installedVersion === version.version
   const { compatibility } = version
   const accepted = installable(compatibility)
+  const update = useCallback((): void => { onUpdate(version) }, [onUpdate, version])
+  const install = useCallback((): void => { onInstall(version) }, [onInstall, version])
   return (
     <li className={css.versionRow} data-market-version={version.version}>
       <div className={css.main}>
@@ -203,14 +216,14 @@ function VersionRow({ entry, version, title, t, language, onInstall, onUpdate }:
       </div>
       {accepted && version.update ? (
         <Button variant="ghost" size="sm" aria-label={t('updateTitle', { name: title, version: version.version })}
-          onClick={() => { onUpdate(version) }}>
+          onClick={update}>
           {t('update')}
         </Button>
       ) : null}
       {/* Installation never goes over an installed copy; only an update replaces it. */}
       {accepted && entry.installation.status === 'not-installed' ? (
         <Button variant="ghost" size="sm" aria-label={t('installVersionTitle', { name: title, version: version.version })}
-          onClick={() => { onInstall(version) }}>
+          onClick={install}>
           {t('install')}
         </Button>
       ) : null}
@@ -312,6 +325,29 @@ function EntryDetail({ entry, listing, t, face, hooks, language, onBack, onInsta
   )
 }
 
+/** One configured index source, with its remove button. */
+function SourceRow({ index, t, face, saving }: {
+  readonly index: MarketIndexSummary
+  readonly t: Translate
+  readonly face: DiscoverActions
+  readonly saving: boolean
+}) {
+  const remove = useCallback((): void => { face.removeSource(index.url) }, [face, index.url])
+  return (
+    <li className={css.sourceRow}>
+      <div className={css.main}>
+        <span className={css.strong}>{indexLabel(index, face.resolveText)}</span>
+        <span className={css.meta}>{index.url}</span>
+        {index.error === undefined ? null : <span className={css.sourceError}>{index.error}</span>}
+      </div>
+      <Tooltip label={t('removeSource')} side="bottom" portal delayMs={300}>
+        <Button variant="ghost" size="sm" icon={<IconTrashOutlineRegular size={13} />}
+          aria-label={t('removeSourceNamed', { url: index.url })} disabled={saving} onClick={remove} />
+      </Tooltip>
+    </li>
+  )
+}
+
 function SourcesDialog({ state, t, face }: {
   readonly state: DiscoverState
   readonly t: Translate
@@ -332,18 +368,7 @@ function SourcesDialog({ state, t, face }: {
         {state.indexes.length === 0 ? null : (
           <ul className={css.sourceList} aria-label={t('sourcesLabel')}>
             {state.indexes.map(index => (
-              <li key={index.url} className={css.sourceRow}>
-                <div className={css.main}>
-                  <span className={css.strong}>{indexLabel(index, face.resolveText)}</span>
-                  <span className={css.meta}>{index.url}</span>
-                  {index.error === undefined ? null : <span className={css.sourceError}>{index.error}</span>}
-                </div>
-                <Tooltip label={t('removeSource')} side="bottom" portal delayMs={300}>
-                  <Button variant="ghost" size="sm" icon={<IconTrashOutlineRegular size={13} />}
-                    aria-label={t('removeSourceNamed', { url: index.url })} disabled={state.saving}
-                    onClick={() => { face.removeSource(index.url) }} />
-                </Tooltip>
-              </li>
+              <SourceRow key={index.url} index={index} t={t} face={face} saving={state.saving} />
             ))}
           </ul>
         )}
@@ -393,14 +418,26 @@ function ConfirmDialog({ choice, t, face, onCancel, onConfirm }: {
   readonly onConfirm: (choice: InstallChoice) => void
 }): ReactNode {
   if (choice === null) return null
+  return <ConfirmBody choice={choice} t={t} face={face} onCancel={onCancel} onConfirm={onConfirm} />
+}
+
+/** The confirmation of one chosen version and title; the click handler reads the choice as a constant. */
+function ConfirmBody({ choice, t, face, onCancel, onConfirm }: {
+  readonly choice: InstallChoice
+  readonly t: Translate
+  readonly face: DiscoverActions
+  readonly onCancel: () => void
+  readonly onConfirm: (choice: InstallChoice) => void
+}) {
   const { entry, version } = choice
   const title = entryTitle(entry, face)
+  const confirm = useCallback((): void => { onConfirm(choice) }, [choice, onConfirm])
   return (
     <Modal open onClose={onCancel} title={t('confirmTitle', { name: title })} closeLabel={t('close')} className={css.dialog as string}
       footer={(
         <>
           <Button variant="outline" onClick={onCancel}>{t('cancel')}</Button>
-          <Button variant="primary" autoFocus onClick={() => { onConfirm(choice) }}>{t('install')}</Button>
+          <Button variant="primary" autoFocus onClick={confirm}>{t('install')}</Button>
         </>
       )}>
       <div className={css.dialogBody}>
@@ -453,6 +490,112 @@ function sortMenuId(sort: MarketSort): string {
 /** Whether a query selects every plugin of the index. */
 function unfiltered(query: DiscoverQuery): boolean {
   return query.text.trim() === '' && query.category === null && query.labels.length === 0
+}
+
+/** Copy of the filter button: the plain label, or how many labels the query filters by. */
+function filterLabel(count: number, t: Translate): string {
+  if (count === 0) return t('filter')
+  return t('filterCount', { count: String(count) })
+}
+
+/** What a read shows when it lists no plugin: the loading skeleton, or the note that it matched nothing. */
+function NoResults({ listing, value, t }: {
+  readonly listing: ListingState
+  readonly value: MarketSearchResult | null
+  readonly t: Translate
+}) {
+  if (value !== null) {
+    // Results are published together with the query they answer.
+    return <p className={css.muted}>{t(unfiltered(listing.answered as DiscoverQuery) ? 'emptyIndex' : 'noMatches')}</p>
+  }
+  if (listing.status !== 'loading') return null
+  return <ListSkeleton label={t('loading')} />
+}
+
+/** The cards of a read that lists plugins, with Show more while the index holds more than it returned. */
+/** Discover actions every entry surface binds to the entries it shows. */
+type EntryActionProps = {
+  readonly t: Translate
+  readonly face: DiscoverActions
+  readonly language: string
+  readonly labels: readonly DisplayDeclaration<unknown>[]
+  readonly onOpen: (entry: MarketListingEntry) => void
+  readonly onInstall: (choice: InstallChoice) => void
+  readonly onUpdate: (choice: InstallChoice) => void
+  readonly openPackage: (name: string) => void
+}
+
+function ResultCards({ value, busy, ready, t, face, language, labels, onOpen, onInstall, onUpdate, openPackage }: EntryActionProps & {
+  readonly value: MarketSearchResult
+  readonly busy: boolean
+  readonly ready: boolean
+}) {
+  return (
+    <>
+      <ul className={css.cards} aria-busy={busy}>
+        {value.entries.map(entry => (
+          <EntryCardRow key={entry.name} entry={entry} t={t} face={face} language={language} labels={labels}
+            onOpen={onOpen} onInstall={onInstall} onUpdate={onUpdate} openPackage={openPackage} />
+        ))}
+      </ul>
+      {value.nextOffset === null
+        ? null
+        : (
+          <Button variant="outline" size="sm" className={css.more} disabled={!ready} onClick={face.more}>
+            {t('showMore')}
+          </Button>
+        )}
+    </>
+  )
+}
+
+/** The detail page of the opened entry, with its actions bound to that entry. */
+function EntryPage({ entry, listing, t, face, hooks, language, onBack, onInstall, onUpdate, openPackage }: {
+  readonly entry: MarketListingEntry
+  readonly listing: MarketSearchResult
+  readonly t: Translate
+  readonly face: DiscoverActions
+  readonly hooks: Pick<DiscoverSectionProps, 'useDetails' | 'useLocale'>
+  readonly language: string
+  readonly onBack: () => void
+  readonly onInstall: (choice: InstallChoice) => void
+  readonly onUpdate: (choice: InstallChoice) => void
+  readonly openPackage: (name: string) => void
+}) {
+  const { name } = entry
+  const install = useCallback((version: MarketListingVersion): void => { onInstall({ entry, version }) }, [entry, onInstall])
+  const update = useCallback((version: MarketListingVersion): void => { onUpdate({ entry, version }) }, [entry, onUpdate])
+  const openInstalled = useCallback((): void => { openPackage(name) }, [name, openPackage])
+  return (
+    <EntryDetail entry={entry} listing={listing} t={t} face={face} hooks={hooks} language={language} onBack={onBack}
+      onInstall={install} onUpdate={update} onOpenInstalled={openInstalled} />
+  )
+}
+
+/** One entry card, with its actions bound to that entry. */
+function EntryCardRow({ entry, ...actions }: EntryActionProps & {
+  readonly entry: MarketListingEntry
+}) {
+  const { t, face, language, labels, onOpen, onInstall, onUpdate, openPackage } = actions
+  const open = useCallback((): void => { onOpen(entry) }, [entry, onOpen])
+  const install = useCallback((version: MarketListingVersion): void => { onInstall({ entry, version }) }, [entry, onInstall])
+  const update = useCallback((version: MarketListingVersion): void => { onUpdate({ entry, version }) }, [entry, onUpdate])
+  const openInstalled = useCallback((): void => { openPackage(entry.name) }, [entry.name, openPackage])
+  return (
+    <EntryCard entry={entry} t={t} face={face} language={language} labels={labels}
+      onOpen={open} onInstall={install} onUpdate={update} onOpenInstalled={openInstalled} />
+  )
+}
+
+/** One category filter pill; its own component keeps the click handler stable. */
+function CategoryPill({ id, title, active, onSelect }: {
+  readonly id: string
+  readonly title: string
+  readonly active: boolean
+  readonly onSelect: (id: string) => void
+}) {
+  const choose = useCallback((): void => { onSelect(id) }, [id, onSelect])
+  return <Pill active={active} aria-pressed={active} onClick={choose}>{title}</Pill>
 }
 
 function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate, openPackage }: {
@@ -520,12 +663,18 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
   const searchAllCategories = useCallback((): void => {
     face.search({ ...query, category: null })
   }, [face, query])
+  const chooseCategory = useCallback((id: string): void => {
+    face.search({ ...query, category: id })
+  }, [face, query])
+  const chooseLabel = useCallback((id: string): void => {
+    const labels = query.labels.includes(id) ? query.labels.filter(label => label !== id) : [...query.labels, id]
+    face.search({ ...query, labels })
+  }, [face, query])
+  const openFilterMenu = useCallback((): void => { toggleMenu('filter') }, [toggleMenu])
   if (openEntry !== undefined && value !== null) {
     return (
-      <EntryDetail entry={openEntry} listing={value} t={t} face={face} hooks={hooks} language={language} onBack={closeDetail}
-        onInstall={(version) => { onInstall({ entry: openEntry, version }) }}
-        onUpdate={(version) => { onUpdate({ entry: openEntry, version }) }}
-        onOpenInstalled={() => { openPackage(openEntry.name) }} />
+      <EntryPage entry={openEntry} listing={value} t={t} face={face} hooks={hooks} language={language} onBack={closeDetail}
+        onInstall={onInstall} onUpdate={onUpdate} openPackage={openPackage} />
     )
   }
   const indexItems = indexMenuItems(state.indexes, face.resolveText)
@@ -556,16 +705,13 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
         <Input className={css.search as string} type="search" icon={<IconSearchOutlineRegular size={14} />} value={text}
           placeholder={t('search')} aria-label={t('search')} onChange={editText} />
         {declarations.labels.length === 0 ? null : (
-          <Menu open={menu === 'filter'} onClose={() => { setMenu(null) }} portal autoFocus align="end" selectedIds={query.labels}
+          <Menu open={menu === 'filter'} onClose={closeMenu} portal autoFocus align="end" selectedIds={query.labels}
             items={declarations.labels.map(item => ({ id: item.id, label: item.title }))}
-            onSelect={(id) => {
-              const labels = query.labels.includes(id) ? query.labels.filter(label => label !== id) : [...query.labels, id]
-              face.search({ ...query, labels })
-            }}
+            onSelect={chooseLabel}
             anchor={(
               <Button variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={menu === 'filter'}
-                icon={<IconSlidersTwoOutlineRegular size={13} />} onClick={() => { toggleMenu('filter') }}>
-                {query.labels.length === 0 ? t('filter') : t('filterCount', { count: String(query.labels.length) })}
+                icon={<IconSlidersTwoOutlineRegular size={13} />} onClick={openFilterMenu}>
+                {filterLabel(query.labels.length, t)}
               </Button>
             )} />
         )}
@@ -593,10 +739,8 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
             {t('allCategories')}
           </Pill>
           {declarations.categories.map(item => (
-            <Pill key={item.id} active={query.category === item.id} aria-pressed={query.category === item.id}
-              onClick={() => { face.search({ ...query, category: item.id }) }}>
-              {item.title}
-            </Pill>
+            <CategoryPill key={item.id} id={item.id} title={item.title} active={query.category === item.id}
+              onSelect={chooseCategory} />
           ))}
         </div>
       )}
@@ -608,29 +752,12 @@ function Browser({ state, listing, t, face, hooks, language, onInstall, onUpdate
           <Button variant="outline" size="sm" onClick={face.retry}>{t('retry')}</Button>
         </div>
       )}
-      {value === null
-        ? listing.status === 'loading' ? <ListSkeleton label={t('loading')} /> : null
-        : value.total === 0
-          // Results are published together with the query they answer.
-          ? <p className={css.muted}>{t(unfiltered(listing.answered as DiscoverQuery) ? 'emptyIndex' : 'noMatches')}</p>
-          : (
-            <>
-              <ul className={css.cards} aria-busy={busy}>
-                {value.entries.map(entry => (
-                  <EntryCard key={entry.name} entry={entry} t={t} face={face} language={language} labels={declarations.labels}
-                    onOpen={() => { setOpened(entry) }} onInstall={(version) => { onInstall({ entry, version }) }}
-                    onUpdate={(version) => { onUpdate({ entry, version }) }} onOpenInstalled={() => { openPackage(entry.name) }} />
-                ))}
-              </ul>
-              {value.nextOffset === null
-                ? null
-                : (
-                  <Button variant="outline" size="sm" className={css.more} disabled={listing.status !== 'ready'} onClick={face.more}>
-                    {t('showMore')}
-                  </Button>
-                )}
-            </>
-          )}
+      {value !== null && value.total > 0 ? (
+        <ResultCards value={value} busy={busy} ready={listing.status === 'ready'} t={t} face={face} language={language}
+          labels={declarations.labels} onOpen={setOpened} onInstall={onInstall} onUpdate={onUpdate} openPackage={openPackage} />
+      ) : (
+        <NoResults listing={listing} value={value} t={t} />
+      )}
     </>
   )
 }

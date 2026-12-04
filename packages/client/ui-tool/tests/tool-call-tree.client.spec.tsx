@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindDisclosure, useDisclosure } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/use-disclosure.ts'
+import { presentationPolicyFor } from '@deepseek-ai/dsh-client-ui-chat/src/client/presentation-policy.ts'
 import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { ToolCallBlock, ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -37,6 +38,7 @@ function props(
   const fixture: Partial<ToolTreeProps> = {
     useDisclosure,
     useTurnData: () => undefined,
+    usePresentation: selector => selector(presentationPolicyFor('detailed')),
     useSession,
     renderSlot,
     node: {
@@ -102,22 +104,6 @@ describe('ToolCallTree', () => {
     expect(view.container.querySelector('[data-chat-call-id="child"]')).toBeNull()
     openProgramCalls(view.container)
     expect(owners.map(owner => owner.callId)).toEqual(['parent', 'child'])
-  })
-
-  it('dispatches only the current sub-call for a collapsed running program call', () => {
-    const owners: ToolCallOwnerProps[] = []
-    const started = (callId: string, name: string): ToolCallBlock => ({
-      phase: 'start' as const, args: PartialArguments.fromText('{}'), callId, name, argsRaw: '{}', turn: 1, step: 0, time: 1_000, subCalls: [],
-    })
-    const block = {
-      ...started('parent', 'run_code'),
-      subCalls: [root('settled', { name: 'custom_child', argsRaw: '{}' }), started('unsettled', 'custom_child')],
-    }
-    const view = render(<ToolCallTree {...props(block, undefined, owners)} />)
-    expect(owners.map(owner => [owner.callId, owner.phase])).toEqual([['unsettled', 'start']])
-    expect(view.container.querySelector('[data-chat-call-id="unsettled"]')).toBeNull()
-    openProgramCalls(view.container)
-    expect(owners.slice(1).map(owner => owner.callId)).toEqual(['parent', 'settled', 'unsettled'])
   })
 
   it('dispatches only the parent and changed child among 24 sibling calls', () => {

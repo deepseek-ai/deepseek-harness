@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Bots de QQ",
+    "description": "Vincula bots oficiales de QQ escaneando un código QR con QQ móvil, ejecuta cada uno mediante el conector de IM y comprueba que sus credenciales se aceptan."
+  }
+}

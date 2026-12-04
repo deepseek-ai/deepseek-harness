@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Environment",
+    "description": "Add a New Session option that runs the Session's tool calls in a registered execution environment, in a chosen directory.",
+    "detail": "docs/DETAIL.md"
+  }
+}

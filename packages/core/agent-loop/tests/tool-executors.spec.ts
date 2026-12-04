@@ -288,6 +288,7 @@ it('assembles independent tools for overlapping prompt assemblies', async () => 
 it('keeps the foundation usable for registration and requires an explicit root for calls', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)

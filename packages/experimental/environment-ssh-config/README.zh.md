@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂载注册表和发现提供方。每个选中的目标都需要 SSH 服务端、POSIX shell 和 Node `^24.22.3 || >=26.13.1`。单 SSH 提供方默认在各远程用户的 `~/.cache/dsh/environment/daemon.js` 安装缺失或较旧的守护进程。可通过 `ssh.daemonPath` 将其覆盖为共用绝对路径；校验和替换规则由单 SSH 提供方负责。
+挂载注册表和发现提供方。[环境 bundle](../client-ui-environment/README.zh.md) 会挂载这两者，并以默认设置读取 `~/.ssh/config`；profile patch 可在其 `environment-ssh-config` 行上修改这些设置。每个选中的目标都需要 SSH 服务端、POSIX shell 和 Node `^24.22.3 || >=26.13.1`。单 SSH 提供方默认在各远程用户的 `~/.cache/dsh/environment/daemon-<协议 major>.js` 安装缺失或较旧的守护进程，协议 1.0 对应 `daemon-1.js`。可通过 `ssh.daemonPath` 将其覆盖为共用绝对路径；校验和替换规则由单 SSH 提供方负责。
 
 ```yaml
 - name: '@deepseek-ai/dsh-environment'
@@ -43,7 +43,7 @@ kind: "package-reference"
 | `handlePrefix` | `ssh-` | 每个选中别名前的稳定前缀 |
 | `hosts` | `[]` | 具体别名的允许列表；空列表选择所有发现的别名 |
 | `debounceMs` | `100` | 被监视的文件和目录连续这么多毫秒没有新的变化后，发现过程再次运行 |
-| `ssh` | `{}` | 单 SSH 提供方的共用设置；可选的 `daemonPath` 覆盖各远程用户的缓存路径 |
+| `ssh` | `{}` | 单 SSH 提供方的共用设置，例如 ripgrep 下载所用的 `npmRegistry`；可选的 `daemonPath` 覆盖各远程用户的缓存路径 |
 
 别名 `build` 使用默认前缀时贡献 `{ handle: 'ssh-build', displayName: 'build' }`。发现过程会跳过任何提供方已经注册的 handle。请先注册显式 SSH 环境，再加载发现提供方；之后使用相同 handle 的注册仍会失败。`ssh` 内的 `host`、`handle`、`displayName` 和 `configFile` 会被拒绝，因为发现提供方负责确定这些值。其他设置沿用[单 SSH 提供方](../environment-ssh/README.zh.md#use-this-package)的默认值和校验规则。完整的字段参考以[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-environment-ssh-config)为准。
 

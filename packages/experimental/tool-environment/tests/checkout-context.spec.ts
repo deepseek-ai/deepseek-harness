@@ -1,0 +1,292 @@
+/**
+ * Real Loader composition for checkout-scoped project context: after `change_host`, the next model request carries
+ * the selected checkout's instruction chain and project skill catalog, the `skill` tool loads that checkout's body
+ * and relative resources, and user-global instructions and installed skills stay on the DSH host. Both checkouts
+ * share relative paths, the project skill name, and the resource name, and differ in every content.
+ */
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import Include from '@deepseek-ai/cordis-plugin-include'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
+import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import * as AgentInstructions from '@deepseek-ai/dsh-agent-instructions'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
+import * as LocalEnvironment from '@deepseek-ai/dsh-environment-local'
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import LlmRuntime, {
+  LlmAdapter, ToolCallId, createUserMessage,
+  type GenerateOptions, type LlmModelInfo, type LlmResolvedModelInfo, type StreamChunk,
+} from '@deepseek-ai/dsh-llm'
+import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
+import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionData from '@deepseek-ai/dsh-session-data-persisted'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SkillRegistry from '@deepseek-ai/dsh-skill'
+import * as SkillFileSystem from '@deepseek-ai/dsh-skill-filesystem'
+import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
+import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
+import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import * as ToolEnvironment from '../src/index.ts'
+
+const daemon = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-environment/src/daemon-entry.ts'))
+
+/** One text block, then a stop. */
+function textResponse(text: string): StreamChunk[] {
+  return [
+    { type: 'block-start', index: 0, blockType: 'text' },
+    { type: 'text-delta', index: 0, text },
+    { type: 'block-end', index: 0, block: { type: 'text', text } },
+    { type: 'usage', usage: { inputTokens: 10, outputTokens: text.length } },
+    { type: 'finish', reason: { kind: 'stop' } },
+  ]
+}
+
+/** One tool call, then a tool-calls finish. */
+function toolCall(id: string, name: string, args: object): StreamChunk[] {
+  const callId = brandString<ToolCallId>(id)
+  const argumentsJson = JSON.stringify(args)
+  return [
+    { type: 'block-start', index: 0, blockType: 'tool-call' },
+    { type: 'tool-call-delta', index: 0, id: callId, name, argumentsDelta: argumentsJson },
+    { type: 'block-end', index: 0, block: { type: 'tool-call', id: callId, name, arguments: argumentsJson } },
+    { type: 'usage', usage: { inputTokens: 10, outputTokens: 5 } },
+    { type: 'finish', reason: { kind: 'tool-calls' } },
+  ]
+}
+
+/** Model route that answers one scripted step per request and records every request it receives. */
+class ScriptedAdapter extends LlmAdapter {
+  readonly requests: GenerateOptions[] = []
+  private readonly script: StreamChunk[][] = []
+
+  /** Append the steps of the next model calls. */
+  plan(...steps: StreamChunk[][]): void {
+    this.script.push(...steps)
+  }
+
+  override listModels(provider: string): Promise<readonly LlmModelInfo[]> {
+    return Promise.resolve([{ provider, id: 'scripted', name: 'Scripted', inputModalities: ['text'] }])
+  }
+
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    return Promise.resolve({ provider, id: model, name: model, inputModalities: ['text'] })
+  }
+
+  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    this.requests.push(options)
+    const chunks = this.script.shift()
+    if (chunks === undefined) throw new Error('ScriptedAdapter: script exhausted')
+    for (const chunk of chunks) yield chunk
+  }
+}
+
+/** Registers the scripted route of one boot. */
+function scriptedModel(adapter: ScriptedAdapter) {
+  return {
+    name: 'test-scripted-model',
+    inject: ['llm'],
+    apply(ctx: Context) {
+      ctx.effect(() => ctx.llm.registerAdapter(['scripted'], adapter))
+    },
+  }
+}
+
+let context: Context | undefined
+let root: string | undefined
+
+afterEach(async () => {
+  vi.unstubAllEnvs()
+  await context?.fiber.dispose()
+  context = undefined
+  if (root !== undefined) await rm(root, { recursive: true, force: true })
+  root = undefined
+})
+
+async function write(path: string, content: string): Promise<void> {
+  await mkdir(join(path, '..'), { recursive: true })
+  await writeFile(path, content)
+}
+
+interface Booted {
+  readonly ctx: Context
+  readonly adapter: ScriptedAdapter
+  readonly local: string
+  readonly remote: string
+}
+
+/**
+ * Boot the composition with two checkouts of one layout. The harness home holds the user-global instruction file and
+ * one installed skill; each checkout holds a root `AGENTS.md`, the identically named project skill, and its own
+ * resource file.
+ */
+async function boot(): Promise<Booted> {
+  root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-environment-checkout-')))
+  const home = join(root, 'home')
+  const local = join(root, 'local')
+  const remote = join(root, 'remote')
+  for (const [name, label] of [['local', 'Local'], ['remote', 'Remote']] as const) {
+    const checkout = join(root, name)
+    await mkdir(join(checkout, '.git'), { recursive: true })
+    await write(join(checkout, 'AGENTS.md'), `${label} checkout instructions.\n`)
+    await write(join(checkout, '.agents/skills/shared-skill/SKILL.md'), [
+      '---', 'name: shared-skill', `description: ${label} project skill`, '---', '', `${label} skill body loads references/notes.md.`,
+    ].join('\n'))
+    await write(join(checkout, '.agents/skills/shared-skill/references/notes.md'), `${label} resource notes.\n`)
+  }
+  await write(join(home, 'AGENTS.md'), 'User-global instructions from the DSH host.\n')
+  await write(join(home, '.agents/skills/installed-skill/SKILL.md'), [
+    '---', 'name: installed-skill', 'description: Installed on the DSH host', '---', '', 'Installed skill body.',
+  ].join('\n'))
+  vi.stubEnv('DSH_HOME', home)
+  vi.stubEnv('DSH_AGENTS_HOME', join(home, '.agents'))
+  const adapter = new ScriptedAdapter()
+  const modules = {
+    'session-projection': SessionProjectionRegistry, sessions: SessionStore, 'session-data': PersistedSessionData, 'system-prompt': SystemPrompt,
+    tools: ToolRuntime, agent: AgentRegistry,
+    'agent-loop': AgentLoop, fs: LocalFileSystem, 'working-directory': WorkingDirectory, 'tool-fs': ToolFs,
+    subprocess: LocalSubprocess, sandbox: LocalSandbox, 'sandbox-policy': SandboxPolicy,
+    environment: EnvironmentRegistry, 'environment-local': LocalEnvironment,
+    'tool-registry-native': NativeRoot, 'tool-environment': ToolEnvironment, 'agent-instructions': AgentInstructions,
+    skill: SkillRegistry, 'skill-filesystem': SkillFileSystem, 'tool-skill': ToolSkill,
+    llm: LlmRuntime, model: scriptedModel(adapter),
+  }
+  const file = join(root, 'cordis.yml')
+  await writeFile(file, [
+    '- name: cordis:session-projection',
+    '- name: cordis:system-prompt', '  config:', "    personaPrefix: ''",
+    '- name: cordis:tools',
+    '- name: cordis:agent',
+    '- name: cordis:sessions',
+    '- name: cordis:session-data',
+    '- name: cordis:agent-loop', '  config:', '    agents: []',
+    '- name: cordis:llm', '- name: cordis:model',
+    '- name: cordis:fs', '  config:', `    cwd: ${JSON.stringify(local)}`,
+    '- name: cordis:working-directory', '  config:', `    defaultDirectory: ${JSON.stringify(local)}`,
+    '- name: cordis:tool-fs',
+    '- name: cordis:subprocess', '- name: cordis:sandbox',
+    '- name: cordis:sandbox-policy', '  config:', '    mode: danger-full-access',
+    '- name: cordis:environment',
+    '- name: cordis:environment-local', '  config:', `    ${JSON.stringify({ handle: 'build', displayName: 'Build box', cwd: remote, daemon })}`,
+    '- name: cordis:tool-registry-native',
+    '- name: cordis:tool-environment', '  config:', '    allowHostSwitch: true',
+    '- name: cordis:agent-instructions', '  config:', '    maxBytes: 65536',
+    '- name: cordis:skill',
+    '- name: cordis:skill-filesystem', '  config:', `    ${JSON.stringify({ dshHome: home, agentsHome: join(home, '.agents'), watch: false })}`,
+    '- name: cordis:tool-skill',
+  ].join('\n') + '\n')
+  const ctx = new Context()
+  context = ctx
+  ctx.baseUrl = pathToFileURL(root).href + '/'
+  await ctx.plugin(Loader)
+  ctx.loader.builtins.include = Include
+  Object.assign(ctx.loader.builtins, modules)
+  await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href } })
+  await ctx.loader.await()
+  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  return { ctx, adapter, local, remote }
+}
+
+async function createAgent(ctx: Context, cwd: string): Promise<Agent> {
+  return await ctx.agentLoop.create(brandString<SessionId>('checkout-context'), { provider: 'scripted', model: 'scripted' }, { cwd })
+}
+
+/** Send one user turn and wait for the driver to return to idle. */
+async function turn(ctx: Context, agent: Agent, text: string): Promise<void> {
+  const idle = new Promise<void>((resolve) => {
+    const dispose = ctx.on('agent/status', ({ agent: subject, status }) => {
+      if (subject !== agent || status !== 'idle') return
+      dispose()
+      resolve()
+    })
+  })
+  agent.followup(createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } }))
+  await idle
+}
+
+function messageText(request: GenerateOptions): string {
+  return request.messages.flatMap(message => message.content.map(block => block.type === 'text' ? block.text : '')).join('\n')
+}
+
+/** Text one request carries in messages of one user-context source kind. */
+function contextText(request: GenerateOptions, kind: string): string {
+  return request.messages.flatMap((message) => {
+    const source = (message as { source?: { kind?: string } }).source
+    return message.role === 'user' && source?.kind === kind
+      ? message.content.flatMap(block => block.type === 'text' ? [block.text] : [])
+      : []
+  }).join('\n')
+}
+
+describe('checkout instructions and skills through real Loader composition', () => {
+  it('follows change_host for project instructions and skills, and returns to this machine with change_host local', async () => {
+    const { ctx, adapter, local, remote } = await boot()
+    adapter.plan(
+      toolCall('switch-remote', 'change_host', { host: 'build' }),
+      textResponse('Switched to the build host.'),
+      toolCall('load-remote', 'skill', { name: 'shared-skill' }),
+      toolCall('resource-remote', 'read', { file_path: join(remote, '.agents/skills/shared-skill/references/notes.md') }),
+      textResponse('Remote skill read.'),
+      toolCall('switch-local', 'change_host', { host: 'local' }),
+      toolCall('load-local', 'skill', { name: 'shared-skill' }),
+      toolCall('resource-local', 'read', { file_path: join(local, '.agents/skills/shared-skill/references/notes.md') }),
+      textResponse('Local skill read.'),
+    )
+    const agent = await createAgent(ctx, local)
+    expect(adapter.requests).toHaveLength(0)
+
+    await turn(ctx, agent, 'Work in this checkout.')
+    const [first, switched] = adapter.requests
+    expect(contextText(first!, 'agent-instructions')).toContain('Local checkout instructions.')
+    expect(contextText(first!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
+    expect(contextText(first!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')
+    expect(contextText(first!, 'skill-catalog')).toContain('- `installed-skill`: Installed on the DSH host')
+    // The request that follows the switch carries the selected checkout, its replacement baseline, and its catalog.
+    expect(contextText(switched!, 'agent-instructions')).toContain('Remote checkout instructions.')
+    expect(contextText(switched!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
+    expect(contextText(switched!, 'agent-instructions')).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
+    expect(contextText(switched!, 'skill-catalog')).toContain('- `shared-skill`: Remote project skill')
+    expect(contextText(switched!, 'skill-catalog')).toContain('- `installed-skill`: Installed on the DSH host')
+
+    await turn(ctx, agent, 'Load the project skill.')
+    const [, , beforeLoad, loaded, resource] = adapter.requests
+    expect(contextText(beforeLoad!, 'agent-instructions')).toContain('Remote checkout instructions.')
+    expect(messageText(loaded!)).toContain(`Base directory for this skill: ${join(remote, '.agents/skills/shared-skill')}`)
+    expect(messageText(loaded!)).toContain('Remote skill body loads references/notes.md.')
+    expect(messageText(resource!)).toContain(`<path>${join(remote, '.agents/skills/shared-skill/references/notes.md')}</path>`)
+    expect(messageText(resource!)).toContain('Remote resource notes.')
+    expect(messageText(resource!)).not.toContain('Local resource notes.')
+
+    await turn(ctx, agent, 'Go back to this machine.')
+    const [, , , , , , back, backLoaded, backResource] = adapter.requests
+    // The request that follows the switch back carries this machine's checkout again.
+    expect(contextText(back!, 'agent-instructions')).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
+    expect(contextText(back!, 'agent-instructions')).toContain('Local checkout instructions.')
+    expect(contextText(back!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
+    expect(contextText(back!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')
+    expect(messageText(backLoaded!)).toContain(`Base directory for this skill: ${join(local, '.agents/skills/shared-skill')}`)
+    expect(messageText(backLoaded!)).toContain('Local skill body loads references/notes.md.')
+    expect(messageText(backResource!)).toContain(`<path>${join(local, '.agents/skills/shared-skill/references/notes.md')}</path>`)
+    expect(messageText(backResource!)).toContain('Local resource notes.')
+
+    expect(agent.session.snapshotEvents().flatMap(event =>
+      event.type === 'workspace-root/change' ? [event.data] : [])).toEqual([
+      { cwd: local, environment: { id: 'build', cwd: remote } },
+      { cwd: local },
+    ])
+    expect(adapter.requests).toHaveLength(9)
+    expect(await readFile(join(remote, 'AGENTS.md'), 'utf8')).toBe('Remote checkout instructions.\n')
+    expect(await readFile(join(local, 'AGENTS.md'), 'utf8')).toBe('Local checkout instructions.\n')
+  }, 120_000)
+})

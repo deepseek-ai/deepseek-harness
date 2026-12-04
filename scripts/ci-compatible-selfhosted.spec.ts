@@ -20,7 +20,11 @@ interface CompatibilityJob {
   'runs-on': string
   if: string
   env: Record<string, string>
-  strategy: { 'fail-fast': boolean; matrix: { include: Array<{ node: string | number; name: string; runner: string; gate_concurrency: string; build: string }> } }
+  strategy: {
+    'fail-fast': boolean
+    'max-parallel': number
+    matrix: { include: Array<{ node: string | number; name: string; runner: string; gate_concurrency: string; build: string }> }
+  }
   steps: Step[]
 }
 
@@ -85,6 +89,7 @@ describe('Node compatibility self-hosted routing', () => {
   it('preserves the supported version jobs and their concurrency', () => {
     expect(job.if).toBe("github.event_name == 'pull_request'")
     expect(job.strategy['fail-fast']).toBe(false)
+    expect(job.strategy['max-parallel']).toBe(2)
     expect(job.strategy.matrix.include).toEqual([
       { node: '24.22.3', name: 'node 24.22.3', runner: 'ubuntu-latest', gate_concurrency: '1', build: '1' },
       { node: 26, name: 'node 26', runner: 'ubuntu-latest', gate_concurrency: '1', build: '' },

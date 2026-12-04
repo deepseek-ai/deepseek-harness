@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
-/** The changes toolbar's fold measurement: the shallowest level that fits, and every change that measures again. */
+/**
+ * The fold measurement of the changes toolbar and of the header above it: the shallowest level that fits, and every
+ * change that measures again.
+ */
 import './fonts-dom.client.ts'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
-import { DEEPEST_FOLD, foldOf, observeToolbarFold } from '../src/client/toolbar-fold.ts'
+import { DEEPEST_FOLD, foldOf, observeHeaderFold, observeToolbarFold } from '../src/client/toolbar-fold.ts'
 
 afterEach(() => {
   document.body.replaceChildren()
@@ -88,4 +91,57 @@ it('reads the level of the toolbar around an element, and the deepest level outs
   expect(foldOf(inside)).toBe(DEEPEST_FOLD)
   row.setAttribute('data-fold', '1')
   expect(foldOf(inside)).toBe(1)
+})
+
+
+/**
+ * A header row with a branch name and a button: the name takes what the row leaves after the button, which is 100
+ * pixels wide with its label and 28 as an icon from level 1 on, and the row overflows below `least` beside the button.
+ */
+function header(natural: number, least = 0) {
+  const row = document.createElement('div')
+  const name = document.createElement('span')
+  name.setAttribute('data-fold-floor', '')
+  row.append(name)
+  let width = 400
+  const level = (): number => Number(row.getAttribute('data-header-fold'))
+  const button = (): number => level() === 0 ? 100 : 28
+  Object.defineProperty(name, 'scrollWidth', { get: () => natural })
+  Object.defineProperty(name, 'clientWidth', { get: () => Math.max(0, Math.min(natural, width - button())) })
+  Object.defineProperty(row, 'clientWidth', { get: () => width })
+  Object.defineProperty(row, 'scrollWidth', { get: () => Math.max(width, least + button()) })
+  document.body.append(row)
+  let resized: () => void = () => {}
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resized = callback }
+    observe = vi.fn()
+    disconnect = vi.fn()
+  })
+  onTestFinished(observeHeaderFold(row))
+  return { level, resize: (next: number) => { width = next; resized() } }
+}
+
+it('folds the header once a name has less than its floor, and not for a name that shows whole', () => {
+  const long = header(246)
+  expect(long.level()).toBe(0)
+  // The floor is 96 pixels: with the labelled button the name has that at 196, and less below it.
+  for (const [width, expected] of [[196, 0], [195, 1], [124, 1], [123, DEEPEST_FOLD], [400, 0]] as const) {
+    long.resize(width)
+    expect([width, long.level()]).toEqual([width, expected])
+  }
+  // A name shorter than the floor only needs its own width.
+  const short = header(40)
+  for (const [width, expected] of [[140, 0], [139, 1], [68, 1], [67, DEEPEST_FOLD]] as const) {
+    short.resize(width)
+    expect([width, short.level()]).toEqual([width, expected])
+  }
+})
+
+it('folds the header when its controls reach past its edge, whatever the names show', () => {
+  // The row needs 60 pixels beside its button, and the name is whole in less.
+  const h = header(20, 60)
+  for (const [width, expected] of [[160, 0], [159, 1], [88, 1], [87, DEEPEST_FOLD]] as const) {
+    h.resize(width)
+    expect([width, h.level()]).toEqual([width, expected])
+  }
 })

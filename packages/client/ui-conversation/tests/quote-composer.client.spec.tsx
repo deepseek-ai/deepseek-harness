@@ -221,6 +221,23 @@ describe('QuoteNode composer lifecycle', () => {
     expect(sink).toHaveBeenCalledWith('> first\n\n> second', [], 'queue', expect.any(AbortSignal), expect.any(Function))
   })
 
+  it('keeps line breaks typed beside quotes after their Markdown separators', () => {
+    const { shell, sink } = bench()
+    shell.insertQuote('first')
+    shell.paste('answer\n')
+    shell.insertQuote('second')
+    shell.paste('\n')
+    shell.insertQuote('third')
+    shell.paste('\n\n')
+    shell.insertQuote('fourth')
+    shell.paste('\nnext\ncontinue')
+    shell.submit('queue')
+    expect(sink).toHaveBeenCalledWith(
+      '> first\n\nanswer\n\n\n> second\n\n\n> third\n\n\n\n> fourth\n\n\nnext\ncontinue',
+      [], 'queue', expect.any(AbortSignal), expect.any(Function),
+    )
+  })
+
   it('keeps the complete rich document in the editor when a send fails', async () => {
     let settle!: (outcome: { kind: 'error'; text: string }) => void
     const { shell, sink } = bench()

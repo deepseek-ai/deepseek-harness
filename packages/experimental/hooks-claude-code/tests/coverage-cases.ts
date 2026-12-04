@@ -1,7 +1,7 @@
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import { provideWorkingDirectoryFixture, mountAgentLoopTestDependencies, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, provideWorkingDirectoryFixture, mountAgentLoopTestDependencies, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync, chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -69,11 +69,11 @@ function waitForIdle(_ctx: Context, agent: Agent): Promise<void> {
 }
 function events(agent: Agent): readonly SessionEvent[] { return agent.session.snapshotEvents() }
 
-function childAgentFixture(ctx: Context, id: SessionId, inject: Agent['inject']): Agent {
+async function childAgentFixture(ctx: Context, id: SessionId, inject: Agent['inject']): Promise<Agent> {
   return {
     id,
     options: {},
-    session: ctx.sessions.create(id),
+    session: await createLiveSession(ctx, { id: id }),
     model: unsupportedModel(),
     inbox: unsupportedInbox(),
     status: 'idle',
@@ -264,7 +264,7 @@ export function defineCoverageCases(group: CoverageGroup): void {
       const path = hooks(d, { SubagentStart: [{ hooks: [{ type: 'command', command: s }] }] })
       const ctx = await harness(path, new MockAdapter([]))
       const injected: string[] = []
-      const child = childAgentFixture(ctx, brandString<SessionId>('child-x'), (input) => {
+      const child = await childAgentFixture(ctx, brandString<SessionId>('child-x'), (input) => {
         injected.push(input.content.map(block => block.type === 'text' ? block.text : '').join(''))
       })
       await ctx.agents.register(child)
@@ -282,7 +282,7 @@ export function defineCoverageCases(group: CoverageGroup): void {
       const path = hooks(d, { SubagentStart: [{ hooks: [{ type: 'command', command: s }] }] })
       const ctx = await harness(path, new MockAdapter([]))
       const warn = vi.fn(); ctx.logger.warn = warn as never
-      const child = childAgentFixture(ctx, brandString<SessionId>('child-y'), () => { throw new Error('inject boom') })
+      const child = await childAgentFixture(ctx, brandString<SessionId>('child-y'), () => { throw new Error('inject boom') })
       await ctx.agents.register(child)
       ctx.emit(subagentCarrier(ctx), 'subagent/start', { parentSessionId: brandString<SessionId>('parent'), runId: brandString<SubagentRunId>('run-y'), provider: 'p', id: brandString<SessionId>('child-y'), local: true })
       await waitFor(() => warn.mock.calls.some(c => String(c[0]).includes('SubagentStart hook failed')))
