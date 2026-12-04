@@ -3,9 +3,9 @@ name: plugin-compat-publish
 # Publishes one plugin-compat analysis run to its pull request: the HTML report as an unzipped
 # artifact of this run, which opens in the browser for anyone who can read the repository, its preview
 # image as a commit under refs/plugin-compat/previews/pr<number> (no branch), and the marked comment
-# that shows the image and links to the report; then the same for the internal plugin market, with
-# its own report, preview ref (pr<number>-internal), and comment. A daily run deletes preview refs past their
-# retention. SECURITY: the publish job holds a token that can write pull requests and repository
+# that shows the image and links to the report; then the same for the plugins of the plugin index,
+# with its own report, preview ref (pr<number>-internal), and comment. A daily run deletes preview refs
+# past their retention. SECURITY: the publish job holds a token that can write pull requests and repository
 # contents, so it runs the publisher from deepseek-harness/deepseek-harness-check at master, as the
 # Policy checks do, and treats the analysis run's artifact as data that the publisher validates before
 # any write; the artifact's own HTML is never uploaded, the report and its preview are re-rendered from
@@ -15,13 +15,13 @@ name: plugin-compat-publish
 # unprotected refs. That risk is accepted in exchange for one job; the job itself pushes nothing.
 # Every other action is pinned to a commit.
 #
-# The internal job analyzes the internal plugin market on the analysis run's declarations, on the
-# in-house runner that reaches the internal GitLab and the market index. The market index URL, the
-# GitLab host, and the token are secrets of the `plugin-compat-internal` environment, which admits only
-# the default branch, and reach only the analyze-internal step, which fetches the plugins with the token
-# and removes it before the analysis reads the declarations; the job writes nothing but its own
-# artifact. The in-house runners are persistent VMs that also run pull request jobs when ci.yml fails
-# over to them, so code such a job left on a VM could read the token; that risk is accepted for a
+# The internal job analyzes the plugins of the plugin index on the analysis run's declarations, on the
+# in-house runner that reaches the plugin index and the GitLab that hosts its plugins. The plugin index
+# URL, the GitLab host, and the token are secrets of the `plugin-compat-internal` environment, which
+# admits only the default branch, and reach only the analyze-internal step, which fetches the plugins
+# with the token and removes it before the analysis reads the declarations; the job writes nothing but
+# its own artifact. The in-house runners are persistent VMs that also run pull request jobs when ci.yml
+# fails over to them, so code such a job left on a VM could read the token; that risk is accepted for a
 # read-only token. The publish-internal job then publishes that artifact as a comment of its own, like
 # the publish job.
 
@@ -121,7 +121,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    # The in-house pool reaches the internal GitLab and the market index. No cache steps: saving here would
+    # The in-house pool reaches the plugin index and its GitLab. No cache steps: saving here would
     # poison the hosted cache namespace with self-hosted paths.
     runs-on: [self-hosted, linux, x64, vm-backup]
     timeout-minutes: 30
@@ -170,7 +170,7 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      - name: Analyze the internal plugin market
+      - name: Analyze the plugin index
         uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
         with:
           command: analyze-internal

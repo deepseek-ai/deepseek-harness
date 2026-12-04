@@ -2476,12 +2476,12 @@ describe('Plugin compatibility workflows', () => {
         with: { 'command': 'comment', 'work-dir': '${{ runner.temp }}/plugin-compat-publish', 'report-url': '${{ steps.upload.outputs.artifact-url }}' },
       },
     ])
-    // The internal job's analysis step reads the workflow's only secrets: the market index URL, the GitLab host, and the GitLab token.
+    // The internal job's analysis step reads the workflow's only secrets: the plugin index URL, the GitLab host, and the GitLab token.
     const internalAnalysis = workflowJob(publisher, 'internal').steps
     if (!Array.isArray(internalAnalysis)) throw new TypeError('plugin-compat-publish internal job must define steps')
     expect(JSON.stringify(publisher).match(/secrets\./gu)).toHaveLength(3)
     expect(internalAnalysis.filter(step => JSON.stringify(step).includes('secrets.')).map(step => isRecord(step) ? step.name : undefined))
-      .toEqual(['Analyze the internal plugin market'])
+      .toEqual(['Analyze the plugin index'])
     // The only repository variable is the workflow-level compiler switch every workflow carries; no job reads one.
     expect(JSON.stringify(publisher.jobs)).not.toContain('vars.')
 
@@ -2497,7 +2497,7 @@ describe('Plugin compatibility workflows', () => {
     expect(pruneSteps.at(-1)).toEqual({ name: 'Delete expired preview refs', uses: CHECK_ACTION, with: { command: 'prune-previews' } })
   })
 
-  it('analyzes the internal plugin market on the in-house runner with the environment token, then publishes it in a comment of its own', () => {
+  it('analyzes the plugin index on the in-house runner with the environment token, then publishes it in a comment of its own', () => {
     const publisher = loadWorkflow('.github/workflows/plugin-compat-publish.yml')
     const publish = workflowJob(publisher, 'publish')
     const internal = workflowJob(publisher, 'internal')
@@ -2547,7 +2547,7 @@ describe('Plugin compatibility workflows', () => {
         },
       },
       {
-        name: 'Analyze the internal plugin market',
+        name: 'Analyze the plugin index',
         uses: CHECK_ACTION,
         with: {
           'command': 'analyze-internal',
