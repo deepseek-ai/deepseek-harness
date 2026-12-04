@@ -138,7 +138,7 @@ helper 只派发一次 `AXZoomWindow`。如果 `AXUIElementPerformAction` 返回
 
 `useSystemInput: true` 将 `pressKey`、`sendKeyEvent` 和支持的鼠标操作派发到系统输入队列。系统键盘按下检查前台应用；释放使用按下时保存的输入方式，即使目标失焦或退出也释放系统键。`click` 和 `drag` 复用已有鼠标配对释放逻辑，在手势外层按下并反序释放系统修饰键。系统模式拒绝再次按下已经持有的键，防止释放其他输入的按键。
 
-默认情况下，`mouseMove` 通过同一窗口内启用的控件或祖先声明的 `AXShowAlternateUI` 和 `AXShowDefaultUI` 展开或恢复界面。按坐标查找元素时，若辅助功能返回 `kAXErrorCannotComplete`，helper 在 AX 消息和请求时限内最多重试两次。命中元素无法直接提供窗口编号时，helper 通过其所属窗口或工作表核对编号。出现以下任一情况时，在发送输入前返回 `HOVER_UNAVAILABLE`：辅助功能在该坐标取不到元素，例如坐标不在该应用任何窗口内，或位于其他桌面的窗口中；或找到了元素，但目标及其祖先均没有同时声明这两个动作的启用控件。对位于其他桌面的窗口，错误消息建议改用当前桌面的窗口或请用户切换桌面。Host 根据本会话的授权或免询问配置决定本次悬停的路径，再向 helper 传入 `useSystemInput`。
+默认情况下，`mouseMove` 通过同一窗口内启用的控件或祖先声明的 `AXShowAlternateUI` 和 `AXShowDefaultUI` 展开或恢复界面。按坐标查找元素时，若辅助功能返回 `kAXErrorCannotComplete`，helper 在 AX 消息和请求时限内最多重试两次。查询命中元素的窗口编号返回 `kAXErrorIllegalArgument` 时，helper 改用该元素的 `AXTopLevelUIElement` 或 `AXWindow` 属性查找编号。出现以下任一情况时，在发送输入前返回 `HOVER_UNAVAILABLE`：辅助功能在该坐标取不到元素，例如坐标不在该应用任何窗口内，或位于其他桌面的窗口中；或找到了元素，但目标及其祖先均没有同时声明这两个动作的启用控件。对位于其他桌面的窗口，错误消息建议改用当前桌面的窗口或请用户切换桌面。Host 根据本会话的授权或免询问配置决定本次悬停的路径，再向 helper 传入 `useSystemInput`。
 
 开启后，系统指针路线会检查前台应用和坐标命中的窗口。目标属于后台应用时返回 `FOREGROUND_REQUIRED`。错误建议取决于窗口：窗口位于其他桌面时，建议改用当前桌面的窗口或请用户切换桌面；否则建议调用 `app.activate()`，应用已在前台时建议执行已声明的 `AXRaise`。窗口定向的 `toggleMouse` 给出相同建议，窗口已关闭时先返回 `WINDOW_UNAVAILABLE`。目标点被其他窗口接收时返回 `WINDOW_OBSCURED`，消息会指明遮挡来源：程序坞、位于应用窗口之上的窗口、其他应用的窗口，或所选应用的另一个窗口。消息还会用同一种命中测试测出所选窗口被遮挡的部分，以千分比相对坐标报告；激活无法露出目标点时，消息会给出适用于被拒绝输入的替代做法：`click`、`mouseMove` 和 `drag` 可改用窗口定向投递；`toggleMouse` 在两种路线下都在当前指针处按下，需先移动指针。返回值 `hoverRoute` 和 `systemPointerMoved` 说明走了哪条路线以及是否移动了可见光标。悬停不会按下鼠标，也不会在读取后还原光标。后续输入可能中断悬停。点击只在目标点发送按键事件，不先在窗口外点击。
 

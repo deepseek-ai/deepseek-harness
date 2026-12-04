@@ -244,7 +244,7 @@ final class AXAccess {
         guard error == .success else { throw failure(error, "resolve window ID") }
         return id == 0 ? nil : id
     }
-    /// WebKit elements can expose their containing window or sheet without supplying a direct window ID.
+    /// If the direct window ID query returns kAXErrorIllegalArgument, use the hit element’s top-level element or window.
     func hoverWindowID(_ hit: AXUIElement) throws -> UInt32? {
         do { return try windowID(hit) }
         catch let failure as NativeFailure where failure.accessibilityError == AXError.illegalArgument.rawValue {
