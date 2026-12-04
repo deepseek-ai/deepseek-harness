@@ -40,6 +40,57 @@ func pauseIgnoringCancellation(milliseconds: Int) async {
     }
 }
 
+struct InputGap: Sendable, Equatable {
+    var quietForMs: Int
+    var maxWaitMs: Int
+    var events: SystemInputEvents.Scope
+
+    var json: JSONValue {
+        .object(["quietForMs": .number(Double(quietForMs)), "maxWaitMs": .number(Double(maxWaitMs)), "events": .string(events.rawValue)])
+    }
+
+    mutating func apply(_ value: JSONValue, action: String) throws {
+        guard let fields = value.object else { throw RequestParameters.invalid("inputGap.\(action) must be an object") }
+        for (key, value) in fields {
+            switch key {
+            case "quietForMs", "maxWaitMs":
+                guard let number = value.number, let ms = Int32(exactly: number), ms > 0 else {
+                    throw RequestParameters.invalid("inputGap.\(action).\(key) must be an integer from 1 to 2147483647 milliseconds")
+                }
+                if key == "quietForMs" { quietForMs = Int(ms) } else { maxWaitMs = Int(ms) }
+            case "events":
+                guard let name = value.string, let scope = SystemInputEvents.Scope(rawValue: name) else {
+                    throw RequestParameters.invalid("inputGap.\(action).events must be keyboard or all")
+                }
+                events = scope
+            default: throw RequestParameters.invalid("Unknown inputGap.\(action) option \(key)")
+            }
+        }
+    }
+}
+
+struct InputGaps: Sendable {
+    var show = InputGap(quietForMs: 500, maxWaitMs: 2000, events: .keyboard)
+    var activate = InputGap(quietForMs: 1000, maxWaitMs: 4000, events: .keyboard)
+    var useSystemInput = InputGap(quietForMs: 500, maxWaitMs: 1000, events: .all)
+
+    var json: JSONValue { .object(["show": show.json, "activate": activate.json, "useSystemInput": useSystemInput.json]) }
+
+    init() {}
+
+    init(_ value: JSONValue) throws {
+        guard let actions = value.object else { throw RequestParameters.invalid("inputGap must be an object") }
+        for (action, settings) in actions {
+            switch action {
+            case "show": try show.apply(settings, action: action)
+            case "activate": try activate.apply(settings, action: action)
+            case "useSystemInput": try useSystemInput.apply(settings, action: action)
+            default: throw RequestParameters.invalid("Unknown inputGap action \(action)")
+            }
+        }
+    }
+}
+
 struct HelperConfiguration: Sendable {
     var maxRequestBytes = 1024 * 1024
     var maxResponseBytes = 32 * 1024 * 1024
@@ -47,19 +98,10 @@ struct HelperConfiguration: Sendable {
     var shutdownGraceSeconds: Double = 3
     var textEventIntervalSeconds: Double = 0.00025
     var maxClickHoldMs = 5000
-    var activateThresholdMs = 1000
-    var activateBackoffMs = 4000
-    var userActiveThresholdMs = 500
-    var userActiveBackoffMs = 2000
-    var systemInputBackoffMs = 1000
+    var inputGap = InputGaps()
     var recentActivityWindowMs: Int? = 60_000
     var timeoutSeconds: Double = 30
     var screenshotTimeoutSeconds: Double = 5
-    private static let timingOptions = [
-        "userActiveThresholdMs": "--user-active-threshold-ms", "userActiveBackoffMs": "--user-active-backoff-ms",
-        "activateThresholdMs": "--activate-threshold-ms", "activateBackoffMs": "--activate-backoff-ms",
-        "systemInputBackoffMs": "--system-input-backoff-ms",
-    ]
 
     init(arguments: [String]) throws {
         var index = 0
@@ -74,17 +116,8 @@ struct HelperConfiguration: Sendable {
                     throw RequestParameters.invalid("Recent activity window must be off or an integer from 1 to 2147483647 milliseconds")
                 }
                 recentActivityWindowMs = value
-            case "--user-active-threshold-ms", "--user-active-backoff-ms", "--activate-threshold-ms", "--activate-backoff-ms", "--system-input-backoff-ms":
-                guard let value = Int(text), (1...2147483647).contains(value) else {
-                    throw RequestParameters.invalid("\(key) must be an integer from 1 to 2147483647 milliseconds")
-                }
-                switch key {
-                case "--user-active-threshold-ms": userActiveThresholdMs = value
-                case "--user-active-backoff-ms": userActiveBackoffMs = value
-                case "--activate-threshold-ms": activateThresholdMs = value
-                case "--activate-backoff-ms": activateBackoffMs = value
-                default: systemInputBackoffMs = value
-                }
+            case "--input-gap":
+                inputGap = try InputGaps(JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)))
             case "--max-click-hold-ms":
                 guard let value = Int(text), (0...2147483647).contains(value) else {
                     throw RequestParameters.invalid("Maximum click hold must be a nonnegative integer within 2147483647 milliseconds")
@@ -119,28 +152,26 @@ struct HelperConfiguration: Sendable {
         guard let fields = decoded.object, Set(fields.keys) == ["type", "protocol", "runtimeKey", "config"],
               fields["type"] == .string("hello"), fields["protocol"] == .number(1),
               fields["runtimeKey"] == .string(runtimeKey), let config = fields["config"]?.object,
-              Set(config.keys).subtracting(Self.timingOptions.keys) == ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "maxClickHoldMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "recentActivityWindowMs"] else {
+              Set(config.keys).subtracting(["inputGap"]) == ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "maxClickHoldMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "recentActivityWindowMs"] else {
             throw NativeFailure(code: "NATIVE_PROTOCOL", message: "Expected shared helper protocol 1 hello for this runtime")
         }
         func number(_ name: String) throws -> String {
             guard let number = config[name]?.number, number.isFinite else { throw RequestParameters.invalid("\(name) must be finite") }
-            if Self.timingOptions[name] != nil || ["maxRequestBytes", "maxResponseBytes", "maxClickHoldMs", "recentActivityWindowMs"].contains(name) {
+            if ["maxRequestBytes", "maxResponseBytes", "maxClickHoldMs", "recentActivityWindowMs"].contains(name) {
                 guard let integer = Int(exactly: number) else { throw RequestParameters.invalid("\(name) must be an integer") }
                 return String(integer)
             }
             return String(number)
         }
-        var args = try [
+        let args = try [
             "--max-request-bytes", number("maxRequestBytes"), "--max-response-bytes", number("maxResponseBytes"),
             "--ax-timeout-ms", number("axTimeoutMs"), "--text-event-interval-ms", number("textEventIntervalMs"),
             "--max-click-hold-ms", number("maxClickHoldMs"),
             "--screenshot-timeout-ms", number("screenshotTimeoutMs"), "--timeout-ms", number("timeoutMs"),
             "--shutdown-grace-ms", number("graceMs"), "--recent-activity-window-ms", config["recentActivityWindowMs"] == .string("off") ? "off" : number("recentActivityWindowMs"),
         ]
-        for (field, option) in Self.timingOptions where config[field] != nil {
-            args += [option, try number(field)]
-        }
         try self.init(arguments: args)
+        if let value = config["inputGap"] { inputGap = try InputGaps(value) }
     }
 }
 

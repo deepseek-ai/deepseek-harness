@@ -70,11 +70,9 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 | `buildTimeoutMs` | `300000` | 原生组件准备的最长时间。 |
 | `timeoutMs` | `30000` | 单次操作截止时间，取消后可能已发生部分输入。 |
 | `recentActivityWindowMs` | `60000` | 近期活动的回看时长，单位为毫秒。设置 `recentActivityWindowMs: "off"` 可关闭此连接的活动检测和提醒。 |
-| `userActiveThresholdMs` | `500` | 系统键鼠派发前要求整机输入空闲的时长，也是 `show` 要求键盘空闲的时长。两者均按这个毫秒数复查。 |
-| `userActiveBackoffMs` | `2000` | `show` 等待键盘输入暂停的最长时间，单位为毫秒。 |
-| `activateThresholdMs` | `1000` | `activate` 要求键盘空闲的时长及复查间隔，单位为毫秒。 |
-| `activateBackoffMs` | `4000` | `activate` 等待键盘输入暂停的最长时间，单位为毫秒。 |
-| `systemInputBackoffMs` | `1000` | 派发系统键鼠前等待整机输入空闲的最长时间，单位为毫秒。 |
+| `inputGap.show` | `{ quietForMs: 500, maxWaitMs: 2000, events: keyboard }` | 显示窗口前检查。 |
+| `inputGap.activate` | `{ quietForMs: 1000, maxWaitMs: 4000, events: keyboard }` | 激活应用前检查。 |
+| `inputGap.useSystemInput` | `{ quietForMs: 500, maxWaitMs: 1000, events: all }` | 派发系统键鼠输入前检查。 |
 | `connectTimeoutMs` | `5000` | 连接或启动共享 helper 的截止时间。 |
 | `permissionPollIntervalMs` | `1000` | 原生引导打开期间检查权限和窗口位置的间隔，单位为毫秒。 |
 | `screenshotTimeoutMs` | `5000` | 截图总期限，包含排队时间，且不超过 `timeoutMs`。 |
@@ -92,7 +90,17 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 
 外部输入监听器只订阅鼠标按下和滚动事件。对于关注的窗口，helper 在内存中分别保留其他 Agent 和外部输入最近一次活动的时间。发给模型并写入 Session 日志的活动提醒只包含窗口 ID、来源和距今时间。监听器不记录按键、输入文本、鼠标坐标或滚动距离。
 
-动作在派发前先查询空闲时间。默认情况下，`show` 要求键盘空闲 500 毫秒，最多等 2 秒。`activate` 要求键盘空闲 1 秒，最多等 4 秒。`useSystemInput: true` 要求整机输入空闲 500 毫秒，最多等 1 秒。三者都立即检查，遇忙按所需空闲时长定期复查，到期做最后一次检查。首次满足条件就派发，即使刚批准了系统键鼠操作也要通过这次检查。始终未满足时返回 `USER_ACTIVE`。拖动开始后的用户输入由下一次调用检查。拖动正常执行至终点后松开鼠标，任务取消或手势本身出错时仍会清理。显式松开和清理无需等待。关闭窗口活动提醒时仍会执行这些检查。
+每个 `inputGap` 动作都可以单独覆盖任一字段。`events` 选 `keyboard` 时检查按键按下、松开和修饰键变化，选 `all` 时检查全部桌面输入，包括鼠标移动和滚动。helper 立即检查，遇忙每隔 `quietForMs` 复查，到 `maxWaitMs` 做最后一次检查。首次查到足够长的空闲间隔就派发，审批后的第一次操作也按此处理。例如，要给用户多留一点时间在审批后挪动鼠标，在插件的 `config` 中只需设置下面这一项。
+
+```yaml
+inputGap:
+  useSystemInput:
+    maxWaitMs: 1500
+```
+
+以下三种错误都表示本次动作尚未派发。`USER_ACTIVE` 表示最后一次检查时仍检测到近期输入。`DESKTOP_QUEUE_TIMEOUT` 表示未能在期限内排到桌面执行队列的队首。`INPUT_GAP_TIMEOUT` 表示检查发生延迟，无法确认截止时已满足空闲时长。程序应停止依赖这次动作的后续步骤。
+
+拖动开始后的用户输入由下一次调用检查。拖动正常执行至终点后松开鼠标，任务取消或手势本身出错时仍会清理。显式松开和清理无需等待。关闭窗口活动提醒时仍会执行这些检查。
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-cua-macos)列出全部字段。原生工具调用使用 `{method, params}`，模型可以看到每个方法的完整参数定义。`getApp` 返回每个面向应用的操作所需的 `appHandle`，`app.getWindow(windowId)` 返回负责截图和指针输入的对象。
 

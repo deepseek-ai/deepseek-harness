@@ -6,7 +6,7 @@ import Foundation
 final class SystemInputEvents: @unchecked Sendable {
     // The C constant kCGAnyInputEventType is the all-ones value for this Quartz query.
     private static let anyInput = CGEventType(rawValue: UInt32.max)!
-    enum Scope { case all, keyboard }
+    enum Scope: String, Sendable { case all, keyboard }
     private static let keyboardTypes: [CGEventType] = [.keyDown, .keyUp, .flagsChanged]
     private struct Post {
         let through: Double
@@ -123,18 +123,16 @@ final class SystemInputEvents: @unchecked Sendable {
     }
 
     func perform(_ method: String, protection: Protection, submit: Submit) async throws -> JSONValue {
-        let timing: (quiet: Int, budget: Int, scope: SystemInputEvents.Scope)
+        let gap: InputGap
         switch protection {
         case .background: return try await submit(nil) {}
-        case .system: timing = (configuration.userActiveThresholdMs, configuration.systemInputBackoffMs, .all)
-        case .window:
-            timing = method == "activate" ? (configuration.activateThresholdMs, configuration.activateBackoffMs, .keyboard)
-                : (configuration.userActiveThresholdMs, configuration.userActiveBackoffMs, .keyboard)
+        case .system: gap = configuration.inputGap.useSystemInput
+        case .window: gap = method == "activate" ? configuration.inputGap.activate : configuration.inputGap.show
         }
-        switch try await findGap(quietFor: timing.quiet, maxWait: timing.budget, type: timing.scope, submit: submit) {
+        switch try await findGap(quietFor: gap.quietForMs, maxWait: gap.maxWaitMs, type: gap.events, submit: submit) {
         case .success(let result): return result
         case .failed:
-            let input = protection == .system ? "user input" : "keyboard activity"
+            let input = gap.events == .all ? "user input" : "keyboard activity"
             throw NativeFailure(code: "USER_ACTIVE", message: "Recent \(input) on this Mac. \(method) was not performed.")
         }
     }

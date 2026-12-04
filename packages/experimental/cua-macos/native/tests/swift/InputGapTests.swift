@@ -31,6 +31,39 @@ import Testing
     #expect(samples == retries + 1 && dispatches == (quietAt <= maxRetries ? 1 : 0))
 }
 
+@Test @MainActor func eachActionUsesItsConfiguredIntervalDeadlineAndInputEvents() async throws {
+    let configuration = try HelperConfiguration(arguments: ["--input-gap", """
+        {"show":{"quietForMs":100,"maxWaitMs":225,"events":"all"},
+         "activate":{"quietForMs":150,"maxWaitMs":250,"events":"all"},
+         "useSystemInput":{"quietForMs":200,"maxWaitMs":300,"events":"keyboard"}}
+        """])
+    for (method, expectedEvents, intervals) in [
+        ("show", SystemInputEvents.Scope.all, [100, 100, 25]),
+        ("activate", .all, [150, 100]),
+        ("drag", .keyboard, [200, 100]),
+    ] {
+        var tick = ContinuousClock.now
+        var waits: [Duration] = []
+        let desktop = DesktopInputActivity(configuration: configuration, sample: { scope in
+            #expect(scope == expectedEvents)
+            return 0
+        }, now: { tick }, backoff: { duration in waits.append(duration); tick += duration })
+        do {
+            _ = try await desktop.perform(method, protection: method == "drag" ? .system : .window) { _, check in
+                try check()
+                Issue.record("A busy action was dispatched")
+                return .null
+            }
+            Issue.record("Expected USER_ACTIVE")
+        } catch let error as NativeFailure {
+            #expect(error.code == "USER_ACTIVE")
+            let input = expectedEvents == .all ? "user input" : "keyboard activity"
+            #expect(error.message == "Recent \(input) on this Mac. \(method) was not performed.")
+        }
+        #expect(waits == intervals.map { Duration.milliseconds($0) })
+    }
+}
+
 @Test @MainActor func timeInTheDesktopQueueConsumesTheWindowWaitBudget() async throws {
     var tick = ContinuousClock.now
     var waits: [Duration] = []

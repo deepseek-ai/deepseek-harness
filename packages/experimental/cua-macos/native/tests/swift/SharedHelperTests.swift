@@ -20,16 +20,19 @@ private func hello(overrides: [String: JSONValue] = [:]) throws -> Data {
 
 @Test func admitsPerConnectionConfiguration() throws {
     let configuration = try HelperConfiguration(hello: hello(), runtimeKey: runtimeKey)
-    #expect(configuration.systemInputBackoffMs == 1000)
-    #expect(configuration.userActiveThresholdMs == 500 && configuration.userActiveBackoffMs == 2000)
-    #expect(configuration.activateThresholdMs == 1000 && configuration.activateBackoffMs == 4000)
-    let custom = try HelperConfiguration(hello: hello(overrides: [
-        "userActiveThresholdMs": .number(125), "userActiveBackoffMs": .number(750),
-        "systemInputBackoffMs": .number(975), "activateThresholdMs": .number(250), "activateBackoffMs": .number(900),
-    ]), runtimeKey: runtimeKey)
-    #expect(custom.systemInputBackoffMs == 975)
-    #expect(custom.activateThresholdMs == 250 && custom.activateBackoffMs == 900)
-    #expect(custom.userActiveThresholdMs == 125 && custom.userActiveBackoffMs == 750)
+    let overrides: JSONValue = .object([
+        "show": .object(["events": .string("all")]),
+        "activate": .object(["maxWaitMs": .number(900)]),
+        "useSystemInput": .object(["quietForMs": .number(175)]),
+    ])
+    let custom = try HelperConfiguration(hello: hello(overrides: ["inputGap": overrides]), runtimeKey: runtimeKey)
+    #expect(custom.inputGap.show == InputGap(quietForMs: 500, maxWaitMs: 2000, events: .all))
+    #expect(custom.inputGap.activate == InputGap(quietForMs: 1000, maxWaitMs: 900, events: .keyboard))
+    #expect(custom.inputGap.useSystemInput == InputGap(quietForMs: 175, maxWaitMs: 1000, events: .all))
+    let option = String(decoding: try JSONEncoder().encode(overrides), as: UTF8.self)
+    let proxy = try HelperConfiguration(arguments: ["--input-gap", option])
+    let proxied = try HelperConfiguration(hello: hello(overrides: ["inputGap": proxy.inputGap.json]), runtimeKey: runtimeKey)
+    #expect(proxied.inputGap.json == custom.inputGap.json)
     #expect(configuration.maxRequestBytes == 4096)
     #expect(configuration.maxResponseBytes == 8192)
     #expect(configuration.axTimeoutSeconds == 0.25)
@@ -66,11 +69,12 @@ private func hello(overrides: [String: JSONValue] = [:]) throws -> Data {
     ("axTimeoutMs", .number(0)), ("textEventIntervalMs", .number(-1)),
     ("screenshotTimeoutMs", .number(0)), ("timeoutMs", .string("8000")), ("graceMs", .number(-1)),
     ("recentActivityWindowMs", .number(0)), ("recentActivityWindowMs", .bool(false)), ("recentActivityWindowMs", .string("disabled")),
-    ("systemInputBackoffMs", .number(0)), ("systemInputBackoffMs", .number(0.5)),
-    ("activateThresholdMs", .number(0)), ("activateThresholdMs", .number(1.5)),
-    ("activateBackoffMs", .number(-1)), ("activateBackoffMs", .number(2147483648)),
-    ("userActiveThresholdMs", .number(0)), ("userActiveThresholdMs", .number(0.5)),
-    ("userActiveBackoffMs", .number(-1)), ("userActiveBackoffMs", .number(2147483648)),
+    ("inputGap", .null), ("inputGap", .object(["other": .object([:])])),
+    ("inputGap", .object(["show": .null])), ("inputGap", .object(["show": .object(["other": .number(1)])])),
+    ("inputGap", .object(["show": .object(["quietForMs": .number(0)])])),
+    ("inputGap", .object(["activate": .object(["maxWaitMs": .number(2147483648)])])),
+    ("inputGap", .object(["useSystemInput": .object(["quietForMs": .number(0.5)])])),
+    ("inputGap", .object(["show": .object(["events": .string("pointer")])])),
     ("maxClickHoldMs", .number(-1)), ("maxClickHoldMs", .number(0.5)),
     ("maxClickHoldMs", .number(2147483648)), ("unexpected", .bool(true)), ("systemPointerHover", .bool(true)),
 ])

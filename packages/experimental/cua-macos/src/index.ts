@@ -31,20 +31,37 @@ const CAPABILITIES: CuaStartupCapabilities = {
 export const name = 'cua-macos'
 /** Services required by the shared CUA executor and the native launcher. */
 export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'agents']
+interface InputGap {
+  /** Required idle time and recheck interval, in milliseconds. */
+  quietForMs: number
+  /** Maximum time to wait before dispatch, in milliseconds. */
+  maxWaitMs: number
+  /** Input events that restart the idle interval. */
+  events: 'keyboard' | 'all'
+}
+
+function inputGapSchema(quietForMs: number, maxWaitMs: number, events: InputGap['events']) {
+  const milliseconds = () => Schema.number().step(1).min(1).max(2 ** 31 - 1)
+  return Schema.object({
+    quietForMs: milliseconds().default(quietForMs),
+    maxWaitMs: milliseconds().default(maxWaitMs),
+    events: Schema.union([Schema.const('keyboard'), Schema.const('all')]).default(events),
+  }).default({})
+}
+
 /** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
   /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
   recentActivityWindowMs: number | 'off'
-  /** Quiet time for all input before system input, and for keyboard activity before showing a window, in milliseconds. */
-  userActiveThresholdMs: number
-  /** Maximum time in milliseconds to wait for keyboard activity to pause before showing a window. */
-  userActiveBackoffMs: number
-  /** Keyboard quiet time and recheck interval for application activation, in milliseconds. */
-  activateThresholdMs: number
-  /** Maximum time in milliseconds to wait for keyboard activity to pause before activation. */
-  activateBackoffMs: number
-  /** Maximum wait for all desktop input to pause before a new system gesture, in milliseconds. */
-  systemInputBackoffMs: number
+  /** Desktop input checked before dispatching each foreground action. */
+  inputGap: {
+    /** Before showing an application or window. */
+    show: InputGap
+    /** Before bringing an application to the foreground. */
+    activate: InputGap
+    /** Before dispatching system keyboard or pointer input. */
+    useSystemInput: InputGap
+  }
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
   /**
@@ -58,11 +75,11 @@ export interface Config extends CuaConfig {
 export const Config = Schema.object({
   ...CuaConfigFields,
   recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(60_000),
-  userActiveThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(500),
-  systemInputBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(1000),
-  userActiveBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(2000),
-  activateThresholdMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(1000),
-  activateBackoffMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(4000),
+  inputGap: Schema.object({
+    show: inputGapSchema(500, 2000, 'keyboard'),
+    activate: inputGapSchema(1000, 4000, 'keyboard'),
+    useSystemInput: inputGapSchema(500, 1000, 'all'),
+  }).default({}),
   maxElements: CuaConfigFields.maxElements.max(AX_TRAVERSAL_MAX.maxElements).default(5000),
   maxDepth: CuaConfigFields.maxDepth.max(AX_TRAVERSAL_MAX.maxDepth).default(50),
   permissionPollIntervalMs: Schema.number().step(1).min(100).max(2 ** 31 - 1).default(1000),

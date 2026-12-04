@@ -18,7 +18,7 @@ it.each([1001, 'off'] as const)('forwards activity setting %s to each channel an
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const config = Config({ helperPath: resolve('fixture-helper'), recentActivityWindowMs: lookback,
-    userActiveThresholdMs: 125, userActiveBackoffMs: 750, activateThresholdMs: 250, activateBackoffMs: 900 })
+    inputGap: { show: { events: 'all' }, useSystemInput: { quietForMs: 125 } } })
   const channel: NativeChannel = {
     stdin: new PassThrough(), stdout: new PassThrough(), done: Promise.resolve(),
     close() {}, waitForClose: async () => {},

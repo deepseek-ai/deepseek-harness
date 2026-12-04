@@ -91,8 +91,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 
 const config = {
   permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000,
-  userActiveThresholdMs: 500, userActiveBackoffMs: 2000, activateThresholdMs: 1000, activateBackoffMs: 4000,
-  systemInputBackoffMs: 1000,
+  inputGap: NativeProvider.Config({}).inputGap,
   blockSystemInput: false, requireSystemInputApproval: true,
   agentPreset: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
@@ -103,16 +102,32 @@ const config = {
 const { helperPath: _helperPath, ...automaticConfig } = config
 
 it('keeps the activity lookback macOS-owned and validates integer milliseconds', () => {
-  expect(NativeProvider.Config({})).toMatchObject({ recentActivityWindowMs: 60_000, userActiveThresholdMs: 500,
-    userActiveBackoffMs: 2000, activateThresholdMs: 1000, activateBackoffMs: 4000, systemInputBackoffMs: 1000 })
-  for (const key of ['userActiveThresholdMs', 'userActiveBackoffMs', 'activateThresholdMs', 'activateBackoffMs',
-    'systemInputBackoffMs']) {
-    for (const invalid of [0, -1, 0.5, 2 ** 31]) expect(() => NativeProvider.Config({ [key]: invalid })).toThrow()
-  }
+  expect(NativeProvider.Config({}).recentActivityWindowMs).toBe(60_000)
   expect(NativeProvider.Config({ recentActivityWindowMs: 1001 }).recentActivityWindowMs).toBe(1001)
   expect(CuaConfig({})).not.toHaveProperty('recentActivityWindowMs')
   for (const recentActivityWindowMs of [0, -1, 0.5, 2 ** 31]) {
     expect(() => NativeProvider.Config({ recentActivityWindowMs })).toThrow()
+  }
+})
+
+it('resolves input gap overrides independently for each macOS action', () => {
+  const defaults = {
+    show: { quietForMs: 500, maxWaitMs: 2000, events: 'keyboard' },
+    activate: { quietForMs: 1000, maxWaitMs: 4000, events: 'keyboard' },
+    useSystemInput: { quietForMs: 500, maxWaitMs: 1000, events: 'all' },
+  }
+  expect(NativeProvider.Config({}).inputGap).toEqual(defaults)
+  for (const action of ['show', 'activate', 'useSystemInput'] as const) {
+    for (const override of [{ quietForMs: 123 }, { maxWaitMs: 321 }, { events: action === 'useSystemInput' ? 'keyboard' : 'all' }]) {
+      expect(NativeProvider.Config({ inputGap: { [action]: override } }).inputGap)
+        .toEqual({ ...defaults, [action]: { ...defaults[action], ...override } })
+    }
+    for (const key of ['quietForMs', 'maxWaitMs']) {
+      for (const invalid of [0, -1, 0.5, 2 ** 31]) {
+        expect(() => NativeProvider.Config({ inputGap: { [action]: { [key]: invalid } } })).toThrow()
+      }
+    }
+    expect(() => NativeProvider.Config({ inputGap: { [action]: { events: 'mouse' } } })).toThrow()
   }
 })
 

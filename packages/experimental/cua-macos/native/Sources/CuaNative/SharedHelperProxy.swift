@@ -18,11 +18,7 @@ import Darwin
             "maxClickHoldMs": .number(Double(configuration.maxClickHoldMs)),
             "screenshotTimeoutMs": .number(configuration.screenshotTimeoutSeconds * 1000), "timeoutMs": .number(configuration.timeoutSeconds * 1000),
             "graceMs": .number(configuration.shutdownGraceSeconds * 1000),
-            "activateThresholdMs": .number(Double(configuration.activateThresholdMs)),
-            "activateBackoffMs": .number(Double(configuration.activateBackoffMs)),
-            "systemInputBackoffMs": .number(Double(configuration.systemInputBackoffMs)),
-            "userActiveThresholdMs": .number(Double(configuration.userActiveThresholdMs)),
-            "userActiveBackoffMs": .number(Double(configuration.userActiveBackoffMs)),
+            "inputGap": configuration.inputGap.json,
             "recentActivityWindowMs": configuration.recentActivityWindowMs.map { .number(Double($0)) } ?? .string("off"),
         ])])
         try channel.write(JSONEncoder().encode(hello) + Data([10]), timeout: configuration.timeoutSeconds)
