@@ -1,6 +1,6 @@
 /** Browser declarations with explicit UA fallbacks, available without a login or Cordis context. */
 import { readBrowserModel, readBrowserUserAgent } from './browser-ua.ts'
-import type { BrowserBrand, BrowserDeviceInfo, BrowserFormFactor, BrowserInfoField, BrowserRequestInfo, DeviceInfoMissingReason } from './types.ts'
+import type { BrowserBrand, BrowserDeviceInfo, BrowserFormFactor, BrowserInfoField, BrowserRequestInfo, DeviceInfoMissingReason } from './result-types.ts'
 
 interface HighEntropyValues {
   readonly model?: string

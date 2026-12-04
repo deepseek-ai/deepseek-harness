@@ -1,7 +1,7 @@
 /** Bounded reads of operating-system metadata files, with descriptor ownership through close. */
 import { createReadStream, type ReadStream } from 'node:fs'
 import type { QueryResult } from './system-query.ts'
-import type { DeviceInfoMissingReason, SystemCollectOptions } from './types.ts'
+import type { DeviceInfoMissingReason, SystemCollectOptions } from './result-types.ts'
 
 /**
  * Read a fixed metadata file without retaining bytes beyond the caller's limit.

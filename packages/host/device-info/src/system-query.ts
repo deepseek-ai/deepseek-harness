@@ -1,6 +1,6 @@
 /** Bounded, cancellable queries of fixed operating-system metadata commands. */
 import { execFile, type ChildProcess, type ExecFileOptionsWithStringEncoding } from 'node:child_process'
-import type { DeviceInfoMissingReason, SystemCollectOptions } from './types.ts'
+import type { DeviceInfoMissingReason, SystemCollectOptions } from './result-types.ts'
 
 /** Successful stdout or an isolated query failure. */
 export type QueryResult = { kind: 'value'; stdout: string } | { kind: 'missing'; reason: DeviceInfoMissingReason }

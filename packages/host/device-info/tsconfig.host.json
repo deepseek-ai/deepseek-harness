@@ -9,6 +9,7 @@
     "src/index.ts",
     "src/browser.ts",
     "src/browser-ua.ts",
+    "src/result-types.ts",
     "src/types.ts",
     "src/system.ts",
     "src/system-file.ts",

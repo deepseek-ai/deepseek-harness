@@ -111,4 +111,4 @@ Collection does not modify model request prefixes or cache keys.
 
 ### Dev Note
 
-The package's [types](src/types.ts) define the source-specific fields and failure reasons; [system collection](src/system.ts) and [browser collection](src/browser.ts) own their interpretation.
+The [result types](src/result-types.ts) define each source's fields and reasons for missing data. [System collection](src/system.ts) and [browser collection](src/browser.ts) interpret those fields.

@@ -111,4 +111,4 @@ macOS 操作系统产品字段来自 `sw_vers`；Windows 字段来自注册表�
 
 ### 开发备注
 
-包内[类型](src/types.ts)定义各来源字段及失败原因；[系统采集](src/system.ts)和[浏览器采集](src/browser.ts)分别负责其解释。
+[结果类型](src/result-types.ts)定义各来源的字段和缺失原因。[系统采集](src/system.ts)和[浏览器采集](src/browser.ts)分别解释这些字段。

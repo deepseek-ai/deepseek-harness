@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { querySystem, type QueryResult } from './system-query.ts'
 import { readSystemFile } from './system-file.ts'
-import type { DeviceInfoMissingReason, SystemCollectOptions, SystemDeviceInfo, SystemInfoField } from './types.ts'
+import type { DeviceInfoMissingReason, SystemCollectOptions, SystemDeviceInfo, SystemInfoField } from './result-types.ts'
 
 type CollectedSystemInfo = { -readonly [K in keyof SystemDeviceInfo]: SystemDeviceInfo[K] }
 
