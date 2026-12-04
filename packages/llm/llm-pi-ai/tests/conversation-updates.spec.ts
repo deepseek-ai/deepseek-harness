@@ -190,6 +190,7 @@ describe('serialized conversation updates', () => {
   })
 
   it.each([
+    { provider: 'deepseek', modelId: 'deepseek-flash', field: 'messages', role: 'system' },
     { provider: 'moonshotai', modelId: 'kimi-k3', field: 'messages', role: 'system' },
     { provider: 'openai', modelId: 'gpt-5.4', field: 'input', role: 'developer' },
   ])('preserves update placement through $provider', async ({ provider, modelId, field, role }) => {
@@ -206,6 +207,25 @@ describe('serialized conversation updates', () => {
       expect.objectContaining({ role, content: 'updated\n\nrule' }),
       expect.objectContaining({ role: 'user' }),
     ])
+  })
+
+  it('keeps optional Groq tool parameters optional on the wire', async () => {
+    const parameters = { type: 'object', properties: { filter: { type: 'string' } } }
+    const { requests } = await send('groq', 'openai/gpt-oss-120b', {
+      messages: [user('search')], tools: [{ ...added, parameters }],
+    })
+    expect(requests[0]).toHaveProperty('tools.0.function.parameters', parameters)
+    expect(requests[0]).not.toHaveProperty('tools.0.function.strict')
+  })
+
+  it('sends a late system message as a reminder on DeepSeek V4 Pro', async () => {
+    const { requests } = await send('deepseek', 'deepseek-v4-pro', {
+      messages: [system('initial'), user('first'), system('updated')],
+    })
+    expect(requests[0]).toMatchObject({ messages: [
+      { role: 'system', content: 'initial' }, { role: 'user', content: [{ type: 'text', text: 'first' }] },
+      { role: 'user', content: '<system-reminder>\nupdated\n</system-reminder>' },
+    ] })
   })
 
   it('keeps system reminders in history and current tools on unsupported routes', async () => {
