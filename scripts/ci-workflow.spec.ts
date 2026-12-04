@@ -2476,10 +2476,10 @@ describe('Plugin compatibility workflows', () => {
         with: { 'command': 'comment', 'work-dir': '${{ runner.temp }}/plugin-compat-publish', 'report-url': '${{ steps.upload.outputs.artifact-url }}' },
       },
     ])
-    // The GitLab token of the internal job's analysis step is the workflow's only secret.
+    // The internal job's analysis step reads the workflow's only secrets: the market index URL, the GitLab host, and the GitLab token.
     const internalAnalysis = workflowJob(publisher, 'internal').steps
     if (!Array.isArray(internalAnalysis)) throw new TypeError('plugin-compat-publish internal job must define steps')
-    expect(JSON.stringify(publisher).match(/secrets\./gu)).toHaveLength(1)
+    expect(JSON.stringify(publisher).match(/secrets\./gu)).toHaveLength(3)
     expect(internalAnalysis.filter(step => JSON.stringify(step).includes('secrets.')).map(step => isRecord(step) ? step.name : undefined))
       .toEqual(['Analyze the internal plugin market'])
     // The only repository variable is the workflow-level compiler switch every workflow carries; no job reads one.
@@ -2553,8 +2553,8 @@ describe('Plugin compatibility workflows', () => {
           'command': 'analyze-internal',
           'types-dir': '${{ runner.temp }}/types',
           'out-dir': '${{ runner.temp }}/plugin-compat-internal',
-          'market-index-url': 'https://agent-nexus-hg.yinghuo.high-flyer.cn/dsh-plugin-market/index.json',
-          'gitlab-host': 'gitlab.deepseek.com',
+          'market-index-url': '${{ secrets.PLUGIN_COMPAT_MARKET_INDEX_URL }}',
+          'gitlab-host': '${{ secrets.PLUGIN_COMPAT_GITLAB_HOST }}',
           'gitlab-token': '${{ secrets.PLUGIN_COMPAT_GITLAB_TOKEN }}',
         },
       },
