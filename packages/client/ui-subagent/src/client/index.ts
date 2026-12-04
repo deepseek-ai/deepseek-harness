@@ -1,4 +1,5 @@
 /** Web subagent catalog, navigation, and addressed-session composer owner. */
+import { createElement, type ReactNode } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -52,6 +53,11 @@ function selectReadOnlySubagent(owner: ComposerChainProps): SubagentReadOnlyMatc
   return null
 }
 
+/** 16px subagent glyph rendered in the Session island's keyed activity icon slot. */
+function SubagentActivityIcon(): ReactNode {
+  return createElement(IconAgentPresetOutlineRegular, { size: 16 })
+}
+
 /**
  * Client plugin body: register the breadcrumb switcher, the Session panel
  * subagents section, the activity source of its subagents, and the read-only
@@ -65,7 +71,6 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['sessionActivities'], (scope) => {
     scope.effect(() => scope.sessionActivities.registerSource({
       id: 'subagents',
-      icon: IconAgentPresetOutlineRegular,
       title: () => t('section.title'),
       // The section may not be mounted while the source is observed, so the
       // snapshot reads the catalog facts the section would; external tasks are left out.
@@ -127,6 +132,13 @@ export function apply(ctx: ClientContext): void {
       void ctx.sessions.refreshProjections(parentSessionId)
     },
   })
+  ctx.slots.inject(
+    'conversation.session.panel.activity.icon',
+    () => ctx.slots.register({
+      name: 'conversation.session.panel.activity.icon',
+      key: 'subagents',
+    }, SubagentActivityIcon),
+  )
   ctx.slots.inject(
     'conversation.session.header.lineage',
     () => ctx.slots.register({

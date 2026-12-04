@@ -120,6 +120,12 @@
   opacity: 1;
 }
 
+/* Wraps the keyed activity icon slot so its display:contents outlet stays flex:none and vertically centered. */
+.icon {
+  display: inline-flex;
+  align-items: center;
+}
+
 .title > * {
   padding-inline-start: 5px;
 }

@@ -5,6 +5,7 @@
  * human kill all go through the `jobs` client service; this plugin holds no
  * transport state of its own.
  */
+import { createElement, type ReactNode } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
 import { IconLayersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -46,6 +47,11 @@ const ACTIVITY_STATUS: Record<JobView['status'], SessionActivityStatus> = {
   failed: 'failed',
 }
 
+/** 16px background-jobs glyph rendered in the Session island's keyed activity icon slot. */
+function JobsActivityIcon(): ReactNode {
+  return createElement(IconLayersOutlineRegular, { size: 16 })
+}
+
 /**
  * Client plugin body: register the dictionaries, the Session panel section, and the activity source of its jobs.
  * @param ctx - client root context.
@@ -58,7 +64,6 @@ export function apply(ctx: ClientContext): void {
   ctx.inject(['sessionActivities'], (scope) => {
     scope.effect(() => scope.sessionActivities.registerSource({
       id: 'background-jobs',
-      icon: IconLayersOutlineRegular,
       title: () => t('list.aria'),
       // The section may not be mounted while the source is observed, so subscribing
       // keeps the Session's roster stream open itself; the client service counts watchers.
@@ -85,6 +90,13 @@ export function apply(ctx: ClientContext): void {
       },
     }), 'ui-jobs: activity source')
   })
+  ctx.slots.inject(
+    'conversation.session.panel.activity.icon',
+    () => ctx.slots.register({
+      name: 'conversation.session.panel.activity.icon',
+      key: 'background-jobs',
+    }, JobsActivityIcon),
+  )
   ctx.slots.inject(
     'conversation.session.panel.section',
     () => ctx.slots.register({

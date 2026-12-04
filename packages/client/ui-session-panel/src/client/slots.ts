@@ -5,8 +5,7 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { IconProps, StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ComponentType } from 'react'
+import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -15,6 +14,11 @@ import type { NS } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface SlotMap {
+    /**
+     * Decorative 16px glyph for one `sessionActivities` source in the Session
+     * island, keyed by the source's `id`.
+     */
+    'conversation.session.panel.activity.icon': { kind: 'keyed'; scope: 'session' }
     /**
      * Sections of the Session panel. `id` addresses the section, `order` sorts
      * the sections ascending until the reader drags them into another order,
@@ -94,10 +98,8 @@ export interface PanelFoldProps {
 
 /** One part of the Session island: what one activity source has ongoing in a Session. */
 export interface SessionIslandPart {
-  /** Id of the activity source, which keys the part. */
+  /** Id of the activity source, which also keys its icon in `conversation.session.panel.activity.icon`. */
   readonly id: string
-  /** Glyph from the shared icon set that stands for the source's work. */
-  readonly icon: ComponentType<IconProps>
   /** Name of the work in the active locale, such as "Subagents". */
   readonly title: string
   /**
@@ -233,6 +235,7 @@ export interface ProjectRowInjected {
 /** Full props of the header toggle. */
 export type SessionPanelToggleProps =
   PropsRuntime<'conversation.session.header.utilities'>
+  & PropsRenderSlots<'conversation.session.panel.activity.icon'>
   & InjectFace<SessionPanelToggleInjected>
   & PropsLocale<typeof NS>
 

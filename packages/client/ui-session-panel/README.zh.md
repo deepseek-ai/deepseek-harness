@@ -59,7 +59,7 @@ kind: "package-reference"
 
 会话岛是开关上说出运行中工作的那部分，名字取自 Apple 的「灵动岛」（Dynamic Island），意思相同：只有此刻正在进行的工作才会出现在这里，状态、已经结束的结果和等待读者处理的条目都不属于它。
 
-插件通过本包提供的 `sessionActivities` 服务上报 Session 的工作。`ctx.sessionActivities.registerSource(source)` 注册一类工作，并返回由调用方放进自己的 `ctx.effect` 的释放函数；`id` 已被注册时抛出错误。还有其他贡献的插件在 `ctx.inject(['sessionActivities'], ...)` 里注册，这样其他贡献不必等待面板。一个来源包含 `id`、共享图标集中的 `icon`、返回这类工作在当前语言下名称（例如「子智能体」）的 `title()`，以及 `observe(sessionId)`。`observe` 返回一个 `ObservableSnapshot<readonly SessionActivity[]>`，承载该 Session 当前完整的活动列表。服务为每个挂载了开关的 Session 调用一次 `observe` 并订阅返回的快照，在该 Session 的最后一个开关卸载或来源离开时取消订阅，因此来源只在被订阅期间保持数据（例如名册流）存活。一个活动由它在来源内的 `id` 和 `status` 组成：
+插件通过本包提供的 `sessionActivities` 服务上报 Session 的工作。`ctx.sessionActivities.registerSource(source)` 注册一类工作，并返回由调用方放进自己的 `ctx.effect` 的释放函数；`id` 已被注册时抛出错误。还有其他贡献的插件在 `ctx.inject(['sessionActivities'], ...)` 里注册，这样其他贡献不必等待面板。一个来源包含 `id`、返回这类工作在当前语言下名称（例如「子智能体」）的 `title()`，以及 `observe(sessionId)`。它所用的 16px 装饰图标单独注册到 keyed 插槽 `conversation.session.panel.activity.icon`（`key` 等于 `id`），避免 React 组件跨服务边界传递。`observe` 返回一个 `ObservableSnapshot<readonly SessionActivity[]>`，承载该 Session 当前完整的活动列表。服务为每个挂载了开关的 Session 调用一次 `observe` 并订阅返回的快照，在该 Session 的最后一个开关卸载或来源离开时取消订阅，因此来源只在被订阅期间保持数据（例如名册流）存活。一个活动由它在来源内的 `id` 和 `status` 组成：
 
 | 状态 | 活动 |
 |---|---|
@@ -109,7 +109,7 @@ kind: "package-reference"
 
 面板把分栏列表的实时注册（`entriesOfSlot`，因此同 `id` 且优先级更高的注册会替换已发布的分栏）投影为 `{ id, label }` 行，并按用户保存的顺序排列，只在台账版本、语言版本或该顺序变化时重新计算。面板用 `renderSlot(..., { only: id })` 在各分栏标题下方渲染正文。正文未渲染任何内容时，即使还留有空的 [list 行根](../../../docs/subsystems/slots.zh.md#list-item-roots)，CSS 也会隐藏整个分栏。「环境」分栏的所有行都未渲染内容时，该分栏也会隐藏。
 
-`sessionActivities` 服务保存已注册的来源，并为每个被开关保持的 Session 保存从各来源快照最近一次读出的列表。保持按 Session 计数，因此同一 Session 的多个已挂载开关对每个来源只共用一次 `observe` 调用与订阅；某个来源在 Session 被保持期间注册或离开时，只订阅或取消订阅它自己。会话岛的快照在读取时由这些列表推导，在某个部分的图标、标题或数量变化之前保持同一引用，因此不改变数量的状态变化不会引起重绘。
+`sessionActivities` 服务保存已注册的来源，并为每个被开关保持的 Session 保存从各来源快照最近一次读出的列表。保持按 Session 计数，因此同一 Session 的多个已挂载开关对每个来源只共用一次 `observe` 调用与订阅；某个来源在 Session 被保持期间注册或离开时，只订阅或取消订阅它自己。会话岛的快照在读取时由这些列表推导，在某个部分的标题或数量变化之前保持同一引用，因此不改变数量的状态变化不会引起重绘。
 
 | 文件 | 作用 |
 |---|---|

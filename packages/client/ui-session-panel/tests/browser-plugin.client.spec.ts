@@ -20,9 +20,6 @@ import { apply as applyNode } from '../src/index.ts'
 
 const SID = 'session-1' as SessionId
 
-/** A source's glyph; the plugin passes it through unread. */
-const Glyph = (): null => null
-
 /**
  * An activity source the test drives: `publish` reports one activity per given
  * status for a Session the service observes, and `released` records each
@@ -53,7 +50,7 @@ function source(id: string, over: Partial<SessionActivitySource> = {}) {
     }
   })
   return {
-    source: { id, icon: Glyph, title: () => id, observe, ...over } satisfies SessionActivitySource,
+    source: { id, title: () => id, observe, ...over } satisfies SessionActivitySource,
     released,
     publish: (sessionId: SessionId, ...statuses: SessionActivityStatus[]): void => {
       storeOf(sessionId).set(statuses.map((status, index) => ({ id: `${id}-${index}`, status })))
@@ -210,9 +207,9 @@ describe('ui-session-panel browser half', () => {
     expect(jobs.source.observe).toHaveBeenCalledWith(SID)
     // A source with nothing ongoing keeps its part, which the toggle collapses; a source without a section comes last.
     expect(parts()).toEqual([
-      { id: 'subagents', icon: Glyph, title: 'subagents', count: 0 },
-      { id: 'jobs', icon: Glyph, title: 'jobs', count: 0 },
-      { id: 'terminal', icon: Glyph, title: 'terminal', count: 0 },
+      { id: 'subagents', title: 'subagents', count: 0 },
+      { id: 'jobs', title: 'jobs', count: 0 },
+      { id: 'terminal', title: 'terminal', count: 0 },
     ])
     // Only what runs or winds down counts: not what waits, ended, or is idle.
     jobs.publish(SID, 'running', 'stopping', 'queued', 'done', 'failed', 'inactive')
@@ -270,9 +267,9 @@ describe('ui-session-panel browser half', () => {
     const dispose = ctx.sessionActivities.registerSource(shell.source)
     const release = toggle.watchIsland(SID)
     // Nothing ongoing counts zero, so the toggle shows no part for it.
-    expect(toggle.hooks.island.getSnapshot().get(SID)).toEqual([{ id: 'shell', icon: Glyph, title: '终端', count: 0 }])
+    expect(toggle.hooks.island.getSnapshot().get(SID)).toEqual([{ id: 'shell', title: '终端', count: 0 }])
     shell.publish(SID, 'running')
-    expect(toggle.hooks.island.getSnapshot().get(SID)).toEqual([{ id: 'shell', icon: Glyph, title: '终端', count: undefined }])
+    expect(toggle.hooks.island.getSnapshot().get(SID)).toEqual([{ id: 'shell', title: '终端', count: undefined }])
     ctx.locale.setLocale('en')
     await flush()
     expect(toggle.hooks.island.getSnapshot().get(SID)?.map(part => part.title)).toEqual(['Terminal'])
@@ -321,7 +318,6 @@ describe('ui-session-panel browser half', () => {
     const toggle = faceOf(ctx, 'conversation.session.header.utilities', 'session-panel') as SessionPanelToggleInjected
     const syncSource = (id: string) => ({
       id,
-      icon: Glyph,
       title: () => id,
       observe: () => {
         let activities: readonly SessionActivity[] = []

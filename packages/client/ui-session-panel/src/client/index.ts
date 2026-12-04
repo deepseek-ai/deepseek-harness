@@ -86,6 +86,9 @@ export function apply(ctx: ClientContext): void {
     // The first utility: left of change requests, sharing, and the schedule catalog.
     order: -10,
     locale: NS,
+    children: {
+      'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session' },
+    },
     inject: (): SessionPanelToggleInjected => ({
       hooks: { visibility: state.visibility, dockable: state.dockable, island: activities.island },
       toggle: (sessionId) => { state.toggle(sessionId) },

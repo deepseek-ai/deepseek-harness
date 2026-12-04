@@ -4,9 +4,7 @@
  * toggle draws from the work that is ongoing.
  */
 import { shallowEqual, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { ComponentType } from 'react'
 import type { SectionSource } from './sections.ts'
 import type { SessionIsland, SessionIslandPart } from './slots.ts'
 
@@ -34,19 +32,19 @@ export interface SessionActivity {
 }
 
 /**
- * One kind of work a plugin reports for Sessions. The source owns its icon, its
- * title, which activities it lists, and each one's status; the service owns
- * what the Session island shows of them.
+ * One kind of work a plugin reports for Sessions. The source owns its title,
+ * which activities it lists, and each one's status; its icon registers in the
+ * keyed `conversation.session.panel.activity.icon` slot under the same `id`,
+ * and the service owns what the Session island shows of them.
  */
 export interface SessionActivitySource {
   /**
    * Unique id of the source. A source whose work a Session panel section lists
    * uses that section's registration id, which puts its island part at the
-   * section's place in the reader's order; any other source follows those.
+   * section's place in the reader's order; any other source follows those. The
+   * same id keys the source's icon in `conversation.session.panel.activity.icon`.
    */
   readonly id: string
-  /** Glyph from the shared icon set that stands for the work. */
-  readonly icon: ComponentType<IconProps>
   /**
    * Name of the work, such as "Subagents".
    * @returns the name in the active locale.
@@ -155,9 +153,9 @@ class Observation {
    * @returns the part under the source's id.
    */
   part(): SessionIslandPart {
-    const { id, icon, title, uncounted } = this.source
+    const { id, title, uncounted } = this.source
     const ongoing = this.activities.filter(isOngoing).length
-    return { id, icon, title: title(), count: uncounted === true && ongoing > 0 ? undefined : ongoing }
+    return { id, title: title(), count: uncounted === true && ongoing > 0 ? undefined : ongoing }
   }
 }
 

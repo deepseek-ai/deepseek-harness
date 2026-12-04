@@ -69,6 +69,7 @@ async function provideSlotFaces(ctx: Context): Promise<void> {
     name: 'root',
     children: {
       'conversation.session.header.lineage': { kind: 'single', scope: 'session' },
+      'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session' },
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
       'conversation.composer': { kind: 'chain', scope: 'session' },
@@ -139,9 +140,13 @@ describe('apply', () => {
     ctx.provide('sessionActivities', { registerSource } as never)
     await vi.waitFor(() => { expect(registerSource).toHaveBeenCalledOnce() })
     const source = registerSource.mock.calls[0]![0]
-    // The source shares the section's id, so its island part takes the section's place.
-    expect(source).toMatchObject({ id: 'subagents', icon: IconAgentPresetOutlineRegular })
+    // The source shares the section's id, so its island part takes the section's place,
+    // and its glyph registers under the same key in the keyed activity icon slot.
+    expect(source.id).toBe('subagents')
     expect(source.title()).toBe(en['section.title'])
+    const iconEntry = ctx.slots.entries('conversation.session.panel.activity.icon').find(entry => entry.options.key === 'subagents')
+    const renderIcon = iconEntry?.component as (() => object) | undefined
+    expect(renderIcon?.()).toMatchObject({ type: IconAgentPresetOutlineRegular, props: { size: 16 } })
     face.projections[sid('parent')] = {
       state: 'ready',
       error: null,

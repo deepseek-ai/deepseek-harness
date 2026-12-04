@@ -57,9 +57,9 @@ function tooltipAfterHover(anchor: Element): { readonly early: boolean; readonly
 }
 
 describe('SessionPanelToggle', () => {
-  /** One source's island part under a glyph the test can find. */
+  /** One source's island part. */
   function work(id: string, title: string, count?: number): SessionIslandPart {
-    return { id, icon: () => <svg data-glyph={id} />, title, count }
+    return { id, title, count }
   }
 
   function toggleProps(
@@ -68,12 +68,17 @@ describe('SessionPanelToggle', () => {
     const entries: SessionPanelDockable = new Map(dockable === undefined ? [] : [[SID, dockable]])
     const island: SessionIsland = new Map(parts.length === 0 ? [] : [[SID, parts]])
     const watchIsland = vi.fn(() => () => {})
+    const renderSlot = vi.fn<SessionPanelToggleProps['renderSlot']>((slot, _owner, options) => (
+      slot === 'conversation.session.panel.activity.icon' && options?.entryKey !== undefined
+        ? <svg data-glyph={options.entryKey} />
+        : null
+    ))
     const props = {
       ...responsiveHooks({ matches: () => false }),
-      sessionId: SID, useDockable: selectorOf(entries), useVisibility: selectorOf(visibility),
+      sessionId: SID, renderSlot, useDockable: selectorOf(entries), useVisibility: selectorOf(visibility),
       useIsland: selectorOf(island), watchIsland, toggle, t,
     } as SessionPanelToggleProps
-    return { props, toggle, watchIsland }
+    return { props, toggle, watchIsland, renderSlot }
   }
 
   /** Whether an element is on show: a collapsed stretch of the button takes no width. */

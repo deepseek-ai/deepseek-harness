@@ -43,7 +43,7 @@ function Collapse({ shown, className, children }: { shown: boolean; className: s
  * @returns the header entry.
  */
 export function SessionPanelToggle({
-  sessionId, useDockable, useVisibility, useIsland, watchIsland, toggle, useMediaQuery, t,
+  sessionId, renderSlot, useDockable, useVisibility, useIsland, watchIsland, toggle, useMediaQuery, t,
 }: SessionPanelToggleProps): ReactNode {
   const dockable = useDockable(entries => entries.get(sessionId))
   const shown = useVisibility(visibility => presentationOf(dockable === true, visibility, sessionId) !== 'hidden')
@@ -96,11 +96,11 @@ export function SessionPanelToggle({
         onClick={onToggle}
       >
         <Collapse shown={!summarized} className={css.glyph}><IconFlatListOutlineRegular size={16} /></Collapse>
-        {island.map(({ id, icon: Icon, title, count }) => {
+        {island.map(({ id, title, count }) => {
           const shownCount = count !== undefined && count > 0 ? count : undefined
           return (
             <Collapse key={id} shown={summarized && count !== 0} className={css.part}>
-              <Icon size={16} />
+              <span className={css.icon}>{renderSlot('conversation.session.panel.activity.icon', {}, { entryKey: id })}</span>
               {/* Only another source's work collapses the title, so a part that opens or leaves alone moves in one piece. */}
               <Collapse shown={running.every(part => part.id === id)} className={css.title}>{title}</Collapse>
               {/* Empty for an uncounted or idle source, so no zero appears while a part leaves. */}

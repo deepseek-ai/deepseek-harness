@@ -47,6 +47,7 @@ async function bench(): Promise<{ ctx: Context; fiber: ReturnType<Context['plugi
   ctx.slots.register({
     name: 'root',
     children: {
+      'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session' },
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
     },
   } as never, () => null)
@@ -132,9 +133,13 @@ describe('ui-jobs browser half', () => {
     ctx.provide('sessionActivities', { registerSource } as never)
     await vi.waitFor(() => { expect(registerSource).toHaveBeenCalledOnce() })
     const source = registerSource.mock.calls[0]![0]
-    // The source shares the section's id, so its island part takes the section's place.
-    expect(source).toMatchObject({ id: 'background-jobs', icon: IconLayersOutlineRegular })
+    // The source shares the section's id, so its island part takes the section's place,
+    // and its glyph registers under the same key in the keyed activity icon slot.
+    expect(source.id).toBe('background-jobs')
     expect(source.title()).toBe(zh['list.aria'])
+    const iconEntry = ctx.slots.entries('conversation.session.panel.activity.icon').find(entry => entry.options.key === 'background-jobs')
+    const renderIcon = iconEntry?.component as (() => object) | undefined
+    expect(renderIcon?.()).toMatchObject({ type: IconLayersOutlineRegular, props: { size: 16 } })
     const job = (id: string, status: JobView['status']): JobView => runningJob({ id: id as JobView['id'], status })
     state.set({ rows: { observed: [job('bash-1', 'running'), job('bash-2', 'stopping'), job('bash-3', 'completed'), job('bash-4', 'killed'), job('bash-5', 'failed')] }, observed: {} })
     const snapshot = source.observe(brandString<SessionId>('observed'))

@@ -14,5 +14,5 @@ description: "`conversation.session.panel.indicator` 插槽已移除，会话面
 ## 迁移
 
 1. 删除注册到 `conversation.session.panel.indicator` 的条目，以及对 `SessionPanelIndicatorOwnerProps` 的导入。
-2. 要在开关上显示运行中的工作，用 `ctx.sessionActivities.registerSource` 注册一个活动来源，见[会话岛](../../../../packages/client/ui-session-panel/README.zh.md#session-island)。在 `observe(sessionId)` 中返回该 Session 活动及其状态的 `ObservableSnapshot`；开关统计其中 `running` 或 `stopping` 的活动。让来源使用你的 `conversation.session.panel.section` 注册的 `id`，它就排在用户分栏顺序中的相应位置。
+2. 要在开关上显示运行中的工作，用 `ctx.sessionActivities.registerSource` 注册一个活动来源，并以相同的 `id` 作为 `key` 在 keyed 插槽 `conversation.session.panel.activity.icon` 注册其 16px 图标，见[会话岛](../../../../packages/client/ui-session-panel/README.zh.md#session-island)。在 `observe(sessionId)` 中返回该 Session 活动及其状态的 `ObservableSnapshot`；开关统计其中 `running` 或 `stopping` 的活动。让来源使用你的 `conversation.session.panel.section` 注册的 `id`，它就排在用户分栏顺序中的相应位置。
 3. 运行类型检查，确认不再引用已移除的插槽或类型。工作运行且面板隐藏时，开关显示该来源的图标和标题。
