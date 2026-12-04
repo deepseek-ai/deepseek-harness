@@ -8,7 +8,7 @@ const config = {
   helperPath: '/fixture/helper', cwd: '/fixture', axTimeoutMs: 321, timeoutMs: 1000, connectTimeoutMs: 1000, screenshotTimeoutMs: 1000,
   maxRequestBytes: 4096, maxResponseBytes: 4096, graceMs: 50, textEventIntervalMs: 0.5, maxClickHoldMs: 5000,
 }
-const request = { executable: '/Applications/DSH Desktop.app/Contents/Resources/dsh-app-cast-helper', arguments: [], socket: '/tmp/companion.sock' }
+const socket = '/tmp/companion.sock'
 
 /** Control connections whose helper replies to each request through `reply`; `closeFailure` fails every connection close. */
 function fixture(reply: (frame: { id: string; method: string; params: unknown }) => unknown, closeFailure?: Error) {
@@ -37,10 +37,10 @@ function fixture(reply: (frame: { id: string; method: string; params: unknown })
 }
 
 it('starts a companion over a connection of its own and holds it until the signal aborts', async () => {
-  const f = fixture(() => ({ pid: 4242 }))
+  const f = fixture(() => ({ ready: true }))
   const hold = new AbortController()
-  await expect(f.launcher.launch(request, hold.signal)).resolves.toEqual({ pid: 4242 })
-  expect(f.frames).toMatchObject([{ method: 'spawnCompanion', params: request }])
+  await expect(f.launcher.startCompanion('app-cast', socket, hold.signal)).resolves.toBeUndefined()
+  expect(f.frames.map(({ method, params }) => ({ method, params }))).toEqual([{ method: 'startCompanion', params: { kind: 'app-cast', socket } }])
   expect(f.channels).toEqual([{ closed: false }])
   hold.abort()
   await vi.waitFor(() => { expect(f.channels).toEqual([{ closed: true }]) })
@@ -49,7 +49,7 @@ it('starts a companion over a connection of its own and holds it until the signa
 
 it('rejects a refused start with the helper failure and closes its connection', async () => {
   const f = fixture(() => new Error('Companion executable is not signed by this application\'s team'))
-  const failure = await f.launcher.launch(request, new AbortController().signal).then(() => undefined, (error: unknown) => error)
+  const failure = await f.launcher.startCompanion('app-cast', socket, new AbortController().signal).then(() => undefined, (error: unknown) => error)
   expect(failure).toMatchObject({ code: 'COMPANION_REJECTED' })
   expect(failure).toBeInstanceOf(Error)
   expect((failure as Error).message).toContain('Companion executable is not signed by this application\'s team')
@@ -57,18 +57,18 @@ it('rejects a refused start with the helper failure and closes its connection', 
 })
 
 it('rejects an invalid helper reply and an aborted start before any connection opens', async () => {
-  const f = fixture(() => ({ pid: 'not-a-pid' }))
-  await expect(f.launcher.launch(request, new AbortController().signal)).rejects.toThrow()
+  const f = fixture(() => ({ pid: 4242 }))
+  await expect(f.launcher.startCompanion('app-cast', socket, new AbortController().signal)).rejects.toThrow()
   expect(f.channels).toEqual([{ closed: true }])
   const aborted = AbortSignal.abort(new Error('viewer left'))
-  await expect(f.launcher.launch(request, aborted)).rejects.toThrow('viewer left')
+  await expect(f.launcher.startCompanion('app-cast', socket, aborted)).rejects.toThrow('viewer left')
   expect(f.channels).toHaveLength(1)
 })
 
 it('disposal closes the connections of companions still running', async () => {
-  const f = fixture(() => ({ pid: 7 }))
+  const f = fixture(() => ({ ready: true }))
   const holds = [new AbortController(), new AbortController()]
-  await Promise.all(holds.map(hold => f.launcher.launch(request, hold.signal)))
+  await Promise.all(holds.map(hold => f.launcher.startCompanion('app-cast', socket, hold.signal)))
   expect(f.channels).toEqual([{ closed: false }, { closed: false }])
   await f.launcher.dispose()
   expect(f.channels).toEqual([{ closed: true }, { closed: true }])
@@ -79,9 +79,9 @@ it('disposal closes the connections of companions still running', async () => {
 
 it('reports a connection that fails to close instead of failing the companion', async () => {
   const closeFailure = new Error('Native connection did not finish cleanup')
-  const f = fixture(() => ({ pid: 9 }), closeFailure)
+  const f = fixture(() => ({ ready: true }), closeFailure)
   const hold = new AbortController()
-  await expect(f.launcher.launch(request, hold.signal)).resolves.toEqual({ pid: 9 })
+  await expect(f.launcher.startCompanion('app-cast', socket, hold.signal)).resolves.toBeUndefined()
   hold.abort()
   await vi.waitFor(() => { expect(f.report).toHaveBeenCalledWith(closeFailure) })
 })

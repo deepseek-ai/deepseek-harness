@@ -4,20 +4,18 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 
 if (!['darwin', 'win32'].includes(process.platform)) {
   console.log('app-cast: skipping native helper build (macOS and Windows only)')
   process.exit(0)
 }
-const args = process.argv.slice(2)
-if (args.length !== 0 && (args.length !== 2 || args[0] !== '--arch')) {
-  throw new Error('app-cast: usage: node native/build.mjs [--arch arm64|x64]')
-}
-const arch = args.length === 0 ? process.arch : args[1]
+const { values } = parseArgs({ options: { arch: { type: 'string' }, 'output-directory': { type: 'string' } } })
+const arch = values.arch ?? process.arch
 if (arch !== 'arm64' && arch !== 'x64') throw new Error('app-cast: --arch must be arm64 or x64')
 const root = dirname(fileURLToPath(import.meta.url))
 const sdkRoot = dirname(fileURLToPath(import.meta.resolve('@deepseek-ai/libreoffice-kit/frame-forwarding/sdk')))
@@ -33,12 +31,13 @@ function run(command, commandArgs, cwd = root) {
 
 if (!existsSync(library)) throw new Error('app-cast: SDK static library is missing: ' + library)
 const target = process.platform + '-' + arch
-const bin = resolve(root, 'bin', target)
+const bin = values['output-directory'] ?? resolve(root, 'bin', target)
 mkdirSync(bin, { recursive: true })
 
 /** Write the record Desktop packaging compares with the helper before signing it. */
 function record(output) {
   const sha256 = createHash('sha256').update(readFileSync(output)).digest('hex')
+  copyFileSync(resolve(sdkRoot, 'LICENSE'), resolve(bin, 'dsh-app-cast-helper.LICENSE'))
   writeFileSync(resolve(bin, 'dsh-app-cast-helper.json'), JSON.stringify({ platform: target, sha256 }) + '\n')
 }
 if (process.platform === 'win32') {

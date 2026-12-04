@@ -1134,6 +1134,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'cuaCompanionLauncher',
+    summary: 'Starts the bundled capture companion as a child of the application holding the Screen Recording grant.',
+    description: 'Starts the bundled capture companion as a child of the application holding the Screen Recording grant.',
+    methods: [
+      {
+        signature: 'startCompanion(kind: \'app-cast\', socket: string, signal: AbortSignal): Promise<void>',
+        description: 'Start one companion under the platform helper and hold it for the signal lifetime.',
+        parameters: [{ name: 'kind', description: 'Bundled companion to start.' }, { name: 'socket', description: 'Listening Host socket for the companion\'s standard input and output.' }, { name: 'signal', description: 'Abandons startup or stops the running companion and releases the helper connection.' }],
+        returns: 'Completion after the child writes its startup handshake to the socket. A failed start rejects with the helper error.',
+      },
+    ],
+  },
+  {
     key: 'cuaPrograms',
     summary: 'Host control over the dedicated `cua_run_code` environments; registered as `ctx.cuaPrograms`.',
     description: 'Host control over the dedicated `cua_run_code` environments; registered as `ctx.cuaPrograms`.',

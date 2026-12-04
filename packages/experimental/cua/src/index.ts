@@ -33,7 +33,7 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 export { CuaAccess } from './access.ts'
-export type { CuaCompanion, CuaCompanionLauncher, CuaCompanionRequest, CuaStartupCapabilities, CuaWindowAccessEvent } from './types.ts'
+export type { CuaCompanionLauncher, CuaStartupCapabilities, CuaWindowAccessEvent } from './types.ts'
 export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */

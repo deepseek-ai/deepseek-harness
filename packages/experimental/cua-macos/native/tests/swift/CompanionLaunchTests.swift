@@ -4,50 +4,66 @@ import Foundation
 import Testing
 @testable import CuaNative
 
-private func failureCode(_ operation: () throws -> pid_t) -> String? {
+private func failureCode(_ operation: () throws -> CompanionLaunch) -> String? {
     do { _ = try operation(); return nil } catch let failure as NativeFailure { return failure.code } catch { return error.localizedDescription }
 }
 
-@Suite struct CompanionLaunchTests {
-    @Test func rejectsARelativeExecutableBeforeTouchingTheSocket() {
-        #expect(failureCode { try CompanionLaunch.start(executable: "bin/cat", arguments: [], socket: "/nonexistent/companion.sock") } == "INVALID_ARGUMENT")
+@MainActor @Suite struct CompanionLaunchTests {
+    private func fixture(signed: Bool = true) throws -> URL {
+        let app = FileManager.default.temporaryDirectory.appendingPathComponent("cast-\(UUID().uuidString).app")
+        let executable = app.appendingPathComponent("Contents/Helpers/dsh-app-cast-helper")
+        try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if signed {
+            try FileManager.default.copyItem(atPath: "/usr/bin/true", toPath: executable.path)
+            // A platform binary copied out of the system volume needs a local signature to run as a fixture.
+            let sign = Process()
+            sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+            sign.arguments = ["--force", "--sign", "-", executable.path]
+            try sign.run()
+            sign.waitUntilExit()
+            try #require(sign.terminationStatus == 0)
+        }
+        else { try Data("#!/bin/sh\nexit 0\n".utf8).write(to: executable) }
+        return app
     }
 
-    @Test func rejectsAnUnsignedExecutable() throws {
-        let script = FileManager.default.temporaryDirectory.appendingPathComponent("dsh-companion-\(UUID().uuidString)")
-        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        defer { try? FileManager.default.removeItem(at: script) }
-        #expect(failureCode { try CompanionLaunch.start(executable: script.path, arguments: [], socket: "/nonexistent/companion.sock") } == "COMPANION_REJECTED")
+    @Test func rejectsAnUnknownCompanionBeforeConnecting() {
+        #expect(failureCode { try CompanionLaunch.start(kind: "/bin/cat", socket: "/nonexistent/companion.sock") } == "INVALID_ARGUMENT")
     }
 
-    @Test func reportsAMissingSocketOfASignedExecutable() {
-        #expect(failureCode { try CompanionLaunch.start(executable: "/bin/cat", arguments: [], socket: "/nonexistent/companion.sock") } == "COMPANION_START")
+    @Test func rejectsAnUnsignedBundledExecutable() throws {
+        let app = try fixture(signed: false)
+        defer { try? FileManager.default.removeItem(at: app) }
+        #expect(failureCode { try CompanionLaunch.start(kind: "app-cast", socket: "/nonexistent/companion.sock", application: app) } == "COMPANION_REJECTED")
     }
 
-    @Test func startsASignedExecutableWithTheSocketAsItsStandardStreams() throws {
+    @Test func rejectsALinkToSignedCodeOutsideTheBundle() throws {
+        let app = try fixture(signed: false)
+        defer { try? FileManager.default.removeItem(at: app) }
+        let executable = app.appendingPathComponent("Contents/Helpers/dsh-app-cast-helper")
+        try FileManager.default.removeItem(at: executable)
+        try FileManager.default.createSymbolicLink(atPath: executable.path, withDestinationPath: "/bin/cat")
+        #expect(failureCode { try CompanionLaunch.start(kind: "app-cast", socket: "/nonexistent/companion.sock", application: app) } == "COMPANION_REJECTED")
+    }
+
+    @Test func reportsAMissingSocket() throws {
+        let app = try fixture()
+        defer { try? FileManager.default.removeItem(at: app) }
+        #expect(failureCode { try CompanionLaunch.start(kind: "app-cast", socket: "/nonexistent/companion.sock", application: app) } == "COMPANION_START")
+    }
+
+    @Test func rejectsAChildThatExitsWithoutConfirmingReadiness() async throws {
+        let app = try fixture()
+        defer { try? FileManager.default.removeItem(at: app) }
         let path = "/tmp/dsh-companion-\(UUID().uuidString.prefix(8)).sock"
         let listener = try listen(path)
         defer { close(listener); unlink(path) }
-        let pid = try CompanionLaunch.start(executable: "/bin/cat", arguments: [], socket: path)
-        let accepted = accept(listener, nil, nil)
-        try #require(accepted >= 0)
-        defer { close(accepted) }
-        let probe = Array("ping\n".utf8)
-        #expect(probe.withUnsafeBytes { write(accepted, $0.baseAddress, $0.count) } == probe.count)
-        var echoed = [UInt8](repeating: 0, count: probe.count)
-        var received = 0
-        while received < probe.count {
-            let count = echoed.withUnsafeMutableBytes { read(accepted, $0.baseAddress! + received, probe.count - received) }
-            try #require(count > 0)
-            received += count
-        }
-        #expect(echoed == probe)
-        // Ending the input ends the companion, which the helper reaps.
-        shutdown(accepted, SHUT_WR)
-        let deadline = Date().addingTimeInterval(10)
-        while kill(pid, 0) == 0, Date() < deadline { usleep(20_000) }
-        #expect(kill(pid, 0) != 0)
+        let child = try CompanionLaunch.start(kind: "app-cast", socket: path, application: app)
+        do {
+            try await child.waitUntilReady()
+            Issue.record("Startup succeeded without the companion handshake")
+        } catch let failure as NativeFailure { #expect(failure.code == "COMPANION_START") }
+        await child.stop()
     }
 
     private func listen(_ path: String) throws -> Int32 {

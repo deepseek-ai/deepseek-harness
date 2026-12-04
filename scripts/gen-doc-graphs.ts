@@ -385,7 +385,7 @@ const SERVICE_ROLES: ServiceRole[] = [
   {
     key: 'cuaCompanionLauncher', pkg: 'cua', title: 'Computer Use companion launch',
     mode: 'seam', implementations: ['cua-macos'], consumers: ['app-cast'],
-    note: 'The macOS helper application starts a Host-supplied executable as its own child, so the operating system attributes the companion\'s capture to the application whose grants it holds; a provider whose helper holds no grant worth sharing offers nothing.',
+    note: 'The macOS helper application starts its bundled app-cast companion so previews use its Screen Recording grant.',
   },
   {
     key: 'sharedTexture',

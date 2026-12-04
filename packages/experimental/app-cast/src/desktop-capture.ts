@@ -146,12 +146,7 @@ export class DesktopCapture {
   private async availableHelper(): Promise<Helper> {
     if (this.closing) await this.closing
     if (this.helper) return this.helper
-    const suffix = process.platform === 'win32' ? '.exe' : ''
-    // A packaged Desktop loads this module from app.asar, while the helper it spawns is unpacked beside it.
-    const path = fileURLToPath(new URL(`../native/bin/${process.platform}-${process.arch}/dsh-app-cast-helper${suffix}`, import.meta.url))
-      .replace(/([\\/])app\.asar(?=[\\/])/u, '$1app.asar.unpacked')
-    if (!existsSync(path)) throw new AppCastError('capture-unavailable', 'The application capture helper has not been built.')
-    const helper = new Helper(this.start(path), this.config.helperTimeoutMs, (event) => {
+    const helper = new Helper(this.start(), this.config.helperTimeoutMs, (event) => {
       const producer = this.producers.get(event.cast as AppCastId)
       if (!producer || producer.helper !== helper) return
       if (event.event === 'resized') producer.display.resize(event.width, event.height)
@@ -171,9 +166,14 @@ export class DesktopCapture {
    * Where the platform's Computer Use helper holds the screen-capture grant, it starts the capture helper as its
    * companion so the grant covers previews; elsewhere the helper is Desktop's own child.
    */
-  private start(path: string): HelperProcess {
+  private start(): HelperProcess {
     const launcher = this.ctx.get('cuaCompanionLauncher')
-    if (launcher) return startCompanion(launcher, path)
+    if (launcher) return startCompanion(launcher)
+    const suffix = process.platform === 'win32' ? '.exe' : ''
+    // A packaged Desktop loads this module from app.asar, while the helper it spawns is unpacked beside it.
+    const path = fileURLToPath(new URL(`../native/bin/${process.platform}-${process.arch}/dsh-app-cast-helper${suffix}`, import.meta.url))
+      .replace(/([\\/])app\.asar(?=[\\/])/u, '$1app.asar.unpacked')
+    if (!existsSync(path)) throw new AppCastError('capture-unavailable', 'The application capture helper has not been built.')
     return this.ctx.subprocess.spawn({ argv: [path], cwd: dirname(path),
       stdio: { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' }, graceMs: this.config.helperTimeoutMs })
   }

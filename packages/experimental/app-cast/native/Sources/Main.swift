@@ -147,6 +147,12 @@ private enum HelperMain {
         app.setActivationPolicy(.accessory)
         let controller = HelperController()
         controller.ready()
+        if CommandLine.arguments.dropFirst().first == "--companion" {
+            // The Computer Use parent waits on fd 3 before acknowledging startup to the Host.
+            let ready = FileHandle(fileDescriptor: 3, closeOnDealloc: true)
+            do { try ready.write(contentsOf: Data([1])); try ready.close() }
+            catch { diagnostic("Could not confirm companion startup: \(error.localizedDescription)"); exit(1) }
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             while let line = readLine(strippingNewline: true) {
                 DispatchQueue.main.async { controller.accept(line) }

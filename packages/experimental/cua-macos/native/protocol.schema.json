@@ -1640,21 +1640,14 @@
         },
         "method": {
           "type": "string",
-          "const": "spawnCompanion"
+          "const": "startCompanion"
         },
         "params": {
           "type": "object",
           "properties": {
-            "executable": {
+            "kind": {
               "type": "string",
-              "minLength": 1
-            },
-            "arguments": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
+              "const": "app-cast"
             },
             "socket": {
               "type": "string",
@@ -1662,8 +1655,7 @@
             }
           },
           "required": [
-            "executable",
-            "arguments",
+            "kind",
             "socket"
           ],
           "additionalProperties": false

@@ -9,7 +9,7 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { CuaCompanionRequest, CuaWindowAccessEvent } from '@deepseek-ai/dsh-cua'
+import type { CuaWindowAccessEvent } from '@deepseek-ai/dsh-cua'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FrameChannel, FrameRxId, FrameTx, FrameForwardingService } from '@deepseek-ai/dsh-frame-forwarding'
@@ -105,16 +105,15 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Config> = {}) {
     socket.on('end', () => { if (waitForShutdown) void waitForShutdown().then(exit); else exit() })
     socket.on('connect', () => { stdout.write(JSON.stringify({ event: 'ready', protocol: 1 }) + '\n') })
   }
-  const launches: CuaCompanionRequest[] = []
+  const launches: { kind: 'app-cast'; socket: string }[] = []
   const holds: AbortSignal[] = []
   /** Provide the Computer Use launcher; it starts the fixture companion unless `refuse` names the failure. */
   function launcher(refuse?: Error): void {
-    ctx.provide('cuaCompanionLauncher', { launch: async (request, signal) => {
-      launches.push(request)
+    ctx.provide('cuaCompanionLauncher', { startCompanion: async (kind, socket, signal) => {
+      launches.push({ kind, socket })
       holds.push(signal)
       if (refuse) throw refuse
-      companion(request.socket)
-      return { pid: 4242 }
+      companion(socket)
     } })
   }
   let channel = 0
@@ -620,12 +619,12 @@ test.each([['win32', 'dsh-app-cast-helper.exe'], ['darwin', 'dsh-app-cast-helper
 
 test('the Computer Use helper starts the capture helper as its companion over a socket the Host listens on', async () => {
   const f = fixture()
+  vi.mocked(existsSync).mockReturnValue(false)
   f.launcher()
   await f.next()
   await f.access('42')()
   const shown = await f.state('streaming')
-  const path = fileURLToPath(new URL(`../native/bin/${process.platform}-${process.arch}/dsh-app-cast-helper${process.platform === 'win32' ? '.exe' : ''}`, import.meta.url))
-  expect(f.launches).toMatchObject([{ executable: path, arguments: [] }])
+  expect(f.launches.map(({ kind }) => kind)).toEqual(['app-cast'])
   expect(f.launches[0]?.socket).toMatch(/dsh-app-cast-[0-9a-f]{12}(?:\.sock)?$/u)
   expect(f.spawned).toEqual([])
   expect(f.holds[0]?.aborted).toBe(false)

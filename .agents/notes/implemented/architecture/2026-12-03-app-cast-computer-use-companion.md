@@ -10,13 +10,12 @@ English | [中文](2026-12-03-app-cast-computer-use-companion.zh.md)
 
 ## Decision
 
-The Computer Use helper application starts the capture helper as its companion. The control protocol gains one private request, `spawnCompanion`: the helper connects a Unix socket the Host listens on and starts the Host-supplied executable as its own child with that connection as standard input and output. The responsible process of the child is the helper application, so the grant Computer Use holds covers the capture, and the helper application's permission page remains the single owner of that grant's state, request and settings navigation.
+The private `startCompanion` request accepts the kind `app-cast` and a listening Unix socket. The Computer Use helper application connects the socket, starts its bundled capture companion with the connection as standard input and output, and acknowledges readiness. macOS attributes capture to the helper application, whose permission page owns the Screen Recording grant.
 
-- **The capture code stays in app-cast.** The helper is built, packaged and signed with Desktop as before, on both platforms, and speaks the same JSON-lines protocol whether Desktop or the Computer Use helper started it. Only who starts it differs: `@deepseek-ai/dsh-cua` declares the optional `cuaCompanionLauncher` service, `@deepseek-ai/dsh-cua-macos` provides it, and app-cast starts the helper directly where no provider offers it, which is Windows.
-- **Computer Use stays independent of app-cast.** `spawnCompanion` knows nothing about capture; with the app-cast row switched off it is never sent.
+- **Capture belongs to app-cast.** Both platforms use the app-cast executable and its JSON-lines protocol. Windows starts it directly. On macOS, app-cast uses the optional `cuaCompanionLauncher` service declared by `@deepseek-ai/dsh-cua` and provided by `@deepseek-ai/dsh-cua-macos`.
 - **A separate process, not the control process.** A capture fault cannot take down the process that releases held input and serves consent.
-- **The helper admits only its own team's code.** A release helper runs an executable signed by the same team; an ad-hoc signed source build, which has no team, runs any validly signed executable. The socket is reachable by any same-user process, exactly as the control socket is, so this rule states what the helper will run rather than defending against that user.
-- **The hold outlives the request.** The control connection that started a companion stays open until the companion's connection closes, so the helper application keeps running and responsible for the companion rather than exiting with its last client while the child still captures.
+- **The application selects the executable.** Its signed bundle contains the companion at a fixed path, including in development builds. The helper checks its signature and, when team-signed, requires the same team.
+- **The connection owns the child.** The Host holds its control connection while the companion streams. Closing that connection stops and reaps the child.
 
 ## Alternatives considered
 
@@ -28,7 +27,7 @@ The Computer Use helper application starts the capture helper as its companion. 
 
 ## Consequences
 
-One grant covers screenshots and previews. The helper application's generation digest, publication and notarization are untouched by capture changes; the capture helper changes with Desktop. A grant that macOS has not given reports `permission-denied` from the companion, which the preview shows with a shortcut to the Computer Use permission page.
+One grant covers screenshots and previews. The macOS bundle generation and its notarized release include the app-cast executable. A grant that macOS has not given reports `permission-denied` from the companion, which the preview shows with a shortcut to the Computer Use permission page.
 
 A companion inherits the helper application's attribution only while that application runs. The hold keeps it running while a companion is connected; a helper replaced underneath a running companion leaves the capture already started running and the next preview under the new instance.
 

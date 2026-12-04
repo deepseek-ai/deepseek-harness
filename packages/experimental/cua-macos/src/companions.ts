@@ -4,7 +4,7 @@ import type { CuaCompanionLauncher } from '@deepseek-ai/dsh-cua'
 import { NativeClient, type NativeChannelFactory, type NativeClientConfig } from '@deepseek-ai/dsh-cua/native-client'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 
-const Started = z.object({ pid: z.number().int().positive() }).strict()
+const Ready = z.object({ ready: z.literal(true) }).strict()
 
 /** The launcher this provider installs, with the disposal that closes its remaining connections. */
 export interface CompanionLauncher extends CuaCompanionLauncher {
@@ -29,16 +29,14 @@ export function createCompanionLauncher(owner: { subprocess: Pick<SubprocessRunt
     return client.dispose().catch((error: unknown) => { logger.warn(error) })
   }
   return {
-    async launch(request, signal) {
+    async startCompanion(kind, socket, signal) {
       signal.throwIfAborted()
       const client = new NativeClient(owner, config, createChannel)
       clients.add(client)
       const held = (): void => { void release(client) }
       signal.addEventListener('abort', held, { once: true })
       try {
-        const started = Started.parse(await client.request('spawnCompanion',
-          { executable: request.executable, arguments: [...request.arguments], socket: request.socket }, signal))
-        return { pid: started.pid }
+        Ready.parse(await client.request('startCompanion', { kind, socket }, signal))
       } catch (error) {
         signal.removeEventListener('abort', held)
         await release(client)

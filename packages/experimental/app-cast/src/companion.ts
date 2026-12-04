@@ -23,49 +23,52 @@ export function companionSocketPath(platform: NodeJS.Platform, name: string): st
  * expose the connection as the companion's standard streams. Ending the input ends the companion like a child of
  * Desktop; the launcher's hold on the platform helper lasts until the connection closes.
  * @param launcher Platform capability that starts the executable under its helper.
- * @param executable Absolute path of the capture helper.
  * @returns The companion as a helper process.
  */
-export function startCompanion(launcher: CuaCompanionLauncher, executable: string): HelperProcess {
+export function startCompanion(launcher: CuaCompanionLauncher): HelperProcess {
   const path = companionSocketPath(process.platform, `dsh-app-cast-${randomBytes(6).toString('hex')}`)
   const hold = new AbortController()
   const connection = Promise.withResolvers<Socket>()
   const outcome = Promise.withResolvers<SubprocessOutcome>()
+  let peer: Socket | undefined
+  const accepted = Promise.withResolvers<Socket>()
   const server = createServer({ allowHalfOpen: true }, (socket) => {
-    // The first connection is the companion; the listener closes so no later peer can take its place.
     server.close()
+    peer = socket
     socket.on('error', () => {})
-    socket.on('close', () => { hold.abort(); outcome.resolve({ exitCode: 0, signal: null }) })
-    socket.pipe(stdout)
-    connection.resolve(socket)
+    socket.once('close', () => {
+      // A socket closed during startup can still be followed by a native failure reply.
+      void connection.promise.then(() => { hold.abort(); outcome.resolve({ exitCode: 0, signal: null }) }, () => {})
+    })
+    accepted.resolve(socket)
   })
   const stdout = new PassThrough()
   const stdin = new Writable({
     write: (chunk: Buffer, encoding, callback) => { connection.promise.then(socket => socket.write(chunk, encoding, callback), callback) },
     final: (callback) => { connection.promise.then((socket) => { socket.end(); callback() }, () => { callback() }) },
   })
-  let pid: number | undefined
   server.on('error', (error) => { fail(error) })
   const fail = (error: unknown): void => {
     server.close()
     hold.abort()
+    peer?.destroy()
+    accepted.reject(error)
     connection.reject(error)
     outcome.reject(error)
   }
+  void accepted.promise.catch(() => {})
   void connection.promise.catch(() => {})
   void outcome.promise.catch(() => {})
   server.listen(path, () => {
-    launcher.launch({ executable, arguments: [], socket: path }, hold.signal).then((companion) => { pid = companion.pid }, fail)
+    // Publish the streams only after the child has confirmed its protocol handshake to the launcher.
+    Promise.all([accepted.promise, launcher.startCompanion('app-cast', path, hold.signal)]).then(([socket]) => {
+      socket.pipe(stdout)
+      connection.resolve(socket)
+    }, fail)
   })
   return {
     stdin, stdout, done: outcome.promise,
-    terminate: () => {
-      fail(new Error('The application capture companion was terminated.'))
-      void connection.promise.then((socket) => { socket.destroy() }, () => {})
-      if (pid !== undefined) {
-        try { process.kill(pid, 'SIGKILL') } catch (_error) { /* The companion already exited; the socket close reported it. */ }
-      }
-    },
+    terminate: () => { fail(new Error('The application capture companion was terminated.')) },
     waitForExit: () => outcome.promise.then(() => true, () => true),
   }
 }

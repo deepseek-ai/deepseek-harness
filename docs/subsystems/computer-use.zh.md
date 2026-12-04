@@ -160,17 +160,17 @@ Source: [`packages/experimental/cua/src/access.ts`](../../packages/experimental/
 
 ### `ctx.cuaCompanionLauncher` — `CuaCompanionLauncher`
 
-Optional platform capability: start a Host-supplied executable as a child of the platform helper, so the operating system attributes the companion's capture and input to the helper application and its grants cover the companion.
+Starts the bundled capture companion as a child of the application holding the Screen Recording grant.
 
 ```ts cordis-catalog
 /**
- * Start one companion. The helper keeps serving this Host until `signal` aborts, so the helper application stays
- * alive and responsible for the companion for that long; the companion itself runs until its own input ends.
- * @param request - Executable, arguments and the socket that carries the companion's standard streams.
- * @param signal - Abandons a pending start; once started, releases the Host's hold on the helper.
- * @returns The started companion; a refused or failed start rejects with the native error, whose `code` names the cause.
+ * Start one companion under the platform helper and hold it for the signal lifetime.
+ * @param kind - Bundled companion to start.
+ * @param socket - Listening Host socket for the companion's standard input and output.
+ * @param signal - Abandons startup or stops the running companion and releases the helper connection.
+ * @returns Completion after the child writes its startup handshake to the socket. A failed start rejects with the helper error.
  */
-launch(request: CuaCompanionRequest, signal: AbortSignal): Promise<CuaCompanion>
+startCompanion(kind: 'app-cast', socket: string, signal: AbortSignal): Promise<void>
 ```
 
 Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
