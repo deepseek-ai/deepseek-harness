@@ -39,7 +39,8 @@ function sessionsWith(sessions: SessionSummary[]) {
   const byId: Record<string, SessionSummary> = {}
   for (const s of sessions) byId[s.id] = s
   const projections: Record<SessionId, SessionProjectionSnapshot> = {}
-  const snapshot: SessionListState = { ids: sessions.map(s => s.id), byId, phase: 'ready', projectionsBySession: projections }
+  const listeners = new Set<() => void>()
+  let snapshot: SessionListState = { ids: sessions.map(s => s.id), byId, phase: 'ready', projectionsBySession: projections }
   const actionCalls: { method: string; args: unknown[] }[] = []
   const address: SubagentAddress = {
     parentSessionId: sid('parent'),
@@ -49,7 +50,14 @@ function sessionsWith(sessions: SessionSummary[]) {
   return {
     list: {
       getSnapshot: () => snapshot,
-      subscribe: (_listener: () => void) => () => {},
+      subscribe: (listener: () => void) => {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+    },
+    notifyList: () => {
+      snapshot = { ...snapshot, projectionsBySession: { ...projections } }
+      for (const listener of [...listeners]) listener()
     },
     actionCalls,
     projections,
@@ -69,7 +77,7 @@ async function provideSlotFaces(ctx: Context): Promise<void> {
     name: 'root',
     children: {
       'conversation.session.header.lineage': { kind: 'single', scope: 'session' },
-      'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session' },
+      'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session', inline: true },
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
       'conversation.composer': { kind: 'chain', scope: 'session' },
@@ -147,6 +155,9 @@ describe('apply', () => {
     const iconEntry = ctx.slots.entries('conversation.session.panel.activity.icon').find(entry => entry.options.key === 'subagents')
     const renderIcon = iconEntry?.component as (() => object) | undefined
     expect(renderIcon?.()).toMatchObject({ type: IconAgentPresetOutlineRegular, props: { size: 16 } })
+    const snapshot = source.observe(sid('parent'))
+    // Reading before subscribing sees live updates instead of sticking to a stale unsubscribed cache.
+    expect(snapshot.getSnapshot()).toEqual([])
     face.projections[sid('parent')] = {
       state: 'ready',
       error: null,
@@ -160,8 +171,7 @@ describe('apply', () => {
         ],
       },
     } as never
-    const listChanged = vi.spyOn(face.list, 'subscribe')
-    const snapshot = source.observe(sid('parent'))
+    face.notifyList()
     const onChange = vi.fn()
     const release = snapshot.subscribe(onChange)
     // One that runs is running, one whose last turn completed is done, and any other is inactive.
@@ -183,7 +193,7 @@ describe('apply', () => {
     ])
     // The snapshot follows Session-list changes too.
     face.projections[sid('parent')] = { state: 'ready', error: null, values: {} } as never
-    listChanged.mock.calls[0]![0]()
+    face.notifyList()
     expect(onChange).toHaveBeenCalledTimes(2)
     expect(snapshot.getSnapshot()).toEqual([])
     release()

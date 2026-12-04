@@ -87,7 +87,7 @@ export function apply(ctx: ClientContext): void {
     order: -10,
     locale: NS,
     children: {
-      'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session' },
+      'conversation.session.panel.activity.icon': { kind: 'keyed', scope: 'session', inline: true },
     },
     inject: (): SessionPanelToggleInjected => ({
       hooks: { visibility: state.visibility, dockable: state.dockable, island: activities.island },

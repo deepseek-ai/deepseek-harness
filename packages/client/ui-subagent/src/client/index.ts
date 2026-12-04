@@ -75,25 +75,22 @@ export function apply(ctx: ClientContext): void {
       // The section may not be mounted while the source is observed, so the
       // snapshot reads the catalog facts the section would; external tasks are left out.
       observe: (sessionId) => {
+        let cachedList: ReturnType<typeof ctx.sessions.list.getSnapshot> | undefined
+        let cachedStatus: ReturnType<typeof ctx.uiSession.sessionStatus.getSnapshot> | undefined
         let cached: readonly SessionActivity[] = []
-        let dirty = true
         return {
           getSnapshot: () => {
-            if (dirty) {
-              dirty = false
-              const list = ctx.sessions.list.getSnapshot()
-              cached = subagentActivities(
-                list.projectionsBySession, list.byId, ctx.uiSession.sessionStatus.getSnapshot(), sessionId,
-              )
+            const list = ctx.sessions.list.getSnapshot()
+            const status = ctx.uiSession.sessionStatus.getSnapshot()
+            if (list !== cachedList || status !== cachedStatus) {
+              cachedList = list
+              cachedStatus = status
+              cached = subagentActivities(list.projectionsBySession, list.byId, status, sessionId)
             }
             return cached
           },
           subscribe: (listener) => {
-            const onChange = (): void => {
-              dirty = true
-              listener()
-            }
-            const offs = [ctx.sessions.list.subscribe(onChange), ctx.uiSession.sessionStatus.subscribe(onChange)]
+            const offs = [ctx.sessions.list.subscribe(listener), ctx.uiSession.sessionStatus.subscribe(listener)]
             return () => {
               for (const off of offs) off()
             }

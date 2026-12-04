@@ -18,7 +18,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * Decorative 16px glyph for one `sessionActivities` source in the Session
      * island, keyed by the source's `id`.
      */
-    'conversation.session.panel.activity.icon': { kind: 'keyed'; scope: 'session' }
+    'conversation.session.panel.activity.icon': { kind: 'keyed'; scope: 'session'; inline: true }
     /**
      * Sections of the Session panel. `id` addresses the section, `order` sorts
      * the sections ascending until the reader drags them into another order,
