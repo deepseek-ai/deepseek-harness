@@ -90,6 +90,9 @@ private final class HelperController {
                 job.session = session
                 try await session.start(tx: tx, timeout: timeout, cancellation: job.cancellation)
                 try job.cancellation.check()
+                guard selected.available else {
+                    throw HelperFailure(code: "window-not-found", message: "The selected window closed.")
+                }
                 job.started = true
                 let size = selected.window.frame.size
                 output.result(request.id, ["appName": bounded(selected.window.owningApplication?.applicationName),

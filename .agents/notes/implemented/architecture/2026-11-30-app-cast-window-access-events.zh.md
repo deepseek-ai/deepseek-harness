@@ -6,7 +6,7 @@ Status: implemented
 
 ## 问题
 
-[应用投屏](../../../../packages/experimental/app-cast/README.zh.md)向 Desktop 用户展示会话中 Agent 通过 CUA 操作的窗口。它需要知道某次操作指向哪个窗口、该操作何时仍在进行；需要在轮次结束、Agent 销毁和用户撤销应用授权时停止预览；还需要避免窗口标识被复用后显示无关窗口。CUA 对模型请求的每次观察和输入执行[应用授权](2026-09-26-cua-application-consent.zh.md)。待定的问题是：预览是否属于这类观察，因而需要 CUA 为每次采集授权并在撤销时收回；还是只是展示已获授权的操作本来就能触及的内容。
+[应用投屏](../../../../packages/experimental/app-cast/README.zh.md)向 Desktop 用户展示会话中 Agent 通过 CUA 操作的窗口。它需要知道某次操作指向哪个窗口、该操作何时仍在进行；需要在文档空闲到期、Agent 销毁和用户撤销应用授权时停止预览；还需要避免窗口标识被复用后显示无关窗口。CUA 对模型请求的每次观察和输入执行[应用授权](2026-09-26-cua-application-consent.zh.md)。待定的问题是：预览是否属于这类观察，因而需要 CUA 为每次采集授权并在撤销时收回；还是只是展示已获授权的操作本来就能触及的内容。
 
 ## 决策
 
@@ -14,7 +14,7 @@ Status: implemented
 
 CUA 只通告这些操作。轮次进行中，参数同时指定应用句柄和窗口的操作在应用授权放行之后、原生派发之前发出 `cua/window-access`。事件携带会话、窗口标识、应用身份、该授权决定显示的应用名，以及在原生操作结束时 resolve 的 Promise。保存撤销后，CUA 为每个被撤销的应用身份发出一次 `cua/app-revoked`。每个监听器单独调用；监听器失败只记录日志，不影响操作或撤销。CUA 不记录监听器或预览，也不签发任何采集资源。
 
-app-cast 负责预览策略：按应用身份和窗口去重、依据完成 Promise 维护忙碌状态、淘汰和关闭。在 `turn/end`、`agent/disposed`、所采集应用的 `cua/app-revoked`、观看连接结束、用户关闭预览以及源窗口丢失时，它停止对应的采集。它的原生 helper 只接收窗口标识。开始采集时，helper 从操作系统读取窗口所属进程及其启动时间（macOS 通过 ScreenCaptureKit 和 `proc_pidinfo`，Windows 通过 `GetWindowThreadProcessId` 和 `GetProcessTimes`），并把应用名、标题和尺寸返回给 Host。窗口关闭或所属进程变化时停止采集。
+app-cast 负责预览策略：按应用身份和窗口去重、依据完成 Promise 维护忙碌状态、淘汰和关闭。在文档空闲到期、`agent/disposed`、所采集应用的 `cua/app-revoked`、观看连接结束、用户关闭预览以及源窗口丢失时，它停止对应的采集。它的原生 helper 只接收窗口标识。开始采集时，helper 从操作系统读取窗口所属进程及其启动时间（macOS 通过 ScreenCaptureKit 和 `proc_pidinfo`，Windows 通过 `GetWindowThreadProcessId` 和 `GetProcessTimes`），并把应用名、标题和尺寸返回给 Host。窗口关闭或所属进程变化时停止采集。
 
 ## 考虑过的替代方案
 
@@ -28,7 +28,7 @@ app-cast 负责预览策略：按应用身份和窗口去重、依据完成 Prom
 
 ## 后果
 
-CUA 只为预览提供两个事件。app-cast 依赖 CUA 的事件类型，并在 macOS 上依赖提供方的 `cuaCompanionLauncher` 在 helper 应用之下启动其采集 helper（见[后续记录](2026-12-03-app-cast-computer-use-companion.zh.md)）。代价是采集租约曾消除的两个缺口。共享同一 profile 的另一个 Host 保存的撤销不会传到本 Host 的预览；这些预览在轮次结束时关闭。从事件发出到开始采集之间，没有任何检查把窗口标识与应用对应起来：如果窗口在此期间关闭且操作系统复用了它的标识，预览会显示当前持有该标识的窗口，直到轮次结束。原生连接关闭不再结束预览。预览采集在对该 helper 负责的应用的屏幕录制授权下运行，macOS 上即 Computer use 的 helper 应用。
+CUA 只为预览提供两个事件。app-cast 依赖 CUA 的事件类型，并在 macOS 上依赖提供方的 `cuaCompanionLauncher` 在 helper 应用之下启动其采集 helper（见[后续记录](2026-12-03-app-cast-computer-use-companion.zh.md)）。代价是采集租约曾消除的两个缺口。共享同一 profile 的另一个 Host 保存的撤销不会传到本 Host 的预览；这些预览仍按空闲时限收起。从事件发出到开始采集之间，没有任何检查把窗口标识与应用对应起来：如果窗口在此期间关闭且操作系统复用了它的标识，预览会显示当前持有该标识的窗口，直到采集停止。原生连接关闭不再结束预览。预览采集在对该 helper 负责的应用的屏幕录制授权下运行，macOS 上即 Computer use 的 helper 应用。
 
 这一决策只在预览留在本地用户手中时成立。如果预览被发送到其他电脑或其他人（例如通过远程访问或共享会话），或者可供模型使用，预览采集就需要单独的授权决策，届时须重新审视本记录。
 

@@ -131,7 +131,7 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         if #available(macOS 14.2, *) { configuration.includeChildWindows = true }
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.minimumFrameInterval = CMTime(seconds: 1 / frameRate, preferredTimescale: 1_000_000_000)
-        configuration.showsCursor = true
+        configuration.showsCursor = false
         configuration.queueDepth = 3
         configuration.capturesAudio = false
         return configuration
@@ -260,7 +260,7 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             self.worker.async {
                 if let error {
                     self.updating = false
-                    self.finish(reason: "error", message: error.localizedDescription)
+                    self.streamFailed(error)
                 } else { self.didConfigure(message, acknowledge: acknowledge) }
             }
         }
@@ -274,7 +274,7 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
                 next.startCapture(completionHandler: configured)
             } catch {
                 updating = false
-                finish(reason: "error", message: error.localizedDescription)
+                streamFailed(error)
             }
         }
     }
@@ -403,11 +403,15 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         worker.async {
             guard self.stream === stream else { return }
-            let code = (error as NSError).code
-            let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, self.selected.window.windowID) as? [[String: Any]]
-            let missing = windows?.isEmpty == true || ((error as NSError).domain == SCStreamErrorDomain && (code == -3813 || code == -3815))
-            self.finish(reason: missing ? "window-closed" : "error", message: error.localizedDescription)
+            self.streamFailed(error)
         }
+    }
+
+    private func streamFailed(_ error: Error) {
+        let nsError = error as NSError
+        let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, selected.window.windowID) as? [[String: Any]]
+        let missing = windows?.isEmpty == true || (nsError.domain == SCStreamErrorDomain && (nsError.code == -3813 || nsError.code == -3815))
+        finish(reason: missing ? "window-closed" : "error", message: error.localizedDescription)
     }
 
     private func finish(reason: String, message: String? = nil) {

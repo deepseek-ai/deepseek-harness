@@ -32,7 +32,7 @@ const application = (name = 'app') => brandString<CuaWindowAccessEvent['appId']>
 /** Display metadata that the mocked helper reports for a started window. */
 const metadata = (windowId: unknown) => ({ appName: 'Fixture', title: `Window ${String(windowId)}`, width: 800, height: 600 })
 
-function fixture(maxWindowsPerSession = 3) {
+function fixture(maxWindowsPerSession = 3, config: Partial<Config> = {}) {
   const ctx = new Context()
   const commands: Record<string, unknown>[] = []
   const spawned: string[] = []
@@ -126,7 +126,7 @@ function fixture(maxWindowsPerSession = 3) {
   ctx.provide('subprocess', subprocess)
   ctx.provide('frameForwarding', frames)
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  const service = new AppCast(ctx, Config({ maxWindowsPerSession }))
+  const service = new AppCast(ctx, Config({ maxWindowsPerSession, ...config }))
   const abort = new AbortController()
   const events = service.events(session, abort.signal)[Symbol.asyncIterator]()
   cleanup.push(async () => {
@@ -195,18 +195,75 @@ test('a first visit to a menu opens its document, nested menus reuse it and anot
   expect(f.stops()).toEqual([])
 })
 
-test('a lookup that finishes after turn end cannot open a preview in the next turn', async () => {
-  const f = fixture(), request = Promise.withResolvers<Record<string, unknown>>()
-  f.onCommand((command) => { request.resolve(command) })
+function useClock(): void {
+  vi.useFakeTimers({ toFake: ['performance', 'setTimeout', 'clearTimeout'] })
+  cleanup.push(async () => { vi.useRealTimers() })
+}
+
+test.each([80, 100])('a lookup delayed by %i ms uses the original operation deadline', async (delay) => {
+  useClock()
+  const f = fixture(1, { idleTimeoutMs: 100 }), request = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((command) => { if (command.op === 'resolveWindow') request.resolve(command); else f.answer(command) })
   await f.next()
-  const finish = f.access('menu')
+  const finished = f.access('menu')()
   const resolving = await request.promise
   f.sessionEvent('turn/end')
-  f.sessionEvent('turn/start')
+  await vi.advanceTimersByTimeAsync(delay)
   f.send({ id: resolving.id, ok: true, result: { windowId: 'A' } })
-  await finish()
-  expect(f.frames.channel).not.toHaveBeenCalled()
+  await finished
+  if (delay < 100) {
+    await f.state('streaming')
+    await vi.advanceTimersByTimeAsync(100 - delay)
+    expect(await f.next()).toEqual([])
+  } else expect(f.frames.channel).not.toHaveBeenCalled()
   expect(f.timeline).toEqual(['spawn 0', 'exit 0'])
+})
+
+test('documents expire independently across turns, ten seconds after their last overlapping operation completes', async () => {
+  useClock()
+  const f = fixture()
+  f.onCommand((cmd) => {
+    if (cmd.op === 'resolveWindow' && cmd.windowId === 'menu') f.send({ id: cmd.id, ok: true, result: { windowId: 'A' } })
+    else f.answer(cmd)
+  })
+  await f.next()
+  await f.access('A')()
+  const a = await f.state('streaming')
+  await f.access('B')()
+  await f.until(states => states.length === 2 && states.every(item => item.status === 'streaming'))
+  await vi.advanceTimersByTimeAsync(8000)
+  const finishMenu = f.access('menu')
+  await f.until(states => states[0]?.id === a.id && states[0].active)
+  await f.access('A')()
+  f.sessionEvent('turn/end')
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(await f.next()).toEqual([expect.objectContaining({ id: a.id, active: true })])
+  await finishMenu()
+  await vi.advanceTimersByTimeAsync(9999)
+  expect(await f.next()).toEqual([expect.objectContaining({ id: a.id, active: false })])
+  await vi.advanceTimersByTimeAsync(1)
+  expect(await f.next()).toEqual([])
+  f.sessionEvent('turn/start')
+  await f.access('A')()
+  expect((await f.state('streaming')).id).not.toBe(a.id)
+})
+
+test('closing a document and reopening it gives the new preview its own idle deadline', async () => {
+  useClock()
+  const f = fixture(1, { idleTimeoutMs: 100 })
+  await f.next()
+  await f.access('A')()
+  const first = await f.state('streaming')
+  await vi.advanceTimersByTimeAsync(50)
+  f.send({ event: 'ended', cast: first.id, reason: 'window-closed' })
+  expect(await f.next()).toEqual([])
+  await f.access('A')()
+  const second = await f.state('streaming')
+  expect(second.id).not.toBe(first.id)
+  await vi.advanceTimersByTimeAsync(99)
+  expect(f.stops().map(cmd => cmd.cast)).toEqual([first.id])
+  await vi.advanceTimersByTimeAsync(1)
+  expect(await f.next()).toEqual([])
 })
 
 test('invalid presentation metadata reports a failed visit without opening a channel', async () => {
@@ -336,17 +393,18 @@ test('a close from an older visit preserves the new visit, a current close only 
   expect((await f.state('streaming')).id).not.toBe(current.id)
 })
 
-test('ending the turn removes a capture while its native start is pending', async () => {
+test('revocation removes a capture while its native start is pending', async () => {
   const f = fixture(), started = Promise.withResolvers<Record<string, unknown>>()
   f.onCommand((command) => {
     if (command.op === 'start') started.resolve(command)
     else f.answer(command)
   })
   await f.next()
-  f.access('42')
+  const finish = f.access('42')
   const request = await started.promise
-  f.sessionEvent('turn/end')
+  f.ctx.emit('cua/app-revoked', { appId: application() })
   expect(await f.next()).toEqual([])
+  await finish()
   f.answer(request)
   await vi.waitFor(() => { expect(f.stops()).toEqual([expect.objectContaining({ cast: request.cast })]) })
   expect(f.frames.close).toHaveBeenCalledOnce()
@@ -502,24 +560,48 @@ test('a helper refusal is classified by its code and retry restarts the capture'
   await f.next()
   f.onCommand((command) => {
     if (command.op === 'start' && command.windowId === '42') f.send({ id: command.id, ok: false, error: { code: 'permission-denied', message: 'Allow Screen Recording.' } })
-    else if (command.op === 'start' && command.windowId === '43') f.send({ id: command.id, ok: false, error: { code: 'window-not-found', message: 'Gone.' } })
     else f.answer(command)
   })
   await f.access('42')()
-  await f.access('43')()
-  const failed = await f.until(states => states.length === 2 && states.every(state => state.status === 'failed'))
-  expect(failed.map(state => state.failure)).toEqual([
-    { code: 'screen-recording-required', detail: 'Allow Screen Recording.' }, { code: 'window-not-found', detail: 'Gone.' }])
+  const failed = await f.state('failed')
+  expect(failed.failure).toEqual({ code: 'screen-recording-required', detail: 'Allow Screen Recording.' })
   f.onCommand(f.answer)
   // A stale visit changes nothing.
-  f.service.retry(failed[0]!.id, failed[0]!.visit + 1)
-  expect(f.starts()).toHaveLength(2)
-  f.service.retry(failed[0]!.id, failed[0]!.visit)
+  f.service.retry(failed.id, failed.visit + 1)
+  expect(f.starts()).toHaveLength(1)
+  f.service.retry(failed.id, failed.visit)
   const [streaming] = await f.until(states => states[0]?.status === 'streaming')
   expect(streaming?.window?.title).toBe('Window 42')
   // A healthy capture ignores a retry.
   f.service.retry(streaming!.id, streaming!.visit)
-  expect(f.starts()).toHaveLength(3)
+  expect(f.starts()).toHaveLength(2)
+})
+
+test('a window that closes during lookup or start leaves the roster without a failure card', async () => {
+  const f = fixture(1)
+  await f.next()
+  f.onCommand((cmd) => {
+    if (cmd.windowId === 'gone') f.send({ id: cmd.id, ok: false, error: { code: 'window-not-found', message: 'Gone' } })
+    else if (cmd.op === 'start') f.send({ id: cmd.id, ok: false, error: { code: 'permission-denied', message: 'Grant required' } })
+    else f.answer(cmd)
+  })
+  await f.access('gone')()
+  expect(f.frames.channel).not.toHaveBeenCalled()
+  await f.access('A')()
+  const failed = await f.state('failed')
+  f.onCommand((cmd) => {
+    if (cmd.op === 'stop') f.answer(cmd)
+    else f.send({ id: cmd.id, ok: false, error: { code: 'window-not-found', message: 'Gone' } })
+  })
+  f.service.retry(failed.id, failed.visit)
+  expect(await f.until(states => states.length === 0)).toEqual([])
+  f.onCommand((cmd) => {
+    if (cmd.op === 'start') f.send({ id: cmd.id, ok: false, error: { code: 'window-not-found', message: 'Gone' } })
+    else f.answer(cmd)
+  })
+  await f.access('B')()
+  expect(await f.until(states => states.length === 0)).toEqual([])
+  expect(f.frames.close).toHaveBeenCalledTimes(2)
 })
 
 test.each([['win32', 'dsh-app-cast-helper.exe'], ['darwin', 'dsh-app-cast-helper']] as const)(

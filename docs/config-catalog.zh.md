@@ -442,6 +442,8 @@ export interface Config {
   resizeSettleMs: number
   /** Maximum recent windows displayed in a Session. */
   maxWindowsPerSession: number
+  /** Time a preview remains visible after its last operation finishes, in milliseconds. */
+  idleTimeoutMs: number
   /** Deadline for helper readiness, commands and graceful shutdown. */
   helperTimeoutMs: number
   /** Deadline for connecting a producer to its frame-forwarding receiver. */

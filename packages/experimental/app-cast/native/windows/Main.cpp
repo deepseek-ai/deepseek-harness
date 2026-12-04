@@ -246,6 +246,7 @@ static void captureLoop(Request const& req, string const& application, Job& job,
         "Could not connect the frame-forwarding producer.");
     Graphics graphics(static_cast<ID3D11Device*>(dsh_frame_forwarding_device(client)));
     auto source = item.Size();
+    if (*closed || !req.target.matches()) throw Failure("window-not-found", "The selected window closed.");
     auto window = object();
     str(window, L"appName", application);
     str(window, L"title", windowTitle(req.target.hwnd));
