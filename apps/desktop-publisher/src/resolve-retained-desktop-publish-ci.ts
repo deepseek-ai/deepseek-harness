@@ -12,7 +12,7 @@ import { desktopDeploymentEnvironment, resolveDesktopPublishRoute } from './desk
  * @param api Read-only GitHub API used for source and Environment checks.
  * @param readManifest Inventory verifier; metadata-only consumers supply the manifest reader.
  * @param publishInputs COS publication inputs. Rollout operations omit them and require reviewers.
- * @returns Complete route whose deployment environment comes from the retained manifest.
+ * @returns Verified package route with the deployment environment selected for the retained package and requested publication.
  */
 export async function resolveRetainedDesktopPublication(env: NodeJS.ProcessEnv, api: (path: string) => unknown,
   readManifest = verifyRetainedDesktopRelease, publishInputs?: NodeJS.ProcessEnv) {
