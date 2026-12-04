@@ -761,9 +761,6 @@ async function chooseCardAction(page: Page, change: Locator, name: string, item:
   await page.getByRole('menuitem', { name: item, exact: true }).click()
 }
 
-/** Accessible name of the panel toggle while a change request needs attention. */
-const TOGGLE_ATTENTION = '会话面板 本会话的变更请求需要处理'
-
 /**
  * A Session panel row as the panel's row rules lay it out: its height, how far
  * the centers of its icon and menu columns sit from its start and end edges
@@ -1077,7 +1074,6 @@ it.skipIf(MODE === 'record')('adds a host on the GitLab row of the Plugins page,
  * @param sessionId - Session whose binding records are read.
  */
 async function expectNumberedReference({ scaffold, page, project, tripwire }: PanelLaunch, sessionId: SessionId): Promise<void> {
-  await page.getByRole('button', { name: TOGGLE_ATTENTION, exact: true }).waitFor({ timeout: 20_000 })
   await showSessionPanel(page)
   const change = page.locator(`[data-forge-change="${PULL}"]`)
   await change.locator('[data-forge-opens]').filter({ hasText: 'Add the pull request panel' }).waitFor({ timeout: 20_000 })
@@ -1159,10 +1155,9 @@ it.skipIf(MODE === 'record')('starts a Session in a worktree before its first me
   expect(notice).toBeLessThan(events.findIndex(event => event.type === 'assistant/message'))
 
   // A change request bound the way a `gh pr create` result binds one.
-  // The panel docked beside the conversation above; the toggle's attention mark is read with it hidden.
+  // The panel docked beside the conversation above; the Session row reports the change request with it hidden.
   await dismissSessionPanel(page)
   scaffold.ctx.forgeSession.track(session, PULL)
-  await page.getByRole('button', { name: TOGGLE_ATTENTION, exact: true }).waitFor({ timeout: 20_000 })
   expect(await sessionPanelToggle(page).getAttribute('aria-expanded')).toBe('false')
 
   // The Session row marks the worktree and its change request's state, and its hover card names both.

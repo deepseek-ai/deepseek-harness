@@ -1,11 +1,13 @@
 /** Web subagent catalog, navigation, and addressed-session composer owner. */
+import { createElement, type ReactNode } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SubagentHeaderLineage } from './SubagentHeaderLineage.tsx'
-import type { SubagentCatalogInjected } from './SubagentCatalog.tsx'
-import { SubagentsProgress, SubagentsRunningIndicator, SubagentsSection } from './SubagentsSection.tsx'
+import { subagentActivities, type SubagentCatalogInjected } from './SubagentCatalog.tsx'
+import { SubagentsProgress, SubagentsSection } from './SubagentsSection.tsx'
 import { createSubagentsSectionStore } from './subagents-store.ts'
 import {
   SubagentReadOnlyComposer, type SubagentReadOnlyMatch,
@@ -15,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { SessionActivity } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -30,7 +32,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 export type { SubagentCatalogInjected } from './SubagentCatalog.tsx'
 export type { SubagentHeaderLineageProps } from './SubagentHeaderLineage.tsx'
-export type { SubagentsProgressProps, SubagentsRunningIndicatorProps, SubagentsSectionProps } from './SubagentsSection.tsx'
+export type { SubagentsProgressProps, SubagentsSectionProps } from './SubagentsSection.tsx'
 export type {
   SubagentReadOnlyComposerProps, SubagentReadOnlyMatch,
 } from './SubagentReadOnlyComposer.tsx'
@@ -40,7 +42,7 @@ export type {
  * `useSessionStatus` hook the lineage header and the Session panel entries render with, so the plugin unloads and
  * reloads with it.
  */
-export const inject = ['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight', 'uiSession.sessionStatus']
+export const inject = ['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight', 'uiSession', 'uiSession.sessionStatus']
 
 /** Claim the composer when the child mode does not allow follow-ups. */
 function selectReadOnlySubagent(owner: ComposerChainProps): SubagentReadOnlyMatch | null {
@@ -51,14 +53,52 @@ function selectReadOnlySubagent(owner: ComposerChainProps): SubagentReadOnlyMatc
   return null
 }
 
+/** 16px subagent glyph rendered in the Session island's keyed activity icon slot. */
+function SubagentActivityIcon(): ReactNode {
+  return createElement(IconAgentPresetOutlineRegular, { size: 16 })
+}
+
 /**
  * Client plugin body: register the breadcrumb switcher, the Session panel
- * subagents section, and the read-only composer.
+ * subagents section, the activity source of its subagents, and the read-only
+ * composer.
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-subagent: dictionaries')
   const t = ctx.locale.bind(NS)
+  // The Session panel provides the service; the entries below do not wait for it.
+  ctx.inject(['sessionActivities'], (scope) => {
+    scope.effect(() => scope.sessionActivities.registerSource({
+      id: 'subagents',
+      title: () => t('section.title'),
+      // The section may not be mounted while the source is observed, so the
+      // snapshot reads the catalog facts the section would; external tasks are left out.
+      observe: (sessionId) => {
+        let cachedList: ReturnType<typeof ctx.sessions.list.getSnapshot> | undefined
+        let cachedStatus: ReturnType<typeof ctx.uiSession.sessionStatus.getSnapshot> | undefined
+        let cached: readonly SessionActivity[] = []
+        return {
+          getSnapshot: () => {
+            const list = ctx.sessions.list.getSnapshot()
+            const status = ctx.uiSession.sessionStatus.getSnapshot()
+            if (list !== cachedList || status !== cachedStatus) {
+              cachedList = list
+              cachedStatus = status
+              cached = subagentActivities(list.projectionsBySession, list.byId, status, sessionId)
+            }
+            return cached
+          },
+          subscribe: (listener) => {
+            const offs = [ctx.sessions.list.subscribe(listener), ctx.uiSession.sessionStatus.subscribe(listener)]
+            return () => {
+              for (const off of offs) off()
+            }
+          },
+        }
+      },
+    }), 'ui-subagent: activity source')
+  })
   ctx.inject(['resources', 'sidebarRightTabs'], (scope) => {
     registerSidebarChat(scope, ctx.locale.bind(NS))
   })
@@ -90,6 +130,13 @@ export function apply(ctx: ClientContext): void {
     },
   })
   ctx.slots.inject(
+    'conversation.session.panel.activity.icon',
+    () => ctx.slots.register({
+      name: 'conversation.session.panel.activity.icon',
+      key: 'subagents',
+    }, SubagentActivityIcon),
+  )
+  ctx.slots.inject(
     'conversation.session.header.lineage',
     () => ctx.slots.register({
       name: 'conversation.session.header.lineage',
@@ -114,13 +161,6 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
     }, SubagentsProgress)
   })
-  ctx.slots.inject('conversation.session.panel.indicator', () => ctx.slots.register({
-    name: 'conversation.session.panel.indicator',
-    id: 'subagents.running',
-    // Below an attention mark, which paints above running dots.
-    order: 10,
-    locale: NS,
-  }, SubagentsRunningIndicator))
   ctx.slots.inject(
     'conversation.composer',
     () => ctx.slots.register({
