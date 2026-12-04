@@ -45,9 +45,9 @@ describe('decisions', () => {
   it('submits selected and deselected Sessions, waits for the next frame, then focuses the card', async () => {
     const value = view([item('a', 'awaiting-decision', { title: 'Alpha' }), item('b', 'awaiting-decision')], { previousRun: 'unsettled' })
     const run = show(value)
-    expect(screen.getByRole('heading').textContent).toBe('2 sessions stopped when DSH quit')
-    expect(status()).toBe('2 sessions stopped when DSH quit')
-    expect(screen.getByText('DSH quit soon after restarting, so it did not continue sessions automatically. Choose which to continue.')).not.toBeNull()
+    expect(screen.getByRole('heading').textContent).toBe('2 sessions were interrupted by a restart')
+    expect(status()).toBe('2 sessions were interrupted by a restart')
+    expect(screen.getByText('The app quit soon after it last started, so sessions were not continued automatically. Choose which to continue.')).not.toBeNull()
     expect(checkbox('Select all').checked).toBe(true)
     fireEvent.click(checkbox('Untitled session'))
     expect(checkbox('Select all').checked).toBe(false)
@@ -85,8 +85,8 @@ describe('decisions', () => {
 
   it('omits Select all for a single Session and disables continuing when it is unchecked', () => {
     show(view([item('a', 'awaiting-decision', { title: 'Alpha' })]))
-    expect(screen.getByRole('heading').textContent).toBe('1 session stopped when DSH quit')
-    expect(screen.getByText('DSH tells the model in each continued session that it restarted.')).not.toBeNull()
+    expect(screen.getByRole('heading').textContent).toBe('1 session was interrupted by a restart')
+    expect(screen.getByText('The model in each continued session is told about the restart.')).not.toBeNull()
     expect(screen.queryByRole('checkbox', { name: 'Select all' })).toBeNull()
     fireEvent.click(checkbox('Alpha'))
     expect(button('Continue selected (0)').disabled).toBe(true)
@@ -95,7 +95,7 @@ describe('decisions', () => {
   it('offers only continue-all or no-continue above the selection limit', async () => {
     const items = Array.from({ length: 200 }, (_, index) => item(`s${String(index)}`, 'awaiting-decision', { title: `Session ${String(index)}` }))
     const run = show(view(items, { previousRun: 'unsettled' }))
-    expect(screen.getByRole('heading').textContent).toBe('200 sessions stopped when DSH quit')
+    expect(screen.getByRole('heading').textContent).toBe('200 sessions were interrupted by a restart')
     expect(screen.getByText('With this many sessions, you can only continue all or none.')).not.toBeNull()
     expect(screen.queryAllByRole('checkbox')).toEqual([])
     expect(screen.queryByText('Session 0')).toBeNull()
@@ -146,7 +146,7 @@ describe('progress', () => {
 
   it.each([
     [{ error: 'busy', errorCode: 'session/agent-busy' }, 'The session is busy. Try continuing it later.'],
-    [{ error: 'held', errorCode: 'session/writer-held' }, 'Another DSH process is using this session.'],
+    [{ error: 'held', errorCode: 'session/writer-held' }, 'Another instance of the app is using this session.'],
     [{ error: 'internal failure', errorCode: 'gateway/internal' }, 'Could not continue: internal failure'],
     [{ error: 'restore exploded' }, 'Could not continue: restore exploded'],
     [{}, 'Could not continue: '],
@@ -199,7 +199,7 @@ describe('earlier restarts', () => {
 describe('locales', () => {
   it('renders both sections together in Chinese', () => {
     show(view([item('a', 'awaiting-decision'), item('b', 'resuming')]), zh, 'zh')
-    expect(screen.getAllByRole('heading').map(node => node.textContent)).toEqual(['DSH 退出时有 1 个会话中断', '正在继续会话 0/1'])
+    expect(screen.getAllByRole('heading').map(node => node.textContent)).toEqual(['1 个会话因重启中断', '正在继续会话 0/1'])
   })
 
   it('keeps every dictionary complete and every placeholder intact', () => {

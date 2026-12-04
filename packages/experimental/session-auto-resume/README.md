@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Continue the conversations a DSH restart or crash interrupted. After you enable this optional bundle, the Host marks every ordinary Session whose Turn is running. At the next start it restores each interrupted Session and sends it a logged continuation message; when the previous Host process stopped soon after it started, as a crash loop does, it lists the Sessions in a Web recovery card and waits for your decision.
+Continue the conversations a Host restart or crash interrupted. After you enable this optional bundle, the Host marks every ordinary Session whose Turn is running. At the next start it restores each interrupted Session and sends it a logged continuation message; when the previous Host process stopped soon after it started, as a crash loop does, it lists the Sessions in a Web recovery card and waits for your decision.
 
 ## Table of Contents
 
