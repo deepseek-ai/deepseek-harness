@@ -4,13 +4,13 @@
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/cordis-associate-colon/guide.md
 /:
   en: e7f8c4c6ab63cbea
-  zh: a8a5f648ef3763c6
+  zh: 6a6900904cf76f5c
 /cordis-associated-service-keys-use-instead-of:
   en: 04defba91c2e955a
   zh: 5c0025f9a0e807e6
 /cordis-associated-service-keys-use-instead-of/change:
   en: 98508756d587518f
-  zh: 6a3bf3d9c57f657c
+  zh: fcb14c47efd0a545
 /cordis-associated-service-keys-use-instead-of/migration:
   en: 8a588d774df58d7a
   zh: 27c1a0d8586c7d53

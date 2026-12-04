@@ -220,14 +220,16 @@ describe('Cordis associated services (U5 + P19)', () => {
     // hand-written tracker can still carry a dotted `associate`; the composed
     // `${associate}:${prop}` key must reach the `provide()`-normalized entry.
     const root = new Context()
+    root.provide('foo.bar.baz', 42)
+    let observed: number | undefined
     await root.inject(['foo:bar:baz'], (ctx) => {
-      ctx.provide('foo.bar.baz', 42)
       const tracked = { baz: 0 }
       Object.defineProperty(tracked, symbols.tracker, {
         value: { associate: 'foo.bar', property: 'ctx' },
       })
-      expect(getTraceable(ctx, tracked).baz).toBe(42)
+      observed = getTraceable(ctx, tracked).baz
     })
+    expect(observed).toBe(42)
   })
 
   it('normalizes legacy dot keys in Loader entry inject, isolate, and intercept (P19)', async () => {

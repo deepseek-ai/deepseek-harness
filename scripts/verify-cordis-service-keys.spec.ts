@@ -84,6 +84,27 @@ const plugin = { inject: ['remote.obj', 'bad-obj'], apply() {} }
     ])
   })
 
+  it('checks a file whose only service access is ctx.get', () => {
+    // No declaration keyword, no `Context` token: the prefilter must still admit it.
+    const findings = findInvalidCordisServiceKeys('packages/demo/src/get-only.ts', `export function read(c) {
+  return c.ctx.get('session.persistence')
+}
+`)
+    expect(findings).toEqual([
+      { file: 'packages/demo/src/get-only.ts', line: 2, kind: 'ctx.get', key: 'session.persistence' },
+    ])
+  })
+
+  it('checks a file whose only service access is an index read', () => {
+    const findings = findInvalidCordisServiceKeys('packages/demo/src/index-read.ts', `export function read(c) {
+  return c.ctx['session.read']
+}
+`)
+    expect(findings).toEqual([
+      { file: 'packages/demo/src/index-read.ts', line: 2, kind: 'ctx[key]', key: 'session.read' },
+    ])
+  })
+
   it('ignores valid colon-joined identifiers, template expressions, HTTP route intercepts, dsh.client manifests, UI slots, and non-Context maps', () => {
     const source = `
 declare module '@deepseek-ai/cordis' {
