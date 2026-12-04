@@ -28,7 +28,7 @@ kind: "package-reference"
 
 拖动画面可移动预览。拖出窗口边缘时有阻尼，松手后预览回弹到窗口内；系统要求减少动态效果时，预览停在边缘。拖动四角可围绕对角等比缩放，长边范围为 240–720 px，且每个方向不超过窗口的 60%。按下预览会将其置于最前。悬停在预览上或用键盘聚焦关闭按钮时显示该按钮；关闭单个预览后，下一次访问同一窗口时会重新显示。达到上限时优先替换最久未访问的空闲窗口。文档关闭，或最后一次操作完成后空闲达到 `idleTimeoutMs` 时，预览收起。每轮结束时，本会话仍在显示的预览都按 `turnEndTimeoutMs` 重新倒计时。下一轮开始时倒计时继续。期间再次操作某份文档或其菜单，只有这份文档的预览恢复常规空闲时限。系统支持时，预览隐藏系统鼠标指针。在 Computer use 插件详情里关闭该行即可停用预览，Computer use 本身不受影响。
 
-两个平台上采集 helper 都是本包自己的进程。macOS 上 Computer use 的 helper 应用内置 app-cast 构建的可执行文件，并将它作为子进程启动：操作系统把子进程的屏幕采集归属于启动它的应用，因此 Computer use 已有的屏幕录制授权即可覆盖预览，DSH Desktop 自身不需要授权。缺少授权时预览显示本地化说明、Computer use 权限页入口和重试。Windows 没有按应用的授权，直接启动 helper。插件还需要已构建的 helper、Desktop GPU 帧转发和 CUA provider，缺少任一项时在预览中说明原因。单帧丢失记录在诊断中；终结性的显示失败会在预览中提示。
+两个平台上采集 helper 都是本包自己的进程。macOS 上 Computer use 的 helper 应用内置 app-cast 构建的可执行文件，并将它作为子进程启动：操作系统把子进程的屏幕采集归属于启动它的应用，因此 Computer use 已有的屏幕录制授权即可覆盖预览，DSH Desktop 自身不需要授权。缺少授权时，预览显示本地化说明、Computer use 权限页入口和重试按钮。空闲到期时保留失败提示，方便授权后返回重试。重试成功后，从画面就绪时重新计算空闲时限。Windows 没有按应用的授权，直接启动 helper。插件还需要已构建的 helper、Desktop GPU 帧转发和 CUA provider，缺少任一项时在预览中说明原因。单帧丢失记录在诊断中；终结性的显示失败会在预览中提示。
 
 helper 链接 LibreOffice Kit 提供的原生生产端 SDK。包在 `dsh.native` 中声明了它，因此 `pnpm run dev:desktop` 和 Desktop 打包会为目标平台把它构建到 `native/bin/<platform>-<arch>/`，并写入构建记录；打包在用应用的身份签名 helper 之前核对该记录。在 Windows 上，构建在目标架构的 MSVC 开发者环境中运行。手动构建时，从仓库根目录运行：
 
@@ -41,7 +41,7 @@ node packages/experimental/app-cast/native/build.mjs
 | `frameRate` | `30` | 可见时的采集帧率上限。 |
 | `resizeSettleMs` | `120` | 应用采集尺寸变化前的等待时间。 |
 | `maxWindowsPerSession` | `3` | 每个会话同时显示的窗口数量上限。 |
-| `idleTimeoutMs` | `60000` | 最后一次操作完成到文档预览收起的毫秒数。 |
+| `idleTimeoutMs` | `60000` | 最后一次操作完成或重试成功后，实时预览的空闲保留时间（毫秒）。 |
 | `turnEndTimeoutMs` | `10000` | 每轮结束到本会话已显示的预览收起的毫秒数。 |
 | `helperTimeoutMs` | `10000` | helper 就绪、命令和关闭期限。 |
 | `connectTimeoutMs` | `10000` | 生产端连接期限。 |

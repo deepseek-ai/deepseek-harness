@@ -25,7 +25,7 @@ interface Capture {
   readonly lifetime: AbortController
   state: AppCastState
   pending: number
-  idleUntil: number
+  idleUntil: number | 'on-ready'
   idleTimer?: ReturnType<typeof setTimeout>
   closing?: Promise<void>
   work: Promise<void>
@@ -35,7 +35,7 @@ interface Viewer {
   readonly signal: AbortSignal
   readonly windows: Capture[]
   /** Lookups in flight and the document IDs already given a turn-end deadline during each lookup. */
-  readonly pending: Map<CuaWindowAccessEvent, Set<string>>
+  readonly pending: Map<CuaWindowAccessEvent | Capture, Set<string>>
   admission: Promise<void>
   sequence: number
   dirty: boolean
@@ -71,6 +71,7 @@ export default class AppCast extends TypertRemoteService {
       for (const viewer of this.viewers) {
         if (viewer.sessionId !== session.id) continue
         for (const capture of viewer.windows) {
+          if (capture.state.status === 'failed' || capture.idleUntil === 'on-ready') continue
           this.expireAfter(capture, this.config.turnEndTimeoutMs)
           for (const [access, documents] of viewer.pending) {
             if (access.appId === capture.appId) documents.add(capture.windowId)
@@ -96,10 +97,11 @@ export default class AppCast extends TypertRemoteService {
     capture.viewer.wake?.()
   }
 
-  private admit(viewer: Viewer, event: CuaWindowAccessEvent, retry?: Capture): Promise<void> {
+  private admit(viewer: Viewer, event: CuaWindowAccessEvent | Capture): Promise<void> {
     // The operation can finish while its document lookup is still queued.
     let expiresAt = Infinity
-    const idleDeadline = event.finished.then(() => {
+    const finished = 'finished' in event ? event.finished : undefined
+    const idleDeadline = finished?.then(() => {
       expiresAt = performance.now() + this.config.idleTimeoutMs
       return expiresAt
     })
@@ -109,7 +111,8 @@ export default class AppCast extends TypertRemoteService {
       return Promise.resolve()
     }
     viewer.pending.set(event, new Set())
-    const current = (): boolean => viewer.pending.has(event) && !viewer.signal.aborted && !retry?.lifetime.signal.aborted
+    const retrySignal = 'lifetime' in event ? event.lifetime.signal : undefined
+    const current = (): boolean => viewer.pending.has(event) && !viewer.signal.aborted && !retrySignal?.aborted
       && performance.now() < expiresAt
     // Preserve access order for eviction and activity even when CUA dispatches concurrent operations.
     viewer.admission = viewer.admission.then(async () => {
@@ -133,8 +136,8 @@ export default class AppCast extends TypertRemoteService {
     return viewer.admission
   }
 
-  private visit(viewer: Viewer, event: CuaWindowAccessEvent, windowId: string,
-    idleDeadline: Promise<number>, failure?: AppCastError): void {
+  private visit(viewer: Viewer, event: CuaWindowAccessEvent | Capture, windowId: string,
+    idleDeadline: Promise<number> | undefined, failure?: AppCastError): void {
     const { appId, appName } = event
     let capture = viewer.windows.find(item => item.appId === appId && item.windowId === windowId)
     if (failure?.code === 'window-not-found') {
@@ -160,7 +163,7 @@ export default class AppCast extends TypertRemoteService {
       }
       const id = brandString<AppCastId>(randomUUID())
       capture = { id, viewer, appId, appName, windowId, lifetime: new AbortController(), pending: 0, idleUntil: 0,
-        state: { id, visit: sequence, active: true, status: 'starting' },
+        state: { id, visit: sequence, active: !!idleDeadline, status: 'starting' },
         work: Promise.resolve() }
       viewer.windows.splice(slot, 0, capture)
       this.captures.set(id, capture)
@@ -173,18 +176,30 @@ export default class AppCast extends TypertRemoteService {
     const owned = capture
     clearTimeout(owned.idleTimer)
     delete owned.idleTimer
-    owned.pending++
+    if (idleDeadline) owned.pending++
+    else owned.idleUntil = 'on-ready'
     owned.appName = appName
     const window = owned.state.window && this.named(owned, owned.state.window)
-    this.changed(owned, { ...owned.state, visit: sequence, active: true, ...window && { window } })
-    void idleDeadline.then((deadline) => {
+    this.changed(owned, { ...owned.state, visit: sequence, active: owned.pending > 0, ...window && { window } })
+    this.scheduleIdle(owned)
+    void idleDeadline?.then((deadline) => {
       if (owned.lifetime.signal.aborted) return
-      owned.idleUntil = Math.max(owned.idleUntil, deadline)
+      if (owned.idleUntil !== 'on-ready') owned.idleUntil = Math.max(owned.idleUntil, deadline)
       if (--owned.pending > 0) return
       this.changed(owned, { ...owned.state, active: false })
-      // A turn that ended during this operation already set the deadline.
-      if (!owned.idleTimer) this.expireAfter(owned, Math.ceil(owned.idleUntil - performance.now()))
+      this.scheduleIdle(owned)
     })
+  }
+
+  private scheduleIdle(capture: Capture): void {
+    if (capture.idleTimer || capture.state.status === 'failed') return
+    if (capture.idleUntil === 'on-ready') {
+      if (capture.state.status !== 'streaming') return
+      capture.idleUntil = performance.now() + this.config.idleTimeoutMs
+    }
+    if (!capture.pending) {
+      this.expireAfter(capture, Math.ceil(capture.idleUntil - performance.now()))
+    }
   }
 
   private expireAfter(capture: Capture, delay: number): void {
@@ -195,7 +210,10 @@ export default class AppCast extends TypertRemoteService {
   private start(capture: Capture): Promise<void> {
     const signal = capture.lifetime.signal
     return this.output.run(capture.id, capture.windowId, signal, {
-      ready: (media, window) => { this.changed(capture, { ...capture.state, status: 'streaming', media, window: this.named(capture, window) }) },
+      ready: (media, window) => {
+        this.changed(capture, { ...capture.state, status: 'streaming', media, window: this.named(capture, window) })
+        this.scheduleIdle(capture)
+      },
       resize: (width, height) => {
         if (!signal.aborted && capture.state.window) this.changed(capture, { ...capture.state,
           window: { ...capture.state.window, width, height } })
@@ -217,7 +235,9 @@ export default class AppCast extends TypertRemoteService {
     }
     this.owner.logger.warn(error)
     if (capture.lifetime.signal.aborted) return
-    this.changed(capture, { ...capture.state, status: 'failed',
+    clearTimeout(capture.idleTimer)
+    const { media: _closedChannel, ...state } = capture.state
+    this.changed(capture, { ...state, status: 'failed',
       failure: { code: failure.code, detail: failure.message } })
   }
 
@@ -229,8 +249,7 @@ export default class AppCast extends TypertRemoteService {
   retry(id: AppCastId, visit: number): void {
     const capture = this.captures.get(id)
     if (capture === undefined || capture.state.status !== 'failed' || capture.state.visit !== visit) return
-    void this.admit(capture.viewer, { sessionId: capture.viewer.sessionId, appId: capture.appId, appName: capture.appName,
-      windowId: capture.windowId, finished: Promise.resolve() }, capture)
+    void this.admit(capture.viewer, capture)
   }
 
   /** Dismiss only the access the viewer saw. A later visit to the same window remains visible.

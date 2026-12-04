@@ -66,7 +66,7 @@ export function Panel({
   const label = [state.window?.appName, state.window?.title].filter(Boolean).join(' · ') || t('title')
 
   const press = (corner: FloatCorner | undefined) => (event: PointerEvent<HTMLElement>): void => {
-    if (event.button !== 0) return
+    if (event.button !== 0 || event.target instanceof Element && event.target.closest('button')) return
     gesture.current = {
       pointerId: event.pointerId, corner, x: event.clientX, y: event.clientY, start: rest, bounds, resist: !reducedMotion(),
     }
@@ -113,7 +113,7 @@ export function Panel({
       onTransitionEnd={(event) => { if (event.target === event.currentTarget) setReturning(false) }}
     >
       <div className={css.surface} onPointerDown={press(undefined)}>
-        {state.media !== undefined && <Screen key={state.media.rx} media={state.media} attach={attach} failure={t('failureDisplay')} />}
+        {state.status === 'streaming' && state.media !== undefined && <Screen key={state.media.rx} media={state.media} attach={attach} failure={t('failureDisplay')} />}
         {state.status === 'starting' && <IconLoadingOutlineRegular className={css.spinner} size={24} />}
         {state.status === 'failed' && state.failure !== undefined && (
           <div className={css.notice} role="alert">

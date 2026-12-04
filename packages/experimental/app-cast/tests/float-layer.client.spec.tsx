@@ -108,9 +108,17 @@ it('shows a starting capture as loading and a failed capture with its reason and
   // A closed window offers no remedy; a permission failure offers the permission page and a retry; the rest retry.
   expect(within(alert('b')).queryByRole('button')).toBeNull()
   expect(alert('c').textContent).toContain('Allow Screen Recording for DSH Computer Use')
-  fireEvent.click(within(alert('c')).getByRole('button', { name: 'Open permissions' }))
+  const surface = alert('c').parentElement!
+  const capture = vi.fn()
+  surface.setPointerCapture = capture
+  for (const button of within(alert('c')).getAllByRole('button')) {
+    fireEvent.pointerDown(button, { pointerId: 1, button: 0 })
+    fireEvent.pointerUp(button, { pointerId: 1 })
+    fireEvent.click(button)
+  }
+  expect(capture).not.toHaveBeenCalled()
+  expect(f.raise).toHaveBeenCalledWith('c')
   expect(f.openPermissions).toHaveBeenCalledOnce()
-  fireEvent.click(within(alert('c')).getByRole('button', { name: 'Retry' }))
   expect(f.retry).toHaveBeenCalledWith(states[1])
   expect(alert('d').textContent).toContain('Live previews are unavailable in this Desktop')
   expect(alert('e').textContent).toContain('The preview could not start')
@@ -214,8 +222,10 @@ it('attaches the frames once per receive channel and shows a failure that ends t
   expect(f.detach).toHaveBeenCalledOnce()
   expect(f.attach).toHaveBeenCalledTimes(2)
   expect(screen.queryByRole('alert')).toBeNull()
-  f.show([])
+  f.show([{ ...streaming('a', 'rx-b'), status: 'failed', failure: { code: 'capture-failed' } }])
   expect(f.detach).toHaveBeenCalledTimes(2)
+  expect(screen.getAllByRole('alert')).toHaveLength(1)
+  f.show([])
   expect(screen.queryByRole('region')).toBeNull()
 })
 

@@ -553,7 +553,9 @@ test('a helper error fails its preview until the next access restarts it, and a 
   await f.access('42')()
   const first = await f.state('streaming')
   f.send({ event: 'ended', cast: first.id, reason: 'error', message: 'Capture output disconnected' })
-  expect((await f.state('failed')).failure).toEqual({ code: 'capture-failed', detail: 'Capture output disconnected' })
+  const failed = await f.state('failed')
+  expect(failed.failure).toEqual({ code: 'capture-failed', detail: 'Capture output disconnected' })
+  expect(failed).not.toHaveProperty('media')
   await f.access('43')()
   const closed = (await f.until(states => states[1]?.status === 'streaming'))[1]!
   await f.access('42')()
@@ -656,6 +658,44 @@ test('a helper refusal is classified by its code and retry restarts the capture'
   // A healthy capture ignores a retry.
   f.service.retry(streaming!.id, streaming!.visit)
   expect(f.starts()).toHaveLength(2)
+})
+
+test.each(['before', 'after'] as const)('a failure %s the operation finishes stays actionable through a slow retry', async (order) => {
+  useClock()
+  const f = fixture(1, { idleTimeoutMs: 100, turnEndTimeoutMs: 100 })
+  await f.next()
+  const finish = f.access('A')
+  const shown = await f.state('streaming')
+  if (order === 'after') await finish()
+  f.send({ event: 'ended', cast: shown.id, reason: 'error', message: 'Capture stopped' })
+  const failed = await f.state('failed')
+  if (order === 'before') await finish()
+  f.sessionEvent('turn/end')
+  await vi.advanceTimersByTimeAsync(250)
+  const lookup = Promise.withResolvers<Record<string, unknown>>()
+  const start = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((cmd) => {
+    if (cmd.op === 'resolveWindow') lookup.resolve(cmd)
+    else if (cmd.op === 'start') start.resolve(cmd)
+    else f.answer(cmd)
+  })
+  f.service.retry(failed.id, failed.visit)
+  const resolving = await lookup.promise
+  await vi.advanceTimersByTimeAsync(250)
+  f.answer(resolving)
+  const starting = await start.promise
+  f.sessionEvent('turn/end')
+  f.onCommand(f.answer)
+  await f.access('A')()
+  await vi.advanceTimersByTimeAsync(250)
+  f.answer(starting)
+  const recovered = await f.state('streaming')
+  expect(recovered.active).toBe(false)
+  expect(recovered.media?.rx).not.toBe(shown.media?.rx)
+  await vi.advanceTimersByTimeAsync(99)
+  expect(f.stops().map(cmd => cmd.cast)).toEqual([shown.id])
+  await vi.advanceTimersByTimeAsync(1)
+  expect(await f.next()).toEqual([])
 })
 
 test('a window that closes during lookup or start leaves the roster without a failure card', async () => {
