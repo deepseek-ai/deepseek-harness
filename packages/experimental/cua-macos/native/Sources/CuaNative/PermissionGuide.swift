@@ -368,6 +368,7 @@ enum PermissionGuidePlacement {
     private let dragBegan: () -> Void
     private let dragEnded: (NSDragOperation) -> Void
     private let icon: NSImage
+    private var isHovered = false
 
     init(application: PermissionGuideApplication, finderLabel: String, dragBegan: @escaping () -> Void,
          dragEnded: @escaping (NSDragOperation) -> Void, reportFailure: @escaping () -> Void) {
@@ -416,8 +417,18 @@ enum PermissionGuidePlacement {
     override var needsPanelToBecomeKey: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseEntered(with event: NSEvent) { NSCursor.openHand.set() }
-    override func mouseExited(with event: NSEvent) { NSCursor.arrow.set() }
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        updateColors()
+        NSCursor.openHand.set()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        updateColors()
+        NSCursor.arrow.set()
+    }
+
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateColors() }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); updateColors() }
@@ -425,7 +436,8 @@ enum PermissionGuidePlacement {
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-            layer?.borderColor = NSColor.separatorColor.cgColor
+            layer?.borderColor = (isHovered ? NSColor.systemBlue : NSColor.separatorColor).cgColor
+            layer?.borderWidth = isHovered ? 2 : 0.5
         }
     }
 
@@ -445,7 +457,11 @@ enum PermissionGuidePlacement {
         else { super.keyDown(with: event) }
     }
 
-    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) { dragBegan() }
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        isHovered = false
+        updateColors()
+        dragBegan()
+    }
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) { dragEnded(operation) }
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
     func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }

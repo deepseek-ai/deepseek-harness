@@ -178,6 +178,11 @@ func unavailablePermissionApplicationsStillOpenSettings(identified: Bool) throws
     #expect(!panel.isKeyWindow)
     #expect(row.hitTest(CGPoint(x: 20, y: 22)) === row)
     #expect(row.acceptsFirstMouse(for: nil))
+    let restingBorder = row.layer?.borderColor
+    row.mouseEntered(with: NSEvent())
+    #expect(row.layer?.borderColor != restingBorder)
+    row.mouseExited(with: NSEvent())
+    #expect(row.layer?.borderColor == restingBorder)
     #expect(row.trackingAreas.contains { $0.owner === row && $0.options.isSuperset(of: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect]) })
 }
 
