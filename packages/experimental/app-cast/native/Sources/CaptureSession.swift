@@ -377,11 +377,11 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     /// Imported textures and the command buffer die inside this call, before submit/discard.
     private func copyFrame(source: IOSurfaceRef, destination: IOSurfaceRef, width: Int, height: Int) -> Bool {
         let target = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
-        target.storageMode = .shared
+        target.storageMode = device.supportsFamily(.apple1) ? .shared : .managed
         target.usage = [.shaderRead, .shaderWrite]
         let inputDescriptor = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm, width: sourceWidth, height: sourceHeight, mipmapped: false)
-        inputDescriptor.storageMode = .shared
+        inputDescriptor.storageMode = target.storageMode
         inputDescriptor.usage = .shaderRead
         guard let input = device.makeTexture(descriptor: inputDescriptor, iosurface: source, plane: 0),
               let output = device.makeTexture(descriptor: target, iosurface: destination, plane: 0),
@@ -393,6 +393,12 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
             encoder.copy(from: input, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
                      sourceSize: MTLSize(width: width, height: height, depth: 1), to: output, destinationSlice: 0,
                      destinationLevel: 0, destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0))
+            encoder.endEncoding()
+        }
+        if output.storageMode == .managed {
+            // The receiver reads the IOSurface after this command buffer completes.
+            guard let encoder = command.makeBlitCommandEncoder() else { return false }
+            encoder.synchronize(resource: output)
             encoder.endEncoding()
         }
         command.commit()
