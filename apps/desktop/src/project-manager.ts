@@ -22,7 +22,7 @@ import {
 import type { DesktopPaths } from './paths.ts'
 import type { DesktopRelease } from './release.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
-import { initProfile, readProfileManifest, writeProfileManifest, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
+import { initProfile, readProfileManifest, writeProfileBundles, removeLinkProjections, sanitizeProfile } from '@deepseek-ai/dsh-app-boot'
 import { PROFILE_TEMPLATES, type ProfileTemplate } from '@deepseek-ai/dsh-official-bundles'
 
 const PROJECT_NAME = '@deepseek-ai/dsh-desktop-runtime'
@@ -177,11 +177,7 @@ export function createPluginProfile(projectDir: string): void {
   const bundles = manifest.dsh?.profile?.bundles ?? []
   if (bundles.includes(DESKTOP_HOST_PACKAGE)) return
   const hostIndex = bundles.findLastIndex(name => WEB_PROFILE.bundles.includes(name)) + 1
-  writeProfileManifest(projectDir, {
-    ...manifest,
-    dsh: { ...manifest.dsh, profile: {
-      ...manifest.dsh?.profile,
-      bundles: [...bundles.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...bundles.slice(hostIndex)],
-    } },
-  })
+  writeProfileBundles(projectDir, manifest, [
+    ...bundles.slice(0, hostIndex), DESKTOP_HOST_PACKAGE, ...bundles.slice(hostIndex),
+  ])
 }
