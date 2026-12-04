@@ -99,7 +99,7 @@
 
 .actions button {
   padding: 2px 10px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: 6px;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-button-floating-fill);
