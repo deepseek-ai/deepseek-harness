@@ -17,8 +17,9 @@ import { publishDesktopTag } from './desktop-publish-tag.ts'
 import { websiteApproval } from '@deepseek-ai/dsh-desktop-publisher/publish-website-ci.ts'
 import { desktopPublishQualificationError } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-qualification.mjs'
 
+const deploymentEnvironmentSchema = z.enum(['desktop-test', 'desktop-production', 'desktop-production-nightly'])
 const routeSchema = z.object({ runId: z.string(), attempt: z.string(), commit: z.string(), runnerName: z.string(),
-  sourceRef: z.string(), channel: z.enum(['nightly', 'stable', 'develop']),
+  deploymentEnvironment: deploymentEnvironmentSchema.optional(), sourceRef: z.string(), channel: z.enum(['nightly', 'stable', 'develop']),
   target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']), preset: z.enum(['test', 'production']) })
 
 function booleanEnv(env: NodeJS.ProcessEnv, name: string): boolean {
@@ -215,7 +216,8 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
         ].join('\n'))
       }
       if (env.GITHUB_STEP_SUMMARY && !env.DESKTOP_APPROVED_PACKAGE) await appendFile(env.GITHUB_STEP_SUMMARY,
-        await desktopPublicationSummary(manifest.source, plans, approval, uploadWebsite, config.bucket))
+        await desktopPublicationSummary(manifest.source, plans, approval, uploadWebsite,
+          deploymentEnvironmentSchema.parse(route.deploymentEnvironment), config.bucket))
       if (env.GITHUB_OUTPUT && config.githubApp) await appendFile(env.GITHUB_OUTPUT,
         `app-client-id=${config.githubApp.clientId}\napp-key-file=${config.githubApp.privateKeyFile}\n`)
       process.stdout.write(`desktop publish: verified ${route.target} ${manifest.source.version}; no credentials read or COS requests made\n`)

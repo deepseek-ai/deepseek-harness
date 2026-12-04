@@ -109,6 +109,8 @@ it('resolves an old locally retained package with publishRequested=false without
     await writeFile(manifestPath, JSON.stringify(tagged))
     expect(await resolveRetainedDesktopPublication(env, noReviewers, undefined, nightlyInputs))
       .toMatchObject({ deploymentEnvironment: 'desktop-production-nightly' })
+    expect(await resolveRetainedDesktopPublication(env, api, undefined, { ...nightlyInputs, DESKTOP_UPLOAD_WEBSITE: undefined }))
+      .toMatchObject({ deploymentEnvironment: 'desktop-production' })
     for (const flag of ['DESKTOP_PUBLISH_STABLE', 'DESKTOP_PUBLISH_DEVELOP', 'DESKTOP_UPLOAD_WEBSITE']) {
       await expect(resolveRetainedDesktopPublication(env, noReviewers, undefined, { ...nightlyInputs, [flag]: 'true' }))
         .rejects.toThrow('desktop-production requires')

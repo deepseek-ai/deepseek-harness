@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { desktopWebsiteInstallerUrl } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import type { DesktopRetainedSource } from '@deepseek-ai/dsh-desktop-publisher/desktop-release-store.ts'
-import { desktopDeploymentEnvironment } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-route.ts'
+import type { desktopDeploymentEnvironment } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-route.ts'
 import type { DesktopUploadPlan } from './desktop-upload-plan.ts'
 
 function text(value: string): string {
@@ -23,6 +23,7 @@ function link(url: string, label = url): string { return `<a href="${text(url)}"
  * @param approval Digest bound to the approved manifest and upload plans.
  * File SHA-256 hex supports `shasum -a 256` on downloads; upload reconciliation separately uses SHA-512 base64.
  * @param uploadWebsite Whether the selected operation also replaces the production website installer.
+ * @param environment Deployment environment selected by the preparation job.
  * @param bucketOverride Bucket name used when website-only publication has no channel upload plan.
  * @returns GitHub-flavored Markdown with final URLs and upload-byte fingerprints, without credentials or local paths.
  */
@@ -31,6 +32,7 @@ export async function desktopPublicationSummary(
   plans: readonly { readonly channel: 'nightly' | 'stable' | 'develop'; readonly plan: DesktopUploadPlan }[],
   approval: string,
   uploadWebsite: boolean,
+  environment: ReturnType<typeof desktopDeploymentEnvironment>,
   bucketOverride?: string,
 ): Promise<string> {
   const first = plans[0]?.plan
@@ -63,7 +65,6 @@ export async function desktopPublicationSummary(
     }
   }
   const runUrl = `https://github.com/${source.repository}/actions/runs/${source.runId}/attempts/${source.attempt}`
-  const environment = desktopDeploymentEnvironment(source, targetChannels.length === 1 && targetChannels[0] === 'nightly' && !uploadWebsite)
   const automatic = environment === 'desktop-production-nightly'
   const tag = plans.length > 0 && environmentName === 'production'
     ? code(`desktop-v${version}`)
