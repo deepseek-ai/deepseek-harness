@@ -1,4 +1,7 @@
-/** Lifecycle glyphs of change requests, outcome glyphs of their checks, the marks of their code hosts, and the marks of file headers. */
+/**
+ * Lifecycle glyphs of change requests, outcome glyphs of their checks, the marks of their code hosts, the marks of file
+ * headers, and the mark of the review page's list column.
+ */
 
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
@@ -190,6 +193,25 @@ export function FileMarkGlyph({ mark }: { readonly mark: FileMark }): ReactNode 
   return (
     <svg width={16} height={16} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1} aria-hidden="true" data-forge-file-mark={mark}>
       {FILE_MARKS[mark]}
+    </svg>
+  )
+}
+
+/**
+ * Draw the decorative mark of the review page's list column, for the control that hides and shows it: the outline of
+ * the shared panel icon with three rows in its leading half, at the weight of the shared Regular icons. The rows tell
+ * it from the plain panel icon of the application sidebar's toggle, which can sit beside it.
+ * @param props.size - width and height in pixels, 16 by default.
+ * @returns the glyph.
+ */
+export function ListPanelGlyph({ size = 16 }: { readonly size?: number | undefined }): ReactNode {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1} strokeLinecap="round"
+      aria-hidden="true" data-forge-list-panel="">
+      <path vectorEffect="non-scaling-stroke"
+        d="M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z" />
+      <path vectorEffect="non-scaling-stroke" d="M8 1.5V14.5" />
+      <path vectorEffect="non-scaling-stroke" d="M3.8 5H5.7M3.8 8H5.7M3.8 11H5.7" />
     </svg>
   )
 }
