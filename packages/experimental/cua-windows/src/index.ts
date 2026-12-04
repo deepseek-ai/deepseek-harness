@@ -8,6 +8,7 @@ import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
 import { prepareNativeExecutable, nativeHostArchitecture } from './native-build.ts'
 import { WindowsNativeRuntime } from './native-runtime.ts'
 import { windowsGuidance } from './guidance.ts'
+import { InputGapConfig } from './input-gap.ts'
 import { windowsHost, prepareWsl, retainWslHelper } from './windows-host.ts'
 
 const CAPABILITIES: CuaStartupCapabilities = {
@@ -31,6 +32,8 @@ export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'ag
 
 /** Windows native waiting policy, alongside shared CUA resource limits. */
 export interface Config extends CuaConfig {
+  /** Per-action quiet interval, wait budget and input events checked before desktop dispatch. */
+  inputGap: ReturnType<typeof InputGapConfig>
   /** Maximum age of a historical activity notice in milliseconds. 'off' retains pre-dispatch input protection. */
   recentActivityWindowMs: number | 'off'
   /** Windows PowerShell executable used to query WSL interoperation and the Windows architecture. */
@@ -44,6 +47,7 @@ export interface Config extends CuaConfig {
 /** Validate platform configuration before locating and launching the helper. */
 export const Config = Schema.object({
   ...CuaConfigFields,
+  inputGap: InputGapConfig,
   timeoutMs: CuaConfigFields.timeoutMs.default(60_000),
   connectTimeoutMs: CuaConfigFields.connectTimeoutMs.default(600_000),
   screenshotTimeoutMs: CuaConfigFields.screenshotTimeoutMs.default(60_000),
@@ -94,12 +98,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   controller.signal.throwIfAborted()
   const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, config.timeoutMs, host === 'wsl' ? 'stdio' : 'pipe')
   installCua(ctx, config, {
-    recentActivity: config.recentActivityWindowMs === 'off' ? 'off' : 'windows',
+    recentActivity: config.recentActivityWindowMs !== 'off',
     helperPath, createChannel: (_owner, native) => runtime.connect({
-      ...native, recentActivityWindowMs: config.recentActivityWindowMs, maxDiffNotifications: config.maxDiffNotifications,
+      ...native, inputGap: config.inputGap, recentActivityWindowMs: config.recentActivityWindowMs,
+      maxDiffNotifications: config.maxDiffNotifications,
     }),
-    getGuidance: (_kind, systemInput) => windowsGuidance(systemInput), capabilities: CAPABILITIES,
-    disposeNative: () => runtime.dispose(), heldInputState: true, userActiveBackoffMs: 2000,
+    getGuidance: (_kind, systemInput) => windowsGuidance(systemInput, config.inputGap, config.recentActivityWindowMs !== 'off'),
+    capabilities: CAPABILITIES,
+    disposeNative: () => runtime.dispose(), heldInputState: true,
     permissionParameters: (_method, permission) => ({ permission }),
   })
 }

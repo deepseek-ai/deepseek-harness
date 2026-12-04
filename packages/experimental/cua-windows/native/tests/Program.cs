@@ -47,6 +47,7 @@ var handshakeConfig = new JsonObject
     ["maxRequestBytes"] = 8192, ["maxResponseBytes"] = 8192, ["axTimeoutMs"] = 10, ["textEventIntervalMs"] = 0,
     ["screenshotTimeoutMs"] = 10, ["timeoutMs"] = 50, ["graceMs"] = 10, ["pollIntervalMs"] = 1,
     ["launchWaitMs"] = 10, ["maxClickHoldMs"] = 25,
+    ["inputGap"] = JsonNode.Parse("""{"show":{"quietForMs":500,"maxWaitMs":2000,"events":"keyboard"},"activate":{"quietForMs":1000,"maxWaitMs":4000,"events":"keyboard"},"useSystemInput":{"quietForMs":500,"maxWaitMs":1000,"events":"all"}}"""),
 };
 NativeConfig ReadConfig() => NativeConfig.Parse(JsonSerializer.SerializeToElement(handshakeConfig));
 Check(ReadConfig().MaxDiffNotifications == 50, "An existing handshake defaults to 50 distinct notifications");
@@ -66,7 +67,23 @@ handshakeConfig["recentActivityWindowMs"] = 1;
 Check(ReadConfig().RecentActivityWindowMs == 1, "Per-connection history reaches native admission");
 handshakeConfig["recentActivityWindowMs"] = 0;
 Refuses(() => ReadConfig(), "INVALID_CONFIG");
-ActivityChecks.Run(Check);
+handshakeConfig["recentActivityWindowMs"] = 60_000;
+var validGap = handshakeConfig["inputGap"]!.DeepClone();
+foreach (var invalid in new[] { "null", "[]", "{}", "{\"unknown\":{}}" })
+{
+    handshakeConfig["inputGap"] = JsonNode.Parse(invalid);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+foreach (var action in new[] { "show", "activate", "useSystemInput" })
+foreach (var field in new[] { "quietForMs", "maxWaitMs", "events" })
+foreach (var invalid in new[] { "null", "false", "0", "-1", "1.5", "2147483648", "\"other\"" })
+{
+    handshakeConfig["inputGap"] = validGap.DeepClone();
+    handshakeConfig["inputGap"]![action]![field] = JsonNode.Parse(invalid);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+handshakeConfig["inputGap"] = validGap;
+await ActivityChecks.Run(Check);
 NotificationChecks.Run(Check);
 await NotificationCleanupChecks.Run(Check);
 AccessibilityTraversalChecks.Run(Check);

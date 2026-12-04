@@ -168,95 +168,74 @@ it('rejects invalid input and forwards application searches with the Windows pro
   expect(ctx.tools.get('cua', agent)).toBeUndefined()
 })
 
-it.each([60_000, 'off'] as const)('delivers desktop input and definite refusals at the next accepted step (history %s)', async (history) => {
+it.each([60_000, 'off'] as const)('reports only observed-window activity when history is %s', async (history) => {
   const { ctx, call, step } = await setup(false, history)
   native.request.mockResolvedValueOnce({ sessionLocked: false })
-  expect((await call({ method: 'getCapabilities', params: {} })).isError).toBe(false)
-  if (history !== 'off') native.request.mockResolvedValueOnce({ ageSeconds: 4 })
-  const notice = await step()
-  if (history === 'off') expect(notice).toMatchObject({ messages: [] })
-  else expect(notice).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{
-    type: 'text', text: '<system-reminder>\nInput was detected on this Windows PC 4 seconds ago.\n</system-reminder>',
-  }] }] })
+  await call({ method: 'getCapabilities', params: {} })
+  native.request.mockClear()
   expect(await step()).toMatchObject({ messages: [] })
-
-  await ctx.plugin(UserQuestions)
-  ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
-  native.request.mockResolvedValueOnce({ appHandle: 'app', name: 'Editor', running: true,
-    authorization: { id: 'a'.repeat(64), name: 'Editor' } })
-  expect((await call({ method: 'getApp', params: { selector: 'Editor' } })).isError).toBe(false)
-  const busy = new NativeError('USER_ACTIVE', 'The user is operating this PC. This action was not executed.')
-  native.request.mockRejectedValueOnce(busy).mockRejectedValueOnce(busy)
-  expect(await call({ method: 'activate', params: { appHandle: 'app' } })).toMatchObject({
-    isError: true, error: { info: { name: 'NativeError', code: 'USER_ACTIVE' } },
-  })
-  if (history !== 'off') native.request.mockResolvedValueOnce({})
-  expect(await step()).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{
-    type: 'text', text: '<system-reminder>\nThe user is operating this PC. The requested action was not executed.\n</system-reminder>',
-  }] }] })
-  expect(await step()).toMatchObject({ messages: [] })
-})
-
-it('retries an idle target once and stops a cancelled wait before reissuing it', async () => {
-  const { ctx, call } = await setup(true, 'off')
+  expect(native.request).not.toHaveBeenCalled()
   await ctx.plugin(UserQuestions)
   ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
   native.request.mockResolvedValueOnce({ appHandle: 'editor', name: 'Editor', running: true,
     authorization: { id: 'a'.repeat(64), name: 'Editor' } })
-  expect((await call({ method: 'getApp', params: { selector: 'Editor' } })).isError).toBe(false)
-  const show = { method: 'show', params: { appHandle: 'editor', windowId: '7' } } as const
-  const busy = new NativeError('USER_ACTIVE', 'Desktop input is recent')
-  native.request.mockClear().mockRejectedValueOnce(busy).mockResolvedValueOnce({ dispatched: true, windowId: '7' })
-  expect(await call(show)).toMatchObject({ isError: false, value: { dispatched: true } })
-  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['show', 'show'])
-
-  const attempted = Promise.withResolvers<boolean>()
-  native.request.mockClear().mockImplementationOnce(async () => { attempted.resolve(true); throw busy })
-  const stop = new AbortController()
-  const cancelled = call(show, stop.signal)
-  await attempted.promise
-  stop.abort()
-  expect((await cancelled).isError).toBe(true)
-  expect(native.request).toHaveBeenCalledTimes(1)
-
-  native.request.mockClear().mockResolvedValueOnce({ dispatched: true })
-  const release = { appHandle: 'editor', windowId: '7', mouseButton: 'left', direction: 'up', useSystemInput: true } as const
-  expect((await call({ method: 'toggleMouse', params: release })).isError).toBe(false)
-  expect(native.request).toHaveBeenCalledExactlyOnceWith('toggleMouse', release, expect.any(AbortSignal), expect.any(String))
+  await call({ method: 'getApp', params: { selector: 'Editor' } })
+  native.request.mockResolvedValueOnce({ appHandle: 'editor', windowId: '7', activityObservedAt: '1',
+    snapshotId: 's', tree: '', windows: [], truncated: false })
+  expect((await call({ method: 'getState', params: { appHandle: 'editor', windowId: '7' } })).isError).toBe(false)
+  native.request.mockClear().mockResolvedValueOnce([
+    { windowId: '7', source: 'agent', ageSeconds: 8 }, { windowId: '7', source: 'external-input', ageSeconds: 4 },
+  ])
+  const notice = await step()
+  if (history === 'off') {
+    expect(notice).toMatchObject({ messages: [] })
+    expect(native.request).not.toHaveBeenCalled()
+  } else {
+    expect(notice).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
+      text: '<system-reminder>\nActivity from another agent was last detected on window 7, 8 seconds ago.\nActivity from a user or an automated program was last detected on window 7, 4 seconds ago.\nYour actions may have been influenced.\n</system-reminder>',
+    }] }] })
+    expect(native.request).toHaveBeenCalledExactlyOnceWith('takeWindowActivity', { appHandle: 'editor', observations: { '7': '1' } }, expect.any(AbortSignal))
+    native.request.mockResolvedValueOnce([])
+    expect(await step()).toMatchObject({ messages: [] })
+  }
 })
 
-it('reports a Windows peer independently of the desktop query and discards stale or misattributed input', async () => {
+it.each(['USER_ACTIVE', 'DESKTOP_QUEUE_TIMEOUT', 'INPUT_GAP_TIMEOUT'])(
+  'preserves %s without a second Host dispatch or an extra activity reminder', async (code) => {
+    const { ctx, call, step } = await setup(true, 'off')
+    await ctx.plugin(UserQuestions)
+    ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
+    native.request.mockResolvedValueOnce({ appHandle: 'editor', name: 'Editor', running: true,
+      authorization: { id: 'a'.repeat(64), name: 'Editor' } })
+    await call({ method: 'getApp', params: { selector: 'Editor' } })
+    native.request.mockClear().mockRejectedValueOnce(new NativeError(code, 'This action was not performed.'))
+    expect(await call({ method: 'show', params: { appHandle: 'editor', windowId: '7' } })).toMatchObject({
+      isError: true, error: { info: { name: 'NativeError', code } },
+    })
+    expect(native.request).toHaveBeenCalledTimes(1)
+    native.request.mockClear()
+    expect(await step()).toMatchObject({ messages: [] })
+    expect(native.request).not.toHaveBeenCalled()
+  })
+
+it('discards unrequested windows and cancelled or retired observations', async () => {
   const { ctx, agent, call, step } = await setup(false)
   await ctx.plugin(UserQuestions)
   ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
   native.request.mockResolvedValueOnce({ appHandle: 'editor', name: 'Editor', running: true,
     authorization: { id: 'a'.repeat(64), name: 'Editor' } })
   await call({ method: 'getApp', params: { selector: 'Editor' } })
-  const read = async () => {
-    native.request.mockResolvedValueOnce({ appHandle: 'editor', windowId: '7', activityObservedAt: '1',
-      snapshotId: 's', tree: '', windows: [], truncated: false })
-    expect((await call({ method: 'getState', params: { appHandle: 'editor', windowId: '7' } })).isError).toBe(false)
-  }
-  await read()
-  const peer = { windowId: '7', source: 'agent', ageSeconds: 1 }
-  native.request.mockRejectedValueOnce(new Error('Desktop query failed')).mockResolvedValueOnce([peer])
-  expect(JSON.stringify(await step())).toContain('another agent was last detected on window 7, 1 second ago')
-  native.request.mockResolvedValueOnce([{ ...peer, source: 'external-input' }])
+  native.request.mockResolvedValueOnce({ appHandle: 'editor', windowId: '7', activityObservedAt: '1',
+    snapshotId: 's', tree: '', windows: [], truncated: false })
+  await call({ method: 'getState', params: { appHandle: 'editor', windowId: '7' } })
+  native.request.mockResolvedValueOnce([{ windowId: '8', source: 'agent', ageSeconds: 1 }])
   expect(await step()).toMatchObject({ messages: [] })
-
-  await read()
   const stop = new AbortController()
   native.request.mockImplementationOnce(async () => { stop.abort(); throw stop.signal.reason })
   expect(await step(stop.signal)).toMatchObject({ messages: [] })
   native.request.mockImplementationOnce(async () => {
     agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    return { ageSeconds: 4 }
-  }).mockResolvedValueOnce([peer])
-  expect(await step()).toMatchObject({ messages: [] })
-  await read()
-  native.request.mockImplementationOnce(async function(this: NativeClient) {
-    await this.dispose()
-    return {}
+    return [{ windowId: '7', source: 'agent', ageSeconds: 1 }]
   })
   expect(await step()).toMatchObject({ messages: [] })
 })

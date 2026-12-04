@@ -8,7 +8,6 @@ namespace DeepSeek.Cua.Windows;
 
 internal sealed class ClientState
 {
-    internal long? ReportedDesktopInput { get; set; }
     internal WindowNotifications? Notifications { get; set; }
     internal Guid Connection { get; } = Guid.NewGuid();
     internal Dictionary<string, AppState> Apps { get; } = new(StringComparer.Ordinal);
@@ -17,9 +16,9 @@ internal sealed class ClientState
     internal void Clear() { foreach (var app in Apps.Values) app.Dispose(); Apps.Clear(); }
 }
 
-internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, DesktopActivity desktop, StaDispatcher inputThread) : IAsyncDisposable
+internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, DesktopActivity desktop, StaDispatcher inputThread,
+    WindowActivity activity, WindowInputMonitor monitor) : IAsyncDisposable
 {
-    private readonly WindowActivity activity = new();
     private readonly HeldInputs inputs = new(input => Input.Send(input));
     private readonly WindowCapture capture = new();
     private readonly ClipboardPaste clipboard = new();
@@ -58,64 +57,70 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
     internal async Task<object> Execute(NativeRequest request, ClientState state, NativeConfig config, CancellationToken cancellation,
         Action<NativeFailure> reportFailure)
     {
-        var context = new RequestContext(config, cancellation, mta, sta, reportFailure, inputs,
-            new InputAdmission(() => DesktopActivity.GetTickCount64() - desktop.LastInput()));
-        string? Observe(AppState app, WindowState window) => config.RecentActivityWindowMs == 0 ? null
-            : activity.Observe(state.Connection, app.Handle, window.Id, window.ProcessId);
+        async Task<object> Observe(AppState app, WindowState window, Func<string?, Task<object>> read)
+        {
+            if (config.RecentActivityWindowMs == 0) return await read(null);
+            return await activity.Observe(state.Connection, app.Handle, window.Id, window.ProcessId, () => window.IsCurrent, async receipt =>
+            {
+                await inputThread.Invoke(monitor.Update, cancellation);
+                return await read(receipt);
+            });
+        }
+        RequestContext Context(Action check) => new(config, cancellation, mta, sta, reportFailure, inputs, new InputAdmission(check));
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (request.Method == "clearWindowActivity") { activity.Clear(state.Connection); return new { }; }
+            if (request.Method == "takeWindowActivity")
+            {
+                var handle = String(request.Params, "appHandle");
+                state.App(handle);
+                var observations = new Dictionary<string, long>();
+                foreach (var pair in request.Params.GetProperty("observations").EnumerateObject())
+                    if (long.TryParse(pair.Value.GetString(), out var receipt)) observations.Add(pair.Name, receipt);
+                return activity.Take(state.Connection, handle, observations, config.RecentActivityWindowMs)
+                    .Select(row => new { windowId = row.WindowId, ageSeconds = row.AgeSeconds, source = row.Source }).ToArray();
+            }
+            if (request.Method == "screenshot")
+            {
+                var context = Context(() => { });
+                var target = await DesktopQueue.Run(queue, DesktopActivity.GetTickCount64, null, cancellation, () =>
+                {
+                    DesktopSession.RequireInteractive();
+                    var app = state.App(String(request.Params, "appHandle"));
+                    var window = Windows.Resolve(app, ParseWindowId(request.Params.GetProperty("windowId")), context);
+                    return Task.FromResult((app, window));
+                });
+                return await Observe(target.app, target.window, receipt => capture.Capture(target.app, target.window, context, receipt));
+            }
+            var gap = new InputGap(DesktopActivity.GetTickCount64, desktop.IdleTime, Task.Delay);
+            return await gap.FindGap(request.Method, config.InputGap.For(request.Method, request.Params),
+                (deadline, check) => DesktopQueue.Run(queue, DesktopActivity.GetTickCount64, deadline, cancellation, () =>
+                {
+                    var context = Context(check);
+                    context.BeginDesktopEffect();
+                    return ExecuteAdmitted(request, state, context, Observe);
+                }), cancellation);
+        }
+        finally { await inputThread.Invoke(monitor.Update, CancellationToken.None); }
+    }
+
+    private async Task<object> ExecuteAdmitted(NativeRequest request, ClientState state, RequestContext context,
+        Func<AppState, WindowState, Func<string?, Task<object>>, Task<object>> observe)
+    {
+        var config = context.Config;
+        var cancellation = context.Cancellation;
         void Record(WindowState? window)
         {
-            if (window != null) activity.Record(state.Connection, window.Id, window.ProcessId, DesktopActivity.GetTickCount64());
+            if (window != null) activity.Record(state.Connection, window.Id, window.ProcessId);
         }
         object Completed(WindowState? window, nint before = 0, bool dispatched = true)
         {
             if (dispatched) Record(window);
             return ActionResult(before, dispatched);
         }
-        if (request.Method == "screenshot")
-        {
-            AppState app;
-            WindowState window;
-            await queue.WaitAsync(cancellation);
-            try
-            {
-                context.Check();
-                DesktopSession.RequireInteractive();
-                // Screenshot is allowed for higher integrity windows. No check for access here.
-                app = state.App(String(request.Params, "appHandle"));
-                window = Windows.Resolve(app, ParseWindowId(request.Params.GetProperty("windowId")), context);
-            }
-            finally { queue.Release(); }
-            return await capture.Capture(app, window, context, () => Observe(app, window));
-        }
-        await queue.WaitAsync(cancellation);
-        try
-        {
-            context.Check();
-            var parameters = request.Params;
-            if (request.Method == "clearWindowActivity") { activity.Clear(state.Connection); return new { }; }
-            if (request.Method == "takeDesktopActivity")
-            {
-                if (config.RecentActivityWindowMs == 0) return new { };
-                var last = desktop.LastInput();
-                var age = DesktopActivity.GetTickCount64() - last;
-                if (last == state.ReportedDesktopInput || age > config.RecentActivityWindowMs) return new { };
-                state.ReportedDesktopInput = last;
-                return new { ageSeconds = age / 1000 };
-            }
-            if (request.Method == "takeWindowActivity")
-            {
-                var observed = state.App(String(parameters, "appHandle"));
-                var rows = new List<object>();
-                foreach (var pair in parameters.GetProperty("observations").EnumerateObject())
-                {
-                    if (!nint.TryParse(pair.Name, CultureInfo.InvariantCulture, out var id)
-                        || !observed.Windows.TryGetValue(id, out var window) || !window.IsCurrent) continue;
-                    if (activity.Take(state.Connection, observed.Handle, id, window.ProcessId, pair.Value.GetString()!,
-                        DesktopActivity.GetTickCount64(), config.RecentActivityWindowMs) is { } age)
-                        rows.Add(new { windowId = pair.Name, ageSeconds = age, source = "agent" });
-                }
-                return rows;
-            }
+        context.Check();
+        var parameters = request.Params;
             if (request.Method == "permissionStatus") return DesktopSession.Status(WindowCapture.IsSupported);
             if (request.Method == "applicationIcons") return await sta.Invoke(_ => Applications.Icons(parameters, context), cancellation);
             if (request.Method == "getCapabilities")
@@ -319,8 +324,8 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
                     var target = Selected(app, parameters, context);
                     var showDiff = Flag(parameters, "showDiff");
                     if (showDiff) state.Notifications ??= new WindowNotifications(config.MaxDiffNotifications);
-                    return await mta.Invoke(() => Accessibility.State(app, target.Id, parameters.GetProperty("maxElements").GetInt32(),
-                        parameters.GetProperty("maxDepth").GetInt32(), Flag(parameters, "includeMenus"), Flag(parameters, "details"), showDiff, state.Notifications, context, () => Observe(app, target)), cancellation);
+                    return await observe(app, target, receipt => mta.Invoke(() => Accessibility.State(app, target.Id, parameters.GetProperty("maxElements").GetInt32(),
+                        parameters.GetProperty("maxDepth").GetInt32(), Flag(parameters, "includeMenus"), Flag(parameters, "details"), showDiff, state.Notifications, context, receipt), cancellation));
                 }
                 case "activate":
                 {
@@ -408,13 +413,12 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
                 }
                 default: throw new NativeFailure("UNSUPPORTED", "Unknown native CUA operation");
             }
-        }
-        finally { queue.Release(); }
     }
 
     internal async Task ReleaseConnection(ClientState state, int graceMs)
     {
         activity.Clear(state.Connection);
+        await inputThread.Invoke(monitor.Update, CancellationToken.None);
         await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs);
         var windows = state.Apps.Values.SelectMany(app => app.Windows.Values).ToArray();
         if (windows.Length != 0)
@@ -432,6 +436,6 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
     public async ValueTask DisposeAsync()
     {
         queue.Dispose();
-        await inputThread.Invoke(desktop.Dispose, CancellationToken.None);
+        await inputThread.Invoke(() => { try { monitor.Dispose(); } finally { desktop.Dispose(); } }, CancellationToken.None);
     }
 }

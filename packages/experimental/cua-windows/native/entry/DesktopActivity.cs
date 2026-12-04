@@ -15,6 +15,7 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
     private const uint RidInput = 0x10000003;
     private readonly uint headerSize = (uint)Marshal.SizeOf<Header>();
     private long lastInput;
+    private long lastKeyboardInput;
     private bool unreadable;
     private readonly bool registered;
 
@@ -50,6 +51,7 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
             var initial = new LastInputInfo { Size = (uint)Marshal.SizeOf<LastInputInfo>() };
             if (!GetLastInputInfo(ref initial)) throw new NativeFailure("INPUT_UNAVAILABLE", "Windows could not read the last desktop input time");
             lastInput = Expand(initial.Tick);
+            lastKeyboardInput = lastInput;
         }
         catch (Exception error) when (error is NativeFailure or System.ComponentModel.Win32Exception)
         {
@@ -67,7 +69,7 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
             throw new NativeFailure("INPUT_UNAVAILABLE", "Windows could not register or release desktop input observation");
     }
 
-    private static long Expand(uint tick)
+    internal static long Expand(uint tick)
     {
         var now = GetTickCount64();
         return now - unchecked((uint)now - tick);
@@ -82,15 +84,19 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
                 Volatile.Write(ref unreadable, true);
             else if (packet.Header.Type switch { 0 => packet.Header.Device != 0 || packet.Data.MouseExtra != AgentInputTag,
                 1 => packet.Header.Device != 0 || packet.Data.KeyboardExtra != AgentInputTag, _ => false })
-                Interlocked.Exchange(ref lastInput, Math.Max(lastInput, Expand(GetMessageTime())));
+            {
+                var time = Expand(GetMessageTime());
+                Interlocked.Exchange(ref lastInput, Math.Max(lastInput, time));
+                if (packet.Header.Type == 1) Interlocked.Exchange(ref lastKeyboardInput, Math.Max(lastKeyboardInput, time));
+            }
         }
         base.WndProc(ref message);
     }
 
-    internal long LastInput()
+    internal long? IdleTime(InputEvents events)
     {
         if (Volatile.Read(ref unreadable)) throw new NativeFailure("INPUT_UNAVAILABLE", "Windows could not classify desktop input; restart Computer Use");
-        return Interlocked.Read(ref lastInput);
+        return GetTickCount64() - (events == InputEvents.Keyboard ? Interlocked.Read(ref lastKeyboardInput) : Interlocked.Read(ref lastInput));
     }
 
     public void Dispose()

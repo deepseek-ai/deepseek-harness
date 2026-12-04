@@ -3,7 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
-import { NativeClient, NativeError } from '@deepseek-ai/dsh-cua/native-client'
+import { NativeClient } from '@deepseek-ai/dsh-cua/native-client'
 import { AppsResult } from '@deepseek-ai/dsh-cua/protocol'
 import { expect, it } from 'vitest'
 import { z } from 'zod'
@@ -98,7 +98,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const nativeRuntime = new WindowsNativeRuntime(ctx, 25, 1000, 'pipe')
     cleanups.push(() => nativeRuntime.dispose())
     const native = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
-      (_owner, config) => nativeRuntime.connect(config))
+      (_owner, config) => nativeRuntime.connect({ ...config, inputGap: Config({}).inputGap }))
     cleanups.push(() => native.dispose())
     // The private fixture has a running window but no StartApps registration.
     const direct = AppsResult.parse(await native.request('findApps', { query: fixturePath!, maxAppMatches: 1 }, signal))
@@ -171,7 +171,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect(released.parse(await holds()).map(input => input.key ?? input.button)).toEqual(['shift', 'left', 'w'])
 
     const other = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
-      (_owner, config) => nativeRuntime.connect(config))
+      (_owner, config) => nativeRuntime.connect({ ...config, inputGap: Config({}).inputGap }))
     cleanups.push(() => other.dispose())
     const otherApp = App.parse(await other.request('getApp', { selector: fixturePath! }, signal))
     expect(await other.request('getHeldInputs', {}, signal)).toEqual([])
@@ -212,103 +212,96 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
   }, 120_000)
 
 it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
-  'excludes helper-generated desktop input and detects immediately following external input', async ({ onTestFinished, signal }) => {
+  'finds input gaps by action and reports activity only on observed windows', async ({ onTestFinished, signal }) => {
     const fixture = fixtureProcess(fixturePath!)
     onTestFinished(() => releaseAndClose(fixture))
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await fixture.read(Initial)
-    const focused = await fixture.command('focus', FixtureState)
-    // An interactive runner may need to select the fixture before Windows grants it foreground access.
+    const initial = await fixture.read(Initial)
     await expect.poll(async () => (await fixture.command('focus', FixtureState)).foreground,
-      { timeout: 30_000 }).toBe(focused.window)
+      { timeout: 30_000 }).toBe(initial.state.window)
     const { cursor } = await fixture.command('pointer', FixtureState)
     await ctx.plugin(LocalSubprocessRuntime)
     const runtime = new WindowsNativeRuntime(ctx, 25, 1000, 'pipe')
     onTestFinished(() => runtime.dispose())
-    const client = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
-      (_owner, config) => runtime.connect(config))
-    onTestFinished(() => client.dispose())
+    const connect = (history: number | 'off' = 60_000, inputGap = Config({}).inputGap) => {
+      const client = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
+        (_owner, config) => runtime.connect({ ...config, inputGap, recentActivityWindowMs: history }))
+      onTestFinished(() => client.dispose())
+      return client
+    }
+    const client = connect()
     const app = App.parse(await client.request('getApp', { selector: fixturePath! }, signal))
-    const target = { appHandle: app.appHandle, windowId: focused.window }
-    const state = await client.request('getState', { ...target, maxElements: 20, maxDepth: 8 }, signal)
-    const selected = z.object({ windows: z.array(z.object({ windowId: z.string(),
-      bounds: z.object({ x: z.number(), y: z.number() }) })) }).parse(state).windows.find(row => row.windowId === target.windowId)
+    const target = { appHandle: app.appHandle, windowId: initial.state.window }
+    const read = async () => z.object({ activityObservedAt: z.string(), windows: z.array(z.object({ windowId: z.string(),
+      bounds: z.object({ x: z.number(), y: z.number() }) })) }).parse(
+      await client.request('getState', { ...target, maxElements: 20, maxDepth: 8 }, signal))
+    const state = await read()
+    let receipt = state.activityObservedAt
+    const selected = state.windows.find(row => row.windowId === target.windowId)
     if (!selected) throw new Error('The private fixture window disappeared')
     const point = { ...target, x: cursor.x - selected.bounds.x, y: cursor.y - selected.bounds.y, useSystemInput: true }
-    const history = () => client.request('takeDesktopActivity', {}, signal)
-    await history()
+    const changes = () => client.request('takeWindowActivity', {
+      appHandle: app.appHandle, observations: { [target.windowId]: receipt },
+    }, signal)
     const chord = { ...target, key: 'F12', useSystemInput: true }
-    await expect.poll(async () => {
-      try { return await client.request('pressKey', chord, signal) } catch (error) {
-        if (!(error instanceof NativeError && error.code === 'USER_ACTIVE')) throw error
-        return { dispatched: false }
-      }
-    }).toMatchObject({ dispatched: true })
     await client.request('pressKey', chord, signal)
     await client.request('mouseMove', point, signal)
     await client.request('click', point, signal)
     await fixture.command('focus', FixtureState)
     await client.request('typeText', { ...target, text: '界' }, signal)
     await expect.poll(async () => (await fixture.command('inspect', FixtureState)).text).toBe('界')
-    expect(await history()).toEqual({})
-
-    const peer = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
-      (_owner, config) => runtime.connect(config))
-    onTestFinished(() => peer.dispose())
-    const peerApp = App.parse(await peer.request('getApp', { selector: fixturePath! }, signal))
-    const receipt = z.object({ activityObservedAt: z.string() }).parse(state).activityObservedAt
-    const changes = () => client.request('takeWindowActivity', {
-      appHandle: app.appHandle, observations: { [target.windowId]: receipt },
-    }, signal)
     expect(await changes()).toEqual([])
+
+    const peer = connect()
+    const peerApp = App.parse(await peer.request('getApp', { selector: fixturePath! }, signal))
     await peer.request('getState', { appHandle: peerApp.appHandle, windowId: target.windowId, maxElements: 20, maxDepth: 8 }, signal)
     await peer.request('click', { ...point, appHandle: peerApp.appHandle, useSystemInput: false }, signal)
     const peers = z.array(z.object({ windowId: z.string(), ageSeconds: z.number().int().nonnegative(),
       source: z.literal('agent') })).parse(await changes())
     expect(peers).toMatchObject([{ windowId: target.windowId, source: 'agent' }])
     expect(await changes()).toEqual([])
-    await client.request('pressKey', chord, signal)
-    expect(await history()).toEqual({})
+    receipt = (await read()).activityObservedAt
+    await fixture.command('external-click', FixtureState)
+    await expect.poll(changes).toMatchObject([{ windowId: target.windowId, source: 'external-input' }])
+    expect(await changes()).toEqual([])
 
-    const button = { ...target, mouseButton: 'left', useSystemInput: true }
-    await client.request('toggleMouse', { ...button, direction: 'down' }, signal)
-    // The fixture issues an untagged SendInput release to the same private window.
-    await fixture.command('left-up', FixtureState)
-    await expect.poll(history).toHaveProperty('ageSeconds')
-    expect(await client.request('toggleMouse', { ...button, direction: 'up' }, signal)).toMatchObject({ dispatched: true })
-    expect(await history()).toEqual({})
-
+    const key = { ...target, key: 'w', direction: 'down', useSystemInput: true }
+    await client.request('sendKeyEvent', key, signal)
     const clipboard = z.object({ digest: z.string() })
     const beforeClipboard = await fixture.command('clipboard-digest', clipboard)
     const before = await fixture.command('start-input', FixtureState)
     try {
-      await expect.poll(history).toHaveProperty('ageSeconds')
-      const protectedActions = [
-        ['pressKey', chord], ['click', point],
-        ['typeText', { ...target, text: 'must not be typed' }],
+      expect(await client.request('show', target, signal)).toMatchObject({ dispatched: true })
+      expect(await client.request('activate', { appHandle: app.appHandle }, signal)).toMatchObject({ dispatched: true })
+      for (const [method, params] of [
+        ['pressKey', chord], ['click', point], ['typeText', { ...target, text: 'must not be typed' }],
         ['paste', { ...target, text: 'must not be pasted', maxClipboardBytes: 4096,
           pasteReadTimeoutMs: 1000, maxElements: 20, maxDepth: 8 }],
         ['scroll', { ...target, x: point.x, y: point.y, deltaLinesX: 0, deltaLinesY: 1 }],
-        ['activate', { appHandle: app.appHandle }], ['show', target],
-      ] as const
-      for (const [method, params] of protectedActions) {
+      ] as const) {
         await expect(client.request(method, params, signal), method).rejects.toMatchObject({ code: 'USER_ACTIVE' })
       }
+      expect(await client.request('sendKeyEvent', { ...key, direction: 'up' }, signal)).toMatchObject({ dispatched: true })
       expect(await fixture.command('clipboard-digest', clipboard)).toEqual(beforeClipboard)
-      expect(await fixture.command('inspect', FixtureState)).toMatchObject({
-        text: before.text, clicks: before.clicks, downs: before.downs, foreground: before.foreground,
-      })
-      await client.request('getState', { ...target, maxElements: 20, maxDepth: 8 }, signal)
-      expect(await client.request('pressKey', { ...target, key: 'F12', useSystemInput: false }, signal))
-        .toMatchObject({ dispatched: true })
-
-      const quiet = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
-        (_owner, config) => runtime.connect({ ...config, recentActivityWindowMs: 'off' }))
-      onTestFinished(() => quiet.dispose())
+      expect(await fixture.command('inspect', FixtureState)).toMatchObject({ text: before.text, clicks: before.clicks, downs: before.downs })
+      await peer.request('getState', { appHandle: peerApp.appHandle, windowId: target.windowId, maxElements: 20, maxDepth: 8 }, signal)
+      expect(await client.request('pressKey', { ...target, key: 'F12', useSystemInput: false }, signal)).toMatchObject({ dispatched: true })
+      const quiet = connect('off')
       const quietApp = App.parse(await quiet.request('getApp', { selector: fixturePath! }, signal))
-      expect(await quiet.request('takeDesktopActivity', {}, signal)).toEqual({})
-      await expect(quiet.request('pressKey', { ...chord, appHandle: quietApp.appHandle }, signal))
-        .rejects.toMatchObject({ code: 'USER_ACTIVE' })
+      expect(await quiet.request('takeWindowActivity', { appHandle: quietApp.appHandle, observations: { [target.windowId]: receipt } }, signal)).toEqual([])
+      await expect(quiet.request('pressKey', { ...chord, appHandle: quietApp.appHandle }, signal)).rejects.toMatchObject({ code: 'USER_ACTIVE' })
+      const custom = connect(60_000, Config({ inputGap: { show: { quietForMs: 100, maxWaitMs: 200, events: 'all' } } }).inputGap)
+      const customApp = App.parse(await custom.request('getApp', { selector: fixturePath! }, signal))
+      await expect(custom.request('show', { ...target, appHandle: customApp.appHandle }, signal)).rejects.toMatchObject({ code: 'USER_ACTIVE' })
     } finally { await fixture.command('stop-input', FixtureState) }
-  }, 60_000)
+
+    await fixture.command('start-keyboard', FixtureState)
+    try {
+      for (const method of ['show', 'activate'] as const) {
+        await expect(client.request(method, method === 'show' ? target : { appHandle: app.appHandle }, signal))
+          .rejects.toMatchObject({ code: 'USER_ACTIVE' })
+      }
+    } finally { await fixture.command('stop-input', FixtureState) }
+    expect(await client.request('show', target, signal)).toMatchObject({ dispatched: true })
+  }, 90_000)

@@ -2,7 +2,6 @@
 import { join } from 'node:path'
 import { Buffer } from 'node:buffer'
 import { tmpdir } from 'node:os'
-import { setTimeout as delay } from 'node:timers/promises'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
@@ -207,10 +206,8 @@ export interface CuaBackend {
   acceptsPidSelector?: boolean
   /** Opt in to connection-scoped getHeldInputs and releaseHeldInputs; omission preserves the provider's existing protocol. */
   heldInputState?: boolean
-  /** Wait once outside application consent and clipboard locks after a native USER_ACTIVE refusal with no side effects. */
-  userActiveBackoffMs?: number
-  /** Native activity source; off retains Windows refusal notices, while omission installs no activity observer. */
-  recentActivity?: 'macos' | 'windows' | 'off'
+  /** Report native activity on observed windows; false or omission installs no observer. */
+  recentActivity?: boolean
   /**
    * Build native permission parameters for the selected action and Client language.
    * @param method Native permission action.
@@ -267,8 +264,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
 
 function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend, native: NativeClientConfig,
   access: ReturnType<typeof installCuaAccess>, systemInput: boolean): () => void | Promise<void> {
-  const activity = backend.recentActivity === undefined ? undefined
-    : watchCuaActivity(ctx, backend.recentActivity === 'macos' ? undefined : backend.recentActivity)
+  const activity = backend.recentActivity ? watchCuaActivity(ctx) : undefined
   const heldInputs = backend.heldInputState ? new CuaHeldInputs(ctx) : undefined
   const systemInputControl = systemInput ? new SystemInputControl(ctx, config.requireSystemInputApproval) : undefined
   const requestSchema = systemInput ? SystemInputRequest : Request
@@ -326,14 +322,6 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       for (const result of [...results, ...releases]) if (result.status === 'rejected') errors.push(result.reason)
       if (errors.length > 0) ctx.logger.error(new AggregateError(errors, 'dsh-cua helper cleanup failed'))
     }
-    async function runAuthorized<T>(client: NativeClient, handle: CuaAppHandle, signal: AbortSignal,
-      dispatch: (signal: AbortSignal) => Promise<T>, prepare?: (signal: AbortSignal) => Promise<void>): Promise<T> {
-      try { return await access.run(client, handle, signal, dispatch, prepare) } catch (error) {
-        if (backend.userActiveBackoffMs === undefined || !(error instanceof NativeError) || error.code !== 'USER_ACTIVE') throw error
-      }
-      await delay(backend.userActiveBackoffMs, undefined, { signal })
-      return access.run(client, handle, signal, dispatch)
-    }
     const callNative = async (request: CuaOperation, execution: Readonly<CuaExecution>, useSystemInput?: boolean) => {
       const { method, params: parsedParams } = request
       const params = execution.coordinates.parameters(request)
@@ -359,7 +347,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
               : params
       const requestNative = () => client.request(method, nativeParams, signal, execution.callId)
       const confirmRead = (request.method === 'getState' || request.method === 'screenshot') && request.params.windowId
-        ? activity?.windowRead?.({ agent, client, access, appHandle: request.params.appHandle as CuaAppHandle,
+        ? activity?.({ agent, client, access, appHandle: request.params.appHandle as CuaAppHandle,
           windowId: request.params.windowId })
         : undefined
       if (method === 'screenshot') {
@@ -411,7 +399,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         signal.throwIfAborted()
         const selected = prepared.running
           ? prepared
-          : AppResult.parse(await runAuthorized(client, prepared.appHandle, signal,
+          : AppResult.parse(await access.run(client, prepared.appHandle, signal,
             signal => client.request('launchApp', { appHandle: prepared.appHandle }, signal, execution.callId)))
         if (selected.appHandle !== prepared.appHandle) throw new NativeError('NATIVE_PROTOCOL', 'Launched application has another handle')
         return selected
@@ -486,23 +474,15 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           const route = heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
             ? { useSystemInput: requested } : systemInputControl?.resolve(agent, requested)
           if (route?.prepare) owner.coordinates.parameters(request)
-          const attempt = { started: false }
           const dispatch = (signal: AbortSignal) => {
-            attempt.started = true
             const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
             return callNative(request, scoped, route?.useSystemInput)
           }
-          try {
-            const result = 'appHandle' in request.params
-              ? await runAuthorized(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
-              : await dispatch(signal)
-            signal.throwIfAborted()
-            activity?.operationSettled(agent, nativeClient)
-            return result
-          } catch (error) {
-            if (attempt.started && !signal.aborted) activity?.operationSettled(agent, nativeClient, error)
-            throw error
-          }
+          const result = 'appHandle' in request.params
+            ? await access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
+            : await dispatch(signal)
+          signal.throwIfAborted()
+          return result
         })()
         pending.set(operation, agent)
         try {

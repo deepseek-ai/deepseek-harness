@@ -1618,29 +1618,6 @@
         },
         "method": {
           "type": "string",
-          "const": "takeDesktopActivity"
-        },
-        "params": {
-          "type": "object",
-          "properties": {},
-          "additionalProperties": false
-        }
-      },
-      "required": [
-        "id",
-        "method",
-        "params"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "method": {
-          "type": "string",
           "const": "clearWindowActivity"
         },
         "params": {

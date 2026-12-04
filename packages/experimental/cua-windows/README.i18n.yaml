@@ -30,8 +30,8 @@
   en: 9bfd0de38ced33ac
   zh: 21234b323583acda
 /deepseek-ai-dsh-cua-windows/interaction-rules:
-  en: e4ecf60bb6cdacc6
-  zh: aa97670eab642e45
+  en: 038cdd51b9290e5b
+  zh: 762e456b064418fa
 /deepseek-ai-dsh-cua-windows/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -41,6 +41,9 @@
 /deepseek-ai-dsh-cua-windows/model-experience/explicit-application-and-window-operations/what-the-model-sees:
   en: 8949441c259efd34
   zh: 5526a527eb02a0ac
+/deepseek-ai-dsh-cua-windows/model-experience/explicit-application-and-window-operations/what-the-model-sees/recent-window-activity:
+  en: 00961a5105dee611
+  zh: da98d9388c4b8928
 /deepseek-ai-dsh-cua-windows/model-experience/explicit-application-and-window-operations/token-effect:
   en: 39eebd53ee226af7
   zh: ba7b352cf1e23c3c

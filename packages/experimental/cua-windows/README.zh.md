@@ -70,9 +70,20 @@ Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 help
 <a id="interaction-rules"></a>
 ## 交互规范
 
-发送系统输入、启动或激活应用、显示窗口前，Windows 会检查最近 300 毫秒的桌面输入。输入文本、粘贴和滚动也在检查范围内。发现输入时，helper 完整等待 2 秒。重新检查时桌面已空闲，就重新验证目标并执行一次。用户仍在操作就返回 `USER_ACTIVE`，本次动作尚未执行。等待期间可以松开已按住的键或按钮、读取界面、发送普通后台窗口消息。
+派发前，`findGap` 检查是否存在足够长的输入空隙；仍有近期输入时，按该间隔复查，并在截止时再检查一次。每次尝试都取得桌面队列并验证目标，等待时释放队列。三类策略可以通过 Cordis 独立配置：
 
-CUA 操作结束后，即使没有截图，模型在下一次正常调用时也能收到整台电脑的近期输入提醒。Agent 读取已授权的窗口后，还能看到哪个窗口在多久前被其他 Agent 操作过。同一条活动只报告一次。`recentActivityWindowMs` 默认为 60000 毫秒，可以设为正整数。设为 `"off"` 会关闭历史提醒。跳过动作时，工具仍返回失败，模型仍会收到说明原因的系统提醒。
+```yaml
+inputGap:
+  show:           { quietForMs: 500,  maxWaitMs: 2000, events: keyboard }
+  activate:       { quietForMs: 1000, maxWaitMs: 4000, events: keyboard }
+  useSystemInput: { quietForMs: 500,  maxWaitMs: 1000, events: all }
+```
+
+`events` 接受 `keyboard` 或 `all`，两个时间字段都是正整数毫秒。单独覆盖字段时，其他字段保留默认值。Windows 的 `typeText`、`paste` 和 `scroll` 始终发送系统输入，使用 `useSystemInput` 策略。启动应用可能使其置前，因此使用 `activate` 策略。读取、普通后台输入和显式释放不检查空隙。已准入的拖动继续到终点，取消任务仍会释放输入。
+
+`USER_ACTIVE` 表示最后一次检查仍有近期输入；`DESKTOP_QUEUE_TIMEOUT` 表示截止前未能取得桌面队列；`INPUT_GAP_TIMEOUT` 表示检查发生延迟，无法确认截止时已有空隙。三者均在本次动作的第一个桌面副作用前返回工具错误，依赖该动作的输入必须停止。后续动作重新检查，关闭历史提醒时也一样。
+
+读取已授权窗口后，模型在下一次正常调用时可以收到窗口、来源和经过时间，来源包括其他 Agent 的派发或外部点击、滚动。这条 system reminder 不打断当前程序。提醒送达后观察会停用，直到再次读取或观察方自身的动作重新启用。`recentActivityWindowMs` 默认为 60000，接受正整数或 `"off"`；它单独控制提醒，不影响输入保护。[Windows 输入决策](../../../.agents/notes/implemented/feature/2026-12-04-windows-cua-window-input-gaps.zh.md)说明了活动归属和平台限制。
 
 1. 选择操作前先检查 `cua.getCapabilities()`。Windows 的辅助功能和键盘输入仅支持窗口作用域；截图和指针操作也必须使用 Window 对象。
 2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`relative: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。
@@ -94,6 +105,16 @@ CUA 操作结束后，即使没有截图，模型在下一次正常调用时也�
 #### 模型看到什么
 
 程序可以读取应用和窗口标识、观察结果及动作结果。仅执行选择操作不会提供辅助功能树。程序成功后，提醒会列出仍按住的键和鼠标按钮、所属窗口和桌面输入方式。一条连接持有按键或鼠标按钮时，其他连接仍可使用不同的键或按钮。程序异常、取消或重置时会请求按派发顺序的反序释放。断连时，helper 会在关闭时限内最后尝试一次。失败或超时后，它会静默丢弃这条连接的持有记录。
+
+##### 窗口近期活动
+
+```markdown
+<system-reminder>
+Activity from another agent was last detected on window 7, 8 seconds ago.
+Activity from a user or an automated program was last detected on window 7, 4 seconds ago.
+Your actions may have been influenced.
+</system-reminder>
+```
 
 #### Token 影响
 

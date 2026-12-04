@@ -15,7 +15,7 @@ internal sealed class WindowCapture
 {
     internal static bool IsSupported => GraphicsCaptureSession.IsSupported();
 
-    internal async Task<object> Capture(AppState app, WindowState window, RequestContext context, Func<string?> observe)
+    internal async Task<object> Capture(AppState app, WindowState window, RequestContext context, string? activityObservedAt)
     {
         var geometry = window.Geometry(app, context);
         using var bitmap = await CaptureBitmap(window.Handle, context);
@@ -48,7 +48,7 @@ internal sealed class WindowCapture
             mimeType = "image/png", data = Convert.ToBase64String(bytes),
             pixelWidth = bitmap.PixelWidth, pixelHeight = bitmap.PixelHeight,
             windowId = window.Id.ToString(CultureInfo.InvariantCulture),
-            activityObservedAt = observe(), bounds = current.Bounds, coordinateSpace = "window-pixels",
+            activityObservedAt, bounds = current.Bounds, coordinateSpace = "window-pixels",
         };
     }
 

@@ -137,7 +137,7 @@ function createApplicationState(socket, record, application, captureBroker, conn
   function call(requestId, method, params) {
     record('call', { requestId, method, params })
     if (method === 'pressKey' && params.key === 'F23' && existsSync(new URL('./fixture-user-active', import.meta.url)))
-      refuse('USER_ACTIVE', 'The user is operating this PC. This action was not executed.')
+      refuse('USER_ACTIVE', 'Recent user input on this Mac. pressKey was not performed.')
     if (method === 'getHeldInputs') return [...heldInputs.values()]
     if (method === 'releaseHeldInputs') {
       const released = [...heldInputs.values()].reverse()
