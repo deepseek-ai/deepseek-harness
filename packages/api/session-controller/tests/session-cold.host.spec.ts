@@ -4,6 +4,7 @@
  * isolation, and prompt failure mapping.
  */
 import { AgentModel, modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
 import { SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
@@ -16,7 +17,9 @@ import { subagentIdentityProjectionDefinition } from '@deepseek-ai/dsh-subagent/
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { createUserMessage, type MessageId } from '@deepseek-ai/dsh-llm'
 import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
-import { createInboxStub, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  createInboxStub, createLiveSession, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent, Inbox } from '@deepseek-ai/dsh-agent'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import AttachmentStore from '@deepseek-ai/dsh-attachment'
@@ -32,6 +35,13 @@ import {
 } from './test-remote.ts'
 
 const sid = (id: string): SessionId => id as SessionId
+
+/** Publish a live Session through this test's own in-memory data scope; the read-only persistence doubles below write nothing. */
+async function liveInMemory(ctx: Context, options: { id: SessionId; meta: Partial<SessionHeader> }): Promise<Session> {
+  const fixtures = ctx.isolate('sessionData')
+  await fixtures.plugin(MemorySessionDataService)
+  return createLiveSession(fixtures, options)
+}
 
 function request<P>(payload: P): P {
   return payload
@@ -83,13 +93,14 @@ describe('sessions.list cold merge', () => {
     const ctx = new Context()
     try {
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(AgentRegistry)
       const historical = header('format-historical', 100)
       const current = header('format-current', 200)
       const unknown = header('format-unknown', 300)
-      const shared = ctx.sessions.create(sid('format-shared'), { meta: { createdAt: 400, cwd: '/proj' } }).header
-      const liveOnly = ctx.sessions.create(sid('format-live'), { meta: { cwd: '/proj' } })
+      const shared = (await createLiveSession(ctx, { id: sid('format-shared'), meta: { createdAt: 400, cwd: '/proj' } })).header
+      const liveOnly = await createLiveSession(ctx, { id: sid('format-live'), meta: { cwd: '/proj' } })
       const snapshots: SessionPersistenceSnapshot[] = [
         { ...statSnapshot(historical), formatStatus: 'migration-required' },
         { ...statSnapshot(current), formatStatus: 'current' },
@@ -249,6 +260,7 @@ describe('attached updatedAt tracks human prompts', () => {
   it('ignores pickup and non-prompt work after the latest human message', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
@@ -256,7 +268,8 @@ describe('attached updatedAt tracks human prompts', () => {
 
     // Old work, resumed just now: the log tail would report the pickup.
     const worked = 1_000_000
-    const resumed = ctx.sessions.create(sid('resumed-untouched'), {
+    const resumed = await createLiveSession(ctx, {
+      id: sid('resumed-untouched'),
       seed: [
         { type: 'turn/start', seq: SessionSeq(0), time: worked, data: { turn: 1 } },
         {
@@ -395,6 +408,7 @@ describe('Remote Agent and Session lookup policy', () => {
   it('keeps queue-item-not-found for a cold session when no persistence backend is composed', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const remote = await createSessionTestRemote(ctx, {
@@ -416,6 +430,7 @@ describe('Remote Agent and Session lookup policy', () => {
     const ctx = new Context()
     await ctx.plugin(TypertRegistry)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const sessionId = sid('session-remote-cold')
@@ -457,6 +472,7 @@ describe('Remote Agent and Session lookup policy', () => {
     const ctx = new Context()
     await ctx.plugin(TypertRegistry)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const coldId = sid('session-remote-cold-child')
@@ -469,7 +485,8 @@ describe('Remote Agent and Session lookup policy', () => {
       list: () => Promise.resolve([coldMeta]),
       inspect,
     })
-    const liveSession = ctx.sessions.create(sid('session-remote-live-child'), {
+    const liveSession = await liveInMemory(ctx, {
+      id: sid('session-remote-live-child'),
       meta: { cwd: '/proj', parentSession: sid('session-parent'), origin: 'subagent' },
     })
     const liveAgent = { id: liveSession.id, session: liveSession, status: 'idle', ctx } as Agent
@@ -502,6 +519,7 @@ describe('Remote Agent and Session lookup policy', () => {
     const ctx = new Context()
     await ctx.plugin(TypertRegistry)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const sessionId = sid('session-remote-resumed-child')
@@ -512,7 +530,8 @@ describe('Remote Agent and Session lookup policy', () => {
       locate: () => undefined,
     })
     vi.spyOn(ctx.agents, 'resume').mockImplementationOnce(async () => {
-      const session = ctx.sessions.create(sessionId, {
+      const session = await liveInMemory(ctx, {
+        id: sessionId,
         meta: { cwd: '/proj', origin: 'subagent' },
       })
       const published = { id: session.id, session, status: 'idle', ctx } as Agent
@@ -538,6 +557,7 @@ describe('subagent ownership fence', () => {
   it('reads a cold child without an Agent and rejects generic resume or adoption', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const sessionId = sid('session-child')
@@ -614,6 +634,7 @@ describe('subagent ownership fence', () => {
   it('no longer treats a descriptor-only cold child without origin as subagent-owned', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const sessionId = sid('session-legacy-child')
@@ -652,13 +673,15 @@ describe('subagent ownership fence', () => {
   it('rejects origin-marked and runtime-owned live children from generic controls', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
-    const parentSession = ctx.sessions.create(sid('session-parent'), { meta: { cwd: '/proj' } })
+    const parentSession = await createLiveSession(ctx, { id: sid('session-parent'), meta: { cwd: '/proj' } })
     const parent = { id: parentSession.id, session: parentSession, status: 'idle', ctx } as Agent
     await ctx.agents.register(parent)
 
-    const originSession = ctx.sessions.create(sid('session-origin-child'), {
+    const originSession = await createLiveSession(ctx, {
+      id: sid('session-origin-child'),
       meta: { cwd: '/proj', parentSession: parent.id, origin: 'subagent' },
     })
     const cancel = vi.fn()
@@ -673,7 +696,8 @@ describe('subagent ownership fence', () => {
     } as unknown as Agent
     await ctx.agents.register(originChild)
 
-    const startingSession = ctx.sessions.create(sid('session-starting-child'), {
+    const startingSession = await createLiveSession(ctx, {
+      id: sid('session-starting-child'),
       meta: { cwd: '/proj', parentSession: parent.id, origin: 'subagent' },
     })
     const startingChild = { id: startingSession.id, session: startingSession, status: 'idle', ctx } as Agent
@@ -712,9 +736,11 @@ describe('subagent ownership fence', () => {
   it('does not classify an ordinary fork from an inherited ancestor descriptor', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
-    const session = ctx.sessions.create(sid('session-ordinary-fork'), {
+    const session = await createLiveSession(ctx, {
+      id: sid('session-ordinary-fork'),
       seed: [{
         type: 'subagent/descriptor',
         seq: SessionSeq(0),
@@ -748,9 +774,10 @@ describe('subagent ownership fence', () => {
   it('canonicalizes a supplied browser zone on the exact prompt and rejects invalid names', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
-    const session = ctx.sessions.create(sid('session-browser-zone'), { meta: { cwd: '/proj' } })
+    const session = await createLiveSession(ctx, { id: sid('session-browser-zone'), meta: { cwd: '/proj' } })
     const followup = vi.fn()
     const agent: Agent = {
       id: session.id, session, model: await modelFor(ctx, session),
@@ -825,6 +852,7 @@ describe('degenerate composition (no persistence, no factory)', () => {
   it('lists no cold rows and reports an absent point source as not found', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
@@ -847,6 +875,7 @@ describe('degenerate composition (no persistence, no factory)', () => {
   it('maps a missing direct persistence read to session-not-found', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const inspect = vi.fn()
@@ -879,9 +908,10 @@ describe('sessions.prompt synchronous rejection', () => {
   it('rejects whitespace-only text parts before delivery or Session events', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
-    const session = ctx.sessions.create(sid('session-empty-prompt'))
+    const session = await createLiveSession(ctx, { id: sid('session-empty-prompt') })
     const options = { provider: 'p', model: 'm' }
     const followup = vi.fn()
     const steer = vi.fn()
@@ -983,9 +1013,10 @@ describe('sessions.prompt synchronous rejection', () => {
   it('maps a synchronous send throw (disposed/invalid input) to agent-busy with the reason attached', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
-    const session = ctx.sessions.create(sid('session-throwing'))
+    const session = await createLiveSession(ctx, { id: sid('session-throwing') })
     // A live structural stub whose delivery verbs throw synchronously, the
     // shape a disposed loop presents at this gateway boundary.
     await ctx.agents.register({
@@ -1022,6 +1053,7 @@ describe('sessions.prompt synchronous rejection', () => {
   it('classifies a raced cold-resume ID collision as agent-busy', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const sessionId = sid('race-resume')
@@ -1031,10 +1063,11 @@ describe('sessions.prompt synchronous rejection', () => {
       inspect: () => Promise.resolve({ meta, events: [] as SessionEvent[] })    })
     // The raced winner: a live parent-owned subagent publishes the identity
     // while the generic cold resume is in flight, so the resume collides.
-    const parentSession = ctx.sessions.create(sid('race-parent'), { meta: { cwd: '/proj' } })
+    const parentSession = await liveInMemory(ctx, { id: sid('race-parent'), meta: { cwd: '/proj' } })
     const parent = { id: parentSession.id, session: parentSession, status: 'idle', ctx } as Agent
     await ctx.agents.register(parent)
-    const childSession = ctx.sessions.create(sessionId, {
+    const childSession = await liveInMemory(ctx, {
+      id: sessionId,
       meta: { cwd: '/proj', parentSession: parent.id, origin: 'subagent' },
     })
     const child = { id: sessionId, session: childSession, status: 'idle', ctx } as unknown as Agent

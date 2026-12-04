@@ -19,7 +19,7 @@ import { ReadonlyPersistedSessionData, PersistedSessionData } from './data.ts'
 
 /** {@link SessionDataService} whose data stores events through `ctx.sessionPersistence` when it is mounted. */
 export class PersistedSessionDataService extends SessionDataService {
-  async create(header: SessionHeader, options: SessionDataCreateOptions = {}): Promise<SessionData> {
+  protected override async createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData> {
     const { seed, inheritedEventCount, parentSource, signal } = options
     const log = checkSessionLog(header.id, header, seed, inheritedEventCount, 'snapshot')
     if (parentSource !== undefined) {

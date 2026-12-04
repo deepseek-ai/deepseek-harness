@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { PassThrough } from 'node:stream'
-import { join } from 'node:path'
+import { PassThrough, Writable } from 'node:stream'
+import { basename, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -9,15 +9,18 @@ import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { HarnessError, ToolCallId } from '@deepseek-ai/dsh-llm'
+import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import { EnvironmentHandle } from '../src/handle.ts'
+import { daemonLaunchArgv } from '@deepseek-ai/dsh-environment-local/src/launch.ts'
 import EnvironmentRegistry, {
   type Config, type EnvironmentConfirmation, type EnvironmentDefineOptions, type EnvironmentErrorCode, type EnvironmentFunction,
   type EnvironmentHandlers, type EnvironmentOpenContext, type EnvironmentRunner, type EnvironmentValue,
@@ -26,10 +29,18 @@ import EnvironmentRegistry, {
 const withCode = (code: EnvironmentErrorCode): Record<string, string> =>
   expect.objectContaining({ name: 'EnvironmentError', code }) as Record<string, string>
 
+import { authReply } from './fixtures/auth.ts'
 import { decodeFrames } from './fixtures/frames.ts'
 import * as StdioTransport from './fixtures/stdio-transport.ts'
 import { serveConnection } from '../src/daemon.ts'
-import { ENVIRONMENT_PROTOCOL_VERSION, RpcPeer } from '../src/protocol.ts'
+import { SANDBOX_UNAVAILABLE } from '../src/errors.ts'
+import {
+  asError, ENVIRONMENT_CAPABILITIES, ENVIRONMENT_PROTOCOL_UNSUPPORTED, ENVIRONMENT_PROTOCOL_VERSION, ENVIRONMENT_REQUIRED_CAPABILITIES,
+  RemoteRequestError, RpcPeer, type RpcHandler,
+} from '../src/protocol.ts'
+import { daemonCapability, probeRunner } from '../src/sandbox.ts'
+import { shipped } from './fixtures/definitions.ts'
+import { exists } from './fixtures/processes.ts'
 
 /** Define `fn` and call it once, for tests of a single run. */
 function runOnce<A extends EnvironmentValue, T, H extends EnvironmentHandlers = Record<never, never>>(
@@ -91,12 +102,14 @@ const readTracked = {
   },
 }
 
-const serve = [node, daemonEntry, 'serve', '--stdio']
+// The daemon entry is TypeScript source, so its launch carries the tsx hook that maps workspace imports to `src/`.
+const serve = [...daemonLaunchArgv(node, daemonEntry), 'serve', '--stdio']
 
 async function boot(command: readonly string[], config: Partial<Config> & { environment?: string } = {}, cwd?: string): Promise<Context> {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-environment-')))
   const { environment = 'local', ...limits } = config
   const modules = new Map<string, unknown>([
+    ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionDataService],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRuntime],
@@ -308,7 +321,7 @@ describe('execution environment through real Loader composition', () => {
           const toDaemon = new PassThrough()
           const toHost = new PassThrough()
           const peer: RpcPeer = new RpcPeer(toDaemon, toHost, peerLimits, async (method, params) => {
-            if (method === 'auth') return { mechanism: 'transport' }
+            if (method === 'auth') return authReply()
             const { run } = z.object({ run: z.number() }).parse(params)
             if (name === 'owner') {
               started.resolve(run)
@@ -484,7 +497,7 @@ describe('execution environment through real Loader composition', () => {
       '  process.stdout.write(Buffer.concat([header, body]))',
       '})',
     ].join('\n')
-    const newer = `Execution environment daemon speaks protocol ${ENVIRONMENT_PROTOCOL_VERSION + 1}; the host speaks ${ENVIRONMENT_PROTOCOL_VERSION}`
+    const newer = `Execution environment daemon speaks protocol ${ENVIRONMENT_PROTOCOL_VERSION.major + 1}; the host speaks ${ENVIRONMENT_PROTOCOL_VERSION.major}`
     let first = true
     for (const [fake, message] of [
       [answer("type: 'result', value: { mechanism: 'other' }"), /Invalid input/],
@@ -828,7 +841,7 @@ describe('execution environment through real Loader composition', () => {
       const toDaemon = new PassThrough()
       const toHost = new PassThrough()
       const peer = new RpcPeer(toDaemon, toHost, peerLimits, async method =>
-        method === 'auth' ? { mechanism: 'transport' } : label)
+        method === 'auth' ? authReply() : label)
       return {
         input: toHost, output: toDaemon, security: { kind: 'authenticated-transport' as const }, ended: peer.closed,
         close() {
@@ -1148,5 +1161,490 @@ describe('execution environment through real Loader composition', () => {
     // @ts-expect-error -- the message limit is a required field of the validated configuration.
     expect(() => registry(withoutMessageLimit)).toThrow('"maxMessageBytes"')
     for (const owner of owners) await owner.fiber.dispose()
+  })
+})
+
+describe('environment capability negotiation and run policy', () => {
+  /** A channel whose daemon answers `auth` with these facts and every run with `answer`, recording the run requests. */
+  function fakeDaemon(
+    ctx: Context, handle: string, capabilities: Parameters<typeof authReply>[0], answer: (params: unknown) => unknown = () => null,
+  ) {
+    const requests: unknown[] = []
+    ctx.environments.register({ handle: EnvironmentHandle(handle), displayName: handle }, {
+      async open() {
+        const toDaemon = new PassThrough()
+        const toHost = new PassThrough()
+        const peer: RpcPeer = new RpcPeer(toDaemon, toHost, peerLimits, async (method, params) => {
+          if (method === 'auth') return authReply(capabilities)
+          requests.push(params)
+          return answer(params)
+        })
+        return {
+          input: toHost, output: toDaemon, security: { kind: 'authenticated-transport' }, ended: peer.closed,
+          close: () => { toDaemon.end(); toHost.end() },
+        }
+      },
+    })
+    return requests
+  }
+
+  it('reports the daemon platform, working directory and sandbox capability', async () => {
+    const ctx = await boot(serve)
+    await expect(ctx.environments.capabilities(target(ctx), { signal: new AbortController().signal })).resolves.toEqual({
+      platform: process.platform,
+      cwd: root,
+      sandbox: daemonCapability(),
+    })
+  })
+
+  it('reports a channel that ends during the handshake, a cancelled read and a disposed registry', async () => {
+    const ctx = await boot(serve)
+    const signal = new AbortController().signal
+    const handle = EnvironmentHandle('closing')
+    let opens = 0
+    ctx.environments.register({ handle, displayName: 'Closing' }, {
+      async open() {
+        opens++
+        const toDaemon = new PassThrough()
+        const toHost = new PassThrough()
+        // The daemon hangs up instead of answering `auth`, so the handshake learns nothing and nothing was sent.
+        toDaemon.end()
+        return {
+          input: toHost, output: toDaemon, security: { kind: 'authenticated-transport' as const }, ended: Promise.resolve(new Error('closed')),
+          close: () => { toDaemon.end(); toHost.end() },
+        }
+      },
+    })
+    await expect(ctx.environments.capabilities(handle, { signal })).rejects.toMatchObject(withCode('ENVIRONMENT_UNREACHABLE'))
+    // A handshake close is retried once, and the second attempt reports the transport's end reason.
+    expect(opens).toBe(2)
+    const disposal = new AbortController()
+    disposal.abort(new Error('stopped'))
+    await expect(ctx.environments.capabilities(handle, { signal: disposal.signal })).rejects.toThrow('stopped')
+    // A provider replaced while its connection opens leaves a registration these facts do not belong to.
+    const replacing = EnvironmentHandle('replacing')
+    let disposeReplacement: (() => void) | undefined
+    const disposeReplaced = ctx.environments.register({ handle: replacing, displayName: 'Replaced' }, {
+      async open() {
+        const toDaemon = new PassThrough()
+        const toHost = new PassThrough()
+        const peer = new RpcPeer(toDaemon, toHost, peerLimits, async method => method === 'auth' ? authReply() : null)
+        disposeReplaced()
+        disposeReplacement = ctx.environments.register({ handle: replacing, displayName: 'Replacement' }, {
+          async open() { throw new Error('the replacement should not open') },
+        })
+        return {
+          input: toHost, output: toDaemon, security: { kind: 'authenticated-transport' as const }, ended: peer.closed,
+          close: () => { toDaemon.end(); toHost.end() },
+        }
+      },
+    })
+    try {
+      await expect(ctx.environments.capabilities(replacing, { signal })).rejects.toThrow('was unregistered')
+    } finally {
+      disposeReplacement?.()
+    }
+    // A registry keeps its service identity after disposal, so a later read reports the disposal rather than reconnecting.
+    const owner = new Context()
+    const registry = new EnvironmentRegistry(owner, {
+      maxFrameBytes: 1024, maxMessageBytes: 1024, maxPending: 1, cancelGraceMs: 1, killGraceMs: 1, connectTimeoutMs: 1000,
+    })
+    await owner.fiber.dispose()
+    await expect(registry.capabilities(handle, { signal })).rejects.toMatchObject(withCode('ENVIRONMENT_DISPOSED'))
+  })
+
+  it('sends a confined policy to a daemon with no usable runner, which fences the run itself', async () => {
+    const ctx = await boot(serve)
+    const requests = fakeDaemon(ctx, 'unconfined', { platform: 'linux', sandbox: { runners: [], enforcement: 'none' } }, () => 1)
+    const signal = new AbortController().signal
+    const call = ctx.environments.define(() => 1, { result: z.number() })
+    await expect(call(EnvironmentHandle('unconfined'), undefined, { signal, sandbox: { mode: 'read-only', workspaceRoot: '/' } }))
+      .resolves.toBe(1)
+    expect(requests).toEqual([{ run: 1, ...shipped(String(() => 1)), args: undefined, sandbox: { mode: 'read-only', workspaceRoot: '/' } }])
+  })
+
+  it('sends each run its policy without the session id, and a run that names none without one', async () => {
+    const ctx = await boot(serve)
+    const requests = fakeDaemon(ctx, 'confining', { sandbox: { runners: ['bwrap'], enforcement: 'full' } }, () => 'ran')
+    const signal = new AbortController().signal
+    const call = ctx.environments.define(() => 'ran', { result: z.string() })
+    const sessionId = 'session-1' as NonNullable<SandboxExecutionPolicy['sessionId']>
+    await expect(call(EnvironmentHandle('confining'), undefined, {
+      signal, sandbox: { mode: 'workspace-write', workspaceRoot: '/ws', additionalWritableRoots: ['/extra'], sessionId },
+    })).resolves.toBe('ran')
+    await expect(call(EnvironmentHandle('confining'), undefined, { signal, sandbox: { mode: 'danger-full-access', workspaceRoot: '/ws', sessionId } }))
+      .resolves.toBe('ran')
+    await expect(call(EnvironmentHandle('confining'), undefined, { signal })).resolves.toBe('ran')
+    const held = shipped(String(() => 'ran'))
+    expect(requests).toEqual([
+      {
+        run: 1, ...held, args: undefined,
+        sandbox: { mode: 'workspace-write', workspaceRoot: '/ws', additionalWritableRoots: ['/extra'] },
+      },
+      // The daemon holds the definition after its first run, so later runs name it by hash alone.
+      { run: 2, hash: held.hash, args: undefined, sandbox: { mode: 'danger-full-access', workspaceRoot: '/ws' } },
+      { run: 3, hash: held.hash, args: undefined },
+    ])
+  })
+
+  /** A channel whose daemon answers `auth` with this reply, recording each handshake request it received. */
+  function negotiation(
+    ctx: Context, handle: string, reply: () => unknown, answer: (params: unknown) => unknown = () => null,
+  ): unknown[] {
+    const handshakes: unknown[] = []
+    ctx.environments.register({ handle: EnvironmentHandle(handle), displayName: handle }, {
+      async open() {
+        const toDaemon = new PassThrough()
+        const toHost = new PassThrough()
+        const peer: RpcPeer = new RpcPeer(toDaemon, toHost, peerLimits, async (method, params) => {
+          if (method === 'auth') {
+            handshakes.push(params)
+            return reply()
+          }
+          return answer(params)
+        })
+        return {
+          input: toHost, output: toDaemon, security: { kind: 'authenticated-transport' as const }, ended: peer.closed,
+          close: () => { toDaemon.end(); toHost.end() },
+        }
+      },
+    })
+    return handshakes
+  }
+
+  it('sends the protocol, required capabilities and host identity, and fixes the verdict for the connection', async () => {
+    const ctx = await boot(serve)
+    // A reply with a field this host does not know still authenticates.
+    const handshakes = negotiation(ctx, 'negotiated', () => ({ ...authReply(), surprise: 'ignored' }), () => 'ran')
+    const signal = new AbortController().signal
+    const handle = EnvironmentHandle('negotiated')
+    await expect(ctx.environments.capabilities(handle, { signal })).resolves.toMatchObject({ platform: process.platform })
+    const call = ctx.environments.define(() => 'ran', { result: z.string() })
+    await expect(call(handle, undefined, { signal })).resolves.toBe('ran')
+    await expect(call(handle, undefined, { signal })).resolves.toBe('ran')
+    // One handshake served the capability read and both runs: the verdict is fixed per connection.
+    expect(handshakes).toHaveLength(1)
+    const handshake = z.object({
+      protocol: z.object({ major: z.number(), minor: z.number() }),
+      requires: z.array(z.string()),
+      host: z.object({ version: z.string() }),
+      mechanisms: z.array(z.string()),
+      limits: z.object({ maxMessageBytes: z.number() }),
+    }).loose().parse(handshakes[0])
+    expect(handshake.protocol).toEqual(ENVIRONMENT_PROTOCOL_VERSION)
+    expect(handshake.requires).toEqual([])
+    expect(handshake.mechanisms).toEqual(['transport'])
+    expect(handshake.host.version).toMatch(/^\d+\.\d+\.\d+/)
+  })
+
+  it('refuses a daemon that speaks another protocol major, naming both ends and the daemon path', async () => {
+    const ctx = await boot(serve)
+    negotiation(ctx, 'major', () => ({ ...authReply(), protocol: { major: ENVIRONMENT_PROTOCOL_VERSION.major + 1, minor: 0 } }))
+    const refused = ctx.environments.capabilities(EnvironmentHandle('major'), { signal: new AbortController().signal })
+    await expect(refused).rejects.toMatchObject(withCode(ENVIRONMENT_PROTOCOL_UNSUPPORTED))
+    await expect(refused).rejects.toThrow(`speaking protocol ${ENVIRONMENT_PROTOCOL_VERSION.major + 1}.0`)
+    await expect(refused).rejects.toThrow('A connection never mixes protocol majors')
+    await expect(refused).rejects.toThrow('/test/daemon.js')
+    await expect(refused).rejects.toThrow(`Upgrade this Harness so both ends speak protocol ${ENVIRONMENT_PROTOCOL_VERSION.major + 1}`)
+  })
+
+  it('reports a daemon that refuses the handshake with the protocol code rather than as an unreachable host', async () => {
+    const ctx = await boot(serve)
+    const refusal = new RemoteRequestError({ name: 'Error', message: 'the daemon speaks another protocol', code: ENVIRONMENT_PROTOCOL_UNSUPPORTED })
+    ctx.environments.register({ handle: EnvironmentHandle('refusing'), displayName: 'Refusing' }, {
+      async open() {
+        const toDaemon = new PassThrough()
+        const toHost = new PassThrough()
+        const peer: RpcPeer = new RpcPeer(toDaemon, toHost, peerLimits, async () => await Promise.reject(refusal))
+        return {
+          input: toHost, output: toDaemon, security: { kind: 'authenticated-transport' as const }, ended: peer.closed,
+          close: () => { toDaemon.end(); toHost.end() },
+        }
+      },
+    })
+    const refused = ctx.environments.capabilities(EnvironmentHandle('refusing'), { signal: new AbortController().signal })
+    await expect(refused).rejects.toMatchObject(withCode(ENVIRONMENT_PROTOCOL_UNSUPPORTED))
+    await expect(refused).rejects.toThrow('the daemon speaks another protocol')
+  })
+
+  it('reports a daemon refusal of the policy as an unavailable sandbox rather than a failed run', async () => {
+    const ctx = await boot(serve)
+    fakeDaemon(ctx, 'refusing', { sandbox: { runners: ['bwrap'], enforcement: 'full' } })
+    const refuses: RpcHandler = async (method) => {
+      if (method === 'auth') return authReply({ sandbox: { runners: ['bwrap'], enforcement: 'full' } })
+      return Promise.reject(new RemoteRequestError({ name: 'HarnessError', message: 'the sandbox runner vanished before the run', code: SANDBOX_UNAVAILABLE }))
+    }
+    ctx.environments.register({ handle: EnvironmentHandle('vanishing'), displayName: 'Vanishing' }, {
+      async open() {
+        const toDaemon = new PassThrough()
+        const toHost = new PassThrough()
+        const peer = new RpcPeer(toDaemon, toHost, peerLimits, refuses)
+        return {
+          input: toHost, output: toDaemon, security: { kind: 'authenticated-transport' as const }, ended: peer.closed,
+          close: () => { toDaemon.end(); toHost.end() },
+        }
+      },
+    })
+    const signal = new AbortController().signal
+    const call = ctx.environments.define(() => 1, { result: z.number() })
+    const failure = await call(EnvironmentHandle('vanishing'), undefined, {
+      signal, sandbox: { mode: 'read-only', workspaceRoot: '/' },
+    }).then(() => undefined, (error: unknown) => error as Error & { code?: string; remote?: { code?: string } })
+    expect(failure).toMatchObject({ name: 'EnvironmentError', code: SANDBOX_UNAVAILABLE })
+    expect(failure?.remote).toEqual({
+      name: 'HarnessError', message: 'the sandbox runner vanished before the run', code: SANDBOX_UNAVAILABLE,
+    })
+  })
+})
+
+describe('protocol 1.0 between this host and its daemon', () => {
+  /** Whether this machine can run bubblewrap, which decides whether its daemon can confine a command. */
+  const bwrapUsable = probeRunner('bwrap')
+
+  it('handshakes with protocol 1.0 and no capability names on either end', async () => {
+    const ctx = await boot(serve)
+    const handle = EnvironmentHandle('tapped')
+    const fromHostBytes: Buffer[] = []
+    const fromDaemonBytes: Buffer[] = []
+    ctx.environments.register({ handle, displayName: 'Tapped' }, {
+      async open() {
+        const fromHost = new PassThrough()
+        const toDaemon = new PassThrough()
+        const fromDaemon = new PassThrough()
+        const toHost = new PassThrough()
+        fromHost.on('data', (chunk: Buffer) => {
+          fromHostBytes.push(chunk)
+          toDaemon.write(chunk)
+        })
+        // The host peer destroys its output when it closes, which ends the daemon's input too.
+        fromHost.on('close', () => { toDaemon.end() })
+        fromDaemon.on('data', (chunk: Buffer) => {
+          fromDaemonBytes.push(chunk)
+          toHost.write(chunk)
+        })
+        const ended = serveConnection({ input: toDaemon, output: fromDaemon, mechanisms: ['transport'], authTimeoutMs: 1000 })
+        return { input: toHost, output: fromHost, security: { kind: 'authenticated-transport' as const }, ended, close: () => { toDaemon.end() } }
+      },
+    })
+    await expect(ctx.environments.capabilities(handle, { signal: new AbortController().signal })).resolves
+      .toMatchObject({ platform: process.platform })
+    expect(ENVIRONMENT_PROTOCOL_VERSION).toEqual({ major: 1, minor: 0 })
+    expect([ENVIRONMENT_CAPABILITIES, ENVIRONMENT_REQUIRED_CAPABILITIES]).toEqual([[], []])
+    const auth = decodeFrames(Buffer.concat(fromHostBytes)).find(frame => frame.type === 'request' && frame.method === 'auth')
+    expect(auth?.params).toMatchObject({ protocol: { major: 1, minor: 0 }, requires: [] })
+    const reply = decodeFrames(Buffer.concat(fromDaemonBytes)).find(frame => frame.type === 'result' && frame.id === auth?.id)
+    expect(reply?.value).toMatchObject({ protocol: { major: 1, minor: 0 }, capabilities: [] })
+  })
+
+  it('fences the file writes of a confined call on any host', async () => {
+    const ctx = await boot(serve)
+    const inside = join(root!, 'inside.txt')
+    // Outside every writable root, including the temp areas `workspace-write` grants; the guard refuses before writing.
+    const outside = join('/', `${basename(root!)}-outside.txt`)
+    const write = ctx.environments.define(async (paths: { inside: string; outside: string }, env) => {
+      await env.fs.writeFile(paths.inside, 'kept')
+      const fenced = await env.fs.writeFile(paths.outside, 'x').then(() => 'written', (error: unknown) => (error as NodeJS.ErrnoException).code)
+      return { mode: env.sandbox.mode, fenced }
+    }, { result: z.object({ mode: z.string(), fenced: z.string() }) })
+    await expect(write(target(ctx), { inside, outside }, {
+      signal: new AbortController().signal, sandbox: { mode: 'workspace-write', workspaceRoot: root! },
+    })).resolves.toEqual({ mode: 'workspace-write', fenced: 'SANDBOX_DENIED' })
+    expect(await readFile(inside, 'utf8')).toBe('kept')
+    await expect(access(outside)).rejects.toThrow('ENOENT')
+  })
+
+  it.skipIf(!bwrapUsable)('runs a confined command wrapped where the daemon can confine it', async () => {
+    const ctx = await boot(serve)
+    const signal = new AbortController().signal
+    await expect(ctx.environments.capabilities(target(ctx), { signal })).resolves
+      .toMatchObject({ sandbox: { runners: ['bwrap'], enforcement: 'full' } })
+    const allowed = join(root!, 'inside.txt')
+    // The workspace's parent exists inside the runner's profile and stays read-only, so writing there is a denial.
+    const denied = join(root!, '..', `${basename(root!)}-denied.txt`)
+    const command = ctx.environments.define(async (paths: { allowed: string; denied: string }, env) => {
+      const written = await env.exec(['sh', '-c', 'echo confined > "$0"', paths.allowed])
+      const refused = await env.exec(['sh', '-c', 'echo x > "$0"', paths.denied])
+      return {
+        written: `${written.exitCode} ${written.sandbox?.denied} ${written.sandbox?.enforcement}`,
+        refused: `${refused.exitCode === 0 ? 'ok' : 'failed'} ${refused.sandbox?.denied} ${refused.sandbox?.enforcement}`,
+      }
+    }, { result: z.object({ written: z.string(), refused: z.string() }) })
+    await expect(command(target(ctx), { allowed, denied }, { signal, sandbox: { mode: 'workspace-write', workspaceRoot: root! } }))
+      .resolves.toEqual({ written: '0 false full', refused: 'failed true full' })
+    expect(await readFile(allowed, 'utf8')).toBe('confined\n')
+    await expect(access(denied)).rejects.toThrow('ENOENT')
+  })
+})
+
+describe('waiting for a cancelled run to stop', () => {
+  /** Settles once `signal` aborts. */
+  const aborted = (signal: AbortSignal): Promise<void> => new Promise((resolve) => { signal.addEventListener('abort', () => { resolve() }) })
+
+  /** A daemon which serves each run with `answer`, given the run's signal and a function that ends the channel. */
+  function daemonWith(ctx: Context, handle: string, answer: (signal: AbortSignal, hangUp: () => void) => unknown): void {
+    ctx.environments.register({ handle: EnvironmentHandle(handle), displayName: handle }, {
+      async open() {
+        const toDaemon = new PassThrough()
+        const toHost = new PassThrough()
+        const hangUp = (): void => { toDaemon.end(); toHost.end() }
+        const peer: RpcPeer = new RpcPeer(toDaemon, toHost, peerLimits, async (method, _params, signal) => {
+          if (method === 'auth') return authReply()
+          return await answer(signal, hangUp)
+        })
+        return { input: toHost, output: toDaemon, security: { kind: 'authenticated-transport' as const }, ended: peer.closed, close: hangUp }
+      },
+    })
+  }
+
+  it('reports a long command a real daemon stopped once its process has ended, and keeps the connection', async () => {
+    const killGraceMs = 300
+    const ctx = await boot(serve, { killGraceMs })
+    const file = join(root!, 'pid')
+    // The command ignores SIGTERM, so it ends only at the SIGKILL escalation, after the function itself has stopped.
+    const script = [
+      "process.on('SIGTERM', () => {})",
+      `require('fs').writeFileSync(${JSON.stringify(file)}, String(process.pid))`,
+      'setInterval(() => {}, 1000)',
+    ].join('; ')
+    const started = Promise.withResolvers<undefined>()
+    const controller = new AbortController()
+    const pending = runOnce(ctx.environments, target(ctx), async (args: { node: string; script: string; file: string }, env) => {
+      env.exec([args.node, '-e', args.script]).catch(() => {
+        // The cancellation kills this child; its rejection is expected.
+      })
+      while (await env.fs.readFile(args.file, 'utf8').catch(() => '') === '') {
+        // Wait for the child to record its pid.
+      }
+      await env.origin.started()
+      // The cancellation can reach the run before the answer to `started` does.
+      if (!env.signal.aborted) await new Promise((resolve) => { env.signal.addEventListener('abort', resolve) })
+      throw new Error('stopped on cancellation')
+    }, { node, script, file }, {
+      signal: controller.signal, awaitStop: true, result: z.null(), handlers: { started: () => { started.resolve(undefined) } },
+    })
+    await started.promise
+    const pid = Number(await readFile(file, 'utf8'))
+    const cancelledAt = performance.now()
+    controller.abort(new Error('stop'))
+    const failure = await pending.then(() => undefined, (error: unknown) => error)
+    expect(failure).toEqual(withCode('ENVIRONMENT_RUN_STOPPED'))
+    expect(failure).toMatchObject({ message: 'Environment "local" stopped the cancelled run; every process it started has ended' })
+    expect(performance.now() - cancelledAt).toBeGreaterThanOrEqual(killGraceMs - 5)
+    expect(exists(pid)).toBe(false)
+    await expect(runOnce(ctx.environments, target(ctx), () => 'next', null, { signal: new AbortController().signal, awaitStop: true, result: z.string() }))
+      .resolves.toBe('next')
+  })
+
+  it('resolves with the result of a run that finished before its cancellation reached the daemon', async () => {
+    const ctx = await boot(serve)
+    const reached = Promise.withResolvers<undefined>()
+    daemonWith(ctx, 'finishing', async (signal) => {
+      reached.resolve(undefined)
+      await aborted(signal)
+      return 'finished'
+    })
+    const controller = new AbortController()
+    const call = ctx.environments.define(() => 'finished', { result: z.string() })
+    const pending = call(EnvironmentHandle('finishing'), undefined, { signal: controller.signal, awaitStop: true })
+    await reached.promise
+    controller.abort(new Error('stop'))
+    await expect(pending).resolves.toBe('finished')
+  })
+
+  it('reports an unknown outcome when the connection ends after the cancellation, or the registry is disposed, before the daemon answers', async () => {
+    const ctx = await boot(serve)
+    const reached = Promise.withResolvers<undefined>()
+    daemonWith(ctx, 'hanging-up', async (signal, hangUp) => {
+      reached.resolve(undefined)
+      await aborted(signal)
+      hangUp()
+      return await new Promise(() => {})
+    })
+    const call = ctx.environments.define(() => null, { result: z.null() })
+    const controller = new AbortController()
+    const dropped = call(EnvironmentHandle('hanging-up'), undefined, { signal: controller.signal, awaitStop: true })
+    await reached.promise
+    controller.abort(new Error('stop'))
+    await expect(dropped).rejects.toEqual(withCode('ENVIRONMENT_OUTCOME_UNKNOWN'))
+    await expect(dropped).rejects.toThrow('Execution environment peer disconnected; the outcome of pending requests is unknown')
+
+    const waiting = Promise.withResolvers<undefined>()
+    daemonWith(ctx, 'silent', async () => {
+      waiting.resolve(undefined)
+      return await new Promise(() => {})
+    })
+    const cancelling = new AbortController()
+    const disposed = call(EnvironmentHandle('silent'), undefined, { signal: cancelling.signal, awaitStop: true })
+    await waiting.promise
+    cancelling.abort(new Error('stop'))
+    await context!.fiber.dispose()
+    context = undefined
+    await expect(disposed).rejects.toEqual(withCode('ENVIRONMENT_OUTCOME_UNKNOWN'))
+    await expect(disposed).rejects.toThrow('Execution environment is disposed')
+  })
+
+  it('reports a run cancelled before it was sent as stopped: already cancelled, while connecting, or waiting to be sent as parts', async () => {
+    const ctx = await boot(serve, { maxFrameBytes: 1024, maxMessageBytes: 8192 })
+    const call = ctx.environments.define((bytes: Uint8Array | null) => bytes?.length ?? 0, { result: z.number() })
+    const unsent = 'The run was cancelled before it was sent to environment "queued"; nothing ran there'
+    const early = call(EnvironmentHandle('queued'), null, { signal: AbortSignal.abort(new Error('early')), awaitStop: true })
+    await expect(early).rejects.toEqual(withCode('ENVIRONMENT_RUN_STOPPED'))
+    await expect(early).rejects.toThrow(unsent)
+
+    const opening = Promise.withResolvers<undefined>()
+    ctx.environments.register({ handle: EnvironmentHandle('connecting'), displayName: 'Connecting' }, {
+      open: ({ signal }) => {
+        opening.resolve(undefined)
+        return new Promise((_resolve, reject) => { signal.addEventListener('abort', () => { reject(asError(signal.reason)) }) })
+      },
+    })
+    const connecting = new AbortController()
+    const waiting = call(EnvironmentHandle('connecting'), null, { signal: connecting.signal, awaitStop: true })
+    await opening.promise
+    connecting.abort(new Error('stop'))
+    await expect(waiting).rejects.toEqual(withCode('ENVIRONMENT_RUN_STOPPED'))
+    await expect(waiting).rejects.toThrow('The run was cancelled before it was sent to environment "connecting"; nothing ran there')
+
+    // A channel whose writes complete only when the test lets them, so a message sent as parts keeps its room.
+    let hold = false
+    const held: (() => void)[] = []
+    const runs: unknown[] = []
+    ctx.environments.register({ handle: EnvironmentHandle('queued'), displayName: 'Queued' }, {
+      async open() {
+        const toDaemon = new PassThrough()
+        const toHost = new PassThrough()
+        const output = new Writable({
+          write(chunk: Buffer, _encoding, callback) {
+            toDaemon.write(chunk)
+            if (hold) held.push(callback)
+            else callback()
+          },
+        })
+        const peer = new RpcPeer(toDaemon, toHost, peerLimits, async (method, params) => {
+          if (method === 'auth') return authReply()
+          runs.push(params)
+          return 5000
+        })
+        return {
+          input: toHost, output, security: { kind: 'authenticated-transport' as const }, ended: peer.closed,
+          close: () => { output.destroy(); toDaemon.end(); toHost.end() },
+        }
+      },
+    })
+    const signal = new AbortController().signal
+    await ctx.environments.capabilities(EnvironmentHandle('queued'), { signal })
+    hold = true
+    const first = call(EnvironmentHandle('queued'), new Uint8Array(5000), { signal })
+    const controller = new AbortController()
+    // Both runs are sent as parts and together exceed maxMessageBytes, so this one waits for the first to be sent.
+    const queued = call(EnvironmentHandle('queued'), new Uint8Array(5000), { signal: controller.signal, awaitStop: true })
+    await new Promise(resolve => setImmediate(resolve))
+    controller.abort(new Error('stop'))
+    await expect(queued).rejects.toEqual(withCode('ENVIRONMENT_RUN_STOPPED'))
+    await expect(queued).rejects.toThrow(unsent)
+    hold = false
+    for (const release of held.splice(0)) release()
+    await expect(first).resolves.toBe(5000)
+    expect(runs).toHaveLength(1)
   })
 })

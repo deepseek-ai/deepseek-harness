@@ -14,6 +14,7 @@
     "src/types.ts"
   ],
   "references": [
+    { "path": "../../util/native-command" },
     { "path": "../../../vendor/cordis" },
     { "path": "../gateway/tsconfig.client.json" },
     { "path": "../../core/session" },

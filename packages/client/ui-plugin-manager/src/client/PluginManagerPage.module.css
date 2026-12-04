@@ -632,8 +632,6 @@
   height: var(--bundle-progress-size);
 }
 
-.toggleProgress > svg { width: 100%; height: 100%; }
-
 .progressAnnouncement {
   position: absolute;
   width: 1px;

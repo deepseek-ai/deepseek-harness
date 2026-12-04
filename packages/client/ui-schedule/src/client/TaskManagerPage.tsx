@@ -61,6 +61,54 @@ export type TaskManagerPageProps = PropsRuntime<'main'>
 
 type StatusFilter = 'all' | ScheduleCatalogEntry['status']
 
+/** One catalog row: its name, live schedule, and next run; selecting it reports the control that holds focus. */
+function TaskRow({ record, selectedId, detailId, frequencyZone, now, t, onSelect }: {
+  readonly record: ScheduleCatalogEntry
+  readonly selectedId: ScheduleId | null
+  readonly detailId: string
+  readonly frequencyZone: FrequencyZone
+  readonly now: number
+  readonly t: PropsLocale<'schedule.manager'>['t']
+  readonly onSelect: (id: ScheduleId, trigger: HTMLButtonElement) => void
+}) {
+  // One pair per row: the same absolute stamp and distance reach
+  // both halves, from one formatting call.
+  const nextRunAt = taskNextRunAt(record)
+  const nextRun = nextRunParts(nextRunAt, t('time.locale'), now, t)
+  const select = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
+    onSelect(record.id, event.currentTarget)
+  }, [onSelect, record.id])
+  return (
+    <li>
+      <Button
+        className={clsx(css.row, selectedId === record.id && css.selectedRow,
+          record.status !== 'active' && css.endedRow)}
+        aria-label={taskName(record)}
+        aria-describedby={`${detailId}-metadata-${record.id}`}
+        aria-expanded={selectedId === record.id}
+        aria-controls={selectedId === record.id ? detailId : undefined}
+        onClick={select}
+      >
+        <IconClockOutlineRegular className={css.rowGlyph} />
+        <span className={css.rowContent}>
+          <span className={css.rowTitle}>{taskName(record)}</span>
+          <span className={css.rowSummary} id={`${detailId}-metadata-${record.id}`}>
+            {record.status !== 'active'
+              && <span className={css.metadata}>{t(`status.${record.status}`)}</span>}
+            <span className={css.metadata}>{formatScheduleFrequency(record, t, frequencyZone)}</span>
+            {record.status === 'active' && <span className={css.metadata}>
+              {t('list.nextPrefix')}<time dateTime={nextRunAt}>
+                {nextRun.absolute}
+              </time>
+              {' '}<span className={css.nextRunRelative}>{nextRun.relative}</span>
+            </span>}
+          </span>
+        </span>
+      </Button>
+    </li>
+  )
+}
+
 /**
  * Render retained tasks with manual creation, inline editing, and authoritative deletion.
  * @param props - framework catalog snapshot, localized copy, and action callbacks.
@@ -207,6 +255,12 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
   const showCreatedTask = useCallback((created: ScheduleCatalogEntry): void => {
     setManualOpen(false); setSearch(''); setStatusFilter('all'); setSelectedId(created.id); setTab('rule')
   }, [setTab])
+  const selectRow = useCallback((id: ScheduleId, trigger: HTMLButtonElement): void => {
+    rowRef.current = trigger
+    setManualOpen(false)
+    setSelectedId(id)
+    setTab('rule')
+  }, [setTab])
 
   return (
     <section
@@ -318,46 +372,10 @@ export function TaskManagerPage(props: TaskManagerPageProps) {
               </div>}
               {showRecommendations && <ScheduleRecommendations t={t} onUse={onUseRecommendation} />}
               <ul className={css.listRows} aria-label={t('list.label')} aria-busy={status === 'loading'}>
-                {rows.map((record) => {
-                  // One pair per row: the same absolute stamp and distance reach
-                  // both halves, from one formatting call.
-                  const nextRunAt = taskNextRunAt(record)
-                  const nextRun = nextRunParts(nextRunAt, t('time.locale'), now, t)
-                  return (
-                    <li key={record.id}>
-                      <Button
-                        className={clsx(css.row, selectedId === record.id && css.selectedRow,
-                          record.status !== 'active' && css.endedRow)}
-                        aria-label={taskName(record)}
-                        aria-describedby={`${detailId}-metadata-${record.id}`}
-                        aria-expanded={selectedId === record.id}
-                        aria-controls={selectedId === record.id ? detailId : undefined}
-                        onClick={(event) => {
-                          rowRef.current = event.currentTarget
-                          setManualOpen(false)
-                          setSelectedId(record.id)
-                          setTab('rule')
-                        }}
-                      >
-                        <IconClockOutlineRegular className={css.rowGlyph} />
-                        <span className={css.rowContent}>
-                          <span className={css.rowTitle}>{taskName(record)}</span>
-                          <span className={css.rowSummary} id={`${detailId}-metadata-${record.id}`}>
-                            {record.status !== 'active'
-                              && <span className={css.metadata}>{t(`status.${record.status}`)}</span>}
-                            <span className={css.metadata}>{formatScheduleFrequency(record, t, frequencyZone)}</span>
-                            {record.status === 'active' && <span className={css.metadata}>
-                              {t('list.nextPrefix')}<time dateTime={nextRunAt}>
-                                {nextRun.absolute}
-                              </time>
-                              {' '}<span className={css.nextRunRelative}>{nextRun.relative}</span>
-                            </span>}
-                          </span>
-                        </span>
-                      </Button>
-                    </li>
-                  )
-                })}
+                {rows.map(record => (
+                  <TaskRow key={record.id} record={record} selectedId={selectedId} detailId={detailId}
+                    frequencyZone={frequencyZone} now={now} t={t} onSelect={selectRow} />
+                ))}
               </ul>
             </div>
           </div>

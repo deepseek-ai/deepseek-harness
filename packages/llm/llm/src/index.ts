@@ -347,9 +347,9 @@ export class LlmRuntime extends TypertRemoteService {
 
   /** Notify topology observers without letting one broken listener veto the commit. */
   private emitAdaptersUpdated(): void {
-    // Cordis emit uses Array.map: one synchronous throw starves later
-    // listeners. Registry notifications are non-vetoing, so contain each
-    // callback independently.
+    // `emit()` runs every listener but throws an AggregateError for any that
+    // fails. Registry notifications are non-vetoing: enumerate the callbacks so
+    // each failure stays contained and reported as this service's warning.
     for (const listener of this.ctx.events.dispatch('emit', ['llm/adapters-updated']) as Array<() => unknown>) {
       try {
         const returned = listener()

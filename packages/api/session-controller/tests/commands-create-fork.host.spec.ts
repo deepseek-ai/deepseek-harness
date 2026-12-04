@@ -1,5 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
@@ -41,9 +43,9 @@ function controllerAgents(
 
 /** A creation outcome that publishes `sessionId` in `cwd` as a stand-in Agent. */
 function publishedSession(ctx: Context, sessionId: SessionId) {
-  return (request: ApiSessionCreateRequest): Promise<ApiSessionCreated> => {
-    const session = ctx.sessions.create(sessionId, { meta: { cwd: request.cwd } })
-    return Promise.resolve({ agent: { id: session.id, session, status: 'idle', ctx } as Agent, agentPreset: undefined })
+  return async (request: ApiSessionCreateRequest): Promise<ApiSessionCreated> => {
+    const session = await createLiveSession(ctx, { id: sessionId, meta: { cwd: request.cwd } })
+    return { agent: { id: session.id, session, status: 'idle', ctx } as Agent, agentPreset: undefined }
   }
 }
 
@@ -51,6 +53,7 @@ async function baseContext(): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(TypertRegistry)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await installSessionReadTestServices(ctx)
@@ -224,7 +227,7 @@ describe('Session fork failures', () => {
   it('rejects a Session with no completed turn', async () => {
     const ctx = await baseContext()
     ctx.provide('workspaceRegistry', { list: () => [] } as never)
-    const source = ctx.sessions.create(brandString<SessionId>('empty-source'))
+    const source = await createLiveSession(ctx, { id: brandString<SessionId>('empty-source') })
     const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
 
     await expectFailure(controller.fork({ sessionId: source.id }), 'session/fork-unavailable')
@@ -257,24 +260,6 @@ describe('Session fork failures', () => {
       code: 'gateway/internal', message: 'failed to fork session "creation-source": Error: factory failed',
     })
     await creation.fiber.dispose()
-  })
-
-  it('reports a source whose data has no sessionData service as an internal fork error', async () => {
-    const ctx = await baseContext()
-    ctx.provide('workspaceRegistry', { list: () => [] } as never)
-    // The synchronous store builds array data, which cannot create child storage.
-    const source = ctx.sessions.create(brandString<SessionId>('store-source'))
-    source.append('turn/start', { turn: 1 })
-    source.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    const create = vi.spyOn(ctx.agents, 'createFromData')
-    const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
-
-    await expect(controller.fork({ sessionId: source.id })).rejects.toMatchObject({
-      code: 'gateway/internal',
-      message: expect.stringContaining('session "store-source" data is not backed by a session data service; forking is unavailable') as string,
-    })
-    expect(create).not.toHaveBeenCalled()
-    await ctx.fiber.dispose()
   })
 
   it('omits absent cwd and preset metadata before reporting Workspace attachment failure', async () => {

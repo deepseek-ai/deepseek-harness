@@ -1,4 +1,5 @@
 /** Native SDK lifecycle and catalog behavior without desktop access. */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
@@ -22,6 +23,7 @@ beforeEach(async () => {
   resetFixture()
   ctx = new Context()
   await ctx.plugin(ComputerUseRegistry)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

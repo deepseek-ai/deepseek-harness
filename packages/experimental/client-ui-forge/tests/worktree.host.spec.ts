@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-experimental-forge-session'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type { Session } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-working-directory'
@@ -18,6 +19,7 @@ import {
 } from './harness.ts'
 import type { Runtime } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const cleanups: (() => Promise<void>)[] = []
 
@@ -39,9 +41,10 @@ async function folded(): Promise<{ ctx: Context; session: Session; state: () => 
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const states = await ctx.sessionProjections.register(forgeWorktreeProjection)
-  const session = ctx.sessions.create(brandString<SessionId>('forge-worktree-projection'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('forge-worktree-projection') })
   return { ctx, session, state: () => states.stateOf(session) }
 }
 
@@ -86,12 +89,12 @@ describe('forgeWorktree projection', () => {
     expect(ctx.sessionProjections.summaryKeys().has('forgeWorktree')).toBe(true)
   })
 
-  it('starts from the directory the Session header records', () => {
-    expect(forgeWorktreeProjection.init(plainSession('/work/repo').header)).toEqual({ ...EMPTY, cwd: '/work/repo' })
+  it('starts from the directory the Session header records', async () => {
+    expect(forgeWorktreeProjection.init((await plainSession('/work/repo')).header)).toEqual({ ...EMPTY, cwd: '/work/repo' })
   })
 
-  it('ignores a directory change an earlier release recorded, as the working-directory service does', () => {
-    const session = plainSession('/work/repo')
+  it('ignores a directory change an earlier release recorded, as the working-directory service does', async () => {
+    const session = await plainSession('/work/repo')
     const state = forgeWorktreeProjection.init(session.header)
     expect(forgeWorktreeProjection.apply(state, session.append('working-directory/change', { cwd: WORKTREE.path }))).toBe(state)
   })

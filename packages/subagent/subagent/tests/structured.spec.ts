@@ -806,7 +806,7 @@ describe('in-process structured output', () => {
       // from under the live child: the registration rides the CHILD's fiber.
       disposeProvider()
       const child = run.localAgent
-      expect(ctx.tools.get(STRUCTURED_OUTPUT_TOOL, child)).toBeDefined()
+      expect(ctx.tools.get(STRUCTURED_OUTPUT_TOOL, child)?.environment).toBe('independent')
       const result = await run.result
       expect(result.structured).toEqual({ answer: 4 })
       expect(ctx.agents.get(run.id)).toBeUndefined()

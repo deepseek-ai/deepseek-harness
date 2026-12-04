@@ -281,7 +281,11 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
     }
     /** Rows of the View tab row's More menu; the header shows More only while this list has registrations. */
     'conversation.session.header.views.actions': { kind: 'list'; scope: 'root'; owner: ConversationViewActionsOwnerProps }
-    /** Registered Conversation target Views, rendered one at a time. */
+    /**
+     * Registered Conversation target Views, rendered one at a time. The active tab bar extends 1px into the
+     * View's top edge at z-index 1; a View with positioned z-indexed content at that edge, such as a sticky
+     * header, sets `isolation: isolate` on its root so the bar stays visible.
+     */
     'conversation.view': { kind: 'list'; scope: 'session'; owner: ConvViewOwnerProps }
     /**
      * Selector-routed replacements for the current Session's resident composer; fixed overlays must

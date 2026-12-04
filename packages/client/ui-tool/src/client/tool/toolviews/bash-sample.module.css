@@ -1,8 +1,6 @@
-/* Bash toolview: same geometry/tokens as ToolRow (figma Bash · description),
-   plus the expand-gated terminal card under the summary line. */
+/* Bash toolview: a DisclosureRow header (figma Bash · description) over the
+   expand-gated terminal card. */
 
-/* Summary line over the terminal card; the summary row keeps its own 24px
-   height, so the card is a column around it rather than a change to it. */
 .card {
   display: flex;
   flex-direction: column;
@@ -82,94 +80,6 @@
 .commandInput {
   --dsl-command-whitespace: pre-wrap;
   color: var(--dsw-alias-label-secondary);
-}
-
-/* ToolRow's unified expand interaction, replicated per the registrant
-   posture: pointer on the expandable row (the icon→chevron hover preview is
-   the affordance, no row fill). */
-.root[data-expandable] {
-  cursor: pointer;
-}
-
-.root {
-  display: flex;
-  align-items: center;
-  height: calc(24px + var(--dsh-content-font-delta, 0px));
-  min-width: 0;
-  color: var(--dsw-alias-label-tertiary);
-  transition: color 100ms ease;
-}
-
-@media (hover: hover) {
-  .root:hover {
-    color: var(--dsw-alias-label-secondary);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .root {
-    transition: none;
-  }
-}
-
-.leading {
-  position: relative; /* .chevronHover overlay anchor */
-  flex: none;
-  width: calc(16px + var(--dsh-content-font-delta, 0px));
-  height: calc(16px + var(--dsh-content-font-delta, 0px));
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin-right: 6px;
-  color: inherit;
-}
-
-/* Same glyph-scaling rule as DisclosureRow's leading: the CSS edge overrides
-   the svg attributes so the 14px business glyph follows the font-size delta.
-   TODO: this bash header duplicates the DisclosureRow structure, and the glyph
-   rule is also copied in DisclosureRow, MessageItem .compactionLeading and
-   .inheritedHistoryIcon, ChatGroupSeat, SkillRow, and MessageIconActions (at
-   15px); migrating the bash row onto the shared DisclosureRow removes this
-   copy. */
-.leading svg:not([data-state]) {
-  width: calc(14px + var(--dsh-content-font-delta, 0px));
-  height: calc(14px + var(--dsh-content-font-delta, 0px));
-}
-
-.chevron {
-  color: inherit;
-}
-
-/* Hover preview on the expandable row: the idle icon crossfades (100ms) into
-   a down chevron before the row is opened — same overlay as ToolRow. */
-.iconIdle {
-  display: inline-flex;
-  opacity: 1;
-  transition: opacity 100ms ease;
-}
-
-.chevronHover {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  opacity: 0;
-  transition: opacity 100ms ease;
-}
-
-@media (hover: hover) {
-  .root:hover .iconIdle {
-    opacity: 0;
-  }
-
-  .root:hover .chevronHover {
-    opacity: 1;
-  }
-}
-
-.title {
-  flex: none;
-  font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
 
 .sep {

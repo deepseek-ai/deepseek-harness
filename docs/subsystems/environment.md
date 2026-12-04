@@ -12,9 +12,19 @@ The [single SSH](../../packages/experimental/environment-ssh/README.md), [SSH co
 
 ## Definitions and runs
 
-`define(fn, options)` binds a self-contained function, its result validation and its origin handlers and returns an `EnvironmentRunner`. Each call of the runner with an environment handle, arguments and a signal runs the function at most once: it resolves the handle's current registration, sends the arguments with the hash of the definition's function source and origin method names, adding the definition itself until the connection's daemon holds it, and validates the returned value through the definition's `result`. Defining contacts no environment. The registry and origin handlers run in dsh. Each run occupies a worker thread of the target execution process, so a function that blocks delays no other run. `EnvironmentContext` belongs to that process and supplies its filesystem, paths, working directory, platform, process execution, signal, limits and typed `origin` methods. Origin calls are restricted to the active run and its owning connection.
+`define(fn, options)` binds a self-contained function, its result validation and its origin handlers and returns an `EnvironmentRunner`. Each call of the runner with an environment handle, arguments and a signal runs the function at most once: it resolves the handle's current registration, sends the arguments with the hash of the definition's function source and origin method names, adding the definition itself until the connection's daemon holds it, and validates the returned value through the definition's `result`. Defining contacts no environment. The registry and origin handlers run in dsh. Each run occupies a worker thread of the target execution process, so a function that blocks delays no other run. `EnvironmentContext` belongs to that process and supplies its filesystem, paths, working directory, platform, process execution, signal, limits and typed `origin` methods, and the path of the ripgrep executable its provider installed, when there is one. Origin calls are restricted to the active run and its owning connection.
 
 Arguments, results and origin values are `EnvironmentValue`s copied by structured clone, so they may carry binary data as `Uint8Array`, `undefined`, dates, maps and sets. `limits.maxMessageBytes`, on the registry and in `EnvironmentContext`, bounds each encoded message; the registry splits messages larger than a frame automatically. A run whose function throws fails with `ENVIRONMENT_RUN_FAILED`, and its `EnvironmentError.remote` holds the thrown error's name, message and string code.
+
+## Handshake
+
+Every connection starts with an `auth` request the registry sends and the daemon answers. The request carries the host's `protocol` (`{ major, minor }`), the capabilities it requires of the daemon, its own package version, the accepted authentication mechanisms and the connection's limits. The reply carries the daemon's protocol, its capability list and `EnvironmentCapabilities`. This release speaks protocol 1.0, which defines no capability names, so both lists are empty. Each message drops a field the receiving release does not know, so a `minor` addition never breaks a connection. The verdict is fixed for the connection: an unequal protocol `major`, or a daemon missing a capability the host requires, closes it with `ENVIRONMENT_PROTOCOL_UNSUPPORTED`, whose message names both versions and protocols, the missing capabilities, the daemon's absolute path and the action.
+
+## Sandbox policy
+
+A run carries a `SandboxExecutionPolicy` from `@deepseek-ai/dsh-sandbox` as its `sandbox` option, with absolute paths on the target machine; absent means `danger-full-access`. `capabilities(handle, { signal })` reports `EnvironmentCapabilities`, negotiated in the handshake and cached per connection: the daemon's `platform`, its `cwd`, and its `EnvironmentSandboxCapability`, whose `runners` list the usable `bwrap` or `landlock` runners in preference order and whose `enforcement` is `full` exactly when one is usable and `none` otherwise. A daemon that reports `none` still runs a confined mode: its file guard fences the run's writes, and each command the run starts fails with `SANDBOX_UNAVAILABLE`, naming the mode and the platform, instead of running unconfined.
+
+`EnvironmentSandbox` reports the run's policy read-only — `mode`, `enforcement`, `workspaceRoot`, `additionalWritableRoots` and `canWrite(absolutePath)` — so a run cannot widen it. `env.fs` resolves the real path of every write-class operation and refuses a target outside the policy's writable roots with `SANDBOX_DENIED`, so a path that escapes through `..`, a symlink or a hard link is refused by where it really is; reads stay unrestricted, as locally. Each `exec` result carries `EnvironmentExecSandbox`: the run's `mode`, the runner's `enforcement` when it wrapped the command, and `denied` when that command's own failure was a refused file effect. A runner that cannot start the command rejects the exec with `SANDBOX_UNAVAILABLE` rather than running it unconfined.
 
 The registry owns the protocol and caches one independent connection per registration; transports own execution-process startup and shutdown. Unsent work can reconnect once; sent runs are never replayed. Cancellation and connection failures do not roll back completed effects. A run in progress never switches to a replacement registration sharing its handle. The [package reference](../../packages/experimental/environment/README.md) owns execution restrictions, trust mechanisms, cancellation and error semantics.
 
@@ -61,6 +71,18 @@ list(): readonly EnvironmentInfo[]
  * @returns its handle and display name; throws when the environment is unavailable.
  */
 get(handle: EnvironmentHandle): EnvironmentInfo
+
+/**
+ * Read what one environment's daemon can enforce: its platform, its working directory and its sandbox capability.
+ * Opens or reuses the environment's connection, so the facts are those of the daemon serving this registration; a
+ * daemon that goes idle and restarts reports the facts of its replacement.
+ * @param handle - provider-owned environment identifier.
+ * @param options - cancellation while the connection opens.
+ * @returns the daemon's platform, working directory and sandbox capability.
+ * @throws {EnvironmentError} `ENVIRONMENT_UNREACHABLE` when the daemon cannot be reached, `ENVIRONMENT_DISPOSED`
+ * after disposal, and a transport's own `HarnessError`.
+ */
+async capabilities(handle: EnvironmentHandle, options: { readonly signal: AbortSignal }): Promise<EnvironmentCapabilities>
 
 /**
  * Define `fn` for execution processes; each run names its environment. Only its source text and the names of its origin

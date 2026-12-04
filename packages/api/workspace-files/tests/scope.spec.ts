@@ -6,6 +6,7 @@ import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { describe, expect, it, vi } from 'vitest'
 import WorkspaceFiles from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const CAPS = {
   maxBytes: 1024,
@@ -50,10 +51,11 @@ describe('Workspace Files Session scope lookup', () => {
     ctx.provide('sessionPersistence', { stat } as never)
     ctx.provide('sessionProjectionCache', { cachedSnapshot } as never)
     const sessions = await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const typert = await ctx.plugin(TypertRegistry)
     const workspaceFiles = await ctx.plugin(WorkspaceFiles, CAPS)
     try {
-      const live = ctx.sessions.create(liveId, { meta: { cwd: liveRoot, origin: 'subagent' } })
+      const live = await createLiveSession(ctx, { id: liveId, meta: { cwd: liveRoot, origin: 'subagent' } })
       await expect(ctx.workspaceFiles.scopeOf(liveId)).resolves.toEqual({ sessionId: liveId, workspaceRoot: liveWorktree })
       expect(resolvePolicy).toHaveBeenCalledWith({ session: live })
       await expect(ctx.workspaceFiles.scopeOf(coldId)).resolves.toEqual({ sessionId: coldId, workspaceRoot: coldWorktree })
@@ -89,12 +91,13 @@ describe('Workspace Files Session scope lookup', () => {
     ctx.provide('sandboxPolicy', { workspaceRoot: fallbackRoot, resolve: resolvePolicy } as never)
     ctx.provide('sessionPersistence', { stat } as never)
     const sessions = await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const typert = await ctx.plugin(TypertRegistry)
     const workspaceFiles = await ctx.plugin(WorkspaceFiles, CAPS)
 
     try {
-      ctx.sessions.create(liveId, { meta: { cwd: liveRoot, origin: 'subagent' } })
-      ctx.sessions.create(liveFallbackId, { meta: { origin: 'subagent' } })
+      await createLiveSession(ctx, { id: liveId, meta: { cwd: liveRoot, origin: 'subagent' } })
+      await createLiveSession(ctx, { id: liveFallbackId, meta: { origin: 'subagent' } })
       expect(ctx.get('agents')).toBeUndefined()
       const lookup = ctx.typert.lookups.get('workspaceFileScope')
       expect(lookup).toMatchObject({

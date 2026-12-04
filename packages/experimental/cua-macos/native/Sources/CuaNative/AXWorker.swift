@@ -115,7 +115,8 @@ actor AXWorker {
         let hover = hovers[handle] ?? AXHover()
         hovers[handle] = hover
         guard try hover.move(to: element, in: windowID, access: ax()) else {
-            throw NativeFailure(code: "HOVER_UNAVAILABLE", message: "No enabled element at this target or in its ancestors offers both AXShowAlternateUI and AXShowDefaultUI. No input was sent and the pointer did not move. Use click on an available control or performAction with an action from listActions.")
+            throw NativeFailure(code: "HOVER_UNAVAILABLE", message: WindowPointerInput.hoverUnavailableMessage(
+                windowID: windowID, foundElement: element != nil, onCurrentSpace: WindowPointerInput.currentSpaceMembership(windowID)))
         }
         return .result(Self.mouseMoveResult(route: "accessibility", pointerMoved: false))
     }
@@ -350,6 +351,10 @@ actor AXWorker {
             } catch let failure as NativeFailure {
                 throw Self.observationFailure(failure)
             }
+            if let window, projection.frame == .noWindowRoot,
+               WindowSpaces().memberships(windowIDs: [window])[window]?.onCurrentSpace == false {
+                throw NativeFailure(code: "WINDOW_ON_OTHER_SPACE", message: "Accessibility does not expose window \(window) on another Space. Inspect its getScreenshot() and verify the effect of each coordinate input, or ask the user to switch to its Space.")
+            }
             _ = try validateIdentity(handle)
             try NativePlatform.requireUnlocked(observeSession())
             try NativePlatform.requireAccessibility()
@@ -415,8 +420,11 @@ actor AXWorker {
                                 suffix: params.optionalString("suffix"), mode: params.optionalString("selectionType") ?? "text")
         case "toggleMouse":
             let id = try params.windowID()
+            _ = try NativePlatform.ownedWindow(identity.pid, id)
             guard NativePlatform.frontPID() == identity.pid else {
-                throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Activate the selected application before pressing a mouse button")
+                throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Pressing a mouse button requires the selected application in front. "
+                    + WindowPointerInput.foregroundAdvice(windowID: id, appInFront: false,
+                                                          onCurrentSpace: WindowPointerInput.currentSpaceMembership(id)))
             }
             let window = try ax().coordinateWindow(identity, id, budget: &recovery).window
             let route = WindowRoute(owner: identity, windowID: id, bounds: window.bounds)
@@ -464,8 +472,7 @@ actor AXWorker {
             if method == "mouseMove" {
                 try WindowPointerInput.validate(point, in: route)
                 if !useSystemInput {
-                    var hit = try ax().element(at: CGPoint(x: window.bounds.x + point.x, y: window.bounds.y + point.y), owner: identity)
-                    if let target = hit, try ax().windowID(target) != window.windowID { hit = nil }
+                    let hit = try await ax().hoverElement(at: point, in: route, deadline: deadline)
                     return try moveUsingAX(hit, windowID: window.windowID, handle: handle)
                 }
                 return .mouseMove(route, point)

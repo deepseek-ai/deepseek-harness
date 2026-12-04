@@ -8,7 +8,6 @@
  * The service requires the projection registry, omits the command without its
  * registry, and removes the projection key on unload (HMR safety).
  */
-
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
@@ -203,6 +202,17 @@ describe('/permission command', () => {
     })
     expect(session.snapshotEvents().filter(event =>
       event.type !== 'command/run' && event.type !== 'command/done')).toEqual(before)
+  })
+
+  it('surfaces a listener veto during the switch with its own message', async () => {
+    const { ctx, session } = await harness()
+    const { agent } = await agentFor(ctx, session)
+    ctx.on('internal/dispatch', (_mode, name, args) => {
+      if (name !== 'session/event') return
+      if ((args[1] as { type?: string }).type === 'sandbox/mode') throw new Error('close the persistent terminal first')
+    })
+    const execution = await ctx.commands.execute(agent, '/permission danger-full-access', [], new AbortController().signal)
+    expect(execution?.result).toEqual({ kind: 'error', text: 'close the persistent terminal first' })
   })
 })
 

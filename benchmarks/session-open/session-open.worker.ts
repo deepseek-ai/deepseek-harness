@@ -8,16 +8,16 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import {
-  interruptedTurnClosers,
   type SessionId,
   SessionLogOffset,
 } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import SessionStore, { SessionPreparation } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { Session, SessionPreparation } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry, { type AgentHandle } from '@deepseek-ai/dsh-agent'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import type {
   SessionEventSearchPage,
   SessionEventSearchRequest,
@@ -66,7 +66,6 @@ export interface SessionOpenWorkerReport {
   readonly totalMs: number
   readonly phases?: {
     readonly openMs: number
-    readonly readMs: number
     readonly sessionRestoreMs: number
     readonly projectionMs: number
   }
@@ -146,6 +145,7 @@ async function installProjectionSet(ctx: Context): Promise<void> {
 /** Owns one initialized Host and the live endpoint retained through its final GC sample. */
 class SessionBenchmarkHost {
   private preparation: SessionPreparation | undefined
+  private data: SessionData | undefined
   private agentHandle: AgentHandle | undefined
   private historyAbort: AbortController | undefined
   private historyIterator: AsyncIterator<unknown> | undefined
@@ -162,10 +162,10 @@ class SessionBenchmarkHost {
     const agentScenario = scenario === 'agent-resume'
     if (agentScenario) await mountAgentLoopTestDependencies(ctx)
     else {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(AgentRegistry)
       await ctx.plugin(SessionStore)
-      await ctx.plugin(PersistedSessionDataService)
     }
     await installProjectionSet(ctx)
     await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
@@ -207,6 +207,7 @@ class SessionBenchmarkHost {
     this.historyAbort?.abort(new Error('Session opening benchmark complete'))
     await this.historyIterator?.return?.()
     await this.agentHandle?.dispose()
+    await this.data?.close()
     this.preparation?.[Symbol.dispose]()
     this.retained = undefined
     await this.ctx.fiber.dispose()
@@ -232,21 +233,12 @@ class SessionBenchmarkHost {
     readonly phases: NonNullable<SessionOpenWorkerReport['phases']>
   }> {
     let phaseStarted = performance.now()
-    const handle = await this.ctx.sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
+    const data = await this.ctx.sessionData.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), { mode: 'write' })
+    this.data = data
     const openMs = performance.now() - phaseStarted
+    const seed = data.snapshotEvents()
     phaseStarted = performance.now()
-    const read = await handle.read()
-    await handle.close()
-    const readMs = performance.now() - phaseStarted
-    phaseStarted = performance.now()
-    const repaired = [...read.events, ...interruptedTurnClosers(read.events)]
-    const seed = repaired
-    const preparation = SessionPreparation.create(this.ctx.sessions.prepare(brandString<SessionId>(SYNTHETIC_SESSION_ID), {
-      seed,
-      meta: structuredClone(handle.header),
-      inheritedEventCount: handle.inheritedEventCount,
-      eventState: read.eventState,
-    }))
+    const preparation = SessionPreparation.create(Session.fromData(data, { mode: 'restore' }))
     this.preparation = preparation
     const sessionRestoreMs = performance.now() - phaseStarted
     phaseStarted = performance.now()
@@ -260,7 +252,7 @@ class SessionBenchmarkHost {
     this.retained = { preparation, projection, seed }
     return {
       events: preparation.session.seq,
-      phases: { openMs, readMs, sessionRestoreMs, projectionMs },
+      phases: { openMs, sessionRestoreMs, projectionMs },
     }
   }
 

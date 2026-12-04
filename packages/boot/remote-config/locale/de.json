@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Remote-Konfiguration",
+    "description": "Konfiguration regelmäßig abrufen und anderen Plugins zwischengespeicherte Werte bereitstellen."
+  }
+}

@@ -99,7 +99,7 @@ TypeScript 7 原生编译器同时解决这两个问题，但它的包里没有 
 
 打开实验开关或指定了原生编译器的机器，冷跑的 `typecheck` 和 `build` 用官方编译器快四到五倍，用 tsrs 更快。两者的 build mode 都核对每一个记录在案的输入，所以 pre-push 的增量检查会报出传递依赖方中的错误。一个 project 记录的输入都不比它的 tsbuildinfo 文件新时，它们的 build mode 认为这个 project 已是最新。有输入变新时，它们先核对内容，内容变了才重写产物：`package.json` 被 touch、`pnpm install` 重写了若干个 `package.json`，或者 `typecheck` 重新生成了 Typert 声明之后，下一次运行会重新核对受影响的 project，并且只重写它们的 tsbuildinfo 文件。任何构建设置一个变量就可以在三个编译器之间切换，并且有一条命令可以比较其中任意两个。
 
-不加配置时，每个 PR 都经过两个 TypeScript 大版本的类型检查：lint job 里用 TypeScript 6，交叉检查的 job 里用官方 TypeScript 7 编译器，而每一次构建用的都是 TypeScript 6。交叉检查的 job 是 PR 必须通过的检查里唯一新增的一项：只有 TypeScript 7 才拒绝的代码（例如一条 TS2883）会让它失败，不会在默认值更改之前积累在 `master` 上；测量基线之后的十四个提交曾新增两条 TS2883 诊断。这个 job 在构建之后多占用一个 runner：各 PR 工作流同时活跃的 worker job 峰值从十五个升到十六个，即现有的上限。
+不加配置时，每个 PR 都经过两个 TypeScript 大版本的类型检查：lint job 里用 TypeScript 6，交叉检查的 job 里用官方 TypeScript 7 编译器，而每一次构建用的都是 TypeScript 6。交叉检查的 job 是 PR 必须通过的检查里唯一新增的一项：只有 TypeScript 7 才拒绝的代码（例如一条 TS2883）会让它失败，不会在默认值更改之前积累在 `master` 上；测量基线之后的十四个提交曾新增两条 TS2883 诊断。这个 job 在构建之后多占用一个 runner，把各 PR 工作流同时活跃的 worker job 在当时计划中的峰值从十五个升到十六个；当前上限由[PR CI job concurrency](2026-12-02-pr-ci-job-concurrency.zh.md)负责。
 
 仓库变量设为 `1` 时，每个工作流都用官方 TypeScript 7 编译器编译，交叉检查的 job 用 TypeScript 6 检查。这时发布构建也由官方编译器编译：它的 `lib/types` 产物的文本，在 15,364 个文件中有 9,524 个与 TypeScript 6 的产物不同，打包出的 759 个 `.js` 文件中有五个因下文所述的辅助函数而不同。Windows 和 macOS 的 job 这时会在官方编译器没有运行过的平台上启动它；原生编译器只在 Linux x64 上运行过。web snapshot job 里启动 `dev:web` 的那个浏览器测试，这时用的是官方编译器的原生 watch，而不是轮询。lint job 里必需的 `typecheck` 以相互重叠的步骤运行官方编译器，下文所述两个 face 之间的竞争可能让它偶发失败；交叉检查的 job 步骤串行，没有这个竞争。Wine 门禁与 `verify-node-next-types` 按名字启动 `typescript6`，不跟随这个开关。
 

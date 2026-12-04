@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-11-24-session-auto-resume-source.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-11-24-session-auto-resume-source.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-11-24-session-auto-resume-source:
+  en: 48ce41c8c56569b6
+  zh: 8c95d549dbd73baa
+/2026-11-24-session-auto-resume-source/summary:
+  en: 46269a6326b95132
+  zh: 394dba7d13d1e9b3
+/2026-11-24-session-auto-resume-source/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-11-24-session-auto-resume-source/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-11-24-session-auto-resume-source/compatibility:
+  en: 2f90b65dae4ed5da
+  zh: 7ff13cb37edd8e9f
+/2026-11-24-session-auto-resume-source/verification:
+  en: 06ea00178e7fa2d0
+  zh: 6dab518ffebee229
+/2026-11-24-session-auto-resume-source/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

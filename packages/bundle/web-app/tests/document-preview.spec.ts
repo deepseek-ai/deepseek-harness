@@ -13,6 +13,7 @@ import * as DocumentPreview from '@deepseek-ai/dsh-client-ui-sidebar-documentpre
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { FsError } from '@deepseek-ai/dsh-fs'
@@ -52,6 +53,7 @@ it('loads the shipped Office rows with separately patched settings and authorize
   ], (message) => { throw new Error(message) }).data
   expect(configured.find(row => row.id === 'ui-sidebar-documentpreview')!.config).toEqual(clientConfig)
   await writeFile(configPath, JSON.stringify([
+    { name: '@deepseek-ai/dsh-agent-loop-testkit' },
     { name: '@deepseek-ai/dsh-session-store' },
     { name: '@deepseek-ai/dsh-session-projection' },
     { name: '@deepseek-ai/dsh-sandbox-policy', config: { workspaceRoot: directory } },
@@ -77,6 +79,7 @@ it('loads the shipped Office rows with separately patched settings and authorize
   ctx.loader.builtins.include = Include
   // Loader's native imports must share the test's source-plane Service classes.
   const modules = new Map<string, unknown>([
+    ['@deepseek-ai/dsh-agent-loop-testkit', MemorySessionDataService],
     ['@deepseek-ai/dsh-session-store', SessionStore],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-sandbox-policy', SandboxPolicyService],
@@ -102,7 +105,7 @@ it('loads the shipped Office rows with separately patched settings and authorize
   expect(preview.office.get()).toEqual({ maxCachedEntries: 3, maxCachedBytes: 8192, maxPending: 8, maxReaders: 32 })
 
   const id = brandString<SessionId>('office-loader')
-  const session = ctx.sessions.create(id, { meta: { cwd: directory } })
+  const session = await createLiveSession(ctx, { id, meta: { cwd: directory } })
   const lookup = ctx.typert.lookups.get('workspaceFileScope')!
   const scope = await lookup.resolve(id) as WorkspaceFileScope | undefined
   if (scope === undefined) throw new Error('Expected the Session workspace scope')

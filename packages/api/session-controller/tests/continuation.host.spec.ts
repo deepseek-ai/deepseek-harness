@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { type SessionId, SessionSeq, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -87,9 +88,10 @@ it('publishes a complete-log result independently of the visible page and releas
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const fiber = await ctx.sessionProjections.register(definition)
-  const session = ctx.sessions.create(brandString<SessionId>('continued'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('continued') })
   expect(ctx.sessionProjections.snapshot(session).values.conversationContinuation).toBeNull()
   const history: SessionEvent[] = []
   ctx.on('session/event', (_session, event) => { history.push(event) })
@@ -125,9 +127,10 @@ it('restores valid, absent and outdated checkpoints through the registry', async
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.sessionProjections.register(definition)
-  const session = ctx.sessions.create(brandString<SessionId>('restored'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('restored') })
   const log = events(failed('SERVER'))
   const checkpoint = { conversationContinuation: { ver: 4, seq: SessionSeq(2), val: fold(log.slice(0, 3)) } }
   const restore = (rows: typeof checkpoint | Record<string, never>, tail: readonly SessionEvent[], base: number) =>

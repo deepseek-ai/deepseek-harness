@@ -6,7 +6,10 @@
 import type { Script } from 'node:vm'
 import type { MessagePort } from 'node:worker_threads'
 import type { ThrownFields } from './protocol.ts'
-import type { EnvironmentContext, EnvironmentExecResult, EnvironmentHostHandler, EnvironmentLimits, EnvironmentValue } from './types.ts'
+import type { RunSandbox } from './sandbox.ts'
+import type {
+  EnvironmentContext, EnvironmentExecResult, EnvironmentHostHandler, EnvironmentLimits, EnvironmentSandbox, EnvironmentValue,
+} from './types.ts'
 
 /** An error crossing the worker boundary; structured cloning alone drops custom names and `code`. */
 export interface WorkerError {
@@ -33,6 +36,10 @@ export type ToWorker =
     readonly args: unknown
     readonly methods: readonly string[]
     readonly limits: EnvironmentLimits
+    /** The run's sandbox facts; the worker reads the policy fields and leaves `policy` and `runner` to the daemon. */
+    readonly sandbox: RunSandbox
+    /** The daemon's `--ripgrep` executable, read as `env.ripgrep`; undefined when the daemon has none. */
+    readonly ripgrep: string | undefined
   }
   | { readonly type: 'cancel'; readonly reason: WorkerError }
   | { readonly type: 'settle'; readonly id: number; readonly outcome: WorkerOutcome }
@@ -58,6 +65,16 @@ export interface WorkerErrorHandlers {
 
 type RunContext = EnvironmentContext<Record<string, EnvironmentHostHandler>>
 
+/** One fenced member of `node:fs/promises`: the parameter indexes whose paths the policy checks, and `open`'s flags. */
+interface Fence {
+  readonly paths: readonly number[]
+  /** The parameter holding `open`'s flags; a call whose flags do not write is not fenced, and its handle's writes are. */
+  readonly flags?: number
+  /** The parameter holding an options object whose `flag` names the access; a call whose flag does not write is not fenced. */
+  readonly option?: number
+}
+
+
 /**
  * Serve the runs posted to `port`, one at a time. Each run evaluates its source in a fresh `node:vm` context; the
  * worker compiles the source of each definition hash once. `exec` and origin calls become requests to the main thread;
@@ -68,8 +85,63 @@ type RunContext = EnvironmentContext<Record<string, EnvironmentHostHandler>>
 export function runWorker(port: MessagePort): WorkerErrorHandlers {
   const vm = process.getBuiltinModule('node:vm')
   const fs = process.getBuiltinModule('node:fs/promises')
+  const { constants } = process.getBuiltinModule('node:fs')
   const path = process.getBuiltinModule('node:path')
+
+  /**
+   * The path one `node:fs/promises` argument names, in the three forms that face documents. Declared here because the
+   * worker evaluates this function's own text, which cannot see module-scope helpers.
+   * @param argument - the argument at a path position.
+   * @returns the path as a string, or undefined for a form this face does not document.
+   */
+  const pathFormOf = (argument: unknown): string | undefined => {
+    if (typeof argument === 'string') return argument
+    if (argument instanceof URL) return process.getBuiltinModule('node:url').fileURLToPath(argument)
+    if (Buffer.isBuffer(argument)) return argument.toString()
+    return undefined
+  }
+
+  /**
+   * Write-class members of `node:fs/promises` and the parameters that name what they change. A hard link is fenced on
+   * both sides: the new name, and the existing file whose bytes it would expose to a write under a link inside the roots.
+   */
+  const FENCED: { readonly [member: string]: Fence } = {
+    writeFile: { paths: [0] },
+    appendFile: { paths: [0] },
+    copyFile: { paths: [1] },
+    cp: { paths: [1] },
+    mkdir: { paths: [0] },
+    mkdtemp: { paths: [0] },
+    mkdtempDisposable: { paths: [0] },
+    rename: { paths: [0, 1] },
+    unlink: { paths: [0] },
+    rm: { paths: [0] },
+    rmdir: { paths: [0] },
+    chmod: { paths: [0] },
+    chown: { paths: [0] },
+    lchown: { paths: [0] },
+    lchmod: { paths: [0] },
+    truncate: { paths: [0] },
+    utimes: { paths: [0] },
+    lutimes: { paths: [0] },
+    symlink: { paths: [1] },
+    link: { paths: [0, 1] },
+    open: { paths: [0], flags: 1 },
+    readFile: { paths: [0], option: 1 },
+  }
+
+
+  /**
+   * `FileHandle` members that change a file through a handle opened without write access: `chmod`, `chown`, `utimes`,
+   * `truncate` and the writes need no `O_WRONLY`/`O_RDWR` on POSIX, so a read-only handle would escape the fence.
+   */
+  const MUTATING_HANDLE: ReadonlySet<string> = new Set([
+    'chmod', 'chown', 'utimes', 'truncate', 'write', 'writev', 'writeFile', 'appendFile',
+  ])
+
   const { types } = process.getBuiltinModule('node:util')
+  /** `open` flags that reach a file for writing: any of them fences the target path. */
+  const WRITE_ACCESS = constants.O_WRONLY | constants.O_RDWR | constants.O_APPEND | constants.O_CREAT | constants.O_TRUNC
   const scripts = new Map<string, Script>()
   const requests = new Map<number, PromiseWithResolvers<unknown>>()
   let nextRequest = 1
@@ -110,7 +182,7 @@ export function runWorker(port: MessagePort): WorkerErrorHandlers {
     return await reply.promise
   }
 
-  const run = async ({ hash, source, args, methods, limits }: Extract<ToWorker, { type: 'run' }>): Promise<void> => {
+  const run = async ({ hash, source, args, methods, limits, sandbox: facts, ripgrep }: Extract<ToWorker, { type: 'run' }>): Promise<void> => {
     const controller = new AbortController()
     const { signal } = controller
     const timers = new Set<NodeJS.Timeout>()
@@ -149,6 +221,125 @@ export function runWorker(port: MessagePort): WorkerErrorHandlers {
       }
     }
     current = { controller, finish }
+    /**
+     * Resolve a path to its real location: every existing component followed, the missing suffix kept. A dangling
+     * symbolic link resolves to its target, where a write through it would land; `realpath` fails `ELOOP` on a cycle or
+     * an over-long chain, which bounds the links followed.
+     * @param target - the path to resolve.
+     */
+    const canonical = async (target: string): Promise<string> => {
+      const missing: string[] = []
+      for (let current = path.resolve(target);;) {
+        try {
+          const real = await fs.realpath(current)
+          return missing.length === 0 ? real : path.join(real, ...missing)
+        } catch (error) {
+          // A component that does not exist yet is appended to its nearest existing ancestor; any other failure is the
+          // caller's own, such as a directory it may not traverse.
+          const code = (error as NodeJS.ErrnoException).code
+          if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error
+          let link: string | undefined
+          try {
+            link = await fs.readlink(current)
+          } catch (_notLink) {
+            // Not a symbolic link, or not there at all: the component is missing, as the realpath failure said.
+          }
+          if (link !== undefined) {
+            const resolved = await canonical(path.resolve(path.dirname(current), link))
+            return missing.length === 0 ? resolved : path.join(resolved, ...missing)
+          }
+          const parent = path.dirname(current)
+          // The filesystem root resolves on every supported host; the guard keeps a host where it cannot from looping.
+          /* v8 ignore next -- depends on the root directory being unreadable. */
+          if (parent === current) return path.resolve(target)
+          missing.unshift(path.basename(current))
+          current = parent
+        }
+      }
+    }
+    /** Whether a resolved path is one of the run's writable roots or lies beneath one. */
+    const inside = (resolved: string): boolean => facts.writableRoots.some((root) => {
+      const relative = path.relative(root, resolved)
+      return relative !== '..' && !relative.startsWith(`..${path.sep}`)
+    })
+    /** The refusal of one write-class operation, naming the path, the mode and the roots that would have allowed it. */
+    const denied = (operation: string, target: string, resolved: string): Error => {
+      const located = resolved === target ? `"${target}"` : `"${target}" (resolves to "${resolved}")`
+      const roots = facts.mode === 'workspace-write' ? [facts.workspaceRoot, ...facts.additionalWritableRoots] : []
+      return Object.assign(
+        new Error(
+          `cannot ${operation} ${located}: file access denied under ${facts.mode} mode`
+          + (roots.length === 0 ? '' : `; writable roots: ${roots.join(', ')}`),
+        ),
+        // Inline: a worker evaluates this function's text and cannot import the daemon's modules.
+        { name: 'SandboxError', code: 'SANDBOX_DENIED' },
+      )
+    }
+    /** Whether `open`'s flags reach the file for writing; a read-only handle writes nothing, so it is not fenced. */
+    const writesFlags = (flags: unknown): boolean => {
+      if (typeof flags === 'string') return flags.startsWith('w') || flags.startsWith('a') || flags.includes('+')
+      // A numeric access mode is fenced by its write bits; any other form is Node's own TypeError.
+      return typeof flags === 'number' && (flags & WRITE_ACCESS) !== 0
+    }
+    /** This run's sandbox policy, read-only: a frozen object cannot be widened by the code it governs. */
+    const sandbox: EnvironmentSandbox = Object.freeze({
+      mode: facts.mode,
+      enforcement: facts.enforcement,
+      workspaceRoot: facts.workspaceRoot,
+      additionalWritableRoots: Object.freeze([...facts.additionalWritableRoots]),
+      async canWrite(absolutePath: string): Promise<boolean> {
+        if (facts.mode === 'danger-full-access') return true
+        if (facts.mode === 'read-only') return false
+        return inside(await canonical(absolutePath))
+      },
+    })
+    /** `env.fs`: every write-class operation fences its target path by the policy; reads pass through. */
+    const fencedFs = (): typeof fs => {
+      if (facts.mode === 'danger-full-access') return fs
+      const fence = async (operation: string, params: readonly unknown[], paths: readonly number[]): Promise<void> => {
+        for (const index of paths) {
+          const argument = params[index]
+          // `node:fs/promises` takes a path as a string, a file URL or a byte buffer; each names the same target.
+          const target = pathFormOf(argument)
+          // A path form this face does not document is Node's own TypeError, not a policy decision.
+          if (target === undefined) continue
+          // `read-only` mutates nothing, whatever the target resolves to.
+          if (facts.mode === 'read-only') throw denied(operation, target, target)
+          const resolved = await canonical(target)
+          if (inside(resolved)) continue
+          throw denied(operation, target, resolved)
+        }
+      }
+      return new Proxy(fs, {
+        get: (target, key, receiver): unknown => {
+          const spec = typeof key === 'string' ? FENCED[key] : undefined
+          if (spec === undefined) return Reflect.get(target, key, receiver)
+          const operation = Reflect.get(target, key, receiver) as (...params: unknown[]) => Promise<unknown>
+          return async (...params: unknown[]): Promise<unknown> => {
+            const option: unknown = spec.option === undefined ? undefined : params[spec.option]
+            // An encoding string is not a flag; only an options object names the access.
+            const flag = typeof option === 'object' && option !== null ? (option as { flag?: unknown }).flag : undefined
+            const reading = spec.option !== undefined && !writesFlags(flag)
+            if (reading) return await operation.apply(target, params)
+            const confined = spec.flags !== undefined && !writesFlags(params[spec.flags])
+            if (!confined) await fence(String(key), params, spec.paths)
+            const result = await operation.apply(target, params)
+            if (!confined) return result
+            // A handle opened for reading still changes metadata, so every mutating member checks the same path.
+            return new Proxy(result as object, {
+              get: (handle, member): unknown => {
+                const value: unknown = Reflect.get(handle, member)
+                if (typeof member !== 'string' || !MUTATING_HANDLE.has(member) || typeof value !== 'function') return value
+                return async (...args: unknown[]): Promise<unknown> => {
+                  await fence(`${String(key)}.${member}`, params, spec.paths)
+                  return await (value as (...rest: unknown[]) => Promise<unknown>).apply(handle, args)
+                }
+              },
+            })
+          }
+        },
+      })
+    }
     try {
       let script = scripts.get(hash)
       if (script === undefined) {
@@ -185,7 +376,8 @@ export function runWorker(port: MessagePort): WorkerErrorHandlers {
       }))
       if (typeof fn !== 'function') throw new TypeError('Execution environment source must evaluate to a function')
       const env: RunContext = {
-        fs, path, cwd: process.cwd(), platform: process.platform, signal, limits,
+        fs: fencedFs(), path, cwd: process.cwd(), platform: process.platform, sandbox, signal, limits,
+        ...ripgrep === undefined ? {} : { ripgrep },
         exec: (argv, options) => request(id => ({
           type: 'exec', id, argv, options: { cwd: options?.cwd, input: options?.input },
         }), signal) as Promise<EnvironmentExecResult>,

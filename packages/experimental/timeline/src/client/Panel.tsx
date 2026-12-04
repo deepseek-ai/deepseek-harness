@@ -5,6 +5,7 @@ import type { PropsStore, ObservableSnapshot } from '@deepseek-ai/dsh-client-sto
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { Config } from '../config.ts'
 import { defaultReportCadence } from '../policy.ts'
+import type { IntervalReport, Task, Tree } from '../records.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { createViewStore, ViewState } from './store.ts'
@@ -116,6 +117,25 @@ export function Panel({
     restore.current = previous
     actions.update({ details: { ...state.details, [state.tab]: pages.slice(0, -1) } })
   }, [actions, pages, state.details, state.tab])
+  const closePage = useCallback((): void => {
+    /* v8 ignore next -- the detail page renders only while a page is open */
+    if (page === undefined) return
+    back(page)
+  }, [back, page])
+  const openTask = useCallback((tree: Tree['id'], task: Task['id']): void => {
+    open({ kind: 'task', tree, task })
+  }, [open])
+  const openReport = useCallback((report: IntervalReport['id']): void => {
+    open({ kind: 'report', report })
+  }, [open])
+  const removeTreeAndForget = useCallback(async (tree: Tree['id']) => {
+    const result = await removeTree(tree)
+    actions.forgetTree(tree)
+    return result
+  }, [actions, removeTree])
+  const toggleHistory = useCallback((historyOpen: boolean): void => {
+    actions.update({ historyOpen })
+  }, [actions])
   const tabIds = ['tasks', 'timeline'] as const
   return (
     <div
@@ -169,17 +189,18 @@ export function Panel({
           </button>
         ))}
       </div>
-      {view === undefined ? (
+      {view === undefined && (
         <p role="status">{t('loading')}</p>
-      ) : (
+      )}
+      {view !== undefined && (
         <div role="tabpanel" id={`${id}-content`} aria-labelledby={`${id}-${state.tab}`} tabIndex={0}>
-          {page !== undefined ? (
+          {page !== undefined && (
             <Details
               locale={locale}
               view={view}
               target={page.target}
               decimals={settings?.progressDecimals ?? 2}
-              back={() => { back(page) }}
+              back={closePage}
               open={open}
               requestTask={requestTask}
               playback={playback}
@@ -191,7 +212,8 @@ export function Panel({
               }}
               t={t}
             />
-          ) : state.tab === 'tasks' ? (
+          )}
+          {page === undefined && state.tab === 'tasks' && (
             <TaskTree
               sessionId={sessionId}
               view={view}
@@ -201,19 +223,16 @@ export function Panel({
               segmented={settings?.segmentedProgress ?? true}
               update={actions.update}
               toggle={actions.toggle}
-              openTask={(tree, task) => { open({ kind: 'task', tree, task }) }}
+              openTask={openTask}
               requestTask={requestTask}
               playback={playback}
               running={running}
               importTree={importTree}
-              removeTree={async (tree) => {
-                const result = await removeTree(tree)
-                actions.forgetTree(tree)
-                return result
-              }}
+              removeTree={removeTreeAndForget}
               t={t}
             />
-          ) : (
+          )}
+          {page === undefined && state.tab !== 'tasks' && (
             <>
               {settings?.reportsEnabled === false ? (
                 <p className="timeline-notice" role="status">
@@ -232,20 +251,20 @@ export function Panel({
                 state={state}
                 now={now}
                 update={actions.update}
-                openReport={(report) => { open({ kind: 'report', report }) }}
+                openReport={openReport}
                 t={t}
               />
             </>
           )}
-          {page === undefined ? (
+          {page === undefined && (
             <DiscussionHistory
               locale={locale}
               view={view}
               open={state.historyOpen}
-              onToggle={(historyOpen) => { actions.update({ historyOpen }) }}
+              onToggle={toggleHistory}
               t={t}
             />
-          ) : null}
+          )}
         </div>
       )}
     </div>

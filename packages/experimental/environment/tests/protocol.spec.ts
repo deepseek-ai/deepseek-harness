@@ -3,7 +3,8 @@ import { PassThrough, Transform, Writable } from 'node:stream'
 import { serialize } from 'node:v8'
 import { describe, expect, it, vi } from 'vitest'
 import {
-  asError, ENVIRONMENT_PROTOCOL_VERSION, minPartBytes, RemoteRequestError, RpcDisconnectedError, RpcNotSentError, RpcPeer,
+  asError, minPartBytes, missingCapabilities, protocolUnsupportedMessage, RemoteRequestError,
+  RpcDisconnectedError, RpcNotSentError, RpcPeer,
   type RpcHandler, type RpcLimits,
 } from '../src/protocol.ts'
 import { decodeFrames, frame, type WireFrame } from './fixtures/frames.ts'
@@ -90,6 +91,36 @@ function fill(id: number, target: number): number {
   expect(requestBytes(id, n)).toBe(target)
   return n
 }
+
+describe('protocol refusal', () => {
+  // Protocol 1.0 defines no capability names; `later` and `other` stand for names a later minor adds.
+  const daemon = { version: '1.0.0', node: '24.22.3', platform: 'linux', path: '/daemon.js', protocol: { major: 1, minor: 0 } }
+
+  it('names the capabilities one end lacks, in the order it requires them', () => {
+    expect(missingCapabilities(['later', 'other'], ['other', 'unrelated'])).toEqual(['later'])
+    expect(missingCapabilities(['later'], ['later', 'other'])).toEqual([])
+    expect(missingCapabilities([], [])).toEqual([])
+  })
+
+  it('names both ends, the daemon path and the capability to add', () => {
+    const host = { version: '2.0.0', protocol: { major: 1, minor: 1 }, requires: ['later'] }
+    const message = protocolUnsupportedMessage({ host, daemon: { ...daemon, capabilities: ['other'] } })
+    expect(message).toContain('The execution environment daemon at /daemon.js is version 1.0.0 speaking protocol 1.0 with capabilities other')
+    expect(message).toContain('this Harness is version 2.0.0 speaking protocol 1.1 and requires capabilities later')
+    expect(message).toContain('The daemon does not provide later.')
+    expect(message).toContain('Upgrade the daemon to a release that provides later; a transport that installs daemons replaces an older one by itself.')
+  })
+
+  it('names empty capability lists on both ends, and the major that both ends must reach', () => {
+    const host = { version: '2.0.0', protocol: { major: 2, minor: 0 }, requires: [] }
+    const message = protocolUnsupportedMessage({ host, daemon: { ...daemon, capabilities: [] } })
+    expect(message).toContain('speaking protocol 1.0 with no capabilities')
+    expect(message).toContain('speaking protocol 2.0 and requires no capabilities')
+    expect(message).toContain('A connection never mixes protocol majors.')
+    // The daemon is the older side here, so it is the side to upgrade.
+    expect(message).toContain('Upgrade the daemon so both ends speak protocol 2')
+  })
+})
 
 describe('RpcPeer', () => {
   it('round-trips structured-clone values, including binary data and undefined, in both directions', async () => {
@@ -467,13 +498,6 @@ describe('RpcPeer', () => {
       .toBe(`Execution environment peer sent a message of ${serialize(message).length} bytes, over maxMessageBytes (2048)`)
   })
 
-  it('names a peer that speaks the newline-delimited JSON of protocol 2', async () => {
-    const { peer, input } = raw()
-    input.write('{"type":"request","id":1,"method":"auth","params":{"protocol":2}}\n')
-    expect((await peer.closed).message)
-      .toBe(`Execution environment peer sent newline-delimited JSON, which protocol 2 and earlier use; this peer speaks protocol ${ENVIRONMENT_PROTOCOL_VERSION}`)
-  })
-
   it('closes on undecodable and invalid frames, unexpected requests and excess served requests', async () => {
     const undecodable = raw()
     undecodable.input.write(Buffer.from([0, 0, 0, 3, 1, 2, 3]))
@@ -645,5 +669,98 @@ describe('RpcPeer', () => {
     input.setEncoding('utf8')
     input.write(frame({ type: 'request', id: 1, method: 'echo', params: 'é' }))
     expect((await peer.closed).message).toBe('Execution environment channel delivered text; frames need a byte stream without an encoding')
+  })
+})
+
+describe('RpcPeer request with awaitStop', () => {
+  it('settles a sent request it cancels with the late result or error of the other peer, after sending the cancellation', async () => {
+    const gates = new Map<string, PromiseWithResolvers<undefined>>()
+    const aborted = new Map<string, PromiseWithResolvers<undefined>>()
+    for (const method of ['finish', 'fail']) {
+      gates.set(method, Promise.withResolvers())
+      aborted.set(method, Promise.withResolvers())
+    }
+    const { client, wire } = pair(async (method, _params, signal) => {
+      signal.addEventListener('abort', () => { aborted.get(method)!.resolve(undefined) })
+      await gates.get(method)!.promise
+      if (method === 'finish') return 'finished'
+      throw Object.assign(new RangeError('stopped'), { code: 'E_STOPPED' })
+    })
+    for (const [method, id] of [['finish', 1], ['fail', 2]] as const) {
+      const controller = new AbortController()
+      const request = client.request(method, null, controller.signal, { awaitStop: true })
+      const settled = vi.fn()
+      request.then(settled, settled)
+      controller.abort(new Error('stop'))
+      await aborted.get(method)!.promise
+      await new Promise(resolve => setImmediate(resolve))
+      // The abort reached the other peer as a cancellation and did not settle the request.
+      expect(settled).not.toHaveBeenCalled()
+      expect(decodeFrames(wire())).toContainEqual({ type: 'cancel', id })
+      gates.get(method)!.resolve(undefined)
+      if (method === 'finish') await expect(request).resolves.toBe('finished')
+      else {
+        await expect(request).rejects.toBeInstanceOf(RemoteRequestError)
+        await expect(request).rejects.toMatchObject({ name: 'RangeError', message: 'stopped', code: 'E_STOPPED' })
+      }
+    }
+    // Both answers freed their slots.
+    await expect(Promise.all([client.request('finish', null), client.request('fail', null).catch(() => 'failed')])).resolves.toEqual(['finished', 'failed'])
+    expect(client.failed).toBe(false)
+  })
+
+  it('keeps every part of the answer to a request it cancels, whether its parts started before or after the cancellation', async () => {
+    const { peer, input, frames } = raw({ ...limits, maxPending: 1 })
+    const drained = drainer(input, frames)
+    for (const [id, before] of [[1, 1], [2, 0]] as const) {
+      const controller = new AbortController()
+      const request = peer.request('x', null, controller.signal, { awaitStop: true })
+      const value = new Uint8Array(3000).fill(id)
+      const answer = parts({ type: 'result', id, value }, id, true)
+      for (const part of answer.slice(0, before)) input.write(part)
+      await drained()
+      controller.abort(new Error('stop'))
+      for (const part of answer.slice(before)) input.write(part)
+      await expect(request).resolves.toEqual(value)
+    }
+    expect(frames()).toEqual(expect.arrayContaining([{ type: 'cancel', id: 1 }, { type: 'cancel', id: 2 }]))
+    expect(peer.failed).toBe(false)
+  })
+
+  it('rejects a request it cancels when the other peer disconnects or keeps it past the grace period', async () => {
+    const { peer, input } = raw()
+    const controller = new AbortController()
+    const disconnected = peer.request('x', null, controller.signal, { awaitStop: true })
+    controller.abort(new Error('stop'))
+    input.end()
+    await expect(disconnected).rejects.toBeInstanceOf(RpcDisconnectedError)
+
+    const { client } = pair(() => new Promise(() => {}), { ...limits, cancelGraceMs: 20 })
+    const ignoring = new AbortController()
+    const ignored = client.request('ignore', null, ignoring.signal, { awaitStop: true })
+    ignoring.abort(new Error('stop'))
+    await expect(ignored).rejects.toThrow('Execution environment peer did not stop a cancelled request within 20 ms')
+  })
+
+  it('rejects at once with the abort reason a request cancelled before any of its frames was sent', async () => {
+    const toServer = gate()
+    const toClient = new PassThrough()
+    const client = new RpcPeer(toClient, toServer.stream, { ...limits, maxPending: 2 })
+    new RpcPeer(toServer.sink, toClient, limits, async (_method, params) => params instanceof Uint8Array ? params.length : params)
+    await expect(client.request('x', null, AbortSignal.abort(new Error('early')), { awaitStop: true })).rejects.toThrow('early')
+    const first = client.request('a', new Uint8Array(5000))
+    const controller = new AbortController()
+    // This message waits for the first to leave room before its parts are sent.
+    const queued = client.request('b', new Uint8Array(5000), controller.signal, { awaitStop: true })
+    controller.abort(new Error('stop'))
+    await expect(queued).rejects.toThrow('stop')
+    const pump = setInterval(() => { toServer.release() }, 1)
+    try {
+      await expect(first).resolves.toBe(5000)
+    } finally {
+      clearInterval(pump)
+    }
+    expect(toServer.frames().filter(sent => sent.id === 2)).toEqual([])
+    expect(client.failed).toBe(false)
   })
 })

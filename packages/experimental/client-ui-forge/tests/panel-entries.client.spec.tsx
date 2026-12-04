@@ -540,7 +540,7 @@ describe('CheckoutRow', () => {
     const b = row(removed(true, false, { restoration: { phase: 'prepare' } }))
     const restore = within(b.element() as HTMLElement).getByRole('button', { name: en['checkout.restore'] })
     expect(restore instanceof HTMLButtonElement && restore.disabled).toBe(true)
-    expect(restore.querySelector('svg[data-state="ongoing"]')).not.toBeNull()
+    expect(restore.querySelector('[data-state="ongoing"]')).not.toBeNull()
   })
 })
 

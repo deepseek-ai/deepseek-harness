@@ -29,6 +29,7 @@ export const VFS_EXAMPLE_SESSION_IDS = {
   continuable: brandString<SessionId>('preview-follow-up-builder'),
   spacing: brandString<SessionId>('preview-turn-spacing'),
   tables: brandString<SessionId>('preview-wide-tables'),
+  quotes: brandString<SessionId>('preview-quoted-message'),
 } as const
 
 /** Stable title rendered in the root Session list. */
@@ -39,6 +40,27 @@ export const VFS_EXAMPLE_SPACING_TITLE = 'Turn spacing sample'
 
 /** Title of the Markdown table sample in the root Session list. */
 export const VFS_EXAMPLE_TABLES_TITLE = 'Wide table sample'
+
+/** Title of the quoted user message sample in the root Session list. */
+export const VFS_EXAMPLE_QUOTES_TITLE = 'Quoted message sample'
+
+/** Composer text for three quote groups, each followed by a question and a typed line break, then a plain last line. */
+export const VFS_EXAMPLE_QUOTES_PROMPT = [
+  '> This deterministic workspace is bundled with the browser-only preview.',
+  '',
+  'Which build step bundles it?',
+  '',
+  '',
+  '> `data/tasks.json` mirrors the completed preview checklist.',
+  '',
+  'Does the checklist cover the table sample?',
+  '',
+  '',
+  '> Spacing sample complete',
+  '',
+  'Which spacing does the sample compare?',
+  'Answer each quote in order.',
+].join('\n')
 
 /** Oldest prompt, intentionally outside the first 50-message history page. */
 export const VFS_EXAMPLE_OLDEST_MESSAGE = 'History checkpoint 01: verify deterministic preview state.'
@@ -627,6 +649,16 @@ function tablesLog(): SessionEvent[] {
   return log.events
 }
 
+/** One Turn whose user message keeps typed line breaks between quote groups. */
+function quotesLog(): SessionEvent[] {
+  const log = new EventLog(CREATED_AT + 500_000)
+  addSampleTurn(log, VFS_EXAMPLE_QUOTES_TITLE, 1, { id: 'preview-quotes-user', text: VFS_EXAMPLE_QUOTES_PROMPT }, [{
+    id: 'preview-quotes-body',
+    body: 'Each quote group in the message above starts on its own line, as it did in the composer.',
+  }])
+  return log.events
+}
+
 function header(
   id: SessionHeader['id'],
   createdAt: number,
@@ -745,6 +777,7 @@ export function buildVfsExampleFiles(): ReadonlyMap<string, string> {
   const main = mainLog()
   const spacing = spacingLog()
   const tables = tablesLog()
+  const quotes = quotesLog()
   const project = projectKey(WORKSPACE)
   const sessionPath = (id: string): string =>
     `home/sessions/${project}/${id}/${generationLogFilename(SESSION_FORMAT_VERSION, 'none')}`
@@ -757,6 +790,7 @@ export function buildVfsExampleFiles(): ReadonlyMap<string, string> {
         [VFS_EXAMPLE_SESSION_IDS.main]: cachedRoot(CREATED_AT, main.events, VFS_EXAMPLE_TITLE),
         [VFS_EXAMPLE_SESSION_IDS.spacing]: cachedRoot(CREATED_AT + 300_000, spacing, VFS_EXAMPLE_SPACING_TITLE),
         [VFS_EXAMPLE_SESSION_IDS.tables]: cachedRoot(CREATED_AT + 400_000, tables, VFS_EXAMPLE_TABLES_TITLE),
+        [VFS_EXAMPLE_SESSION_IDS.quotes]: cachedRoot(CREATED_AT + 500_000, quotes, VFS_EXAMPLE_QUOTES_TITLE),
       },
     },
   }, null, 2)}\n`
@@ -777,6 +811,10 @@ export function buildVfsExampleFiles(): ReadonlyMap<string, string> {
     [sessionPath(VFS_EXAMPLE_SESSION_IDS.tables), renderLog(
       header(VFS_EXAMPLE_SESSION_IDS.tables, CREATED_AT + 400_000),
       tables,
+    )],
+    [sessionPath(VFS_EXAMPLE_SESSION_IDS.quotes), renderLog(
+      header(VFS_EXAMPLE_SESSION_IDS.quotes, CREATED_AT + 500_000),
+      quotes,
     )],
     [sessionPath(VFS_EXAMPLE_SESSION_IDS.oneShot), renderLog(
       header(VFS_EXAMPLE_SESSION_IDS.oneShot, CREATED_AT + 100_000, {

@@ -118,6 +118,11 @@ function ConnectorRow({ connector, status, busy, version, t, install, openPackag
   const title = t(`${id}.title`)
   const installed = status === 'installed' || status === 'enabled'
   const onToggle = useCallback((enabled: boolean): void => { setEnabled(packageName, enabled) }, [packageName, setEnabled])
+  const installConnector = useCallback((): void => {
+    /* v8 ignore next -- the install button renders only once the connector declares a version */
+    if (version === undefined) return
+    install({ spec: `${packageName}@${version}`, title, version })
+  }, [install, packageName, title, version])
   return (
     <li className={installed ? `${css.row} ${css.link}` : css.row} data-connector={id}>
       <span className={css.icon} aria-hidden="true"><img src={ICONS[id]} width={36} height={36} alt="" /></span>
@@ -140,7 +145,7 @@ function ConnectorRow({ connector, status, busy, version, t, install, openPackag
         {status === 'missing' && version !== undefined
           ? (
             <Button variant="outline" size="sm" aria-label={t('installTitle', { name: title })}
-              onClick={() => { install({ spec: `${packageName}@${version}`, title, version }) }}>
+              onClick={installConnector}>
               {t('install')}
             </Button>
           )

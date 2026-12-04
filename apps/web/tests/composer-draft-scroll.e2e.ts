@@ -53,7 +53,7 @@ const DRAFT_ROWS = Array.from({ length: DRAFT_LINES }, (_unused, index) => {
   return `draft line ${String(index + 1).padStart(2, '0')}`
 })
 /** A seeded chat long enough that its conversation scrollport scrolls. */
-const HISTORY = createChatScrollFixture({ markerPrefix: 'COMPOSER_HOME_END', title: 'Composer Home and End', turns: 8 })
+const HISTORY = await createChatScrollFixture({ markerPrefix: 'COMPOSER_HOME_END', title: 'Composer Home and End', turns: 8 })
 /** Two lines separated by a line break, far shorter than the wrap width on every platform. */
 const LINE_ROWS = ['first line of the draft', 'second line of the draft'] as const
 

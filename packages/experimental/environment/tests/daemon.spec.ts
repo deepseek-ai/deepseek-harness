@@ -1,16 +1,24 @@
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { PassThrough } from 'node:stream'
+import { serialize } from 'node:v8'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { serveConnection } from '../src/daemon.ts'
-import { ENVIRONMENT_PROTOCOL_VERSION as protocol, RemoteRequestError, RpcPeer, type RpcHandler } from '../src/protocol.ts'
-import type { EnvironmentContext, EnvironmentHostHandler } from '../src/types.ts'
+import { SANDBOX_UNAVAILABLE } from '../src/errors.ts'
+import { ENVIRONMENT_PROTOCOL_VERSION, RemoteRequestError, RpcPeer, type RpcHandler } from '../src/protocol.ts'
+import { probeRunner } from '../src/sandbox.ts'
+import type { EnvironmentDaemonIdentity } from '../src/protocol.ts'
+import type { EnvironmentContext, EnvironmentHostHandler, EnvironmentSandboxCapability } from '../src/types.ts'
+import { authReply, authRequest, testIdentity } from './fixtures/auth.ts'
 import { shipped } from './fixtures/definitions.ts'
 import { frame } from './fixtures/frames.ts'
 import { exists } from './fixtures/processes.ts'
 
 const node = process.execPath
+const protocol = ENVIRONMENT_PROTOCOL_VERSION
+/** Whether this host can run bubblewrap here, which decides whether a confined command executes or reports its absence. */
+const bwrapUsable = probeRunner('bwrap')
 let directory: string | undefined
 const opened: { input: PassThrough; closed: Promise<Error> }[] = []
 
@@ -29,14 +37,28 @@ interface Opened { peer: RpcPeer; input: PassThrough; closed: Promise<Error>; li
 interface Bounds { readonly maxFrameBytes: number; readonly maxMessageBytes: number }
 const bounds: Bounds = { maxFrameBytes: 64 * 1024, maxMessageBytes: 1024 * 1024 }
 
+/**
+ * The confinement every test daemon reports unless it asks for another: one that confines nothing, so a confined policy
+ * is refused here on every host and never depends on the host's own bubblewrap.
+ */
+const noRunner: EnvironmentSandboxCapability = { runners: [], enforcement: 'none' }
+
 function connection(
-  handler?: RpcHandler, sizes = bounds, extra: { authTimeoutMs?: number; signal?: AbortSignal; cancelGraceMs?: number } = {},
+  handler?: RpcHandler, sizes = bounds,
+  extra: {
+    authTimeoutMs?: number
+    signal?: AbortSignal
+    cancelGraceMs?: number
+    sandbox?: EnvironmentSandboxCapability
+    identity?: EnvironmentDaemonIdentity
+    ripgrep?: string
+  } = {},
 ): Opened {
   const toDaemon = new PassThrough()
   const toHost = new PassThrough()
-  const { cancelGraceMs = 10_000, ...options } = extra
+  const { cancelGraceMs = 10_000, sandbox = noRunner, identity = testIdentity, ...options } = extra
   const limits = { ...sizes, maxPending: 4, cancelGraceMs }
-  const closed = serveConnection({ input: toDaemon, output: toHost, mechanisms: ['transport'], authTimeoutMs: 10_000, ...options })
+  const closed = serveConnection({ input: toDaemon, output: toHost, mechanisms: ['transport'], authTimeoutMs: 10_000, sandbox, identity, ...options })
   opened.push({ input: toDaemon, closed })
   return { peer: new RpcPeer(toHost, toDaemon, limits, handler), input: toDaemon, closed, limits: { ...limits, killGraceMs: 100 } }
 }
@@ -44,7 +66,9 @@ function connection(
 /** An authenticated connection, as the host service opens one. */
 async function daemon(handler?: RpcHandler, sizes = bounds, cancelGraceMs = 10_000): Promise<Opened> {
   const opened = connection(handler, sizes, { cancelGraceMs })
-  await expect(opened.peer.request('auth', { protocol, mechanisms: ['transport'], limits: opened.limits })).resolves.toEqual({ mechanism: 'transport' })
+  await expect(opened.peer.request('auth', authRequest(opened.limits))).resolves.toEqual(
+    authReply({ cwd: process.cwd(), sandbox: noRunner }),
+  )
   return opened
 }
 
@@ -70,34 +94,58 @@ describe('execution environment daemon', () => {
     expect((await late.closed).message).toBe('Execution environment host did not authenticate within 20 ms')
     const stop = new AbortController()
     const stopped = connection(undefined, bounds, { signal: stop.signal })
-    await stopped.peer.request('auth', { protocol, mechanisms: ['transport'], limits: stopped.limits })
+    await stopped.peer.request('auth', authRequest(stopped.limits))
     stop.abort(new Error('replaced'))
     expect((await stopped.closed).message).toBe('replaced')
   })
 
-  it('refuses requests before auth, a second auth, another protocol, unaccepted mechanisms and invalid limits', async () => {
+  it('refuses requests before auth, a second auth, another protocol, a missing capability, unaccepted mechanisms and invalid limits', async () => {
     const { peer, limits } = connection()
     await expect(peer.request('run', { run: 1, ...shipped('() => 1'), args: null })).rejects
       .toThrow(/^Execution environment connection is not authenticated$/)
-    await expect(peer.request('auth', { protocol: protocol - 1, mechanisms: ['transport'], limits })).rejects
-      .toThrow(new RegExp(`^Execution environment daemon speaks protocol ${protocol}; the host speaks ${protocol - 1}$`))
-    await expect(peer.request('auth', { protocol, mechanisms: ['mutual-key'], limits })).rejects
+    const otherMajor = { major: protocol.major + 1, minor: 0 }
+    const refusedMajor = peer.request('auth', authRequest(limits, { protocol: otherMajor }))
+    await expect(refusedMajor).rejects.toMatchObject({ code: 'ENVIRONMENT_PROTOCOL_UNSUPPORTED' })
+    await expect(refusedMajor).rejects.toThrow(/A connection never mixes protocol majors/)
+    await expect(refusedMajor).rejects.toThrow(new RegExp(`speaking protocol ${otherMajor.major}\\.${otherMajor.minor}`))
+    // Protocol 1.0 defines no capability names; a host of a later minor may require one this daemon lacks.
+    const refusedCapability = peer.request('auth', authRequest(limits, { protocol: { ...protocol, minor: protocol.minor + 1 }, requires: ['later'] }))
+    await expect(refusedCapability).rejects.toMatchObject({ code: 'ENVIRONMENT_PROTOCOL_UNSUPPORTED' })
+    await expect(refusedCapability).rejects
+      .toThrow(/with no capabilities; .* requires capabilities later\. The daemon does not provide later\./)
+    await expect(peer.request('auth', authRequest(limits, { mechanisms: ['mutual-key'] }))).rejects
       .toThrow(/^Execution environment daemon accepts transport; the host offered mutual-key$/)
     for (const invalid of [
       { maxPending: 0 }, { maxFrameBytes: 1023 }, { maxMessageBytes: 1023 }, { maxMessageBytes: undefined },
       { maxFrameBytes: 2048, maxMessageBytes: 1024 },
     ]) {
-      await expect(peer.request('auth', { protocol, mechanisms: ['transport'], limits: { ...limits, ...invalid } })).rejects.toThrow()
+      await expect(peer.request('auth', authRequest({ ...limits, ...invalid }))).rejects.toThrow()
     }
-    await expect(peer.request('auth', { protocol, mechanisms: ['transport'], limits })).resolves.toEqual({ mechanism: 'transport' })
-    await expect(peer.request('auth', { protocol, mechanisms: ['transport'], limits })).rejects.toThrow('already authenticated')
+    // A field this release does not know authenticates just the same.
+    await expect(peer.request('auth', { ...authRequest(limits), future: 'ignored' })).resolves.toEqual(
+      authReply({ cwd: process.cwd(), sandbox: noRunner }),
+    )
+    await expect(peer.request('auth', authRequest(limits))).rejects.toThrow('already authenticated')
+  })
+
+  it('reports the identity of the process it serves when the caller names none', async () => {
+    const toDaemon = new PassThrough()
+    const toHost = new PassThrough()
+    const closed = serveConnection({ input: toDaemon, output: toHost, mechanisms: ['transport'], authTimeoutMs: 10_000 })
+    opened.push({ input: toDaemon, closed })
+    const limits = { ...bounds, maxPending: 4, cancelGraceMs: 10_000, killGraceMs: 100 }
+    const peer = new RpcPeer(toHost, toDaemon, limits)
+    // The test runner's own entry states no daemon banner, so the reply names its path without a package version.
+    await expect(peer.request('auth', authRequest(limits))).resolves.toMatchObject({
+      daemon: { version: 'unknown', node: process.versions.node, platform: process.platform },
+    })
   })
 
   it('bounds frames before auth by the handshake limits and messages after it by the host limits', async () => {
     const { peer, closed } = connection(undefined, { maxFrameBytes: 1024 * 1024, maxMessageBytes: 1024 * 1024 })
     await expect(peer.request('auth', {
-      protocol, mechanisms: ['transport'],
-      limits: { maxFrameBytes: 1024 * 1024, maxMessageBytes: 1024 * 1024, maxPending: 4, cancelGraceMs: 10_000, killGraceMs: 100 }, padding: 'x'.repeat(70_000),
+      ...authRequest({ maxFrameBytes: 1024 * 1024, maxMessageBytes: 1024 * 1024, maxPending: 4, cancelGraceMs: 10_000, killGraceMs: 100 }),
+      padding: 'x'.repeat(70_000),
     })).rejects.toThrow()
     expect((await closed).message).toMatch(/^Execution environment peer sent a frame of 70\d{3} bytes; frames hold 1 to 65536 bytes$/)
     // Arguments and results over the 64 KiB frame limit travel as several frames.
@@ -138,7 +186,13 @@ describe('execution environment daemon', () => {
       return { text: await env.fs.readFile(file, 'utf8'), echoed, host: await env.origin.record!({ file }), defaulted: await env.origin.empty!(), leaked, cwd: env.cwd, platform: env.platform }
     }, { directory, node }, undefined, ['record', 'empty'])
     expect(value).toEqual({
-      text: 'hello', echoed: { exitCode: 0, signal: null, stdout: 'piped', stderr: '' }, host: { seen: true }, defaulted: { seen: true },
+      text: 'hello',
+      // Every exec result reports the run's sandbox facts; an unconfined run names the mode and denies nothing.
+      echoed: {
+        exitCode: 0, signal: null, stdout: 'piped', stderr: '', stdoutTruncated: false, stderrTruncated: false,
+        sandbox: { mode: 'danger-full-access', denied: false },
+      },
+      host: { seen: true }, defaulted: { seen: true },
       leaked: 'undefined', cwd: process.cwd(), platform: process.platform,
     })
     expect(calls).toEqual([
@@ -148,6 +202,18 @@ describe('execution environment daemon', () => {
     // @ts-expect-error -- reads the global the previous run set.
     await expect(run(peer, () => typeof globalThis.marker)).resolves.toBe('undefined')
     expect(await readFile(join(directory, 'a.txt'), 'utf8')).toBe('hello')
+  })
+
+  it('gives runs its ripgrep executable and starts a command without input on the null device', async () => {
+    const plain = await daemon()
+    await expect(run(plain.peer, (_args: null, env) => 'ripgrep' in env)).resolves.toBe(false)
+    // ripgrep searches a pipe on standard input instead of its working directory, so no input must mean no pipe.
+    const script = "process.stdout.write(String(require('node:fs').fstatSync(0).isCharacterDevice()))"
+    await expect(run(plain.peer, async (args: { node: string; script: string }, env) => (await env.exec([args.node, '-e', args.script])).stdout, { node, script }))
+      .resolves.toBe('true')
+    const searching = connection(undefined, bounds, { ripgrep: '/opt/dsh/rg' })
+    await searching.peer.request('auth', authRequest(searching.limits))
+    await expect(run(searching.peer, (_args: null, env) => env.ripgrep)).resolves.toBe('/opt/dsh/rg')
   })
 
   it('keeps shipped definitions by hash for later runs of the connection and refuses unknown or mismatched hashes', async () => {
@@ -290,7 +356,8 @@ describe('execution environment daemon', () => {
     await started.promise
     input.write(frame({ type: 'cancel', id: 2 }))
     await expect(blocked).rejects.toThrow('its worker was terminated')
-    await expect.poll(() => exists(first)).toBe(false)
+    // The answer waits for the run's process group, which ignores SIGTERM until the SIGKILL escalation.
+    expect(exists(first)).toBe(false)
 
     const crashed = join(directory, 'crashed')
     const failing = run(peer, async ({ node, script, file }: { node: string; script: string; file: string }, env) => {
@@ -311,7 +378,7 @@ describe('execution environment daemon', () => {
     const failed = expect(failing).rejects.toThrow(/^worker crashed$/)
     const second = await pid(crashed)
     await failed
-    await expect.poll(() => exists(second)).toBe(false)
+    expect(exists(second)).toBe(false)
   })
 
   it('fails only the run whose code throws outside it or whose worker exits or dies, and keeps serving', async () => {
@@ -386,18 +453,60 @@ describe('execution environment daemon', () => {
   it('does not reject a non-zero exit and reports stderr and signals', async () => {
     const { peer } = await daemon()
     await expect(run(peer, (args: string, env) => env.exec([args, '-e', 'console.error("bad"); process.exit(3)']), node)).resolves
-      .toEqual({ exitCode: 3, signal: null, stdout: '', stderr: 'bad\n' })
+      .toEqual({
+        exitCode: 3, signal: null, stdout: '', stderr: 'bad\n', stdoutTruncated: false, stderrTruncated: false,
+        sandbox: { mode: 'danger-full-access', denied: false },
+      })
     await expect(run(peer, (args: string, env) => env.exec([args, '-e', 'process.kill(process.pid, "SIGKILL")']), node)).resolves
       // Windows reports a forced termination as exit code 1 without a signal name.
       .toEqual(expect.objectContaining(process.platform === 'win32' ? { exitCode: 1, signal: null } : { exitCode: null, signal: 'SIGKILL' }))
   })
 
-  it('rejects empty argv, spawn failures and output beyond the message size', async () => {
-    const { peer } = await daemon(undefined, { maxFrameBytes: 1024, maxMessageBytes: 4096 })
+  it('rejects empty argv and spawn failures', async () => {
+    const { peer } = await daemon()
     await expect(run(peer, (_args: null, env) => env.exec([]))).rejects.toThrow('exec requires a command')
     await expect(run(peer, (_args: null, env) => env.exec(['/nonexistent/dsh-environment']))).rejects.toThrow('ENOENT')
-    await expect(run(peer, (args: string, env) => env.exec([args, '-e', 'process.stdout.write("x".repeat(100000))']), node)).rejects
-      .toThrow('exec output exceeds 4096 bytes')
+  })
+
+  it('runs a command whose output outgrows the message limit to its exit, returning the last bytes of each stream', async () => {
+    const maxMessageBytes = 8192
+    const kept = Math.floor((maxMessageBytes - 4096) / 4)
+    const { peer } = await daemon(undefined, { maxFrameBytes: 1024, maxMessageBytes })
+    // Each stream ends in a character outside Latin-1, so its retained text travels in its largest encoding, UTF-16.
+    const marker = 'dsh final marker ✓'
+    const warning = 'dsh final warning ✓'
+    const script = [
+      "process.stdout.write('a'.repeat(200000))",
+      `process.stderr.write('b'.repeat(200000) + ${JSON.stringify(warning)})`,
+      `process.stdout.write(${JSON.stringify(marker)})`,
+      'process.exitCode = 7',
+    ].join('; ')
+    const exec = (args: { node: string; script: string }, env: EnvironmentContext<Record<string, EnvironmentHostHandler>>) =>
+      env.exec([args.node, '-e', args.script])
+    const result = await run(peer, exec, { node, script })
+    expect(result).toEqual({
+      exitCode: 7, signal: null,
+      stdout: 'a'.repeat(kept - Buffer.byteLength(marker)) + marker,
+      stderr: 'b'.repeat(kept - Buffer.byteLength(warning)) + warning,
+      stdoutTruncated: true, stderrTruncated: true,
+      sandbox: { mode: 'danger-full-access', denied: false },
+    })
+    // The run's answer, request 2 after `auth`, fits the connection's message limit.
+    expect(serialize({ type: 'result', id: 2, value: result }).length).toBeLessThanOrEqual(maxMessageBytes)
+    // Output of exactly the retained size is complete; one byte more is not.
+    for (const [bytes, truncated] of [[kept, false], [kept + 1, true]] as const) {
+      await expect(run(peer, exec, { node, script: `process.stdout.write('c'.repeat(${bytes})); process.stderr.write('small')` })).resolves
+        .toMatchObject({ exitCode: 0, stdout: 'c'.repeat(kept), stderr: 'small', stdoutTruncated: truncated, stderrTruncated: false })
+    }
+  })
+
+  it('returns no output where the message limit leaves no room for it, and still reports the exit status', async () => {
+    const { peer } = await daemon(undefined, { maxFrameBytes: 1024, maxMessageBytes: 4096 })
+    await expect(run(peer, (args: string, env) => env.exec([args, '-e', 'process.stdout.write("x".repeat(100000)); process.exitCode = 5']), node))
+      .resolves.toEqual({
+        exitCode: 5, signal: null, stdout: '', stderr: '', stdoutTruncated: true, stderrTruncated: false,
+        sandbox: { mode: 'danger-full-access', denied: false },
+      })
   })
 
   it('aborts env.signal and its processes when the host cancels a run', async () => {
@@ -445,7 +554,7 @@ describe('execution environment daemon', () => {
     await expect(run(peer, (_args: null, env) => env.origin.call!(() => 1), null, undefined, ['call'])).rejects.toThrow(uncloneable)
   })
 
-  it('ends processes a run leaves running when the run returns', async () => {
+  it('answers a run that returns only once the processes it left running have ended', async () => {
     directory = await mkdtemp(join(tmpdir(), 'dsh-remote-daemon-'))
     const pidFile = join(directory, 'pid')
     const { peer } = await daemon()
@@ -458,7 +567,47 @@ describe('execution environment daemon', () => {
         if (text !== '') return text
       }
     }, { node, file: pidFile }))
-    await expect.poll(() => exists(pid)).toBe(false)
+    expect(exists(pid)).toBe(false)
+  })
+
+  it('answers a cancelled run only once the process group it started has ended, after the SIGKILL escalation', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'dsh-remote-daemon-'))
+    const pidFile = join(directory, 'pid')
+    const killGraceMs = 300
+    const started = Promise.withResolvers<undefined>()
+    const { peer, limits } = connection(async () => { started.resolve(undefined) })
+    await peer.request('auth', authRequest({ ...limits, killGraceMs }))
+    const script = [
+      "process.on('SIGTERM', () => {})",
+      `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid))`,
+      'setInterval(() => {}, 1000)',
+    ].join('; ')
+    // The function stops at once on cancellation and leaves its command behind, which ignores SIGTERM.
+    const source = async (
+      { node, script, file }: { node: string; script: string; file: string },
+      env: EnvironmentContext<Record<string, EnvironmentHostHandler>>,
+    ) => {
+      env.exec([node, '-e', script]).catch(() => {
+        // The cancellation kills this child; its rejection is expected.
+      })
+      while (await env.fs.readFile(file, 'utf8').catch(() => '') === '') {
+        // Wait for the child to record its pid.
+      }
+      await env.origin.started!()
+      // The cancellation can reach the run before the answer to `started` does.
+      if (!env.signal.aborted) await new Promise((resolve) => { env.signal.addEventListener('abort', resolve) })
+      throw new Error('stopped on cancellation')
+    }
+    const controller = new AbortController()
+    const cancelled = peer.request('run', { run: 7, ...shipped(source.toString(), ['started']), args: { node, script, file: pidFile } }, controller.signal, { awaitStop: true })
+    await started.promise
+    const pid = Number(await readFile(pidFile, 'utf8'))
+    const cancelledAt = performance.now()
+    controller.abort(new Error('stop'))
+    await expect(cancelled).rejects.toMatchObject({ message: 'stopped on cancellation' })
+    expect(performance.now() - cancelledAt).toBeGreaterThanOrEqual(killGraceMs - 5)
+    expect(exists(pid)).toBe(false)
+    expect(peer.failed).toBe(false)
   })
 
   it('runs keepNames-transformed sources whose nested helpers call __name', async () => {
@@ -542,5 +691,114 @@ describe('execution environment daemon', () => {
     const { input, closed } = await daemon()
     input.end()
     expect((await closed).name).toBe('RpcDisconnectedError')
+  })
+})
+
+describe('execution environment sandbox', () => {
+  /** A daemon that reports it can confine a run, whether or not this host's bubblewrap works. */
+  const confining: EnvironmentSandboxCapability = { runners: ['bwrap'], enforcement: 'full' }
+
+  it('reports the confinement it can enforce in its handshake reply', async () => {
+    const { peer, limits } = connection(undefined, bounds, { sandbox: confining })
+    await expect(peer.request('auth', authRequest(limits))).resolves.toEqual(
+      authReply({ cwd: process.cwd(), sandbox: confining }),
+    )
+  })
+
+  it('runs a confined policy where no runner is usable, fencing its writes and refusing its commands', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'dsh-environment-sandbox-'))
+    const inside = join(directory, 'inside.txt')
+    // Outside every writable root, including the temp areas `workspace-write` grants; the guard refuses before writing.
+    const outside = join('/', `${basename(directory)}-outside.txt`)
+    const marker = join(directory, 'ran')
+    const { peer } = await daemon()
+    const source = async (paths: { inside: string; outside: string; marker: string }, env: EnvironmentContext) => {
+      const code = (error: unknown) => (error as NodeJS.ErrnoException).code
+      await env.fs.writeFile(paths.inside, 'kept')
+      const fenced = await env.fs.writeFile(paths.outside, 'x').then(() => 'written', code)
+      const command = await env.exec(['sh', '-c', 'touch "$0"', paths.marker]).then(() => 'ran', code)
+      return { policy: `${env.sandbox.mode} ${env.sandbox.enforcement}`, fenced, command }
+    }
+    await expect(peer.request('run', {
+      run: 7, ...shipped(source.toString(), []), args: { inside, outside, marker },
+      sandbox: { mode: 'workspace-write', workspaceRoot: directory },
+    })).resolves.toEqual({ policy: 'workspace-write none', fenced: 'SANDBOX_DENIED', command: SANDBOX_UNAVAILABLE })
+    expect(await readFile(inside, 'utf8')).toBe('kept')
+    await expect(access(outside)).rejects.toThrow('ENOENT')
+    await expect(access(marker)).rejects.toThrow('ENOENT')
+  })
+
+  it('refuses a policy the wire does not admit instead of downgrading it', async () => {
+    const { peer } = await daemon()
+    const request = { run: 7, ...shipped('() => 1'), args: null }
+    await expect(peer.request('run', { ...request, sandbox: { mode: 'workspace-write', workspaceRoot: 'relative' } }))
+      .rejects.toThrow(/workspaceRoot must be absolute/)
+    await expect(peer.request('run', {
+      ...request, sandbox: { mode: 'workspace-write', workspaceRoot: '/ws', sessionId: 's-1' },
+    })).rejects.toThrow(/Unrecognized key/)
+    await expect(peer.request('run', {
+      ...request, sandbox: { mode: 'workspace-write', workspaceRoot: '/ws', additionalWritableRoots: ['relative'] },
+    })).rejects.toThrow(/additionalWritableRoots must be absolute/)
+    // A policy the wire admits keeps its extra roots through parsing, and the run sees them.
+    // An extra root names a physical directory; a symlinked spelling is the wire's to refuse.
+    directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-environment-sandbox-')))
+    const roots = async (_args: null, env: EnvironmentContext) => env.sandbox.additionalWritableRoots
+    await expect(peer.request('run', {
+      ...request, ...shipped(roots.toString(), []),
+      sandbox: { mode: 'workspace-write', workspaceRoot: directory, additionalWritableRoots: [directory] },
+    })).resolves.toEqual([directory])
+  })
+
+  it.skipIf(!bwrapUsable)('runs a confined command wrapped, reporting its denial and its enforcement', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'dsh-environment-sandbox-'))
+    // `writableRoots` grants `/tmp` by name and the platform temp dir from `os.tmpdir()`; a runner whose `TMPDIR` points
+    // elsewhere still grants `/tmp`, so the area the guard must allow is named here rather than inferred.
+    const outside = await mkdtemp(join('/tmp', 'dsh-environment-outside-'))
+    const opened = connection(undefined, bounds, { sandbox: confining })
+    await opened.peer.request('auth', authRequest(opened.limits))
+    const { peer } = opened
+    // Inside the workspace a command writes. A command is refused a file next to it, which exists under the read-only
+    // bind and so reports the denial the profile's mounts produce. The temp area is where the two layers differ: the
+    // guard allows it, because `workspace-write` grants the same temp roots the local fence does, while the runner mounts
+    // an empty `tmpfs` there, so a command does not reach the host's file at all.
+    const source = async (paths: { denied: string; allowed: string; temp: string }, env: EnvironmentContext) => {
+      const allowed = await env.exec(['sh', '-c', 'echo confined > "$0"', paths.allowed])
+      const refused = await env.exec(['sh', '-c', 'echo x > "$0"', paths.denied])
+      const guarded = await env.fs.writeFile(paths.temp, 'x')
+        .then(() => 'allowed', (error: unknown) => (error as NodeJS.ErrnoException).code)
+      return {
+        policy: `${env.sandbox.mode} ${env.sandbox.enforcement}`,
+        allowed: `${allowed.exitCode} ${allowed.sandbox?.denied} ${allowed.sandbox?.enforcement}`,
+        refused: `${refused.exitCode === 0 ? 'ok' : 'failed'} ${refused.sandbox?.denied} ${refused.sandbox?.enforcement}`,
+        guarded,
+      }
+    }
+    const allowed = join(directory, 'inside.txt')
+    // The workspace's parent exists inside the profile and stays read-only, so writing there is a policy denial.
+    const readOnly = join(directory, '..', 'dsh-environment-denied.txt')
+    await expect(peer.request('run', {
+      run: 7, ...shipped(source.toString(), []), args: { denied: readOnly, allowed, temp: join(outside, 'outside.txt') },
+      sandbox: { mode: 'workspace-write', workspaceRoot: directory },
+    })).resolves.toEqual({
+      policy: 'workspace-write full',
+      allowed: '0 false full',
+      refused: 'failed true full',
+      guarded: 'allowed',
+    })
+    expect(await readFile(allowed, 'utf8')).toBe('confined\n')
+    await rm(outside, { recursive: true, force: true })
+  })
+
+  it.skipIf(bwrapUsable)('never runs a confined command unconfined when the runner cannot start', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'dsh-environment-sandbox-'))
+    const opened = connection(undefined, bounds, { sandbox: confining })
+    await opened.peer.request('auth', authRequest(opened.limits))
+    const source = async (marker: string, env: EnvironmentContext) => env.exec(['sh', '-c', 'touch "$0"', marker])
+      .then(() => 'ran', (error: unknown) => (error as NodeJS.ErrnoException).code)
+    await expect(opened.peer.request('run', {
+      run: 7, ...shipped(source.toString(), []), args: join(directory, 'marker'),
+      sandbox: { mode: 'workspace-write', workspaceRoot: directory },
+    })).resolves.toBe(SANDBOX_UNAVAILABLE)
+    await expect(access(join(directory, 'marker'))).rejects.toThrow('ENOENT')
   })
 })

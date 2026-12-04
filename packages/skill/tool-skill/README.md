@@ -25,7 +25,7 @@ Agents can discover and load skills during a session. For every Agent in the sco
 <a id="use-this-package"></a>
 ## Use this package
 
-Skill discovery, catalog updates, and explicit skill invocation use the Session's current working directory.
+Skill discovery, catalog updates, and explicit skill invocation use the Session's current working directory, or the checkout of the tool environment its calls target after `change_host`: the lookup names that environment so a provider reads project skills there while installed skills stay on the host.
 
 Mount the plugin alongside the skill registry to give agents a session skill catalog and the `skill` loader tool. It requires `ctx.agents`, `ctx.tools`, and `ctx.skills`.
 

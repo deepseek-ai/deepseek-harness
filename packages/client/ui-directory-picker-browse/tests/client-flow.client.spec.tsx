@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { Context } from '@deepseek-ai/cordis'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { DirectoryListing } from '@deepseek-ai/dsh-api-remotes/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
+import { SlotTestRuntime, usePinnedBrowserLanguages } from '@deepseek-ai/dsh-client-test-runtime'
 import type { DirectoryFlowOwnerProps } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { apply, inject } from '../src/client/index.ts'
-import { BrowseDirectoryFlow } from '../src/client/flow.ts'
+import { BrowseDirectoryFlow, DirectoryBrowserDialog } from '../src/client/flow.ts'
 import { apply as nodeApply } from '../src/index.ts'
 
 // The service reads its initial locale from the browser; these specs assert
@@ -17,9 +17,8 @@ usePinnedBrowserLanguages('zh-CN')
 
 afterEach(cleanup)
 
-const HOLES = [
-  'conversation.hero.workspace.directoryFlow', 'sidebar.workspaces.directoryFlow', 'workspace.picker.directoryFlow',
-] as const
+const FACTORY = 'factory:directory.browser.web'
+const DIALOG_FACTORY = 'factory:directory.browser.dialog'
 
 const HOME = '/home/u'
 const homeListing: DirectoryListing = {
@@ -30,6 +29,7 @@ const homeListing: DirectoryListing = {
   truncated: false,
 }
 
+/** Raw registry bench: observes contributed definitions without needing a render pass. */
 async function bench() {
   const ctx = new Context()
   await ctx.plugin(SlotRegistry).await()
@@ -37,12 +37,25 @@ async function bench() {
   const listDirectory = vi.fn(async (): Promise<DirectoryListing> => homeListing)
   const createDirectory = vi.fn(async (path: string, name: string) => `${path}/${name}`)
   ctx.provide('uiWorkspace', { listDirectory, createDirectory } as never)
-  const slots = ctx.get('slots') as SlotRegistry
-  const declare = () => slots.register({
-    name: 'root',
-    children: Object.fromEntries(HOLES.map(name => [name, { kind: 'single', scope: 'root' }])),
-  } as never, () => null)
-  return { ctx, slots, listDirectory, createDirectory, declare }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, listDirectory, createDirectory }
+}
+
+/** Production slot runtime: a rendered root makes the live definition readable. */
+async function runtimeBench() {
+  const runtime = await SlotTestRuntime.create()
+  onTestFinished(() => runtime.dispose())
+  runtime.ctx.provide('locale', new LocaleRuntime(runtime.ctx))
+  const listDirectory = vi.fn(async (): Promise<DirectoryListing> => homeListing)
+  const createDirectory = vi.fn(async (path: string, name: string) => `${path}/${name}`)
+  runtime.ctx.provide('uiWorkspace', { listDirectory, createDirectory } as never)
+  return { runtime, listDirectory, createDirectory }
+}
+
+async function readInjected(runtime: SlotTestRuntime): Promise<unknown> {
+  await runtime.mount({ inject: [...inject], apply })
+  await runtime.root.declare({}, () => null)
+  runtime.renderRoot()
+  return runtime.factoryOf('directory.browser.web').inject
 }
 
 function owner(overrides: Partial<DirectoryFlowOwnerProps> = {}): DirectoryFlowOwnerProps {
@@ -53,116 +66,44 @@ function owner(overrides: Partial<DirectoryFlowOwnerProps> = {}): DirectoryFlowO
   }
 }
 
+/** Echo translator for rendering the generic dialog definition directly. */
+const echoT = ((key: string) => key) as Parameters<typeof DirectoryBrowserDialog>[0]['t']
+
+/** Echo translator that renders interpolation parameters visibly. */
+const templateT = ((key: string, params?: Record<string, unknown>) => (params === undefined ? key : `${key}:${String(params.name)}`)) as Parameters<typeof DirectoryBrowserDialog>[0]['t']
+
 describe('directory-picker-browse client half', () => {
   it('declares the services it drives', () => {
     expect(inject).toEqual(['slots', 'uiWorkspace', 'locale'])
   })
 
-  it('fills all three directory-flow holes for declarations before or after apply, and leaves with its fiber', async () => {
-    const before = await bench()
-    before.declare()
-    const fiber = before.ctx.plugin({ inject: [...inject], apply })
+  it('registers its Factory definition with no hole declared and no backend mounted, and leaves with its fiber', async () => {
+    const b = await bench()
+    const fiber = b.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
-    for (const hole of HOLES) expect(before.slots.entries(hole)).toHaveLength(1)
-    // Registry-contribution disposal proof: the fiber going down empties the holes.
+    expect(b.slots.snapshot(FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.web', scope: 'root', children: [] }])
+    expect(b.slots.snapshot(DIALOG_FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.dialog', scope: 'root', children: [] }])
+    // Registry-contribution disposal proof: the fiber going down withdraws the definition.
     await fiber.dispose()
-    for (const hole of HOLES) expect(before.slots.entries(hole)).toHaveLength(0)
-
-    const after = await bench()
-    await after.ctx.plugin({ inject: [...inject], apply }).await()
-    for (const hole of HOLES) expect(after.slots.entries(hole)).toHaveLength(0)
-    after.declare()
-    await Promise.resolve()
-    for (const hole of HOLES) expect(after.slots.entries(hole)).toHaveLength(1)
+    expect(b.slots.snapshot(FACTORY)).toEqual([])
+    expect(b.slots.snapshot(DIALOG_FACTORY)).toEqual([])
+    await b.ctx.fiber.dispose()
   })
 
-  it('rolls back the earlier registrations when the Factory hole is already occupied', async () => {
+  it('fails loudly instead of deduplicating a duplicate package row', async () => {
     const b = await bench()
-    b.declare()
-    // Foreign occupant in the LAST registered hole: the hero and sidebar
-    // registrations already landed when the third one throws.
-    b.slots.register({ name: HOLES[2] } as never, () => null)
-    const rejections: unknown[] = []
-    const onUnhandled = (reason: unknown): void => { rejections.push(reason) }
-    process.on('unhandledRejection', onUnhandled)
-    try {
-      const fiber = b.ctx.plugin({ inject: [...inject], apply })
-      await expect(fiber.await()).rejects.toThrow(/already has a registration/)
-      expect(b.slots.entries(HOLES[0])).toHaveLength(0)
-      expect(b.slots.entries(HOLES[1])).toHaveLength(0)
-      expect(b.slots.entries(HOLES[2])).toHaveLength(1)
-    } finally {
-      await new Promise(resolve => setTimeout(resolve, 0))
-      process.off('unhandledRejection', onUnhandled)
-    }
+    const first = b.ctx.plugin({ inject: [...inject], apply })
+    await first.await()
+    const duplicate = b.ctx.plugin({ inject: [...inject], apply })
+    // The dictionary namespace is the first contribution a second row collides with.
+    await expect(duplicate.await()).rejects.toThrow(/already has/)
+    expect(b.slots.snapshot(FACTORY)).toHaveLength(1)
+    await first.dispose()
+    await b.ctx.fiber.dispose()
   })
 
-  it('rolls back the outer injection when the second hole is already occupied', async () => {
+  it('registers no dictionary when a rival already owns the namespace en slot', async () => {
     const b = await bench()
-    b.declare()
-    // Foreign occupant in the SECOND registered hole: the pair construction
-    // throws after the outer injection installed its subscription.
-    b.slots.register({ name: HOLES[1] } as never, () => null)
-    const rejections: unknown[] = []
-    const onUnhandled = (reason: unknown): void => { rejections.push(reason) }
-    process.on('unhandledRejection', onUnhandled)
-    try {
-      const fiber = b.ctx.plugin({ inject: [...inject], apply })
-      await expect(fiber.await()).rejects.toThrow(/already has a registration/)
-      // A leaked first deferral would now race this probe registration and
-      // throw from its orphaned subscription against the HERO hole; the
-      // rollback leaves only the activation failure itself (cordis re-raises
-      // the apply throw as a late rejection — installFailLoud's contract).
-      const disposeProbe = b.slots.register({ name: HOLES[0] } as never, () => null)
-      await new Promise(resolve => setTimeout(resolve, 20))
-      expect(rejections.map(String).filter(text => text.includes(HOLES[0]))).toEqual([])
-      disposeProbe()
-    } finally {
-      process.off('unhandledRejection', onUnhandled)
-    }
-  })
-
-  it('rolls back wholesale and reports loudly when a rival injection wins declaration activation', async () => {
-    const b = await bench()
-    const rejections: unknown[] = []
-    const onUnhandled = (reason: unknown): void => { rejections.push(reason) }
-    process.on('unhandledRejection', onUnhandled)
-    process.on('uncaughtException', onUnhandled)
-    try {
-      // The rival subscribes first, so synchronous declaration notifications
-      // let it occupy the set before this provider's waiting injection runs.
-      b.slots.inject(HOLES[0], () => b.slots.inject(HOLES[1], () => b.slots.inject(HOLES[2], function* () {
-        for (const hole of HOLES) yield b.slots.register({ name: hole } as never, () => null)
-      })))
-      await b.ctx.plugin({ inject: [...inject], apply }).await()
-      b.declare()
-      await new Promise(resolve => setTimeout(resolve, 20))
-      // The rival keeps every hole; this provider rolled back wholesale and
-      // surfaced the conflict on the fail-loud channel — no partial mix.
-      for (const hole of HOLES) expect(b.slots.entries(hole)).toHaveLength(1)
-      expect(rejections.map(String).join('\n')).toContain('already has a registration')
-
-      // Non-Error conflicts wrap before the loud rethrow (same channel).
-      const c = await bench()
-      await c.ctx.plugin({ inject: [...inject], apply }).await()
-      const original = c.slots.register.bind(c.slots)
-      const slotsAny = c.slots as { register: typeof original }
-      slotsAny.register = ((options: never, component: never) => {
-        if ((options as { name?: string }).name === HOLES[0]) throw 'string conflict'
-        return original(options, component)
-      }) as typeof original
-      c.declare()
-      await new Promise(resolve => setTimeout(resolve, 20))
-      expect(rejections.map(String).join('\n')).toContain('string conflict')
-    } finally {
-      process.off('unhandledRejection', onUnhandled)
-      process.off('uncaughtException', onUnhandled)
-    }
-  })
-
-  it('rolls back the zh dictionary when a rival already owns the namespace en slot', async () => {
-    const b = await bench()
-    b.declare()
     const locale = b.ctx.get('locale') as LocaleRuntime
     const disposeRival = locale.register('directory-browser', 'en', { 'browser.title': 'rival' })
     const rejections: unknown[] = []
@@ -172,48 +113,46 @@ describe('directory-picker-browse client half', () => {
     try {
       const fiber = b.ctx.plugin({ inject: [...inject], apply })
       await expect(fiber.await()).rejects.toThrow(/already has locale/)
-      // The zh registration rolled back with the failure: once the rival
-      // leaves, a fresh registrant owns the whole namespace again.
+      expect(b.slots.snapshot(FACTORY)).toEqual([])
+      // The dictionary registration lands as one call and leaves nothing
+      // behind: once the rival leaves, a fresh registrant owns the namespace.
       disposeRival()
       const disposeZh = locale.register('directory-browser', 'zh', { 'browser.title': '空闲' })
       disposeZh()
     } finally {
       await new Promise(resolve => setTimeout(resolve, 0))
       process.off('unhandledRejection', onUnhandled)
+      await b.ctx.fiber.dispose()
     }
   })
 
   it('registers the dialog dictionaries and binds this package namespace', async () => {
-    const b = await bench()
-    b.declare()
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const entry = b.slots.entries(HOLES[0])[0]!
-    const injected = (entry.inject as () => { t: (key: string) => string })()
+    const { runtime } = await runtimeBench()
+    const injected = (await readInjected(runtime)) as () => { t: (key: string) => string }
+    const { t } = injected()
     // zh is the shipped default locale.
-    expect(injected.t('browser.title')).toBe('选择工作区目录')
-    expect(injected.t('browser.newFolder')).toBe('新建文件夹')
-    expect(injected.t('browser.showHidden')).toBe('显示隐藏文件')
+    expect(t('browser.title')).toBe('选择工作区目录')
+    expect(t('browser.newFolder')).toBe('新建文件夹')
+    expect(t('browser.showHidden')).toBe('显示隐藏文件')
   })
 
-  it('drives the injected browse calls through the hole entry', async () => {
-    const b = await bench()
-    b.declare()
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
-    const entry = b.slots.entries(HOLES[1])[0]!
-    const injected = (entry.inject as () => {
+  it('drives the Host browse calls through its injected face', async () => {
+    const { runtime, listDirectory, createDirectory } = await runtimeBench()
+    const injected = (await readInjected(runtime)) as () => {
       listDirectory: (path?: string) => Promise<DirectoryListing>
       createDirectory: (path: string, name: string) => Promise<string>
-    })()
-    await expect(injected.listDirectory()).resolves.toBe(homeListing)
-    await expect(injected.createDirectory(HOME, 'fresh')).resolves.toBe(`${HOME}/fresh`)
-    expect(b.listDirectory).toHaveBeenCalledOnce()
-    expect(b.createDirectory).toHaveBeenCalledWith(HOME, 'fresh')
+    }
+    const face = injected()
+    await expect(face.listDirectory()).resolves.toBe(homeListing)
+    await expect(face.createDirectory(HOME, 'fresh')).resolves.toBe(`${HOME}/fresh`)
+    expect(listDirectory).toHaveBeenCalledOnce()
+    expect(createDirectory).toHaveBeenCalledWith(HOME, 'fresh')
   })
 
   it('adapts the owner conversation onto the dialog: confirm picks, dismissal cancels', async () => {
     const props = owner()
     const listDirectory = vi.fn(async (): Promise<DirectoryListing> => homeListing)
-    const t = (key: string): string => key
+    const t = (key: string, params?: Record<string, unknown>): string => (params === undefined ? key : `${key}:${String(params.name)}`)
     render(
       <BrowseDirectoryFlow
         {...props}
@@ -225,6 +164,10 @@ describe('directory-picker-browse client half', () => {
     // The dialog opened at home; its confirm (browser.open) adopts the listed level.
     const openButton = screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' })
     await waitFor(() => { expect(openButton.disabled).toBe(false) })
+    // The namespace's copy reaches the dialog, including the templated line of the create dialog.
+    fireEvent.click(screen.getByRole('button', { name: 'browser.newFolder' }))
+    expect(screen.getByText('browser.createIn:browser.home')).toBeTruthy()
+    fireEvent.click(screen.getAllByRole('button', { name: 'browser.cancel' }).at(-1)!)
     fireEvent.click(openButton)
     expect(props.onPicked).toHaveBeenCalledWith(HOME)
     fireEvent.click(screen.getByRole('button', { name: 'browser.cancel' }))
@@ -242,6 +185,57 @@ describe('directory-picker-browse client half', () => {
       />,
     )
     expect(view.container.innerHTML).toBe('')
+  })
+
+  it('injects its namespace translator into the reusable directory.browser.dialog Factory', async () => {
+    const { runtime } = await runtimeBench()
+    await runtime.mount({ inject: [...inject], apply })
+    await runtime.root.declare({}, () => null)
+    runtime.renderRoot()
+    const injected = runtime.factoryOf('directory.browser.dialog').inject as () => { t: (key: string) => string }
+    expect(injected().t('browser.title')).toBe('选择工作区目录')
+  })
+
+  it('serves an owner with its own listing source, without offering folder creation it did not supply', async () => {
+    const listDirectory = vi.fn(async (): Promise<DirectoryListing> => homeListing)
+    const onOpen = vi.fn()
+    const onClose = vi.fn()
+    render(
+      <DirectoryBrowserDialog
+        open
+        busy={false}
+        listDirectory={listDirectory}
+        onOpen={onOpen}
+        onClose={onClose}
+        t={echoT}
+      />,
+    )
+    const openButton = screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' })
+    await waitFor(() => { expect(openButton.disabled).toBe(false) })
+    expect(listDirectory).toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'browser.newFolder' })).toBeNull()
+    fireEvent.click(openButton)
+    expect(onOpen).toHaveBeenCalledWith(HOME)
+    fireEvent.click(screen.getByRole('button', { name: 'browser.cancel' }))
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('offers folder creation to a generic owner that supplies the create call', async () => {
+    render(
+      <DirectoryBrowserDialog
+        open
+        busy={false}
+        listDirectory={vi.fn(async (): Promise<DirectoryListing> => homeListing)}
+        createDirectory={vi.fn(async (path: string, name: string) => `${path}/${name}`)}
+        onOpen={vi.fn()}
+        onClose={vi.fn()}
+        t={templateT}
+      />,
+    )
+    const newFolder = screen.getByRole('button', { name: 'browser.newFolder' })
+    await waitFor(() => { expect((newFolder as HTMLButtonElement).disabled).toBe(false) })
+    fireEvent.click(newFolder)
+    expect(screen.getByText('browser.createIn:browser.home')).toBeTruthy()
   })
 })
 

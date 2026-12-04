@@ -1,8 +1,9 @@
 /** Notification extension rendered in the sidebar row above the account menu. */
-import { useEffect, useRef, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, type CSSProperties, type MouseEvent } from 'react'
 import { Button, IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
+import type { AccountNotificationId } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountNotice } from './notification-controller.ts'
 import type { NotificationKey } from './locales.ts'
 import css from './AccountNotifications.module.css'
@@ -95,6 +96,28 @@ export function AccountNoticeStack({ notices, closeLabel, onShown, onCtaClicked,
   </div>
 }
 
+/** One action button of a notice, bound to that button's target and to the notice it reports on. */
+function NoticeAction({ action, noticeId, foreground, onCtaClicked, onOpenAccount, onDismiss }: {
+  readonly action: AccountNotice['actions'][number]
+  readonly noticeId: AccountNotificationId
+  readonly foreground: boolean
+  readonly onCtaClicked: (noticeId: AccountNotificationId) => void
+  readonly onOpenAccount: () => void
+  readonly onDismiss: (noticeId: AccountNotificationId) => void
+}) {
+  const click = useCallback((event: MouseEvent<HTMLButtonElement>): void => {
+    if (action.target.type !== 'dismiss') onCtaClicked(noticeId)
+    switch (action.target.type) {
+      case 'app_route': onOpenAccount(); break
+      case 'dismiss': dismissNotice(event.currentTarget.closest('aside') as HTMLElement, () => { onDismiss(noticeId) }); break
+      /* v8 ignore next -- the Host validates both supported target variants */
+      default: assertNever(action.target)
+    }
+  }, [action.target, noticeId, onCtaClicked, onDismiss, onOpenAccount])
+  return <Button size="sm" className={css.action} variant={action.style === 'primary' ? 'primary' : 'outline'}
+    tabIndex={foreground ? undefined : -1} onClick={click}>{action.label}</Button>
+}
+
 /** One stable card node remains mounted as the cards before it are dismissed. */
 function NoticeCard({ notice, depth, closeLabel, onShown, onCtaClicked, onDismiss, onOpenAccount }: {
   notice: AccountNotice
@@ -157,17 +180,9 @@ function NoticeCard({ notice, depth, closeLabel, onShown, onCtaClicked, onDismis
         const target = JSON.stringify(action.target)
         const occurrence = actionSlots.get(target) ?? 0
         actionSlots.set(target, occurrence + 1)
-        return <Button key={`${target}:${occurrence}`} size="sm" className={css.action}
-          variant={action.style === 'primary' ? 'primary' : 'outline'} tabIndex={foreground ? undefined : -1}
-          onClick={(event) => {
-            if (action.target.type !== 'dismiss') onCtaClicked(notice.id)
-            switch (action.target.type) {
-              case 'app_route': onOpenAccount(); break
-              case 'dismiss': dismissNotice(event.currentTarget.closest('aside') as HTMLElement, () => { onDismiss(notice.id) }); break
-              /* v8 ignore next -- the Host validates both supported target variants */
-              default: assertNever(action.target)
-            }
-          }}>{action.label}</Button>
+        return <NoticeAction key={`${target}:${occurrence}`} action={action} noticeId={notice.id}
+          foreground={foreground} onCtaClicked={onCtaClicked} onOpenAccount={onOpenAccount}
+          onDismiss={onDismiss} />
       })}
     </div>}
     <button type="button" tabIndex={foreground ? undefined : -1} className={css.close} aria-label={closeLabel} onClick={(event) => { dismissNotice(event.currentTarget.parentElement as HTMLElement, () => { onDismiss(notice.id) }) }}><IconCloseOutlineRegular size={10} /></button>

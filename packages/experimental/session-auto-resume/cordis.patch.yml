@@ -1,0 +1,6 @@
+# Optional startup resumption of the Sessions the previous Host process left in
+# a Turn, with the recovery card in the Web overlay layer. Shipped profiles do
+# not include this layer; the Config schema supplies every default.
+- insert:
+    - id: session-auto-resume
+      name: '@deepseek-ai/dsh-session-auto-resume'

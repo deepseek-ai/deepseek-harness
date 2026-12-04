@@ -15,12 +15,14 @@ import {
   type Session,
 } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SqliteSessionQueryEngine from '@deepseek-ai/dsh-session-query-sqlite'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as ToolSessionQuery from '@deepseek-ai/dsh-tool-session-query'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const temporaryDirectories: string[] = []
 const contexts: Context[] = []
@@ -47,6 +49,7 @@ describe('tool-session-query with the real SQLite provider', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await registerTurnBoundary(ctx)
     await ctx.plugin(SystemPrompt)
@@ -76,7 +79,8 @@ describe('tool-session-query with the real SQLite provider', () => {
     }])
     await writer.close()
 
-    const caller = ctx.sessions.create(brandString<SessionId>('caller'), {
+    const caller = await createLiveSession(ctx, {
+      id: brandString<SessionId>('caller'),
       meta: { createdAt: 10, cwd: '/work' },
     })
     caller.append('turn/start', { turn: 1 })
@@ -121,6 +125,7 @@ describe('tool-session-query with the real SQLite provider', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await registerTurnBoundary(ctx)
     await ctx.plugin(SystemPrompt)
@@ -183,7 +188,8 @@ describe('tool-session-query with the real SQLite provider', () => {
     ])
     await writer.close()
 
-    const caller = ctx.sessions.create(brandString<SessionId>('fractional-caller'), {
+    const caller = await createLiveSession(ctx, {
+      id: brandString<SessionId>('fractional-caller'),
       meta: { createdAt: base + 1_000, cwd: '/work' },
     })
     let call = 0

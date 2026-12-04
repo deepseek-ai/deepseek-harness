@@ -30,9 +30,9 @@ A Session's data is a first-class service seam, and the Session Store is its fir
 
 ### The persisted provider
 
-`PersistedSessionDataService extends SessionDataService` and implements the three abstract operations.
+`PersistedSessionDataService extends SessionDataService`; it implements the protected `createData(header, options)` hook and the write/read `open` overloads.
 
-- `create(header, options)` validates id, header, and seed with `checkSessionLog`, which no longer replays the surface. For a fork child it appends the inherited seed marker and runs `validateSessionLog` first, because storage receives the complete child log at creation and must never store a log that cannot be replayed. It then creates the storage handle, or stays purely in memory when no backend is mounted.
+- The base service's `create(id, meta, options)` builds the current-format header with `buildSessionHeader`, and `create(header, options)` accepts a complete header; the provider's protected `createData(header, options)` validates id, header, and seed with `checkSessionLog`, which no longer replays the surface. For a fork child it appends the inherited seed marker and runs `validateSessionLog` first, because storage receives the complete child log at creation and must never store a log that cannot be replayed. It then creates the storage handle, or stays purely in memory when no backend is mounted.
 - `open(id, { mode: 'write' })` takes the write handle first, which excludes a concurrent resume of the same id. It reads the stored log, synthesizes closers for an interrupted final turn with `interruptedTurnClosers`, validates the repaired log, and stores the closers before any Session exists.
 - `open(id, { mode: 'read' })` reads the complete log, releases the handle immediately, closes an interrupted final turn in memory only, validates, and maps a validation failure to `HarnessError` with code `SESSION_DATA_CORRUPT`. It returns a snapshot that records `persistedEventCount`.
 
@@ -40,13 +40,13 @@ A Session's data is a first-class service seam, and the Session Store is its fir
 
 ### Agent sessions start from data
 
-`AgentLoop.createAgent` and `AgentLoop.create` build the header, call `ctx.sessionData.create`, and hand the result to `ctx.sessions.prepareFromData(data, { mode: 'create' })`. `resume` calls `ctx.sessionData.open(id, { mode: 'write' })` and then `prepareFromData(data, { mode: 'restore' })`. `Session.fromData` replays the accepted surface through `replaySurfaceEvents` and applies the inherited and resume markers. The loop flushes buffered data before `enter` and `announce`, so every seed event is durable before the session is published. `createFromData(ownerCtx, data, options)` lets a caller that already owns writable data — a fork child, an imported log, a repaired session — enter through the same path. `AgentRegistry` and `AgentFactory` expose it.
+`AgentLoop.createAgent` and `AgentLoop.create` call `ctx.sessionData.create(id, meta, options)`, which builds the header, and hand the result to `ctx.sessions.prepare(data, { mode: 'create' })`; the loop then owns flush, enter, announce, and agent teardown in its ordered transaction. `resume` opens the stored data for writing, prepares it with `mode: 'restore'`, flushes, and initializes the Agent. Store `create(data, { mode })` is the synchronous enter/announce convenience for callers outside that loop; they keep data flush and close.
 
 Surface replay moved out of log validation: `checkSessionLog` in the definition package checks one log without a surface, and `replaySurfaceEvents` in the Session Store drives the validator. For a log with several invalid points the first reported error can therefore differ from the earlier interleaved check.
 
 ### Members contributed by module augmentation
 
-The data package augments `@deepseek-ai/dsh-session` with `Session.readonlyView(): ReadonlySessionData` and `SessionStore.prepareFromData(data, options): Session`. Classes in the Session Store still declare and implement them; the compiler rejects a class that misses one. `Session.readEvents` names only definition types and is declared directly on the interface. This keeps the definition package free of any data-layer type while giving every consumer one `Session` type.
+The data package augments `@deepseek-ai/dsh-session` with `Session.readonlyView(): ReadonlySessionData` and `SessionStore.prepare(data, options): Session`. Classes in the Session Store implement both interfaces, and `Session.fromData(data, options)` is the class-level constructor over the same data and mode; `SessionConstructionOptions` carries the shared `{ mode: 'create' | 'restore' }`. The [construction decision](2026-12-04-session-construction-over-data.md) owns ownership, failure, fork, and mode boundaries.
 
 ### Request state as definitions
 
@@ -86,3 +86,4 @@ Registering state definitions with `SessionDataService`, advancing them on every
 - [Session surface](2026-06-18-session-surface.md) owns the ordered view that `SurfaceManager` maintains and that `Session.fromData` replays.
 - [Deprecate synchronous session event reads](2026-09-09-deprecate-synchronous-session-event-reads.md) owns the transitional reads `ReadonlySessionData` carries.
 - The `dsh-session-data-package` upgrade guide under `docs/upgrade-guide/v0.2.3-alpha.3/` lists the new packages and specifiers.
+- [Session construction consumes Session data](2026-12-04-session-construction-over-data.md) owns the construction, ownership, and fork boundaries.

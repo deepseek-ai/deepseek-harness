@@ -55,8 +55,8 @@ describe.skipIf(MODE === 'record')('web e2e: cancelled Bash row disclosure', () 
 
   it('expands the aborted row to its command and full error', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-bash-abort-row'))
-    const row = page.locator('[data-sample="bash"]').first()
-    const call = row.locator('xpath=..')
+    const call = page.locator('[data-sample="bash"]').first()
+    const row = call.locator('[data-disclosure-row]')
     await expect.poll(() => row.getAttribute('aria-expanded')).toBe('false')
     await expect.poll(() => call.getByText('Error: tool call aborted', { exact: true }).count()).toBe(1)
     await row.click()

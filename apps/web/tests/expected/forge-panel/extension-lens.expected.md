@@ -1,5 +1,6 @@
 - img "变更请求状态：需要处理"
 - text: "Add the pull request panel #7"
+- button "状态"
 - button "查看的提交：全部提交": 全部提交
 - button "提交评审"
 - button "在 GitHub 中打开"

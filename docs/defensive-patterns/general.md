@@ -150,6 +150,8 @@ ctx[Context.root].on('agent/inbox/inserted', listener)  // escapes scope filteri
 
 The wrong form starts a plugin before its dependency exists, lets it observe and change state outside its scope and realm, and leaves registrations behind after the plugin is disposed.
 
+<a id="a-business-capability-owns-itself"></a>
+
 ## A business capability owns itself
 
 A business capability lives in its own package and attaches through a registration surface — a registry, `slots.inject`, a waterfall, or an event subscription. A runtime, controller, manager, or gateway carries generic orchestration: it may hold the registry structure and the disposal lifecycle, while the entries are written by the packages that own them, and it never hardcodes a central table of business rows.

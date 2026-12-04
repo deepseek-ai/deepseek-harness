@@ -72,7 +72,7 @@ export function observeReferences(
       queued.delete(exec.token)
       if (lookups.length === 0) return
       if (exec.parent !== undefined) {
-        queued.set(exec.parent, [...queued.get(exec.parent) ?? [], ...lookups])
+        queued.set(exec.parent.token, [...queued.get(exec.parent.token) ?? [], ...lookups])
         return
       }
       const task = run(lookups, AbortSignal.any([lifetime.signal, exec.signal]))

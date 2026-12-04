@@ -1,0 +1,452 @@
+/**
+ * The `environmentOption` Remote: the hosts it lists, the directories it reads in a host, and the selection it records
+ * through `ctx.toolEnvironments`. The last case runs the real tool-environment service over an environment whose remote
+ * functions execute in this process, so the committed `workspace-root/change` is the one a Session keeps.
+ */
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, parse, join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { EnvironmentHandle } from '@deepseek-ai/dsh-environment'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session-store'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import * as ToolEnvironment from '@deepseek-ai/dsh-tool-environment'
+import type { ToolEnvironmentHost, ToolEnvironmentSelection } from '@deepseek-ai/dsh-tool-environment'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
+import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import { EnvironmentOptionService } from '../src/index.ts'
+import { inProcessRegistry, runFailure } from './fixtures/in-process-registry.ts'
+
+/** The Session's local directory, which no selection moves. */
+let local = '/local/project'
+let context: Context | undefined
+let directory: string | undefined
+let sessions = 0
+
+afterEach(async () => {
+  await context?.fiber.dispose()
+  context = undefined
+  if (directory !== undefined) await rm(directory, { recursive: true, force: true })
+  directory = undefined
+})
+
+/** A local host as the tool-environment service lists it, which this Remote never offers. */
+const LOCAL_HOST: ToolEnvironmentHost = { handle: 'local', displayName: 'Local machine', local: true, platform: process.platform }
+const BUILD_HOST: ToolEnvironmentHost = { handle: 'build', displayName: 'Build host', local: false }
+const CI_HOST: ToolEnvironmentHost = { handle: 'ci', displayName: 'CI host', local: false }
+
+async function newSession(): Promise<Session> {
+  if (context === undefined) throw new Error('no Context is booted for this test')
+  return await createUnpublishedSession(context, { id: brandString<SessionId>(`environment-${++sessions}`) })
+}
+
+/**
+ * Boot a context with the services one case needs and load this package's plugin.
+ * @param services - service doubles to provide, each standing in for one Host service.
+ * @returns the registered Remote.
+ */
+async function boot(services: {
+  readonly workingDirectory?: object
+  readonly toolEnvironments?: object
+  readonly environments?: object
+}): Promise<EnvironmentOptionService> {
+  const ctx = new Context()
+  context = ctx
+  await ctx.plugin(MemorySessionDataService)
+  if (services.workingDirectory !== undefined) ctx.provide('workingDirectory', services.workingDirectory)
+  if (services.toolEnvironments !== undefined) ctx.provide('toolEnvironments', services.toolEnvironments)
+  if (services.environments !== undefined) ctx.provide('environments', services.environments)
+  await ctx.plugin(EnvironmentOptionService)
+  const remote = ctx.get('environmentOption')
+  if (remote === undefined) throw new Error('the execution-environment service did not register')
+  return remote
+}
+
+/**
+ * A tool-environment service double that lists hosts and records the target each call commits.
+ * @param hosts - hosts it lists, local host first as the service does.
+ * @param options - the selection it reports, or the failure each call raises.
+ * @returns the service and the targets it recorded.
+ */
+function hostService(
+  hosts: readonly ToolEnvironmentHost[],
+  options: { readonly selection?: ToolEnvironmentSelection; readonly failure?: unknown } = {},
+): { service: object; targets: (ToolEnvironmentSelection | undefined)[] } {
+  const targets: (ToolEnvironmentSelection | undefined)[] = []
+  const service = {
+    hosts: () => hosts,
+    selectionOf: () => options.selection,
+    set: async (_session: Session, target: ToolEnvironmentSelection | undefined) => {
+      if (options.failure !== undefined) throw options.failure
+      targets.push(target)
+      return target
+    },
+  }
+  return { service, targets }
+}
+
+/** The working-directory surface this Remote reads. */
+function workingDirectory(): object {
+  return { get: () => local }
+}
+
+/** A registry whose every run reports a missing path, so a read fails without touching a filesystem. */
+function missingRegistry(): object {
+  return {
+    limits: { maxMessageBytes: 1024 },
+    list: () => [environmentInfo('build')],
+    handle: (value: string) => value,
+    define: () => async () => {
+      throw runFailure({ name: 'FsError', message: 'cannot list: not found', code: 'FS_NOT_FOUND' })
+    },
+  }
+}
+
+/** Environment metadata the in-process registry lists. */
+function environmentInfo(handle: string, displayName = handle): { readonly handle: EnvironmentHandle; readonly displayName: string } {
+  return { handle: brandString<EnvironmentHandle>(handle), displayName }
+}
+
+describe('state', () => {
+  it('lists the execution environments with the Session\'s local directory, and no selection on the local machine', async () => {
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST, CI_HOST])
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
+      hosts: [
+        { handle: 'build', displayName: 'Build host' },
+        { handle: 'ci', displayName: 'CI host' },
+      ],
+      selection: null,
+      startDirectory: local,
+    })
+  })
+
+  it('reports the selection the Session recorded', async () => {
+    const selection = { host: 'build', cwd: '/srv/app' }
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST], { selection })
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    const state = await remote.state(await newSession(), AbortSignal.timeout(5_000))
+    expect(state.selection).toEqual(selection)
+  })
+
+  it('lists no hosts while the Host runs no tool-environment service', async () => {
+    const remote = await boot({ workingDirectory: workingDirectory() })
+    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
+      hosts: [], selection: null, startDirectory: local,
+    })
+  })
+
+  it('refuses to describe a Session the Host cannot locate', async () => {
+    const remote = await boot({})
+    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unavailable',
+      message: 'this Host runs no working-directory service',
+    })
+  })
+
+  it('stops a cancelled read', async () => {
+    const remote = await boot({ workingDirectory: workingDirectory() })
+    const controller = new AbortController()
+    controller.abort(new Error('cancelled'))
+    await expect(remote.state(await newSession(), controller.signal)).rejects.toThrow('cancelled')
+  })
+})
+
+describe('listDirectories', () => {
+  /** Create the temporary directory the reads below walk. */
+  async function bench(): Promise<{ remote: EnvironmentOptionService; root: string }> {
+    directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-client-ui-environment-')))
+    await mkdir(join(directory, 'alpha'))
+    await mkdir(join(directory, 'beta'))
+    await writeFile(join(directory, 'notes.txt'), 'readme\n')
+    const remote = await boot({
+      workingDirectory: workingDirectory(),
+      environments: inProcessRegistry([environmentInfo('build', 'Build host')]),
+    })
+    return { remote, root: directory }
+  }
+
+  it('lists the direct subdirectories of the requested directory with its ancestry', async () => {
+    const { remote, root } = await bench()
+    const listing = await remote.listDirectories('build', root, AbortSignal.timeout(5_000))
+    expect(listing.path).toBe(root)
+    expect(listing.root).toBe(parse(root).root)
+    expect(listing.directories).toEqual([
+      { name: 'alpha', path: join(root, 'alpha'), hidden: false },
+      { name: 'beta', path: join(root, 'beta'), hidden: false },
+    ])
+    expect(listing.truncated).toBe(false)
+    // The trail runs from the host's root to the level itself, one crumb per level, each a jump target.
+    expect(listing.crumbs[0]).toEqual({ name: parse(root).root, path: parse(root).root, hidden: false })
+    expect(listing.crumbs.at(-1)).toEqual({ name: basename(root), path: root, hidden: false })
+    // Every crumb is an ancestor of the one after it, so the trail walks from the root to the level by construction.
+    for (const [index, crumb] of listing.crumbs.entries()) {
+      if (index === 0) continue
+      expect(parse(crumb.path).dir).toBe(listing.crumbs[index - 1]?.path)
+    }
+    // The second read reuses the file operations the first one defined.
+    await expect(remote.listDirectories('build', join(root, 'alpha'), AbortSignal.timeout(5_000))).resolves.toMatchObject({
+      path: join(root, 'alpha'),
+      directories: [],
+    })
+  })
+
+  it.skipIf(process.platform === 'win32')('roots the ancestry at the filesystem root itself', async () => {
+    const { remote, root } = await bench()
+    const listing = await remote.listDirectories('build', parse(root).root, AbortSignal.timeout(5_000))
+    expect(listing.root).toBe(parse(root).root)
+    expect(listing.crumbs).toEqual([{ name: parse(root).root, path: parse(root).root, hidden: false }])
+  })
+
+  it.skipIf(process.platform !== 'win32')('names the volume root in a failed read one level below it', async () => {
+    const { remote, root } = await bench()
+    const volumeRoot = parse(root).root
+    await expect(remote.listDirectories('build', join(volumeRoot, 'no-such-directory'), AbortSignal.timeout(5_000)))
+      .rejects.toMatchObject({ code: 'environmentOption/not-a-directory', details: { parent: volumeRoot } })
+  })
+
+  it('reports a missing directory with the parent the menu climbs to', async () => {
+    const { remote, root } = await bench()
+    const missing = join(root, 'gone')
+    await expect(remote.listDirectories('build', missing, AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/not-a-directory',
+      details: { path: missing, parent: root },
+    })
+  })
+
+  it('reports a file as not a directory, naming the directory above it', async () => {
+    const { remote, root } = await bench()
+    await expect(remote.listDirectories('build', join(root, 'notes.txt'), AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/not-a-directory',
+      details: { parent: root },
+    })
+  })
+
+  it('reads a failed path in the syntax the path itself shows', async () => {
+    const remote = await boot({ environments: missingRegistry() })
+    // A Windows host behind a path the client was handed in Windows syntax.
+    await expect(remote.listDirectories('build', 'C:\\Users\\qyj\\project', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/not-a-directory',
+      details: { path: 'C:\\Users\\qyj\\project', parent: 'C:\\Users\\qyj' },
+    })
+    // At a root there is nowhere to climb, so the menu offers no way up.
+    await expect(remote.listDirectories('build', '/', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      details: { path: '/', parent: null },
+    })
+  })
+
+  it('reports an unknown host', async () => {
+    const { remote, root } = await bench()
+    await expect(remote.listDirectories('ghost', root, AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unknown-host',
+      details: { handle: 'ghost' },
+    })
+  })
+
+  it('reports an unreachable host as unavailable', async () => {
+    const remote = await boot({
+      environments: {
+        limits: { maxMessageBytes: 1024 },
+        list: () => [environmentInfo('build')],
+        handle: (value: string) => value,
+        define: () => async () => { throw new HarnessError('the connection closed', 'ENVIRONMENT_UNREACHABLE') },
+      },
+    })
+    await expect(remote.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unavailable',
+      details: { host: 'build' },
+    })
+    // The failure keeps the transport's own diagnostic rather than a fixed sentence.
+    await expect(remote.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toThrow('the connection closed')
+  })
+
+  it('reports a failure that is not a harness error as unavailable', async () => {
+    const remote = await boot({
+      environments: {
+        limits: { maxMessageBytes: 1024 },
+        list: () => [environmentInfo('build')],
+        handle: (value: string) => value,
+        define: () => async () => { throw 'nothing listens' },
+      },
+    })
+    await expect(remote.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unavailable',
+      message: 'nothing listens',
+    })
+  })
+
+  it('refuses to read while the Host runs no environment registry', async () => {
+    const remote = await boot({})
+    await expect(remote.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unavailable',
+      message: 'this Host runs no environment registry',
+    })
+  })
+
+  it('stops a cancelled read', async () => {
+    const { remote, root } = await bench()
+    const controller = new AbortController()
+    controller.abort(new Error('cancelled'))
+    await expect(remote.listDirectories('build', root, controller.signal)).rejects.toThrow('cancelled')
+  })
+})
+
+describe('setSelection', () => {
+  it('records the host and directory the Session\'s following tool calls run in', async () => {
+    const { service, targets } = hostService([LOCAL_HOST, BUILD_HOST])
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).resolves.toEqual({
+      host: 'build', cwd: '/srv/app',
+    })
+    expect(targets).toEqual([{ host: 'build', cwd: '/srv/app' }])
+  })
+
+  it('refuses a host it does not list, writing nothing', async () => {
+    const { service, targets } = hostService([LOCAL_HOST, BUILD_HOST])
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.setSelection(await newSession(), 'local', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unknown-host',
+      details: { handle: 'local' },
+    })
+    await expect(remote.setSelection(await newSession(), 'ghost', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unknown-host',
+    })
+    expect(targets).toEqual([])
+  })
+
+  it('reports a selection the Host service refuses with its reason', async () => {
+    const failure = new HarnessError('This Session has used the worktree plugin', 'HOST_SWITCH_AFTER_WORKTREE')
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/refused',
+      message: 'This Session has used the worktree plugin',
+      details: { host: 'build' },
+    })
+  })
+
+  it('reports another failure of the Host service as unavailable', async () => {
+    const failure = new HarnessError('the host cannot check the directory', 'ENVIRONMENT_UNREACHABLE')
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unavailable',
+      message: 'the host cannot check the directory',
+    })
+  })
+
+  it('reports a failure that is not a harness error as unavailable', async () => {
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure: 'nothing listens' })
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unavailable',
+      message: 'nothing listens',
+    })
+  })
+
+  it('refuses to record while the Host runs no tool-environment service', async () => {
+    const remote = await boot({ workingDirectory: workingDirectory() })
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unavailable',
+      message: 'this Host runs no tool-environment service',
+    })
+  })
+
+  it('stops a cancelled selection', async () => {
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST])
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    const controller = new AbortController()
+    controller.abort(new Error('cancelled'))
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', controller.signal)).rejects.toThrow('cancelled')
+  })
+})
+
+describe('a cancelled selection', () => {
+  it('reports the cancellation that arrived while the Host checked the host', async () => {
+    const selection = new AbortController()
+    const clearing = new AbortController()
+    const service = {
+      hosts: () => [LOCAL_HOST, BUILD_HOST],
+      selectionOf: () => undefined,
+      set: async (_session: Session, target: { readonly host: string } | undefined) => {
+        // The cancellation that arrives while the Host checks the host reaches the call that asked for it.
+        ;(target === undefined ? clearing : selection).abort(new Error('cancelled'))
+        throw new Error('the host closed')
+      },
+    }
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', selection.signal)).rejects.toThrow('cancelled')
+    await expect(remote.clearSelection(await newSession(), clearing.signal)).rejects.toThrow('cancelled')
+  })
+})
+
+describe('clearSelection', () => {
+  it('returns the Session\'s tool calls to the local machine', async () => {
+    const { service, targets } = hostService([LOCAL_HOST, BUILD_HOST])
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.clearSelection(await newSession(), AbortSignal.timeout(5_000))).resolves.toBeUndefined()
+    expect(targets).toEqual([undefined])
+  })
+
+  it('reports a refusal with the reason the Host service gave', async () => {
+    const failure = new HarnessError('This Session has used the worktree plugin', 'HOST_SWITCH_AFTER_WORKTREE')
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.clearSelection(await newSession(), AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/refused',
+      details: { host: null },
+    })
+  })
+
+  it('stops a cancelled change', async () => {
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST])
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    const controller = new AbortController()
+    controller.abort(new Error('cancelled'))
+    await expect(remote.clearSelection(await newSession(), controller.signal)).rejects.toThrow('cancelled')
+  })
+})
+
+describe('a Session\'s recorded selection', () => {
+  it('keeps the local directory and records the host and directory the tool-environment service validated', async () => {
+    directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-environment-selection-')))
+    await mkdir(join(directory, 'project'))
+    local = directory
+    const ctx = new Context()
+    context = ctx
+    await ctx.plugin(MemorySessionDataService)
+    ctx.provide('environments', inProcessRegistry([environmentInfo('build', 'Build host')]))
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(SystemPrompt, { personaPrefix: '' })
+    await ctx.plugin(ToolRuntime)
+    await ctx.plugin(LocalFileSystem, { cwd: directory })
+    await ctx.plugin(WorkingDirectory, { defaultDirectory: directory })
+    await ctx.plugin(ToolEnvironment, ToolEnvironment.Config({}))
+    await ctx.plugin(EnvironmentOptionService)
+    const remote = ctx.get('environmentOption')
+    if (remote === undefined) throw new Error('the execution-environment service did not register')
+    const session = await newSession()
+
+    const committed = await remote.setSelection(session, 'build', join(directory, 'project'), AbortSignal.timeout(10_000))
+    expect(committed).toEqual({ host: 'build', cwd: join(directory, 'project') })
+    expect(ctx.workingDirectory.environment(session)).toEqual({ id: 'build', cwd: join(directory, 'project') })
+    expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data)).toEqual([
+      { cwd: directory, environment: { id: 'build', cwd: join(directory, 'project') } },
+    ])
+    expect((await remote.state(session, AbortSignal.timeout(10_000))).selection).toEqual({ host: 'build', cwd: join(directory, 'project') })
+
+    await remote.clearSelection(session, AbortSignal.timeout(10_000))
+    expect(ctx.workingDirectory.environment(session)).toBeUndefined()
+    expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change').map(event => event.data)).toEqual([
+      { cwd: directory, environment: { id: 'build', cwd: join(directory, 'project') } },
+      { cwd: directory },
+    ])
+  })
+})

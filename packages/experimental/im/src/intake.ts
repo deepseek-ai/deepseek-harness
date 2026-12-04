@@ -1,6 +1,6 @@
 /**
  * Intake and dispatch loop: `satori/receive` → dedupe (bot, platform event id; a known id is the delivery already
- * recorded) → admission by `sources` → durable store → ACK; own outbound `send` events are stored too; the dispatch
+ * recorded) → admission by the source rules → durable store → ACK; own outbound `send` events are stored too; the dispatch
  * loop emits the `im/message` waterfall once per admitted message, serialized per chat, and records the outcome.
  */
 import { createHash } from 'node:crypto'
@@ -12,14 +12,17 @@ import {
   type ImMessageEvent, type ImOutcome, type ImSourceConfig,
 } from './api.ts'
 import { ImError } from './error.ts'
+import type { ImSourceRegistry } from './sources.ts'
 import type { ImDispatchState, ImMessageDraft, ImStore } from './store.ts'
 import { inputBytes } from './store.ts'
 
 /** What the dispatch loop needs from the service to build waterfall events. */
 export interface ImIntakeHost {
+  /** The admission rules, and whether a message of an unknown rule still waits for it. */
+  readonly sources: Pick<ImSourceRegistry, 'get' | 'list' | 'waiting'>
   /** Build the `im/message` argument (bot, reply/send/deliver bound to the chat). */
   event(message: ImMessage, source: ImSourceConfig): ImMessageEvent
-  /** The innermost `im/message` listener (the default dispatcher); absent, an unhandled message is ignored. */
+  /** The innermost `im/message` listener (the source dispatchers); absent, an unhandled message is ignored. */
   readonly unhandled?: (event: ImMessageEvent) => Promise<ImOutcome>
 }
 
@@ -96,12 +99,14 @@ const ignore = (): Promise<ImOutcome> => Promise.resolve({ kind: 'ignored' })
  *   only its own chat and never lets a later message of that chat take a smaller `seq`.
  * - A `(bot, event id)` the intake already recorded is one delivery: the record the first delivery stored stands, a
  *   payload that drifted from it is logged once, and the redelivered frame is ACKed like any duplicate.
- * - A chat matched by no `sources` rule is neither stored nor emitted.
+ * - A chat matched by no source rule is neither stored nor emitted.
  * - {@link pump} dispatches pending records through `ctx.waterfall('im/message', …)` — chats in parallel, one message
  *   at a time inside a chat — then records the outcome. A throwing listener leaves the record pending, so the retry
  *   timer and the next start re-dispatch it; listeners must be idempotent.
- * - A message no listener handled settles on `host.unhandled` (the default dispatcher) when the host has one, else as
+ * - A message no listener handled settles on `host.unhandled` (the dispatchers) when the host has one, else as
  *   `ignored`.
+ * - A pending message whose source is not registered stays pending while `host.sources.waiting()` holds, and settles
+ *   as `ignored` with reason `source <id> removed` afterwards.
  */
 export class ImIntake {
   /** The store chain: recording and storing one frame never interleave with another's; platform reads stay outside. */
@@ -247,7 +252,7 @@ export class ImIntake {
    */
   private async announce(bot: Bot, result: SendResult, part: SentPart): Promise<ImMessage | undefined> {
     const target = result.handle.target
-    const source = this.config.sources.find(candidate => admitsChat(candidate, bot.id, target.chat))
+    const source = this.host.sources.list().find(candidate => admitsChat(candidate, bot.id, target.chat))
     if (source === undefined) return undefined
     const chat = chatOf(bot.id, target.chat, source)
     const quoteNode = result.handle.content.children.find(
@@ -484,7 +489,7 @@ export class ImIntake {
    * @returns the draft to store and dispatch.
    */
   private async inspect(bot: Bot, message: InboundMessage): Promise<ImMessageDraft | undefined> {
-    const source = admit(this.config.sources, bot.id, message)
+    const source = admit(this.host.sources.list(), bot.id, message)
     if (source === undefined) return undefined
     const draft = await this.readableDraft(bot, message, source)
     return source.store === 'addressed' && !draft.addressed ? undefined : draft
@@ -543,10 +548,13 @@ export class ImIntake {
    */
   private async dispatch(state: ImDispatchState): Promise<boolean> {
     const { message } = state
-    const source = this.config.sources.find(candidate => candidate.id === message.chat.source)
+    const source = this.host.sources.get(message.chat.source)
     try {
       if (source === undefined) {
-        // The admitting rule is gone (config edit); retrying forever would never succeed.
+        // A provided rule may not be registered yet after a restart; the chat waits for it, and later messages of the
+        // chat keep their order behind this one.
+        if (this.host.sources.waiting(Date.now())) return false
+        // The admitting rule is gone (config edit or withdrawn); retrying forever would never succeed.
         await this.store.settle(message.key, { kind: 'ignored', reason: `source ${message.chat.source} removed` })
         return true
       }
@@ -613,7 +621,7 @@ export async function readWithin<T>(read: Promise<T>, timeout: number, signal?: 
 
 /**
  * First source admitting the message (bot `*` matches any bot); undefined = not stored, not emitted.
- * @param sources - the configured admission rules, in operator order.
+ * @param sources - the admission rules, in admission order.
  * @param bot - id of the bot that received the message.
  * @param message - the received platform message (its chat and sender are matched against the rule).
  * @returns the admitting source, or undefined when no rule matches.

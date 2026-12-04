@@ -4,7 +4,9 @@
  * Baseline instructions enter durable context before the first request; successful fs
  * tool touches project nested, changed, and removed instructions into the inbox.
  * Plugin lifecycle reads use the optional `ctx.fs` provider, so providerless products
- * mount it as a no-op.
+ * mount it as a no-op. While the Session's tool calls target a non-local environment,
+ * the project chain comes from that environment's checkout through the optional
+ * `ctx.environments` service; user-global files stay on `ctx.fs`.
  *
  * @module @deepseek-ai/dsh-agent-instructions
  */
@@ -13,11 +15,13 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import type { Context } from '@deepseek-ai/cordis'
 import { isDeepStrictEqual } from 'node:util'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
+import type { EnvironmentRegistry } from '@deepseek-ai/dsh-environment'
+import { EnvironmentFiles } from '@deepseek-ai/dsh-fs-env'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
-import type { ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import type { ToolEnvironmentTarget, ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { Config, resolveConfig, workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
-import { findProjectRoot, loadBaselineInstructionSet } from './files.ts'
+import { findProjectRoot, loadBaselineInstructionSet, type InstructionFileSystem } from './files.ts'
 import { trimmedInstructionDigest } from './digest.ts'
 import {
   applyInstructionVersionUpdates,
@@ -74,6 +78,7 @@ function sameContextPayload(left: UserMessage, right: UserMessage): boolean {
 
 const FILE_TOUCH_TOOL_NAMES = new Set(['read', 'write', 'edit'])
 
+/** The file a successful file-tool call touched, in the environment `exec.environment` names. */
 function filePathFromExecution(exec: ToolExecution): string | undefined {
   if (!FILE_TOUCH_TOOL_NAMES.has(exec.name)) return undefined
   if (typeof exec.arguments !== 'object' || exec.arguments === null) return undefined
@@ -90,7 +95,14 @@ export function apply(ctx: Context, config: Config): void {
     excludedScopes: ReadonlySet<string>
   }>()
   const projectionLifecycle = new AbortController()
-  type ProjectionTouch = { agent: Agent; path: string }
+  /** A touched path and the target of the call that touched it; undefined for the local environment. */
+  type ProjectionTouch = { agent: Agent; path: string; environment: ToolEnvironmentTarget | undefined }
+  let environmentFiles: { readonly environments: EnvironmentRegistry; readonly files: EnvironmentFiles } | undefined
+  ctx.inject(['environments'], (scope) => {
+    environmentFiles = { environments: scope.environments, files: new EnvironmentFiles(scope.environments) }
+    // One registry provides `environments` at a time, so its unload clears its own files.
+    scope.effect(() => () => { environmentFiles = undefined }, 'agent-instructions.environmentFiles')
+  })
   const executionTouches = new Map<ToolExecutionToken, ProjectionTouch[]>()
   ctx.effect(
     () => () => {
@@ -106,12 +118,18 @@ export function apply(ctx: Context, config: Config): void {
   // boundaries before an asynchronous projection may mutate the agent inbox.
   const stepTouches = new WeakMap<Session, ProjectionTouch[]>()
 
+  /** Whether a touch was made in the checkout that `environment` selects. */
+  const inCheckout = (
+    touch: ProjectionTouch,
+    environment: { readonly id: string; readonly cwd: string } | undefined,
+  ): boolean => touch.environment?.id === environment?.id && touch.environment?.cwd === environment?.cwd
+
   const compose = async (
     agent: Agent,
     signal: AbortSignal,
     claimed: readonly UserMessage[],
     pending: readonly UserMessage[],
-    touchedPaths: readonly string[] = [],
+    touches: readonly ProjectionTouch[] = [],
   ): Promise<UserMessage | undefined> => {
     signal.throwIfAborted()
     if (resolved.maxBytes <= 0 || !Number.isFinite(resolved.maxBytes)) {
@@ -123,9 +141,29 @@ export function apply(ctx: Context, config: Config): void {
     const changes: AgentInstructionChange[] = []
     let desiredBaseline = false
     const authorityMessages = [...claimed]
-    const cwd = await ctx.workingDirectory.ensure(agent, signal)
-    const projectRoot = await findProjectRoot(cwd, resolved.projectRootMarkers, fileSystem, signal)
-    const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot)
+    // The project chain follows the checkout the Session's tool calls target; user-global files stay on ctx.fs.
+    const environment = ctx.workingDirectory.environment(agent.session)
+    const touchedPaths = touches.filter(touch => inCheckout(touch, environment)).map(touch => touch.path)
+    let cwd: string
+    let projectFileSystem: InstructionFileSystem = fileSystem
+    let projectRoot: string
+    if (environment === undefined) {
+      cwd = await ctx.workingDirectory.ensure(agent, signal)
+      projectRoot = await findProjectRoot(cwd, resolved.projectRootMarkers, fileSystem, signal)
+    } else {
+      cwd = environment.cwd
+      try {
+        if (environmentFiles === undefined) throw new Error('no execution environment registry is loaded')
+        projectFileSystem = environmentFiles.files.files(environmentFiles.environments.handle(environment.id))
+        projectRoot = await findProjectRoot(cwd, resolved.projectRootMarkers, projectFileSystem, signal)
+      } catch (error: unknown) {
+        signal.throwIfAborted()
+        // An unreachable checkout keeps the visible instructions, so the agent can still select another host.
+        ctx.logger.warn('workspace instructions of environment %s are unavailable: %o', environment.id, error)
+        return pending[0]
+      }
+    }
+    const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot, environment?.id)
     if (touchedPaths.length === 0 && pending.length > 0
       && baselinePreparations.get(agent.session)?.identity === identity) return pending[0]
     const visibleBaseline = visibleBaselineSource(agent, authorityMessages)
@@ -150,7 +188,7 @@ export function apply(ctx: Context, config: Config): void {
         projectRoot,
         replacePreviousBaseline,
         signal,
-      }, fileSystem)
+      }, fileSystem, projectFileSystem)
       const baseline = baselineInstructionState(instructions?.included ?? [])
       const observedBaseline = baselineInstructionState(instructions?.observed ?? [])
       const includedDigestsByGroup = new Map<string, Set<string>>()
@@ -211,6 +249,7 @@ export function apply(ctx: Context, config: Config): void {
       fileSystem,
       {
         cwd,
+        projectFileSystem,
         authorityMessages,
         scopeMessages: pending,
         includeBaselineScopes: keepVisibleBaseline,
@@ -273,20 +312,18 @@ export function apply(ctx: Context, config: Config): void {
     agent: Agent,
     signal: AbortSignal,
     claimed: readonly UserMessage[],
-    touchedPaths: readonly string[] = [],
+    touches: readonly ProjectionTouch[] = [],
   ): Promise<void> => {
     const pending = agent.inbox.nextStep.filter(isAgentInstructionsMessage)
-    const desired = await compose(agent, signal, claimed, pending, touchedPaths)
+    const desired = await compose(agent, signal, claimed, pending, touches)
     signal.throwIfAborted()
     syncInbox(agent, claimed, desired)
   }
 
-  const queueProjection = (
-    agent: Agent,
-    touchedPath: string,
-  ): void => {
+  const queueProjection = (touch: ProjectionTouch): void => {
+    const { agent } = touch
     const previous = projectionTails.get(agent) ?? Promise.resolve()
-    const current = previous.then(() => composeAndSync(agent, projectionLifecycle.signal, [], [touchedPath]))
+    const current = previous.then(() => composeAndSync(agent, projectionLifecycle.signal, [], [touch]))
       .catch((error: unknown) => {
         if (!projectionLifecycle.signal.aborted) ctx.logger.warn('workspace instruction refresh failed: %o', error)
       })
@@ -311,7 +348,7 @@ export function apply(ctx: Context, config: Config): void {
   const projectTouch = (touch: ProjectionTouch): void => {
     const session = touch.agent.session
     if (!stepIsOpen(session)) {
-      queueProjection(touch.agent, touch.path)
+      queueProjection(touch)
       return
     }
     const pending = stepTouches.get(session)
@@ -324,7 +361,7 @@ export function apply(ctx: Context, config: Config): void {
     const pending = stepTouches.get(session)
     if (pending === undefined) return
     stepTouches.delete(session)
-    for (const touch of pending) queueProjection(touch.agent, touch.path)
+    for (const touch of pending) queueProjection(touch)
   })
 
   ctx.on('agent/pre-step', async (
@@ -360,12 +397,12 @@ export function apply(ctx: Context, config: Config): void {
     executionTouches.delete(exec.token)
     if (!result.isError && exec.agent !== undefined && !exec.signal.aborted) {
       const ownPath = filePathFromExecution(exec)
-      if (ownPath !== undefined) touches.push({ agent: exec.agent, path: ownPath })
+      if (ownPath !== undefined) touches.push({ agent: exec.agent, path: ownPath, environment: exec.environment })
     }
     if (exec.parent !== undefined) {
       if (touches.length > 0) {
-        const parentTouches = executionTouches.get(exec.parent)
-        if (parentTouches === undefined) executionTouches.set(exec.parent, touches)
+        const parentTouches = executionTouches.get(exec.parent.token)
+        if (parentTouches === undefined) executionTouches.set(exec.parent.token, touches)
         else parentTouches.push(...touches)
       }
       return

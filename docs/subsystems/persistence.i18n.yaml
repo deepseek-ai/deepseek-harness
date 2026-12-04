@@ -23,12 +23,12 @@
 /session-persistence/format-refusal-logs-a-build-cannot-faithfully-read:
   en: fa822e9185bf758b
   zh: 7fcdbe2f69f848b9
-/session-persistence/createsessionoptions-seeding-and-metadata:
-  en: eb217ed58be9dce3
-  zh: ea4fe6250567e854
-/session-persistence/preparation-and-restoration-ownership:
-  en: 8a37d5ec058058e5
-  zh: 9c54c2c06c167c0b
+/session-persistence/session-headers-and-metadata:
+  en: fb53c2f703eb97bf
+  zh: a17403a18adbad34
+/session-persistence/construction-modes-and-preparation-ownership:
+  en: 877d6b598124492f
+  zh: 179df50c7797a52d
 /session-persistence/lightweight-source-revisions:
   en: 142ff3bed547efcf
   zh: a73ca5ea4743d3e8

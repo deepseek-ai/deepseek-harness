@@ -1,11 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import type { Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { format } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import {  } from '@deepseek-ai/dsh-environment'
+import { daemonSourceHook } from '@deepseek-ai/dsh-environment-local/src/launch.ts'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -16,12 +20,20 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import * as SshTransport from '../src/index.ts'
 import { SshHostKeyUntrustedError } from '../src/index.ts'
 import * as Bootstrap from '../src/bootstrap.ts'
+import { gzipTar, integrityOf, serve } from './fixtures/tarball.ts'
+
+/** The pinned release these tests install from; it has no build until a test adds one for this host. */
+const ripgrep = vi.hoisted(() => ({ version: '9.9.9-test', builds: {} as Record<string, { integrity: string; sha256: string }> }))
+vi.mock('../src/ripgrep.ts', async importOriginal => ({ ...await importOriginal<typeof import('../src/ripgrep.ts')>(), RIPGREP_RELEASE: ripgrep }))
 
 const node = process.execPath
 const fake = fileURLToPath(new URL('fixtures/fake-openssh.ts', import.meta.url))
 const sourceEntry = fileURLToPath(new URL('../../environment/src/daemon-entry.ts', import.meta.url))
-const metadata = { version: 'test-source', protocol: 3, node: '^24.22.3 || >=26.13.1' }
-const source = `// dsh-environment-daemon ${JSON.stringify(metadata)}\nawait import(${JSON.stringify(pathToFileURL(sourceEntry).href)})\n`
+const metadata = { version: '1.0.0-test-source', protocol: { major: 1, minor: 0 }, capabilities: [], node: '^24.22.3 || >=26.13.1' }
+// A source daemon imports the tsx hook first, so its workspace imports resolve to `src/` without a built `lib/`.
+const hook = daemonSourceHook(sourceEntry)
+const source = `// dsh-environment-daemon ${JSON.stringify(metadata)}\n`
+  + `${hook === undefined ? '' : `await import(${JSON.stringify(hook)})\n`}await import(${JSON.stringify(pathToFileURL(sourceEntry).href)})\n`
 const bundle = { source, ...metadata, digest: createHash('sha256').update(source).digest('hex') }
 beforeEach(() => { vi.spyOn(Bootstrap, 'loadDaemon').mockResolvedValue(bundle) })
 const keyBase64 = randomBytes(32).toString('base64')
@@ -29,10 +41,17 @@ const fingerprint = `SHA256:${createHash('sha256').update(Buffer.from(keyBase64,
 let context: Context | undefined
 let root: string | undefined
 
+const servers: Server[] = []
+
 afterEach(async () => {
   await context?.fiber.dispose()
   context = undefined
   vi.restoreAllMocks()
+  ripgrep.builds = {}
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections()
+    await new Promise(resolve => server.close(resolve))
+  }
   if (root !== undefined) await rm(root, { recursive: true, force: true })
   root = undefined
 }, 30_000)
@@ -193,16 +212,97 @@ describe('SSH transport through real Loader composition', () => {
     }
   })
 
+  it('stops connecting after a daemon it cannot upgrade, reporting that outcome on every later run', async () => {
+    const { ctx } = await boot({ config: { hostKeys: [fingerprint] } })
+    const refusal = new Bootstrap.SshEnvironmentError(
+      'ENVIRONMENT_DAEMON_UPGRADE_REQUIRED',
+      'The execution daemon on box at /remote/daemon.mjs speaks version 1.0.0 protocol 1.0; this Harness speaks version 2.0.0 protocol 2.0.',
+    )
+    const bootstrap = vi.spyOn(Bootstrap, 'bootstrapDaemon').mockRejectedValueOnce(refusal)
+    await expect(daemonPid(ctx)).rejects.toBe(refusal)
+    // The second run fails before any SSH command, with the report the first one produced.
+    await expect(daemonPid(ctx)).rejects.toBe(refusal)
+    expect(bootstrap).toHaveBeenCalledTimes(1)
+  })
+
+  it('installs ripgrep beside the daemon and starts the daemon with it', async () => {
+    const executable = Buffer.from('#!/bin/sh\necho "rg $*"\n')
+    const tarball = gzipTar([{ name: 'package/bin/rg', body: executable }])
+    const target = `${process.platform}-${process.arch}`
+    ripgrep.builds[target] = { integrity: integrityOf(tarball), sha256: createHash('sha256').update(executable).digest('hex') }
+    const npmRegistry = await serve(servers, () => ({ status: 200, body: tarball }))
+    const { ctx } = await boot({ config: { hostKeys: [fingerprint], npmRegistry } })
+    const version = ctx.environments.define(async (_args: null, env) => ({
+      path: env.ripgrep, stdout: env.ripgrep === undefined ? undefined : (await env.exec([env.ripgrep, '--version'])).stdout,
+    }), { result: z.object({ path: z.string().optional(), stdout: z.string().optional() }) })
+    await expect(version(ctx.environments.handle('box'), null, { signal: new AbortController().signal })).resolves.toEqual({
+      path: join(root!, "remote directory's", `rg-9.9.9-test-${target}`), stdout: 'rg --version\n',
+    })
+  })
+
+  /** Collect the provider's warnings. */
+  const providerWarnings = (ctx: Context): string[] => {
+    const warnings: string[] = []
+    ctx.logger.exporter({ export: (message) => { if (message.type === 'warn') warnings.push(format(...message.args as unknown[])) } })
+    return warnings
+  }
+  const installed = (ctx: Context) => ctx.environments.define((_args: null, env) => 'ripgrep' in env, { result: z.boolean() })(
+    ctx.environments.handle('box'), null, { signal: new AbortController().signal },
+  )
+
+  it('warns once and starts the daemon without ripgrep when it cannot be installed, and does not retry until reload', async () => {
+    ripgrep.builds[`${process.platform}-${process.arch}`] = { integrity: 'sha512-unreachable', sha256: 'unreachable' }
+    const bootstrap = vi.spyOn(Bootstrap, 'bootstrapDaemon')
+    const { ctx } = await boot({ config: { hostKeys: [fingerprint], npmRegistry: 'http://127.0.0.1:9' } })
+    const warnings = providerWarnings(ctx)
+    await expect(installed(ctx)).resolves.toBe(false)
+    // Port 9 is one fetch refuses to contact, so both downloads fail at once.
+    const [warning, ...others] = warnings.filter(text => text.startsWith('environment-ssh:'))
+    expect(others).toEqual([])
+    expect(warning).toMatch(/^environment-ssh: ripgrep could not be installed on box; downloading on the destination failed: /)
+    expect(warning).toMatch(/fetch failed \(bad port\); downloading on this host and uploading failed: .*fetch failed \(bad port\), /)
+    expect(warning).toMatch(/, so glob and grep fail in environment "box" until this provider reloads$/)
+    // A daemon that exits makes the next run connect again, through the same provider. A run sent before the host sees
+    // the closed connection fails with an unknown outcome, so runs repeat until one reaches the new connection.
+    const pid = Number(await daemonPid(ctx))
+    process.kill(pid, 'SIGTERM')
+    await vi.waitFor(() => { expect(() => process.kill(pid, 0)).toThrow() }, { timeout: 10_000 })
+    await vi.waitFor(async () => { await expect(installed(ctx)).resolves.toBe(false) }, { timeout: 30_000, interval: 100 })
+    expect(bootstrap.mock.calls.map(call => call[3]?.version)).toEqual(['9.9.9-test', undefined])
+    expect(warnings.filter(text => text.startsWith('environment-ssh:'))).toHaveLength(1)
+  })
+
+  it('starts the daemon without ripgrep when the installation outlasts its budget', async () => {
+    const tarball = gzipTar([{ name: 'package/bin/rg', body: Buffer.from('#!/bin/sh\n') }])
+    ripgrep.builds[`${process.platform}-${process.arch}`] = { integrity: integrityOf(tarball), sha256: 'unused' }
+    // The destination is refused; this host's download starts and then receives nothing more.
+    let requests = 0
+    const npmRegistry = await serve(servers, () => ++requests === 1
+      ? { status: 404, body: Buffer.alloc(0) }
+      : { status: 200, body: Buffer.alloc(1), hold: true })
+    const config = {
+      hostKeys: [fingerprint], npmRegistry, downloadTimeoutMs: 60_000, downloadStallTimeoutMs: 60_000, ripgrepInstallTimeoutMs: 1500,
+    }
+    const { ctx } = await boot({ config })
+    const warnings = providerWarnings(ctx)
+    await expect(installed(ctx)).resolves.toBe(false)
+    expect(warnings.filter(text => text.startsWith('environment-ssh:'))).toEqual([expect.stringMatching(
+      /downloading on this host and uploading failed: the ripgrep installation did not finish within ripgrepInstallTimeoutMs \(1500 ms\), /,
+    )])
+  })
+
   it('refuses invalid configuration at load', async () => {
     const owner = new Context()
     const base = {
       handle: 'box', host: 'box', daemonPath: '/opt/daemon.js', node: 'node', hostKeys: [],
       ssh: ['ssh'], sshKeygen: ['ssh-keygen'], killGraceMs: 1, maxOutputBytes: 1,
+      npmRegistry: 'https://registry.npmjs.org', downloadTimeoutMs: 1, downloadStallTimeoutMs: 1, ripgrepInstallTimeoutMs: 1,
     }
     expect(() => { SshTransport.apply(owner, { ...base, daemonPath: 'daemon.js' }) }).toThrow('daemonPath must be an absolute path on the destination')
     expect(() => { SshTransport.apply(owner, { ...base, host: '-oProxyCommand=x' }) }).toThrow('host must not start with a dash')
     expect(() => { SshTransport.apply(owner, { ...base, ssh: ['ssh', '-o', 'StrictHostKeyChecking=no'] }) }).toThrow('tool prefixes must not contain options')
     expect(() => { SshTransport.apply(owner, { ...base, knownHostsFile: 'known_hosts' }) }).toThrow('knownHostsFile must be an absolute path')
+    expect(() => { SshTransport.apply(owner, { ...base, npmRegistry: 'file:///registry' }) }).toThrow('npmRegistry must be an http or https URL')
     await owner.fiber.dispose()
   })
 })

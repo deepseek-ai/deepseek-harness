@@ -35,7 +35,7 @@ cgroup 包含 Vitest、每个基准 worker、脚手架 Host 和 Chromium。Node 
 
 - 为每个 worker 设置 `--max-old-space-size`：列表和搜索 worker 使用约 100 MB JavaScript 堆，而常驻内存达到 0.7–1.2 GB，主要是原生内存，因此堆参数无法模拟机器。Node 已为 4 GB 和 8 GB cgroup 推导出相同的 2 GB old space。
 - `RLIMIT_AS`：V8 预留的地址空间远超其常驻内存，在虚拟内存上限下会失败。
-- PR CI 作业：PR 工作流最多保持十个并发 worker 作业，而每次内存受限运行与基准 lane 耗时相当，因此该场景为手动运行。
+- PR CI 作业：PR 工作流限制并发 worker 作业（上限由 [PR CI job concurrency](../process/2026-12-02-pr-ci-job-concurrency.zh.md)负责），而每次内存受限运行与基准 lane 耗时相当，因此该场景为手动运行。
 
 ## 影响
 

@@ -10,6 +10,7 @@ import { mountRuntime } from './setup.ts'
 import { fakeChild, NO_INITIAL_FRAME } from './fake-child.ts'
 import { encodePtcJsonWire } from '../src/json-wire.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const request: PtcRunRequest = { program: '1', bindings: [], stateOwner: {} }
 /** Both retained REPL evaluators: Node's REPL and the scoped REPL. */
@@ -32,7 +33,7 @@ const bound: PtcRunRequest = { ...request, bindings: [{ global: 'tools', functio
 it.each(modes)('cancels a $executionMode call when its Session policy changes before process launch with scoped REPL $replScoped', async (config) => {
   const { executionMode } = config
   const h = await mount(config)
-  const session = h.ctx.sessions.create(brandString<SessionId>('policy-admission'))
+  const session = await createLiveSession(h.ctx, { id: brandString<SessionId>('policy-admission') })
   const policy = h.ctx.sandboxPolicy.resolve({ session })
   expect(policy.mode).toBe('danger-full-access')
   h.receive((message) => {
@@ -58,7 +59,7 @@ it.each(modes)('cancels a $executionMode call when its Session policy changes be
 it.each(modes)('keeps an approved wider $executionMode call when the standing mode is unchanged with scoped REPL $replScoped', async (config) => {
   const { executionMode } = config
   const h = await mount(config)
-  const session = h.ctx.sessions.create(brandString<SessionId>('temporary-admission'))
+  const session = await createLiveSession(h.ctx, { id: brandString<SessionId>('temporary-admission') })
   setSandboxMode(session, 'read-only')
   const standing = h.ctx.sandboxPolicy.resolve({ session })
   h.receive((message) => {
@@ -79,7 +80,7 @@ it.each(modes)('keeps an approved wider $executionMode call when the standing mo
 
 it.each(modes)('keeps a $executionMode call canceled when policy changes back during earlier cleanup with scoped REPL $replScoped', async (config) => {
   const h = await mount(config)
-  const session = h.ctx.sessions.create(brandString<SessionId>('waiting-admission'))
+  const session = await createLiveSession(h.ctx, { id: brandString<SessionId>('waiting-admission') })
   const booted = Promise.withResolvers<undefined>()
   const cleaning = Promise.withResolvers<undefined>()
   const cleanup = Promise.withResolvers<boolean>()
@@ -112,7 +113,7 @@ it.each(modes)('keeps a $executionMode call canceled when policy changes back du
 it.each(modes)('rejects admission when $executionMode with scoped REPL $replScoped unloads during earlier policy cleanup', async (config) => {
   const { executionMode } = config
   const h = await mount(config)
-  const session = h.ctx.sessions.create(brandString<SessionId>('unloading-admission'))
+  const session = await createLiveSession(h.ctx, { id: brandString<SessionId>('unloading-admission') })
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
   h.onBoot(() => {
     if (executionMode === 'persistent-in-memory') h.complete({})

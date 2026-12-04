@@ -86,6 +86,18 @@ export function TaskTree({
   }, [update])
   const closeMenu = useCallback(() => { setMenuOpen(false) }, [])
   const toggleMenu = useCallback(() => { setMenuOpen(!menuOpen) }, [menuOpen])
+  const selectPrevious = useCallback((): void => {
+    /* v8 ignore next -- the previous button renders only when a previous tree exists */
+    if (previous === undefined) return
+    select(previous)
+  }, [previous, select])
+  const selectNext = useCallback((): void => {
+    /* v8 ignore next -- the next button renders only when a next tree exists */
+    if (next === undefined) return
+    select(next)
+  }, [next, select])
+  const previousAction = previous === undefined ? undefined : selectPrevious
+  const nextAction = next === undefined ? undefined : selectNext
   const measures = useMemo(() => measureAll(tree?.tasks ?? [], segmented), [tree, segmented])
   const priorities = useMemo(() => prioritiesOf(tree?.tasks ?? []), [tree])
   const parents = useMemo(
@@ -148,6 +160,8 @@ export function TaskTree({
   const removed = useCallback((warning: boolean) => {
     setMessage(warning ? t('treeNotifyUnknown') : null)
   }, [t])
+  const clearTree = useCallback((): void => { update({ tree: null }) }, [update])
+  const startImport = useCallback((): void => { setTransfer('import') }, [])
   const rows = (parent: Task['id'] | null): ReactNode =>
     tree?.tasks
       .filter(item => item.parent === parent && item.status !== 'retired')
@@ -220,7 +234,7 @@ export function TaskTree({
         aria-label={t('taskTreeChoice')}
         data-single={single || undefined}
       >
-        {view.trees.length === 0 || missing ? null : (
+        {view.trees.length !== 0 && !missing && (
           <>
             {single ? null : (
               <Button
@@ -228,7 +242,7 @@ export function TaskTree({
                 aria-label={t('previousTree')}
                 title={t('previousTree')}
                 disabled={previous === undefined}
-                onClick={previous === undefined ? undefined : () => { select(previous) }}
+                onClick={previousAction}
               >
                 <IconChevronLeftOutlineRegular size={18} />
               </Button>
@@ -262,7 +276,7 @@ export function TaskTree({
                 aria-label={t('nextTree')}
                 title={t('nextTree')}
                 disabled={next === undefined}
-                onClick={next === undefined ? undefined : () => { select(next) }}
+                onClick={nextAction}
               >
                 <IconChevronRightOutlineRegular size={18} />
               </Button>
@@ -358,18 +372,19 @@ export function TaskTree({
         imported={imported}
         removed={removed}
       />
-      {tree === undefined ? (
+      {tree === undefined && (
         <div className="timeline-empty">
-          {missing ? (
+          {missing && (
             <>
               <p role="status">{t('treeUnavailable')}</p>
-              {view.activeTreeId === null ? null : (
-                <Button variant="outline" onClick={() => { update({ tree: null }) }}>
+              {view.activeTreeId !== null && (
+                <Button variant="outline" onClick={clearTree}>
                   {t('openActiveTree')}
                 </Button>
               )}
             </>
-          ) : (
+          )}
+          {!missing && (
             <>
               <p>{t('emptyTasks')}</p>
               <p className="timeline-muted">{t('planHint')}</p>
@@ -377,14 +392,15 @@ export function TaskTree({
                 variant="outline"
                 disabled={running}
                 title={running ? t('treeIdleRequired') : undefined}
-                onClick={() => { setTransfer('import') }}
+                onClick={startImport}
               >
                 {t('importTree')}
               </Button>
             </>
           )}
         </div>
-      ) : (
+      )}
+      {tree !== undefined && (
         <>
           <div className="timeline-overview" data-status={overall?.status ?? 'pending'}>
             <div className="timeline-overview-title">

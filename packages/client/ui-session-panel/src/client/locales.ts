@@ -12,6 +12,8 @@ export const zh = {
   'section.environment': '环境',
   'project.label': '工作目录',
   'project.actions': '工作目录操作',
+  'island.separator': '，',
+  'island.part': '{title} {count}',
 } as const
 
 /** Every key of the `sessionPanel` namespace. */
@@ -26,6 +28,8 @@ export const en: Record<SessionPanelKey, string> = {
   'section.environment': 'Environment',
   'project.label': 'Working folder',
   'project.actions': 'Working folder actions',
+  'island.separator': ', ',
+  'island.part': '{title} {count}',
 }
 
 /** Japanese dictionary. */
@@ -37,6 +41,8 @@ export const ja = {
   'section.environment': '環境',
   'project.label': '作業フォルダー',
   'project.actions': '作業フォルダーの操作',
+  'island.separator': '、',
+  'island.part': '{title} {count}',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary. */
@@ -48,6 +54,8 @@ export const es = {
   'section.environment': 'Entorno',
   'project.label': 'Carpeta de trabajo',
   'project.actions': 'Acciones de la carpeta de trabajo',
+  'island.separator': ', ',
+  'island.part': '{title} {count}',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary. */
@@ -59,6 +67,8 @@ export const fr = {
   'section.environment': 'Environnement',
   'project.label': 'Dossier de travail',
   'project.actions': 'Actions sur le dossier de travail',
+  'island.separator': ', ',
+  'island.part': '{title} {count}',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary. */
@@ -70,6 +80,8 @@ export const de = {
   'section.environment': 'Umgebung',
   'project.label': 'Arbeitsordner',
   'project.actions': 'Aktionen für den Arbeitsordner',
+  'island.separator': ', ',
+  'island.part': '{title} {count}',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary. */
@@ -81,6 +93,8 @@ export const ru = {
   'section.environment': 'Среда',
   'project.label': 'Рабочая папка',
   'project.actions': 'Действия с рабочей папкой',
+  'island.separator': ', ',
+  'island.part': '{title} {count}',
 } satisfies Record<keyof typeof en, string>
 
 /** Brazilian Portuguese dictionary. */
@@ -92,4 +106,6 @@ export const pt = {
   'section.environment': 'Ambiente',
   'project.label': 'Pasta de trabalho',
   'project.actions': 'Ações da pasta de trabalho',
+  'island.separator': ', ',
+  'island.part': '{title} {count}',
 } satisfies Record<keyof typeof en, string>

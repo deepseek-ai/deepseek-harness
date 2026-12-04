@@ -5,6 +5,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import type { EnvironmentTransport } from '@deepseek-ai/dsh-environment'
+import { resolveRgPath } from '@deepseek-ai/dsh-util-ripgrep'
+import { daemonLaunchArgv } from './launch.ts'
 import type {} from '@deepseek-ai/dsh-subprocess'
 
 /** Cordis plugin name. */
@@ -48,7 +50,9 @@ const configSchema = z.object({
 }).strict()
 
 /**
- * Contribute a local environment; its execution process starts on first use.
+ * Contribute a local environment; its execution process starts on first use, with this host's packaged ripgrep as its
+ * `--ripgrep` executable. When that executable cannot be resolved, the process starts without one and a warning names
+ * the cause.
  * @param ctx - registry and subprocess owner.
  * @param config - identity, process location and output bounds.
  */
@@ -58,13 +62,18 @@ export function apply(ctx: Context, config: Config): void {
   const transport: EnvironmentTransport = {
     async open(context) {
       const executable = await ctx.subprocess.resolveExecutable(resolved.node, undefined, context.signal)
+      const ripgrep = await resolveRgPath().then(path => ['--ripgrep', path], (error: unknown) => {
+        ctx.logger.warn('environment-local: ripgrep is unavailable on this host, so glob and grep fail in environment "%s": %s', resolved.handle, String(error))
+        return []
+      })
       context.signal.throwIfAborted()
       const graceMs = context.killGraceMs + resolved.killGraceMs
       if (!Number.isSafeInteger(graceMs) || graceMs > 2_147_483_647) {
         throw new RangeError('environment-local: combined exec and daemon termination grace exceeds the Node timer limit')
       }
       const child = ctx.subprocess.spawn({
-        argv: [executable, daemon, 'serve', '--stdio'], cwd: resolved.cwd, graceMs,
+        // A daemon started from TypeScript source needs the tsx hook; a built artifact runs under plain Node.
+        argv: [...daemonLaunchArgv(executable, daemon), 'serve', '--stdio', ...ripgrep], cwd: resolved.cwd, graceMs,
         env: { ELECTRON_RUN_AS_NODE: '1' },
         stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: resolved.maxStderrBytes } },
       })

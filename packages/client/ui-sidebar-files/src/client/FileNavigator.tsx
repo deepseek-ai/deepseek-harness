@@ -9,23 +9,26 @@
  */
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react'
 import clsx from 'clsx'
 import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
 import type { UseSidebarRightTabInfo } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
-import type { TreeEntry } from './FileTree.tsx'
-import type { FactoryComponentPropsOf, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { FileTreeInput, TreeEntry } from './FileTree.tsx'
+import type { FactoryComponentPropsOf, RenderFactorySlot, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   Button, IconCloseOutlineRegular, IconEyeOffOutlineRegular, IconEyeOutlineRegular, IconInfoOutlineRegular, IconSearchOutlineRegular,
   StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
+import { fileAddressFor, relativeDirectoryUnder, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FilesInjected } from './face.ts'
 import type { SidebarFilesKey } from './locales.ts'
 import { SearchSettings } from './SearchSettings.tsx'
 import { defaultSearchPreferences, type ExclusionRule, type WorkspaceSearchPreferences } from './search-rules.ts'
-import { DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeFileOf, type createFilesStore } from './store.ts'
-import type { FilesSearchResult } from './store.ts'
+import {
+  DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeFileOf, type FilesTreeState, type createFilesStore,
+} from './store.ts'
+import type { FilesSearchResult, FilesSearchState } from './store.ts'
 import { failureLine, parentOf, searchDirectories, treeRootOf, workspaceDirectories, workspaceEntries } from './workspace-tree.ts'
 import { FILL_BELOW } from './navigator-layout.ts'
 import css from './FilesBody.module.css'
@@ -161,6 +164,106 @@ function SearchFailure({ failure, onRetry, t }: {
   )
 }
 
+/** One tree view the navigator hands the factory, before the occurrence's own entries and current row are known. */
+type TreeViewInput = Omit<FileTreeInput, 'entries' | 'directories' | 'highlight' | 'current' | 'currentRef'>
+
+/**
+ * What the navigator draws below its search bar: the tree, one search's matches, or that search's failure.
+ * @param props - the tree view, the pane's search state, the factory and translate seats.
+ * @returns the drawn body, or nothing while a shown search has not reported yet.
+ */
+function NavigatorBody({
+  tree, entries, directories, current, search, result, found, resultView, resultEntries, resultDirectories,
+  resultCurrent, currentRef, onRetry, renderFactorySlot, t,
+}: {
+  readonly tree: TreeViewInput
+  readonly entries: readonly TreeEntry[]
+  readonly directories: FileTreeInput['directories']
+  readonly current: string | undefined
+  readonly search: FilesSearchState | undefined
+  readonly result: FilesSearchResult | undefined
+  readonly found: Extract<FilesSearchResult, { kind: 'found' }> | undefined
+  readonly resultView: TreeViewInput | undefined
+  readonly resultEntries: readonly TreeEntry[] | undefined
+  readonly resultDirectories: FileTreeInput['directories']
+  readonly resultCurrent: string | undefined
+  readonly currentRef: (row: HTMLElement | null) => void
+  readonly onRetry: () => void
+  readonly renderFactorySlot: RenderFactorySlot
+  readonly t: TranslateNS<'sidebarFiles'>
+}) {
+  if (search === undefined) {
+    return renderFactorySlot('sidebar.files.tree', { ...tree, entries, directories, current, currentRef })
+  }
+  if (result?.kind === 'failed') return <SearchFailure failure={result.failure} onRetry={onRetry} t={t} />
+  if (found === undefined) return false
+  return (
+    <>
+      {resultView !== undefined && resultEntries !== undefined && resultDirectories !== undefined
+        && renderFactorySlot('sidebar.files.tree', {
+          ...resultView, entries: resultEntries, directories: resultDirectories, highlight: found.query,
+          current: resultCurrent, currentRef,
+        })}
+      <SearchNotes result={found} t={t} />
+    </>
+  )
+}
+
+/**
+ * The search settings one pane's navigator opens over its draft rules.
+ * @param props.rules - the draft rules the panel edits.
+ * @param props.trigger - the search-settings toggle the panel hands focus back to.
+ * @param props.setDraft - replaces the draft rules.
+ * @param props.respectGitignore - whether the pane's search skips ignored files.
+ * @param props.cwd - the directory the pane searches.
+ * @param props.setSearchPreferences - saves one of the pane's search preferences.
+ * @param props.closeSettings - closes the panel over the draft it may save.
+ * @param props.t - namespace-bound translate.
+ * @returns the settings panel.
+ */
+function SearchSettingsPanel({ rules, trigger, setDraft, respectGitignore, cwd, setSearchPreferences, closeSettings, t }: {
+  readonly rules: readonly ExclusionRule[]
+  readonly trigger: RefObject<HTMLElement | null>
+  readonly setDraft: (rules: readonly ExclusionRule[]) => void
+  readonly respectGitignore: boolean
+  readonly cwd: string
+  readonly setSearchPreferences: FactoryComponentPropsOf<'sidebar.files.navigator'>['setSearchPreferences']
+  readonly closeSettings: (rules: readonly ExclusionRule[], refocus: boolean) => void
+  readonly t: TranslateNS<'sidebarFiles'>
+}) {
+  const changeGitignore = useCallback((respectGitignore: boolean): void => {
+    setSearchPreferences(cwd, { respectGitignore })
+  }, [cwd, setSearchPreferences])
+  const close = useCallback((refocus: boolean): void => { closeSettings(rules, refocus) }, [closeSettings, rules])
+  return (
+    <SearchSettings rules={rules} trigger={trigger} onChange={setDraft}
+      respectGitignore={respectGitignore}
+      onRespectGitignore={changeGitignore} onClose={close} t={t} />
+  )
+}
+
+/**
+ * The path a navigator marks: the page's directory, which is the pane's, or the
+ * file the tab shows.
+ * @param tree - the pane's tree, when it lists this Session's directory.
+ * @param page - whether this is the `files` page's own navigator.
+ * @param address - the tab's content address.
+ * @param revealPath - the directory the page's navigation names, when it names one.
+ * @param sessionId - the Session the tree lists.
+ * @returns the `/`-separated path to mark, or `undefined` for none.
+ */
+function markedPathOf(
+  tree: FilesTreeState | undefined,
+  page: boolean,
+  address: string,
+  revealPath: string | undefined,
+  sessionId: SessionId,
+): string | undefined {
+  if (tree === undefined) return undefined
+  if (page) return relativeDirectoryUnder(tree.root, revealPath)
+  return relativeFileOf(address, sessionId, tree.root)
+}
+
 /**
  * The navigator Factory's component.
  * @param props - the tab it is drawn for, the pane's store records, the tree's face, and copy.
@@ -215,22 +318,43 @@ export function FileNavigator({
     input.current = element
     searchDrawn(paneId, element)
   }, [searchDrawn, paneId])
-  const currentRef = useCallback((row: HTMLElement | null) => { currentDrawn(paneId, row) }, [currentDrawn, paneId])
+  // Also new when the container switches between the tree and the results: a
+  // row the switch reuses keeps its element, and the face must record it as
+  // this drawing's current row rather than the one the results drew.
+  const currentRef = useCallback((row: HTMLElement | null) => { currentDrawn(paneId, row) }, [currentDrawn, paneId, resultsShown])
 
   useEffect(() => attach(paneId, tab.id, tab.signal), [attach, paneId, tab.id, tab.signal])
   // Only a navigator that can draw a tree keeps the workspace command on its tab.
   useEffect(() => page || cwd === undefined ? undefined : placeBeside(tab.id), [page, cwd, placeBeside, tab.id])
   useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd), [cwd, open, paneId, hold])
 
-  const relativePath = tree === undefined ? undefined : relativeFileOf(tab.contentId, sessionId, tree.root)
+  // A file tab marks the file it shows; the page marks the directory its own
+  // navigation names, so a link to a folder lands on that folder's row. A
+  // preview beside it reads no such parameters and never inherits the mark.
+  const target = page ? tab.navigation.params?.path : undefined
+  const revealPath = target === undefined || cwd === undefined ? undefined : resolveWorkspacePath(cwd, target)
+  const relativePath = markedPathOf(tree, page, tab.contentId, revealPath, sessionId)
+  // A page's mark is a directory, so its last segment may name one; a file tab
+  // marks the file it shows, and only a regular file is that.
+  const last = page ? 'any' : 'file'
   const location = useMemo(
-    () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath),
-    [tree, relativePath],
+    () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath, last),
+    [tree, relativePath, last],
   )
   const root = tree?.root
   const levels = tree?.levels
   const expanded = tree?.expanded
-  const entries = useMemo(() => levels === undefined ? undefined : workspaceEntries(levels, showHidden), [levels, showHidden])
+  // The folder the page was opened at is drawn even while its name is hidden,
+  // through the same keys that mark its row. The folder belongs to the page, so
+  // a preview's tree beside it never inherits it.
+  const asked = useMemo(
+    () => page ? location?.ancestors.map(ancestor => ancestor.path) : undefined,
+    [page, location],
+  )
+  const entries = useMemo(
+    () => levels === undefined ? undefined : workspaceEntries(levels, showHidden, asked),
+    [levels, showHidden, asked],
+  )
   const directories = useMemo(
     () => root === undefined || levels === undefined || expanded === undefined
       ? undefined
@@ -239,8 +363,8 @@ export function FileNavigator({
   )
   const resultTree = found !== undefined && found.count > 0 ? found.tree : undefined
   const resultCurrent = useMemo(
-    () => resultTree === undefined || relativePath === undefined ? undefined : locateFile(resultTree, relativePath).current,
-    [resultTree, relativePath],
+    () => resultTree === undefined || relativePath === undefined ? undefined : locateFile(resultTree, relativePath, last).current,
+    [resultTree, relativePath, last],
   )
   const resultEntries = useMemo(
     () => resultTree === undefined ? undefined : workspaceEntries(resultTree.levels, showHidden),
@@ -273,6 +397,7 @@ export function FileNavigator({
     if (refocus) trigger.current?.focus()
     if (cwd !== undefined && rules !== preferences.rules) setSearchPreferences(cwd, { rules })
   }, [cwd, preferences.rules, setSearchPreferences])
+  const retryFailedSearch = useCallback((): void => { retrySearch(paneId) }, [paneId, retrySearch])
 
   if (cwd === undefined || !open) return null
   const geometry = navigatorGeometry(rowWidth, state?.width ?? DEFAULT_NAVIGATOR_WIDTH)
@@ -405,26 +530,15 @@ export function FileNavigator({
       >
         {view === undefined || entries === undefined || directories === undefined
           ? <p className={css.note} data-files-row="loading">{t('loading')}</p>
-          : search !== undefined
-            ? result?.kind === 'failed'
-              ? <SearchFailure failure={result.failure} onRetry={() => { retrySearch(paneId) }} t={t} />
-              : found !== undefined && (
-                <>
-                  {resultView !== undefined && resultEntries !== undefined && resultDirectories !== undefined
-                    && renderFactorySlot('sidebar.files.tree', {
-                      ...resultView, entries: resultEntries, directories: resultDirectories, highlight: found.query,
-                      current: resultCurrent, currentRef,
-                    })}
-                  <SearchNotes result={found} t={t} />
-                </>
-              )
-            : renderFactorySlot('sidebar.files.tree', { ...view, entries, directories, current: location?.current, currentRef })}
+          : <NavigatorBody tree={view} entries={entries} directories={directories} current={location?.current}
+            search={search} result={result} found={found} resultView={resultView} resultEntries={resultEntries}
+            resultDirectories={resultDirectories} resultCurrent={resultCurrent} currentRef={currentRef}
+            onRetry={retryFailedSearch} renderFactorySlot={renderFactorySlot} t={t} />}
       </div>
       {searchBarOpen && draft !== undefined && (
-        <SearchSettings rules={draft} trigger={trigger} onChange={setDraft}
-          respectGitignore={preferences.respectGitignore}
-          onRespectGitignore={(respectGitignore) => { setSearchPreferences(cwd, { respectGitignore }) }}
-          onClose={(refocus) => { closeSettings(draft, refocus) }} t={t} />
+        <SearchSettingsPanel rules={draft} trigger={trigger} setDraft={setDraft}
+          respectGitignore={preferences.respectGitignore} cwd={cwd}
+          setSearchPreferences={setSearchPreferences} closeSettings={closeSettings} t={t} />
       )}
     </aside>
   )

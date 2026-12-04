@@ -60,7 +60,9 @@ describe.skipIf(webSnapshotMode() === 'record').each([
           })
           await page.evaluate(async () => {
             await Promise.all(document.getAnimations()
-              .filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity)
+              // Time-driven animations settle; scroll-driven ones only follow the scroll position.
+              .filter(animation => animation.timeline instanceof DocumentTimeline
+                && animation.effect?.getComputedTiming().iterations !== Infinity)
               .map(animation => animation.finished.catch(() => undefined)))
           })
           await expect.poll(async () => {

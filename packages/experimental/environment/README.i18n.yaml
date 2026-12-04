@@ -9,8 +9,8 @@
   en: f40d5a3010e820a6
   zh: fc8d712b9e53b603
 /deepseek-ai-dsh-environment/summary:
-  en: f2325ee91ed46eaf
-  zh: 786ea2b373a90919
+  en: e4e2c7f18055ff5f
+  zh: 6ba6d924bc868838
 /deepseek-ai-dsh-environment/table-of-contents:
   en: d152484eb41ac6b4
   zh: 5b6bd00fce5371c3
@@ -18,32 +18,32 @@
   en: 8a5b458d7a384603
   zh: 477df7cf1bdcca43
 /deepseek-ai-dsh-environment/use-this-package/configuration:
-  en: 7f2b67c902c7d4e5
-  zh: ee92cd912f4d8077
+  en: a7aa422ebbff7bc8
+  zh: 533354ef87474ac2
 /deepseek-ai-dsh-environment/use-this-package/registry-and-execution:
-  en: 26374de5308e2442
-  zh: 1f7f8e8963bcd1b4
+  en: 79e0b53306370636
+  zh: 8f99ad3caf56673b
 /deepseek-ai-dsh-environment/use-this-package/cancellation-and-failures:
-  en: cee1fa4e6a3d18db
-  zh: 21c17e3017ea9ba9
+  en: 99d31e6f99a7e16e
+  zh: 2b9e73c4e5d6ce80
 /deepseek-ai-dsh-environment/use-this-package/execution-daemon:
-  en: 6eb8992e18a50a2e
-  zh: 280128a0ff32d320
+  en: d007dfdcabe44155
+  zh: 2b0330f942da9762
 /deepseek-ai-dsh-environment/understand-the-implementation:
-  en: 9824fe19653c23fa
-  zh: 72d3bd721296b643
+  en: 38e9ae575bad2ee5
+  zh: 94e6fac12aba15f2
 /deepseek-ai-dsh-environment/further-exploration:
   en: ac899f08b9f65f24
   zh: 35406a2c95d3b5a8
 /deepseek-ai-dsh-environment/model-experience:
-  en: 94d18c2abf648933
-  zh: 6b140bb05b30d07e
+  en: 1611b292afcdef51
+  zh: 6fa9b0421b7eeb89
 /deepseek-ai-dsh-environment/model-experience/kv-cache-effect:
   en: 4f912e6f343086de
   zh: e47433bfe6f08594
 /deepseek-ai-dsh-environment/known-limitations-and-deferred-work:
-  en: 66f9b4493d45309c
-  zh: 69ffddb6c54a980a
+  en: bbe19b1718392541
+  zh: 28f7d995425a2448
 /deepseek-ai-dsh-environment/known-limitations-and-deferred-work/dev-note:
-  en: 8aa8aa7321f6fdcb
-  zh: b8451422143346a6
+  en: 5e19906a3406b890
+  zh: 8fefcc69bb469071

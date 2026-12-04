@@ -538,6 +538,51 @@ export default class Addon {
   expect(f.trace).toEqual(['start:service'])
 })
 
+function service(version: number): string {
+  return `export default class Addon {
+  constructor(ctx) { ctx.get('reloadTrace').push('start:service:${String(version)}') }
+}
+`
+}
+
+/**
+ * Start a profile whose `addon` entry fails to import: the failed evaluation of `dep.mjs` leaves `service.mjs`
+ * instantiated, its default export uninitialized. Then correct `dep.mjs` and change `service.mjs`.
+ */
+async function unevaluated() {
+  const f = await fixture(['addon'], async (_home, dir) => {
+    file(join(dir, 'node_modules', 'addon', 'dep.mjs'), "throw new Error('dep fails')\n")
+    file(join(dir, 'node_modules', 'addon', 'service.mjs'), service(1))
+    file(join(dir, 'node_modules', 'addon', 'index.mjs'), "import './dep.mjs'\nexport { default } from './service.mjs'\n")
+  })
+  quiet(f.ctx)
+  const warn = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+  onTestFinished(() => { warn.mockRestore() })
+  return { f, warn, correct: () => {
+    file(join(f.dir, 'node_modules', 'addon', 'dep.mjs'), 'export {}\n')
+    file(join(f.dir, 'node_modules', 'addon', 'service.mjs'), service(2))
+  } }
+}
+
+it('replaces a changed module that a failed evaluation left unevaluated', async () => {
+  const { f, warn, correct } = await unevaluated()
+  correct()
+  await expect(f.reconcile()).resolves.toEqual({ warnings: [], pending: [] })
+  expect(warn).not.toHaveBeenCalled()
+  expect(f.trace).toEqual(['start:service:2'])
+})
+
+// Without a comparison no replacement is planned; only the eviction before retrying failed imports removes `service.mjs`.
+it('retries a failed import with the current file of a module it left unevaluated when modules cannot be compared', async () => {
+  const { f, warn, correct } = await unevaluated()
+  // A scope entry that is a file makes listing the profile packages fail.
+  file(join(f.dir, 'node_modules', '@broken'), '')
+  correct()
+  await expect(f.reconcile()).resolves.toEqual({ warnings: [], pending: [], restartReason: 'module-comparison' })
+  expect(warn).toHaveBeenCalledWith(expect.objectContaining({ code: 'ENOTDIR' }))
+  expect(f.trace).toEqual(['start:service:2'])
+})
+
 it.each(['link', 'missing'] as const)('finds the host module graph through a process entry given as a %s path', async (kind) => {
   const argv = process.argv
   onTestFinished(() => { process.argv = argv })

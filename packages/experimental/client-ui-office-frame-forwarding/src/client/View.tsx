@@ -63,6 +63,29 @@ function PageGaps({ pages }: { pages: readonly Rect[] }) {
 
 /** Native editor slot props and its plugin-owned connection. */
 export type Props = Pick<PropsRuntime<'sidebar.right.pane.tab'>, 'useTabInfo' | 'useResource'> & PropsLocale<'desktopOffice'> & { revision: number; connection: OfficeConnection; registerPresentation?: ((tab: TabId, action: PresentationAction) => () => void) | undefined; onFailure?: ((error: unknown) => void) | undefined; onLoaded?: ((version: string) => void) | undefined }
+/** One toolbar action button, bound to the operation it runs through the serialized control queue. */
+function ToolbarAction({ actionKey, label, disabled, active, busy, onClick, action }: {
+  readonly actionKey: OfficeAction
+  readonly label: string
+  readonly disabled: boolean
+  readonly active: boolean | undefined
+  readonly busy: boolean
+  readonly onClick: () => Promise<unknown>
+  readonly action: (operation: () => Promise<unknown>) => void
+}) {
+  const press = useCallback((): void => { action(onClick) }, [action, onClick])
+  return (
+    <ToolbarButton
+      key={actionKey === 'resume' ? 'pause' : actionKey}
+      action={actionKey}
+      label={label}
+      disabled={disabled || busy}
+      active={active}
+      onClick={press}
+    />
+  )
+}
+
 /** Display the current file without placing transient content in Session state. */
 export function OfficeView({ useTabInfo, t, revision, connection, registerPresentation, onFailure, onLoaded }: Props): ReactNode {
   const { tab } = useTabInfo()
@@ -227,6 +250,11 @@ export function OfficeView({ useTabInfo, t, revision, connection, registerPresen
       failAction,
     )
   }, [failAction])
+  const zoomTo = useCallback((value: number): void => {
+    if (settling.current) return
+    setFit(undefined)
+    setZoom(value)
+  }, [])
   const partTarget = useRef<number>(undefined)
   const selectPart = useCallback((part: number): void => {
     if (settling.current || playbackTransition.current !== undefined || renderFailureRef.current !== undefined) return
@@ -685,16 +713,8 @@ export function OfficeView({ useTabInfo, t, revision, connection, registerPresen
     interaction.key(event)
   }
   const button = (key: OfficeAction, onClick: () => Promise<unknown>, disabled = false, active?: boolean): ReactNode => (
-    <ToolbarButton
-      key={key === 'resume' ? 'pause' : key}
-      action={key}
-      label={t(key)}
-      disabled={disabled || busy}
-      active={active}
-      onClick={() => {
-        action(onClick)
-      }}
-    />
+    <ToolbarAction actionKey={key} label={t(key)} disabled={disabled} active={active} busy={busy}
+      onClick={onClick} action={action} />
   )
   const hasPartTabs = !playing && (document?.info.documentType === 'spreadsheet' || document?.info.documentType === 'presentation')
   const displayedFailure = renderFailure ?? failure
@@ -715,12 +735,13 @@ export function OfficeView({ useTabInfo, t, revision, connection, registerPresen
         )}
         {(reconnecting || leaseOffline) && displayedFailure === undefined && <div className={css.notice} role="status">{t('reconnecting')}</div>}
         {waitingForFrames && displayedFailure === undefined && <div className={css.notice} role="status">{t('waitingForFrames')}</div>}
-        {document === undefined ? (
+        {document === undefined && (
           displayedFailure === undefined && <div className={css.opening} role="status" data-document-loading>
             <StateDot state="ongoing" size={28} />
             <span>{t(loadingStage === undefined ? 'loading' : loadingStage === 'fonts' ? 'loadingFonts' : loadingStage === 'engine' ? 'loadingEngine' : 'loadingDocument')}</span>
           </div>
-        ) : (
+        )}
+        {document !== undefined && (
           <div className={`${css.documentArea} ${document.info.documentType === 'spreadsheet' && !playing ? css.sheet : ''}`}
             id={hasPartTabs ? partPanelId : undefined}
             role={hasPartTabs ? 'tabpanel' : undefined}
@@ -831,9 +852,7 @@ export function OfficeView({ useTabInfo, t, revision, connection, registerPresen
                   if (!settling.current) setFit(document.info.documentType === 'text' ? 'width' : 'page')
                 },
               }}
-              onZoom={(value) => {
-                if (!settling.current) { setFit(undefined); setZoom(value) }
-              }} onActiveChange={floating.onActiveChange} />}
+              onZoom={zoomTo} onActiveChange={floating.onActiveChange} />}
             {playing && <div ref={playbackControls} className={css.playbackControls} role="toolbar" aria-label={t('playbackControls')}
               data-visible={floating.visible}
               onPointerEnter={() => { floating.onActiveChange(true) }}

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { buildSessionHeader, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionData } from '@deepseek-ai/dsh-session-data'
@@ -86,7 +86,7 @@ describe('AgentLoop.createFromData', () => {
 
   it('closes the data and keeps the construction failure when the identity is taken', async () => {
     const ctx = await loop()
-    ctx.sessions.create(id('taken'))
+    await createLiveSession(ctx, { id: id('taken') })
     const data = await ctx.sessionData.create(buildSessionHeader(id('taken')))
     const close = vi.spyOn(data, 'close').mockRejectedValue(new Error('close failed'))
     await expect(ctx.agents.createFromData(data, { mode: 'create' })).rejects.toThrow('session "taken" already exists')
@@ -99,7 +99,7 @@ describe('AgentLoop.createFromData', () => {
     const data = await ctx.sessionData.create(buildSessionHeader(sessionId))
     const release = data.close.bind(data)
     const failure = new Error('preparation failed')
-    vi.spyOn(ctx.sessions, 'prepareFromData').mockImplementation(() => { throw failure })
+    vi.spyOn(ctx.sessions, 'prepare').mockImplementation(() => { throw failure })
     vi.spyOn(ctx.sessionData, 'create').mockResolvedValue(data)
     vi.spyOn(ctx.sessionData, 'open').mockResolvedValue(data)
     const close = vi.spyOn(data, 'close').mockRejectedValue(new Error('close failed'))
@@ -153,5 +153,24 @@ describe('AgentLoop.createFromData', () => {
     } finally {
       await reader.close()
     }
+  })
+})
+
+describe('AgentLoop.createAgent', () => {
+  it('snapshots session id and metadata before deferred creation', async () => {
+    const ctx = await loop()
+    const options = {
+      sessionId: id('snapshot-before'),
+      meta: { cwd: '/before' },
+      signal: new AbortController().signal,
+    }
+    const creating = ctx.agents.create(options)
+    options.sessionId = id('snapshot-after')
+    options.meta.cwd = '/after'
+    const handle = await creating
+    expect(handle.agent.id).toBe('snapshot-before')
+    expect(handle.agent.session.header).toMatchObject({ id: 'snapshot-before', cwd: '/before' })
+    expect(ctx.sessions.get(id('snapshot-after'))).toBeUndefined()
+    await handle.dispose()
   })
 })

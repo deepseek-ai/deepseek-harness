@@ -1,8 +1,10 @@
 import { executeTool } from './execute-tool.ts'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import { pluginRecordOf, Session } from '@deepseek-ai/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { Peer, type ConnectionRpcHandler } from '@deepseek-ai/dsh-client-connection'
 import { reportId, taskId, treeId, treeSchema } from '../src/records.ts'
@@ -16,6 +18,14 @@ const fixtures: Awaited<ReturnType<typeof setup>>[] = []
 afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.close()
 })
+
+async function memoryContext(): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  onTestFinished(() => ctx.fiber.dispose())
+  return ctx
+}
+
 async function fixture() {
   const value = await setup({ intervalMs: 86400000 })
   fixtures.push(value)
@@ -147,7 +157,7 @@ describe('public Timeline storage', () => {
     const storage = f.ctx.timeline
     const flush = vi.spyOn(f.ctx.sessions, 'flush').mockResolvedValueOnce(false)
     await expect(storage.edit({ action: 'remove', sessionId, tree: missing })).rejects.toThrow('durable session persistence')
-    await expect(storage.append(Session.create(SessionId('offline')), 'plugin:timeline/tree', change)).rejects.toThrow('live session')
+    await expect(storage.append(await createUnpublishedSession(await memoryContext(), { id: SessionId('offline') }), 'plugin:timeline/tree', change)).rejects.toThrow('live session')
     flush.mockResolvedValueOnce(false)
     await expect(storage.append(f.agent.session, 'plugin:timeline/tree', change)).rejects.toThrow('could not save')
     await f.plugin.dispose()

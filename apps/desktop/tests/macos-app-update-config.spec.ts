@@ -66,9 +66,9 @@ describe('macOS packaged updater configuration', () => {
 })
 
 
-it('seals nightly into the macOS updater file and rejects a different expected channel', async () => {
+it.each(['nightly', 'develop'] as const)('seals %s into the macOS updater file and rejects a different expected channel', async (channel) => {
   const paths = await fixture()
-  const nightly = resolveMacOSAppUpdateFeed([{ provider: 'generic', url: update.publicUrl, channel: 'nightly' }])
+  const nightly = resolveMacOSAppUpdateFeed([{ provider: 'generic', url: update.publicUrl, channel }])
   await writeMacOSAppUpdateConfig(paths.resourcesDir, nightly, 'fixture-updater')
   await expect(verifyMacOSAppUpdateConfig(paths.appPath, nightly)).resolves.toBeUndefined()
   await expect(verifyMacOSAppUpdateConfig(paths.appPath, update)).rejects.toThrow(/does not match/u)

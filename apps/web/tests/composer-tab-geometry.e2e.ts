@@ -20,7 +20,7 @@ const GEOMETRY_EXPECTED = join(SNAPSHOT_DIR, 'geometry.expected.md')
 const MODE = webSnapshotMode()
 
 /** Long enough that the transcript overflows the lane's 1000px viewport; the scenario asserts the overflow rather than trusting it. */
-const FIXTURE = createChatScrollFixture({
+const FIXTURE = await createChatScrollFixture({
   markerPrefix: 'TAB_GEOMETRY',
   title: 'COMPOSER_TAB_GEOMETRY long session',
   turns: 24,

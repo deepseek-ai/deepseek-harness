@@ -17,7 +17,7 @@ import { desktopWebsiteInstallerUrl } from './desktop-auto-update-environment.mj
 const routeSchema = z.object({
   runId: z.string().regex(/^[1-9]\d*$/u), attempt: z.string().regex(/^[1-9]\d*$/u),
   commit: z.string().regex(/^[a-f0-9]{40}$/u), sourceRef: z.string(), runnerName: z.string(), runnerLabel: z.string(),
-  target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']), channel: z.enum(['nightly', 'stable']),
+  target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']), channel: z.enum(['nightly', 'stable', 'develop']),
   preset: z.enum(['test', 'production']),
 })
 
@@ -32,19 +32,20 @@ function selectedRolloutChannels(
   env: NodeJS.ProcessEnv,
   target: number | undefined,
   website: boolean,
-): readonly ('nightly' | 'stable')[] {
+): readonly ('nightly' | 'stable' | 'develop')[] {
   const channels = [
     ...(booleanEnv(env, 'DESKTOP_ROLLOUT_STABLE') ? ['stable' as const] : []),
+    ...(booleanEnv(env, 'DESKTOP_ROLLOUT_DEVELOP') ? ['develop' as const] : []),
     ...(booleanEnv(env, 'DESKTOP_ROLLOUT_NIGHTLY') ? ['nightly' as const] : []),
   ]
   if (channels.length === 0 && !website) {
-    throw new Error('desktop rollout: select rollout_stable, rollout_nightly, or upload_website')
+    throw new Error('desktop rollout: select rollout_stable, rollout_develop, rollout_nightly, or upload_website')
   }
   if (channels.length > 0 && target === undefined) {
     throw new Error('desktop rollout: percentage is required when rollout channels are selected')
   }
   if (channels.length === 0 && target !== undefined) {
-    throw new Error('desktop rollout: select rollout_stable or rollout_nightly when specifying a percentage')
+    throw new Error('desktop rollout: select rollout_stable, rollout_develop or rollout_nightly when specifying a percentage')
   }
   return channels
 }
@@ -70,6 +71,7 @@ export async function prepareDesktopRolloutCi(env: NodeJS.ProcessEnv) {
   const root = desktopReleasesRoot(env)
   const manifest = await readRetainedDesktopManifest(root, route.runId, route.attempt)
   const source = manifest.source
+  if (website && source.channel !== 'stable') throw new Error('desktop website: installer must be built for stable')
   for (const field of ['runId', 'attempt', 'commit', 'sourceRef', 'runnerName', 'target', 'channel', 'preset'] as const) {
     if (source[field] !== route[field]) throw new Error('desktop rollout: route differs from retained package')
   }

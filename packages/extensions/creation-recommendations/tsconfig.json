@@ -20,7 +20,8 @@
     { "path": "../../boot/app-boot" },
     { "path": "../../skill/skill" },
     { "path": "../../sandbox/sandbox-policy" },
-    { "path": "../../interaction/action-cards" }
+    { "path": "../../interaction/action-cards" },
+    { "path": "../../util/official-bundles" }
   ],
   "files": [
     "src/index.ts",

@@ -28,7 +28,7 @@ it('matches language variants and falls back to English for unsupported language
   const parameters = createPermissionParameters(2000)
   expect(parameters('requestPermission', 'accessibility', 'ZH-CN')).toEqual({
     permission: 'accessibility', pollIntervalMs: 2000,
-    instruction: '将 {application} 拖入上方列表以允许辅助功能', backLabel: '返回', finderLabel: '在 Finder 中显示',
+    instruction: '将 {application} 拖入系统设置中的列表以允许辅助功能', backLabel: '返回', finderLabel: '在 Finder 中显示',
     unavailableMessage: '找不到此应用。请重新启用“自动电脑操作”插件后重试',
     settingsMessage: '请手动打开系统设置 > 隐私与安全性 > 辅助功能',
   })

@@ -7,7 +7,9 @@ import { Context } from '@deepseek-ai/cordis'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import TypertGateway from '@deepseek-ai/dsh-api-gateway'
 import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller'
@@ -207,9 +209,12 @@ describe('share-bound receiving Session admission', () => {
     const message = createUserMessage({ content: [{ type: 'text', text: 'revoked queued input' }],
       source: { kind: 'user', rpcId: 'recovered-input' as SessionRequestId,
         principal: shareViewerPrincipal('deleted-share', actor) } })
-    // `prepare` only mints the header; a detached Session cannot append, so the event is written
-    // through the persistence seam and the resumed Agent recovers it from the stored log.
-    const stored = fixture.ctx.sessions.prepare(brandString<SessionId>('source'))
+    // `createUnpublishedSession` only mints the header; a detached Session cannot append, so the event is
+    // written through the persistence seam and the resumed Agent recovers it from the stored log.
+    const memoryCtx = new Context()
+    onTestFinished(() => memoryCtx.fiber.dispose())
+    await memoryCtx.plugin(MemorySessionDataService)
+    const stored = await createUnpublishedSession(memoryCtx, { id: brandString<SessionId>('source') })
     const writer = await fixture.ctx.sessionPersistence.create(stored.header)
     try {
       await writer.append([{

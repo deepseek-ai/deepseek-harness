@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Translator from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** One external anonymous request, with only the relevant protocol facts. */
 export interface StorageWireCall { provider: 'bing' | 'google'; path: string; text: string; source: string; target: string }
@@ -122,6 +123,7 @@ export async function storageFixture(cleanups: Array<() => Promise<void>>, optio
     host.loader.internal = loader
   })
   let ctx = await start()
+  await ctx.plugin(MemorySessionDataService)
   cleanups.push(async () => { await ctx.fiber.dispose() })
   const readEvents = async (id: SessionId): Promise<readonly SessionEvent[]> => {
     await using handle = await ctx.sessionPersistence.open(id, 'read')
@@ -132,8 +134,8 @@ export async function storageFixture(cleanups: Array<() => Promise<void>>, optio
     const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: 1, cwd: root, isSeeded: false, delegationDepth: 0 }
     let session: Session | undefined, scope: Fiber | undefined, writer: SessionHandle | undefined
     if (live) {
-      scope = ctx.plugin({ inject: ['sessions'], apply(owner: Context) {
-        session = owner.sessions.create(id, { meta: { createdAt: 1, cwd: root, isSeeded: false, delegationDepth: 0 } })
+      scope = ctx.plugin({ inject: ['sessions'], async apply(owner: Context) {
+        session = await createLiveSession(owner, { id: id, meta: { createdAt: 1, cwd: root, isSeeded: false, delegationDepth: 0 } })
       } })
       await scope.await()
       if (session === undefined) throw new Error('Live Session was not published')
@@ -161,5 +163,5 @@ export async function storageFixture(cleanups: Array<() => Promise<void>>, optio
     return { id, session, scope, writer, events: await readEvents(id), file, bytes: await readFile(file) }
   }
   return { get ctx() { return ctx }, root, config, requests, errors, readEvents, createSession,
-    async restart() { await ctx.fiber.dispose(); ctx = await start() } }
+    async restart() { await ctx.fiber.dispose(); ctx = await start(); await ctx.plugin(MemorySessionDataService) } }
 }

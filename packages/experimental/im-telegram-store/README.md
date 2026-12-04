@@ -25,7 +25,7 @@ Provide the `telegram-store` service that the Telegram IM adapter (`@deepseek-ai
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the plugin before the Telegram adapter, in a profile that provides `credentials` and `storageDomain`. The [IM bundle](../im-bundle/README.md) ships both rows disabled; enabling them together is all the configuration there is.
+Mount the plugin before the Telegram adapter, in a profile that provides `credentials` and `storageDomain`. The [IM bundle](../im-bundle/README.md) mounts neither row and the [IM connector](../im-connector/README.md) has no Telegram platform, so the IM host admits a Telegram bot's messages only when another plugin provides an admission rule for that bot through `ctx.im.sources.provide`.
 
 ```yaml
 - id: im-telegram-store
@@ -70,7 +70,7 @@ The adapter's `TelegramStorage` keeps mtcute's session in memory and calls the s
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [IM bundle](../im-bundle/README.md) — the rows that mount this plugin and the Telegram adapter.
+- [IM host](../im/README.md) — the admission rules that decide which Telegram messages reach a session.
 - [Vendored packages](../../../vendor/README.md) — the Telegram adapter (V69) and its storage contract.
 - [IM subsystem](../../../docs/subsystems/im.md) — the IM host, storage domains and adapters.
 

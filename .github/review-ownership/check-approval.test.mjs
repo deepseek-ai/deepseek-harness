@@ -11,8 +11,7 @@ import {
   evaluateApproval as evaluateWithHistory,
   listPullRequestReviews,
   parseApprovalPolicy,
-  runApprovalCheck as runPublisher,
-  publishApprovalPhase,
+  reconcileDelegations,
 } from './check-approval.mjs'
 import {
   HEAD_SHA,
@@ -23,14 +22,9 @@ import {
 } from './review-fixtures.mjs'
 
 const policySource = readFileSync(new URL('approval-policy.json', import.meta.url), 'utf8')
-const emptyCheckRuns = { total_count: 0, check_runs: [] }
-const isCheckRunsList = path => path.includes('/commits/') && path.includes('/check-runs?')
-const withoutChecks = api => (path, options) =>
-  isCheckRunsList(path) ? emptyCheckRuns : path.includes('/check-runs') ? {} : api(path, options)
-const withoutComments = api => withoutChecks((path, options) => path.includes('/comments?') ? [] : api(path, options))
-const evaluateApproval = options => evaluateWithHistory({ getMergedCount: async () => 0, ...options, api: withoutComments(options.api) })
-const runWithHistory = options => runPublisher({ ...options, api: withoutChecks(options.api) })
-const runApprovalCheck = options => runWithHistory({ getMergedCount: async () => 0, ...options, api: withoutComments(options.api) })
+const withoutComments = api => (path, options) => path.includes('/comments?') ? [] : api(path, options)
+const evaluateApproval = options => evaluateWithHistory({ getMergedCount: async () => 0, ...options, readApi: withoutComments(options.api) })
+const reconcile = ({ event, api, write }) => reconcileDelegations({ event, readApi: api, writeApi: api, write })
 
 const review = (login, state, submitted_at = '2026-09-14T00:00:00Z', id = 10) => ({ user: { login, id: 1001 }, state, submitted_at, id })
 
@@ -200,7 +194,7 @@ test('accepts two one-point approvals and ignores reviews without write access',
   assert.deepEqual(result.ignoredReviewers, ['reader'])
 })
 
-test('keeps one one-point approval pending without failing the status', async () => {
+test('keeps one one-point approval pending', async () => {
   const result = await evaluateApproval({
     event: pullRequestEvent(),
     policySource,
@@ -234,14 +228,12 @@ test('ignores a reviewer whose collaborator permission lookup returns 404', asyn
   assert.deepEqual(result.ignoredReviewers, ['former-writer'])
 })
 
-test('keeps the status pending on a write-capable change request while ignoring the author and read-only reviewers', async () => {
-  const statuses = []
-  const result = await runApprovalCheck({
+test('keeps approval pending on a write-capable change request while ignoring the author and read-only reviewers', async () => {
+  const result = await evaluateApproval({
     event: pullRequestEvent({ author: 'author' }),
     policySource,
     getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
-    runUrl: 'https://github.example/actions/runs/1',
-    api: async (path, options = {}) => {
+    api: async path => {
       if (path.includes('/reviews?')) {
         return [
           review('turtle1999', 'APPROVED'),
@@ -253,30 +245,13 @@ test('keeps the status pending on a write-capable change request while ignoring 
       if (path.includes('/collaborators/turtle1999/permission')) return { permission: 'admin' }
       if (path.includes('/collaborators/blocker/permission')) return { permission: 'write' }
       if (path.includes('/collaborators/reader/permission')) return { permission: 'read' }
-      if (path.includes('/statuses/')) {
-        statuses.push(options.body)
-        return {}
-      }
       throw new Error(`unexpected API path ${path}`)
     },
-    write: () => {},
   })
   assert.equal(result.state, 'pending')
-  assert.equal(result.description, '1 blocking change request.')
   assert.equal(result.points, 2)
   assert.deepEqual(result.blockers, ['blocker'])
   assert.deepEqual(result.ignoredReviewers, ['reader'])
-  assert.deepEqual(statuses, [{
-    state: 'pending',
-    context: 'weighted approval',
-    description: 'Evaluating approval points.',
-    target_url: 'https://github.example/actions/runs/1',
-  }, {
-    state: 'pending',
-    context: 'weighted approval',
-    description: '1 blocking change request.',
-    target_url: 'https://github.example/actions/runs/1',
-  }])
 })
 
 test('keeps drafts pending without reading reviews', async () => {
@@ -288,61 +263,7 @@ test('keeps drafts pending without reading reviews', async () => {
   })
   assert.equal(result.state, 'pending')
   assert.equal(result.points, 0)
-  assert.match(result.description, /draft pull request/u)
-})
-
-test('publishes the required status and replaces stale success with error on evaluation failure', async () => {
-  const calls = []
-  const output = []
-  const result = await runApprovalCheck({
-    event: pullRequestEvent(),
-    policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
-    runUrl: 'https://github.example/actions/runs/1',
-    api: async (path, options = {}) => {
-      calls.push({ path, options })
-      if (path.includes('/reviews?')) return [review('turtle2099', 'APPROVED')]
-      if (path.includes('/collaborators/turtle2099/permission')) return { permission: 'write' }
-      if (path.includes('/statuses/')) return {}
-      throw new Error(`unexpected API path ${path}`)
-    },
-    write: line => output.push(line),
-  })
-  assert.equal(result.state, 'success')
-  assert.deepEqual(calls.at(-1), {
-    path: `/repos/deepseek-harness/deepseek-harness/statuses/${HEAD_SHA}`,
-    options: {
-      method: 'POST',
-      body: {
-        state: 'success',
-        context: 'weighted approval',
-        description: '2/2 approval points.',
-        target_url: 'https://github.example/actions/runs/1',
-      },
-    },
-  })
-  assert.equal(output[0], 'Author credit: not evaluated (reviewer points suffice).')
-  assert.equal(output[1], 'Approval score: 2/2.')
-
-  const failures = []
-  await assert.rejects(runApprovalCheck({
-    event: pullRequestEvent(),
-    policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
-    runUrl: 'https://github.example/actions/runs/2',
-    api: async (path, options = {}) => {
-      if (path.includes('/reviews?')) throw new Error('reviews unavailable')
-      if (path.includes('/statuses/')) {
-        failures.push({ path, options })
-        return {}
-      }
-      throw new Error(`unexpected API path ${path}`)
-    },
-    write: () => {},
-  }), /reviews unavailable/u)
-  assert.equal(failures[0].options.body.state, 'pending')
-  assert.equal(failures[1].options.body.state, 'error')
-  assert.equal(failures[1].options.body.description, 'Approval evaluation failed.')
+  assert.deepEqual(result.approvals, [])
 })
 
 test('sends authenticated JSON and escapes an API error body', async () => {
@@ -384,7 +305,7 @@ for (const [ownedLines, totalLines, expectedPoints] of [[9, 100, 1.3599999999999
         : { permission: 'write' },
     })
     assert.equal(result.points, expectedPoints)
-    assert.equal(result.description, `${Number(expectedPoints.toFixed(3))}/2 approval points (author 0).`)
+    assert.equal(result.approvals[0].points, expectedPoints)
     assert.equal(result.state, expectedPoints === 2 ? 'success' : 'pending')
     assert.equal(measurements, 1)
     assert.deepEqual(result.approvals[0].ownership, { ownedLines, totalLines })
@@ -417,41 +338,6 @@ test('does not fetch history when approvals already have two-point weights', asy
   assert.equal(result.points, 2)
 })
 
-test('publishes error when production attribution fails', async () => {
-  const states = []
-  await assert.rejects(runApprovalCheck({
-    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1',
-    getOwnership: async () => { throw new Error('incomplete history') },
-    api: async (path, options) => {
-      if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
-      if (path.includes('/permission')) return { permission: 'write' }
-      if (path.includes('/comments?')) return []
-      states.push(options.body.state)
-      return {}
-    },
-  }), /incomplete history/u)
-  assert.deepEqual(states, ['pending', 'error'])
-})
-
-
-test('revokes a previous success before starting expensive attribution', async () => {
-  const states = []
-  await runApprovalCheck({
-    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
-    getOwnership: async () => {
-      assert.deepEqual(states, ['pending'])
-      return { totalLines: 100, reviewerLines: { writer: 25 } }
-    },
-    api: async (path, options) => {
-      if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
-      if (path.includes('/permission')) return { permission: 'write' }
-      states.push(options.body.state)
-      return {}
-    },
-  })
-  assert.deepEqual(states, ['pending', 'success'])
-})
-
 for (const reviewers of [['first', 'second'], ['turtle1999', 'first']]) {
   test(`does not fetch ownership for sufficient approvals: ${reviewers}`, async () => {
     const result = await evaluateApproval({
@@ -464,7 +350,7 @@ for (const reviewers of [['first', 'second'], ['turtle1999', 'first']]) {
   })
 }
 
-test('uses policy endpoints and formats only the displayed score', async () => {
+test('scores ownership using the configured default and required points', async () => {
   const result = await evaluateApproval({
     event: pullRequestEvent(),
     policySource: JSON.stringify({ requiredPoints: 5, defaultPoints: 2, reviewerPoints: {} }),
@@ -472,184 +358,12 @@ test('uses policy endpoints and formats only the displayed score', async () => {
     api: async path => path.includes('/reviews?') ? [review('writer', 'APPROVED')] : { permission: 'write' },
   })
   assert.equal(result.points, 3.08)
-  assert.equal(result.description, '3.08/5 approval points (author 0).')
-})
-
-test('publishes setup phases without evaluating or installing dependencies', async () => {
-  const states = []
-  const phases = []
-  const options = {
-    event: pullRequestEvent(), runUrl: 'https://github.example/run/1',
-    api: async (path, options = {}) => {
-      if (isCheckRunsList(path)) return emptyCheckRuns
-      if (path.includes('/check-runs')) { phases.push(options.body?.conclusion ?? options.body?.status); return {} }
-      assert.match(path, /\/statuses\//u)
-      states.push(options.body.state)
-    },
-  }
-  await publishApprovalPhase({ ...options, phase: 'pending' })
-  await publishApprovalPhase({ ...options, phase: 'error' })
-  assert.deepEqual(states, ['pending', 'error'])
-  assert.deepEqual(phases, ['in_progress', 'failure'])
-  await assert.rejects(publishApprovalPhase({ ...options, phase: 'success' }), /invalid approval setup phase/u)
-})
-
-test('updates the App-owned run instead of creating another', async () => {
-  const calls = []
-  const appRuns = [{ id: 42, app: { slug: 'dsh-weighted-approval' }, conclusion: 'success', external_id: 'weighted-approval-decision' }]
-  await runPublisher({
-    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
-    checkAppSlug: 'dsh-weighted-approval',
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
-    getMergedCount: async () => 0,
-    api: async (path, options = {}) => {
-      if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
-      if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
-      if (path.includes('/comments?')) return []
-      if (path.includes('/statuses/')) return {}
-      throw new Error(`unexpected status API path ${path}`)
-    },
-    checkApi: async (path, options = {}) => {
-      calls.push({ path, method: options.method, body: options.body })
-      if (isCheckRunsList(path)) return { total_count: appRuns.length, check_runs: appRuns }
-      if (path.includes('/check-runs')) return {}
-      throw new Error(`unexpected check API path ${path}`)
-    },
-  })
-  assert.deepEqual(calls.map(call => call.path), [
-    `/repos/deepseek-harness/deepseek-harness/commits/${HEAD_SHA}/check-runs?check_name=weighted%20approval%20decision&filter=all&per_page=100`,
-    '/repos/deepseek-harness/deepseek-harness/check-runs/42',
-  ])
-  assert.equal(calls[1].method, 'PATCH')
-  assert.equal(calls[1].body.name, undefined)
-})
-
-test('ignores job-token runs when the App token publishes', async () => {
-  const calls = []
-  const jobRuns = [{ id: 7, app: { slug: 'github-actions' }, conclusion: 'success', external_id: 'weighted-approval-decision' }]
-  await runPublisher({
-    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
-    checkAppSlug: 'dsh-weighted-approval',
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
-    getMergedCount: async () => 0,
-    api: async (path) => {
-      if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
-      if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
-      if (path.includes('/comments?')) return []
-      if (path.includes('/statuses/')) return {}
-      throw new Error(`unexpected status API path ${path}`)
-    },
-    checkApi: async (path, options = {}) => {
-      calls.push({ path, method: options.method, body: options.body })
-      if (isCheckRunsList(path)) return { total_count: jobRuns.length, check_runs: jobRuns }
-      if (path.includes('/check-runs')) return {}
-      throw new Error(`unexpected check API path ${path}`)
-    },
-  })
-  assert.equal(calls.at(-1).method, 'POST')
-  assert.equal(calls.at(-1).body.name, 'weighted approval decision')
-  assert.equal(calls.at(-1).body.external_id, 'weighted-approval-decision')
-})
-
-test('publishes the check run through the App token when one is provided', async () => {
-  const statusCalls = []
-  const checkCalls = []
-  await runPublisher({
-    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
-    getMergedCount: async () => 0,
-    api: async (path, options = {}) => {
-      statusCalls.push({ path, body: options.body })
-      if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
-      if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
-      if (path.includes('/comments?')) return []
-      if (path.includes('/statuses/')) return {}
-      throw new Error(`unexpected status API path ${path}`)
-    },
-    checkApi: async (path, options = {}) => {
-      checkCalls.push({ path, body: options.body })
-      if (isCheckRunsList(path)) return emptyCheckRuns
-      if (path.includes('/check-runs')) return {}
-      throw new Error(`unexpected check API path ${path}`)
-    },
-  })
-  assert.equal(statusCalls.at(-1).body.context, 'weighted approval')
-  assert.equal(checkCalls.at(-1).body.name, 'weighted approval decision')
-  assert.equal(checkCalls.at(-1).body.conclusion, 'action_required')
-  assert.ok(statusCalls.every(call => !call.path.includes('/check-runs')))
-  assert.ok(checkCalls.every(call => !call.path.includes('/statuses/')))
-})
-
-test('keeps the status gate when the label write fails', async () => {
-  const writes = []
-  const states = []
-  await runPublisher({
-    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1',
-    write: line => writes.push(line),
-    getOwnership: async () => ({ totalLines: 100, reviewerLines: { turtle2099: 25 } }),
-    api: async (path, options = {}) => {
-      if (path.includes('/reviews?')) return [review('turtle2099', 'APPROVED')]
-      if (path.includes('/collaborators/turtle2099/permission')) return { permission: 'write' }
-      if (path.includes('/comments?')) return []
-      if (path.includes('/statuses/')) { states.push(options.body.state); return {} }
-      if (path.includes('/check-runs')) throw new Error('check runs unavailable')
-      throw new Error(`unexpected API path ${path}`)
-    },
-  })
-  assert.deepEqual(states, ['pending', 'success'])
-  assert.ok(writes.some(line => /Decision check run not published/.test(line)))
-})
-
-test('reports the decision on a non-required check run beside the status', async () => {
-  const calls = []
-  const api = async (path, options = {}) => {
-    calls.push({ path, method: options.method, body: options.body })
-    if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
-    if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
-    if (path.includes('/comments?')) return []
-    if (isCheckRunsList(path)) return emptyCheckRuns
-    if (path.includes('/check-runs') || path.includes('/statuses/')) return {}
-    throw new Error(`unexpected API path ${path}`)
-  }
-  const result = await runPublisher({
-    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
-    getMergedCount: async () => 0,
-    api,
-  })
-  const status = calls.filter(call => call.path.includes('/statuses/')).at(-1)
-  const check = calls.filter(call => call.path.endsWith('/check-runs')).at(-1)
+  assert.equal(result.requiredPoints, 5)
   assert.equal(result.state, 'pending')
-  assert.equal(status.body.state, 'pending')
-  assert.equal(check.body.name, 'weighted approval decision')
-  assert.equal(check.body.conclusion, 'action_required')
 })
 
-test('revokes a published success check run and updates one run per head', async () => {
-  const calls = []
-  const checkRuns = [
-    { id: 7, app: { slug: 'github-actions' }, conclusion: 'success', external_id: '' },
-    { id: 8, app: { slug: 'github-actions' }, conclusion: 'action_required', external_id: 'weighted-approval-decision' },
-    { id: 9, app: { slug: 'other-app' }, conclusion: 'success', external_id: '' },
-    { id: 10, app: { slug: 'github-actions' }, conclusion: 'success', external_id: 'a-job-check-run' },
-  ]
-  await publishApprovalPhase({
-    event: pullRequestEvent(), runUrl: 'https://github.example/run/1', phase: 'pending',
-    api: async (path, options = {}) => {
-      calls.push({ path, method: options.method, body: options.body })
-      return isCheckRunsList(path) ? { total_count: checkRuns.length, check_runs: checkRuns } : {}
-    },
-  })
-  assert.deepEqual(calls.map(call => call.path), [
-    `/repos/deepseek-harness/deepseek-harness/statuses/${HEAD_SHA}`,
-    `/repos/deepseek-harness/deepseek-harness/commits/${HEAD_SHA}/check-runs?check_name=weighted%20approval%20decision&filter=all&per_page=100`,
-    '/repos/deepseek-harness/deepseek-harness/check-runs/7',
-    '/repos/deepseek-harness/deepseek-harness/check-runs/10',
-  ])
-  for (const call of calls.slice(2)) {
-    assert.equal(call.method, 'PATCH')
-    assert.equal(call.body.conclusion, 'action_required')
-  }
+test('rejects an empty API token without reading the environment', () => {
+  assert.throws(() => createGitHubApi({ token: '' }), /GitHub API token is not set/u)
 })
 
 for (const [mergedCount, credit] of [[0, 0], [1, 0.011], [50, 0.55], [99, 1.089], [100, 1.1], [101, 1.1], [200, 1.1]]) {
@@ -666,18 +380,15 @@ for (const [mergedCount, credit] of [[0, 0], [1, 0.011], [50, 0.55], [99, 1.089]
 }
 
 test('turtle2099 contributes fixed author points without a history lookup', async () => {
-  const output = []
-  const result = await runApprovalCheck({
-    event: pullRequestEvent({ author: 'Turtle2099' }), policySource, runUrl: 'https://github.example/run/1',
+  const result = await evaluateApproval({
+    event: pullRequestEvent({ author: 'Turtle2099' }), policySource,
     getMergedCount: async () => { throw new Error('fixed author credit must skip history') },
     getOwnership: async () => ({ totalLines: 10, reviewerLines: { writer: 2 } }),
     api: async path => path.includes('/reviews?') ? [review('writer', 'APPROVED')] : { permission: 'write' },
-    write: line => output.push(line),
   })
   assert.deepEqual(result.authorCredit, { mergedCount: null, points: 0.2 })
   assert.equal(result.approvals[0].points, 1.8)
   assert.equal(result.state, 'success')
-  assert.ok(output.includes('Author credit: 0.2 (fixed for @Turtle2099).'))
 })
 
 test('combines author credit and reviewer ownership at the passing threshold', async () => {
@@ -721,23 +432,17 @@ test('blockers skip history and ignore non-write reviewers', async () => {
   assert.deepEqual(result.ignoredReviewers, ['reader'])
 })
 
-test('drafts skip history and history failures revoke success with error', async () => {
+test('drafts skip history and history failures reject evaluation', async () => {
   await evaluateApproval({
     event: pullRequestEvent({ draft: true }), policySource,
     getMergedCount: async () => { throw new Error('draft must skip history') },
   })
-  const states = []
-  await assert.rejects(runApprovalCheck({
-    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1',
+  await assert.rejects(evaluateApproval({
+    event: pullRequestEvent(), policySource,
     getMergedCount: async () => { throw new Error('history unavailable') },
-    api: async (path, options) => {
-      if (path.includes('/reviews?')) return []
-      states.push(options.body.state)
-    },
+    api: async () => [],
   }), /history unavailable/u)
-  assert.deepEqual(states, ['pending', 'error'])
 })
-
 
 test('a score just below the threshold remains pending even if its display rounds to two', async () => {
   const result = await evaluateApproval({
@@ -749,14 +454,12 @@ test('a score just below the threshold remains pending even if its display round
   assert.ok(result.points < 2)
 })
 
-test('the publisher counts merged history through the production API path', async () => {
+test('counts merged history through the production API path', async () => {
   const event = pullRequestEvent()
-  const states = []
-  const output = []
-  const result = await runWithHistory({
-    event, policySource, runUrl: 'https://github.example/run/1', write: line => output.push(line),
+  const result = await evaluateWithHistory({
+    event, policySource,
     getOwnership: async () => ({ totalLines: 80, reviewerLines: { writer: 9 } }),
-    api: async (path, options) => {
+    readApi: async (path, options) => {
       if (path.includes('/comments?')) return []
       if (path === '/graphql') {
         assert.equal(options.body.variables.owner, 'deepseek-harness')
@@ -769,24 +472,19 @@ test('the publisher counts merged history through the production API path', asyn
       }
       if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
       if (path.includes('/permission')) return { permission: 'write' }
-      states.push(options.body.state)
-      return {}
+      throw new Error(`unexpected API path ${path}`)
     },
   })
   assert.equal(result.points, 2)
   assert.equal(result.authorCredit.points, 0.55)
   assert.equal(result.approvals[0].points, 1.45)
-  assert.deepEqual(states, ['pending', 'success'])
-  assert.equal(output[0], 'Author credit: 0.55 (50 merged PRs).')
 })
 
-test('sufficient reviewer points and drafts publish without querying author history', async () => {
+test('sufficient reviewer points and drafts skip querying author history', async () => {
   for (const draft of [false, true]) {
-    const output = []
-    const result = await runWithHistory({
-      event: pullRequestEvent({ draft }), policySource, runUrl: 'https://github.example/run/1',
-      write: line => output.push(line),
-      api: async path => {
+    const result = await evaluateWithHistory({
+      event: pullRequestEvent({ draft }), policySource,
+      readApi: async path => {
         assert.notEqual(path, '/graphql')
         if (path.includes('/reviews?')) return [review('turtle2099', 'APPROVED')]
         if (path.includes('/permission')) return { permission: 'write' }
@@ -796,7 +494,6 @@ test('sufficient reviewer points and drafts publish without querying author hist
     })
     assert.equal(result.state, draft ? 'pending' : 'success')
     assert.equal(result.authorCredit, null)
-    assert.equal(output[0], `Author credit: not evaluated (${draft ? 'draft' : 'reviewer points suffice'}).`)
   }
 })
 
@@ -805,7 +502,7 @@ test('rejects missing author node IDs before calling APIs even for drafts', asyn
     const event = pullRequestEvent({ draft: true })
     event.pull_request.user.node_id = nodeId
     await assert.rejects(evaluateWithHistory({
-      event, policySource, api: async () => assert.fail('invalid events must not call GitHub'),
+      event, policySource, readApi: async () => assert.fail('invalid events must not call GitHub'),
     }), /account ID/u)
   }
 })
@@ -976,20 +673,17 @@ test('an active delegate command requests review once and preserves other reques
       const requests = []
       const output = []
       const api = delegationApi({ comments: [comment('turtle1999', '/delegate @writer')] })
-      const result = await runWithHistory({
+      await reconcile({
         event: { ...pullRequestEvent(), issue: { number: 42, pull_request: {} }, action, comment: { id: 1 } },
-        policySource, runUrl: 'https://github.example/run/1', getMergedCount: async () => 0,
         write: line => output.push(line),
         api: async (path, options) => {
           if (path.endsWith('/requested_reviewers')) {
             if (options?.method === 'POST') { requests.push(options.body); return {} }
             return { users: [{ login: 'another-reviewer' }, ...(alreadyRequested ? [{ login: 'WRITER' }] : [])], teams: [] }
           }
-          if (path.includes('/statuses/')) return {}
           return api(path, options)
         },
       })
-      assert.equal(result.points, 0)
       assert.deepEqual(requests, alreadyRequested ? [] : [{ reviewers: ['writer'] }])
       assert.equal(output.includes("Requested delegated reviews from @writer."), !alreadyRequested)
     }
@@ -1006,30 +700,27 @@ test('inactive commands and drafts do not request review', async () => {
     { draft: true },
   ]) {
     const api = delegationApi({ comments: [command], reviews: [review('turtle1999', 'CHANGES_REQUESTED')], ...scenario })
-    await runWithHistory({
+    await reconcile({
       event: { ...pullRequestEvent({ draft: scenario.draft }),
         ...(scenario.event ?? { issue: { number: 42, pull_request: {} }, action: 'created', comment: { id: 1 } }),
       },
-      policySource, runUrl: 'https://github.example/run/1', getMergedCount: async () => 0, write: () => {},
+      write: line => assert.doesNotMatch(line, /Review request failed/u),
       api: async (path, options) => {
         assert.ok(!path.endsWith('/requested_reviewers'))
-        if (path.includes('/statuses/')) return {}
         return api(path, options)
       },
     })
   }
 })
 
-test('failed review requests preserve the computed score and report the retry', async () => {
+test('failed review requests report the retry', async () => {
   for (const failedRead of [false, true]) {
-    const statuses = []
     const api = delegationApi({ comments: [comment('turtle1999', '/delegate @writer')], reviews: [review('imccyu', 'APPROVED')] })
     const output = []
-    await runWithHistory({
+    await reconcile({
       event: { ...pullRequestEvent(), issue: { number: 42, pull_request: {} }, action: 'created', comment: { id: 1 } },
-      policySource, runUrl: 'https://github.example/run/1', getMergedCount: async () => 0, getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }), write: line => output.push(line),
+      write: line => output.push(line),
       api: async (path, options) => {
-        if (path.includes('/statuses/')) { statuses.push(options.body.state); return {} }
         if (path.endsWith('/requested_reviewers')) {
           if (options?.method === 'POST') throw new Error('request rejected')
           return failedRead ? {} : { users: [] }
@@ -1038,8 +729,7 @@ test('failed review requests preserve the computed score and report the retry', 
       },
     })
     assert.match(output.at(-1), failedRead ? /no users array/u : /request rejected/u)
-    assert.match(output.at(-1), /score is unchanged.*will retry/u)
-    assert.deepEqual(statuses, ['pending', 'success'])
+    assert.match(output.at(-1), /next reconciliation will retry/u)
   }
 })
 
@@ -1048,10 +738,8 @@ test('delegation dismisses only the sender old decisions and stays active across
     review('turtle1999', 'COMMENTED', undefined, 12), review('turtle1999', 'PENDING', null, 13),
     review('writer', 'APPROVED', undefined, 20), review('other', 'CHANGES_REQUESTED', undefined, 21)]
   const calls = []
-  const states = []
   const read = delegationApi({ comments: [comment('turtle1999', '/delegate @writer')], reviews })
   const api = async (path, options) => {
-    if (path.includes('/statuses/')) { states.push(options.body.state); return {} }
     if (path.endsWith('/dismissals')) {
       calls.push(options)
       const id = Number(path.split('/').at(-2))
@@ -1066,16 +754,16 @@ test('delegation dismisses only the sender old decisions and stays active across
     }
     return read(path, options)
   }
-  const result = await runWithHistory({ event: { ...pullRequestEvent(), issue: { number: 42, pull_request: {} }, action: 'created', comment: { id: 1 } },
-    policySource, api, runUrl: 'https://github.example/run/1', write: () => {}, getMergedCount: async () => 0,
+  await reconcile({ event: { ...pullRequestEvent(), issue: { number: 42, pull_request: {} }, action: 'created', comment: { id: 1 } },
+    api, write: () => {},
   })
   assert.deepEqual(calls.map(call => call.method), ['PUT', 'PUT'])
   assert.equal(calls[0].body.event, 'DISMISS')
   assert.equal(calls[0].body.message, '@turtle1999 delegated approval to @writer via /delegate.')
+  const result = await evaluateDelegation({ api })
   assert.deepEqual(result.blockers, ['other'])
   assert.equal(result.delegations.length, 1)
   assert.deepEqual(result.delegations[0].reviewIds, [])
-  assert.deepEqual(states, ['pending', 'pending'])
   reviews.find(review => review.id === 21).state = 'DISMISSED'
   for (const state of ['APPROVED', 'DISMISSED', 'COMMENTED', 'APPROVED']) {
     reviews.find(review => review.id === 20).state = state
@@ -1092,10 +780,9 @@ test('delegation dismisses only the sender old decisions and stays active across
 test('a new sender review arriving during dismissal is not dismissed or delegated', async () => {
   const reviews = [review('turtle1999', 'CHANGES_REQUESTED')]
   const read = delegationApi({ comments: [comment('turtle1999', '/delegate @writer')], reviews })
-  const result = await runWithHistory({ event: { ...pullRequestEvent(), issue: { number: 42, pull_request: {} }, action: 'created', comment: { id: 1 } },
-    policySource, runUrl: 'https://github.example/run/1', write: () => {}, getMergedCount: async () => 0,
+  await reconcile({ event: { ...pullRequestEvent(), issue: { number: 42, pull_request: {} }, action: 'created', comment: { id: 1 } },
+    write: line => assert.doesNotMatch(line, /Review request failed/u),
     api: async (path, options) => {
-      if (path.includes('/statuses/')) return {}
       if (path.endsWith('/dismissals')) {
         assert.ok(path.endsWith('/reviews/10/dismissals'))
         reviews[0].state = 'DISMISSED'
@@ -1106,18 +793,17 @@ test('a new sender review arriving during dismissal is not dismissed or delegate
       return read(path, options)
     },
   })
+  const result = await evaluateDelegation({ api: read })
   assert.deepEqual(result.delegations, [])
   assert.deepEqual(result.blockers, ['turtle1999'])
 })
 
-test('a failed or unconfirmed dismissal prevents review requests and publishes error', async () => {
+test('a failed or unconfirmed dismissal prevents review requests', async () => {
   for (const rejected of [false, true]) {
-    const states = []
     const read = delegationApi({ comments: [comment('turtle1999', '/delegate @writer')], reviews: [review('turtle1999', 'CHANGES_REQUESTED')] })
-    await assert.rejects(runWithHistory({ event: { ...pullRequestEvent(), issue: { number: 42, pull_request: {} }, action: 'created', comment: { id: 1 } },
-      policySource, runUrl: 'https://github.example/run/1', write: () => {},
+    await assert.rejects(reconcile({ event: { ...pullRequestEvent(), issue: { number: 42, pull_request: {} }, action: 'created', comment: { id: 1 } },
+      write: line => assert.doesNotMatch(line, /Review request failed/u),
       api: async (path, options) => {
-        if (path.includes('/statuses/')) { states.push(options.body.state); return {} }
         if (path.endsWith('/dismissals')) {
           if (rejected) throw new Error('dismissal denied')
           return { id: 10, state: 'CHANGES_REQUESTED' }
@@ -1126,33 +812,26 @@ test('a failed or unconfirmed dismissal prevents review requests and publishes e
         return read(path, options)
       },
     }), rejected ? /dismissal denied/u : /dismissal was not confirmed/u)
-    assert.deepEqual(states, ['pending', 'error'])
   }
 })
 
-test('reads all comment pages, logs the score owner, and fails closed on missing comment history', async () => {
-  const statuses = []
-  const output = []
+test('reads all comment pages, scores the delegating reviewer, and fails closed on missing comment history', async () => {
   const pageCommand = comment('turtle1999', '/delegate @writer')
   const api = delegationApi({ comments: [pageCommand], reviews: [review('writer', 'APPROVED')] })
-  const run = comments => runWithHistory({
-    event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1',
-    getMergedCount: async () => 0, write: line => output.push(line),
+  const run = comments => evaluateDelegation({
     api: async (path, options) => {
-      if (path.includes('/statuses/')) { statuses.push(options.body.state); return {} }
       if (path.includes('/comments?')) return comments(path)
       return api(path, options)
     },
   })
   const pages = []
-  await run(path => {
+  const result = await run(path => {
     pages.push(path)
     return path.endsWith('page=1') ? Array.from({ length: 100 }, () => comment('writer', 'text'))
       : [pageCommand]
   })
   assert.equal(pages.length, 2)
-  assert.ok(output.includes('- @turtle1999: 2 (delegated to @writer)'))
-  assert.deepEqual(statuses.splice(0), ['pending', 'success'])
+  assert.deepEqual(result.approvals.find(entry => entry.login === 'turtle1999'), { login: 'turtle1999', points: 2, delegatedTo: 'writer' })
   for (const [comments, message] of [
     [() => { throw new Error('comment API unavailable') }, /comment API unavailable/u],
     [() => ({}), /comments response is not an array/u],
@@ -1162,7 +841,6 @@ test('reads all comment pages, logs the score owner, and fails closed on missing
     [() => Array.from({ length: 100 }, () => comment('writer', 'text')), /comments exceed 3000/u],
   ]) {
     await assert.rejects(run(comments), message)
-    assert.deepEqual(statuses.splice(0), ['pending', 'error'])
   }
 })
 
@@ -1246,7 +924,6 @@ test('later events reconcile all active delegations after a draft or replaced co
     const effects = []
     const requested = []
     const api = async (path, options) => {
-      if (path.includes('/statuses/')) return {}
       if (path.endsWith('/dismissals')) {
         const old = reviews.find(review => path.endsWith(`/reviews/${review.id}/dismissals`))
         effects.push(old.id)
@@ -1259,14 +936,13 @@ test('later events reconcile all active delegations after a draft or replaced co
       }
       return read(path, options)
     }
-    const run = draft => runWithHistory({ event: { ...pullRequestEvent({ draft }), action }, policySource, api,
-      runUrl: 'https://github.example/run/1', getMergedCount: async () => 0, write: () => {},
+    const run = draft => reconcile({ event: { ...pullRequestEvent({ draft }), action }, api,
+      write: () => {},
     })
     await run(true)
     assert.deepEqual(effects, [])
-    const result = await run(false)
+    await run(false)
     assert.deepEqual(effects, [10, 11, { reviewers: ['Writer'] }])
-    assert.equal(result.delegations[0].login, 'Turtle1999')
     await run(false)
     assert.equal(effects.length, 3)
   }
@@ -1276,14 +952,12 @@ test('already approved delegates need no new request', async () => {
   const read = delegationApi({ comments: [comment('turtle1999', '/delegate @writer')],
     reviews: [review('writer', 'APPROVED')],
   })
-  const result = await runWithHistory({ event: pullRequestEvent(), policySource, runUrl: 'https://github.example/run/1', write: () => {},
+  await reconcile({ event: pullRequestEvent(), write: line => assert.doesNotMatch(line, /Review request failed/u),
     api: (path, options) => {
-      if (path.includes('/statuses/')) return {}
       assert.ok(!path.endsWith('/requested_reviewers'))
       return read(path, options)
     },
   })
-  assert.equal(result.state, 'success')
 })
 
 test('pull-request events use live state and skip closed, merged, and superseded PRs', async () => {

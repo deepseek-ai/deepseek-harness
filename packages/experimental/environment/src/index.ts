@@ -11,23 +11,31 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
-import { EnvironmentError } from './errors.ts'
+import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import { EnvironmentError, SANDBOX_UNAVAILABLE } from './errors.ts'
 import { EnvironmentHandle } from './handle.ts'
 import {
-  asError, definitionHash, ENVIRONMENT_PROTOCOL_VERSION, MIN_LIMIT_BYTES, RemoteRequestError, RpcNotSentError, RpcPeer, type RunDefinition,
+  asError, definitionHash, ENVIRONMENT_PROTOCOL_UNSUPPORTED,
+  ENVIRONMENT_PROTOCOL_VERSION, ENVIRONMENT_REQUIRED_CAPABILITIES, MIN_LIMIT_BYTES, RemoteRequestError, RpcNotSentError,
+  RpcPeer, missingCapabilities, protocolUnsupportedMessage,
+  type RunDefinition,
 } from './protocol.ts'
+import { packageVersion } from './version.ts'
 import type {
-  EnvironmentAuthMechanism, EnvironmentChannel, EnvironmentChannelSecurity, EnvironmentConfirmation,
+  EnvironmentAuthMechanism, EnvironmentCapabilities, EnvironmentChannel, EnvironmentChannelSecurity, EnvironmentConfirmation,
   EnvironmentFunction, EnvironmentHandlers, EnvironmentHostHandler,
   EnvironmentInfo, EnvironmentLimits, EnvironmentTransport, EnvironmentValue,
 } from './types.ts'
 
-export { EnvironmentError, type EnvironmentErrorCode } from './errors.ts'
+export { EnvironmentError, SANDBOX_DENIED, SANDBOX_UNAVAILABLE, type EnvironmentErrorCode } from './errors.ts'
+export { ENVIRONMENT_DAEMON_UPGRADE_REQUIRED } from './protocol.ts'
 export type { EnvironmentHandle } from './handle.ts'
 export type {
-  EnvironmentAuthMechanism, EnvironmentChannel, EnvironmentChannelSecurity, EnvironmentConfirmation,
-  EnvironmentContext, EnvironmentExecResult, EnvironmentFunction, EnvironmentHandlers, EnvironmentHostHandler, EnvironmentHostKey,
-  EnvironmentInfo, EnvironmentLimits, EnvironmentOpenContext, EnvironmentRemoteFailure, EnvironmentTransport, EnvironmentValue,
+  EnvironmentAuthMechanism, EnvironmentCapabilities, EnvironmentChannel, EnvironmentChannelSecurity,
+  EnvironmentConfirmation, EnvironmentContext, EnvironmentExecResult, EnvironmentExecSandbox, EnvironmentFunction,
+  EnvironmentHandlers, EnvironmentHostHandler, EnvironmentHostKey, EnvironmentInfo, EnvironmentLimits, EnvironmentOpenContext,
+  EnvironmentRemoteFailure, EnvironmentSandbox, EnvironmentSandboxCapability, EnvironmentSandboxEnforcement,
+  EnvironmentSandboxRunner, EnvironmentTransport, EnvironmentValue,
 } from './types.ts'
 
 /** Connection and execution bounds shared by registered environments. */
@@ -36,14 +44,16 @@ export interface Config {
   maxFrameBytes: number
   /**
    * Largest encoded message in either direction: a run's source, arguments and method names, its result, or one origin
-   * call or result. It also bounds `exec` output. At least 1024.
+   * call or result. It also sizes the output tails `exec` keeps. At least 1024.
    */
   maxMessageBytes: number
   /** Largest number of outstanding runs, and of outstanding host calls from the daemon. */
   maxPending: number
   /**
    * Time the daemon has to answer a cancelled run before the connection closes and the next run reconnects. The daemon
-   * terminates the worker thread of a run that has not stopped within half of it.
+   * terminates the worker thread of a run that has not stopped within half of it, and answers only once the run's
+   * `exec` process groups have ended, which takes up to `killGraceMs` while a command still runs; below `killGraceMs`
+   * the connection closes before such a run's answer arrives, and the run is reported as an unknown outcome.
    */
   cancelGraceMs: number
   /** Time between SIGTERM and SIGKILL for the process groups of a run's remaining `exec` calls. */
@@ -60,7 +70,23 @@ const configSchema = z.object({
   message: 'maxFrameBytes must not exceed maxMessageBytes', path: ['maxFrameBytes'],
 })
 
-const authResponseSchema = z.object({ mechanism: z.literal('transport') }).strict()
+const versionSchema = z.object({ major: z.number().int().nonnegative(), minor: z.number().int().nonnegative() })
+const capabilitySchema = z.object({
+  runners: z.array(z.enum(['bwrap', 'landlock'])), enforcement: z.enum(['full', 'none']),
+})
+const daemonSchema = z.object({
+  version: z.string().min(1), node: z.string().min(1), platform: z.string().min(1), path: z.string().min(1),
+})
+/**
+ * The `auth` reply: the protocol and capabilities the daemon fixed for this connection, what it can enforce, and the
+ * identity a refusal names. A field this schema does not know is dropped rather than refused, so a release that adds one
+ * still authenticates against this host.
+ */
+const authResponseSchema = z.object({
+  mechanism: z.literal('transport'), protocol: versionSchema, capabilities: z.array(z.string().min(1)),
+  platform: z.string(), cwd: z.string(), sandbox: capabilitySchema, daemon: daemonSchema,
+})
+type AuthResponse = z.infer<typeof authResponseSchema>
 const callSchema = z.object({ run: z.number().int().positive(), method: z.string(), params: z.unknown().optional() }).strict()
 
 /** Result validation and origin handlers of one {@link EnvironmentRegistry.define}. */
@@ -80,13 +106,22 @@ export type EnvironmentDefineOptions<T, H extends EnvironmentHandlers = Record<n
  * arguments, in the registration that holds `handle` when the call starts.
  * @param handle - provider-owned identifier selecting the execution environment of this run.
  * @param args - arguments, copied by structured clone.
- * @param options - cancellation and trust confirmation for this run.
+ * @param options - cancellation, how a cancellation settles, trust confirmation and the sandbox policy of this run.
  * @returns the validated result. Rejects with a {@link EnvironmentError} whose code names the failure class,
- * a transport's own `HarnessError`, or the caller's abort reason.
+ * a transport's own `HarnessError`, or, without `awaitStop`, the caller's abort reason.
  */
 export type EnvironmentRunner<A extends EnvironmentValue, T> = (handle: EnvironmentHandle, args: A, options: {
   /** Cancellation; aborts `env.signal` in the daemon and the run's host handler calls, and never rolls back completed remote effects. */
   readonly signal: AbortSignal
+  /**
+   * After `signal` aborts, wait for the daemon to report the run stopped instead of rejecting at once. The call then
+   * rejects with `ENVIRONMENT_RUN_STOPPED` once every process the run started has ended, resolves with the result when
+   * the run finished before the cancellation reached it, and rejects with `ENVIRONMENT_OUTCOME_UNKNOWN` when the
+   * connection ends before the daemon answers; the registry ends it when the daemon has not answered within
+   * `cancelGraceMs`. A cancellation before the run was sent, while connecting or before its request left, also rejects
+   * with `ENVIRONMENT_RUN_STOPPED`, because nothing ran.
+   */
+  readonly awaitStop?: boolean
   /**
    * Ask a person to agree to a trust decision the transport needs, such as an unknown SSH host key, while the run
    * waits for the connection. Any waiting run that supplies it may be asked; without one such decisions fail with instructions.
@@ -94,6 +129,13 @@ export type EnvironmentRunner<A extends EnvironmentValue, T> = (handle: Environm
    * @returns whether the person agreed.
    */
   readonly confirm?: (question: EnvironmentConfirmation) => Promise<boolean>
+  /**
+   * The file-effect policy this run executes under, with absolute paths on the target machine. Absent means
+   * `danger-full-access`. The daemon fences the run's file writes itself; where it has no usable runner, a command the
+   * run starts rejects with `SANDBOX_UNAVAILABLE` before it spawns. `sessionId` is host-side backend state and is not
+   * sent.
+   */
+  readonly sandbox?: SandboxExecutionPolicy
 }) => Promise<T>
 
 /** Options of one run. */
@@ -111,10 +153,10 @@ interface Definition<T> extends RunDefinition {
 interface Connection {
   readonly peer: RpcPeer
   readonly channel: EnvironmentChannel
+  /** What the daemon reported in its `auth` reply: its platform, working directory and sandbox capability. */
+  readonly capabilities: EnvironmentCapabilities
   /** Hashes of the definitions the daemon holds: it has answered a run that carried each of them. */
   readonly definitions: Set<string>
-  /** The handshake failure with which this service closed the connection, if any. */
-  refusal?: Error
 }
 
 /** One run waiting for a connection to open. */
@@ -269,6 +311,27 @@ export class EnvironmentRegistry extends Service {
     return { handle, displayName }
   }
 
+  /**
+   * Read what one environment's daemon can enforce: its platform, its working directory and its sandbox capability.
+   * Opens or reuses the environment's connection, so the facts are those of the daemon serving this registration; a
+   * daemon that goes idle and restarts reports the facts of its replacement.
+   * @param handle - provider-owned environment identifier.
+   * @param options - cancellation while the connection opens.
+   * @returns the daemon's platform, working directory and sandbox capability.
+   * @throws {EnvironmentError} `ENVIRONMENT_UNREACHABLE` when the daemon cannot be reached, `ENVIRONMENT_DISPOSED`
+   * after disposal, and a transport's own `HarnessError`.
+   */
+  async capabilities(handle: EnvironmentHandle, options: { readonly signal: AbortSignal }): Promise<EnvironmentCapabilities> {
+    options.signal.throwIfAborted()
+    if (this.disposal !== undefined) throw this.disposal
+    // Opening the connection resolves the registration, which refuses a handle nobody registered; one reconnect covers a
+    // daemon that hung up before it answered the handshake.
+    for (let attempt = 0; ; attempt++) {
+      const connection = await this.connected(handle, { signal: options.signal }, attempt === 0)
+      if (connection !== undefined) return connection.capabilities
+    }
+  }
+
   private registration(handle: EnvironmentHandle): Registration {
     const registration = this.registrations.get(handle)
     if (registration !== undefined) return registration
@@ -303,6 +366,7 @@ export class EnvironmentRegistry extends Service {
   }
 
   private async call<T>(definition: Definition<T>, handle: EnvironmentHandle, args: EnvironmentValue, options: CallOptions): Promise<T> {
+    if (options.awaitStop === true && options.signal.aborted) throw runStopped(handle, false, options.signal.reason)
     options.signal.throwIfAborted()
     if (this.disposal !== undefined) throw this.disposal
     const registration = this.registration(handle)
@@ -312,7 +376,7 @@ export class EnvironmentRegistry extends Service {
       const connection = await this.connected(handle, options, attempt === 0)
       if (connection === undefined) continue
       try {
-        return await this.send(connection, definition, args, options)
+        return await this.send(connection, handle, definition, args, options)
       } catch (error) {
         // The connection closed between opening and sending; nothing ran, so reconnect once.
         /* v8 ignore start -- needs the channel to end between the handshake reply and the run request. */
@@ -336,7 +400,8 @@ export class EnvironmentRegistry extends Service {
       connection = await abortable(entry.connection, options.signal)
     } catch (error) {
       if (retry && error instanceof ConnectionLostError) return undefined
-      if (options.signal.aborted || error instanceof HarnessError) throw error
+      if (options.signal.aborted) throw options.awaitStop === true ? runStopped(id, false, error) : error
+      if (error instanceof HarnessError) throw error
       throw unreachable(error)
     } finally {
       this.leave(entry, waiter)
@@ -344,25 +409,40 @@ export class EnvironmentRegistry extends Service {
     return connection
   }
 
-  private async send<T>(connection: Connection, definition: Definition<T>, args: EnvironmentValue, options: CallOptions): Promise<T> {
+  private async send<T>(
+    connection: Connection, handle: EnvironmentHandle, definition: Definition<T>, args: EnvironmentValue, options: CallOptions,
+  ): Promise<T> {
     const run = this.nextRun++
     const { source, methods, hash, handlers } = definition
     const { definitions } = connection
+    const policy = runPolicy(options.sandbox)
+    const awaitStop = options.awaitStop === true
     // Host handlers stop with the host-side run, whether or not the daemon observes the cancellation.
     const finished = new AbortController()
     this.runs.set(run, { peer: connection.peer, handlers, methods, signal: AbortSignal.any([options.signal, finished.signal]) })
     let value: unknown
     try {
       // Runs carry the definition until the daemon has answered one that carried it; concurrent first runs all carry it.
-      value = await connection.peer.request('run', { run, hash, ...definitions.has(hash) ? {} : { definition: { source, methods } }, args }, options.signal)
+      value = await connection.peer.request('run', {
+        run,
+        hash,
+        ...definitions.has(hash) ? {} : { definition: { source, methods } },
+        args,
+        ...policy === undefined ? {} : { sandbox: policy },
+      }, options.signal, { awaitStop })
     } catch (error) {
       /* v8 ignore next -- needs the channel to end between the handshake reply and the run request. */
       if (error instanceof RpcNotSentError) throw new ConnectionLostError(error.message, { cause: error })
+      if (awaitStop && options.signal.aborted) throw await this.stopFailure(connection, handle, error)
       if (options.signal.aborted || error === this.disposal) throw error
       if (error instanceof RemoteRequestError) {
         definitions.add(hash)
         const { name, message, code } = error
-        throw new EnvironmentError(message, 'ENVIRONMENT_RUN_FAILED', { cause: error, remote: code === undefined ? { name, message } : { name, message, code } })
+        const remote = code === undefined ? { name, message } : { name, message, code }
+        // A command the daemon could not confine did not run; the refusal keeps its code rather than reading as a run
+        // failure.
+        if (code === SANDBOX_UNAVAILABLE) throw new EnvironmentError(message, SANDBOX_UNAVAILABLE, { cause: error, remote })
+        throw new EnvironmentError(message, 'ENVIRONMENT_RUN_FAILED', { cause: error, remote })
       }
       if (!connection.peer.failed) throw new EnvironmentError(asError(error).message, 'ENVIRONMENT_REQUEST_REFUSED', { cause: error })
       const reason = await withEnd(connection.channel, error, options.signal)
@@ -377,6 +457,22 @@ export class EnvironmentRegistry extends Service {
       throw new EnvironmentError(`Execution environment result failed validation: ${parsed.error.message}`, 'ENVIRONMENT_INVALID_RESULT', { cause: parsed.error })
     }
     return parsed.data
+  }
+
+  /**
+   * Report how a call with `awaitStop` ended after its signal aborted.
+   * @param connection - the connection the run used.
+   * @param handle - the environment the run targeted.
+   * @param error - what ended the run request.
+   * @returns `ENVIRONMENT_RUN_STOPPED` when the daemon answered, which it does only once every process the run started
+   * has ended, or when the request was never sent; `ENVIRONMENT_OUTCOME_UNKNOWN` when the connection closed first.
+   */
+  private async stopFailure(connection: Connection, handle: EnvironmentHandle, error: unknown): Promise<EnvironmentError> {
+    if (error instanceof RemoteRequestError) return runStopped(handle, true, error)
+    // A request aborted before any of its frames was sent rejects at once, while its connection stays open.
+    if (!connection.peer.failed) return runStopped(handle, false, error)
+    const reason = await withEnd(connection.channel, error, this.lifetime.signal).catch(() => asError(error))
+    return new EnvironmentError(reason.message, 'ENVIRONMENT_OUTCOME_UNKNOWN', { cause: error })
   }
 
   private connect(id: EnvironmentHandle, waiter: Waiter): Entry {
@@ -438,12 +534,21 @@ export class EnvironmentRegistry extends Service {
       const peer = new RpcPeer(channel.input, channel.output, { maxFrameBytes, maxMessageBytes, maxPending, cancelGraceMs }, serve)
       void channel.ended.then((error) => { peer.close(error) })
       void peer.closed.then(() => { channel.close() })
-      const connection: Connection = { peer, channel, definitions: new Set() }
+      let connection: Connection
       try {
-        authResponseSchema.parse(await peer.request('auth', {
-          protocol: ENVIRONMENT_PROTOCOL_VERSION, mechanisms: MECHANISMS[channel.security.kind],
+        const reply = authResponseSchema.parse(await peer.request('auth', {
+          protocol: ENVIRONMENT_PROTOCOL_VERSION,
+          requires: ENVIRONMENT_REQUIRED_CAPABILITIES,
+          host: { version: packageVersion() },
+          mechanisms: MECHANISMS[channel.security.kind],
           limits: { maxFrameBytes, maxMessageBytes, maxPending, cancelGraceMs, killGraceMs },
         }, aborted))
+        // The daemon refuses an incompatible handshake itself; a reply is checked here too, so a daemon that does not
+        // enforce the verdict cannot serve this host.
+        const refusal = handshakeRefusal(reply)
+        if (refusal !== undefined) throw refusal
+        const capabilities: EnvironmentCapabilities = { platform: reply.platform, cwd: reply.cwd, sandbox: reply.sandbox }
+        connection = { peer, channel, capabilities, definitions: new Set() }
       } catch (error) {
         if (peer.failed) {
           // The channel ended during the handshake; this is retryable because nothing was sent.
@@ -451,9 +556,8 @@ export class EnvironmentRegistry extends Service {
           const reason = await withEnd(channel, error, aborted).catch(() => asError(error))
           throw new ConnectionLostError(reason.message, { cause: error })
         }
-        connection.refusal = asError(error)
-        peer.close(connection.refusal)
-        throw error
+        peer.close(asError(error))
+        throw unsupportedHandshake(error) ?? error
       }
       return connection
     } finally {
@@ -493,8 +597,55 @@ const MECHANISMS: { readonly [K in EnvironmentChannelSecurity['kind']]: readonly
   'authenticated-transport': ['transport'],
 }
 
+/**
+ * The sandbox policy to send for one run. A daemon without a usable runner still admits a confined policy: it fences
+ * the run's file writes and refuses each command.
+ * @param policy - the policy the caller passed, or undefined when it named none.
+ * @returns the policy the run request carries, without `sessionId`, which stays on the host.
+ */
+function runPolicy(policy: SandboxExecutionPolicy | undefined): SandboxExecutionPolicy | undefined {
+  if (policy === undefined) return undefined
+  const { mode, workspaceRoot, additionalWritableRoots } = policy
+  return { mode, workspaceRoot, ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots } }
+}
+
+/**
+ * Decide whether a daemon's `auth` reply can serve this host.
+ * @param reply - the reply, whose protocol, capabilities and identity decide.
+ * @returns the refusal, or undefined when this host can use the connection.
+ */
+function handshakeRefusal({ protocol, capabilities, daemon }: AuthResponse): EnvironmentError | undefined {
+  const missing = missingCapabilities(ENVIRONMENT_REQUIRED_CAPABILITIES, capabilities)
+  if (protocol.major === ENVIRONMENT_PROTOCOL_VERSION.major && missing.length === 0) return undefined
+  return new EnvironmentError(protocolUnsupportedMessage({
+    host: { version: packageVersion(), protocol: ENVIRONMENT_PROTOCOL_VERSION, requires: ENVIRONMENT_REQUIRED_CAPABILITIES },
+    daemon: { ...daemon, protocol, capabilities },
+  }), ENVIRONMENT_PROTOCOL_UNSUPPORTED)
+}
+
+/** A daemon's own protocol refusal during the handshake, as this host reports it. */
+function unsupportedHandshake(error: unknown): EnvironmentError | undefined {
+  if (!(error instanceof RemoteRequestError) || error.code !== ENVIRONMENT_PROTOCOL_UNSUPPORTED) return undefined
+  const remote = { name: error.name, message: error.message, code: error.code }
+  return new EnvironmentError(error.message, ENVIRONMENT_PROTOCOL_UNSUPPORTED, { cause: error, remote })
+}
+
 function unreachable(error: unknown): EnvironmentError {
   return new EnvironmentError(asError(error).message, 'ENVIRONMENT_UNREACHABLE', { cause: error })
+}
+
+/**
+ * A cancelled call with `awaitStop` that left nothing running on the daemon.
+ * @param handle - the environment the run targeted.
+ * @param answered - whether the daemon answered the run, or the run was never sent.
+ * @param cause - the daemon's answer, or what stopped the call before sending.
+ * @returns the `ENVIRONMENT_RUN_STOPPED` failure.
+ */
+function runStopped(handle: EnvironmentHandle, answered: boolean, cause: unknown): EnvironmentError {
+  const message = answered
+    ? `Environment "${handle}" stopped the cancelled run; every process it started has ended`
+    : `The run was cancelled before it was sent to environment "${handle}"; nothing ran there`
+  return new EnvironmentError(message, 'ENVIRONMENT_RUN_STOPPED', { cause })
 }
 
 /** The channel ended before a run was sent; a retry may reconnect. */

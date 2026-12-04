@@ -24,7 +24,8 @@ import {
   apply as applyChat, EMPTY_CHAT_SNAPSHOT, inject as injectChat,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {
-  ChatFlowInjected, ChatNodeInjected, ChatSnapshot, TranscriptViewRowInjected, UseChatNodeTurnData, UseDisclosure,
+  ChatFlowInjected, ChatNodeHookContext, ChatNodeInjected, ChatSnapshot, TranscriptViewRowInjected, UseChatNodeTurnData,
+  UseDisclosure, UsePresentation,
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { QuotaNoticeInjected } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { PerformanceUsageRowInjected } from '../src/client/settings/PerformanceUsageRow.tsx'
@@ -32,6 +33,7 @@ import { CHAT_SETTINGS_NAMESPACE, type ChatSettings } from '../src/chat-settings
 import { ActivityPill, UsagePill } from '../src/client/chat/StatsPills.tsx'
 import { createFlowMotion, type InputFoldDriver } from '../src/client/chat/flow-motion.ts'
 import { CHAT_FLOW_INJECT, CHAT_NODE_INJECT } from '../src/client/apply.ts'
+import { presentationPolicyFor } from '../src/client/presentation-policy.ts'
 import { UserContent } from '../src/client/chat/UserContent.tsx'
 
 declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
@@ -43,6 +45,12 @@ declare module '@deepseek-ai/dsh-client-ui-conversation/client' {
 usePinnedBrowserLanguages('zh-CN')
 
 const SID = 'session-1' as SessionId
+
+/** Node hook-context capabilities that a hook factory under test must not call. */
+const UNUSED_NODE_HOOKS: Pick<ChatNodeHookContext, 'useGroupAction' | 'usePresentation'> = {
+  useGroupAction: () => { throw new Error('unused group action') },
+  usePresentation: () => { throw new Error('unused presentation') },
+}
 
 async function bench() {
   const runtime = await SlotTestRuntime.create()
@@ -72,7 +80,7 @@ async function bench() {
     openSession,
   } as never)
   runtime.remote.provideNamespaces({
-    session: { openWorkspacePath: vi.fn(async () => ({ ok: true, value: { opened: true } })) },
+    session: {},
   })
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)
@@ -365,7 +373,7 @@ describe('Chat apply wiring', () => {
     const useChat = vi.fn(() => { throw new Error('Turn data must not read the Chat snapshot') })
     const useTurnData = spec.inject.hooks.turnData(
       { useChat } as unknown as Parameters<typeof spec.inject.hooks.turnData>[0],
-      { turnData: data, disclosureReset: createSnapshotStore(0), useGroupAction: () => { throw new Error('unused group action') } },
+      { ...UNUSED_NODE_HOOKS, turnData: data, disclosureReset: createSnapshotStore(0) },
     )
     const Probe = ({ useData }: { useData: UseChatNodeTurnData }) => (
       <output>{useData('metric') ?? 'missing'}</output>
@@ -383,7 +391,7 @@ describe('Chat apply wiring', () => {
 
     view.rerender(<Probe useData={spec.inject.hooks.turnData(
       { useChat } as unknown as Parameters<typeof spec.inject.hooks.turnData>[0],
-      { turnData: undefined, disclosureReset: createSnapshotStore(0), useGroupAction: () => { throw new Error('unused group action') } },
+      { ...UNUSED_NODE_HOOKS, turnData: undefined, disclosureReset: createSnapshotStore(0) },
     )} />)
     expect(view.getByText('missing')).toBeTruthy()
     expect(useChat).not.toHaveBeenCalled()
@@ -412,8 +420,12 @@ describe('Chat apply wiring', () => {
     const useFirstHeader = spec.inject.hooks.groupHeaderAction(standard, { motion: first })
     const useSecondHeader = spec.inject.hooks.groupHeaderAction(standard, { motion: second })
     expect(nodeSpec.inject.hooks.groupAction(standard, {
-      turnData: undefined, disclosureReset: createSnapshotStore(0), useGroupAction: useFirst,
+      ...UNUSED_NODE_HOOKS, turnData: undefined, disclosureReset: createSnapshotStore(0), useGroupAction: useFirst,
     })).toBe(useFirst)
+    const usePresentation: UsePresentation = selector => selector(presentationPolicyFor('verbose'))
+    expect(nodeSpec.inject.hooks.presentation(standard, {
+      ...UNUSED_NODE_HOOKS, turnData: undefined, disclosureReset: createSnapshotStore(0), usePresentation,
+    })).toBe(usePresentation)
     const reveal = vi.fn()
     function Probe({ useHidden, hidden, label }: { useHidden: UseGroupAction; hidden: boolean; label: string }) {
       const ref = useHidden(hidden, reveal)
@@ -500,7 +512,7 @@ describe('Chat apply wiring', () => {
       const reset = createSnapshotStore(0)
       const useDisclosure = spec.inject.hooks.disclosure(
         {} as Parameters<typeof spec.inject.hooks.disclosure>[0],
-        { turnData: undefined, disclosureReset: reset, useGroupAction: () => { throw new Error('unused group action') } },
+        { ...UNUSED_NODE_HOOKS, turnData: undefined, disclosureReset: reset },
       )
       function Probe({ useDisclosure }: { useDisclosure: UseDisclosure }) {
         const { expanded, toggle } = useDisclosure()

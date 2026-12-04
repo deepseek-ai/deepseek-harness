@@ -3,10 +3,12 @@ import { Context } from '@deepseek-ai/cordis'
 import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent, SessionEventMap, SessionEventType, SessionHeader } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { teamProjectionDefinition, teamProjectionView } from '../src/projection.ts'
 import type { TeamProjectionState, TeamState } from '../src/projection.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { TeamId, TeamMessageId, TeamTaskId } from '../src/types.ts'
 import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot } from '../src/types.ts'
 
@@ -121,6 +123,7 @@ describe('Agent Teams projection events', () => {
   it('rebuilds version-4 checkpoints with the saved mode and historical tasks', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.sessionProjections.register(teamProjectionDefinition)
     const savedTask = event('team/task', { version: 2, teamId: TEAM, task: task() }, SessionSeq(0))
@@ -141,6 +144,7 @@ describe('Agent Teams projection events', () => {
   it('rebuilds a version-5 fork checkpoint without inheriting its mode', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.sessionProjections.register(teamProjectionDefinition)
     const forkId = brandString<SessionId>('fork')
@@ -160,6 +164,7 @@ describe('Agent Teams projection events', () => {
   it('restores a malformed mode record as a visible failure without aborting Session recovery', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.sessionProjections.register(teamProjectionDefinition)
     const records = [
@@ -305,6 +310,7 @@ describe('Agent Teams projection events', () => {
   it('rebuilds version-6 state and restores saved owner names through current checkpoint suffixes', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.sessionProjections.register(teamProjectionDefinition)
     const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false }
@@ -341,6 +347,7 @@ describe('Agent Teams projection events', () => {
   it('reuses version-7 checkpoints without owner names and applies named task suffixes', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.sessionProjections.register(teamProjectionDefinition)
     const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false }
@@ -507,14 +514,15 @@ describe('Agent Teams projection events', () => {
       const ctx = new Context()
       onTestFinished(() => ctx.fiber.dispose())
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.sessionProjections.register(teamProjectionDefinition)
       const published: Array<{ session: SessionId; key: string; value: unknown }> = []
       ctx.sessionProjections.onChanged((session, key, value) => {
         published.push({ session: session.id, key, value })
       })
-      const lead = ctx.sessions.create(ROOT)
-      const other = ctx.sessions.create(brandString<SessionId>('other-root'))
+      const lead = await createLiveSession(ctx, { id: ROOT })
+      const other = await createLiveSession(ctx, { id: brandString<SessionId>('other-root') })
       expect(ctx.sessionProjections.snapshot(lead).values['agentTeam']).toEqual({
         enabled: false,
         tasks: [],

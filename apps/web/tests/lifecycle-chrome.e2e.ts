@@ -565,7 +565,7 @@ describe('web e2e: lifecycle & chrome (workspace flow / reload / dark mode)', ()
         const actual = getComputedStyle(element)
         return { background: actual.backgroundColor, color: actual.color }
       })).toEqual(expectedColors)
-      expect(await indicator.locator('svg').count()).toBe(1)
+      expect(await indicator.locator('[data-state="ongoing"]').count()).toBe(1)
       expect(await indicator.getAttribute('title')).toBeNull()
       rejectConnections = false
       await recoveryPage.clock.fastForward(10_000)

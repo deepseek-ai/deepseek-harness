@@ -236,6 +236,51 @@ export interface ReviewChatProps extends Pick<PropsRenderSlots<'forge.review.con
   readonly t: Translate
 }
 
+/** A suggested prompt: it quotes the change request in the conversation's draft, asking for a worktree first. */
+function PromptButton({ prompt, frame, sessionId, reference, chat, t }: {
+  readonly prompt: { readonly key: ForgePanelKey; readonly worktree: boolean }
+  readonly frame: ForgeReviewChangeRequest
+  readonly sessionId: SessionId
+  readonly reference: SessionReference
+  readonly chat: ReviewChatFace
+  readonly t: Translate
+}) {
+  const fill = useCallback((): void => {
+    if (prompt.worktree) chat.requestWorktree(sessionId)
+    void chat.fill(reference, { kind: 'prompt', frame, text: t(prompt.key) })
+  }, [chat, frame, prompt, reference, sessionId, t])
+  return <Button size="sm" variant="outline" onClick={fill}>{t(prompt.key)}</Button>
+}
+
+/** The bar above the conversation: the suggested prompts, then starting another conversation or moving this one on. */
+function ChatBar({ frame, sessionId, reference, chat, onConversation, t }: {
+  readonly frame: ForgeReviewChangeRequest
+  readonly sessionId: SessionId
+  readonly reference: SessionReference
+  readonly chat: ReviewChatFace
+  readonly onConversation: (sessionId: SessionId | null) => void
+  readonly t: Translate
+}) {
+  const startNew = useCallback((): void => {
+    chat.stage(sessionId, null)
+    onConversation(null)
+  }, [chat, onConversation, sessionId])
+  const openMain = useCallback((): void => { chat.openInMain(sessionId) }, [chat, sessionId])
+  return (
+    <div className={css.chatBar}>
+      <span className={css.chatPrompts}>
+        {PROMPTS.map(prompt => (
+          <PromptButton key={prompt.key} prompt={prompt} frame={frame} sessionId={sessionId} reference={reference} chat={chat} t={t} />
+        ))}
+      </span>
+      <span className={css.chatActions}>
+        <Button size="sm" variant="ghost" onClick={startNew}>{t('reviewPage.chat.new')}</Button>
+        <Button size="sm" variant="ghost" onClick={openMain}>{t('reviewPage.chat.openMain')}</Button>
+      </span>
+    </div>
+  )
+}
+
 /**
  * Render the chat tab: start the conversation on first show, then embed it with the suggested prompts above it.
  * @param props - the change request, its conversation, and the forge panel's chat actions.
@@ -283,23 +328,7 @@ export function ReviewChat({
   const repository = frame.ref.repository
   return (
     <div className={css.chat}>
-      <div className={css.chatBar}>
-        <span className={css.chatPrompts}>
-          {PROMPTS.map(prompt => (
-            <Button key={prompt.key} size="sm" variant="outline" onClick={() => {
-              if (prompt.worktree) chat.requestWorktree(sessionId)
-              void chat.fill(reference, { kind: 'prompt', frame, text: t(prompt.key) })
-            }}>{t(prompt.key)}</Button>
-          ))}
-        </span>
-        <span className={css.chatActions}>
-          <Button size="sm" variant="ghost" onClick={() => {
-            chat.stage(sessionId, null)
-            onConversation(null)
-          }}>{t('reviewPage.chat.new')}</Button>
-          <Button size="sm" variant="ghost" onClick={() => { chat.openInMain(sessionId) }}>{t('reviewPage.chat.openMain')}</Button>
-        </span>
-      </div>
+      <ChatBar frame={frame} sessionId={sessionId} reference={reference} chat={chat} onConversation={onConversation} t={t} />
       <SessionProvider session={reference}>
         {renderSlot('forge.review.conversation', {
           headline: t('reviewPage.chat.headline', { name: `${repository.name} ${name}` }),

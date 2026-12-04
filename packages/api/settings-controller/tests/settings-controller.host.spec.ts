@@ -2,6 +2,7 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { remoteErrorOf, remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
+import LlmRuntime from '@deepseek-ai/dsh-llm'
 import SettingsController from '../src/index.ts'
 import { configurationFixture } from '../../../settings/settings/tests/configuration-fixture.ts'
 
@@ -19,6 +20,18 @@ describe('settings Remote', () => {
       'describe', 'update', 'replace', 'mutate', 'openSettingsDocument',
     ])
     expect(ctx.get('credentialsController')).toBeDefined()
+  })
+
+  it('publishes the model catalog and login default without a Session controller', async () => {
+    const { ctx } = await configurationFixture({ hmr: false })
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(SettingsController)
+    const models = ctx.modelController
+    expect(models.typertRemote.namespace).toBe('models')
+    expect(remoteMethods(models).map(method => method.method).sort()).toEqual(['catalog', 'initializeDefaultModel'])
+    expect(await models.catalog()).toEqual({
+      default: ctx.agentDefaultModel.currentSelection(), groups: [], failures: [], routableProviders: [],
+    })
   })
 
   it('redacts every described layer and applies mutations through the consumer', async () => {

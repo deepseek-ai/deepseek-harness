@@ -25,7 +25,7 @@ const digest = (contents: string) => ({
 })
 
 async function fixture(target: 'mac-arm64' | 'mac-x64' | 'win-x64' = 'mac-arm64',
-  preset: 'production' | 'test' = 'production', channel: 'nightly' | 'stable' = 'nightly') {
+  preset: 'production' | 'test' = 'production', channel: 'nightly' | 'stable' | 'develop' = 'nightly') {
   const root = await mkdtemp(join(tmpdir(), 'desktop-rollout-'))
   try {
     const directory = join(root, 'releases', '42', '1')
@@ -75,6 +75,7 @@ function transport(contents: string) {
 }
 
 it.each([
+  ['mac-arm64', 'production', 'develop'], ['win-x64', 'production', 'develop'],
   ['mac-arm64', 'production', 'nightly'], ['win-x64', 'production', 'nightly'],
   ['mac-x64', 'production', 'stable'], ['mac-arm64', 'test', 'nightly'], ['win-x64', 'test', 'stable'],
 ] as const)('promotes %s %s %s from 10 to 30 to 100 without installer files or binary requests', async (target, preset, channel) => {
@@ -138,7 +139,7 @@ it('rejects changed retained YAML before reading remote metadata', async () => {
 })
 
 it('requires initial publication evidence and prepares approval without installer or credential files', async () => {
-  const f = await fixture()
+  const f = await fixture('mac-arm64', 'production', 'stable')
   try {
     const config = join(f.root, 'config')
     await mkdir(join(config, 'publishing'), { recursive: true })
@@ -178,13 +179,13 @@ it('requires initial publication evidence and prepares approval without installe
     expect((await prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: '100' })).approval).not.toBe(context.approval)
     await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: '' })).rejects.toThrow(/percentage is required/u)
     await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_NIGHTLY: 'false', DESKTOP_ROLLOUT_PERCENTAGE: '' }))
-      .rejects.toThrow(/select rollout_stable, rollout_nightly, or upload_website/u)
+      .rejects.toThrow(/select rollout_stable, rollout_develop, rollout_nightly, or upload_website/u)
     await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_NIGHTLY: 'false', DESKTOP_ROLLOUT_PERCENTAGE: '30', DESKTOP_UPLOAD_WEBSITE: 'true' }))
-      .rejects.toThrow(/select rollout_stable or rollout_nightly/u)
+      .rejects.toThrow(/select rollout_stable, rollout_develop or rollout_nightly/u)
     await expect(prepareDesktopRolloutCi({
       RUNNER_NAME: 'runner', GITHUB_REPOSITORY: 'owner/repo', DSH_PACKAGING_CONFIG_DIR: config,
       DESKTOP_PUBLISH_ROUTE: JSON.stringify(route), DESKTOP_ROLLOUT_PERCENTAGE: '30',
-    })).rejects.toThrow(/select rollout_stable, rollout_nightly, or upload_website/u)
+    })).rejects.toThrow(/select rollout_stable, rollout_develop, rollout_nightly, or upload_website/u)
     await expect(prepareDesktopRolloutCi({ ...env, DESKTOP_ROLLOUT_PERCENTAGE: 'NaN' })).rejects.toThrow(/integer/u)
     await expect(prepareDesktopRolloutCi({ ...env, RUNNER_NAME: 'other' })).rejects.toThrow(/original machine/u)
   } finally { await rm(f.root, { recursive: true, force: true }) }
@@ -469,4 +470,16 @@ it('executes the master guard and keeps all rollout preflights ahead of dependen
     expect(local).toBeGreaterThanOrEqual(0)
     expect(local).toBeLessThan(job.steps.findIndex(step => step.run === 'pnpm --filter @deepseek-ai/dsh-desktop-publisher --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts'))
   }
+})
+
+
+it.each(['nightly', 'develop'] as const)('rejects a %s installer before website rollout preparation', async (channel) => {
+  const f = await fixture('mac-arm64', 'production', channel)
+  try {
+    await expect(prepareDesktopRolloutCi({
+      RUNNER_NAME: 'runner', GITHUB_REPOSITORY: 'owner/repo', DSH_PACKAGING_CONFIG_DIR: join(f.root, 'config'),
+      DESKTOP_PUBLISH_ROUTE: JSON.stringify({ ...f.manifest.source, runnerLabel: 'dsh-runner' }),
+      DESKTOP_UPLOAD_WEBSITE: 'true',
+    })).rejects.toThrow('installer must be built for stable')
+  } finally { await rm(f.root, { recursive: true, force: true }) }
 })

@@ -115,6 +115,18 @@ export function PermissionSelect({
 
   const closeMenu = useCallback((): void => { setOpen(false) }, [])
 
+  const choose = useCallback((id: string): void => {
+    /* v8 ignore next -- the menu renders only after the selection and catalog load */
+    if (selection === undefined) return
+    setOpen(false)
+    if (id === selection.currentValue) return
+    if (id === FULL_ACCESS || id === AUTO_REVIEW) {
+      setAcknowledged(false)
+      setConfirmation(id)
+      return
+    }
+    submit(id)
+  }, [selection, submit])
   if (selection === undefined || catalog === null) return null
 
   const currentValue = pick !== null && catalog.options.some(option => option.value === pick)
@@ -143,16 +155,6 @@ export function PermissionSelect({
     }
   })
 
-  const choose = (id: string): void => {
-    setOpen(false)
-    if (id === selection.currentValue) return
-    if (id === FULL_ACCESS || id === AUTO_REVIEW) {
-      setAcknowledged(false)
-      setConfirmation(id)
-      return
-    }
-    submit(id)
-  }
 
   const confirmationTitle = confirmation === AUTO_REVIEW
     ? t('auto.confirm.title')

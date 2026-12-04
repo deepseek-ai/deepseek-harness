@@ -73,9 +73,8 @@ export function DesktopOnboarding({
     shownPopup.current = dialog
     track?.('onboarding_popup_view', { popup_name: dialog === 'skip' ? 'skip_setting' : 'skip_charge' })
   }, [dialog, track, state.visible, state.status, step])
-  // Handlers no guard narrows are memoized here, above the early returns their hooks
-  // must precede; the page-click handlers read the step's page name, which only the
-  // second guard narrows, so they stay where that narrowing holds.
+  // Handlers are memoized above the early returns their hooks must precede, so each one
+  // re-checks the state an early return would have narrowed.
   const go = useCallback((next: 'welcome' | 'credit' | 'purpose' | 'process'): void => { void update({ step: next }) }, [update])
   const canRecharge = openPlatformPage !== undefined
   const recharge = useCallback((): void => {
@@ -102,34 +101,43 @@ export function DesktopOnboarding({
     popupClick(dialog === 'skip' ? 'enter' : 'know')
     void complete('skipped').then(() => { setDialog(null) })
   }, [complete, dialog, popupClick])
+  const click = useCallback((button_name: ProductEventMap['onboarding_page_click']['button_name']): void => {
+    /* v8 ignore next -- every control that reports a page click renders only once the page has its name */
+    if (pageName === undefined) return
+    const selected_content = step === 'purpose' && progress.purpose !== null ? ({ office: 'office', development: 'code', both: 'code_office' } as const)[progress.purpose]
+      : step === 'process' && progress.process !== null ? ({ compact: 'focus_result', standard: 'key_detail', detailed: 'full_process' } as const)[progress.process] : undefined
+    track?.('onboarding_page_click', { page_name: pageName, button_name, ...selected_content === undefined ? {} : { selected_content } })
+  }, [pageName, progress.process, progress.purpose, step, track])
+  const later = useCallback((): void => {
+    const balance = account.details?.balance
+    if (balance?.status === 'ready' && !hasOnboardingCredit(balance)) setDialog('credit')
+    else go('purpose')
+  }, [account.details?.balance, go])
+  const purposeNext = useCallback((): void => {
+    if (progress.purpose === 'office') void complete('completed')
+    else go('process')
+  }, [complete, go, progress.purpose])
+  const startOnboarding = useCallback((): void => { click('next'); go('credit') }, [click, go])
+  const continueFromCredit = useCallback((): void => { click('continue'); go('purpose') }, [click, go])
+  const rechargeCredit = useCallback((): void => { click('charge'); recharge() }, [click, recharge])
+  const laterCredit = useCallback((): void => { click('later'); later() }, [click, later])
+  const continueFromPurpose = useCallback((): void => { click('next'); purposeNext() }, [click, purposeNext])
+  const finishFromProcess = useCallback((): void => { click('next'); void complete('completed') }, [click, complete])
   if (state.visible && state.status === 'loading') return <OnboardingSurface>
     <div className={css.loading} role="status">{t('onboardingLoading')}</div>
   </OnboardingSurface>
   if (!state.visible || pageName === undefined) return null
-  const click = (button_name: ProductEventMap['onboarding_page_click']['button_name']) => {
-    const selected_content = step === 'purpose' && progress.purpose !== null ? ({ office: 'office', development: 'code', both: 'code_office' } as const)[progress.purpose]
-      : step === 'process' && progress.process !== null ? ({ compact: 'focus_result', standard: 'key_detail', detailed: 'full_process' } as const)[progress.process] : undefined
-    track?.('onboarding_page_click', { page_name: pageName, button_name, ...selected_content === undefined ? {} : { selected_content } })
-  }
-  const later = () => {
-    const balance = account.details?.balance
-    if (balance?.status === 'ready' && !hasOnboardingCredit(balance)) setDialog('credit')
-    else go('purpose')
-  }
-  const purposeNext = () => {
-    if (progress.purpose === 'office') void complete('completed')
-    else go('process')
-  }
   return <>
     <OnboardingSurface exiting={exiting}>
       <section key={step} ref={page} className={`${css.page} ${dialog !== null ? css.blurred : ''}`} data-desktop-onboarding={step} lang={locale} aria-labelledby="desktop-onboarding-title" aria-busy={busy}>
-        {step === 'welcome' && <OnboardingWelcomeStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy} onStart={() => { click('next'); go('credit') }} />}
+        {step === 'welcome' && <OnboardingWelcomeStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy} onStart={startOnboarding} />}
         {step === 'credit' && <OnboardingCreditStep t={t} locale={locale} colorScheme={colorScheme} heading={heading} busy={busy}
-          funded={state.creditFunded} canRecharge={canRecharge} onContinue={() => { click('continue'); go('purpose') }} onRecharge={() => { click('charge'); recharge() }} onLater={() => { click('later'); later() }} />}
+          funded={state.creditFunded} canRecharge={canRecharge} onContinue={continueFromCredit}
+          onRecharge={rechargeCredit} onLater={laterCredit} />}
         {step === 'purpose' && <OnboardingPurposeStep t={t} heading={heading} busy={busy} purpose={progress.purpose}
-          onSelect={onPurposeSelect} onContinue={() => { click('next'); purposeNext() }} />}
+          onSelect={onPurposeSelect} onContinue={continueFromPurpose} />}
         {step === 'process' && <OnboardingProcessStep t={t} heading={heading} busy={busy} process={progress.process}
-          onSelect={onProcessSelect} onComplete={() => { click('next'); void complete('completed') }} />}
+          onSelect={onProcessSelect} onComplete={finishFromProcess} />}
         {state.error !== null && <div className={css.status} role="alert">{t('onboardingSaveFailed')}<Button disabled={busy} onClick={onRetry}>{t('onboardingRetry')}</Button></div>}
         {step !== 'welcome' && <footer className={css.navigation}>
           <button type="button" disabled={busy} onClick={() => { click('back'); go(step === 'credit' ? 'welcome' : step === 'purpose' ? 'credit' : 'purpose') }}><span className={css.backIcon} style={{ maskImage: `url(${backIcon})` }} aria-hidden="true" />{t('onboardingBack')}</button>

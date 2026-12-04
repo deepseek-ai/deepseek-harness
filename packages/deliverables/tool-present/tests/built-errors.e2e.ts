@@ -19,7 +19,7 @@ import ToolRuntime from './packages/core/tools/lib/index.js'
 import { NativeToolRegistry } from './packages/core/tools/lib/pipeline.js'
 import { executeToolFixture } from './packages/test-support/tool-testkit/lib/index.js'
 import { SESSION_FORMAT_VERSION } from './packages/core/session/lib/index.js'
-import { Session } from './packages/core/session-store/lib/index.js'
+import { createUnpublishedSession, MemorySessionDataService } from './packages/test-support/agent-loop-testkit/lib/index.js'
 import * as Present from './packages/deliverables/tool-present/lib/index.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -35,8 +35,11 @@ try {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(LocalFileSystem, { cwd: root })
   await ctx.plugin(Present, { maxFiles: 2 })
+  await ctx.plugin(MemorySessionDataService)
   const scope = ctx.plugin(() => {})
-  const session = Session.create('built-present', [], { version: SESSION_FORMAT_VERSION, id: 'built-present', createdAt: 0, cwd: root, isSeeded: false })
+  const session = await createUnpublishedSession(ctx, {
+    id: 'built-present', seed: [], header: { version: SESSION_FORMAT_VERSION, id: 'built-present', createdAt: 0, cwd: root, isSeeded: false },
+  })
   session.append('turn/start', { turn: 1 })
   const owner = { id: 'built-present', session, ctx: scope.ctx, options: {}, status: 'idle' }
   await ctx.agents.register(owner)

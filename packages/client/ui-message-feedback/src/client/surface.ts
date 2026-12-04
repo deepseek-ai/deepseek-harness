@@ -12,6 +12,13 @@ import type { FeedbackRecord } from '@deepseek-ai/dsh-command-feedback/types'
 import { MessageFeedbackController, describe, type MessageFeedbackActionResult } from './controller.ts'
 import { FeedbackDialogController } from './dialog.ts'
 
+declare module '@deepseek-ai/dsh-api-session-controller/client' {
+  interface SessionReferenceSourceMap {
+    /** Per-message feedback calls issued under a retained Session reference. */
+    messageFeedback: unknown
+  }
+}
+
 /** The per-session pair behind every entry of one Session. */
 export class FeedbackSurface {
   /** The Session's message-feedback object layer, shared by every message control. */
@@ -24,7 +31,7 @@ export class FeedbackSurface {
    * @param sessionId - Session owning the transcript and the remark.
    */
   constructor(private readonly ctx: ClientContext, private readonly sessionId: SessionId) {
-    this.feedback = new MessageFeedbackController(ctx.remote.messageFeedback, sessionId)
+    this.feedback = new MessageFeedbackController(ctx.sessions, ctx.remote.messageFeedback, sessionId)
     this.dialog = new FeedbackDialogController((target, entry) => target.kind === 'message'
       ? this.feedback.rate(target.messageId, target.rating, entry)
       : this.recordSession(entry))

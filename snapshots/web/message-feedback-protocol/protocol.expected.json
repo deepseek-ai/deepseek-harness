@@ -3,8 +3,8 @@
     "endpoint": "/api/messageFeedback/put",
     "request": {
       "args": {
+        "sessionId": "message-feedback-protocol",
         "request": {
-          "sessionId": "message-feedback-protocol",
           "messageId": "{{message:2}}",
           "rating": "invalid-rating",
           "ifVersion": null
@@ -32,9 +32,7 @@
     "endpoint": "/api/messageFeedback/list",
     "request": {
       "args": {
-        "request": {
-          "sessionId": "message-feedback-protocol"
-        }
+        "sessionId": "message-feedback-protocol"
       }
     },
     "status": 200,
@@ -56,8 +54,8 @@
     "endpoint": "/api/messageFeedback/put",
     "request": {
       "args": {
+        "sessionId": "message-feedback-protocol",
         "request": {
-          "sessionId": "message-feedback-protocol",
           "messageId": "{{message:2}}",
           "rating": "positive",
           "note": "Useful answer",
@@ -89,9 +87,7 @@
     "endpoint": "/api/messageFeedback/list",
     "request": {
       "args": {
-        "request": {
-          "sessionId": "message-feedback-protocol"
-        }
+        "sessionId": "message-feedback-protocol"
       }
     },
     "status": 200,
@@ -122,8 +118,8 @@
     "endpoint": "/api/messageFeedback/put",
     "request": {
       "args": {
+        "sessionId": "message-feedback-protocol",
         "request": {
-          "sessionId": "message-feedback-protocol",
           "messageId": "{{message:2}}",
           "rating": "negative",
           "ifVersion": null
@@ -157,8 +153,8 @@
     "endpoint": "/api/messageFeedback/delete",
     "request": {
       "args": {
+        "sessionId": "message-feedback-protocol",
         "request": {
-          "sessionId": "message-feedback-protocol",
           "messageId": "{{message:2}}",
           "ifVersion": "{{version}}"
         }
@@ -183,9 +179,7 @@
     "endpoint": "/api/messageFeedback/list",
     "request": {
       "args": {
-        "request": {
-          "sessionId": "message-feedback-protocol"
-        }
+        "sessionId": "message-feedback-protocol"
       }
     },
     "status": 200,

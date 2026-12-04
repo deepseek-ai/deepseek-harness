@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { HostObservable, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SerializedElement, SerializedNode, SurfaceSnapshot } from '@deepseek-ai/dsh-experimental-claude-code-mods/types'
 import { NS } from './locales.ts'
@@ -96,6 +96,41 @@ function Node({ node, path, generation, pending, onPress, hotkeyLabel }: NodePro
   return <div className={css.box} style={style} {...attributes}>{children}</div>
 }
 
+/** One drawn generation of the band, with its button presses bound to that generation. */
+function BandContent({ generation, tree, press, t, pending, setPending, notice, setNotice }: {
+  readonly generation: number
+  readonly tree: NonNullable<SurfaceSnapshot['tree']>
+  readonly press: BandInjected['press']
+  readonly t: BandProps['t']
+  readonly pending: string | undefined
+  readonly notice: string | undefined
+  readonly setPending: (actionId: string | undefined) => void
+  readonly setNotice: (notice: string | undefined) => void
+}) {
+  const onPress = useCallback((actionId: string): void => {
+    setPending(actionId)
+    setNotice(undefined)
+    press(generation, actionId).then(
+      () => { setPending(undefined) },
+      (error: unknown) => {
+        setPending(undefined)
+        setNotice(t('press.failed', { message: error instanceof Error ? error.message : String(error) }))
+      },
+    )
+  }, [generation, press, setNotice, setPending, t])
+  const hotkeyLabel = useCallback((hotkey: string): string => `[${hotkey}]`, [])
+  return (
+    <div className={css.band} role="group" aria-label={t('band')} data-generation={generation}>
+      {tree.map((node, index) => (
+        <span key={`${generation}.${index}`} className={css.text}>
+          <Node node={node} path={String(index)} generation={generation} pending={pending} onPress={onPress} hotkeyLabel={hotkeyLabel} />
+        </span>
+      ))}
+      {notice === undefined ? null : <div className={css.notice} role="status">{notice}</div>}
+    </div>
+  )
+}
+
 /**
  * The band above the prompt: the session's current mod drawing, with buttons
  * that run their `onPress` on the Host. Hotkeys are shown as hints; a press is
@@ -106,25 +141,8 @@ export function Band({ press, useBand, t }: BandProps) {
   const [pending, setPending] = useState<string | undefined>(undefined)
   const [notice, setNotice] = useState<string | undefined>(undefined)
   if (snapshot === undefined || snapshot.tree === null) return null
-  const onPress = (actionId: string): void => {
-    setPending(actionId)
-    setNotice(undefined)
-    press(snapshot.generation, actionId).then(
-      () => { setPending(undefined) },
-      (error: unknown) => {
-        setPending(undefined)
-        setNotice(t('press.failed', { message: error instanceof Error ? error.message : String(error) }))
-      },
-    )
-  }
   return (
-    <div className={css.band} role="group" aria-label={t('band')} data-generation={snapshot.generation}>
-      {snapshot.tree.map((node, index) => (
-        <span key={`${snapshot.generation}.${index}`} className={css.text}>
-          <Node node={node} path={String(index)} generation={snapshot.generation} pending={pending} onPress={onPress} hotkeyLabel={hotkey => `[${hotkey}]`} />
-        </span>
-      ))}
-      {notice === undefined ? null : <div className={css.notice} role="status">{notice}</div>}
-    </div>
+    <BandContent generation={snapshot.generation} tree={snapshot.tree} press={press} t={t}
+      pending={pending} setPending={setPending} notice={notice} setNotice={setNotice} />
   )
 }

@@ -3,7 +3,7 @@
  * searchable menu of grouped rows above a note.
  */
 
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronDownOutlineRegular,
@@ -100,6 +100,29 @@ export interface BranchPickerProps<T, L> {
   readonly note: string
 }
 
+/** One row of a picker's menu: a branch name with its tag, choosing that row's value. */
+function PickerRow<T>({ option, chosen, choose, close }: {
+  readonly option: BranchPickerOption<T>
+  readonly chosen: string
+  readonly choose: (value: T) => void
+  readonly close: () => void
+}) {
+  const selected = option.key === chosen
+  const select = useCallback((): void => {
+    close()
+    if (option.key !== chosen) choose(option.value)
+  }, [chosen, choose, close, option])
+  return (
+    <MenuItemButton icon={<IconBranchOutlineRegular size={14} />} current={selected} onSelect={select}>
+      <span className={css.option} title={option.title}>
+        <span className={css.name}>{option.name}</span>
+        {option.tag !== undefined && <span className={css.tag}>{option.tag}</span>}
+        {selected && <IconCheckOutlineRegular size={14} className={css.check} />}
+      </span>
+    </MenuItemButton>
+  )
+}
+
 /**
  * Render a branch picker: the trigger and, while open, the portalled menu.
  * @param props - the menu state, the trigger's texts, the rows with the chosen one, and the note.
@@ -108,10 +131,6 @@ export interface BranchPickerProps<T, L> {
 export function BranchPicker<T, L>({
   state, label, name, missing, anchorClassName, triggerMark, menuMark, searchLabel, status, groups, chosen, choose, note,
 }: BranchPickerProps<T, L>): ReactNode {
-  const pick = (option: BranchPickerOption<T>): void => {
-    state.close()
-    if (option.key !== chosen) choose(option.value)
-  }
   return (
     <Menu
       open={state.shown}
@@ -127,7 +146,7 @@ export function BranchPicker<T, L>({
           <button type="button" className={clsx(css.trigger, missing && css.missing)} aria-haspopup="menu" aria-expanded={state.shown}
             aria-label={label} {...triggerMark} onClick={state.toggle}>
             {missing && <IconWarningTriangleOutlineRegular size={12} className={css.warning} />}
-            <span className={css.triggerName}>{name}</span>
+            <span className={css.triggerName} data-fold-floor="">{name}</span>
             <IconChevronDownOutlineRegular size={12} />
           </button>
         </Tooltip>
@@ -138,19 +157,9 @@ export function BranchPicker<T, L>({
           {status ?? groups.map(group => (
             <div key={group.id} role="group" aria-label={group.label}>
               {group.plain !== true && <div className={css.label} role="presentation">{group.label}</div>}
-              {group.options.map((option) => {
-                const selected = option.key === chosen
-                return (
-                  <MenuItemButton key={option.key} icon={<IconBranchOutlineRegular size={14} />} current={selected}
-                    onSelect={() => { pick(option) }}>
-                    <span className={css.option} title={option.title}>
-                      <span className={css.name}>{option.name}</span>
-                      {option.tag !== undefined && <span className={css.tag}>{option.tag}</span>}
-                      {selected && <IconCheckOutlineRegular size={14} className={css.check} />}
-                    </span>
-                  </MenuItemButton>
-                )
-              })}
+              {group.options.map(option => (
+                <PickerRow key={option.key} option={option} chosen={chosen} choose={choose} close={state.close} />
+              ))}
             </div>
           ))}
         </div>

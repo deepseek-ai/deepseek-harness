@@ -1,6 +1,7 @@
 /** Tool definitions and invocation data shared by tool registries. @module */
 import { HarnessError } from '@deepseek-ai/dsh-llm'
-import { TOOL_CONTEXT_UNAVAILABLE } from './error-codes.ts'
+import { ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNSUPPORTED, TOOL_CONTEXT_UNAVAILABLE } from './error-codes.ts'
+import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId, ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { PromptSectionOrderName } from '@deepseek-ai/dsh-system-prompt'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -105,6 +106,39 @@ export interface ToolDefinition extends ToolSchema {
    */
   readonly guidance?: ToolGuidance
   /**
+   * How `execute` relates to the machine a call runs on. Omitted: the tool
+   * runs only in the local environment, and a call that targets another
+   * environment fails as `ENVIRONMENT_UNSUPPORTED` before policy. `'bound'`:
+   * the tool runs in the environment each call targets and reads it from
+   * `exec.environment`. `'explicit'`: the tool takes environments in its own
+   * arguments. `'independent'`: a call takes no target machine, because the
+   * tool's effect does not depend on one, such as a planning, question or web
+   * tool, or because the tool finds the machine it reads on its own. Calls to
+   * `'explicit'` and `'independent'` tools never target an environment, so
+   * they run under any environment selection and their `resolveEnvironment`
+   * is not called. The declaration describes `execute`, so a copy that
+   * replaces `execute` declares the mode of its own body.
+   */
+  readonly environment?: ToolEnvironmentMode
+  /**
+   * The definition an environment registry derived this entry from, such as
+   * a copy it offers in an execution environment. A consumer that recognizes
+   * its own entry, such as a PTC root's prompt sections, follows this chain.
+   */
+  readonly origin?: ToolDefinition
+  /**
+   * Return the execution target of one call: its environment and working
+   * directory there. Set by the environment registry that offers the entry,
+   * not by the tool. Preparation calls it once for a root call, after the
+   * arguments are snapshotted, and binds the returned target to the execution
+   * before `tools/pre-execute`; a program call inherits its parent's target
+   * instead. A throw refuses the call before policy.
+   * @param args - snapshotted call arguments.
+   * @param exec - the call's identity, Agent, and model step.
+   * @returns the target, or undefined for the local environment.
+   */
+  resolveEnvironment?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolEnvironmentTarget | undefined
+  /**
    * Pure synchronous classifier for overlap with sibling tool calls. Only
    * `true` opts in; omission, exceptions, non-`true` returns, and invalid
    * `defineTool` arguments are exclusive. This metadata is never model-visible.
@@ -152,6 +186,9 @@ export class ToolCompositionError extends HarnessError {
   }
 }
 
+/** How a tool relates to the machine a call runs on; see {@link ToolDefinition.environment}. */
+export type ToolEnvironmentMode = 'bound' | 'explicit' | 'independent'
+
 /** The completed outcome handed to {@link ToolDefinition.presentResult}. */
 export interface ToolResult {
   /** The final model-facing content (or the rendered error text on failure). */
@@ -165,6 +202,40 @@ export interface ToolResult {
    * declared no projector.
    */
   meta?: JsonValue
+}
+
+/**
+ * Non-local execution environment of a tool call, as named by the registry
+ * that offers tools in it. The local environment has no id.
+ */
+export type ToolEnvironmentId = Branded<'ToolEnvironmentId'>
+
+/** Where one tool call runs: a non-local environment and the directory there that relative paths resolve against. */
+export interface ToolEnvironmentTarget {
+  readonly id: ToolEnvironmentId
+  /** Absolute directory in the environment; undefined uses the environment's default directory. */
+  readonly cwd?: string
+}
+
+/** A call targets a non-local environment that its tool does not support. */
+export class EnvironmentUnsupportedError extends HarnessError {
+  /**
+   * @param toolName - called tool.
+   * @param environment - environment the call targets.
+   */
+  constructor(readonly toolName: string, readonly environment: ToolEnvironmentId) {
+    super(`tool "${toolName}" runs only in the local environment, but this call targets environment "${environment}"; switch back to the local environment or use a tool that supports environments`, ENVIRONMENT_UNSUPPORTED)
+    this.name = 'EnvironmentUnsupportedError'
+  }
+}
+
+/** A call targets a non-local environment, but no environment registry is loaded to run it. */
+export class EnvironmentUnavailableError extends HarnessError {
+  /** @param environment - environment the call targets. */
+  constructor(readonly environment: ToolEnvironmentId) {
+    super(`environment "${environment}" is unavailable: no execution environment registry is loaded`, ENVIRONMENT_UNAVAILABLE)
+    this.name = 'EnvironmentUnavailableError'
+  }
 }
 
 /** Opaque call identity that permits correlation without exposing mutable execution state. */
@@ -195,17 +266,31 @@ export interface ToolExecutionInput {
    */
   readonly toolStep?: ToolStep
   /**
-   * Opaque token of the enclosing program execution, when one exists. A PTC
-   * registry sets this on program calls so commit-style observers can wait for
-   * the outer program outcome without receiving its live mutable execution.
-   * The token also marks the call as a program call rather than a model-direct
+   * The enclosing program execution, when one exists. A PTC registry sets this
+   * on program calls from that execution, so commit-style observers can wait
+   * for the outer program outcome without receiving its live mutable execution.
+   * Presence also marks the call as a program call rather than a model-direct
    * call: `ctx.tools.execute()` runs only model-direct calls, and one naming a
    * tool that the selected root offers only inside programs fails as
    * `UNKNOWN_TOOL` before the policy pipeline.
    */
-  readonly parent?: ToolExecutionToken
+  readonly parent?: ToolCallParent
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal
+}
+
+/**
+ * The program execution a nested call runs under, carried by its
+ * {@link ToolExecutionInput.parent}: the token that identifies the enclosing
+ * execution, and the target that execution was prepared with, which the nested
+ * call inherits. Undefined `environment` means the enclosing call runs on this
+ * machine, so the nested call stays here.
+ */
+export interface ToolCallParent {
+  /** Opaque identity of the enclosing execution, for correlation only. */
+  readonly token: ToolExecutionToken
+  /** Target the enclosing execution was prepared with; undefined for the local environment. */
+  readonly environment: ToolEnvironmentTarget | undefined
 }
 
 /**
@@ -236,6 +321,12 @@ export interface ToolExecution extends ToolExecutionInput {
    * no longer offers it as dispatch starts, the call fails as `UNKNOWN_TOOL`.
    */
   readonly definition?: ToolDefinition
+  /**
+   * Target this call runs in; undefined for the local environment. Fixed
+   * before `tools/pre-execute`, so policy, approval, the tool body, and result
+   * observers read the same value.
+   */
+  readonly environment?: ToolEnvironmentTarget
 }
 
 /**

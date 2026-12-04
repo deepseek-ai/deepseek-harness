@@ -7,17 +7,19 @@
  * and effect-tied removal of registrations and change listeners (HMR safety).
  */
 
+import { prepareStoredSession, createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import {
+  buildSessionHeader,
   SESSION_FORMAT_VERSION,
   type SessionId,
   SessionLogOffset,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
@@ -107,8 +109,9 @@ const cutUnit = (): ProjectionDefinition<'test/cut', number> => ({
 async function harness(): Promise<{ ctx: Context; session: SessionInterface }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
-  return { ctx, session: ctx.sessions.create() }
+  return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('registry-drive-harness') }) }
 }
 
 const mark = (session: SessionInterface, marks: string[]): SessionEvent =>
@@ -159,13 +162,15 @@ describe('SessionProjectionRegistry drive', () => {
   it('supplies the exact inherited cut to live, restored, and hydrated projection initialization', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const cut = await ctx.sessionProjections.register(cutUnit())
     const inherited: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
       { type: 'turn/end', seq: SessionSeq(1), time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
-    const session = ctx.sessions.create(brandString<SessionId>('projection-cut'), {
+    const session = await createLiveSession(ctx, {
+      id: brandString<SessionId>('projection-cut'),
       seed: inherited,
       inheritedEventCount: SessionLogOffset(inherited.length),
       meta: { isSeeded: true },
@@ -180,12 +185,12 @@ describe('SessionProjectionRegistry drive', () => {
       session.inheritedEventCount,
     )
     expect(restored.checkpoint['test/cut']?.val).toBe(inherited.length)
-    const prepared = Session.create(
-      brandString<SessionId>('projection-cut-prepared'),
-      inherited,
-      { ...session.header, id: brandString<SessionId>('projection-cut-prepared') },
-      session.inheritedEventCount,
-    )
+    const prepared = await createUnpublishedSession(ctx, {
+      id: brandString<SessionId>('projection-cut-prepared'),
+      seed: inherited,
+      header: { ...session.header, id: brandString<SessionId>('projection-cut-prepared') },
+      inheritedEventCount: session.inheritedEventCount,
+    })
     expect(ctx.sessionProjections.hydrate(
       prepared,
       {},
@@ -429,7 +434,7 @@ describe('SessionProjectionRegistry drive', () => {
               stateByEvent.set(`${scenario}:${String(index)}`, states[stateSequence[index] as number] as MarksState)
             }
 
-            const session = ctx.sessions.create()
+            const session = await createLiveSession(ctx, { id: brandString<SessionId>(`registry-identity-${scenario}`) })
             const notifications: number[] = []
             let stop: (() => void) | undefined
             const setListening = (listening: boolean): void => {
@@ -508,7 +513,7 @@ describe('SessionProjectionRegistry drive', () => {
 
   it('drives independently per session (cells are per-session watermarks)', async () => {
     const { ctx, session } = await harness()
-    const other = ctx.sessions.create()
+    const other = await createLiveSession(ctx, { id: brandString<SessionId>('registry-cell-independent-other') })
     await ctx.sessionProjections.register(marksUnit())
     mark(session, ['one'])
     mark(other, ['two'])
@@ -599,7 +604,7 @@ describe('SessionProjectionRegistry drive', () => {
     await owner.dispose()
 
     const after = mark(session, ['after'])
-    const fresh = ctx.sessions.create()
+    const fresh = await createLiveSession(ctx, { id: brandString<SessionId>('registry-frozen-unit-fresh') })
     expect(ctx.sessionProjections.summaryKeys().has('test/marks')).toBe(false)
     expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
     // oxlint-disable-next-line typescript/no-deprecated -- The deprecated cached face also skips a released unit.
@@ -625,7 +630,7 @@ describe('SessionProjectionRegistry drive', () => {
       snapshot: { asOfSeq: after.seq, values: {} },
       checkpoint: { 'test/count': { ver: 1, seq: after.seq, val: 2 } },
     })
-    const prepared = ctx.sessions.prepare(brandString<SessionId>('projection-hydrate-released'), { seed: events })
+    const prepared = await createUnpublishedSession(ctx, { id: brandString<SessionId>('projection-hydrate-released'), seed: events })
     const hydrated = ctx.sessionProjections.hydrate(prepared, rows, events, SessionLogOffset(0))
     expect(hydrated).toEqual({ asOfSeq: after.seq, values: {} })
     expect(ctx.sessionProjections.hydrate(prepared, rows, events, SessionLogOffset(0))).toEqual(hydrated)
@@ -734,7 +739,7 @@ describe('SessionProjectionRegistry drive', () => {
     expect(rows['test/marks']).toEqual({ ver: 1, seq: markEvent.seq, val: { marks: ['a'] } })
     expect(rows['test/count']).toEqual({ ver: 7, seq: markEvent.seq, val: 1 })
     // Empty log: init-derived state at watermark -1.
-    const fresh = ctx.sessions.create()
+    const fresh = await createLiveSession(ctx, { id: brandString<SessionId>('registry-checkpoint-empty-log') })
     expect(ctx.sessionProjections.checkpoint(fresh)['test/marks']).toEqual({ ver: 1, seq: -1, val: null })
   })
 
@@ -968,7 +973,16 @@ describe('SessionProjectionRegistry drive', () => {
     await ctx.plugin(SessionStore)
     await ctx.plugin(SessionProjectionRegistry)
     const stable = await ctx.sessionProjections.register(stableViewUnit(state => state.value))
-    const session = ctx.sessions.prepare(brandString<SessionId>('projection-early-cell'))
+    await ctx.plugin(MemorySessionDataService)
+    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('projection-early-cell')))
+    let session: SessionInterface
+    try {
+      session = prepareStoredSession(ctx, data, { mode: 'create' })
+      await data.flush()
+    } catch (error: unknown) {
+      await data.close()
+      throw error
+    }
     const before = stable.stateOf(session)
     const detach = ctx.sessions.enter(session)
     onTestFinished(detach)
@@ -995,7 +1009,7 @@ describe('SessionProjectionRegistry drive', () => {
   it('hydrate with an empty event list serves the cut before baseSeq', async () => {
     const { ctx } = await harness()
     const marks = await ctx.sessionProjections.register(marksUnit())
-    const prepared = ctx.sessions.prepare(brandString<SessionId>('projection-hydrate-empty'))
+    const prepared = await createUnpublishedSession(ctx, { id: brandString<SessionId>('projection-hydrate-empty') })
     const hydrated = ctx.sessionProjections.hydrate(prepared, {}, [], SessionLogOffset(0))
     expect(hydrated).toEqual({ asOfSeq: -1, values: { 'test/marks': { marks: [] } } })
     expect(marks.stateOf(prepared)).toBeNull()
@@ -1009,7 +1023,7 @@ describe('SessionProjectionRegistry drive', () => {
       { type: 'test/mark', seq: SessionSeq(0), time: 0, data: { marks: ['seed'] } },
       { type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } },
     ]
-    const prepared = ctx.sessions.prepare(brandString<SessionId>('projection-hydrate-twice'), { seed: events })
+    const prepared = await createUnpublishedSession(ctx, { id: brandString<SessionId>('projection-hydrate-twice'), seed: events })
     const first = ctx.sessionProjections.hydrate(prepared, {}, events, SessionLogOffset(0))
     const restore = vi.spyOn(ctx.sessionProjections, 'restore')
     const second = ctx.sessionProjections.hydrate(prepared, {}, events, SessionLogOffset(0))
@@ -1025,7 +1039,7 @@ describe('SessionProjectionRegistry drive', () => {
       { type: 'test/mark', seq: SessionSeq(0), time: 0, data: { marks: ['first'] } },
       { type: 'test/mark', seq: SessionSeq(1), time: 1, data: { marks: ['second'] } },
     ]
-    const prepared = ctx.sessions.prepare(brandString<SessionId>('projection-hydrate-behind'), { seed: events })
+    const prepared = await createUnpublishedSession(ctx, { id: brandString<SessionId>('projection-hydrate-behind'), seed: events })
     expect(marks.stateOf(prepared)).toEqual({ marks: ['second'] })
     const hydrated = ctx.sessionProjections.hydrate(prepared, {}, events.slice(0, 1), SessionLogOffset(0))
     expect(hydrated).toEqual({ asOfSeq: 0, values: { 'test/marks': { marks: ['first'] } } })

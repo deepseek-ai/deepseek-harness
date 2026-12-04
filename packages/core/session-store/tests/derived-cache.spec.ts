@@ -1,3 +1,6 @@
+import { memoryContext } from './context.ts'
+import type { Context } from '@deepseek-ai/cordis'
+import { fixtureSession } from './fixtures.ts'
 import { createUserMessage, createMessage } from '@deepseek-ai/dsh-llm'
 import type { MessageSource } from '@deepseek-ai/dsh-llm'
 /**
@@ -25,16 +28,17 @@ function userText(session: Session, text: string): void {
 }
 
 /** From-scratch oracle: replay the log into a fresh session and derive. */
-function scratch(session: Session): unknown {
-  return Session.create(brandString<SessionId>(`${session.id}-scratch-${session.seq}`), session.snapshotEvents()).deriveMessages()
+async function scratch(ctx: Context, session: Session): Promise<unknown> {
+  return (await fixtureSession(ctx, brandString<SessionId>(`${session.id}-scratch-${session.seq}`), session.snapshotEvents())).deriveMessages()
 }
 
 describe('derived-message cache', () => {
-  it('stays deep-equal to a from-scratch replay derivation as the log grows', () => {
-    const session = Session.create(brandString<SessionId>('cache-grow'))
+  it('stays deep-equal to a from-scratch replay derivation as the log grows', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('cache-grow')))
     session.append('turn/start', { turn: 1 })
     userText(session, 'one')
-    expect(session.deriveMessages()).toEqual(scratch(session))
+    expect(session.deriveMessages()).toEqual((await scratch(ctx, session)))
     userText(session, 'two')
     session.append('assistant/message', {
       stream: [],
@@ -48,7 +52,7 @@ describe('derived-message cache', () => {
         },
       }),
     }, { surfaceOp: 'append' })
-    expect(session.deriveMessages()).toEqual(scratch(session))
+    expect(session.deriveMessages()).toEqual((await scratch(ctx, session)))
     session.append('assistant/message', {
       stream: [],
       turn: 1, step: 2,
@@ -62,11 +66,12 @@ describe('derived-message cache', () => {
       }),
       usage: { inputTokens: 1, outputTokens: 0 },
     }, { surfaceOp: 'append' })
-    expect(session.deriveMessages()).toEqual(scratch(session))
+    expect(session.deriveMessages()).toEqual((await scratch(ctx, session)))
   })
 
-  it('rebuilds on a surface replace and still matches scratch', () => {
-    const session = Session.create(brandString<SessionId>('cache-replace'))
+  it('rebuilds on a surface replace and still matches scratch', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('cache-replace')))
     session.append('turn/start', { turn: 1 })
     userText(session, 'one')
     userText(session, 'two')
@@ -79,12 +84,13 @@ describe('derived-message cache', () => {
     }), { surfaceOp: { op: 'replace', startSeq: nodes[0]!, endSeq: nodes[1]! }, sourceEventSeqs: [nodes[0]!, nodes[1]!] })
 
     expect(session.deriveMessages()).toHaveLength(1)
-    expect(session.deriveMessages()).toEqual(scratch(session))
+    expect(session.deriveMessages()).toEqual((await scratch(ctx, session)))
     expect(beforeReplace).toHaveLength(2)
   })
 
-  it('returns a fresh array per call: later appends never grow a held snapshot', () => {
-    const session = Session.create(brandString<SessionId>('cache-snapshot'))
+  it('returns a fresh array per call: later appends never grow a held snapshot', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('cache-snapshot')))
     session.append('turn/start', { turn: 1 })
     userText(session, 'one')
     const first = session.deriveMessages()
@@ -100,8 +106,9 @@ describe('derived-message cache', () => {
 })
 
 describe('Session.deriveEventMessage — the per-event projection', () => {
-  it('projects one appended event exactly as the full derivation projects its node', () => {
-    const session = Session.create(brandString<SessionId>('per-event'))
+  it('projects one appended event exactly as the full derivation projects its node', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('per-event')))
     session.append('turn/start', { turn: 1 })
     const event = session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'hi' }], source: { kind: 'user' },
@@ -110,8 +117,9 @@ describe('Session.deriveEventMessage — the per-event projection', () => {
     expect(session.deriveEventMessage(event)).toEqual(session.deriveMessages().at(-1))
   })
 
-  it('reuses the logged event\'s already frozen content', () => {
-    const session = Session.create(brandString<SessionId>('per-event-clone'))
+  it('reuses the logged event\'s already frozen content', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('per-event-clone')))
     session.append('turn/start', { turn: 1 })
     const event = session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'orig' }], source: { kind: 'user' },
@@ -124,8 +132,9 @@ describe('Session.deriveEventMessage — the per-event projection', () => {
     expect(session.deriveMessages().at(-1)!.content).toEqual([{ type: 'text', text: 'orig' }])
   })
 
-  it('projects null for events that produce no message (boundaries, empty assistant)', () => {
-    const session = Session.create(brandString<SessionId>('per-event-null'))
+  it('projects null for events that produce no message (boundaries, empty assistant)', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('per-event-null')))
     session.append('turn/start', { turn: 1 })
     const boundary = session.append('step/start', { turn: 1, step: 1 })
     expect(session.deriveEventMessage(boundary)).toBeNull()

@@ -26,7 +26,7 @@ async function setup(mode: SandboxMode = 'danger-full-access', real = false) {
   const record = sandboxRecord()
   const ctx = await gitContext(record, repo, real)
   cleanups.push(() => ctx.fiber.dispose())
-  const session = plainSession(repo)
+  const session = await plainSession(repo)
   setSandboxMode(session, mode)
   const signal = new AbortController().signal
   const fork = { commit: await git(repo, 'rev-parse', 'HEAD'), label: 'main', worktree: false }

@@ -242,10 +242,6 @@ export async function apply(ctx: Context, config: Config = {}, internals: RetryI
     payload,
     next: () => Promise<RequestErrorAction>,
   ) => {
-    // A waterfall may have captured this callback before its registration was
-    // removed. Lifetime cancellation must prevent that stale callback from
-    // entering a downstream policy after disposal.
-    if (lifetime.signal.aborted) return Promise.resolve<RequestErrorAction>(undefined)
     return track(recover(payload, next))
   })
 

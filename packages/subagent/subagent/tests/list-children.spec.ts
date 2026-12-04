@@ -8,12 +8,13 @@ import { dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { buildForkSeed, SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { generationLogPath } from '../../../session/session-persistence-jsonl/src/format.ts'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import type { SubagentCatalogEntry } from '@deepseek-ai/dsh-subagent'
@@ -60,8 +61,8 @@ async function setup(
   ctx.llm.registerAdapter(['mock'], new MockAdapter(script))
   const loop = ctx.get('agentLoop')
   const parent = loop === undefined
-    ? (() => {
-      const session = ctx.sessions.create(brandString<SessionId>('parent'))
+    ? await (async () => {
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('parent') })
       return { id: session.id, session } as Awaited<ReturnType<Context['agentLoop']['create']>>
     })()
     : await loop.create(brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
@@ -193,12 +194,13 @@ describe('direct-child catalog reader', () => {
   it('ignores inherited fork facts and accepts facts in the fork own suffix', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TestSessionQuery)
     await mountWorkingDirectoryFixture(ctx)
     if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SubagentRuntime)
-    const ancestor = ctx.sessions.create(brandString<SessionId>('catalog-ancestor'))
+    const ancestor = await createLiveSession(ctx, { id: brandString<SessionId>('catalog-ancestor') })
     ancestor.append('turn/start', { turn: 1 })
     ancestor.append('subagent/catalog', {
       version: 0,
@@ -207,7 +209,14 @@ describe('direct-child catalog reader', () => {
       mode: 'one-shot',
     })
     ancestor.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    const fork = ctx.sessions.fork(ancestor, undefined, brandString<SessionId>('catalog-fork'))
+    const ancestorEvents = ancestor.snapshotEvents()
+    const ancestorCut = ancestorEvents.at(-1)!.seq
+    const fork = await createLiveSession(ctx, {
+      id: brandString<SessionId>('catalog-fork'),
+      seed: buildForkSeed(ancestorEvents, ancestorCut),
+      inheritedEventCount: SessionLogOffset(ancestorCut + 1),
+      meta: { isSeeded: true },
+    })
     fork.append('subagent/catalog', {
       version: 0,
       childId: brandString<SessionId>('own-child'),
@@ -224,14 +233,15 @@ describe('direct-child catalog reader', () => {
   it('bounds chunk growth and ignores more than 1,000 unrelated Sessions', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TestSessionQuery)
     await mountWorkingDirectoryFixture(ctx)
     if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SubagentRuntime)
-    const parent = ctx.sessions.create(brandString<SessionId>('chunk-parent'))
+    const parent = await createLiveSession(ctx, { id: brandString<SessionId>('chunk-parent') })
     for (let index = 0; index < 1_001; index += 1) {
-      ctx.sessions.create(brandString<SessionId>(`unrelated-${String(index).padStart(4, '0')}`))
+      await createLiveSession(ctx, { id: brandString<SessionId>(`unrelated-${String(index).padStart(4, '0')}`) })
     }
     for (let index = 0; index < 1_025; index += 1) {
       parent.append('subagent/catalog', {
@@ -261,9 +271,10 @@ describe('direct-child catalog reader', () => {
     const withoutProjection = new Context()
     await withoutProjection.plugin(SessionStore)
     await mountWorkingDirectoryFixture(withoutProjection)
+    await withoutProjection.plugin(PersistedSessionDataService)
     await withoutProjection.plugin(SessionProjectionRegistry)
     await withoutProjection.plugin(SubagentRuntime)
-    const parent = withoutProjection.sessions.create(brandString<SessionId>('parent'))
+    const parent = await createLiveSession(withoutProjection, { id: brandString<SessionId>('parent') })
     await expect(listChildren(withoutProjection, parent.id)).rejects.toMatchObject({
       code: 'SUBAGENT_CONTROL_QUERY_UNAVAILABLE',
     })
@@ -288,7 +299,7 @@ function child(id: string, mode: SubagentCatalogEntry['mode'] = 'continuable'): 
 describe('SubagentRuntime.listDescendants', () => {
   it('lists external entries as leaves without observing a nonexistent child Session', async () => {
     const { ctx, parent } = await setup([])
-    const local = ctx.sessions.create(brandString<SessionId>('local-child'))
+    const local = await createLiveSession(ctx, { id: brandString<SessionId>('local-child') })
     catalog(parent.session, [child('external-child', 'external'), child('local-child')])
     catalog(local, [child('nested-external', 'external')])
     const observe = vi.spyOn(ctx.sessionQuery, 'observeSession')
@@ -306,10 +317,10 @@ describe('SubagentRuntime.listDescendants', () => {
 
   it('walks parent catalogs in event order without enumerating unrelated Sessions or reading descriptors', async () => {
     const { ctx, parent } = await setup([])
-    const branch = ctx.sessions.create(brandString<SessionId>('branch'))
-    const leaf = ctx.sessions.create(brandString<SessionId>('leaf'))
-    const sibling = ctx.sessions.create(brandString<SessionId>('sibling'))
-    ctx.sessions.create(brandString<SessionId>('unrelated'))
+    const branch = await createLiveSession(ctx, { id: brandString<SessionId>('branch') })
+    const leaf = await createLiveSession(ctx, { id: brandString<SessionId>('leaf') })
+    const sibling = await createLiveSession(ctx, { id: brandString<SessionId>('sibling') })
+    await createLiveSession(ctx, { id: brandString<SessionId>('unrelated') })
     catalog(parent.session, [{ ...child('branch'), createdAt: 20 }, { ...child('sibling', 'one-shot'), createdAt: 10 }])
     catalog(branch, [child('leaf')])
     const listSessions = vi.spyOn(ctx.sessionQuery, 'listSessions')
@@ -341,9 +352,9 @@ describe('SubagentRuntime.listDescendants', () => {
 
   it('traverses one-shot and unknown-mode catalog entries to reach continuable children', async () => {
     const { ctx, parent } = await setup([])
-    const once = ctx.sessions.create(brandString<SessionId>('once'))
-    const unknown = ctx.sessions.create(brandString<SessionId>('unknown'))
-    const leaf = ctx.sessions.create(brandString<SessionId>('leaf'))
+    const once = await createLiveSession(ctx, { id: brandString<SessionId>('once') })
+    const unknown = await createLiveSession(ctx, { id: brandString<SessionId>('unknown') })
+    const leaf = await createLiveSession(ctx, { id: brandString<SessionId>('leaf') })
     catalog(parent.session, [child('once', 'one-shot')])
     catalog(once, [child('unknown', 'unknown')])
     catalog(unknown, [child('leaf')])
@@ -356,8 +367,8 @@ describe('SubagentRuntime.listDescendants', () => {
 
   it('visits each catalog once when persisted membership repeats or cycles', async () => {
     const { ctx, parent } = await setup([])
-    const branch = ctx.sessions.create(brandString<SessionId>('branch'))
-    const leaf = ctx.sessions.create(brandString<SessionId>('leaf'))
+    const branch = await createLiveSession(ctx, { id: brandString<SessionId>('branch') })
+    const leaf = await createLiveSession(ctx, { id: brandString<SessionId>('leaf') })
     catalog(parent.session, [child('branch'), child('leaf')])
     catalog(branch, [child('leaf')])
     catalog(leaf, [child('parent'), child('branch')])
@@ -374,8 +385,16 @@ describe('SubagentRuntime.listDescendants', () => {
 
   it('omits an ordinary Session fork and its cataloged children from the source listing', async () => {
     const { ctx, parent } = await setup([])
-    const fork = ctx.sessions.fork(parent.session, undefined, brandString<SessionId>('ordinary-fork'))
-    const leaf = ctx.sessions.create(brandString<SessionId>('fork-child'))
+    // The freshly created parent has not logged an event yet; an empty fork has an empty seed.
+    const parentEvents = parent.session.snapshotEvents()
+    const parentCut = parentEvents.at(-1)?.seq
+    const fork = await createLiveSession(ctx, {
+      id: brandString<SessionId>('ordinary-fork'),
+      seed: parentCut === undefined ? [] : buildForkSeed(parentEvents, parentCut),
+      inheritedEventCount: SessionLogOffset(parentCut === undefined ? 0 : parentCut + 1),
+      meta: { isSeeded: true },
+    })
+    const leaf = await createLiveSession(ctx, { id: brandString<SessionId>('fork-child') })
     catalog(fork, [child('fork-child')])
 
     expect(await ctx.subagents.listDescendants(parent.id)).toEqual([])
@@ -392,9 +411,9 @@ describe('SubagentRuntime.listDescendants', () => {
     ['unavailable', 'unavailable branch'],
   ] as const)('contains a %s branch read failure and continues with siblings', async (reason, failure) => {
     const { ctx, parent } = await setup([])
-    const branch = ctx.sessions.create(brandString<SessionId>('branch'))
-    const hidden = ctx.sessions.create(brandString<SessionId>('hidden'))
-    const sibling = ctx.sessions.create(brandString<SessionId>('sibling'))
+    const branch = await createLiveSession(ctx, { id: brandString<SessionId>('branch') })
+    const hidden = await createLiveSession(ctx, { id: brandString<SessionId>('hidden') })
+    const sibling = await createLiveSession(ctx, { id: brandString<SessionId>('sibling') })
     catalog(parent.session, [child('branch'), child('sibling')])
     catalog(branch, [child('hidden')])
     const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
@@ -413,8 +432,8 @@ describe('SubagentRuntime.listDescendants', () => {
 
   it('reports invalid live catalog data as corrupt and continues with siblings', async () => {
     const { ctx, parent } = await setup([])
-    const branch = ctx.sessions.create(brandString<SessionId>('branch'))
-    const sibling = ctx.sessions.create(brandString<SessionId>('sibling'))
+    const branch = await createLiveSession(ctx, { id: brandString<SessionId>('branch') })
+    const sibling = await createLiveSession(ctx, { id: brandString<SessionId>('sibling') })
     catalog(parent.session, [child('branch'), child('sibling')])
     catalog(branch, [{ ...child('invalid'), createdAt: -1 }])
 
@@ -439,7 +458,7 @@ describe('SubagentRuntime.listDescendants', () => {
     const failure = new Error('root unavailable')
     vi.spyOn(ctx.sessionQuery, 'observeSession').mockRejectedValueOnce(failure)
     await expect(ctx.subagents.listDescendants(parent.id)).rejects.toBe(failure)
-    const branch = ctx.sessions.create(brandString<SessionId>('branch'))
+    const branch = await createLiveSession(ctx, { id: brandString<SessionId>('branch') })
     catalog(parent.session, [child('branch')])
     vi.spyOn(ctx.sessionQuery, 'observeSession').mockImplementation((id, options) =>
       observe(id, id === branch.id ? { ...options, projectionMode: 'none' } : options),
@@ -450,6 +469,7 @@ describe('SubagentRuntime.listDescendants', () => {
   it('fails before reading when the Session store or query service is absent', async () => {
     const ctx = new Context()
     await mountWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SubagentRuntime)
     await expect(ctx.subagents.listDescendants(brandString<SessionId>('root'))).rejects.toMatchObject({ code: 'SUBAGENT_CONTROL_SESSION_STORE_UNAVAILABLE' })
@@ -468,7 +488,7 @@ describe('SubagentRuntime.listDescendants', () => {
 
   it.each([false, true])('cancels the traversal when a branch read settles (failure: %s)', async (reject) => {
     const { ctx, parent } = await setup([])
-    const branch = ctx.sessions.create(brandString<SessionId>('branch'))
+    const branch = await createLiveSession(ctx, { id: brandString<SessionId>('branch') })
     catalog(parent.session, [child('branch')])
     const controller = new AbortController()
     const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)

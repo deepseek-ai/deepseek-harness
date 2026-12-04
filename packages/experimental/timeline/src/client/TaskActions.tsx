@@ -99,6 +99,15 @@ export function TaskActions({
   const runTask = useCallback(() => {
     void perform(() => request({ action, tree, ...(task === undefined ? {} : { task }) }))
   }, [action, perform, request, task, tree])
+  const closeMenu = useCallback((): void => { setMenu(false) }, [])
+  const toggleMenu = useCallback((): void => { setMenu(!menu) }, [menu])
+  const selectPriority = useCallback((id: string): void => {
+    setMenu(false)
+    const chosen = priorities.find(item => item === id) ?? null
+    /* v8 ignore next -- the priority menu renders only for a single task */
+    if (task === undefined) return
+    if (chosen !== task.priority && setPriority !== undefined) void perform(() => setPriority(chosen), true)
+  }, [perform, setPriority, task])
   const playbackButton = (
     <Button
       className={wholePlan ? 'timeline-playback' : 'timeline-task-action'}
@@ -151,7 +160,7 @@ export function TaskActions({
   )
   return (
     <div className={wholePlan ? 'timeline-plan-controls' : 'timeline-task-controls'}>
-      {wholePlan ? (
+      {wholePlan && (
         <div
           className="timeline-overall"
           role={available ? 'group' : undefined}
@@ -161,7 +170,8 @@ export function TaskActions({
           {available ? playbackControl : null}
           {children}
         </div>
-      ) : (
+      )}
+      {!wholePlan && (
         <div
           className="timeline-task-grid"
           role="group"
@@ -170,7 +180,7 @@ export function TaskActions({
         >
           <Menu
             open={menu}
-            onClose={() => { setMenu(false) }}
+            onClose={closeMenu}
             side="top"
             portal
             compact
@@ -185,7 +195,7 @@ export function TaskActions({
                 aria-haspopup="menu"
                 aria-expanded={menu}
                 disabled={busy || status === 'retired'}
-                onClick={() => { setMenu(!menu) }}
+                onClick={toggleMenu}
               >
                 <IconQueueOutlineRegular size={16} />
                 <span className="timeline-priority-title">{t('priority')}:</span>
@@ -213,12 +223,7 @@ export function TaskActions({
                   parentPriority === null ? t('noPriority') : `${t('inheritedPriority')}: ${parentPriority}`,
               },
             ]}
-            onSelect={(value) => {
-              setMenu(false)
-              const priority = priorities.find(item => item === value) ?? null
-              if (priority !== task.priority && setPriority !== undefined)
-                void perform(() => setPriority(priority), true)
-            }}
+            onSelect={selectPriority}
           />
           {playbackControl}
           <Button

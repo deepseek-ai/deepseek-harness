@@ -328,7 +328,7 @@
       ]
     },
     {
-      // React rules with existing findings, including every react-perf rule, stay off until #9586 clears them.
+      // React rules with existing findings stay off until #9586 clears them.
       "files": [
         "packages/**/*.{ts,tsx}",
         "apps/**/*.{ts,tsx}"
@@ -391,6 +391,19 @@
       "plugins": [
         "typescript"
       ]
-    }
+    },
+    {
+      // React performance rules govern shipped component code; test doubles create their props freely.
+      "files": [
+        "packages/*/*/src/**/*.{ts,tsx}",
+        "apps/*/src/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "react-perf/jsx-no-new-function-as-prop": ["error", { "nativeAllowList": "all" }]
+      },
+      "plugins": [
+        "react-perf"
+      ]
+    },
   ]
 }

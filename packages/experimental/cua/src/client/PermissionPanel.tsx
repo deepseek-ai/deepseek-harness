@@ -71,6 +71,17 @@ function ApplicationIcon({ app, icons, iconsBusy, iconsFailed }: {
   return <span className={css.iconPlaceholder} aria-hidden data-cua-app-icon="placeholder"><IconLayersOutlineRegular size={24} /></span>
 }
 
+/** One application's revocation button, bound to that application. */
+function AppAction({ app, disabled, label, onAction }: {
+  readonly app: CuaApplicationGrant
+  readonly disabled: boolean
+  readonly label: string
+  readonly onAction: PermissionProps['revoke']
+}) {
+  const act = useCallback((): void => { onAction(app.id) }, [app.id, onAction])
+  return <Button size="sm" variant="outline" disabled={disabled} onClick={act}>{label}</Button>
+}
+
 function Applications({ title, apps, icons, iconsBusy, iconsFailed, onAction, label, disabled }: {
   title: string
   apps: readonly CuaApplicationGrant[]
@@ -88,7 +99,7 @@ function Applications({ title, apps, icons, iconsBusy, iconsFailed, onAction, la
         <ApplicationIcon app={app} icons={icons} iconsBusy={iconsBusy} iconsFailed={iconsFailed} />
         <strong>{app.name}</strong>
       </div>
-      <Button size="sm" variant="outline" disabled={disabled} onClick={() => { onAction(app.id) }}>{label}</Button>
+      <AppAction app={app} disabled={disabled} label={label} onAction={onAction} />
     </li>)}</ul>
   </section>
 }

@@ -1,8 +1,9 @@
 /**
- * The status column of the review page's summary: the merge state, the checks that need attention, each reviewer with
- * their outcome, and the changed lines with the linked issues, each in a block of its own. A finished change request
- * shows how it ended, its changed lines, and its reviewers. The blocks read the facts and run the actions of the
- * Session panel's change request card.
+ * The status blocks of a change request, which the review page's summary shows as a column and a change request's
+ * changes view in the Session's right sidebar opens from its header: the merge state, the checks that need attention,
+ * each reviewer with their outcome, and the changed lines with the linked issues, each in a block of its own. A
+ * finished change request shows how it ended, its changed lines, and its reviewers. The blocks read the facts and run
+ * the actions of the Session panel's change request card.
  */
 
 import { useCallback, useState, type ReactNode } from 'react'
@@ -12,7 +13,6 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChangeRequestCheck, ChangeRequestReviewer, ChangeRequestSnapshot } from '@deepseek-ai/dsh-experimental-forge/types'
-import type { ForgeReviewChangeRequest } from '../../types.ts'
 import {
   ChangesRow, FinishedRow, MergeStateRow, reviewOutcome, type ChangeRequestActions,
 } from '../ChangeRequestCard.tsx'
@@ -22,7 +22,7 @@ import {
 } from '../ChangeRequestOverview.tsx'
 import { CheckGlyph } from '../glyphs.tsx'
 import type { NS } from '../locales.ts'
-import { checkCounts } from '../status.ts'
+import { checkCounts, type ChangeRequestEntry } from '../status.ts'
 import overview from '../ChangeRequestOverview.module.css'
 import forge from '../Forge.module.css'
 import css from './ReviewPage.module.css'
@@ -129,6 +129,33 @@ function Checks({ frame, snapshot, actions, t }: StatusProps): ReactNode {
   )
 }
 
+/** The rows of the reviewers menu: a search for someone to ask, or the reviewers to ask again beside the wider search. */
+function RequestReviewRows({ url, list, again, searching, coarsePointer, ask, frame, close, run, onSearch, t }: {
+  readonly url: string
+  readonly list: NonNullable<ChangeRequestActions['reviewerCandidates']>
+  readonly again: readonly ChangeRequestReviewer[]
+  readonly searching: boolean
+  readonly coarsePointer: boolean
+  readonly ask: NonNullable<ChangeRequestActions['requestReviews']>
+  readonly frame: ChangeRequestEntry
+  readonly close: () => void
+  readonly run: (action: () => Promise<void>) => void
+  readonly onSearch: () => void
+  readonly t: Translate
+}) {
+  const choose = useCallback((login: string): void => {
+    close()
+    run(() => ask(frame, [{ kind: 'user', login }]))
+  }, [ask, close, frame, run])
+  const request = useCallback((reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>): void => {
+    close()
+    run(() => ask(frame, [reviewer]))
+  }, [ask, close, frame, run])
+  return searching || again.length === 0
+    ? <ReviewerSearch url={url} list={list} coarsePointer={coarsePointer} t={t} choose={choose} />
+    : <ReviewRequestItems again={again} separated={false} onSearch={onSearch} t={t} onRequest={request} />
+}
+
 /**
  * The reviewers block: the aggregate outcome of an open change request in its heading, then each reviewer with their
  * latest outcome or pending request. When the signed-in user may request reviews of an open change request, its last
@@ -182,20 +209,8 @@ function Reviewers({ frame, snapshot, actions, coarsePointer, t }: StatusProps &
                   {t('reviewPage.requestReview')}
                 </button>
               )}>
-              {searching || again.length === 0
-                ? (
-                  <ReviewerSearch url={snapshot.url} list={requesting.list} coarsePointer={coarsePointer} t={t} choose={(login) => {
-                    close()
-                    run(() => requesting.ask(frame, [{ kind: 'user', login }]))
-                  }} />
-                )
-                : (
-                  <ReviewRequestItems again={again} separated={false} onSearch={startSearch} t={t}
-                    onRequest={(reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>) => {
-                      close()
-                      run(() => requesting.ask(frame, [reviewer]))
-                    }} />
-                )}
+              <RequestReviewRows url={snapshot.url} list={requesting.list} again={again} searching={searching}
+                coarsePointer={coarsePointer} ask={requesting.ask} frame={frame} close={close} run={run} onSearch={startSearch} t={t} />
             </Menu>
           )}
         </div>
@@ -204,32 +219,37 @@ function Reviewers({ frame, snapshot, actions, coarsePointer, t }: StatusProps &
   )
 }
 
-/** Props of the status column and of its blocks. */
+/** The actions the status blocks run. */
+export type StatusActions = Pick<ChangeRequestActions,
+  'openLink' | 'readChecks' | 'rerunChecks' | 'requestReviews' | 'reviewerCandidates' | 'updateBranch' | 'viewChanges'>
+
+/** Props of the status blocks. */
 export interface StatusProps {
   /** The change request. */
-  readonly frame: ForgeReviewChangeRequest
+  readonly frame: ChangeRequestEntry
   /** Its latest snapshot. */
   readonly snapshot: ChangeRequestSnapshot
-  /** The actions the page offers on it. */
-  readonly actions: ChangeRequestActions
+  /** The actions the surface offers on it. */
+  readonly actions: StatusActions
   /** Forge panel copy. */
   readonly t: Translate
 }
 
 /**
- * Render the status column.
+ * Render the status blocks.
  * @param props - the change request, its snapshot, how rows name it, the current time, the actions, the number
- * locale, whether the page's primary pointer is coarse, which keeps the reviewer search from focusing its field, and
- * copy.
+ * locale, whether the page's primary pointer is coarse, which keeps the reviewer search from focusing its field,
+ * whether the changed lines show, which the changes view itself leaves out, and copy.
  * @returns the blocks.
  */
-export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coarsePointer, t }: StatusProps & {
+export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coarsePointer, lines = true, t }: StatusProps & {
   readonly name: string
   readonly now: number
   readonly locale: string
   readonly coarsePointer: boolean
+  readonly lines?: boolean | undefined
 }): ReactNode {
-  const changes = <ChangesRow entry={frame} snapshot={snapshot} name={name} actions={actions} locale={locale} t={t} />
+  const changes = lines && <ChangesRow entry={frame} snapshot={snapshot} name={name} actions={actions} locale={locale} t={t} />
   if (snapshot.state !== 'open') {
     return (
       <>
@@ -256,12 +276,14 @@ export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coar
       <Checks key={`checks:${snapshot.headSha}`} frame={frame} snapshot={snapshot} actions={actions} t={t} />
       <Reviewers key={`reviewers:${snapshot.headSha}`} frame={frame} snapshot={snapshot} actions={actions}
         coarsePointer={coarsePointer} t={t} />
-      <div className={css.statusCard} data-forge-review-changes="">
-        <div className={css.statusRows}>
-          {changes}
-          <IssuesRow snapshot={snapshot} openLink={actions.openLink} t={t} />
+      {(lines || snapshot.closingIssues.length > 0) && (
+        <div className={css.statusCard} data-forge-review-changes="">
+          <div className={css.statusRows}>
+            {changes}
+            <IssuesRow snapshot={snapshot} openLink={actions.openLink} t={t} />
+          </div>
         </div>
-      </div>
+      )}
     </>
   )
 }

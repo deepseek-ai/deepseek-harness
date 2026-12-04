@@ -103,9 +103,9 @@ final class AXAccess {
     }
     deinit { if let framework { dlclose(framework) } }
 
-    private func prepare(_ element: AXUIElement) throws {
+    private func prepare(_ element: AXUIElement, timeout limit: Float? = nil) throws {
         try cancellation.check()
-        let error = AXUIElementSetMessagingTimeout(element, timeout)
+        let error = AXUIElementSetMessagingTimeout(element, limit ?? timeout)
         guard error == .success else { throw failure(error, "set AX messaging timeout") }
     }
     func failure(_ error: AXError, _ operation: String, attribute: String? = nil) -> NativeFailure {
@@ -154,13 +154,25 @@ final class AXAccess {
         guard let value = try attribute(element, name) else { return nil }
         return try elementValue(value, name)
     }
-    func element(at point: CGPoint, owner: ProcessIdentity) throws -> AXUIElement? {
-        let app = AXUIElementCreateApplication(owner.pid)
-        try prepare(app)
+    func hoverElement(at point: WindowPoint, in route: WindowRoute, deadline: ContinuousClock.Instant,
+                      isolation: isolated (any Actor)? = #isolation) async throws -> AXUIElement? {
+        let app = AXUIElementCreateApplication(route.owner.pid)
+        let limit = min(deadline, ContinuousClock.now + .seconds(Double(timeout)))
         var hit: AXUIElement?
-        let error = AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit)
-        if absent(error) { return nil }
+        let error = try await AXHover.hitTest(until: limit, pause: cancellation.pause) { remaining in
+            try cancellation.check()
+            try NativePlatform.verify(route.owner)
+            let window = try NativePlatform.ownedWindow(route.owner.pid, route.windowID)
+            try WindowGeometry.validateObservedSize(observed: route.bounds, current: window.bounds)
+            try prepare(app, timeout: Float(remaining / .seconds(1)))
+            hit = nil
+            return AXUIElementCopyElementAtPosition(app, Float(window.bounds.x + point.x), Float(window.bounds.y + point.y), &hit)
+        }
+        try cancellation.check()
+        // No window of the app at the point, such as a window on another Space, reports an illegal argument.
+        if absent(error) || error == .illegalArgument { return nil }
         guard error == .success else { throw failure(error, "find element at hover point") }
+        guard let hit, try hoverWindowID(hit) == route.windowID else { return nil }
         return hit
     }
     func children(_ element: AXUIElement, _ name: String = "AXChildren") throws -> [AXUIElement] {
@@ -232,6 +244,14 @@ final class AXAccess {
         guard error == .success else { throw failure(error, "resolve window ID") }
         return id == 0 ? nil : id
     }
+    /// If the direct window ID query returns kAXErrorIllegalArgument, use the hit element’s top-level element or window.
+    func hoverWindowID(_ hit: AXUIElement) throws -> UInt32? {
+        do { return try windowID(hit) }
+        catch let failure as NativeFailure where failure.accessibilityError == AXError.illegalArgument.rawValue {
+            guard let container = try element(hit, kAXTopLevelUIElementAttribute) ?? element(hit, kAXWindowAttribute) else { throw failure }
+            return try windowID(container)
+        }
+    }
     func focusedWindowID(_ pid: Int32) throws -> UInt32? {
         guard let focused = try element(AXUIElementCreateApplication(pid), "AXFocusedWindow") else { return nil }
         return try windowID(focused)
@@ -245,17 +265,59 @@ final class AXAccess {
         return StageManagerShelf.matchesWindowSize(info.bounds, actual)
     }
 
+    /// Windows Accessibility exposes for the app, each ID once. AXWindows usually lists only windows on the current Space;
+    /// the focused and main windows can be elsewhere.
+    func exposedWindows(_ pid: Int32) throws -> [(id: UInt32, element: AXUIElement)] {
+        let app = AXUIElementCreateApplication(pid)
+        return try exposedWindows(app, listed: children(app, "AXWindows"))
+    }
+    private func exposedWindows(_ app: AXUIElement, listed: [AXUIElement]) throws -> [(id: UInt32, element: AXUIElement)] {
+        var result: [(id: UInt32, element: AXUIElement)] = []
+        for window in try [element(app, "AXFocusedWindow"), element(app, "AXMainWindow")].compactMap({ $0 }) + listed {
+            if let id = try windowID(window), !result.contains(where: { $0.id == id }) { result.append((id, window)) }
+        }
+        return result
+    }
+
     /// App-scoped show can reopen the app. A window-scoped request can only display its original WindowServer ID.
+    /// Windows on the current Space take precedence over windows that WindowServer places on another Space.
     func selectWindowForShow(_ requested: UInt32?, owner: ProcessIdentity, shelf: StageManagerShelf?) throws -> WindowForShow {
         let app = AXUIElementCreateApplication(owner.pid)
         let windows = try children(app, "AXWindows")
         let observed = NativePlatform.applicationWindows(owner.pid)
         let piles = try shelf?.piles(self) ?? []
         let shelved = Set(piles.flatMap(\.ids))
+        let spaces = WindowSpaces()
+        func exposed() throws -> [(id: UInt32, element: AXUIElement)] { try exposedWindows(app, listed: windows) }
+        func classify(_ owned: WindowInfo, _ match: AXUIElement?) throws -> OtherSpaceWindow {
+            let actual = try match.flatMap { try bounds($0) }
+            return OtherSpaceWindow.classify(orderedIn: spaces.isOrderedIn(owned.windowID), exposed: match != nil,
+                minimized: try match.flatMap { try boolean($0, "AXMinimized") }, stageManager: shelf != nil,
+                fullSize: actual.map { StageManagerShelf.matchesWindowSize(owned.bounds, $0) } ?? false)
+        }
+        func selectOtherSpace(_ candidates: [(id: UInt32, owned: WindowInfo, match: AXUIElement?)]) throws -> WindowForShow? {
+            guard let picked = try OtherSpaceWindow.select(candidates, classify: { try classify($0.owned, $0.match) }) else {
+                return nil
+            }
+            switch picked.state {
+            case .displayed: return .visible(picked.item.id)
+            case .minimized:
+                if let match = picked.item.match { return .needs(.otherSpace(picked.item.id, match)) }
+                throw elsewhere("Cannot confirm whether window \(picked.item.id) on another Space is minimized or closed.")
+            case .strip: return .expandElsewhere(picked.item.id)
+            case .unknown: throw elsewhere("Cannot confirm whether window \(picked.item.id) on another Space is minimized or closed.")
+            case .closed: return nil
+            }
+        }
         if let requested {
             let missing = NativeFailure(code: "WINDOW_UNAVAILABLE",
                 message: "The selected window is no longer available. Use app.show() to reopen the app, then select a current window from app.getWindows().")
             guard let owned = observed.first(where: { $0.windowID == requested }) else { throw missing }
+            if owned.onCurrentSpace == false {
+                let match = try exposed().first { $0.id == requested }?.element
+                guard let selected = try selectOtherSpace([(requested, owned, match)]) else { throw missing }
+                return selected
+            }
             if shelved.contains(requested) { return .needs(.shelf(requested)) }
             let match = try windows.first(where: { try windowID($0) == requested })
             let minimized = try match.flatMap { try boolean($0, "AXMinimized") }
@@ -265,19 +327,17 @@ final class AXAccess {
             return .needs(.window(requested, match))
         }
 
-        let focused = try element(app, "AXFocusedWindow")
-        let main = try element(app, "AXMainWindow")
-        var seen = Set<UInt32>()
+        let candidates = try exposed()
         var minimized: (UInt32, AXUIElement)?
         var inPile: UInt32?
-        for window in [focused, main].compactMap({ $0 }) + windows {
-            guard let id = try windowID(window), seen.insert(id).inserted,
-                  let owned = observed.first(where: { $0.windowID == id && $0.layer == 0 }) else { continue }
+        for (id, window) in candidates {
+            guard let owned = observed.first(where: { $0.windowID == id && $0.layer == 0 }), owned.onCurrentSpace != false else { continue }
             let state = try boolean(window, "AXMinimized")
             if state != true, try displayedForShow(owned, window: window, shelf: shelf, piles: piles) { return .visible(id) }
             if shelved.contains(id) || (shelf != nil && owned.isOnScreen && state == false) { inPile = inPile ?? id }
             if minimized == nil && state == true && owned.onCurrentSpace == true { minimized = (id, window) }
         }
+        let seen = Set(candidates.map(\.id))
         if shelf == nil, let other = observed.first(where: { $0.layer == 0 && $0.isOnScreen && !seen.contains($0.windowID) }) {
             return .visible(other.windowID)
         }
@@ -287,6 +347,11 @@ final class AXAccess {
         if let member = observed.first(where: { movable.contains($0.windowID) }) { return .needs(.shelf(member.windowID)) }
         if let (id, window) = minimized { return .needs(.window(id, window)) }
         if let id = inPile ?? observed.first(where: { shelved.contains($0.windowID) })?.windowID { return .needs(.shelf(id)) }
+
+        let otherSpace = observed
+            .filter { $0.layer == 0 && $0.onCurrentSpace == false }
+            .map { owned in (owned.windowID, owned, candidates.first { $0.id == owned.windowID }?.element) }
+        if let selected = try selectOtherSpace(otherSpace) { return selected }
         return .needs(.application)
     }
     /// An unsupported raise permits explicit deminimization. Other AX failures can have an unknown outcome.

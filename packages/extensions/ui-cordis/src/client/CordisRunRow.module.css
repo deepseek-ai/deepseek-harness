@@ -5,24 +5,33 @@
 }
 
 .row {
-  display: flex;
-  align-items: center;
   min-height: 32px;
 }
 
-.icon {
-  display: inline-flex;
-  flex: none;
-  margin-right: 8px;
+/* The header is a DisclosureRow. The `.card` prefix outranks that primitive's
+   single-class rules where both set a property. The inspect button ends the
+   line, so the line must not clip its focus ring. */
+.card .row {
+  overflow: visible;
+}
+
+.card .icon {
   color: var(--dsw-alias-state-business-primary);
 }
 
-.title {
+.card .title {
   flex: none;
   color: var(--dsw-alias-state-business-primary);
   font-size: 14px;
   font-weight: 500;
   line-height: 24px;
+}
+
+/* The header text fills the line, so the summary absorbs the free width and
+   the state readout and inspect button stay at the line's end. */
+.content {
+  flex: 1;
+  min-width: 0;
 }
 
 .separator {

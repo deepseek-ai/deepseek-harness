@@ -151,7 +151,6 @@ export class QueryActivity {
   }
 
   private finish(finishReason: string, finalResponse: string): void {
-    if (this.closed) return
     try {
       if (this.commandId !== undefined) this.transport.notify('session.query.completed', {
         sessionId: this.agent.session.id, commandId: this.commandId, finishReason, finalResponse,

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Bots de Feishu/Lark",
+    "description": "Crea bots de Feishu o Lark escaneando un código QR, ejecuta cada uno mediante el conector de IM y comprueba qué le falta aún a su aplicación."
+  }
+}

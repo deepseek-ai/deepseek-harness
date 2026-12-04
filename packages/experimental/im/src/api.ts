@@ -16,7 +16,7 @@ import type { ToolRestriction } from '@deepseek-ai/dsh-tools'
 // ---------------------------------------------------------------------------------------------------------------
 // Identities
 
-/** Operator-configured admission source id. */
+/** Id of an admission rule a plugin provides through {@link ImSources}. */
 export type ImSourceId = Branded<'ImSourceId'>
 /** Global chat identity: `${botId}|${chat.id}`. */
 export type ImChatKey = Branded<'ImChatKey'>
@@ -24,8 +24,8 @@ export type ImChatKey = Branded<'ImChatKey'>
 export type ImMessageKey = Branded<'ImMessageKey'>
 
 /**
- * Brand a configured source id, so an operator-configured `sources[].id` becomes the value `ImChat.source` carries.
- * @param value - the configured source id.
+ * Brand a source id, so the `id` of a provided admission rule becomes the value `ImChat.source` carries.
+ * @param value - the source id.
  * @returns the same text, branded as an {@link ImSourceId}.
  */
 export function ImSourceId(value: string): ImSourceId { return brandString<ImSourceId>(value) }
@@ -125,8 +125,8 @@ export interface ImMessageEvent {
    * Send into the chat quoting this message (and in its thread, if any); its adapter referrer rides on the target.
    * `quote` is attached only while this message remains stored in `im_messages`: if `maxRecords` or `retentionMs`
    * removed it, the reply still publishes into the same chat (and thread) without a quote instead of failing.
-   * The publication carries no session, so the chat's admission is its only gate (`sources[].writable` governs the
-   * publications a session claims).
+   * The publication carries no session, so the chat's admission is its only gate (the source's `writable` governs
+   * the publications a session claims).
    */
   reply(content: Fragment, options?: ImSendOptions): Promise<ImSendResult>
   /** Send into the same chat without quote, under the same gates as {@link reply}. */
@@ -293,7 +293,7 @@ declare module '@deepseek-ai/cordis' {
  * stored nor emitted. `writable` grants sessions the right to publish into the chat.
  */
 export interface ImSourceConfig {
-  /** Stable operator id (branded as {@link ImSourceId} on `ImChat.source`). */
+  /** Stable id the providing plugin chooses (branded as {@link ImSourceId} on `ImChat.source`). */
   id: string
   /** Bot id `lark:cli_xxx` | `qq:102106848` | `*`. */
   bot: string
@@ -305,15 +305,98 @@ export interface ImSourceConfig {
   writable: boolean
   /** `all` (default; history needs non-addressed messages) or only addressed messages. */
   store: 'all' | 'addressed'
+  /**
+   * The dispatcher session of this source's addressed, otherwise unhandled messages (key `im:dispatcher:<id>`).
+   * Absent, they are ignored.
+   */
+  dispatch?: ImSourceDispatch | undefined
 }
 
 /**
- * Deployment configuration of the IM host: the admission rules plus the limits the store, the send pipeline and the
- * `im_*` tools enforce. The schemastery value with the field defaults lives in `config.ts`.
+ * The dispatcher session of one source: one hosted session (key `im:dispatcher:<source id>`, owner `dispatcher`) that
+ * accumulates a binding per chat it hears and reads every message with a chat header.
+ */
+export interface ImSourceDispatch {
+  /** Agent preset of the dispatcher session. */
+  agentPreset: string
+  /** Explicit model-provider route. */
+  provider: string
+  /** Model id on the configured provider route. */
+  model: string
+  /** Absolute working directory of the dispatcher session. */
+  cwd: string
+  /** Output renderer id (default `none`: only the agent's own IM tools publish). */
+  output: string
+  /** How a dispatched message reaches the agent (default `steer`). */
+  delivery: ImDeliveryMode
+  /**
+   * Global tools the dispatcher session keeps visible (the composition's `restrict`). The dispatcher answers chats
+   * that share one history, so its owner can withdraw tools that must not act for every chat at once.
+   */
+  restrict?: {
+    /** Global tool names that stay visible; everything else is removed. */
+    allow?: string[]
+    /** Global tool names removed from visibility. */
+    deny?: string[]
+  } | undefined
+  /** Guidance text rendered in the dispatcher prompt section (`im:dispatcher`, order 81) for this source's session. */
+  prompt: string
+}
+
+/** {@link ImSourceDispatch} as a plugin provides it: the fields with a schema default may be omitted. */
+export type ImSourceDispatchInput =
+  & Pick<ImSourceDispatch, 'agentPreset' | 'provider' | 'model' | 'cwd' | 'restrict'>
+  & Partial<Pick<ImSourceDispatch, 'output' | 'delivery' | 'prompt'>>
+
+/**
+ * An admission rule as a plugin provides it (`ctx.im.sources.provide`): {@link ImSourceConfig} whose fields with a
+ * schema default may be omitted; the host resolves it with the schema `SourceConfig`.
+ */
+export type ImSourceInput =
+  & Pick<ImSourceConfig, 'id' | 'bot' | 'chats' | 'users'>
+  & Partial<Pick<ImSourceConfig, 'writable' | 'store'>>
+  & { dispatch?: ImSourceDispatchInput | undefined }
+
+/**
+ * The admission rules of the host (`ctx.im.sources`): the rules plugins provide at run time, in the order they were
+ * provided. The first matching rule admits a chat; a chat no rule matches is neither stored nor emitted.
+ */
+export interface ImSources {
+  /**
+   * Add one admission rule until the returned function withdraws it. A rule's id is unique among the provided
+   * rules. Withdrawing it stops admitting its chats; messages it already admitted that are still pending stay
+   * pending until a rule with the same id is provided again or the start-up wait (`sourceWaitMs`) has passed.
+   * @param source - the rule; omitted fields take the schema defaults of `SourceConfig`.
+   * @returns the function that withdraws the rule; calling it again does nothing.
+   * @throws ImError `configuration` for an empty id or bot, a duplicate id, or a dispatcher with a relative `cwd`.
+   */
+  provide(source: ImSourceInput): () => void
+  /**
+   * Validate one rule as {@link ImSources.provide} would, without adding it, so a caller can refuse a rule before it
+   * stores anything; whether another rule already carries its id is not checked.
+   * @param source - the rule.
+   * @throws ImError `configuration` for an empty id or bot, or a dispatcher with a relative `cwd`.
+   */
+  check(source: ImSourceInput): void
+  /**
+   * The rule with one id.
+   * @param id - the source id.
+   * @returns the rule, or undefined when none carries that id.
+   */
+  get(id: string): ImSourceConfig | undefined
+  /**
+   * Every rule in admission order.
+   * @returns the provided rules, in the order they were provided.
+   */
+  list(): ImSourceConfig[]
+}
+
+/**
+ * Deployment configuration of the IM host: the limits the store, the send pipeline and the `im_*` tools enforce.
+ * Admission rules are not configured here; plugins provide them through `ctx.im.sources.provide`. The schemastery
+ * value with the field defaults lives in `config.ts`.
  */
 export interface ImConfig {
-  /** Ordered admission rules; the first match admits. Chats matched by no source are neither stored nor emitted. */
-  sources: ImSourceConfig[]
   /** Minimum age before settled records may expire, ms. */
   retentionMs: number
   /** Maximum retained message records per chat. */
@@ -329,6 +412,12 @@ export interface ImConfig {
    * recovery remain held (default 30 s).
    */
   compositionWarnMs: number
+  /**
+   * How long after start a pending message whose source is not registered stays pending, ms: plugins that provide
+   * sources start after the host, and a message they admitted before a restart waits for its rule instead of settling
+   * as `ignored`. Once the wait has passed, such a message settles as `ignored` with reason `source <id> removed`.
+   */
+  sourceWaitMs: number
   /** Inbound media admission: whether admitted images and files are downloaded for the model, and their bounds. */
   media: {
     /** Download admitted images and files so the model can read them; `false` keeps only their labels. */
@@ -376,49 +465,6 @@ export interface ImConfig {
      * the model's own file tools and its subagents can read it.
      */
     fileDir: string
-  }
-  /**
-   * Default dispatcher: the innermost `im/message` listener. Absent, a message no listener handled is ignored;
-   * present, every addressed message no listener handled reaches one shared hosted session (`im:dispatcher`).
-   */
-  defaultDispatch?: ImDispatcherConfig | undefined
-}
-
-/**
- * The default dispatcher of messages no other listener handled: one hosted session (key `im:dispatcher`, owner
- * `dispatcher`) that accumulates a binding per chat it hears and reads every message with a chat header.
- */
-export interface ImDispatcherConfig {
-  /** Agent preset of the dispatcher session. */
-  agentPreset: string
-  /** Explicit model-provider route. */
-  provider: string
-  /** Model id on the configured provider route. */
-  model: string
-  /** Absolute working directory of the dispatcher session. */
-  cwd: string
-  /** Output renderer id (default `none`: only the agent's own IM tools publish). */
-  output: string
-  /** How a dispatched message reaches the agent (default `steer`). */
-  delivery: ImDeliveryMode
-  /**
-   * Global tools the dispatcher session keeps visible (the composition's `restrict`). The dispatcher answers chats
-   * that share one history, so an operator can withdraw tools that must not act for every chat at once.
-   */
-  restrict?: {
-    /** Global tool names that stay visible; everything else is removed. */
-    allow?: string[]
-    /** Global tool names removed from visibility. */
-    deny?: string[]
-  } | undefined
-  /** The prompt section rendered for the dispatcher session only. */
-  prompt: {
-    /** Unique section name in the system prompt (default `im:dispatcher`). */
-    name: string
-    /** Position among the sections (default 81, right after `tool:im`). */
-    order: number
-    /** Guidance text of the dispatcher session. */
-    text: string
   }
 }
 
@@ -658,6 +704,7 @@ export interface ImOutputs {
  * and status calls. Plugins and tools consume this interface rather than the concrete service.
  */
 export interface ImApi {
+  readonly sources: ImSources
   readonly sessions: ImSessions
   readonly history: ImHistory
   readonly outputs: ImOutputs
@@ -682,9 +729,10 @@ export interface ImApi {
   status(): ImStatus
 }
 
-/** Read-only snapshot of the deployment: mounted bots, configured sources, sessions and the work still pending. */
+/** Read-only snapshot of the deployment: mounted bots, admission rules, sessions and the work still pending. */
 export interface ImStatus {
   bots: { id: string; platform: string; sid: string; status: number }[]
+  /** The provided rules, in admission order. */
   sources: ImSourceConfig[]
   sessions: ImSessionRecord[]
   pendingDeliveries: number

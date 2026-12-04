@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Button, IconQuestionOutlineRegular, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ProgressPrecision } from '../policy.ts'
-import type { IntervalReport, TimelineView } from '../records.ts'
+import type { IntervalReport, Priority, TimelineView } from '../records.ts'
 import { measureAll } from '../tasks.ts'
 import type { DetailTarget } from './navigation.ts'
 import { ReportDetails } from './ReportDetails.tsx'
@@ -106,6 +106,11 @@ function TaskDetails({
   const toggleNote = useCallback(() => {
     draft.update({ open: !noteOpen })
   }, [draft, noteOpen])
+  const choosePriority = useCallback(async (priority: Priority): Promise<void> => {
+    /* v8 ignore next -- the action bar renders only for a task this view still holds */
+    if (tree === undefined || task === undefined) return
+    await setPriority({ tree: tree.id, task: task.id, priority })
+  }, [setPriority, task, tree])
   if (tree === undefined || task === undefined)
     return (
       <>
@@ -176,7 +181,7 @@ function TaskDetails({
           task={task}
           status={measure?.status ?? task.status}
           request={requestTask}
-          setPriority={priority => setPriority({ tree: tree.id, task: task.id, priority })}
+          setPriority={choosePriority}
           annotationOpen={noteOpen}
           annotate={toggleNote}
           t={t}

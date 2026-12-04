@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import {
@@ -13,6 +14,15 @@ import type { ExportMessage, ExportSessionFile } from '../src/format.ts'
 
 const BASE = Date.UTC(2026, 10, 11, 2, 0, 0)
 const at = (ms: number): string => new Date(BASE + ms).toISOString()
+
+let ctx: Context
+
+beforeEach(async () => {
+  ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+})
+
+afterEach(async () => { await ctx.fiber.dispose() })
 
 function message(
   id: number,
@@ -45,10 +55,12 @@ function convert(file: ExportSessionFile, images?: ReadonlyMap<string, ImageAtta
 }
 
 /** Validate through the same seed checks as a live Session and project model history. */
-function history(events: readonly SessionEvent[]) {
+async function history(ctx: Context, events: readonly SessionEvent[]) {
   const id = SessionId('imported')
-  const session = Session.create(id, events, {
-    version: SESSION_FORMAT_VERSION, id, createdAt: events[0]?.time ?? 0, cwd: '/tmp/imported', isSeeded: false,
+  const session = await createUnpublishedSession(ctx, {
+    id, seed: events, header: {
+      version: SESSION_FORMAT_VERSION, id, createdAt: events[0]?.time ?? 0, cwd: '/tmp/imported', isSeeded: false,
+    },
   })
   return session.deriveMessages().map(({ role, content }) => ({ role, content }))
 }
@@ -125,7 +137,7 @@ describe('messageTime', () => {
 })
 
 describe('convertConversation', () => {
-  it('maps questions, reasoning, and answers to completed turns with the original title and times', () => {
+  it('maps questions, reasoning, and answers to completed turns with the original title and times', async () => {
     const converted = convert(conversation([
       message(1, null, 'USER', [ask('What is 2 + 2?')], { time: 1_000 }),
       // The export stamps a reply a few milliseconds before its question.
@@ -153,7 +165,7 @@ describe('convertConversation', () => {
     expect(turnEnds(converted.events)).toEqual([{ kind: 'completed' }, { kind: 'completed' }])
     const assistant = converted.events.find(event => event.type === 'assistant/message')
     expect(assistant?.data).toMatchObject({ turn: 1, step: 1, stream: [], message: { source: { kind: 'model', ...IMPORTED_MODEL_SOURCE } } })
-    expect(history(converted.events)).toEqual([
+    expect((await history(ctx, converted.events))).toEqual([
       { role: 'user', content: [{ type: 'text', text: 'What is 2 + 2?' }] },
       { role: 'assistant', content: [{ type: 'reasoning', text: 'Add them.' }, { type: 'text', text: '4' }] },
       { role: 'user', content: [{ type: 'text', text: 'And 3 + 3?' }] },
@@ -161,12 +173,12 @@ describe('convertConversation', () => {
     ])
   })
 
-  it('ignores empty text and fragments that do not belong to the message role', () => {
+  it('ignores empty text and fragments that do not belong to the message role', async () => {
     const converted = convert(conversation([
       message(1, null, 'USER', [think('stray'), ask('q')]),
       message(2, 1, 'ASSISTANT', [think(''), ask('stray request'), { type: 'FILE', files: [] }, answer(''), answer('a')]),
     ]))
-    expect(history(converted.events)).toEqual([
+    expect((await history(ctx, converted.events))).toEqual([
       { role: 'user', content: [{ type: 'text', text: 'q' }] },
       { role: 'assistant', content: [{ type: 'text', text: 'a' }] },
     ])
@@ -187,7 +199,7 @@ describe('convertConversation', () => {
     expect(converted.events.find(event => event.type === 'session/title')?.data).toMatchObject({ title: converted.title })
   })
 
-  it('writes one empty text block for a user message without content, in the first turn and later', () => {
+  it('writes one empty text block for a user message without content, in the first turn and later', async () => {
     const converted = convert(conversation([
       message(1, null, 'USER', [ask('  ')]),
       message(2, 1, 'ASSISTANT', [answer('a1')]),
@@ -197,7 +209,7 @@ describe('convertConversation', () => {
       message(6, 5, 'ASSISTANT', [answer('a3')]),
     ]))
     // Seed validation and the model-history projection accept the empty block.
-    expect(history(converted.events)).toEqual([
+    expect((await history(ctx, converted.events))).toEqual([
       { role: 'user', content: [{ type: 'text', text: '' }] },
       { role: 'assistant', content: [{ type: 'text', text: 'a1' }] },
       { role: 'user', content: [{ type: 'text', text: '' }] },
@@ -208,7 +220,7 @@ describe('convertConversation', () => {
     expect(JSON.stringify(converted.events)).not.toContain('[empty message]')
   })
 
-  it('replays searches and opened pages as web tool steps split at later reasoning', () => {
+  it('replays searches and opened pages as web tool steps split at later reasoning', async () => {
     const converted = convert(conversation([
       message(1, null, 'USER', [ask('Find a bus route')]),
       message(2, 1, 'ASSISTANT', [
@@ -271,10 +283,10 @@ describe('convertConversation', () => {
     expect(results[2]?.data.message.content).toEqual([{ type: 'text', text: 'Error: the page could not be opened.' }])
     expect(converted.events.map(event => event.time - BASE).filter((time, index, all) => time !== all[index - 1]))
       .toEqual([1_000, 3_000, 5_000, 8_000])
-    expect(history(converted.events).map(item => item.role)).toEqual(['user', 'assistant', 'tool', 'assistant', 'tool', 'tool', 'assistant'])
+    expect((await history(ctx, converted.events)).map(item => item.role)).toEqual(['user', 'assistant', 'tool', 'assistant', 'tool', 'tool', 'assistant'])
   })
 
-  it('splits steps at a stage_id change and keeps one stage in one step', () => {
+  it('splits steps at a stage_id change and keeps one stage in one step', async () => {
     const converted = convert(conversation([
       message(1, null, 'USER', [ask('q')]),
       message(2, 1, 'ASSISTANT', [
@@ -299,11 +311,11 @@ describe('convertConversation', () => {
     ])
     const calls = converted.events.flatMap(event => event.type === 'tool/call' ? [event.data] : [])
     expect(calls.map(call => [call.step, call.name])).toEqual([[1, 'web_search'], [2, 'web_fetch'], [2, 'web_fetch']])
-    expect(history(converted.events).map(item => item.role))
+    expect((await history(ctx, converted.events)).map(item => item.role))
       .toEqual(['user', 'assistant', 'tool', 'assistant', 'tool', 'tool', 'assistant'])
   })
 
-  it('keeps a step holding only text open until the next staged call joins it', () => {
+  it('keeps a step holding only text open until the next staged call joins it', async () => {
     const converted = convert(conversation([
       message(1, null, 'USER', [ask('q')]),
       message(2, 1, 'ASSISTANT', [
@@ -323,7 +335,7 @@ describe('convertConversation', () => {
     ])
     expect(assistants[1]?.message.content).toEqual([expect.objectContaining({ type: 'tool-call', name: 'web_fetch' })])
     // A call-less step that is not last would put two assistant messages in a row.
-    const roles = history(converted.events).map(item => item.role)
+    const roles = (await history(ctx, converted.events)).map(item => item.role)
     expect(roles).toEqual(['user', 'assistant', 'tool', 'assistant', 'tool', 'assistant'])
     expect(roles.filter((role, index) => role === 'assistant' && roles[index - 1] === 'assistant')).toEqual([])
   })
@@ -350,7 +362,7 @@ describe('convertConversation', () => {
     expect(turnEnds(converted.events)).toEqual([{ kind: 'completed' }])
   })
 
-  it('replays nothing for notices the website shows outside the reply and writes read links as Markdown', () => {
+  it('replays nothing for notices the website shows outside the reply and writes read links as Markdown', async () => {
     const converted = convert(conversation([
       message(1, null, 'USER', [ask('q')]),
       message(2, 1, 'ASSISTANT', [
@@ -377,7 +389,7 @@ describe('convertConversation', () => {
     ]))
     expect(types(converted.events)).not.toContain('tool/call')
     // Each record keeps its own text block; one line per result named by url or title.
-    expect(history(converted.events)[1]?.content).toEqual([
+    expect((await history(ctx, converted.events))[1]?.content).toEqual([
       { type: 'reasoning', text: 'Read the links.' },
       { type: 'text', text: '[Page A](https://example.com/a)\n[https://example.com/b](https://example.com/b)\nTitled' },
       { type: 'text', text: 'done' },
@@ -401,7 +413,7 @@ describe('convertConversation', () => {
     ])
   })
 
-  it('replays nothing for an image search or an opened page without an address', () => {
+  it('replays nothing for an image search or an opened page without an address', async () => {
     const converted = convert(conversation([
       message(1, null, 'USER', [ask('What is this?')]),
       message(2, 1, 'ASSISTANT', [
@@ -424,13 +436,13 @@ describe('convertConversation', () => {
     const calls = converted.events.flatMap(event => event.type === 'tool/call' ? [event.data] : [])
     expect(calls.map(call => [call.step, call.name, call.arguments])).toEqual([[1, 'web_fetch', '{"url":"https://a.example/macaw"}']])
     // The reasoning before the page open joins its step: the image search opened none of its own.
-    expect(history(converted.events).map(item => item.role)).toEqual(['user', 'assistant', 'tool', 'assistant'])
-    expect(history(converted.events)[1]?.content).toEqual([
+    expect((await history(ctx, converted.events)).map(item => item.role)).toEqual(['user', 'assistant', 'tool', 'assistant'])
+    expect((await history(ctx, converted.events))[1]?.content).toEqual([
       { type: 'reasoning', text: 'Search by image.' },
       { type: 'reasoning', text: 'Open the best page.' },
       expect.objectContaining({ type: 'tool-call', name: 'web_fetch' }),
     ])
-    expect(history(converted.events)[3]?.content).toEqual([{ type: 'text', text: 'A scarlet macaw.' }])
+    expect((await history(ctx, converted.events))[3]?.content).toEqual([{ type: 'text', text: 'A scarlet macaw.' }])
     expect(turnEnds(converted.events)).toEqual([{ kind: 'completed' }])
   })
 
@@ -449,7 +461,7 @@ describe('convertConversation', () => {
     expect(turnEnds(converted.events)).toEqual([{ kind: 'completed' }])
   })
 
-  it('keeps the question but excludes failed and templated replies from model history', () => {
+  it('keeps the question but excludes failed and templated replies from model history', async () => {
     const converted = convert(conversation([
       message(1, null, 'USER', [ask('q1')]),
       message(2, 1, 'ASSISTANT', [answer('broken')], { status: 'FAILED' }),
@@ -475,7 +487,7 @@ describe('convertConversation', () => {
       { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_EMPTY_REPLY', message: 'The original reply has no importable content.' } },
       { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_NO_REPLY', message: 'The export contains no reply to this message.' } },
     ])
-    expect(history(converted.events)).toEqual(['q1', 'q2', 'q3', 'q4', 'q5'].map(text => ({ role: 'user', content: [{ type: 'text', text }] })))
+    expect((await history(ctx, converted.events))).toEqual(['q1', 'q2', 'q3', 'q4', 'q5'].map(text => ({ role: 'user', content: [{ type: 'text', text }] })))
   })
 
   it('maps an unrecognized status to one fixed code and names it only in the message', () => {
@@ -489,7 +501,7 @@ describe('convertConversation', () => {
     }])
   })
 
-  it('leaves out a question together with its reply withdrawn by content filtering', () => {
+  it('leaves out a question together with its reply withdrawn by content filtering', async () => {
     const converted = convert(conversation([
       message(1, null, 'USER', [ask('withdrawn first')]),
       message(2, 1, 'ASSISTANT', [answer('withdrawn text')], { status: 'CONTENT_FILTER' }),
@@ -504,14 +516,14 @@ describe('convertConversation', () => {
     expect(converted.events.flatMap(event => event.type === 'turn/start' ? [event.data.turn] : [])).toEqual([1, 2])
     expect(turnEnds(converted.events)).toEqual([{ kind: 'completed' }, { kind: 'completed' }])
     expect(converted.createdAt).toBe(BASE + 3000)
-    expect(history(converted.events).map(item => resultText(item.content))).toEqual(['q2', 'a2', 'q4', 'a4'])
+    expect((await history(ctx, converted.events)).map(item => resultText(item.content))).toEqual(['q2', 'a2', 'q4', 'a4'])
     expect(() => convert(conversation([
       message(1, null, 'USER', [ask('q')]),
       message(2, 1, 'ASSISTANT', [answer('a')], { status: 'CONTENT_FILTER' }),
     ]))).toThrow(new ExportConversationError('every question of the conversation was withdrawn by content filtering'))
   })
 
-  it('writes synthetic file cards for files whose bytes are not stored and image blocks for saved images', () => {
+  it('writes synthetic file cards for files whose bytes are not stored and image blocks for saved images', async () => {
     const files = {
       type: 'FILE',
       files: [
@@ -525,7 +537,7 @@ describe('convertConversation', () => {
     const report = syntheticFile('doc-1', 'report.pdf', 2048)
     expect(report.attachmentId).toBe(`sha256:${createHash('sha256').update('deepseek-chat-export:doc-1').digest('hex')}`)
     // Without a stored image every file is a card; the ids are deterministic in the export file ids.
-    expect(history(convert(file).events)[0]).toEqual({
+    expect((await history(ctx, convert(file).events))[0]).toEqual({
       role: 'user',
       content: [
         { type: 'file', attachment: syntheticFile('img-1', 'chart.png', 10) },
@@ -538,7 +550,7 @@ describe('convertConversation', () => {
       attachmentId: AttachmentId(`sha256:${'a'.repeat(64)}`), mediaType: 'image/png', bytes: 10, width: 2, height: 2, name: 'chart.png',
     }
     // A stored image replaces its card; a stored reference under a non-image id is ignored.
-    expect(history(convert(file, new Map([['img-1', image], ['doc-1', image]])).events)[0]).toEqual({
+    expect((await history(ctx, convert(file, new Map([['img-1', image], ['doc-1', image]])).events))[0]).toEqual({
       role: 'user',
       content: [
         { type: 'image', attachment: image },
@@ -548,12 +560,12 @@ describe('convertConversation', () => {
       ],
     })
     const imageOnly = conversation([message(1, null, 'USER', [{ type: 'FILE', files: [files.files[0]] }])])
-    expect(history(convert(imageOnly, new Map([['img-1', image]])).events)[0]?.content).toEqual([{ type: 'image', attachment: image }])
+    expect((await history(ctx, convert(imageOnly, new Map([['img-1', image]])).events))[0]?.content).toEqual([{ type: 'image', attachment: image }])
     const cardOnly = conversation([message(1, null, 'USER', [{ type: 'FILE', files: [files.files[2]] }])])
-    expect(history(convert(cardOnly).events)[0]?.content).toEqual([{ type: 'file', attachment: report }])
+    expect((await history(ctx, convert(cardOnly).events))[0]?.content).toEqual([{ type: 'file', attachment: report }])
   })
 
-  it('names a synthetic file card by the sanitized leaf name and defaults a missing size to zero', () => {
+  it('names a synthetic file card by the sanitized leaf name and defaults a missing size to zero', async () => {
     const entry = (id: string, file_name: string, size?: number) => ({
       id, file_name, is_image: false, export_path: null, ...size === undefined ? {} : { file_size: size },
     })
@@ -561,7 +573,7 @@ describe('convertConversation', () => {
       type: 'FILE',
       files: [entry('old-1', 'legacy.txt'), entry('path-1', 'C:\\Users\\me\\Desktop\\notes.md', 7), entry('ctl-1', 'bad\u0000name.csv', 3), entry('blank-1', ' \u001f ', 1)],
     }])]))
-    const refs = history(converted.events)[0]?.content.flatMap(block => block.type === 'file' ? [block.attachment] : [])
+    const refs = (await history(ctx, converted.events))[0]?.content.flatMap(block => block.type === 'file' ? [block.attachment] : [])
     expect(refs).toEqual([
       syntheticFile('old-1', 'legacy.txt', 0),
       syntheticFile('path-1', 'notes.md', 7),
@@ -570,13 +582,13 @@ describe('convertConversation', () => {
     ])
   })
 
-  it('drops a reply without a preceding question and requires at least one question', () => {
+  it('drops a reply without a preceding question and requires at least one question', async () => {
     const converted = convert(conversation([
       message(1, null, 'ASSISTANT', [answer('greeting')]),
       message(2, 1, 'USER', [ask('q')]),
       message(3, 2, 'ASSISTANT', [answer('a')]),
     ]))
-    expect(history(converted.events).map(item => item.content)).toEqual([[{ type: 'text', text: 'q' }], [{ type: 'text', text: 'a' }]])
+    expect((await history(ctx, converted.events)).map(item => item.content)).toEqual([[{ type: 'text', text: 'q' }], [{ type: 'text', text: 'a' }]])
     expect(() => convert(conversation([message(1, null, 'ASSISTANT', [answer('alone')])])))
       .toThrow(new ExportConversationError('conversation has no user message'))
   })

@@ -12,6 +12,7 @@ import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
 import { Context } from '@deepseek-ai/cordis'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { LocalAttachmentStore } from '@deepseek-ai/dsh-attachment-local'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -164,13 +165,14 @@ async function measure(workload: keyof typeof WORKLOADS) {
   const ctx = new Context()
   try {
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(ImageReadSessionQuery)
     await ctx.plugin(LocalAttachmentStore, { dshHome: root })
     const refs: ImageAttachmentRef[] = []
     for (let ordinal = 0; ordinal < WORKLOADS[workload].images; ordinal++) {
       refs.push(await ctx.attachments.saveImage({ data: image(ordinal), mediaType: 'image/png' }))
     }
-    const session = ctx.sessions.create(brandString<SessionId>('synthetic-image-history'), { meta: { cwd: '/synthetic-image-history' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('synthetic-image-history'), meta: { cwd: '/synthetic-image-history' } })
     populate(session, WORKLOADS[workload].turns, refs)
     let timing: Timings = {
       historyObservations: 0, historyQueries: 0, historySnapshots: 0,

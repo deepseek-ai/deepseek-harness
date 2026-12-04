@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { JobsSnapshot, JobView, ObservedJob } from '@deepseek-ai/dsh-api-job-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
@@ -45,15 +45,6 @@ export type JobsSectionProps =
   & PropsLocale<typeof NS>
   & InjectFace<JobsSectionInjected>
   & PropsStore<ReturnType<typeof createJobsSectionStore>>
-
-/** Business face of the running dot on the Session panel toggle. */
-export type JobsRunningIndicatorInjected = Pick<JobsSectionInjected, 'hooks' | 'watchRows'>
-
-/** Full props of the running dot on the Session panel toggle. */
-export type JobsRunningIndicatorProps =
-  PropsRuntime<'conversation.session.panel.indicator'>
-  & PropsLocale<typeof NS>
-  & InjectFace<JobsRunningIndicatorInjected>
 
 /** Stable empty list so a session with no jobs keeps one array identity. */
 const NO_JOBS: readonly JobView[] = []
@@ -190,15 +181,15 @@ function ordered(jobs: readonly JobView[]): JobView[] {
 type KillState = 'idle' | 'armed' | 'pending' | 'failed'
 
 /** One job row plus, when observable and expanded, its live output panel. */
-function JobItem({ job, view, expanded, now, onToggle, kill, renderFactorySlot, t }: Pick<JobsSectionProps, 'renderFactorySlot'> & {
+function JobItem({ job, view, expanded, now, onToggleJob, kill, renderFactorySlot, t }: Pick<JobsSectionProps, 'renderFactorySlot'> & {
   job: JobView
   view: ObservedJob | undefined
   expanded: boolean
   /** Clock sample live rows derive their running duration from. */
   now: number
-  onToggle: () => void
+  onToggleJob: (job: JobView) => void
   /** Present on running rows: the human-kill button state and press handler. */
-  kill?: { state: KillState; onPress: () => void }
+  kill?: { state: KillState; onPress: () => void } | undefined
   t: TranslateNS<typeof NS>
 }) {
   const live = isLive(job)
@@ -213,6 +204,7 @@ function JobItem({ job, view, expanded, now, onToggle, kill, renderFactorySlot, 
   const summaryId = useId()
   // The stop control names its action in its own tooltip, so the row's hover card stays closed while the pointer is on it.
   const [onStop, setOnStop] = useState(false)
+  const toggle = useCallback((): void => { onToggleJob(job) }, [job, onToggleJob])
   const state = detail ?? status
   // The row shows the command alone; the kind and state reach assistive technology here and sighted users in the hover card.
   const body = (
@@ -253,7 +245,7 @@ function JobItem({ job, view, expanded, now, onToggle, kill, renderFactorySlot, 
                   aria-expanded={expanded}
                   aria-label={t(expanded ? 'row.collapseAria' : 'row.expandAria', { label: job.label })}
                   aria-describedby={summaryId}
-                  onClick={onToggle}
+                  onClick={toggle}
                 >
                   {body}
                 </button>
@@ -427,6 +419,9 @@ export function JobsSection({
     })
   }
 
+  const toggleJob = useCallback((job: JobView): void => {
+    setExpandedKey(current => current === String(job.id) ? undefined : String(job.id))
+  }, [])
   if (liveRows.length + settledRows.length === 0) return null
 
   const clearSettled = (): void => {
@@ -443,9 +438,7 @@ export function JobsSection({
       view={isObservable(job) ? observedViews[String(job.id)] : undefined}
       expanded={expandedKey === String(job.id)}
       now={now}
-      onToggle={() => {
-        setExpandedKey(current => current === String(job.id) ? undefined : String(job.id))
-      }}
+      onToggleJob={toggleJob}
       renderFactorySlot={renderFactorySlot}
       {...job.status === 'running' && mayKill
         ? {
@@ -503,24 +496,5 @@ export function JobsSection({
         {settledExpanded && settledFoldable ? fold('settled', settledRows.length - FOLD_LIMIT) : null}
       </ul>
     </HoverCardGroup>
-  )
-}
-
-/**
- * Show on the panel toggle that the Session's background jobs run while the
- * panel does not show them. The toggle stays mounted while the section does
- * not, so this keeps the Session's roster stream open itself; the client
- * service counts its watchers.
- * @param props - Session values, the jobs snapshot hook, the roster control, whether the panel shows, and copy.
- * @returns the dot with its name for assistive technology, or null with nothing to report.
- */
-export function JobsRunningIndicator({ sessionId, panelShown, useJobs, watchRows, t }: JobsRunningIndicatorProps) {
-  const running = useJobs(state => (state.rows[sessionId] ?? NO_JOBS).filter(isLive).length)
-  useEffect(() => watchRows(sessionId), [sessionId, watchRows])
-  if (panelShown || running === 0) return null
-  return (
-    <span className={css.runningIndicator} data-jobs-running="">
-      <span className={css.visuallyHidden}>{t('indicator.running', { count: running })}</span>
-    </span>
   )
 }

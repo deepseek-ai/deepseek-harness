@@ -126,8 +126,9 @@ describe('forge-gitlab plugin', () => {
 
     expect(context.forge.repositoryFromRemote('git@gitlab.com:group/app.git')).toMatchObject({ forge: 'gitlab', host: 'gitlab.com' })
     expect(context.forge.changeRequestFromUrl('https://code.example.test/group/app/-/merge_requests/1')).toBeUndefined()
-    expect(warned.mock.calls.map((call): unknown => call[0]))
-      .toContainEqual(new Error('forge: host "code.example.test" is already served by the "github" provider'))
+    expect(warned.mock.calls.map((call): unknown => call[0]).some(value => value instanceof AggregateError
+      && value.errors.some(member => member instanceof Error
+        && member.message === 'forge: host "code.example.test" is already served by the "github" provider'))).toBe(true)
   })
 
   it('keeps its own instance off the generated Settings pages', async () => {

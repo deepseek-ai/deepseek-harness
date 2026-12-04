@@ -1,6 +1,6 @@
 /** Liveshare owner-side share dialog. */
 
-import { useCallback, useEffect, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ChangeEvent, type FocusEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Button, IconCloseOutlineRegular, IconQuestionOutlineRegular, Input, Modal,
   Tooltip, writeClipboard,
@@ -204,6 +204,23 @@ export function LiveshareShareDialog({
   /** Whether the sign-in action may run: the address it would sign in at must be saved and answering. */
   const mayVerify = (): boolean => relayNamed && !relayDraftUnsaved() && connectivity === 'ok'
 
+  /** Title stated by a sign-in action that cannot run yet; undefined while it may. */
+  const verifyBlockedTitle = mayVerify() ? undefined : t('dialog.identity.verifyBlocked')
+
+  /** Copy of the create action: a running create outranks a running connectivity test. */
+  let createLabel = t('dialog.create')
+  if (testing) createLabel = t('dialog.testing')
+  if (busy) createLabel = t('dialog.creating')
+
+  /** Copy of the save action while the Host is writing the picks. */
+  let saveLabel = t('dialog.permissions.save')
+  if (edit.saveBusy) saveLabel = t('dialog.permissions.saving')
+
+  /** Copy and ink of the footer's unsaved-picks notice: a warned discard states itself more loudly. */
+  const discardClass = edit.discardWarned ? css.testWarn : css.hint
+  let discardLine = t('dialog.permissions.unsaved')
+  if (edit.discardWarned) discardLine = t('dialog.permissions.discard')
+
   const onRelayChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
     editDraft(event.target.value)
   }, [editDraft])
@@ -218,6 +235,18 @@ export function LiveshareShareDialog({
       void saveRelay(relayDraft)
     }
   }, [relayDraft, saveRelay])
+
+  /** Select the whole address when the owner reaches its read-only field, so one keystroke replaces it. */
+  const selectAll = useCallback((event: FocusEvent<HTMLInputElement>): void => { event.target.select() }, [])
+  const copyShareLink = useCallback((): void => { void copy() }, [copy])
+  const retryIdentity = useCallback((): void => { refreshIdentity() }, [refreshIdentity])
+  const copyManualLogin = useCallback((): void => {
+    /* v8 ignore next -- the copy renders only beside a sign-in address */
+    if (manualLogin === undefined) return
+    void copyLoginLink(manualLogin)
+  }, [copyLoginLink, manualLogin])
+  const createShare = useCallback((): void => { void create() }, [create])
+  const savePermissions = useCallback((): void => { void edit.savePermissions() }, [edit])
 
   // The permission check follows sign-in: once the Host reports a verified identity for an address
   // that answers, this host asks whether the Relay accepts its credential there without another click.
@@ -283,7 +312,7 @@ export function LiveshareShareDialog({
               {relayDraftUnsaved() ? <span className={css.hint}>{t('dialog.relayUnsavedHint')}</span> : null}
               {relayError === '' ? null : <span className={css.testFail} role="alert">{relayError}</span>}
             </div>
-            {link === '' ? null : (
+            {link !== '' && (
               <div className={css.field}>
                 <span className={css.label}>{t('dialog.shareLink')}</span>
                 <div className={css.linkRow}>
@@ -292,9 +321,9 @@ export function LiveshareShareDialog({
                     value={link}
                     readOnly
                     aria-label={t('dialog.shareLink')}
-                    onFocus={(event) => { event.target.select() }}
+                    onFocus={selectAll}
                   />
-                  <Button variant="outline" onClick={() => { void copy() }}>
+                  <Button variant="outline" onClick={copyShareLink}>
                     {t(copied ? 'dialog.copied' : 'dialog.copy')}
                   </Button>
                 </div>
@@ -315,7 +344,7 @@ export function LiveshareShareDialog({
                     type="button"
                     className={css.textAction}
                     disabled={busy || loginBusy || !mayVerify()}
-                    title={mayVerify() ? undefined : t('dialog.identity.verifyBlocked')}
+                    title={verifyBlockedTitle}
                     onClick={beginLogin}
                   >
                     {t('dialog.identity.reverify')}
@@ -323,27 +352,28 @@ export function LiveshareShareDialog({
                 </>
               ) : (
                 <>
-                  {needsVerification ? (
+                  {needsVerification && (
                     <Button
                       variant="primary"
                       size="sm"
                       disabled={busy || loginBusy || !mayVerify()}
-                      title={mayVerify() ? undefined : t('dialog.identity.verifyBlocked')}
+                      title={verifyBlockedTitle}
                       onClick={beginLogin}
                     >
                       {t('dialog.identity.verify')}
                     </Button>
-                  ) : ownerIdentity.state === 'unknown' ? (
+                  )}
+                  {!needsVerification && ownerIdentity.state === 'unknown' && (
                     <Button
                       variant="ghost"
                       size="sm"
                       disabled={busy || !mayVerify()}
-                      title={mayVerify() ? undefined : t('dialog.identity.verifyBlocked')}
-                      onClick={() => { refreshIdentity() }}
+                      title={verifyBlockedTitle}
+                      onClick={retryIdentity}
                     >
                       {t('dialog.identity.retry')}
                     </Button>
-                  ) : null}
+                  )}
                 </>
               )}
             </div>
@@ -352,7 +382,7 @@ export function LiveshareShareDialog({
             <span className={statusClass()} role={statusAlerts() ? 'alert' : 'status'}>
               {statusLine()}
             </span>
-            {manualLogin === undefined ? null : (
+            {manualLogin !== undefined && (
               <div className={css.field}>
                 <span className={css.label}>{t('dialog.identity.loginLink')}</span>
                 <div className={css.linkRow}>
@@ -361,9 +391,9 @@ export function LiveshareShareDialog({
                     value={manualLogin}
                     readOnly
                     aria-label={t('dialog.identity.loginLink')}
-                    onFocus={(event) => { event.target.select() }}
+                    onFocus={selectAll}
                   />
-                  <Button variant="outline" onClick={() => { void copyLoginLink(manualLogin) }}>
+                  <Button variant="outline" onClick={copyManualLogin}>
                     {t(copiedLoginLink === manualLogin ? 'dialog.copied' : 'dialog.copy')}
                   </Button>
                 </div>
@@ -387,26 +417,22 @@ export function LiveshareShareDialog({
                   disabled={busy || testing || !relayNamed || relayDraftUnsaved() || connectivity === 'unreachable'
                   || permission === 'blocked' || !mayCreateShare(ownerIdentity)}
                   title={createBlockedReason()}
-                  onClick={() => { void create() }}
+                  onClick={createShare}
                 >
-                  {busy ? t('dialog.creating') : testing ? t('dialog.testing') : t('dialog.create')}
+                  {createLabel}
                 </Button>
               </>
               : <>
                 {/* The save sits outside the scrolling body, so a long list cannot push it out of view. */}
-                {edit.dirty ? (
-                  <span className={edit.discardWarned ? css.testWarn : css.hint}>
-                    {t(edit.discardWarned ? 'dialog.permissions.discard' : 'dialog.permissions.unsaved')}
-                  </span>
-                ) : null}
+                {edit.dirty && <span className={discardClass}>{discardLine}</span>}
                 <span className={css.headerGap} />
                 <Button variant="outline" onClick={requestClose}>{t('dialog.done')}</Button>
                 <Button
                   variant="primary"
                   disabled={!edit.dirty || edit.saveBusy || edit.editableShare === undefined}
-                  onClick={() => { void edit.savePermissions() }}
+                  onClick={savePermissions}
                 >
-                  {t(edit.saveBusy ? 'dialog.permissions.saving' : 'dialog.permissions.save')}
+                  {saveLabel}
                 </Button>
               </>}
           </footer>

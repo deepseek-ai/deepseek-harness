@@ -2,6 +2,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { CordisInspectRegistryService } from '@deepseek-ai/dsh-cordis-host-runner'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry, { type ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -12,6 +13,7 @@ import * as ToolCordis from '../src/index.ts'
 async function fixture() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRegistry)
@@ -58,6 +60,7 @@ it('declares discovery and valid queries parallel-safe', async () => {
     expect(tool.isConcurrencySafe?.({ query: { platform, provider: 'Service', method: 'listService' } })).toBe(true)
   }
   expect(tool.isConcurrencySafe?.({ query: {} })).toBe(false)
+  expect(tool.environment).toBe('independent')
 })
 
 it.each([null, {}, { platform: 'host', provider: 'Service' }, { platform: 'other', provider: 'Service', method: 'listService' }])(

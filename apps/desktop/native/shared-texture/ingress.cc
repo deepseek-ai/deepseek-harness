@@ -2,8 +2,9 @@
  * Electron Main's shared-texture ingress: one endpoint per Desktop Host that accepts DSTX v3 present requests only from
  * that Host's process, hands each frame with a Main-local texture handle to JavaScript, and writes the replies
  * JavaScript issues. The platform transport lives in `ingress-darwin.cc` (Mach ports) and `ingress-win32.cc` (named
- * pipe); this file owns the Node-API delivery queue and lifecycle. On Windows the addon also reads the adapter of a
- * Main-local shared texture. It carries no frame semantics beyond the protocol limits and depends on Node-API 8 only.
+ * pipe); this file owns the Node-API delivery queue and lifecycle. The addon also tells whether two delivered handles
+ * name one texture and, on Windows, reads the adapter of a Main-local shared texture. It carries no frame semantics
+ * beyond the protocol limits and depends on Node-API 8 only.
  */
 #include <node_api.h>
 #include <atomic>
@@ -282,6 +283,18 @@ napi_value release(napi_env env, napi_callback_info info) {
   return addon::undefined(env);
 }
 
+/** Whether two delivered handles name one texture; see `ingress::same_texture`. */
+napi_value same_texture(napi_env env, napi_callback_info info) {
+  napi_value args[2];
+  size_t count = 2;
+  napi_get_cb_info(env, info, &count, args, nullptr, nullptr);
+  uint64_t first = 0, second = 0;
+  if (count != 2 || !addon::handle_argument(env, args[0], first) || !addon::handle_argument(env, args[1], second) || !first || !second) {
+    return addon::type_fail(env, "Expected two nonzero eight-byte texture handles");
+  }
+  return addon::boolean(env, ingress::same_texture(first, second));
+}
+
 /** The LUID text of the adapter behind a Main-local shared texture handle, or null; see `ingress::adapter_luid`. */
 napi_value adapter_luid(napi_env env, napi_callback_info info) {
   napi_value args[1];
@@ -303,6 +316,7 @@ napi_value initialize(napi_env env, napi_value exports) {
     {"reply", nullptr, reply, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"release", nullptr, release, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"adapterLuid", nullptr, adapter_luid, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"sameTexture", nullptr, same_texture, nullptr, nullptr, nullptr, napi_default, nullptr},
   };
   napi_define_properties(env, exports, sizeof(methods) / sizeof(methods[0]), methods);
   return exports;

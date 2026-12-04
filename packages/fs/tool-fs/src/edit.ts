@@ -1,7 +1,7 @@
 /**
  * Model-facing literal edit, unique-match by default. It obtains an optional guard from the
- * single intent slot, calls `ctx.fs.editText` without a separate stat, then records the observed
- * version; no policy means an unconditional atomic edit.
+ * single intent slot, calls `editText` on the files of the call's environment without a
+ * separate stat, then records the observed version; no policy means an unconditional atomic edit.
  * @module @deepseek-ai/dsh-tool-fs/src/edit
  */
 
@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-fs'
 import { computeHunkDiffs, diffsFromMeta } from './diff.ts'
 import { remediateFsError } from './error.ts'
 import { mutationResult } from './mutation-result.ts'
-import { sessionResolveOptions } from './session-cwd.ts'
+import type { CallFileSelection } from './environment.ts'
 import type { FsSandboxController } from './sandbox.ts'
 
 /** Validated `edit` arguments after defaulting. */
@@ -70,10 +70,11 @@ export function formatEditOutput(displayPath: string, replaceAll: boolean): stri
 
 /**
  * Register the `edit` tool and its system-prompt guidance with the same lifetime.
- * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses its `fs` service.
+ * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses the files of each call's environment.
  * @param sandbox - the shared sandbox-escalation API (advertisement, mode stamping, denial mapping).
+ * @param selection - the plugin's selection of each call's files.
  */
-export function applyEditTool(ctx: Context, sandbox: FsSandboxController): void {
+export function applyEditTool(ctx: Context, sandbox: FsSandboxController, selection: CallFileSelection): void {
   ctx.tools.register(defineTool({
     name: 'edit',
     guidance: {
@@ -113,12 +114,14 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController): void 
           .map(({ path, oldText, newText }) => ({ path, oldText, newText })),
       }),
     },
+    environment: 'bound',
     async execute(args: EditToolArgs, exec) {
       const input = parseEditArgs(args)
       // Resolve the per-call sandbox policy (approved mode > session override
       // > backend default, plus the session cwd root) BEFORE anything executes.
-      const sandboxPolicy = await sandbox.resolvePolicy('edit', args, exec)
-      const target = await ctx.fs.resolve(input.filePath, await sessionResolveOptions(ctx, exec))
+      const policy = await sandbox.resolvePolicy('edit', args, exec)
+      const files = await selection.files(exec)
+      const target = await files.fs.resolve(input.filePath, files.resolveOptions)
       // Single-slot decision: the policy plugin returns { version: vObserved } or
       // throws FS_NOT_OBSERVED; the bare default is undefined (unconditional edit).
       // No stat — the bare default never manufactures a version basis. The intent
@@ -128,20 +131,20 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController): void 
       let outcome
       try {
         const intent = await ctx.waterfall('fs/edit-intent', target, exec, () => undefined)
-        outcome = await ctx.fs.editText(
+        outcome = await files.fs.editText(
           target,
           { oldString: input.oldString, newString: input.newString, replaceAll: input.replaceAll },
           intent,
           exec.signal,
-          sandboxPolicy,
+          policy,
         )
       } catch (error: unknown) {
         // A sandbox denial becomes the shared [sandbox: …] marker (the model
         // recognizes it from bash); guarded mutation failures receive their
         // stable model-facing diagnostic; anything else passes through.
-        throw remediateFsError(sandbox.mapError(error, sandboxPolicy), target.displayPath)
+        throw remediateFsError(sandbox.mapError(error, policy), target.displayPath)
       }
-      return mutationResult(ctx, target, outcome, exec)
+      return mutationResult(ctx, files.fs, target, outcome, exec)
     },
     // Pure display: a diff card of the literal replacement (old_string → new_string), derived
     // from the call args. `oldText: old_string || null` matches claude-agent-acp's Edit arm;

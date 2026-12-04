@@ -7,10 +7,11 @@ import FsLocal from '@deepseek-ai/dsh-fs-local'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import {
   createInboxStub,
+  createUnpublishedSession,
+  MemorySessionDataService,
   mountAgentLoopTestDependencies,
   mountAgentLoopTestHarness,
   unsupportedInbox,
@@ -150,14 +151,23 @@ describe('dsh-agent-loop-testkit', () => {
 
     expect(inserted).toEqual([turn.id, step.id])
     expect(() => { agent.inbox.append('next-step', turn) }).toThrow(`message "${turn.id}" is already pending`)
-    const invalid = Session.create(brandString<SessionId>('invalid-persisted-inbox'), [{
-      type: 'agent/inbox/spliced',
-      seq: SessionSeq(0),
-      time: 1,
-      data: { target: 'next-turn', start: 99, inserted: [] },
-    }])
-    expect(() => ctx.sessionProjections.checkpoint(invalid).inbox?.val)
-      .toThrow(/invalid persisted inbox splice/)
+    const memory = new Context()
+    try {
+      await memory.plugin(MemorySessionDataService)
+      const invalid = await createUnpublishedSession(memory, {
+        id: brandString<SessionId>('invalid-persisted-inbox'),
+        seed: [{
+          type: 'agent/inbox/spliced',
+          seq: SessionSeq(0),
+          time: 1,
+          data: { target: 'next-turn', start: 99, inserted: [] },
+        }],
+      })
+      expect(() => ctx.sessionProjections.checkpoint(invalid).inbox?.val)
+        .toThrow(/invalid persisted inbox splice/)
+    } finally {
+      await memory.fiber.dispose()
+    }
     expect(harness.claim(agent, 'next-turn', 3)).toEqual([step, turn])
     expect(claimed).toEqual([
       { id: step.id, turn: 3 },

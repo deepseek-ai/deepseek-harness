@@ -37,7 +37,8 @@ describe.skipIf(!existsSync(daemon))('built daemon bundle (plain node, outside t
     ctx.environments.register({ handle: built, displayName: 'Built daemon' }, {
       async open() {
         const handle = ctx.subprocess.spawn({
-          argv: [process.execPath, copy, 'serve', '--stdio'], cwd: directory, graceMs: 2000,
+          // Any absolute executable stands for ripgrep: the daemon only hands its path to runs.
+          argv: [process.execPath, copy, 'serve', '--stdio', '--ripgrep', process.execPath], cwd: directory, graceMs: 2000,
           stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 4096 } },
         })
         const ended = handle.done.then(outcome => new Error(`daemon exited with ${outcome.exitCode}: ${handle.collected.stderr?.readFrom(0).text ?? ''}`))
@@ -49,6 +50,8 @@ describe.skipIf(!existsSync(daemon))('built daemon bundle (plain node, outside t
       { result: z.string() })
     const value = await print(built, process.execPath, { signal: new AbortController().signal })
     expect(value).toBe('built')
+    const ripgrep = ctx.environments.define((_args: null, env) => env.ripgrep, { result: z.string() })
+    await expect(ripgrep(built, null, { signal: new AbortController().signal })).resolves.toBe(process.execPath)
     // The bundled worker supplies base utilities, and a reused definition runs from the connection's definition cache.
     const encode = ctx.environments.define((text: string) => Buffer.from(new TextEncoder().encode(text)).toString('base64'),
       { result: z.string() })

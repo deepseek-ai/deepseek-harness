@@ -12,8 +12,8 @@
   en: beeb92d43bbf3389
   zh: 39e77f9c22210ea3
 /agent-note-generic-desktop-shared-texture-api-with-a-shared-frame-forwarding-package/decision/desktop-shared-textures:
-  en: 9cf55a65959c002c
-  zh: b29f1fc65936632e
+  en: 29eb3ecc4167aca1
+  zh: 6e4ddd9a2900f1a8
 /agent-note-generic-desktop-shared-texture-api-with-a-shared-frame-forwarding-package/decision/trust-model:
   en: d056763e283a5d30
   zh: fd7f1bba0ce5eba6
@@ -24,14 +24,14 @@
   en: 7ba66e63258cc160
   zh: 87373d062c2dde60
 /agent-note-generic-desktop-shared-texture-api-with-a-shared-frame-forwarding-package/alternatives-considered:
-  en: dfa341b1fe449288
-  zh: 475e6ab42702ba36
+  en: 01177baff6978c5a
+  zh: 167f3da241d9d05a
 /agent-note-generic-desktop-shared-texture-api-with-a-shared-frame-forwarding-package/verification:
-  en: a98f84f310538d8b
-  zh: bd345d71474eb862
+  en: 85a50fda644d57b2
+  zh: 055cbc4594cfe494
 /agent-note-generic-desktop-shared-texture-api-with-a-shared-frame-forwarding-package/consequences:
-  en: b823f7ee32d12180
-  zh: f7338b942f03e81c
+  en: 98d75977459c230f
+  zh: 03c4fbf75cffd95e
 /agent-note-generic-desktop-shared-texture-api-with-a-shared-frame-forwarding-package/consequences/native-producer-sdk:
   en: 9eabfbc1a83598d4
   zh: d43c9db0b40942c8

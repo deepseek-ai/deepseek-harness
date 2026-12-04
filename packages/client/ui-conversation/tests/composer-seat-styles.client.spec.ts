@@ -52,6 +52,24 @@ describe('docked composer seat styles', () => {
     expect(seat).toMatch(/overflow-anchor:\s*none;/)
   })
 
+  it('stops the scrollport\'s published heights and the end inset at the seat, which reads none of them', () => {
+    const base = rule(conversationCss, '.composerSeat')
+    for (const name of ['--dsh-composer-height', '--dsh-conversation-viewport-height', '--dsh-chat-end-inset']) {
+      expect(base, name).toMatch(new RegExp(`${name}:\\s*initial;`))
+    }
+    // The seat is the composer's only shared ancestor; no descendant of it reads either measurement.
+    for (const file of ['InputBar.module.css', 'TodoPanel.module.css', 'ContextMeter.module.css', 'ConversationRoot.module.css']) {
+      const readers = [...readStyles(`../src/client/skeleton/${file}`).matchAll(/var\(--dsh-(?:composer-height|conversation-viewport-height)/g)]
+      expect(readers, file).toEqual([])
+    }
+  })
+
+  it('follows the Session panel entrance and exit on the scrollport alone, while the probe inside it carries the mark', () => {
+    expect(rule(conversationCss, '.scrollBody')).not.toMatch(/transition:/)
+    expect(rule(conversationCss, '.scrollBody:has([data-session-panel-moving])'))
+      .toMatch(/transition:\s*padding-inline-end 160ms cubic-bezier\(0\.4, 0, 0\.2, 1\);/)
+  })
+
   it('turns off the scrollport overscroll and scroll anchoring that a View marks inside it', () => {
     expect(rule(conversationCss, ".scrollBody:has([data-conversation-overscroll='none'])")).toMatch(/overscroll-behavior-y:\s*none;/)
     expect(rule(conversationCss, ".scrollBody:has([data-conversation-scroll-anchor='none'])")).toMatch(/overflow-anchor:\s*none;/)

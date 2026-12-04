@@ -113,19 +113,18 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     await expect.poll(() => row.textContent()).toContain(COMMAND)
     expect(await section.getByRole('heading', { name: 'Background jobs', level: 2 }).isVisible()).toBe(true)
     expect(await row.locator('[data-state="ongoing"]').count()).toBe(1)
-    expect(await page.locator('[data-jobs-running]').count()).toBe(0)
-    // Hiding the panel unmounts the section, and a blue dot on the toggle reports the running job.
+    // The open panel lists the job, so the toggle keeps its glyph and its plain name.
+    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
+    // Hiding the panel unmounts the section, and the toggle reports the running job in its place.
     await toggle.click()
     await list.waitFor({ state: 'detached' })
-    const dot = page.locator('[data-jobs-running]')
-    await dot.waitFor()
-    await page.getByRole('button', { name: 'Session panel Background jobs running: 1', exact: true }).waitFor()
-    expect(await dot.evaluate(element => getComputedStyle(element).width)).toBe('6px')
-    // Showing it again lists the live job, and the dot goes away.
+    await page.getByRole('button', { name: 'Session panel Background jobs 1', exact: true }).waitFor()
+    expect(await toggle.getByText('Background jobs', { exact: true }).isVisible()).toBe(true)
+    // Showing it again lists the live job, and the toggle returns to its glyph.
     await showSessionPanel(page)
     await row.waitFor({ timeout: 10_000 })
     expect(await toggle.getAttribute('aria-expanded')).toBe('true')
-    await dot.waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
 
     const running = await captureStableAria(page, SECTION, scaffold.workspaceCwd)
     await compareOrRefreshGolden(RUNNING_EXPECTED, running, MODE)

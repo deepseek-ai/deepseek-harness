@@ -36,7 +36,7 @@ afterEach(async () => {
 })
 async function setup(tasks: ScheduleTask[], options: Parameters<typeof harness>[0] = {}) {
   const test = await harness(options); tests.push(test)
-  const agent = agentFor(test.ctx)
+  const agent = await agentFor(test.ctx)
   test.resolve.mockResolvedValue({ agent })
   const commit = vi.fn(async (task: ScheduleTask) => {
     const index = tasks.findIndex(current => current.record.id === task.record.id)

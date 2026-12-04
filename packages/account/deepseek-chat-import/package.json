@@ -116,7 +116,8 @@
     "clsx": "^2.0.0",
     "fflate": "^0.8.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "@deepseek-ai/dsh-session-data-persisted": "workspace:*"
   },
   "dsh": {
     "client": {

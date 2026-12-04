@@ -1,5 +1,5 @@
 /** Account-owned take-over of the frame-wide quota notice for account balances. */
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { Button, Modal, Toast, IconWarningOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, HostObservable, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { QuotaNoticeOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
@@ -21,6 +21,31 @@ type AccountQuotaNoticeProps = PropsRuntime<'shell.quota-notice'>
   & { matched: QuotaNoticeOwnerProps }
   & PropsLocale<'settings.account'>
   & InjectFace<AccountQuotaNoticeInjected>
+
+/** The balance Modal of a signed-in account, whose top-up opens the shared Platform page. */
+function BalanceTopUp({ t, dismiss, keepOpen, openPlatformPage, setOpened, releaseHold, releasePage }: {
+  readonly t: AccountQuotaNoticeProps['t']
+  readonly dismiss: () => void
+  readonly keepOpen: () => () => void
+  readonly openPlatformPage: PlatformPages['open']
+  readonly setOpened: (opened: boolean) => void
+  readonly releaseHold: RefObject<(() => void) | undefined>
+  readonly releasePage: RefObject<(() => void) | undefined>
+}) {
+  const topUp = useCallback((): void => {
+    // Retain the notice before its page mounts; a later failure would
+    // otherwise republish it and remount this entry.
+    releaseHold.current = keepOpen()
+    releasePage.current = openPlatformPage('top-up', () => { releasePage.current = undefined; dismiss() })
+    setOpened(true)
+  }, [dismiss, keepOpen, openPlatformPage])
+  return <Modal open title={t('quotaTitle')} closeLabel={t('close')} onClose={dismiss}
+    description={t('quotaDescription')}
+    footer={<>
+      <Button variant="outline" onClick={dismiss}>{t('cancel')}</Button>
+      <Button variant="primary" onClick={topUp}>{t('quotaTopUp')}</Button>
+    </>} />
+}
 
 /**
  * @param props - the claimed notice, account state, and the shared Platform page channel.
@@ -66,16 +91,6 @@ export function AccountQuotaNotice({ matched, openPlatformPage, useAccount, useP
   // Defer the Modal until the native page closes; do not mount hidden focus or
   // Escape handlers under the opaque view.
   if (opened || platformPage !== null) return null
-  return <Modal open title={t('quotaTitle')} closeLabel={t('close')} onClose={dismiss}
-    description={t('quotaDescription')}
-    footer={<>
-      <Button variant="outline" onClick={dismiss}>{t('cancel')}</Button>
-      <Button variant="primary" onClick={() => {
-        // Retain the notice before its page mounts; a later failure would
-        // otherwise republish it and remount this entry.
-        releaseHold.current = keepOpen()
-        releasePage.current = openPlatformPage('top-up', () => { releasePage.current = undefined; dismiss() })
-        setOpened(true)
-      }}>{t('quotaTopUp')}</Button>
-    </>} />
+  return <BalanceTopUp t={t} dismiss={dismiss} keepOpen={keepOpen} openPlatformPage={openPlatformPage} setOpened={setOpened}
+    releaseHold={releaseHold} releasePage={releasePage} />
 }

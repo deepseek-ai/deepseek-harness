@@ -204,7 +204,70 @@ it('keeps DSH publication manual, selects the macOS helper and builds a fresh Wi
   } } })
   expect(publish.jobs['pack']!.needs).toEqual(['cua-helper-macos', 'cua-helper-windows'])
   expect(publish.jobs['pack']!.if).toBeUndefined()
+  expect(publish.jobs['publish']!.needs).toBe('pack')
 })
+
+const companions = [
+  ['dispatch-python', 'publish-python', 'python-release.yml', ['-F', 'inputs[publish]=true']],
+  ['dispatch-docs', 'deploy-docs', 'docs-pages.yml', []],
+] as const
+
+it.each(companions)('runs %s independently when requested on a DSH tag', (jobId, input) => {
+  const publish = workflow('release-publish.yml')
+  const dispatch = publish.jobs[jobId]!
+  expect(publish.on['workflow_dispatch']).toMatchObject({ inputs: { [input]: { type: 'boolean', default: false } } })
+  expect(dispatch.needs).toBeUndefined()
+  expect(dispatch.permissions).toEqual({ actions: 'write' })
+  const ref = 'refs/tags/dsh-v0.2.3-alpha.4'
+  const defaults = { 'inputs.publish-python': false, 'inputs.deploy-docs': false }
+  expect(evaluate(dispatch.if!, { ...defaults, 'github.ref': ref })).toBe(false)
+  expect(evaluate(dispatch.if!, { ...defaults, 'github.ref': ref, [`inputs.${input}`]: true })).toBe(true)
+  const toggles = { 'inputs.publish-python': true, 'inputs.deploy-docs': true }
+  expect(evaluate(dispatch.if!, { ...toggles, 'github.ref': ref })).toBe(true)
+  expect(evaluate(dispatch.if!, { ...toggles, 'github.ref': ref, [`inputs.${input}`]: false })).toBe(false)
+  for (const otherRef of ['refs/heads/dsh-v0.2.3-alpha.4', 'refs/tags/python-v0.2.3-alpha.4']) {
+    expect(evaluate(dispatch.if!, { ...toggles, 'github.ref': otherRef, 'inputs.skip-tag-check': true })).toBe(false)
+  }
+})
+
+it.skipIf(process.platform === 'win32').each(companions)(
+  'records the run started by %s and reports a missing run link', (jobId, _input, workflowFile, inputs) => {
+    const step = workflow('release-publish.yml').jobs[jobId]!.steps[0]!
+    expect(step.env).toEqual({ GH_TOKEN: '${{ github.token }}' })
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-dispatch-'))
+    onTestFinished(() => {
+      rmSync(dir, { recursive: true, force: true })
+    })
+    const summary = join(dir, 'summary')
+    const tag = 'dsh-v0.2.3-alpha.4'
+    const url = `https://github.com/${repository}/actions/runs/123`
+    const run = (mockUrl: string) => spawnSync('bash', ['-eo', 'pipefail', '-c', `
+      gh() {
+        printf '%s\\n' "$@" >&2
+        printf '%s' "$MOCK_RUN_URL"
+      }
+      ${step.run}
+    `], {
+      encoding: 'utf8',
+      env: { GITHUB_REPOSITORY: repository, GITHUB_REF_NAME: tag, GITHUB_STEP_SUMMARY: summary, MOCK_RUN_URL: mockUrl },
+    })
+    const success = run(url)
+    expect(success.error).toBeUndefined()
+    expect(success.status).toBe(0)
+    expect(success.stderr.trim().split('\n')).toEqual([
+      'api', '--method', 'POST', '-H', 'X-GitHub-Api-Version: 2026-03-10',
+      `repos/${repository}/actions/workflows/${workflowFile}/dispatches`,
+      '-f', `ref=${tag}`, ...inputs, '--jq', '.html_url // empty',
+    ])
+    const recorded = readFileSync(summary, 'utf8')
+    expect(recorded).toContain(`](${url}) for \`${tag}\``)
+    const missingRun = run('')
+    expect(missingRun.error).toBeUndefined()
+    expect(missingRun.status).toBe(1)
+    expect(missingRun.stdout).toContain('before dispatching again')
+    expect(readFileSync(summary, 'utf8')).toBe(recorded)
+  },
+)
 
 it.each([
   ['refs/tags/dsh-v0.2.1-rc.4', false, true],
