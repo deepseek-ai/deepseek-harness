@@ -27,7 +27,7 @@ English | [中文](README.zh.md)
 
 Mount `dsh-session-store` wherever a session must exist. It creates and holds event-sourced `Session` instances in memory; durable storage is layered on by a persistence plugin that subscribes to the `session/event` feed.
 
-Session Store builds `Session` and `SessionStore` on the data layer in [`dsh-session-data`](../session-data/README.md). Writable data comes from `ctx.sessionData` (`create`, `open`, and `fork`). `Session.fromData(data, options)` constructs a detached Session and `SessionStore.prepareFromData(data, { mode })` constructs a store-owned, unentered Session over caller-owned data with the same explicit `{ mode: 'create' | 'restore' }` choice. Publication stays explicit: after `await data.flush()`, the owner enters and announces the Session under its fiber effect and closes the data after teardown. These members reach the definition interfaces through module augmentation, so a program that calls them declares `@deepseek-ai/dsh-session-data` as a dependency.
+Session Store builds `Session` and `SessionStore` on the data layer in [`dsh-session-data`](../session-data/README.md). Writable data comes from `ctx.sessionData` (`create`, `open`, and `fork`). `Session.fromData(data, options)` constructs a detached Session and `SessionStore.prepare(data, options)` constructs a store-owned, unentered Session over caller-owned data with the shared `SessionConstructionOptions` (`{ mode: 'create' | 'restore' }`). Publication stays explicit: after `await data.flush()`, the owner enters and announces the Session under its fiber effect and closes the data after teardown. These members reach the definition interfaces through module augmentation, so a program that calls them declares `@deepseek-ai/dsh-session-data` as a dependency.
 
 ### When to choose it
 
@@ -58,7 +58,7 @@ await ctx.plugin(PersistedSessionDataService)
 await ctx.plugin(SessionStore)
 const id = brandString<SessionId>('example')
 const data = await ctx.sessionData.create(buildSessionHeader(id))
-const session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+const session = ctx.sessions.prepare(data, { mode: 'create' })
 ```
 
 ### Exports
@@ -79,13 +79,13 @@ The package-internal `src/request-header.ts` also declares the request-header an
 
 ### Create and inspect sessions
 
-Obtain writable data from `ctx.sessionData.create(header, options?)` with a header built by `buildSessionHeader`, `ctx.sessionData.open(id, { mode: 'write' })` for a stored Session, or a parent data's `fork`. `ctx.sessions.prepareFromData(data, { mode })` performs only the synchronous Session construction with the store's registered projections, leaves data ownership with the caller, and does not enter or announce. The caller must `await data.flush()` before entering, then enter and announce under the owning fiber effect and close the data after teardown. `mode: 'create'` marks new data, including fork data, and `mode: 'restore'` marks an opened stored log.
+Obtain writable data from `ctx.sessionData.create(id, meta?, options?)` or the complete-header `create(header, options?)`, from `ctx.sessionData.open(id, { mode: 'write' })` for a stored Session, or from a parent data's `fork`. `ctx.sessions.prepare(data, options)` performs only the synchronous Session construction with the store's registered projections, leaves data ownership with the caller, and does not enter or announce. The caller must `await data.flush()` before entering, then enter and announce under the owning fiber effect and close the data after teardown. `mode: 'create'` marks new data, including fork data, and `mode: 'restore'` marks an opened stored log.
 
 `Session.fromData(data, options)` applies the same construction without a store. `get(id)` and `list()` find live sessions. Independent instances accept events without sending `session/event`; writes after store entry require a completed `session/created` announcement, and removal disables writes. Failed announcement or removal leaves writes disabled, and `session/disposed` is emitted only for an instance whose announcement began.
 
 ```text
 const data = await ctx.sessionData.create(buildSessionHeader(sessionId))
-const session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+const session = ctx.sessions.prepare(data, { mode: 'create' })
 ctx.sessions.get(sessionId)      // the live session
 ctx.sessions.list()              // every live session, in creation order
 ```
@@ -124,7 +124,7 @@ session.append('user/message', { role: 'user', content: [{ type: 'text', text: '
 session.deriveMessages()         // the derived model history
 ```
 
-Plugins declare content-changing events with `@messageProjection` and register a pure definition through `ctx.sessions.registerMessageProjection()`. Session calls the definition before accepting an event and caches its immutable message updates. Missing definitions reject append and restore; unloading a used definition also blocks cached reads. `Session.fromData(data, { projections })` and `foldSurface(events, projections)` require explicit definitions; `ctx.sessions.prepareFromData` uses the registered set. Reconstructors pass the fold's `projectedMessages` to `deriveEventMessage()`; live instance methods apply the same projections automatically. [Plugin-owned message projections](../../../.agents/notes/implemented/architecture/2026-09-11-plugin-owned-message-projections.md) defines ownership and offline assembly.
+Plugins declare content-changing events with `@messageProjection` and register a pure definition through `ctx.sessions.registerMessageProjection()`. Session calls the definition before accepting an event and caches its immutable message updates. Missing definitions reject append and restore; unloading a used definition also blocks cached reads. `Session.fromData(data, { projections })` and `foldSurface(events, projections)` require explicit definitions; `ctx.sessions.prepare` uses the registered set. Reconstructors pass the fold's `projectedMessages` to `deriveEventMessage()`; live instance methods apply the same projections automatically. [Plugin-owned message projections](../../../.agents/notes/implemented/architecture/2026-09-11-plugin-owned-message-projections.md) defines ownership and offline assembly.
 
 The [log format](../session/README.md#event-types-and-the-log-format) defines the `surfaceOp` and `sourceEventSeqs` that each event type requires, and an append that breaks it throws. Rejected appends do not change the log, derived state, or event feed.
 
@@ -150,7 +150,7 @@ The [experimental persistence catalog](../../../docs/experimental-persistence-ca
 
 `data.fork(childId, { at, meta? })` on writable or read-only Session data creates writable child data through that data context's `sessionData` service. `at` is the required inclusive source event seq: the child inherits `[0..at]`, receives the tagged inherited marker, and closes an open tail with forked tool results and step/turn closers. Read-only data bounds the shared parent prefix by `persistedEventCount` when that is smaller.
 
-Hand the child to `ctx.agents.createFromData(child, options)` or publish it through `ctx.sessions.prepareFromData(child, { mode: 'create' })`, `await child.flush()`, `enter`, and `announce`; the caller owns the data and closes it after teardown. A rejected boundary throws `SessionForkError` with code `INVALID_BOUNDARY` from `@deepseek-ai/dsh-session`; array data without a service rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
+Hand the child to `ctx.agents.createFromData(child, options)` or publish it through `ctx.sessions.prepare(child, { mode: 'create' })`, `await child.flush()`, `enter`, and `announce`; the caller owns the data and closes it after teardown. A rejected boundary throws `SessionForkError` with code `INVALID_BOUNDARY` from `@deepseek-ai/dsh-session`; array data without a service rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`.
 
 `SessionHeader.isSeeded` reports whether fork history exists without exposing a positional integer. `Session.inheritedEventCount` retains the exact checked `SessionLogOffset`; `ownEvents()` returns events at and after that cut, and `isOwnSeq(seq)` accepts only an existing child-owned position.
 

@@ -49,7 +49,7 @@ it('paginates more than one full page by identity across appended arrivals and c
   const records = Array.from({ length: 103 }, (_, index) => receipt(index))
   const test = await setup({ beforeService: (_ctx, facility) => seedTasks(facility, [stored(records)]) })
   const read = vi.spyOn(test.ctx.sessions, 'get')
-  const prepareSession = vi.spyOn(test.ctx.sessions, 'prepareFromData')
+  const prepareSession = vi.spyOn(test.ctx.sessions, 'prepare')
   const changed = vi.fn()
   test.ctx.on('schedule/changed', changed)
   const first = await test.service.history({ id, limit: 100 })

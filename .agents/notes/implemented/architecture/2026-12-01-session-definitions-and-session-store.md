@@ -57,7 +57,7 @@ Each row is a hypothetical run-time export and the first rule that matches it.
 | Addition | Deciding rule | Package |
 |---|---|---|
 | A class that wraps one `Session` and owns its disposal | 1: it wraps one `Session`, as `SessionPreparation` does | Session Store |
-| An error class that `SessionStore.create` throws and callers match with `instanceof` | 2: an error type, as `SessionForkError` is for `SessionStore.fork` | definition package |
+| An error class that `SessionData.fork` throws and callers match with `instanceof` | 2: an error type, as `SessionForkError` is for data forks | definition package |
 | A check of a new header field that `checkSessionLog` runs and `session-persistence` also calls | 3: a validator stays although the core calls it | definition package |
 | A function that `buildForkSeed` calls to close an open step | 4: what `buildForkSeed` calls stays with it, as `ToolCallRecovery` does | definition package |
 | A function that `Session` calls to fold a new request-header event and that `token-meter` also calls | 5: it is part of how the core computes, as `canonicalHeader` is | Session Store |
@@ -76,15 +76,15 @@ The definition package keeps these run-time exports.
 | `KNOWN_SESSION_EVENT_TYPES` | generated constant | 2 | The validators; the persistence packages, `session-format-catalog`, `session-log-deepseek` |
 | `MESSAGE_PROJECTION_EVENT_TYPES` | generated constant | 2 | The fold in the Session Store |
 | `TOOL_OUTCOME_UNKNOWN`, `TOOL_NOT_STARTED` | constants | 2 | `ToolCallRecovery`; `user-questions` |
-| `SessionForkError` | error type | 2 | Thrown by `SessionStore.fork` |
+| `SessionForkError` | error type | 2 | Thrown by `SessionData.fork` |
 | `isSurfaceEligibleType`, `isSurfaceEvent`, `isAppendSurfaceEvent`, `isReplacementSurfaceEvent` | type guards | 2 | The Client UI packages; `session-controller`, `message-feedback`, `token-meter`, `session-query`, `agent-loop` |
 | `validateSessionEventData`, `validateSurfaceMetadata` | validators | 3 | The core, when it appends and when it folds; `adoptSessionEvent`; seed validation; Client code in `session-controller` |
 | `assertSourceEventReferences` | validator | 3 | `validateSurfaceMetadata`; the fold in the Session Store |
-| `checkSessionLog` | validator | 3 | `Session` construction; `validateSessionLog` |
-| `buildSessionHeader`, `needsInheritedSeedMarker` | header and seed functions | 3 | `SessionStore`; `Session` |
+| `checkSessionLog` | validator | 3 | Session data providers; `validateSessionLog` |
+| `buildSessionHeader`, `needsInheritedSeedMarker` | header and seed functions | 3 | `SessionDataService.create`, `buildForkCreation`; Session Store validation |
 | `adoptSessionEvent`, `snapshotSessionEvent` | validate and freeze one event | 3 | `session-persistence`; `session-query` |
 | `deriveEventMessage` | pure function | 4 | `SurfaceManager`; `token-meter`, `message-feedback` |
-| `buildForkSeed` | pure function | 4 | `SessionStore.fork`; `session-controller`, `client-ui-sidechat` |
+| `buildForkSeed` | pure function | 4 | `buildForkCreation`; `session-controller`, `client-ui-sidechat` |
 | `ToolCallRecovery` | class with state | 4 | The open-turn repair that `buildForkSeed` runs; `agent-loop` |
 | `interruptedTurnClosers` | pure function | 6 | `agent-loop`, `session-query` |
 | `encodeSeqRanges`, `decodeSeqRanges` | pure functions | 6 | Tests and scripts |
@@ -94,7 +94,7 @@ The Session Store has these run-time exports.
 | Export | Kind | Rule | Callers |
 |---|---|---|---|
 | `SessionStore` (default export) | Cordis service | 1 | Composition rows; tests |
-| `Session` | class | 1 | `SessionStore`; `session-telemetry-otel`, which calls `Session.fromRestore`; tests |
+| `Session` | class | 1 | `SessionStore`; `Session.fromData` callers; tests |
 | `SessionPreparation` | class | 1 | `agent-loop` |
 | `appendPluginRecord` | function that appends to a Session | 5 | The experimental packages that own plugin records |
 | `pluginRecordOf` | pure function | 5 | The same packages; `action-cards` |
@@ -207,7 +207,7 @@ A test file lives with the code it exercises. A test that constructs `Session`, 
 
 ## Tests
 
-Vitest runs the 22 `.spec.ts` files. The two `.type-test.ts` files hold no run-time tests; `pnpm run typecheck` compiles them through `tsconfig.host.json`.
+Vitest runs the 24 `.spec.ts` files. The two `.type-test.ts` files hold no run-time tests; `pnpm run typecheck` compiles them through `tsconfig.host.json`.
 
 | File | Package | What it exercises |
 |---|---|---|
@@ -218,9 +218,10 @@ Vitest runs the 22 `.spec.ts` files. The two `.type-test.ts` files hold no run-t
 | `seq-ranges.spec.ts` | definition package | `encodeSeqRanges` and `decodeSeqRanges` |
 | `append.spec.ts` | Session Store | `Session.append` with several events |
 | `canonical-envelopes.spec.ts` | Session Store | Canonical event payloads and surface metadata on every entry path, `adoptSessionEvent` and `snapshotSessionEvent` included |
+| `check-session-log.spec.ts` | Session Store | Malformed Session headers, seeds, and inherited cuts rejected by `checkSessionLog` |
 | `derived-cache.spec.ts` | Session Store | The derived-message cache and `Session.deriveEventMessage` |
 | `developer-header.spec.ts` | Session Store | Developer request-header references through append, restore, fork, and `foldSurface` |
-| `fork.spec.ts` | Session Store | `SessionStore.fork` and its boundaries |
+| `fork.spec.ts` | Session Store | retained seeded-child and open-tail close behavior through data construction |
 | `message-projections.spec.ts` | Session Store | Registered message projections in live Sessions and in `foldSurface` |
 | `plugin-records.spec.ts` | Session Store | `appendPluginRecord` and `pluginRecordOf` |
 | `plugin-records.type-test.ts` | Session Store | Payload and record-name types of `appendPluginRecord` and `pluginRecordOf` |
@@ -231,12 +232,13 @@ Vitest runs the 22 `.spec.ts` files. The two `.type-test.ts` files hold no run-t
 | `sequence-types.spec.ts` | Session Store | `SessionSeq`, `SessionLogOffset`, and the other log positions at restore and fork |
 | `session-log.spec.ts` | Session Store | `validateSessionLog`, `buildSessionHeader`, and `needsInheritedSeedMarker` |
 | `session.spec.ts` | Session Store | `Session` construction, seeding, appends, and derivation; `SessionStore` creation, entry, announcement, and detachment |
+| `store-construction.spec.ts` | Session Store | `prepare` and synchronous `create` construction and owner effect lifecycle |
 | `store-membership.spec.ts` | Session Store | Write access of a Session as the store announces and releases it |
 | `surface.spec.ts` | Session Store | `foldSurface`, `SurfaceManager`, surface options of `Session.append`, and the surface type guards |
 | `tool-history.spec.ts` | Session Store | `Session.toolHistory` and `ToolHistoryProjection` |
 | `typert.spec.ts` | Session Store | The `session` Typert lookup in either service load order |
 
-The definition package's tests construct no `Session`, so the Session Store's tests exercise most of the definition package's other run-time exports: the type guards in `surface.spec.ts`, `adoptSessionEvent` and `snapshotSessionEvent` in `canonical-envelopes.spec.ts`, `buildSessionHeader` and `needsInheritedSeedMarker` in `session-log.spec.ts`, `SessionForkError` in `fork.spec.ts`, and the validators through Session construction and appends.
+The definition package's tests construct no `Session`, so the Session Store's tests exercise most of the definition package's other run-time exports: the type guards in `surface.spec.ts`, `adoptSessionEvent` and `snapshotSessionEvent` in `canonical-envelopes.spec.ts`, `buildSessionHeader` and `needsInheritedSeedMarker` in `session-log.spec.ts`, `SessionForkError` in `session-data.spec.ts` and `persisted.spec.ts`, and the validators through Session construction and appends.
 
 ## Entry points
 
@@ -306,11 +308,11 @@ The root exports 72 names, 27 of them at run time. `/types` exports 45 of those 
 | `SessionEventMap`, `SessionEventType`, `SessionEvent`, `SessionEventInput` | event types | root, `/types` |
 | `SurfaceEventType`, `SurfaceEvent`, `SurfaceOp`, `SurfaceIntent` | surface event types | root, `/types` |
 | `TurnEndReasonMap`, `TurnEndReason`, `TurnEndCancelCause`, `AgentCancelCause` | turn-end types | root, `/types` |
-| `CreateSessionOptions`, `RestoredSessionOptions`, `PrepareSessionOptions`, `SessionSeedEventState` | creation and restore options | root, `/types` |
+| `SessionConstructionOptions`, `SessionSeedEventState` | construction and seed-state types | root, `/types` |
 | `PluginRecordType`, `PluginRecordMap`, `PluginRecord` | plugin record types | root, `/types` |
 | `SessionSurface`, `SystemSurfaceNode`, `SurfaceFoldResult`, `SurfaceFoldReplacement` | surface and fold result types | root, `/types` |
 | `SessionMessageProjection`, `SessionMessageProjectionContext` | message projection types | root, `/types` |
-| `Session`, `SessionStore`, `SessionForkSource` | the two interfaces and the source type of `fork` | root |
+| `Session`, `SessionStore` | the two interfaces | root |
 | `SessionForkErrorCode`, `SessionSeedMode`, `SurfaceTransitionValidator`, `CheckSessionLogResult` | error code and validator types | root |
 | `AssistantMessage`, `DeveloperMessage`, `SystemMessage`, `ToolResultMessage`, `UserMessage` | message types re-exported from `@deepseek-ai/dsh-llm` | root |
 | `SessionPreparationOptions` | options of `SessionPreparation` | store |
@@ -327,15 +329,15 @@ The `exports` field of each manifest maps the specifiers to files:
 
 ## Interfaces and classes
 
-`interface Session` lists the public instance members of the class. `Session.create` and `Session.fromRestore` are static members of the class and are not part of the interface. `interface SessionStore` lists the public methods of the service. The documentation of each member is on the interface.
+`interface Session` lists the public instance members of the class. `Session.fromData` is a static member of the class and is not part of the interface. `interface SessionStore` lists the public methods of the service, including the `prepare` data method contributed by augmentation. The documentation of each member is on the interface.
 
-The data-layer package `dsh-session-data` also contributes members to these two interfaces through module augmentation: `Session.readonlyView` and `SessionStore.prepareFromData`. The augmentation targets this package's entry point `@deepseek-ai/dsh-session`; a program that calls either member must load `@deepseek-ai/dsh-session-data` and declare the dependency.
+The data-layer package `dsh-session-data` also contributes members to these two interfaces through module augmentation: `Session.readonlyView` and `SessionStore.prepare`. The augmentation targets this package's entry point `@deepseek-ai/dsh-session`; a program that calls these members must load `@deepseek-ai/dsh-session-data` and declare the dependency.
 
 The class type is nominal: `class Session` has private members, so a value typed as the interface is not assignable to a parameter typed as the class. Four conventions follow.
 
 - **Signatures name the interface.** A function that accepts a Session accepts `Session` from the definition package. This holds inside the Session Store as well: `appendPluginRecord` and the methods of `SessionStore` take the interface.
 - **One function narrows, without a run-time check.** `appendPluginRecord` appends through a private method of the class, so it asserts the class behind its interface-typed argument. A `Session` that reaches it was created by the Session Store, because no other implementation is loaded with it. `SessionStore` keeps its entries by the interface and needs no assertion.
-- **The factories return the class.** `Session.create` and `Session.fromRestore` return `Session` the class, and `ctx.sessions` returns the interface.
+- **Static construction returns the class.** `Session.fromData` returns `Session` the class, and `ctx.sessions` returns the interface.
 - **A file that needs both names aliases one.** A file that constructs the class and also annotates interface-typed values imports the two under different local names.
 
 Two annotations follow the type that callers hold.
@@ -353,9 +355,7 @@ The Session Store imports these run-time exports of the definition package, and 
 
 - The brand constructors `SessionSeq` and `SessionLogOffset`.
 - The validators `validateSessionEventData`, `validateSurfaceMetadata`, `assertSourceEventReferences`, and `checkSessionLog`.
-- `needsInheritedSeedMarker` and `buildSessionHeader`, for constructing a Session.
 - `deriveEventMessage` and `MESSAGE_PROJECTION_EVENT_TYPES`, for the fold.
-- `buildForkSeed` and `SessionForkError`, for `fork`.
 
 `checkSessionLog`, `assertSourceEventReferences`, and `MESSAGE_PROJECTION_EVENT_TYPES` were not exported from the package before the split. They are the only three run-time exports added for the Session Store. Three types that their signatures name are exported with them: `SessionSeedMode`, `SurfaceTransitionValidator`, and `CheckSessionLogResult`.
 
@@ -482,3 +482,4 @@ The differential run covers detached Sessions with plain-data events. It does no
 - [Canonical V3 Session event envelopes](2026-09-06-v3-canonical-session-envelopes.md) owns the event-local rules that the validators of the definition package check.
 - [Plugin-owned message projections](2026-09-11-plugin-owned-message-projections.md) owns `SessionMessageProjection` and the inventory of events that need one, `MESSAGE_PROJECTION_EVENT_TYPES`.
 - [Plugin entries must not add value exports](../process/2026-11-04-plugin-entry-value-exports.md) owns the rule under which the Session Store's root lists its value exports.
+- [Session construction consumes Session data](2026-12-04-session-construction-over-data.md) owns which construction members live on the class, Store, and data service.

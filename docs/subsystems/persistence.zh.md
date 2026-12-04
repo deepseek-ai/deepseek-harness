@@ -199,11 +199,12 @@ interface SessionHeader {
 
 ## Session 头部与元数据
 
-Session 构造消费携带头部、继承切点、事件日志与可写句柄的 Session 数据。`SessionHeaderMeta` 列出调用方提供的存储字段；`SessionDataService.create(header, options?)` 校验完整头部与 seed 并创建数据，因此头部创建、存储句柄、fork 父来源与中断轮次修复归数据 provider 所有。`buildSessionHeader(id, meta?)` 构建当前格式头部，填充 `version`/`id` 并为 `createdAt` 提供默认值；调用方可以提供已校验的绝对 `cwd`、`parentSession` 谱系、`isSeeded` 谱系标记、可选的粗粒度 `origin`、`delegationDepth`、`agentPreset` 以及已有的 `createdAt`。seeded 创建必须显式提供与 inherited prefix 完全相等的 seed 和精确 cut；构造会先在该 cut 追加 child-owned tagged end-seed marker，setup 再添加 child-owned event。`origin: 'subagent'` 让产品导航能够隐藏重复的 child 行；它不证明描述符有效，也不证明 child 可以恢复。
+Session 数据承载头部、继承切点、事件日志与可写句柄。`SessionHeaderMeta` 列出调用方提供的存储字段；`SessionDataService.create(id, meta?, options?)` 通过 `buildSessionHeader(id, meta?)` 在内部构建头部，后者仍公开给需要为持久化写入或导入提供完整显式头部的调用方。头部创建、存储句柄、fork 父来源与中断轮次修复属于 `SessionDataService`；构造 `Session` 只消费得到的数据。
 
 ```ts type-equiv
 /**
- * Caller-supplied storage fields that `buildSessionHeader` folds into a new {@link SessionHeader}.
+ * Caller-supplied storage fields that `SessionDataService.create(id, meta)` and
+ * `buildSessionHeader` fold into a new {@link SessionHeader}.
  * `isSeeded` marks fork lineage; supplying replay history alone does not make it inherited.
  */
 interface SessionHeaderMeta {
@@ -222,7 +223,19 @@ interface SessionHeaderMeta {
 
 ## 构造模式与准备所有权
 
-可写与只读 Session 数据在构造 Session 前携带已校验的头部、seed 与别名状态；`SessionSeedEventState` 描述持久化读取返回的值。`Session.fromData` 与 `SessionStore.prepareFromData` 以显式内联 `{ mode: 'create' | 'restore' }` 选项消费该数据：`create` 标记新建或 fork 数据，`restore` 接纳从存储打开的数据并应用恢复标记规则。`SessionPreparation` 随后持有该精确的未发布 Session，直至发布或回滚；dispose 是同步且幂等的。agent-loop 的 resume 通过该会话的写句柄读取这份结果，并在准备之前追加独占的 `interruptedTurnClosers`。
+可写与只读 Session 数据在构造 Session 前携带已校验的头部、seed 与别名状态；`SessionSeedEventState` 描述持久化读取返回的值。`SessionConstructionOptions` 携带共享的显式 `{ mode: 'create' | 'restore' }` 选择：`create` 标记新建或 fork 数据，`restore` 接纳从存储打开的数据并应用恢复标记规则。`SessionPreparation` 随后持有该精确的未发布 Session，直至发布或回滚；dispose 是同步且幂等的。agent-loop 的 resume 通过该会话的写句柄读取这份结果，并在准备之前追加独占的 `interruptedTurnClosers`。
+
+```ts type-equiv
+/**
+ * Shared construction semantics for a Session built from writable Session data.
+ * `create` marks a fresh log, including fork lineage; `restore` adopts an opened
+ * stored log and applies its resume marker rules.
+ */
+interface SessionConstructionOptions {
+  /** Whether the data was newly created (`create`) or restored from storage (`restore`). */
+  readonly mode: 'create' | 'restore'
+}
+```
 
 ```ts type-equiv
 /**

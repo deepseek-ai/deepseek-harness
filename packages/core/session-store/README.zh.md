@@ -27,7 +27,7 @@ kind: "package-reference"
 
 在必须存在会话的任何地方挂载 `dsh-session-store`。它在内存中创建并持有事件溯源的 `Session` 实例；持久存储由订阅 `session/event` 流的持久化插件叠加。
 
-Session Store 在 [`dsh-session-data`](../session-data/README.zh.md) 的数据层之上构建 `Session` 与 `SessionStore`。可写数据来自 `ctx.sessionData`（`create`、`open` 与 `fork`）。`Session.fromData(data, options)` 构造独立 Session，`SessionStore.prepareFromData(data, { mode })` 以同一显式 `{ mode: 'create' | 'restore' }` 选择从调用方拥有的数据构造由 Store 拥有、尚未进入的 Session。发布保持显式：`await data.flush()` 后，所有者在其 fiber effect 中进入并公告 Session，并在 teardown 后关闭数据。这些成员通过模块增强进入定义接口，因此调用它们的程序要把 `@deepseek-ai/dsh-session-data` 声明为依赖。
+Session Store 在 [`dsh-session-data`](../session-data/README.zh.md) 的数据层之上构建 `Session` 与 `SessionStore`。可写数据来自 `ctx.sessionData`（`create`、`open` 与 `fork`）。`Session.fromData(data, options)` 构造独立 Session，`SessionStore.prepare(data, options)` 以共享的 `SessionConstructionOptions`（`{ mode: 'create' | 'restore' }`）从调用方拥有的数据构造由 Store 拥有、尚未进入的 Session。发布保持显式：`await data.flush()` 后，所有者在其 fiber effect 中进入并公告 Session，并在 teardown 后关闭数据。这些成员通过模块增强进入定义接口，因此调用它们的程序要把 `@deepseek-ai/dsh-session-data` 声明为依赖。
 
 ### 何时选择
 
@@ -58,7 +58,7 @@ await ctx.plugin(PersistedSessionDataService)
 await ctx.plugin(SessionStore)
 const id = brandString<SessionId>('example')
 const data = await ctx.sessionData.create(buildSessionHeader(id))
-const session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+const session = ctx.sessions.prepare(data, { mode: 'create' })
 ```
 
 ### 导出
@@ -79,13 +79,13 @@ const session = ctx.sessions.prepareFromData(data, { mode: 'create' })
 
 ### 创建与检查会话
 
-可写数据来自以 `buildSessionHeader` 构建头部的 `ctx.sessionData.create(header, options?)`、用于已存 Session 的 `ctx.sessionData.open(id, { mode: 'write' })`，或父数据的 `fork`。`ctx.sessions.prepareFromData(data, { mode })` 只使用 Store 已登记的投影执行同步 Session 构造，数据所有权仍归调用方，且不进入或公告 Store。调用方必须 `await data.flush()` 后才能进入，随后在拥有者 fiber effect 中进入并公告，并在 teardown 后关闭数据。`mode: 'create'` 标记新数据（包括 fork 数据），`mode: 'restore'` 标记打开的已存日志。
+可写数据来自 `ctx.sessionData.create(id, meta?, options?)` 或接受完整头部的 `create(header, options?)`、用于已存 Session 的 `ctx.sessionData.open(id, { mode: 'write' })`，或父数据的 `fork`。`ctx.sessions.prepare(data, options)` 只使用 Store 已登记的投影执行同步 Session 构造，数据所有权仍归调用方，且不进入或公告 Store。调用方必须 `await data.flush()` 后才能进入，随后在拥有者 fiber effect 中进入并公告，并在 teardown 后关闭数据。`mode: 'create'` 标记新数据（包括 fork 数据），`mode: 'restore'` 标记打开的已存日志。
 
 `Session.fromData(data, options)` 执行相同构造但不经过 Store。`get(id)` 与 `list()` 查找实时会话。独立实例可以接收事件而不发送 `session/event`；进入 Store 后写入要求 `session/created` 公告成功完成，移除后写入被禁用。公告失败或移除都会禁用写入，只有曾开始公告的实例在移除时发出 `session/disposed`。
 
 ```text
 const data = await ctx.sessionData.create(buildSessionHeader(sessionId))
-const session = ctx.sessions.prepareFromData(data, { mode: 'create' })
+const session = ctx.sessions.prepare(data, { mode: 'create' })
 ctx.sessions.get(sessionId)      // the live session
 ctx.sessions.list()              // every live session, in creation order
 ```
@@ -124,7 +124,7 @@ session.append('user/message', { role: 'user', content: [{ type: 'text', text: '
 session.deriveMessages()         // the derived model history
 ```
 
-插件用 `@messageProjection` 声明会改变内容的事件，并通过 `ctx.sessions.registerMessageProjection()` 登记纯定义。Session 在接受事件前调用该定义，并缓存其不可变消息更新。缺失定义会拒绝追加与恢复；卸载已被使用的定义也会阻止缓存读取。`Session.fromData(data, { projections })` 与 `foldSurface(events, projections)` 必须显式传入定义；`ctx.sessions.prepareFromData` 使用已登记集合。重构方把折叠结果的 `projectedMessages` 传给 `deriveEventMessage()`；实时实例方法自动应用相同投影。[插件拥有的消息投影](../../../.agents/notes/implemented/architecture/2026-09-11-plugin-owned-message-projections.zh.md)说明所有权与离线组装。
+插件用 `@messageProjection` 声明会改变内容的事件，并通过 `ctx.sessions.registerMessageProjection()` 登记纯定义。Session 在接受事件前调用该定义，并缓存其不可变消息更新。缺失定义会拒绝追加与恢复；卸载已被使用的定义也会阻止缓存读取。`Session.fromData(data, { projections })` 与 `foldSurface(events, projections)` 必须显式传入定义；`ctx.sessions.prepare` 使用已登记集合。重构方把折叠结果的 `projectedMessages` 传给 `deriveEventMessage()`；实时实例方法自动应用相同投影。[插件拥有的消息投影](../../../.agents/notes/implemented/architecture/2026-09-11-plugin-owned-message-projections.zh.md)说明所有权与离线组装。
 
 [日志格式](../session/README.zh.md#event-types-and-the-log-format)规定每种事件类型所需的 `surfaceOp` 与 `sourceEventSeqs`，违反格式的追加会抛出错误。被拒绝的追加不会改变日志、派生状态或事件流。
 
@@ -150,7 +150,7 @@ session.deriveMessages()         // the derived model history
 
 `writable` 或只读 Session 数据上的 `data.fork(childId, { at, meta? })` 通过该数据上下文的 `sessionData` 服务创建可写子数据。`at` 是必填的包含端点源事件序号：子数据继承 `[0..at]`，获得带标记的继承事件，并以 fork 工具结果及 step/turn 结束事件关闭开放尾部。对只读数据，当 `persistedEventCount` 更小时，共享父前缀以它为界。
 
-把子数据交给 `ctx.agents.createFromData(child, options)`，或通过 `ctx.sessions.prepareFromData(child, { mode: 'create' })`、`await child.flush()`、`enter` 与 `announce` 发布；数据归调用方所有，并在 teardown 后关闭。非法边界会从 `@deepseek-ai/dsh-session` 抛出错误码为 `INVALID_BOUNDARY` 的 `SessionForkError`；没有服务的数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
+把子数据交给 `ctx.agents.createFromData(child, options)`，或通过 `ctx.sessions.prepare(child, { mode: 'create' })`、`await child.flush()`、`enter` 与 `announce` 发布；数据归调用方所有，并在 teardown 后关闭。非法边界会从 `@deepseek-ai/dsh-session` 抛出错误码为 `INVALID_BOUNDARY` 的 `SessionForkError`；没有服务的数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
 
 `SessionHeader.isSeeded` 报告是否存在 fork 历史，而不暴露位置整数。`Session.inheritedEventCount` 保留精确校验过的 `SessionLogOffset`；`ownEvents()` 返回该切点及之后的事件，`isOwnSeq(seq)` 只接受实际存在的子级位置。
 

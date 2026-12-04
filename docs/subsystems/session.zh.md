@@ -682,7 +682,7 @@ interface Session {
 }
 ```
 
-`@deepseek-ai/dsh-session-store` 声明实现类。剥离方法体后的声明让保留的 `Session.fromData` 构造入口和数据成员与源码保持同步，包括 `dsh-session-data` 通过模块增强贡献的 `readonlyView` 成员。Store 操作仍位于生成的 [`ctx.sessions` 章节](#ctxsessions--sessionstore)。
+`@deepseek-ai/dsh-session-store` 声明实现该接口的类。去除方法体的声明与源码保持同步，保留 `Session.fromData` 构造入口与数据成员，包括 `dsh-session-data` 通过模块增强贡献的 `readonlyView` 成员。存储操作仍由生成的 [`ctx.sessions` 小节](#ctxsessions--sessionstore)记录。
 
 ```ts public-api
 /**
@@ -710,10 +710,7 @@ declare class Session implements SessionInterface {
      */
   static fromData(
       data: SessionData,
-      options: {
-        readonly mode: 'create' | 'restore'
-        readonly projections?: readonly SessionMessageProjection[]
-      },
+      options: SessionConstructionOptions & { readonly projections?: readonly SessionMessageProjection[] },
     ): Session;
   /**
      * Return the immutable event stored at one exact sequence number.
@@ -814,11 +811,11 @@ declare class Session implements SessionInterface {
 
 ## 通过 Session 数据 fork
 
-`data.fork(childId, { at, meta? })` 通过数据上下文的 `sessionData` 服务创建可写子数据。`at` 是必填的包含端点源事件序号：子数据继承 `[0..at]`，获得带标记的继承事件，并以 fork 工具结果及 step/turn 结束事件关闭开放尾部。对只读数据，当 `persistedEventCount` 更小时，共享父前缀以它为界。provider 使用 `buildForkCreation` 计算子头部、seed、继承切点与 `parentSource` 边界。
+`data.fork(childId, { at, meta? })` 通过数据所在上下文的 `sessionData` 服务创建可写子数据。`at` 是必填的包含端点源事件序号：子数据继承 `[0..at]`，获得带标记的继承事件，并以 fork 工具结果及 step/turn 结束事件关闭开放尾部。子 header 默认继承源 `cwd`，由 `meta.cwd` 覆盖；其他 header 字段只来自 `meta`。对只读数据，当 `persistedEventCount` 更小时，复制的父前缀以它为界。`buildForkCreation` 计算 provider 使用的子头部、seed、继承切点与 `parentSource` 边界。
 
-把子数据交给 `ctx.agents.createFromData(childData, options)`，或使用低层生命周期 `ctx.sessions.prepareFromData(childData, { mode: 'create' })`、`await childData.flush()`、`enter` 与 `announce`；数据归调用方所有，并在 teardown 后关闭。日志外的边界会抛出错误码为 `INVALID_BOUNDARY` 的 `SessionForkError`；没有服务的数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
+把子数据交给 `ctx.agents.createFromData`，或按低层生命周期依次调用 `ctx.sessions.prepare`、`await childData.flush()`、`enter` 与 `announce`。日志之外的边界会抛出错误码 `INVALID_BOUNDARY` 的 `SessionForkError`；没有服务的数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
 
-`SessionHeader.isSeeded` 报告是否存在 fork 历史，而不暴露位置整数。`Session.inheritedEventCount` 保留精确校验过的切点；`ownEvents()` 返回该切点及之后的事件，`isOwnSeq(seq)` 只接受实际存在的子级位置。
+`SessionHeader.isSeeded` 报告 fork 历史而不暴露位置整数。`Session.inheritedEventCount` 保留校验后的精确切点；`ownEvents()` 返回该切点及之后的事件，`isOwnSeq(seq)` 只接受实际存在的子级位置。
 
 <a id="session-data"></a>
 
@@ -826,7 +823,7 @@ declare class Session implements SessionInterface {
 
 `Session` 构建在 Session 数据之上：头部、继承切点、事件日志，以及可写数据所持有的写句柄。[`dsh-session-data`](../../packages/core/session-data/README.zh.md) 是定义这一数据层的库。`ReadonlySessionData` 读取事件与状态，并在一个包含端点的事件处 fork 子数据；对读取打开的数据还携带 `persistedEventCount`。`SessionData` 增加写入、`flush`、`close` 与 `readonlyView`，并持有写句柄直到 `close()`。可写实例返回一个缓存的转发视图；只读实例从 `readonlyView()` 返回自身。数据关闭后视图仍可读取。业务代码依赖这些接口。`ReadonlyArraySessionData` 是该包中的数组实现，承载全部行为，包括 `append`、`flush` 与 `close`；`writable` 标志区分两类实例。只读实例以 `SESSION_DATA_READONLY` 拒绝 `append`，`ArraySessionData` 就是置位该标志的同一个类。数组数据不持有服务上下文：它用自己的事件服务每次读取，并拒绝 `fork`。需要服务的数据 provider 继承 `ReadonlyArraySessionData`，并用 `buildForkCreation(source, childId, options)` 计算 fork 子会话的头部与创建选项。
 
-`ctx.sessionData` 服务从完整头部（`create(header, options?)`）创建新数据，并以写入或读取方式打开已存储的数据。它的抽象定义 `SessionDataService` 位于 `dsh-session-data`；随产品交付的持久化 provider 是 [`@deepseek-ai/dsh-session-data-persisted`](../../packages/session/session-data-persisted/README.zh.md)。`Session.readonlyView` 与 `SessionStore.prepareFromData(data, options)` 是由 `dsh-session-data` 的模块增强为两个定义接口贡献的成员，因此调用它们的程序要加载该包。`Session.fromData(data, options)` 与 `prepareFromData` 将数据所有权留给调用方，发布需要在所有者 effect 中依次执行 `await data.flush()`、`enter` 与 `announce`。Session 不存在或后端缺失时以 `dsh-session-persistence` 的 `SessionPersistenceNotFoundError` 拒绝；后端错误原样传出。其他数据失败使用 `dsh-session-data` 导出的 `HarnessError` 错误码：读取打开时日志未通过校验为 `SESSION_DATA_CORRUPT`，只读实例收到 `append` 为 `SESSION_DATA_READONLY`，数组数据拒绝 `fork` 为 `SESSION_DATA_SERVICE_UNAVAILABLE`。
+`ctx.sessionData` 服务从身份与元数据（`create(id, meta?, options?)`，内部构建头部）或完整头部（`create(header, options?)`）创建新数据，并打开已存数据用于写入或读取。其抽象定义 `SessionDataService` 位于 `dsh-session-data`；持久化 provider 是 [`@deepseek-ai/dsh-session-data-persisted`](../../packages/session/session-data-persisted/README.zh.md)。模块增强为定义接口贡献 `Session.readonlyView` 与 `SessionStore.prepare(data, options)`，因此调用这些成员的程序要加载该包。`SessionConstructionOptions` 携带共享的 `create`/`restore` mode；`prepare` 与 `Session.fromData(data, options)` 把数据所有权留给调用方，发布需要 `enter` 与 `announce`（进入前 `await data.flush()`）。缺失 Session 或无后端时，provider 传出 `dsh-session-persistence` 的 `SessionPersistenceNotFoundError`；后端错误原样传出。其他数据失败使用 `dsh-session-data` 导出的 `HarnessError` 错误码：读取打开校验失败时为 `SESSION_DATA_CORRUPT`，只读实例收到 `append` 时为 `SESSION_DATA_READONLY`，数组数据拒绝 `fork` 时为 `SESSION_DATA_SERVICE_UNAVAILABLE`。
 
 `dsh-session` 的 `checkSessionLog` 校验头部、事件信封、序号与继承切点，返回数组数据构造函数接管所有权的 `CheckSessionLogResult`。surface 重放在构造 Session 时单独运行；`dsh-session-store` 的 `validateSessionLog` 不构造 Session 就组合这两项检查。
 
@@ -897,6 +894,8 @@ interface ReadonlySessionData {
    * its context with this Session as the parent source, so storage receives the
    * complete child log at creation; the shared parent prefix ends at `at + 1`,
    * or at {@link ReadonlySessionData.persistedEventCount} when that is smaller.
+   * The child inherits the source header's `cwd` unless `options.meta.cwd`
+   * overrides it; other header fields come only from `options.meta`.
    * @param childId - identity of the new child Session.
    * @param options - fork point and child header fields.
    * @returns writable child data owned by the caller until handed to `agents.createFromData`.
@@ -1341,12 +1340,23 @@ Service (`ctx.sessionData`) that creates and opens SessionData.
 ```ts cordis-catalog
 /**
  * Validate a new Session's header and seed and create its storage.
- * @param header - new header, usually from `buildSessionHeader`.
+ * @param header - complete new header supplied by the caller.
  * @param options - seed, inherited cut, fork parent, and cancellation.
  * @returns writable data owned by the caller, not yet used to construct a Session.
  * @throws when validation or storage creation fails; nothing is left open.
  */
-abstract create(header: SessionHeader, options?: SessionDataCreateOptions): Promise<SessionData>
+create(header: SessionHeader, options?: SessionDataCreateOptions): Promise<SessionData>
+
+/**
+ * Create new Session data from its identity and optional storage metadata;
+ * the service builds the current-format header internally.
+ * @param id - new Session identity.
+ * @param meta - caller-supplied storage metadata folded into the header.
+ * @param options - seed, inherited cut, fork parent, and cancellation.
+ * @returns writable data owned by the caller, not yet used to construct a Session.
+ * @throws when validation or storage creation fails; nothing is left open.
+ */
+create(id: SessionId, meta?: SessionHeaderMeta, options?: SessionDataCreateOptions): Promise<SessionData>
 
 /**
  * Open a stored Session for writing, close an interrupted final turn, and store the closers.
@@ -1370,7 +1380,7 @@ abstract open(id: SessionId, options: SessionDataWriteOptions): Promise<SessionD
 abstract open(id: SessionId, options: SessionDataReadOptions): Promise<ReadonlySessionData>
 ```
 
-Types: [SessionHeader](persistence.zh.md) · [SessionId](core.zh.md)
+Types: [SessionHeader](persistence.zh.md) · [SessionHeaderMeta](persistence.zh.md) · [SessionId](core.zh.md)
 
 Source: [`packages/core/session-data/src/data.ts`](../../packages/core/session-data/src/data.ts)
 
@@ -1473,17 +1483,18 @@ list(): Session[]
 
 /**
  * Construct a store-owned, unentered Session from data that no other Session
- * was constructed from, with the store's message interpreters. Pairs with
- * `enter` + `announce`.
+ * was constructed from, with the store's message interpreters. Does not
+ * flush; the caller retains ownership and pairs this with data flush,
+ * `enter`, and `announce`.
  * @param data - writable data; the caller still owns it when this throws.
  * @param options.mode - `create` for new data, `restore` for opened stored data.
  * @returns the store-owned session, not yet entered and read-only until announced.
  * @throws if a session with the data's id already exists or surface replay fails.
  */
-prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore' }): import('@deepseek-ai/dsh-session').Session
+prepare(data: SessionData, options: SessionConstructionOptions): Session
 ```
 
-Types: [SessionId](core.zh.md)
+Types: [SessionConstructionOptions](persistence.zh.md) · [SessionId](core.zh.md)
 
 Source: [`packages/core/session/src/store.ts`](../../packages/core/session/src/store.ts)
 

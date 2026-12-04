@@ -301,7 +301,7 @@ describe('shared Schedule management', () => {
     expect(ctx.sessions.get(firstSession)).toBeUndefined()
     expect(ctx.sessions.get(secondSession)).toBeUndefined()
     const readSession = vi.spyOn(ctx.sessions, 'get')
-    const prepareSession = vi.spyOn(ctx.sessions, 'prepareFromData')
+    const prepareSession = vi.spyOn(ctx.sessions, 'prepare')
     const expected = [rrule, delayed, absolute, recurring]
     expect((await service.catalog()).map(recordOf)).toEqual(expected)
     expect((await service.list({ active: true })).items.map(recordOf)).toEqual(expected)

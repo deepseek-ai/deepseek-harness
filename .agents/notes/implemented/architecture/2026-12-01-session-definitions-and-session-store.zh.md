@@ -58,7 +58,7 @@ id 为 `session` 的组合行指定 `@deepseek-ai/dsh-session-store`。
 | 新增导出 | 决定规则 | 包 |
 |---|---|---|
 | 包装一个 `Session` 并负责它的 dispose（资源释放）的类 | 1：它包装一个 `Session`，与 `SessionPreparation` 相同 | Session Store |
-| 由 `SessionStore.create` 抛出、调用方用 `instanceof` 匹配的错误类 | 2：它是错误类型，如同 `SessionForkError` 之于 `SessionStore.fork` | 定义包 |
+| 由 `SessionData.fork` 抛出、调用方用 `instanceof` 匹配的错误类 | 2：它是错误类型，如同 `SessionForkError` 用于数据 fork | 定义包 |
 | 对一个新头部字段的检查，由 `checkSessionLog` 运行，`session-persistence` 也会调用 | 3：校验器即使被核心调用也留在原处 | 定义包 |
 | `buildForkSeed` 为关闭一个未结束的步骤而调用的函数 | 4：`buildForkSeed` 调用的内容随它留下，与 `ToolCallRecovery` 相同 | 定义包 |
 | `Session` 为折叠新的请求头事件而调用、`token-meter` 也会调用的函数 | 5：它是核心计算方式的一部分，与 `canonicalHeader` 相同 | Session Store |
@@ -78,15 +78,15 @@ id 为 `session` 的组合行指定 `@deepseek-ai/dsh-session-store`。
 | `KNOWN_SESSION_EVENT_TYPES` | 生成的常量 | 2 | 校验器；持久化相关的包、`session-format-catalog`、`session-log-deepseek` |
 | `MESSAGE_PROJECTION_EVENT_TYPES` | 生成的常量 | 2 | Session Store 中的折叠 |
 | `TOOL_OUTCOME_UNKNOWN`、`TOOL_NOT_STARTED` | 常量 | 2 | `ToolCallRecovery`；`user-questions` |
-| `SessionForkError` | 错误类型 | 2 | 由 `SessionStore.fork` 抛出 |
+| `SessionForkError` | 错误类型 | 2 | 由 `SessionData.fork` 抛出 |
 | `isSurfaceEligibleType`、`isSurfaceEvent`、`isAppendSurfaceEvent`、`isReplacementSurfaceEvent` | 类型守卫 | 2 | Client UI 包；`session-controller`、`message-feedback`、`token-meter`、`session-query`、`agent-loop` |
 | `validateSessionEventData`、`validateSurfaceMetadata` | 校验器 | 3 | 核心（追加时和折叠时）；`adoptSessionEvent`；种子校验；`session-controller` 中的 Client 代码 |
 | `assertSourceEventReferences` | 校验器 | 3 | `validateSurfaceMetadata`；Session Store 中的折叠 |
-| `checkSessionLog` | 校验器 | 3 | `Session` 构造；`validateSessionLog` |
-| `buildSessionHeader`、`needsInheritedSeedMarker` | 头部与种子函数 | 3 | `SessionStore`；`Session` |
+| `checkSessionLog` | 校验器 | 3 | Session 数据 provider；`validateSessionLog` |
+| `buildSessionHeader`、`needsInheritedSeedMarker` | 头部与 seed 函数 | 3 | `SessionDataService.create`、`buildForkCreation`；Session Store 校验 |
 | `adoptSessionEvent`、`snapshotSessionEvent` | 校验并冻结单个事件 | 3 | `session-persistence`；`session-query` |
 | `deriveEventMessage` | 纯函数 | 4 | `SurfaceManager`；`token-meter`、`message-feedback` |
-| `buildForkSeed` | 纯函数 | 4 | `SessionStore.fork`；`session-controller`、`client-ui-sidechat` |
+| `buildForkSeed` | 纯函数 | 4 | `buildForkCreation`；`session-controller`、`client-ui-sidechat` |
 | `ToolCallRecovery` | 有状态的类 | 4 | `buildForkSeed` 执行的未结束轮次修复；`agent-loop` |
 | `interruptedTurnClosers` | 纯函数 | 6 | `agent-loop`、`session-query` |
 | `encodeSeqRanges`、`decodeSeqRanges` | 纯函数 | 6 | 测试和脚本 |
@@ -96,7 +96,7 @@ Session Store 拥有以下运行时导出。
 | 导出 | 类别 | 规则 | 调用方 |
 |---|---|---|---|
 | `SessionStore`（默认导出） | Cordis 服务 | 1 | 组合行；测试 |
-| `Session` | 类 | 1 | `SessionStore`；调用 `Session.fromRestore` 的 `session-telemetry-otel`；测试 |
+| `Session` | 类 | 1 | `SessionStore`；`Session.fromData` 调用方；测试 |
 | `SessionPreparation` | 类 | 1 | `agent-loop` |
 | `appendPluginRecord` | 向 Session 追加内容的函数 | 5 | 拥有插件记录的实验性包 |
 | `pluginRecordOf` | 纯函数 | 5 | 同一批包；`action-cards` |
@@ -209,7 +209,7 @@ Session Store，即 `packages/core/session-store/src`：
 
 ## 测试
 
-Vitest 运行 22 个 `.spec.ts` 文件。两个 `.type-test.ts` 文件不包含运行时测试；`pnpm run typecheck` 通过 `tsconfig.host.json` 编译它们。
+Vitest 运行 24 个 `.spec.ts` 文件。两个 `.type-test.ts` 文件不包含运行时测试；`pnpm run typecheck` 通过 `tsconfig.host.json` 编译它们。
 
 | 文件 | 包 | 测试内容 |
 |---|---|---|
@@ -220,9 +220,10 @@ Vitest 运行 22 个 `.spec.ts` 文件。两个 `.type-test.ts` 文件不包含�
 | `seq-ranges.spec.ts` | 定义包 | `encodeSeqRanges` 和 `decodeSeqRanges` |
 | `append.spec.ts` | Session Store | 一次追加多个事件的 `Session.append` |
 | `canonical-envelopes.spec.ts` | Session Store | 每条进入路径上的规范事件载荷和 surface 元数据，包括 `adoptSessionEvent` 和 `snapshotSessionEvent` |
+| `check-session-log.spec.ts` | Session Store | `checkSessionLog` 对畸形 Session 头部、seed 与继承切点的拒绝 |
 | `derived-cache.spec.ts` | Session Store | 派生消息缓存和 `Session.deriveEventMessage` |
 | `developer-header.spec.ts` | Session Store | 追加、恢复、fork 和 `foldSurface` 过程中的开发者请求头引用 |
-| `fork.spec.ts` | Session Store | `SessionStore.fork` 及其边界情况 |
+| `fork.spec.ts` | Session Store | 通过数据构造验证保留的 seed 子会话与开放尾部关闭行为 |
 | `message-projections.spec.ts` | Session Store | 实时 Session 中和 `foldSurface` 中已注册的消息投影 |
 | `plugin-records.spec.ts` | Session Store | `appendPluginRecord` 和 `pluginRecordOf` |
 | `plugin-records.type-test.ts` | Session Store | `appendPluginRecord` 和 `pluginRecordOf` 的载荷类型与记录名类型 |
@@ -233,12 +234,13 @@ Vitest 运行 22 个 `.spec.ts` 文件。两个 `.type-test.ts` 文件不包含�
 | `sequence-types.spec.ts` | Session Store | 恢复和 fork 时的 `SessionSeq`、`SessionLogOffset` 及其他日志位置 |
 | `session-log.spec.ts` | Session Store | `validateSessionLog`、`buildSessionHeader` 和 `needsInheritedSeedMarker` |
 | `session.spec.ts` | Session Store | `Session` 的构造、种子初始化、追加和派生；`SessionStore` 的创建、进入、通告和分离 |
+| `store-construction.spec.ts` | Session Store | `prepare` 与同步 `create` 的构造与 owner effect 生命周期 |
 | `store-membership.spec.ts` | Session Store | 存储通告和释放一个 Session 时，该 Session 的写权限 |
 | `surface.spec.ts` | Session Store | `foldSurface`、`SurfaceManager`、`Session.append` 的 surface 选项，以及 surface 类型守卫 |
 | `tool-history.spec.ts` | Session Store | `Session.toolHistory` 和 `ToolHistoryProjection` |
 | `typert.spec.ts` | Session Store | 任一服务加载顺序下的 `session` Typert 查找 |
 
-定义包的测试不构造任何 `Session`，因此定义包其余运行时导出大多由 Session Store 的测试覆盖：`surface.spec.ts` 覆盖类型守卫，`canonical-envelopes.spec.ts` 覆盖 `adoptSessionEvent` 和 `snapshotSessionEvent`，`session-log.spec.ts` 覆盖 `buildSessionHeader` 和 `needsInheritedSeedMarker`，`fork.spec.ts` 覆盖 `SessionForkError`，校验器则通过 Session 的构造和追加得到覆盖。
+定义包的测试不构造任何 `Session`，因此定义包其余运行时导出大多由 Session Store 的测试覆盖：`surface.spec.ts` 覆盖类型守卫，`canonical-envelopes.spec.ts` 覆盖 `adoptSessionEvent` 和 `snapshotSessionEvent`，`session-log.spec.ts` 覆盖 `buildSessionHeader` 和 `needsInheritedSeedMarker`，`session-data.spec.ts` 与 `persisted.spec.ts` 覆盖 `SessionForkError`，校验器则通过 Session 的构造和追加得到覆盖。
 
 ## 入口
 
@@ -308,11 +310,11 @@ Session Store 只有一个入口，即它的根入口。它与服务包的惯例
 | `SessionEventMap`、`SessionEventType`、`SessionEvent`、`SessionEventInput` | 事件类型 | 根入口、`/types` |
 | `SurfaceEventType`、`SurfaceEvent`、`SurfaceOp`、`SurfaceIntent` | surface 事件类型 | 根入口、`/types` |
 | `TurnEndReasonMap`、`TurnEndReason`、`TurnEndCancelCause`、`AgentCancelCause` | 轮次结束类型 | 根入口、`/types` |
-| `CreateSessionOptions`、`RestoredSessionOptions`、`PrepareSessionOptions`、`SessionSeedEventState` | 创建与恢复选项 | 根入口、`/types` |
+| `SessionConstructionOptions`、`SessionSeedEventState` | 构造与 seed 状态类型 | 根入口、`/types` |
 | `PluginRecordType`、`PluginRecordMap`、`PluginRecord` | 插件记录类型 | 根入口、`/types` |
 | `SessionSurface`、`SystemSurfaceNode`、`SurfaceFoldResult`、`SurfaceFoldReplacement` | surface 与折叠结果类型 | 根入口、`/types` |
 | `SessionMessageProjection`、`SessionMessageProjectionContext` | 消息投影类型 | 根入口、`/types` |
-| `Session`、`SessionStore`、`SessionForkSource` | 两个接口和 `fork` 的来源类型 | 根入口 |
+| `Session`、`SessionStore` | 两个接口 | 根入口 |
 | `SessionForkErrorCode`、`SessionSeedMode`、`SurfaceTransitionValidator`、`CheckSessionLogResult` | 错误码与校验器类型 | 根入口 |
 | `AssistantMessage`、`DeveloperMessage`、`SystemMessage`、`ToolResultMessage`、`UserMessage` | 从 `@deepseek-ai/dsh-llm` 重新导出的消息类型 | 根入口 |
 | `SessionPreparationOptions` | `SessionPreparation` 的选项 | Session Store |
@@ -330,15 +332,15 @@ Session Store 只有一个入口，即它的根入口。它与服务包的惯例
 <a id="interfaces-and-classes"></a>
 ## 接口与类
 
-`interface Session` 列出该类的公共实例成员。`Session.create` 和 `Session.fromRestore` 是类的静态成员，不属于该接口。`interface SessionStore` 列出服务的公共方法。每个成员的文档写在接口上。
+`interface Session` 列出该类的公共实例成员。`Session.fromData` 是类的静态成员，不属于该接口。`interface SessionStore` 列出服务的公共方法，包括模块增强贡献的 `prepare` 数据方法。每个成员的文档写在接口上。
 
-数据层包 `dsh-session-data` 还通过模块增强为这两个接口贡献成员：`Session.readonlyView` 与 `SessionStore.prepareFromData`。增强的目标是本包的入口 `@deepseek-ai/dsh-session`；调用其中任一成员的程序必须加载 `@deepseek-ai/dsh-session-data` 并声明该依赖。
+数据层包 `dsh-session-data` 还通过模块增强为这两个接口贡献成员：`Session.readonlyView` 与 `SessionStore.prepare`。增强的目标是本包的入口 `@deepseek-ai/dsh-session`；调用这些成员的程序必须加载 `@deepseek-ai/dsh-session-data` 并声明该依赖。
 
 类的类型是名义类型：`class Session` 有私有成员，因此以接口为类型的值不能赋给以类为类型的参数。由此形成四条惯例。
 
 - **签名引用接口。** 接受 Session 的函数接受定义包中的 `Session`。这一点在 Session Store 内部同样成立：`appendPluginRecord` 和 `SessionStore` 的方法接收的都是接口。
 - **只有一个函数收窄类型，且不做运行时检查。** `appendPluginRecord` 通过类的私有方法追加，因此它断言以接口为类型的参数背后是该类。传入它的 `Session` 由 Session Store 创建，因为没有其他实现与它一同加载。`SessionStore` 按接口保存其条目，不需要断言。
-- **工厂方法返回类。** `Session.create` 和 `Session.fromRestore` 返回作为类的 `Session`，而 `ctx.sessions` 返回接口。
+- **静态构造返回类。** `Session.fromData` 返回 `Session` 类，而 `ctx.sessions` 返回接口。
 - **同时需要两个名称的文件为其中一个起别名。** 既构造该类、又为以接口为类型的值添加类型注解的文件，以不同的本地名称导入这两者。
 
 两个注解随调用方持有的类型放置。
@@ -357,9 +359,7 @@ Session Store 导入定义包的以下运行时导出，以及它需要的所有
 
 - 品牌构造器 `SessionSeq` 和 `SessionLogOffset`。
 - 校验器 `validateSessionEventData`、`validateSurfaceMetadata`、`assertSourceEventReferences` 和 `checkSessionLog`。
-- `needsInheritedSeedMarker` 和 `buildSessionHeader`，用于构造 Session。
 - `deriveEventMessage` 和 `MESSAGE_PROJECTION_EVENT_TYPES`，用于折叠。
-- `buildForkSeed` 和 `SessionForkError`，用于 `fork`。
 
 拆分前，该包不导出 `checkSessionLog`、`assertSourceEventReferences` 和 `MESSAGE_PROJECTION_EVENT_TYPES`。它们是为 Session Store 新增的仅有的三个运行时导出。它们的签名引用的三个类型随之一同导出：`SessionSeedMode`、`SurfaceTransitionValidator` 和 `CheckSessionLogResult`。
 
@@ -487,3 +487,4 @@ Session Store 导入定义包的以下运行时导出，以及它需要的所有
 - [规范的 V3 Session 事件信封](2026-09-06-v3-canonical-session-envelopes.zh.md)负责定义包中的校验器所检查的事件局部规则。
 - [插件拥有消息投影](2026-09-11-plugin-owned-message-projections.zh.md)负责 `SessionMessageProjection`，以及需要消息投影的事件清单 `MESSAGE_PROJECTION_EVENT_TYPES`。
 - [插件入口不得新增值导出](../process/2026-11-04-plugin-entry-value-exports.zh.md)负责 Session Store 根入口据以列出其值导出的规则。
+- [Session 构造消费 Session 数据](2026-12-04-session-construction-over-data.zh.md)拥有类、Store 与数据服务各自承载哪些构造成员。

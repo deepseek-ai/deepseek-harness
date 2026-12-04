@@ -121,7 +121,7 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 
 `checkSessionLog` 只校验事件信封、序号与继承切点。surface 重放是独立步骤：Session 构造时把已接受的事件经 surface 校验器重放，Session 存储的 [`validateSessionLog`](../session-store/README.zh.md#validate-a-log) 则不构造 Session 就对完整日志运行这两项检查。
 
-`buildSessionHeader(id, meta?)` 根据调用方提供的 `SessionHeaderMeta` 字段，为通过 `ctx.sessionData.create(header, options?)` 创建数据或直接写入持久化的调用方构建当前格式头部；`createdAt` 缺省为当前时间，`isSeeded` 缺省为 false。结果既不校验也不冻结；数据 provider 接收头部时负责校验。`needsInheritedSeedMarker(header, events, inheritedEventCount)` 报告带 seed 的日志在切点处是否缺少 `session/end-seed { inherited: true }`，这正是 Session 构造为借入 seed 追加该标记的条件；更早的祖先标记不算。
+`buildSessionHeader(id, meta?)` 根据调用方提供的 `SessionHeaderMeta` 字段构建当前格式头部；`SessionDataService.create(id, meta)` 在内部调用它，直接调用方只在持久化写入、导入或需要完整显式头部时使用。`createdAt` 缺省为当前时间，`isSeeded` 缺省为 false；结果既不校验也不冻结。`needsInheritedSeedMarker(header, events, inheritedEventCount)` 报告带 seed 的日志在切点处是否缺少 `session/end-seed { inherited: true }`，这正是 Session 构造为借入 seed 追加该标记的条件；更早的祖先标记不算。
 
 <a id="derived-history"></a>
 
@@ -171,7 +171,7 @@ surface 事件（`system/message`、`developer/message`、`user/message`、`assi
 
 ### 接口与类
 
-`interface Session` 与 `interface SessionStore` 是所有 Session 类型参数、所有 `session/*` 事件载荷以及 `ctx.sessions` 的类型。Session 存储以相同的名字声明实现它们的类，成员文档写在接口上（[`src/session.ts`](src/session.ts)、[`src/store.ts`](src/store.ts)）。`Session.fromData(data, options)` 是保留的静态类构造入口；`SessionStore.prepareFromData(data, options)` 由数据包的模块增强贡献给接口。同时用到接口与类的文件见[接口名与类名](../session-store/README.zh.md#interface-and-class-names)，该服务以接口作为类型的原因见 [Agent Note](../../../.agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.zh.md)。
+`interface Session` 与 `interface SessionStore` 是所有 Session 类型参数、所有 `session/*` 事件载荷以及 `ctx.sessions` 的类型。Session 存储以相同的名字声明实现它们的类，成员文档写在接口上（[`src/session.ts`](src/session.ts)、[`src/store.ts`](src/store.ts)）。`Session.fromData(data, options)` 是保留的类静态构造入口；`SessionStore.prepare` 与 `create` 由数据包的模块增强贡献给接口。同时用到接口与类的文件见[接口名与类名](../session-store/README.zh.md#interface-and-class-names)，该服务以接口作为类型的原因见 [Agent Note](../../../.agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.zh.md)。
 
 ### 请求头
 
