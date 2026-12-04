@@ -27,15 +27,15 @@ async function buildModelCatalog(ctx: Context): Promise<ModelCatalog> {
         const resolved = await ctx.llm.resolveModelInfo(provider.id, model.id)
         let reasoning: ModelReasoning | undefined
         if (resolved.reasoning !== undefined) {
-          const { efforts, defaultEffort } = resolved.reasoning
           reasoning = {
-            // The default stays listed so a selector can name the effort it starts from.
-            efforts: efforts.filter(effort => effort.hidden !== true || effort.id === defaultEffort).map(effort => ({
+            efforts: resolved.reasoning.efforts.map(effort => ({
               id: effort.id,
               name: effort.name,
               ...(effort.description === undefined ? {} : { description: effort.description }),
             })),
-            ...(defaultEffort === undefined ? {} : { defaultEffort }),
+            ...(resolved.reasoning.defaultEffort === undefined
+              ? {}
+              : { defaultEffort: resolved.reasoning.defaultEffort }),
           }
         }
         return {
