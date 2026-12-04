@@ -9,7 +9,7 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-import { comment, credentialProbe } from './review-fixtures.mjs'
+import { assertNoApprovalCheckRequests, comment, credentialProbe } from './review-fixtures.mjs'
 
 const exec = promisify(execFile)
 const cli = fileURLToPath(new URL('publish-approval.mjs', import.meta.url))
@@ -232,7 +232,7 @@ function runCli(stub, eventPath, overrides = {}) {
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete env[key]
   }
-  return exec(process.execPath, [cli], { env })
+  return exec(process.execPath, [cli], { env }).finally(() => assertNoApprovalCheckRequests(stub.requests))
 }
 
 test('publishes the pending comment with the approval App token on every event route', async t => {
@@ -359,6 +359,7 @@ test('removes every write credential from the environment before evaluation', as
   await runCli(stub, eventPath, {
     NODE_OPTIONS: nodeOptions,
     DSH_CREDENTIAL_PROBE: output,
+    DELEGATION_TOKEN: 'delegation-test-token',
     LEGACY_WRITE_TOKEN: 'legacy-write-test-token',
     DECISION_TOKEN: 'decision-check-test-token',
   })
@@ -368,6 +369,7 @@ test('removes every write credential from the environment before evaluation', as
     APPROVAL_TOKEN: null,
     COMMENT_TOKEN: null,
     DECISION_TOKEN: null,
+    DELEGATION_TOKEN: null,
     LEGACY_WRITE_TOKEN: null,
   })
 })
