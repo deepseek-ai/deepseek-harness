@@ -106,7 +106,7 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
     const live = auth.revoked === undefined ? signal : AbortSignal.any([signal, auth.revoked])
     try {
       const files = new RequestFiles(this.files, {
-        baseURL: connection.baseURL, headers: auth.headers,
+        baseURL: connection.baseURL, headers: auth.headers, credentialHeaders: auth.credentialHeaders,
       },
       connection.filePolicy, live, activity)
       let inline = false

@@ -11,7 +11,7 @@ kind: "package-reference"
 
 提供共享的 DeepSeek Messages 传输、请求配置和模型能力。组合 [API key](../llm-deepseek-api-key/README.zh.md) 或[账号](../llm-deepseek-account/README.zh.md)插件以提供鉴权、模型发现与 provider 注册。有效的设置更改在后续请求生效，进行中的请求保留原配置。本包可与 [pi-ai 适配器](../llm-pi-ai/README.zh.md)并用。
 
-`resolveAuth(connection, endpoint)` 返回发往 `endpoint` 的一次请求所携带的凭据：请求头、可选的失败回调以及可选的 `revoked` 信号；未配置时返回 `undefined`。Messages 和 Files 直接使用这些请求头，不判断凭据类型。上传复用按端点和鉴权请求头的哈希隔离，不持久化原始凭据。
+Messages 和 Files 直接使用提供方给出的请求头，不自行选择鉴权方式。已上传文件的 ID 按端点和凭据指纹复用，不持久化原始凭据。
 
 ## 目录
 
@@ -92,9 +92,9 @@ Messages 以内容块发送文本、思考、工具调用和工具结果，以 `
 
 `deepseek-official` 仅解析配置的 API Key 引用。`deepseek-account` 仅解析[账号服务](../../account/deepseek-account/README.zh.md)保存的授权，其允许的 `inferenceOrigin` 默认为 `https://api.deepseek.com`。两条路由均不回退到另一凭证。退出登录删除账号授权，保留 API Key。
 
-Messages 和 Files 请求通过 `x-dsh-auth-token` 发送账号 token，不加 Bearer 前缀；API Key 使用 `x-api-key`。两种凭据模式均拒绝重定向。账号路由负责 HTTP 401 分类，账号服务负责凭据失效处理；传输层将错误交给凭据的回调。
+Messages 和 Files 通过 `x-dsh-auth-token` 发送 DSH 账号 token，不加 Bearer 前缀；API 密钥通过 `x-api-key` 发送。这两条路由仅在请求携带 DSH 账号 token 时发送 `x-client-platform` 和 `x-client-version`。文件复用和模型列表缓存按端点与 `credentialHeaders ?? headers` 的哈希区分，不计入客户端元数据。两种鉴权方式均拒绝重定向。账号路由负责 HTTP 401 分类，账号服务负责使凭据失效；传输层将失败交给凭据的回调。
 
-提供方插件通过两个适配器钩子提供凭据。`resolveAuth(connection, endpoint)` 返回发往 `endpoint` 的一次请求所携带的凭据：Messages、Files 和列表请求发送的请求头、可选的失败回调以及可选的 `revoked` 信号；未配置时返回 `undefined`。凭据的所有者撤回凭据时，该信号结束模型请求及其文件操作，失败回调为这次结束命名。`missingCredential(connection, provider)` 命名没有凭据时请求的失败，默认为 `MISSING_CREDENTIAL`。插件的 API Key 和账号登录凭据都取自 [`ctx.deepseekAuth`](../../account/deepseek-auth/README.zh.md)；本传输层不读取任何凭据。
+提供方插件通过两个适配器钩子提供授权。`resolveAuth(connection, endpoint)` 返回可直接发送的 `headers`、用于计算指纹的可选 `credentialHeaders`、可选的失败回调和可选的 `revoked` 信号；未配置凭据时返回 `undefined`。凭据被撤回时，该信号结束模型请求及其文件操作，失败回调负责对此失败分类。`missingCredential(connection, provider)` 指定未配置凭据时的错误，默认为 `MISSING_CREDENTIAL`。插件通过 [`ctx.deepseekAuth`](../../account/deepseek-auth/README.zh.md) 获取两种授权；传输层不直接读取凭据。
 
 ### 带 thinking 与图片的流式调用
 
