@@ -40,7 +40,7 @@ export const KNOWN_TOOL_ACTIVITIES: ReadonlyMap<string, RunningProcessActivity> 
   ]),
   ...categorized('questions', ['ask_user_question', 'request_user_input']),
   ...categorized('tools', [
-    'cordis_define', 'cordis_inspect_list', 'cordis_inspect_query', 'cordis_inspect_self', 'cordis_run', 'cordis_stop',
+    'change_host', 'cordis_define', 'cordis_inspect_list', 'cordis_inspect_query', 'cordis_inspect_self', 'cordis_run', 'cordis_stop',
     'cordis_undefine', 'document_convert', 'document_recalculate', 'document_render', 'enter_worktree', 'exit_worktree',
     'im_history', 'im_members', 'im_read', 'im_read_file', 'im_read_image', 'im_reply', 'im_send', 'im_send_file',
     'list_mcp_resource_templates', 'list_mcp_resources', 'read_mcp_resource', 'list_session', 'list_workspace',
