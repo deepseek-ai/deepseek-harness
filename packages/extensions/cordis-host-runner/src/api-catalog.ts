@@ -3827,6 +3827,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'remoteConfig',
+    summary: 'Background retrieval backed by a versioned storage domain.',
+    description: 'Background retrieval backed by a versioned storage domain.',
+    methods: [
+      {
+        signature: 'get(): RemoteConfigSnapshot',
+        description: 'Read without I/O. Later reads may return different values; existing snapshots remain immutable.',
+        parameters: [],
+        returns: 'Current immutable snapshot. For cached settings, the fetch time comes from the saved record.',
+      },
+      {
+        signature: 'subscribe(listener: (snapshot: RemoteConfigSnapshot) => void | Promise<void>): () => void',
+        description: 'Deliver the current snapshot immediately, then the first usable configuration and changes to known feature values.',
+        parameters: [{ name: 'listener', description: 'Receives an immutable snapshot. Delivery does not wait for asynchronous callbacks.' }],
+        returns: 'A disposer that stops delivery for this subscription.',
+      },
+    ],
+  },
+  {
     key: 'remoteConnection',
     summary: 'Owner-authorized browser login through QR codes, private links, or pairing requests.',
     description: 'Owner-authorized browser login through QR codes, private links, or pairing requests.',
@@ -7896,6 +7915,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ConfigInput = StdioConfigInput | StreamableHttpConfigInput;',
   },
   {
+    name: 'Configuration',
+    declaration: 'export type Configuration = z.infer<typeof configurationSchema>;',
+  },
+  {
     name: 'ConfigureCall',
     declaration: 'export type ConfigureCall = (controls: Readonly<LlmCallControls>, model: Readonly<LlmResolvedModelInfo>) => LlmCallControls;',
   },
@@ -10986,6 +11009,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RemoteAccessRole',
     declaration: 'export interface RemoteAccessRole<K extends RemoteAccessResourceKind> {\n    readonly name: string;\n    readonly resource: K;\n    readonly actions: readonly RemoteAccessAction[];\n}',
+  },
+  {
+    name: 'RemoteConfigSnapshot',
+    declaration: 'export interface RemoteConfigSnapshot {\n    readonly source: \'default\' | \'cache\' | \'remote\';\n    readonly configuration: Configuration | undefined;\n    readonly features: z.infer<typeof featuresSchema>;\n    readonly lastSuccessAt: number | undefined;\n}',
   },
   {
     name: 'RemoteConnectionStatus',

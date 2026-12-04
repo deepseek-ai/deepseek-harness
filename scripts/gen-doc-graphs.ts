@@ -108,6 +108,14 @@ const GROUP_ORDER = [
 
 const SERVICE_ROLES: ServiceRole[] = [
   {
+    key: 'remoteConfig',
+    pkg: 'remote-config',
+    title: 'Remote configuration',
+    mode: 'core',
+    consumers: [],
+    note: 'Retrieves and persists validated configuration by default on Desktop; consumers own the resulting product behavior.',
+  },
+  {
     key: 'remoteConnection',
     pkg: 'client-remote-connection',
     title: 'Remote browser login',
