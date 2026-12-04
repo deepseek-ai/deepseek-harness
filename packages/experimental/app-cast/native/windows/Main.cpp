@@ -11,8 +11,10 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -83,6 +85,30 @@ struct Target {
         return ((uint64_t(start.dwHighDateTime) << 32) | start.dwLowDateTime) == creation;
     }
 };
+
+// Menus can have their own top-level HWND and remain alive while hidden. A captioned
+// window or explicit taskbar window can be an independent workspace even with an owner.
+static HWND presentationWindow(HWND accessed) {
+    DWORD process{};
+    if (!GetWindowThreadProcessId(accessed, &process)) return nullptr;
+    std::set<HWND> visited;
+    for (auto window = GetAncestor(accessed, GA_ROOT); window && visited.insert(window).second;) {
+        DWORD currentProcess{};
+        if (!GetWindowThreadProcessId(window, &currentProcess) || currentProcess != process) return nullptr;
+        auto style = GetWindowLongPtrW(window, GWL_STYLE);
+        auto extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
+        if ((extended & WS_EX_APPWINDOW) || (style & WS_CAPTION) == WS_CAPTION) return window;
+        wchar_t name[256]{};
+        if (!GetClassNameW(window, name, 256)) return nullptr;
+        std::wstring_view type(name);
+        bool menu = type == L"#32768" || type == L"ComboLBox" || type == L"tooltips_class32"
+            || type == L"Microsoft.UI.Content.PopupWindowSiteBridge";
+        auto owner = GetWindow(window, GW_OWNER);
+        if (!menu && !(owner && (style & WS_POPUP) && (extended & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)))) return window;
+        window = owner;
+    }
+    return nullptr;
+}
 struct Request {
     string id, cast, tx;
     // The command supplies only hwnd; the capture thread resolves the owning process before capturing.
@@ -376,8 +402,20 @@ int main() {
             }
             auto command = JsonObject::Parse(to_hstring(line));
             id = field(command, L"id");
-            auto op = field(command, L"op"), cast = field(command, L"cast");
-            if (id.empty() || cast.empty()) throw std::runtime_error("Missing request or cast identity.");
+            auto op = field(command, L"op");
+            if (id.empty()) throw std::runtime_error("Missing request identity.");
+            if (op == "resolveWindow") {
+                auto accessed = reinterpret_cast<HWND>(UINT_PTR(decimal(field(command, L"windowId"))));
+                if (!IsWindow(accessed)) { reply(id, "window-not-found", "The selected window is unavailable."); continue; }
+                auto window = presentationWindow(accessed);
+                auto result = object();
+                if (window) str(result, L"windowId", std::to_string(reinterpret_cast<uintptr_t>(window)));
+                else result.Insert(L"windowId", JsonValue::CreateNullValue());
+                reply(id, result);
+                continue;
+            }
+            auto cast = field(command, L"cast");
+            if (cast.empty()) throw std::runtime_error("Missing cast identity.");
             if (op == "stop") { jobs.erase(cast); reply(id); continue; }
             if (op != "start") throw std::runtime_error("Unknown helper operation.");
             Request req{id, cast, field(command, L"tx"), {reinterpret_cast<HWND>(UINT_PTR(decimal(field(command, L"windowId")))), 0, 0},

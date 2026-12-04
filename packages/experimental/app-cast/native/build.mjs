@@ -59,7 +59,7 @@ if (process.platform === 'win32') {
 }
 const output = resolve(bin, 'dsh-app-cast-helper')
 const sources = readdirSync(resolve(root, 'Sources')).filter(name => name.endsWith('.swift')).sort()
-const frameworks = ['ScreenCaptureKit', 'Metal', 'IOSurface', 'CoreFoundation', 'CoreMedia', 'CoreVideo', 'AppKit', 'CoreGraphics']
+const frameworks = ['ScreenCaptureKit', 'Metal', 'IOSurface', 'CoreFoundation', 'CoreMedia', 'CoreVideo', 'AppKit', 'CoreGraphics', 'ApplicationServices']
 run('xcrun', [
   'swiftc', '-swift-version', '5', '-O', '-target', (arch === 'x64' ? 'x86_64' : 'arm64') + '-apple-macosx14.0',
   '-I', dirname(resolve(sdkRoot, sdk.header)), '-import-objc-header', resolve(root, 'Sources/Bridge.h'),

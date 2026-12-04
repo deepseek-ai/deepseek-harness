@@ -17,13 +17,30 @@ int main() {
     if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)) return 1;
     HWND hwnd = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"DSH capture test", WS_POPUP | WS_VISIBLE | SS_CENTER,
         20, 20, 320, 240, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-    if (!hwnd) return 1;
-    std::cout << "{\"windowId\":\"" << reinterpret_cast<uintptr_t>(hwnd) << "\",\"adapter\":\""
+    WNDCLASSW popupClass{};
+    popupClass.lpfnWndProc = DefWindowProcW;
+    popupClass.hInstance = GetModuleHandleW(nullptr);
+    popupClass.lpszClassName = L"Microsoft.UI.Content.PopupWindowSiteBridge";
+    if (!hwnd || !RegisterClassW(&popupClass)) return 1;
+    auto popup = [&](HWND owner) {
+        return CreateWindowExW(WS_EX_NOACTIVATE, popupClass.lpszClassName, L"", WS_POPUP | WS_VISIBLE,
+            40, 40, 80, 60, owner, nullptr, popupClass.hInstance, nullptr);
+    };
+    HWND menu = popup(hwnd), nested = popup(menu), detached = popup(nullptr);
+    HWND document = CreateWindowExW(WS_EX_NOACTIVATE, L"STATIC", L"DSH capture test", WS_OVERLAPPEDWINDOW,
+        350, 20, 320, 240, hwnd, nullptr, popupClass.hInstance, nullptr);
+    if (!menu || !nested || !detached || !document) return 1;
+    std::cout << "{\"windowId\":\"" << reinterpret_cast<uintptr_t>(hwnd)
+              << "\",\"menu\":\"" << reinterpret_cast<uintptr_t>(menu)
+              << "\",\"nested\":\"" << reinterpret_cast<uintptr_t>(nested)
+              << "\",\"detached\":\"" << reinterpret_cast<uintptr_t>(detached)
+              << "\",\"document\":\"" << reinterpret_cast<uintptr_t>(document) << "\",\"adapter\":\""
               << std::hex << uint32_t(desc.AdapterLuid.HighPart) << ':' << desc.AdapterLuid.LowPart << "\"}" << std::endl;
     std::thread commands([thread = GetCurrentThreadId()] {
         char command;
         while (std::cin.get(command)) {
             if (command == 'c') PostThreadMessageW(thread, WM_APP, 0, 0);
+            if (command == 'h') PostThreadMessageW(thread, WM_APP + 1, 0, 0);
         }
         PostThreadMessageW(thread, WM_QUIT, 0, 0);
     });
@@ -32,6 +49,10 @@ int main() {
         if (message.message == WM_APP) {
             DestroyWindow(hwnd);
             std::cout << "{\"closed\":true}" << std::endl;
+        } else if (message.message == WM_APP + 1) {
+            ShowWindow(nested, SW_HIDE);
+            ShowWindow(menu, SW_HIDE);
+            std::cout << "{\"hidden\":true}" << std::endl;
         } else {
             TranslateMessage(&message);
             DispatchMessageW(&message);

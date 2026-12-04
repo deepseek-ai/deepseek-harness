@@ -29,6 +29,7 @@ interface Producer {
 export class DesktopCapture {
   private helper: Helper | undefined
   private closing: Promise<void> | undefined
+  private users = 0
   private readonly producers = new Map<AppCastId, Producer>()
 
   /** @param ctx Host owning the helper. @param config Capture limits and timeouts. */
@@ -44,6 +45,29 @@ export class DesktopCapture {
     }
   }
 
+  /** Resolve an accessed window before reserving a preview or GPU channel.
+   * @param windowId CUA operation target.
+   * @returns Its presentation window, or null for a transient without an identifiable document.
+   */
+  async resolveWindow(windowId: string): Promise<string | null> {
+    this.users++
+    try {
+      const helper = await this.availableHelper()
+      const result = await helper.request({ op: 'resolveWindow', windowId })
+      if (result.windowId === null || typeof result.windowId === 'string' && result.windowId.length > 0) return result.windowId
+      throw new AppCastError('capture-failed', 'Application capture helper returned an invalid presentation window.')
+    } finally {
+      this.users--
+    }
+  }
+
+  /** Release the helper after admission or capture teardown when no operation still needs it.
+   * @returns Completion of idle helper shutdown.
+   */
+  async closeIfIdle(): Promise<void> {
+    if (!this.users && this.helper) await this.closeHelper(this.helper)
+  }
+
   /** Present one window until its capture lifetime ends or the helper reports source loss. The helper resolves the
    * window's owning process, that process's start time and the display metadata from the operating system.
    * @param id Viewer-owned capture identity.
@@ -54,8 +78,19 @@ export class DesktopCapture {
    * cannot start the window, returns invalid display metadata or fails while streaming.
    */
   async run(id: AppCastId, windowId: string, signal: AbortSignal, display: Display): Promise<void> {
+    this.users++
+    try {
+      await this.stream(id, windowId, signal, display)
+    } finally {
+      this.users--
+      await this.closeIfIdle()
+    }
+  }
+
+  private async stream(id: AppCastId, windowId: string, signal: AbortSignal, display: Display): Promise<void> {
     const frames = this.ctx.get('frameForwarding')
     if (!frames) throw new AppCastError('capture-unavailable', 'Desktop frame forwarding was unloaded.')
+    const helper = await this.availableHelper()
     const channel = await frames.channel()
     const ended = Promise.withResolvers<void>()
     let deliveryError: Error | undefined
@@ -66,12 +101,9 @@ export class DesktopCapture {
       ended.resolve()
     }
     signal.addEventListener('abort', stop, { once: true })
-    let helper: Helper | undefined
     let failure: AppCastError | undefined
     try {
-      if (this.closing) await this.closing
       if (signal.aborted) return
-      helper = this.native()
       this.producers.set(id, { helper, display, fail: (error) => { deliveryError = failureOf(error); stop() } })
       const started = startResultSchema.safeParse(await helper.request({ op: 'start', cast: id, tx: channel.tx, windowId,
         frameRate: this.config.frameRate, resizeSettleMs: this.config.resizeSettleMs, connectTimeoutMs: this.config.connectTimeoutMs }))
@@ -89,10 +121,10 @@ export class DesktopCapture {
       signal.removeEventListener('abort', stop)
       stop()
       try {
-        const settled = await Promise.allSettled([closingChannel, helper?.request({ op: 'stop', cast: id })])
+        const settled = await Promise.allSettled([closingChannel, this.producers.get(id)?.helper.request({ op: 'stop', cast: id })])
         const failures = settled.filter(result => result.status === 'rejected')
         if (failures.length) {
-          if (helper) await this.closeHelper(helper)
+          await this.closeHelper(helper)
           const shutdown = new AggregateError(failures.map((result): unknown => result.reason), 'Application capture shutdown failed')
           // A capture that already failed keeps its own reason; the shutdown failure is still logged.
           if (failure === undefined) throw shutdown
@@ -100,7 +132,6 @@ export class DesktopCapture {
         }
       } finally {
         this.producers.delete(id)
-        if (!this.producers.size && helper) await this.closeHelper(helper)
       }
     }
   }
@@ -112,7 +143,8 @@ export class DesktopCapture {
     return this.closing
   }
 
-  private native(): Helper {
+  private async availableHelper(): Promise<Helper> {
+    if (this.closing) await this.closing
     if (this.helper) return this.helper
     const suffix = process.platform === 'win32' ? '.exe' : ''
     // A packaged Desktop loads this module from app.asar, while the helper it spawns is unpacked beside it.

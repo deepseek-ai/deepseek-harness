@@ -40,11 +40,15 @@ function fixture(maxWindowsPerSession = 3) {
   const timeline: string[] = []
   const exits: Array<() => void> = []
   const processes: PassThrough[] = []
+  const waitForExit = vi.fn(async (done: Promise<unknown>) => { await done; return true })
   let waitForShutdown: (() => Promise<void>) | undefined
   /** Reply as the native helpers do; a stopped cast reports its end before the stop reply. */
   function answer(command: Record<string, unknown>): void {
     if (command.op === 'stop') send({ event: 'ended', cast: command.cast, reason: 'stopped' })
-    send({ id: command.id, ok: true, result: command.op === 'start' ? metadata(command.windowId) : {} })
+    let result: object = {}
+    if (command.op === 'resolveWindow') result = { windowId: command.windowId }
+    if (command.op === 'start') result = metadata(command.windowId)
+    send({ id: command.id, ok: true, result })
   }
   let handler = answer
   function send(message: object): void { processes.at(-1)?.write(JSON.stringify(message) + '\n') }
@@ -71,7 +75,7 @@ function fixture(maxWindowsPerSession = 3) {
     } })
     queueMicrotask(() => { stdout.write(JSON.stringify({ event: 'ready', protocol: 1 }) + '\n') })
     return { stdin, stdout, stderr: undefined, control: undefined, collected: {}, done: done.promise,
-      terminate: exit, waitForExit: () => done.promise.then(() => true) }
+      terminate: exit, waitForExit: () => waitForExit(done.promise) }
   }
   const subprocess = { spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime
   /** Connect to the Host's socket as the companion the Computer Use helper started, and answer like the helper process. */
@@ -136,11 +140,10 @@ function fixture(maxWindowsPerSession = 3) {
   type AccessOptions = { app?: string; appName?: string; sessionId?: SessionId }
   function access(windowId: string, { app = 'app', appName = 'Consented App', sessionId = session }: AccessOptions = {}) {
     const operation = Promise.withResolvers<undefined>()
-    ctx.emit('cua/window-access', { sessionId, windowId, appId: application(app), appName, finished: operation.promise })
+    const admission = ctx.parallel('cua/window-access', { sessionId, windowId, appId: application(app), appName, finished: operation.promise })
     return async (): Promise<void> => {
       operation.resolve(undefined)
-      // The Host's completion handler was registered first, so it has run when this await resumes.
-      await operation.promise
+      await admission
     }
   }
   async function next(): Promise<AppCastState[]> {
@@ -161,13 +164,101 @@ function fixture(maxWindowsPerSession = 3) {
     }
   }
   return { ctx, service, frames, events, commands, spawned, specs, timeline, exits, warn, access, next, until, state, send, answer,
-    launcher, launches, holds,
+    launcher, launches, holds, waitForExit,
     starts: () => commands.filter(command => command.op === 'start'),
     stops: () => commands.filter(command => command.op === 'stop'),
     sessionEvent: (type: SessionEvent['type'], id = session) => { ctx.emit('session/event', { id } as Session, { type } as SessionEvent) },
     delayShutdown: (wait: () => Promise<void>) => { waitForShutdown = wait },
     onCommand: (replace: typeof handler) => { handler = replace } }
 }
+
+test('a first visit to a menu opens its document, nested menus reuse it and another document owns its own stream', async () => {
+  const f = fixture(2)
+  f.onCommand((command) => {
+    if (command.op !== 'resolveWindow') {
+      f.answer(command)
+      return
+    }
+    const targets = new Map([['fill', 'A'], ['shapes', 'A'], ['detached', null]])
+    const id = String(command.windowId)
+    f.send({ id: command.id, ok: true, result: { windowId: targets.has(id) ? targets.get(id) : id } })
+  })
+  await f.next()
+  await f.access('fill')()
+  const document = await f.state('streaming')
+  for (const target of ['shapes', 'A', 'B', 'detached']) await f.access(target)()
+  const roster = await f.until(states => states.length === 2 && states.every(state => state.status === 'streaming'))
+  expect(roster[0]?.id).toBe(document.id)
+  expect(roster.map(state => state.window?.title)).toEqual(['Window A', 'Window B'])
+  expect(f.starts().map(command => command.windowId)).toEqual(['A', 'B'])
+  expect(f.frames.channel).toHaveBeenCalledTimes(2)
+  expect(f.stops()).toEqual([])
+})
+
+test('a lookup that finishes after turn end cannot open a preview in the next turn', async () => {
+  const f = fixture(), request = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((command) => { request.resolve(command) })
+  await f.next()
+  const finish = f.access('menu')
+  const resolving = await request.promise
+  f.sessionEvent('turn/end')
+  f.sessionEvent('turn/start')
+  f.send({ id: resolving.id, ok: true, result: { windowId: 'A' } })
+  await finish()
+  expect(f.frames.channel).not.toHaveBeenCalled()
+  expect(f.timeline).toEqual(['spawn 0', 'exit 0'])
+})
+
+test('invalid presentation metadata reports a failed visit without opening a channel', async () => {
+  const f = fixture()
+  f.onCommand((command) => { f.send({ id: command.id, ok: true, result: { windowId: '' } }) })
+  await f.next()
+  await f.access('A')()
+  expect((await f.state('failed')).failure?.detail).toContain('invalid presentation window')
+  expect(f.frames.channel).not.toHaveBeenCalled()
+})
+
+test('revocation discards pending and queued lookups only for that application', async () => {
+  const f = fixture(), blocked = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((command) => { if (command.windowId === 'menu') blocked.resolve(command); else f.answer(command) })
+  await f.next()
+  const first = f.access('menu')(), queued = f.access('another')(), kept = f.access('B', { app: 'other' })()
+  const request = await blocked.promise
+  f.ctx.emit('cua/app-revoked', { appId: application() })
+  f.send({ id: request.id, ok: false, error: { code: 'window-not-found', message: 'Closed' } })
+  await Promise.all([first, queued, kept])
+  expect((await f.state('streaming')).window?.title).toBe('Window B')
+  expect(f.commands.filter(command => command.op === 'resolveWindow').map(command => command.windowId)).toEqual(['menu', 'B'])
+  expect(f.starts().map(command => command.windowId)).toEqual(['B'])
+})
+
+test.each([true, false])('a popup retry follows its owner only while its card remains open (dismissed=%s)', async (dismissed) => {
+  const f = fixture(), request = Promise.withResolvers<Record<string, unknown>>()
+  await f.next()
+  f.onCommand((command) => { f.send({ id: command.id, ok: false, error: { code: 'permission-denied', message: 'Permission required' } }) })
+  await f.access('menu')()
+  const failed = await f.state('failed')
+  f.onCommand((command) => { if (command.windowId === 'menu') request.resolve(command); else f.answer(command) })
+  f.service.retry(failed.id, failed.visit)
+  const resolving = await request.promise
+  if (dismissed) await f.service.dismiss(failed.id, failed.visit)
+  f.send({ id: resolving.id, ok: true, result: { windowId: 'A' } })
+  await f.access('B')()
+  const roster = await f.until(states => states.some(state => state.window?.title === 'Window B'))
+  expect(roster.map(state => state.window?.title)).toEqual(dismissed ? ['Window B'] : ['Window A', 'Window B'])
+})
+
+test('a lookup releases its idle helper and reports shutdown failure without blocking the next visit', async () => {
+  const f = fixture(), failure = new Error('Could not confirm helper exit')
+  f.waitForExit.mockRejectedValueOnce(failure)
+  f.onCommand((command) => { f.send({ id: command.id, ok: true, result: { windowId: null } }) })
+  await f.next()
+  await f.access('detached')()
+  expect(f.warn).toHaveBeenCalledWith(failure)
+  f.onCommand(f.answer)
+  await f.access('A')()
+  expect((await f.state('streaming')).window?.title).toBe('Window A')
+})
 
 test('names a preview after its CUA authorization and falls back to the helper name', async () => {
   const f = fixture()
@@ -187,7 +278,7 @@ test('opens automatically with helper metadata, reuses window streams and evicts
   const first = await f.state('streaming')
   expect(first.window).toEqual({ ...metadata('42'), appName: 'Consented App' })
   expect(JSON.stringify(first)).not.toContain('private-')
-  expect(f.commands[0]).toEqual({ op: 'start', id: expect.any(String) as string, cast: first.id, tx: 'private-1', windowId: '42',
+  expect(f.starts()[0]).toEqual({ op: 'start', id: expect.any(String) as string, cast: first.id, tx: 'private-1', windowId: '42',
     frameRate: 30, resizeSettleMs: 120, connectTimeoutMs: 10000 })
   await f.access('43')()
   await vi.waitFor(() => { expect(f.starts()).toHaveLength(2) })
@@ -298,7 +389,7 @@ test('a saved revocation ends only the captures of the revoked application', asy
   await vi.waitFor(() => { expect(f.stops()).toEqual([expect.objectContaining({ cast: revoked!.id })]) })
 })
 
-test('revocation during channel allocation closes the late channel without starting a helper and logs a failed close', async () => {
+test('revocation during channel allocation closes the late channel before starting capture and logs a failed close', async () => {
   const f = fixture(), entered = Promise.withResolvers<undefined>(), channel = Promise.withResolvers<FrameChannel>()
   const failure = new Error('Receive channel close failed')
   f.frames.channel.mockImplementationOnce(() => { entered.resolve(undefined); return channel.promise })
@@ -313,8 +404,8 @@ test('revocation during channel allocation closes the late channel without start
     expect(f.warn).toHaveBeenCalledWith(expect.objectContaining({ message: 'Application capture shutdown failed', errors: [failure] }))
   })
   expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('late-rx')
-  expect(f.commands).toEqual([])
-  expect(f.timeline).toEqual([])
+  expect(f.starts()).toEqual([])
+  await vi.waitFor(() => { expect(f.timeline).toEqual(['spawn 0', 'exit 0']) })
 })
 
 test('a helper error fails its preview until the next access restarts it, and a closed source removes its card', async () => {
@@ -372,7 +463,8 @@ test('a resize that reaches a dismissed capture while it drains does not republi
 test('a start result without valid window metadata fails the preview and stops its producer', async () => {
   const f = fixture()
   f.onCommand((command) => {
-    f.send({ id: command.id, ok: true, result: command.op === 'start' ? { ...metadata(command.windowId), width: 0 } : {} })
+    if (command.op === 'start') f.send({ id: command.id, ok: true, result: { ...metadata(command.windowId), width: 0 } })
+    else f.answer(command)
   })
   await f.next()
   await f.access('42')()
@@ -390,6 +482,7 @@ test('start failures before the native request report a classified reason in the
   vi.mocked(existsSync).mockReturnValue(false)
   await f.access('41')()
   await f.until(states => states[0]?.status === 'failed')
+  vi.mocked(existsSync).mockReturnValue(true)
   f.frames.channel.mockRejectedValueOnce('unavailable')
   await f.access('42')()
   await f.until(states => states[1]?.status === 'failed')
@@ -400,8 +493,8 @@ test('start failures before the native request report a classified reason in the
     { code: 'capture-unavailable', detail: 'The application capture helper has not been built.' },
     { code: 'capture-failed', detail: 'unavailable' },
     { code: 'capture-unavailable', detail: 'Desktop frame forwarding was unloaded.' }])
-  expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-1')
-  expect(f.timeline).toEqual([])
+  expect(f.frames.close).not.toHaveBeenCalled()
+  expect(f.starts()).toEqual([])
 })
 
 test('a helper refusal is classified by its code and retry restarts the capture', async () => {
@@ -470,7 +563,7 @@ test('a refused companion start fails the preview with the helper\'s reason', as
   expect(failed?.failure).toEqual({ code: 'capture-failed',
     detail: 'Application capture helper could not start: Companion executable is not signed by this application\'s team' })
   expect(f.holds[0]?.aborted).toBe(true)
-  expect(f.frames.close).toHaveBeenCalledExactlyOnceWith('rx-1')
+  expect(f.frames.channel).not.toHaveBeenCalled()
 })
 
 test('a helper exit fails its previews and the next access starts another helper', async () => {
@@ -495,10 +588,10 @@ test('a capture that starts while the idle helper shuts down waits for its exit 
   f.delayShutdown(() => shutdown.promise)
   const dismissed = f.service.dismiss(first.id, first.visit)
   await vi.waitFor(() => { expect(f.stops()).toHaveLength(1) })
-  await f.access('43')()
-  await vi.waitFor(() => { expect(f.frames.channel).toHaveBeenCalledTimes(2) })
+  const pending = f.access('43')()
   expect(f.timeline).toEqual(['spawn 0'])
   shutdown.resolve(undefined)
+  await pending
   expect((await f.state('streaming')).window?.title).toBe('Window 43')
   expect(f.timeline).toEqual(['spawn 0', 'exit 0', 'spawn 1'])
   await dismissed

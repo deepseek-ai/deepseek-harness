@@ -113,6 +113,8 @@ public:
         pool = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(captureDevice,
             dx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
         session = pool.CreateCaptureSession(item);
+        if (auto secondary = session.try_as<capture::IGraphicsCaptureSession6>())
+            secondary.IncludeSecondaryWindows(true);
         session.StartCapture();
     }
 

@@ -37,9 +37,10 @@ test('a visible cast reports its window, redraws during resizing, settles at the
   try {
     execFileSync('cl.exe', ['/nologo', '/EHsc', '/std:c++17', path('window-source.cpp'), '/Fe' + fixture,
       '/link', 'user32.lib', 'dxgi.lib'], { cwd: dir, stdio: 'inherit' })
-    let identity, destroyed = false
+    let identity, destroyed = false, hidden = false
     source = launch(fixture, message => {
       if (message.closed) destroyed = true
+      else if (message.hidden) hidden = true
       else identity = message
     })
     await until(() => identity, 'test window opened')
@@ -60,6 +61,12 @@ test('a visible cast reports its window, redraws during resizing, settles at the
       }
     }, addon.createBudget(bytes), identity.adapter, 3000)
     helper = launch(path(`../bin/win32-${process.arch}/dsh-app-cast-helper.exe`), message => messages.push(message))
+    for (const [sourceId, expected] of [[identity.menu, identity.windowId], [identity.nested, identity.windowId],
+      [identity.detached, null], [identity.document, identity.document], [identity.windowId, identity.windowId]]) {
+      helper.child.stdin.write(JSON.stringify({ op: 'resolveWindow', id: sourceId, windowId: sourceId }) + '\n')
+      await until(() => messages.some(message => message.id === sourceId), 'presentation window resolved')
+      assert.deepEqual(messages.find(message => message.id === sourceId)?.result, { windowId: expected })
+    }
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'start', cast: 'test', tx: receiver.tx, windowId: identity.windowId,
       frameRate: 30, resizeSettleMs: 500, connectTimeoutMs: 3000 }) + '\n')
     await until(() => messages.some(message => message.id === 'start'), 'capture start answered')
@@ -67,6 +74,8 @@ test('a visible cast reports its window, redraws during resizing, settles at the
     assert.deepEqual(messages.find(message => message.id === 'start'),
       { id: 'start', ok: true, result: { appName: 'source', title: 'DSH capture test', width: 320, height: 240 } })
     await until(() => frames.some(frame => frame.version === 1), 'first source frame arrived')
+    source.child.stdin.write('h')
+    await until(() => hidden, 'nested menus hidden while the document remains open')
     const deadline = performance.now() + 5000
     while (new Set(frames.filter(frame => frame.version > 1 && frame.width === 160).map(frame => frame.version)).size < 3) {
       assert.ok(performance.now() < deadline, 'multiple viewport generations displayed before output resolution settled')
@@ -80,6 +89,9 @@ test('a visible cast reports its window, redraws during resizing, settles at the
     await until(() => messages.some(message => message.event === 'ended' && message.reason === 'window-closed'),
       'source closure reported without another viewport request')
     assert.equal(source.child.exitCode, null)
+    helper.child.stdin.write(JSON.stringify({ op: 'resolveWindow', id: 'gone', windowId: identity.windowId }) + '\n')
+    await until(() => messages.some(message => message.id === 'gone'), 'lookup of destroyed HWND answered')
+    assert.equal(messages.find(message => message.id === 'gone')?.error?.code, 'window-not-found')
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'closed', cast: 'closed', tx: 'unused', windowId: identity.windowId,
       frameRate: 30, resizeSettleMs: 0, connectTimeoutMs: 1000 }) + '\n')
     await until(() => messages.some(message => message.id === 'closed'), 'start for the destroyed window answered')

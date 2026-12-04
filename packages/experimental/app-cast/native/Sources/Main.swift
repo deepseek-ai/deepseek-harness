@@ -43,6 +43,12 @@ private final class HelperController {
             defer { operations.removeValue(forKey: operationId) }
             do {
                 switch request.op {
+                case "resolveWindow":
+                    guard let raw = request.windowId, let id = UInt32(raw) else {
+                        throw HelperFailure(code: "invalid-request", message: "resolveWindow requires a numeric windowId.")
+                    }
+                    let window = try await Task.detached { try presentationWindow(id) }.value
+                    output.result(request.id, ["windowId": window.map { String($0) as Any } ?? NSNull()])
                 case "stop":
                     guard let cast = request.cast, !cast.isEmpty else {
                         throw HelperFailure(code: "invalid-request", message: "stop requires a nonempty cast id.")
