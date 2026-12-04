@@ -2,13 +2,8 @@
   ".github/issue-management/policy.test.mjs": {
     "f779ef0ca7d42717705a2c8c77877bea3c4b0664bf6597d2d250b58c0b2d2395": 1
   },
-  ".github/review-ownership/check-approval.mjs": {
-    "050a7343115f2fc761d9dea965a1464258ed3ded5aeb560426f52da68f8d3ca2": 1,
-    "e11c3095581b5515e68283fca9fbfee46b7100787c59ee844011520262d7480a": 1
-  },
   ".github/review-ownership/check-approval.test.mjs": {
-    "2305804952a13cff9d19f106bb5945502fe354f41c090e9167bbbdd8f7767c88": 1,
-    "ab6fd831df5d597e4741452a749f35bd146a8def318b50b6b53a7dd882180a21": 1
+    "2305804952a13cff9d19f106bb5945502fe354f41c090e9167bbbdd8f7767c88": 1
   },
   ".github/review-ownership/publish-approval.mjs": {
     "050a7343115f2fc761d9dea965a1464258ed3ded5aeb560426f52da68f8d3ca2": 1,

@@ -119,6 +119,28 @@ describe('area text interactions', () => {
     expect(view.queryByRole('button', { name: 'action' })).toBeNull()
   })
 
+  it('opens for a paragraph selection that ends at the element after the source', () => {
+    const admitted: string[] = []
+    const view = render(<Area admit={(request) => { admitted.push(request.readText() ?? ''); request.open() }} />)
+    const source = view.container.querySelectorAll('[data-text-interaction-source]')[1]!
+    const range = document.createRange()
+    range.setStart(source.firstChild!, 0)
+    range.setEnd(view.container.querySelector('[data-surface]')!, 0)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    fireEvent(document, new Event('selectionchange'))
+    expect(admitted).toEqual(['Other text'])
+    expect(view.getByRole('button', { name: 'action' })).toBeTruthy()
+
+    fireEvent.pointerDown(source, { button: 0 })
+    expect(view.queryByRole('button', { name: 'action' })).toBeNull()
+    fireEvent.pointerUp(document)
+    fireEvent(document, new Event('selectionchange'))
+    expect(view.queryByRole('button', { name: 'action' })).toBeNull()
+    expect(admitted).toEqual(['Other text'])
+  })
+
   it('dismisses on Escape, cancellation and blur', () => {
     const view = render(<Area />)
     const sources = view.container.querySelectorAll('[data-text-interaction-source]')

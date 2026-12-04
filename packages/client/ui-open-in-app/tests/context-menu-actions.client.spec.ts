@@ -324,8 +324,30 @@ it('opens links in the registered browser, externally, and on the clipboard', as
   expect(external).toHaveBeenCalledWith(target.value.url, '_blank', 'noopener,noreferrer')
   await h.choose(target, 'open-in-app.url/copy')
   expect(h.writeText).toHaveBeenCalledWith(target.value.url)
+  await vi.waitFor(() => { expect(h.notify).toHaveBeenLastCalledWith('menu.copied', true) })
   h.browserTab.mockReturnValueOnce(undefined as never)
   expect((await h.resolve(target)).source.getSnapshot()[0]?.disabled).toBe(true)
+})
+
+it('copies links where the async Clipboard API is missing and reports a refused copy', async () => {
+  const h = await boot()
+  // LAN HTTP pages are insecure contexts, which omit navigator.clipboard.
+  vi.stubGlobal('navigator', {})
+  const selected: (string | undefined)[] = []
+  const exec = vi.fn(() => { selected.push(document.querySelector<HTMLTextAreaElement>('textarea[readonly]')?.value); return true })
+  Object.defineProperty(document, 'execCommand', { configurable: true, value: exec })
+  onTestFinished(() => { Reflect.deleteProperty(document, 'execCommand') })
+  const target = { kind: 'url', value: { sessionId, url: 'https://example.com/page' } } as const
+  const menu = await h.resolve(target)
+  // The fallback copies within the selecting gesture, before any await.
+  menu.select('open-in-app.url/copy')
+  expect(exec).toHaveBeenCalledWith('copy')
+  expect(selected).toEqual([target.value.url])
+  await vi.waitFor(() => { expect(h.notify).toHaveBeenLastCalledWith('menu.copied', true) })
+  exec.mockReturnValue(false)
+  await h.choose(target, 'open-in-app.url/copy')
+  await vi.waitFor(() => { expect(h.notify).toHaveBeenLastCalledWith('menu.copyFailed', false) })
+  expect(h.failure).not.toHaveBeenCalled()
 })
 
 it('distinguishes completed, requested and cancelled saves and surfaces rejected saves', async () => {
