@@ -41,7 +41,7 @@ jobs:
       matrix:
         side: [before, after]
     steps:
-      - uses: deepseek-harness/deepseek-harness-check/plugin-compat@plugin-compat/job-commands
+      - uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
         with:
           command: declarations
           side: ${{ matrix.side }}
@@ -58,7 +58,7 @@ jobs:
           || 'dsh-ubuntu-24-04-16core' }}
     timeout-minutes: 45
     steps:
-      - uses: deepseek-harness/deepseek-harness-check/plugin-compat@plugin-compat/job-commands
+      - uses: deepseek-harness/deepseek-harness-check/plugin-compat@master
         with:
           command: community
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
