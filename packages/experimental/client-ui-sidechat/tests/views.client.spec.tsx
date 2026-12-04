@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 /** Tabs show loading, failure and the embedded Chat; titles follow the child; the root overlay renders notices and dialogs. */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
@@ -9,6 +11,8 @@ import { en as commonEn } from '../../../client/locale/src/locales/en.ts'
 import type { SidechatArchiveConfirm, SidechatNotice, SidechatRenameTarget } from '../src/client/control.ts'
 import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast } from '../src/client/views.tsx'
 import { en } from '../src/client/locales.ts'
+
+const viewsCss = readFileSync(resolve(import.meta.dirname, '../src/client/views.module.css'), 'utf8')
 
 afterEach(cleanup)
 const t = makeTranslate({ ...commonEn, ...en })
@@ -34,6 +38,12 @@ it('shows loading and failure feedback before binding the retained child around 
   view.rerender(<SidechatTab {...props as Parameters<typeof SidechatTab>[0]} />)
   expect(view.getByText('Child conversation')).toBeDefined()
   expect(received).toHaveBeenCalledWith(reference)
+})
+
+it('paints the base ground and isolates the tab stacking context so a floating panel keeps its resize corner above the composer', () => {
+  const rootRule = /(?:^|\})\s*\.root\s*\{(?<body>[^}]*)\}/.exec(viewsCss)?.groups?.['body']
+  expect(rootRule).toContain('background: var(--dsw-alias-bg-base);')
+  expect(rootRule).toContain('isolation: isolate;')
 })
 
 interface ContentInput {

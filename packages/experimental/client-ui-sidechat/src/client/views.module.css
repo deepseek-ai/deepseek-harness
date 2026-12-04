@@ -5,6 +5,12 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
+  /* Match the base ground the embedded composer mask fades to so a floating
+     panel's raised surface never shows in the scrollbar gutter, and keep the
+     composer seat's z-index inside this tab so the panel's resize corner stays
+     above it. */
+  background: var(--dsw-alias-bg-base);
+  isolation: isolate;
 }
 
 .notice {
